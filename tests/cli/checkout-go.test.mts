@@ -82,6 +82,46 @@ test('CTL-GO-02: меню запускает web-сборку, сохраняе�
   await returnFromBuild(session);
 });
 
+test('CTL-GO-BUILD-GROUPS: отдельные сборки видны, стрелки пропускают заголовки', async (t) => {
+  const fixture = await terminalBuildFixture(t, true);
+  const session = launchBuild(t, fixture, 'apk', true);
+
+  await session.wait(menuTitle);
+
+  const beforeBuild = session.output().length;
+
+  session.write(down.repeat(5) + '\r');
+  await session.wait(/Esc назад/u, 4000, beforeBuild);
+
+  const rows = visibleLines(session.output().slice(beforeBuild))
+    .map((line) => line.trim().replace(/\s+›$/u, ''));
+  const buildRows = rows.slice(rows.lastIndexOf('Сборка') + 1);
+  const expected = [
+    'ПРИЛОЖЕНИЕ', 'Окно вместе с вебом', 'ОТДЕЛЬНЫЕ СБОРКИ', 'DeepSeek Harness', 'Android APK',
+  ];
+
+  assert.deepEqual(buildRows.filter((line) => expected.includes(line)), expected);
+  session.write(down.repeat(4) + '\r');
+  await session.wait(/› Собрать и установить/u, 4000, beforeBuild);
+
+  const beforeReturn = session.output().length;
+
+  session.write('\x1b');
+  await session.wait(/› DeepSeek Harness/u, 4000, beforeReturn);
+  session.write(down + '\r');
+  await session.wait(/Сборка завершена|Сборка выполнена/iu);
+
+  const log = await buildLog(fixture);
+
+  assert.match(log.text, /fixture-out build/u);
+  session.write('\x03');
+
+  const result = await session.done;
+
+  assert.equal(result.code, 130);
+  assertRestored(result, session.output());
+});
+
 for (const outcome of ['failed', 'cancelled'] as const) {
   test(`CTL-GO-07: исход сборки ${outcome} остаётся внутри меню`, async (t) => {
     const fixture = await terminalBuildFixture(t, true);

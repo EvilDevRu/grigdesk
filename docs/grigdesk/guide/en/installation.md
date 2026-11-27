@@ -123,6 +123,9 @@ Press Ctrl+C to cancel the build, then Enter or Esc at the result to return to t
 Confirmation screens start on Cancel. Set `NO_COLOR=1` for text without color.
 With `TERM=dumb`, progress stages appear on separate lines.
 
+The **Application** section of the **Build** menu lists the GrigDesk targets.
+DeepSeek Harness and Android APK are listed below under **Separate builds**.
+
 ## Checking a candidate from source
 
 On Linux x64, open **Distribution** in the `grigdesk-ctl` menu and select a target.

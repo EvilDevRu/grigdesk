@@ -124,23 +124,25 @@ func (ui *session) status(label, state string) terminal.Span {
 	return terminal.Span{Text: formatted, Tone: tone}
 }
 
-// itemRows группирует реальные команды по назначению, независимо от режима поставки.
-// Выход расположен отдельно и не наследует заголовок соседней группы.
+// itemRows рисует заголовки групп между пунктами, в том числе в подменю сборки.
+// Заголовки занимают строки экрана и пропускаются при выборе команды.
 func (ui *session) itemRows(items []item, selected int, root bool, columns int) ([]terminal.Row, int) {
 	inset := terminal.Inset(columns)
 	var rows []terminal.Row
 	group, active := "", 0
 	for index, value := range items {
+		section := value.group
 		if root {
-			if section := itemGroup(value.label); section != group {
-				if group != "" {
-					rows = append(rows, terminal.Row{})
-				}
-				if section != "" {
-					rows = append(rows, terminal.Line(inset+ui.lang.Text("menuGroups."+section), terminal.Muted))
-				}
-				group = section
+			section = itemGroup(value.label)
+		}
+		if section != group {
+			if group != "" {
+				rows = append(rows, terminal.Row{})
 			}
+			if section != "" {
+				rows = append(rows, terminal.Line(inset+ui.lang.Text("menuGroups."+section), terminal.Muted))
+			}
+			group = section
 		}
 		if index == selected {
 			active = len(rows)

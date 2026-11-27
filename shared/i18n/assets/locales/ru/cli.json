@@ -8,7 +8,8 @@
   "menuWindowState": "Окно {marker} {state}",
   "menuGroups": {
     "application": "ПРИЛОЖЕНИЕ",
-    "developer": "РАЗРАБОТЧИКУ"
+    "developer": "РАЗРАБОТЧИКУ",
+    "separateBuilds": "ОТДЕЛЬНЫЕ СБОРКИ"
   },
   "continue": "Enter или Esc — назад",
   "choice": {

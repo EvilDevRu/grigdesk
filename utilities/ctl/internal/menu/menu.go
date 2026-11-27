@@ -17,6 +17,7 @@ import (
 
 type item struct {
 	label    string
+	group    string
 	argv     []string
 	children []item
 	prompt   string
@@ -144,15 +145,15 @@ func rootItems() []item {
 			{label: "revoke", argv: []string{"device", "revoke"}, prompt: "idPrompt"},
 		}},
 		{label: "build", children: []item{
-			{label: "all", argv: []string{"build", "all"}},
-			{label: "serverOnly", argv: []string{"build", "server"}},
-			{label: "web", argv: []string{"build", "web"}},
-			{label: "window", argv: []string{"build", "window"}},
-			{label: "deepseek", desc: "deepseekDescription", children: []item{
+			{label: "all", group: "application", argv: []string{"build", "all"}},
+			{label: "serverOnly", group: "application", argv: []string{"build", "server"}},
+			{label: "web", group: "application", argv: []string{"build", "web"}},
+			{label: "window", group: "application", argv: []string{"build", "window"}},
+			{label: "deepseek", group: "separateBuilds", desc: "deepseekDescription", children: []item{
 				{label: "deepseekBuild", argv: []string{"build", "deepseek"}},
 				{label: "harnessAdmission.action", argv: []string{"build", "deepseek-admission"}},
 			}},
-			{label: "apk", argv: []string{"build", "apk"}},
+			{label: "apk", group: "separateBuilds", argv: []string{"build", "apk"}},
 		}},
 		{label: "development", children: []item{
 			{label: "dev", argv: []string{"dev"}},
