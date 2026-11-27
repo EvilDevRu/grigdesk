@@ -227,7 +227,7 @@
         "main",
         "runQwenFactory"
       ],
-      "description": "Host-wrapper внешнего Qwen CLI и metadata раннера без модельного вызова."
+      "description": "Запуск Qwen через DeepSeek Harness и метаданные каталога Factory."
     }
   ]
 }

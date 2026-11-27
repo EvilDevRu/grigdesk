@@ -11,7 +11,8 @@ import type {
 } from '../../../../shared/chat/chatInTurnContracts.ts';
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
 import { contextCacheStatus } from '../chat/contextCache.ts';
-import { buildDeepSeekChildEnv } from './env.ts';
+import { buildDeepSeekChildEnv, buildHarnessChildEnv } from './env.ts';
+import type { HarnessModelRoute } from './profile.ts';
 import { nearestProjectRoot, prepareDeepSeekLaunch, validateMcpServers } from './runtime.ts';
 import type { runDeepSeekTurn } from './runtime.ts';
 import { runDeepSeekServerTurn } from './serverTurn.ts';
@@ -39,7 +40,23 @@ type WebOptions = BaseOptions & {
   startServer?: (options: StartDeepSeekServerOptions) => Promise<DeepSeekServerProcess>;
 };
 
-export async function runDeepSeekWebTurn(options: WebOptions) {
+interface WebModelRoute {
+  modelRoute: HarnessModelRoute;
+  credential: { name: string; value: string };
+  journalProvider: 'qwen';
+  promptImages?: import('./serverTurn.ts').DeepSeekServerTurnOptions['promptImages'];
+  readSteerImages?: import('./serverTurn.ts').DeepSeekServerTurnOptions['readSteerImages'];
+}
+
+/**
+ * Общий цикл web-хода Harness. Внешний маршрут передаёт только выбранную
+ * модель и её служебный ключ, журнал и launch policy остаются под контролем хоста.
+ */
+export async function runDeepSeekWebTurn(options: WebOptions, route?: WebModelRoute) {
+  if (route && !options.startServer) {
+    throw new Error('Внешний маршрут требует отдельной песочницы.');
+  }
+
   if (!options.cwd || !path.isAbsolute(options.cwd)) {
     throw new TypeError('DeepSeek cwd должен быть абсолютным');
   }
@@ -54,7 +71,7 @@ export async function runDeepSeekWebTurn(options: WebOptions) {
   const runtime = await preparedDeepSeekRuntime(options.config, options.preparedRuntime);
   const selectedMode = normalizeDeepSeekPermissionMode(options.permissionMode);
 
-  if (!options.factory) {
+  if (!options.factory || route) {
     requireDeepSeekToolPermissions(runtime);
 
     if (!selectedMode.ok) {
@@ -66,20 +83,31 @@ export async function runDeepSeekWebTurn(options: WebOptions) {
   await verifyDeepSeekRuntimeDescriptorAsync(runtime);
 
   const launch = await prepareDeepSeekLaunch({
-    config: options.config, cwd, workspaceRoot: cwd, chatKey: options.chatKey,
-    mode, approval: options.factory ? 'never' : 'ask', projectRoot,
+    config: options.config,
+    cwd,
+    workspaceRoot: cwd,
+    chatKey: options.chatKey,
+    mode,
+    approval: options.factory && !route ? 'never' : 'ask',
+    projectRoot,
     providerSettings: options.providerSettings,
     nativeSettings: options.nativeSettings,
-    transport: 'web', mcpServers,
-    ...(!options.factory && selectedMode.ok ? {
-      toolPermissions: { mode: selectedMode.mode, workActions: deepSeekWorkActions(options.workTools) },
+    transport: 'web',
+    mcpServers,
+    ...((!options.factory || route) && selectedMode.ok ? {
+      toolPermissions: {
+        mode: selectedMode.mode,
+        workActions: deepSeekWorkActions(options.workTools),
+      },
     } : {}),
     runtime,
+    modelRoute: route?.modelRoute,
+    journalProvider: route?.journalProvider,
   });
   let cleanupFailed = false;
 
   try {
-    if (!options.factory) {
+    if (!options.factory || route) {
       requireDeepSeekToolPolicy(launch.toolPolicyPath);
     }
 
@@ -108,10 +136,10 @@ export async function runDeepSeekWebTurn(options: WebOptions) {
     }
 
     const sourceEnv = options.env || process.env;
-    const env = factoryBrowserChildEnv(buildDeepSeekChildEnv({
-      source: sourceEnv,
-      dshHome: launch.dshHome,
-    }), sourceEnv, options.factory === true);
+    const child = { source: sourceEnv, dshHome: launch.dshHome };
+    const childEnv = route ? buildHarnessChildEnv({ ...child, credential: route.credential })
+      : buildDeepSeekChildEnv(child);
+    const env = factoryBrowserChildEnv(childEnv, sourceEnv, options.factory === true);
     const tools = (options.workTools as { descriptors?: Array<{ name?: unknown; function?: { name?: unknown } }> } | null)?.descriptors;
     const workToolNames = new Set((Array.isArray(tools) ? tools : [])
       .map((entry) => String(entry?.name || entry?.function?.name || '')).filter(Boolean));
@@ -129,6 +157,11 @@ export async function runDeepSeekWebTurn(options: WebOptions) {
       env,
       nativeSettings: options.nativeSettings,
       message: String(options.message || ''),
+      ...(route ? {
+        promptImages: route.promptImages,
+        readSteerImages: route.readSteerImages,
+        collectTurnTokens: true,
+      } : {}),
       sessionId,
       model: options.model,
       effort: options.effort,

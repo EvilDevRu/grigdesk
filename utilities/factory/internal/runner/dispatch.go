@@ -320,12 +320,12 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 	}
 	upper := strings.ToUpper(id)
 	path := values["GRIGDESK_"+upper+"_BIN"]
-	if id == "glm" {
+	if id == "glm" || id == "qwen" {
 		path = values["GRIGDESK_DEEPSEEK_BIN"]
 	}
 	if external != nil {
 		path = external.Bin
-	} else if req.MetadataScope != nil && values["FACTORY_EXTERNAL_CLI_DESCRIPTOR"] == "" {
+	} else if id != "qwen" && req.MetadataScope != nil && values["FACTORY_EXTERNAL_CLI_DESCRIPTOR"] == "" {
 		if entry, ok := req.MetadataScope.Providers[id]; ok {
 			path = entry.Executable
 			if entry.Identity != "" {
@@ -336,12 +336,9 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 			}
 		}
 	}
-	if id == "qwen" && path == "qwen" {
-		path, _ = exec.LookPath(path)
-	}
 	if path == "" {
 		switch id {
-		case "deepseek", "glm":
+		case "deepseek", "glm", "qwen":
 			path = filepath.Join(filepath.Dir(req.FactoryHome), "bin", "deepseek")
 		default:
 			path, _ = exec.LookPath(id)
@@ -412,7 +409,7 @@ func (req DispatchRequest) InheritedSpeed(id string) string {
 func wrapperCandidate(req DispatchRequest, c Candidate, env map[string]string) (Candidate, error) {
 	upper := strings.ToUpper(c.Provider)
 	executable := env["GRIGDESK_"+upper+"_NODE_BIN"]
-	if c.Provider == "glm" {
+	if c.Provider == "glm" || c.Provider == "qwen" {
 		executable = env["GRIGDESK_DEEPSEEK_NODE_BIN"]
 	}
 	if executable == "" {
@@ -435,7 +432,7 @@ func wrapperCandidate(req DispatchRequest, c Candidate, env map[string]string) (
 	c.Run.Version = env["GRIGDESK_"+upper+"_RUNTIME_VERSION"]
 	c.Run.RuntimeIdentity = env["GRIGDESK_"+upper+"_RUNTIME_IDENTITY"]
 	c.Run.CacheDirectory = env["GRIGDESK_"+upper+"_CACHE_DIR"]
-	if c.Provider == "glm" {
+	if c.Provider == "glm" || c.Provider == "qwen" {
 		c.Run.CacheDirectory = env["GRIGDESK_DEEPSEEK_CACHE_DIR"]
 	}
 	return c, nil

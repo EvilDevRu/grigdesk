@@ -6,6 +6,7 @@ import type { FastifyInstance } from 'fastify';
 
 import {
   applyCredentialValues,
+  BrowserCredentialError,
   credentialViews,
   declaredCredentials,
   envFileNames,
@@ -36,6 +37,59 @@ export function registerProviderCredentials(
   fastify: FastifyInstance,
   { config, adaptersOf, env, resetRegistry, resetUsage, refreshModels }: ProviderCredentialsOptions,
 ): void {
+  /**
+   * Публикуем новый доступ только после записи. И ручной ввод, и мастер
+   * инвалидируют прежний снимок вместе с квотой и перечитывают каталог.
+   */
+  const changed = (providerId: string) => {
+    resetRegistry(providerId);
+    resetUsage(providerId);
+    fastify.sse?.broadcast?.('providers-update', { credentials: providerId });
+    void Promise.resolve()
+      .then(() => refreshModels())
+      .catch(() => null)
+      .finally(() => {
+        // Снимок, собранный во время перечитывания, мог взять прежний каталог.
+        resetRegistry(providerId);
+        fastify.sse?.broadcast?.('providers-update', {});
+      });
+  };
+
+  fastify.post<ProviderCredentialsRoute>(
+    '/api/providers/:id/browser-credentials',
+    { bodyLimit: 16_384 },
+    async (request, reply) => {
+      const adapter = (await adaptersOf()).get(request.params.id);
+      const capability = adapter?.browserCredentials;
+      const envPath = config.envPath;
+
+      reply.header('Cache-Control', 'no-store');
+
+      if (!adapter || !capability?.available(config) || !envPath) {
+        return reply.code(404).send({ error: 'unsupported' });
+      }
+
+      try {
+        const result = await capability.handle(request.body, {
+          config,
+          envPath,
+          env,
+        });
+
+        if (result.state === 'saved') {
+          changed(adapter.id);
+        }
+
+        return result;
+      } catch (error) {
+        // Ошибки внешнего HTTP и записи могут включать приватные данные.
+        const code = error instanceof BrowserCredentialError ? error.message : 'unavailable';
+
+        return reply.code(code === 'invalid' ? 400 : 409).send({ error: code });
+      }
+    },
+  );
+
   fastify.post<ProviderCredentialsRoute>('/api/providers/:id/credentials', async (request, reply) => {
     const adapter = (await adaptersOf()).get(String(request.params.id));
 
@@ -78,17 +132,7 @@ export function registerProviderCredentials(
       { provider: adapter.id, changed: result.changed },
       'ключи доступа исполнителя обновлены',
     );
-    resetRegistry(adapter.id);
-    resetUsage(adapter.id);
-    fastify.sse?.broadcast?.('providers-update', { credentials: adapter.id });
-    Promise.resolve()
-      .then(() => refreshModels())
-      .catch(() => null)
-      .finally(() => {
-        // Снимок, собранный во время перечитывания, мог взять прежний каталог.
-        resetRegistry(adapter.id);
-        fastify.sse?.broadcast?.('providers-update', {});
-      });
+    changed(adapter.id);
 
     return {
       ok: true,

@@ -1,7 +1,6 @@
 import claude from './executors/claude.ts';
 import codex from './executors/codex.ts';
 import qwen from './executors/qwen.ts';
-import { externalCliAdapter } from './providerInstall/externalCliAdapter.ts';
 import { chatSpeedModes, type ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
 import { isRecord } from '../../../shared/lib/objects.ts';
 import { config } from '../config.ts';
@@ -71,16 +70,15 @@ export async function collectFactoryRunnerModels(
       }];
     });
   } else if (provider === 'qwen') {
-    const adapter = externalCliAdapter(qwen);
-    const entries = await adapter.catalog!({
+    const entries = await qwen.catalog!({
       ...config,
       rootDir: process.env.GRIGDESK_QWEN_CONFIG_ROOT || process.cwd(),
-      qwenBin: cli || config.qwenBin,
+      deepseekBin: cli || config.deepseekBin,
     });
 
     const available = Array.isArray(entries) ? entries.filter(isRecord) : [];
 
-    models = available.filter((entry) => includes(String(entry.id))).map((entry) => ({
+    models = available.filter((entry) => !entry.nonChat && includes(String(entry.id))).map((entry) => ({
       id: String(entry.id),
       label: String(entry.name || entry.id),
       efforts: [''],

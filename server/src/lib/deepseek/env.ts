@@ -103,7 +103,7 @@ export function runHomeFor(runDir: string): string {
  */
 export async function ensureHarnessChatHome(
   directory: string,
-  provider: 'deepseek' | 'glm',
+  provider: 'deepseek' | 'glm' | 'qwen',
 ): Promise<string> {
   await ensurePrivateDir(directory);
 

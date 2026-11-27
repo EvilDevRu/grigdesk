@@ -23,6 +23,7 @@ export interface StartDeepSeekServerOptions {
   cwd: string;
   env: NodeJS.ProcessEnv;
   spawnProcess?: typeof spawn;
+  terminate?: (child: ChildProcess) => void | Promise<void>;
   // Только model-only отменяет ожидание повторной descriptor verification.
   interruptVerification?: boolean;
   signal?: AbortSignal;
@@ -106,7 +107,7 @@ export async function startDeepSeekServer(options: StartDeepSeekServerOptions): 
   };
   const spawnProcess = options.spawnProcess || spawn;
   const owned = options.runtime?.kind === 'binary'
-    ? spawnDeepSeekBinary(command, args, spawnOptions, spawnProcess) : null;
+    ? spawnDeepSeekBinary(command, args, spawnOptions, spawnProcess, options.terminate) : null;
   const child = owned?.child ?? spawnProcess(command, args, spawnOptions);
   const stop = () => owned ? owned.stop() : stopChild(child);
   let output = '';

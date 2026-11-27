@@ -10,8 +10,7 @@ with its name at the bottom, when offered, or open Settings → AI executors.
 Its card explains “Not installed”, “Setup required” or “No models” and the next step.
 It appears automatically after successful setup and model loading.
 
-Effort depends on the model. Qwen reads each model's levels from its CLI; `none` disables reasoning
-and `default` uses the model's default. Context size appears separately from the name;
+Effort depends on the model. Context size appears separately from the name;
 an unknown size does not mean access was denied.
 
 ## What to do
@@ -74,12 +73,8 @@ New conversations from other windows or devices appear after a server notificati
 open messages or list position. Restored archived chats stay active after reload even without new messages.
 Closing a chat moves it to the archive. Its agent process can stay alive between messages to continue
 background tasks. The regular pool may release idle processes; running turns and agents
-with background tasks stay protected. Qwen Host has no session-slot limit and is not
-evicted when the pool fills, including archived chats. All live processes appear in
-Settings → Runs → Live agent processes; the running-turn list shows only current work.
-An idle Qwen process closes after 30 minutes of confirmed inactivity; background
-tasks and future schedules stay protected. History and saved conversation memory
-remain available after closing a process.
+with background tasks stay protected. Live processes appear in Settings → Runs → Live agent processes.
+Qwen stops its process after each turn and preserves the session for the next message.
 A new answer can move a card up: a list at the top stays there; lower down, the visible card keeps its position.
 
 Several applications can share a server, each keeping its selected conversation and reading position.

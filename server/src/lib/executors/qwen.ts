@@ -1,80 +1,92 @@
 import type { ExecutorAdapter } from './index.ts';
 import { directSshSetting } from './_directSshPolicy.ts';
-import { resolveQwenWorkspace } from '../qwen/workspace.ts';
-import { qwenBin, qwenConfig, readQwenSnapshot, qwenCredentials, qwenHostEnabled } from '../qwen/settings.ts';
-import { projectQwenModels, qwenCatalog, qwenCatalogError } from '../qwen/catalog.ts';
-import { openQwenLiveSession, qwenLiveFingerprint } from '../qwen/live.ts';
-import { runQwenTurn } from '../qwen/runtime.ts';
+import { ExecutorRuntimeError } from './errors.ts';
+import { selectedDeepSeekBinary } from '../deepseek/distribution.ts';
+import { prepareDeepSeekChatRuntime, preparedDeepSeekRuntime } from '../deepseek/preparedRuntime.ts';
+import { probeDeepSeekRuntime, resolveDeepSeekRuntimeAsync } from '../deepseek/runtimeProcess.ts';
+import { readHarnessSkillCommands } from '../deepseek/skillCommands.ts';
+import { DSH_TURN_FAILURE_RULES } from '../deepseek/turnFailureRules.ts';
+import { projectQwenModels, qwenCatalog } from '../qwen/catalog.ts';
 import { qwenDiscoveryError } from '../qwen/discovery.ts';
-import { readUserSkillCommands } from '../skills/userSkillCommands.ts';
-import { installQwenPreview } from '../qwen/installPreview.ts';
-import {
-  qwenPreviewBinary, QWEN_PREVIEW_SUPPORTED, QWEN_PREVIEW_VERSION, verifyQwenPreviewBinary,
-} from '../qwen/previewRelease.ts';
-
-/**
- * Кнопка установки пишет только в штатный каталог данных GrigDesk. Переданный
- * конкретным запуском путь используется для проверки, без права его заменить.
- */
-function installTarget(config: unknown): string | undefined {
-  const root = qwenConfig(config).dataHome;
-  const target = root && qwenPreviewBinary(root);
-
-  return QWEN_PREVIEW_SUPPORTED && target === qwenBin(config) ? target : undefined;
-}
+import { requireQwenHarnessRuntime, runQwenHarness } from '../qwen/harness.ts';
+import { requireQwenSandbox } from '../qwen/harnessSandbox.ts';
+import { qwenConfig, readQwenSnapshot, qwenCredentials } from '../qwen/settings.ts';
+import { qwenUsage } from '../qwen/usage.ts';
+import { qwenCloudConnection } from '../qwen/cloudConnection.ts';
+import { resolveQwenWorkspace } from '../qwen/workspace.ts';
 
 const adapter: ExecutorAdapter = {
   id: 'qwen',
-  name: 'Qwen Code',
+  name: 'Qwen',
   vendor: 'Alibaba Cloud',
   type: 'universal',
   color: '#6153d9',
   order: 6,
-  bin: qwenBin,
-  distribution: (config, probe) => ({
+  bin: (config) => selectedDeepSeekBinary(qwenConfig(config)),
+  distribution: (_config, probe) => ({
     managed: true,
     kind: 'binary',
-    label: 'Qwen Code 1.0 Preview.2',
-    canInstall: Boolean(installTarget(config)),
-    ...(probe?.ok ? { runtimeVersion: QWEN_PREVIEW_VERSION } : {}),
-    ...(probe && !probe.ok ? {
-      problem: { message: QWEN_PREVIEW_SUPPORTED
-        ? 'Для чата требуется проверенный Qwen Code 1.0 Preview.2.'
-        : 'Qwen Code 1.0 Preview.2 в GrigDesk доступен на Linux x64.' },
-    } : {}),
+    label: 'DeepSeek Harness',
+    ...(probe?.ok ? { runtimeVersion: probe.runtimeVersion || probe.version || undefined } : {}),
+    ...(probe && !probe.ok ? { problem: {
+      message: probe.error || 'Не удалось проверить DeepSeek Harness для Qwen.',
+    } } : {}),
   }),
-  async installDistribution(config, signal) {
-    const target = installTarget(config);
-
-    if (!target) {
-      throw new Error('Установка Qwen Code Preview.2 недоступна в этой конфигурации.');
-    }
-
-    await installQwenPreview(target, signal);
-  },
   /**
-   * Только проверенная поставка доступна в карточке и в каталоге моделей.
-   * Печати нужной строки `--version` недостаточно для допуска произвольного файла.
+   * Доступность проверяется по тому же ELF и правам, которые потребляет ход.
+   * Каталог моделей сам по себе не подтверждает готовность исполнителя.
    */
   async probe(config) {
+    const settings = qwenConfig(config);
+
     try {
-      const binary = await verifyQwenPreviewBinary(qwenBin(config));
+      await requireQwenSandbox();
 
-      await binary.descriptor.close();
+      const runtime = await resolveDeepSeekRuntimeAsync(settings);
 
-      return { ok: true, version: QWEN_PREVIEW_VERSION };
-    } catch {
-      return { ok: false, version: null };
+      requireQwenHarnessRuntime(runtime);
+
+      return await probeDeepSeekRuntime(settings, runtime);
+    } catch (error) {
+      const code = (error as { code?: string })?.code;
+      const message = error instanceof ExecutorRuntimeError ? error.message
+        : code === 'deepseek_binary_missing' ? 'Бинарник DeepSeek Harness отсутствует.' : undefined;
+
+      return {
+        ok: false,
+        version: null,
+        code,
+        error: message,
+      };
     }
   },
   /**
-   * Наличие ключа не отменяет известный отказ загрузки моделей этого доступа.
-   * Карточка читает последний результат каталога, не запуская сеть или OAuth повторно.
+   * Допуск сессии закрепляет проверенную сборку до удаления или смены её памяти.
+   * Этот же handle используется при последующем запуске процесса.
+   */
+  async prepareRuntime(config, options) {
+    await requireQwenSandbox();
+
+    const settings = qwenConfig(config);
+    const prepared = await prepareDeepSeekChatRuntime(settings, options);
+    const runtime = await preparedDeepSeekRuntime(settings, prepared);
+
+    requireQwenHarnessRuntime(runtime);
+
+    return prepared;
+  },
+  /**
+   * Наличие ключа не отменяет отказ API каталога этого подключения.
+   * Ошибка discovery уже очищена от значений ключа и ответа провайдера.
    */
   auth(config) {
-    const fields = qwenCredentials(config);
-    const available = fields.some((field) => field.kind === 'secret' && Boolean(process.env[field.env]));
-    const error = available ? qwenDiscoveryError(config) || qwenCatalogError(config) : undefined;
+    let available = Boolean(process.env.DASHSCOPE_API_KEY);
+
+    try {
+      available = readQwenSnapshot(config).envKeys.some((key) => Boolean(process.env[key]));
+    } catch { /* Каталог покажет ошибку конфигурации отдельно. */ }
+
+    const error = available ? qwenDiscoveryError(config) : undefined;
 
     return {
       mode: 'api-key',
@@ -83,41 +95,23 @@ const adapter: ExecutorAdapter = {
     };
   },
   credentials: qwenCredentials,
-  usagePresentation: {
-    freshness: false,
-    spentLabel: false,
-    subscriptionQuotaUnavailable: true,
-  },
-  usage: () => ({
-    state: 'unsupported',
-    message: 'Получение квот Qwen пока не поддерживается в GrigDesk.',
-  }),
+  browserCredentials: qwenCloudConnection(),
+  usageRequiresRuntime: false,
+  usagePresentation: { freshness: true, spentLabel: true },
+  usage: qwenUsage,
   catalogLive: true,
-  legacyTextStepDeltas: true,
-  inTurnInput: {
-    protocol: 1,
-    text: true,
-    confirmation: 'forwarded',
-    images: true,
-  },
   catalog: qwenCatalog,
-  catalogCacheKey: (config) => `${readQwenSnapshot(config).fingerprint}:preview2-native-models`,
-  /**
-   * Смена автоматического сервиса или ключа снимает каталог прежнего доступа.
-   * Явный источник CLI сохраняет прежнее поведение при пустом или повреждённом JSON.
-   */
+  catalogCacheKey: (config) => `${readQwenSnapshot(config).fingerprint}:qwen-harness`,
   catalogAccessScope: (config) => {
     try {
-      const source = readQwenSnapshot(config);
-
-      return source.automatic ? source.fingerprint : 'configured';
+      return readQwenSnapshot(config).fingerprint;
     } catch {
-      return 'configured';
+      return 'invalid';
     }
   },
   /**
-   * Начальный список использует только существующий локальный источник.
-   * Повреждённый или пустой конфиг не заменяется выдуманными моделями.
+   * Подсказки при загрузке карточки берутся из ручных маршрутов.
+   * Живой каталог загружается отдельным запросом после подключения.
    */
   seedModels() {
     try {
@@ -126,39 +120,25 @@ const adapter: ExecutorAdapter = {
       return [];
     }
   },
+  inTurnInput: {
+    protocol: 1,
+    text: true,
+    images: true,
+    confirmation: 'forwarded',
+  },
   workToolsTransport: 'mcp',
-  commands: () => readUserSkillCommands({ bundlesOnly: true }),
+  mcpStatus: () => ({ servers: [], note: 'MCP выдаётся сервером для каждого хода.' }),
+  commands: () => readHarnessSkillCommands(),
   workdir: { switch: 'reseed', roots: 'multi' },
   /**
-   * Дополнительные корни становятся workspace CLI и writable mounts одной песочницы.
-   * Общая проверка путей применяется до смены памяти и повторяется при прямом запуске.
+   * Путь и дополнительные корни проверяются до переключения памяти.
+   * Та же проверка повторяется перед передачей корней процессу.
    */
   async validateWorkdir({ cwd, extraDirs }) {
-    const workspace = await resolveQwenWorkspace(cwd, extraDirs);
-
-    return { extraDirs: workspace.extraDirs };
+    return { extraDirs: (await resolveQwenWorkspace(cwd, extraDirs)).extraDirs };
   },
-  directSshPolicy: () => ({ enforcement: 'command-hook', note: 'Проверка перед исполнением инструмента.' }),
-  settings: () => [
-    directSshSetting(),
-    {
-      id: 'allowHostAccess',
-      kind: 'toggle',
-      label: 'Режим «Хост»',
-      hint: 'Docker, процессы и файлы пользователя сервера. '
-        + 'Нужны живые сессии чата и user systemd приложения.',
-      value: false,
-      confirm: {
-        on: {
-          text: 'Qwen получит доступ к Docker, процессам и файлам с правами пользователя сервера. '
-            + 'Подтверждения и запрет прямого SSH сохраняются. '
-            + 'Изменение применяется к следующему ходу; текущий процесс закрывается отдельно.',
-          label: 'Включить режим «Хост»',
-          danger: true,
-        },
-      },
-    },
-  ],
+  directSshPolicy: { enforcement: 'command-hook', note: 'Проверка перед исполнением инструмента.' },
+  settings: [directSshSetting()],
   modes: () => [
     {
       id: 'default',
@@ -183,20 +163,11 @@ const adapter: ExecutorAdapter = {
   ],
   sessionBinding: {
     authProfileId: (config) => readQwenSnapshot(config).fingerprint,
-    securityProfile: (_config, providerSettings) => qwenHostEnabled(providerSettings)
-      ? 'qwen-preview2-host' : 'qwen-preview2-bwrap-acp',
+    securityProfile: (_config, settings) => `qwen-harness-v1:ssh=${settings?.blockDirectSsh !== false}`,
   },
-  mcpStatus: () => ({ servers: [], note: 'MCP выдаётся сервером для каждого хода.' }),
+  turnFailureRules: DSH_TURN_FAILURE_RULES,
   compaction: { kind: 'summary' },
-  session: {
-    mode: 'persistent',
-    keepAlive: true,
-    limitExempt: true,
-    enabled: (spec: Record<string, unknown>) => !spec.factory && qwenHostEnabled(spec.providerSettings),
-    fingerprint: qwenLiveFingerprint,
-    open: openQwenLiveSession,
-  },
-  run: runQwenTurn,
+  run: runQwenHarness,
 };
 
 export default adapter;

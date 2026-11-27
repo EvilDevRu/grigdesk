@@ -5,7 +5,7 @@ import { createAcpClient } from '../acp/client.ts';
 import { createWorkIpc } from '../executors/workIpc.ts';
 import { factoryStatusEnvironment } from '../factoryProviderRunner.ts';
 import { helperCommand } from '../runtimePaths.ts';
-import { record } from './transport.ts';
+import { recordOrEmpty as record } from '../../../../shared/lib/objects.ts';
 
 /**
  * Статусный helper работает на хосте с выданной движком identity.

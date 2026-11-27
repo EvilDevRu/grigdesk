@@ -1,5 +1,7 @@
 # Штатные инструменты Qwen и серверный допуск
 
+> Архив Qwen Code. Действующая интеграция описана в [Qwen на DeepSeek Harness](qwen-integration-boundaries.md).
+
 Qwen Code 1.0 Preview.2 получает `managed-settings.json` с правилом `ask` для всех
 инструментов. CLI запрашивает разрешение через `session/request_permission`.
 Перед выдачей разрешения GrigDesk проверяет имя `_meta.qwen.toolName`, аргументы

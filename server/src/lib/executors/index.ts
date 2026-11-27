@@ -175,6 +175,7 @@ import type { ChatSpeed, ChatSpeedCapability } from '../../../../shared/chat/cha
 import path from 'node:path';
 import { accessProfileAdapter } from '../accessProfiles/adapter.ts';
 import type { AccessCapability } from '../accessProfiles/types.ts';
+import type { BrowserCredentialCapability } from '../executorCredentials.ts';
 
 import type { WorkdirCapability } from '../../../../shared/chat/chatWorkdir.ts';
 import type { WorkdirValidator } from '../chat/workdir.ts';
@@ -416,6 +417,7 @@ export interface ExecutorAdapter {
   directSshPolicy?: unknown;
   settings?: unknown;
   credentials?: unknown;
+  browserCredentials?: BrowserCredentialCapability;
   nativeSettings?: NativeSettingsCapability;
   prepareRuntime?: (
     config: unknown,

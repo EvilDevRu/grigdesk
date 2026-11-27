@@ -33,16 +33,6 @@ export function providerSettingConfirmation(
 } | undefined {
   const confirmation = value ? field.confirm?.on : field.confirm?.off;
 
-  if (providerId === 'qwen' && field.id === 'allowHostAccess' && value === true && confirmation) {
-    const message = localeMessage(locale);
-
-    return {
-      ...confirmation,
-      text: message('settings.qwenHostAccessConfirm'),
-      label: message('settings.qwenEnableHostAccess'),
-    };
-  }
-
   if (!confirmation || !BUILTIN_PROVIDERS.has(providerId) || field.id !== 'blockDirectSsh' || value) {
     return confirmation;
   }
@@ -117,6 +107,12 @@ export function localizeProviderMetadata(entry: ProviderEntry, locale = 'ru'): P
         `settings.builtinProviders.${entry.id}.distribution.label`, {}, entry.distribution.label),
       authHint: entry.distribution.authHint === undefined ? undefined
         : localizeProviderText(entry.id, entry.distribution.authHint, locale),
+      ...(entry.distribution.problem ? {
+        problem: {
+          ...entry.distribution.problem,
+          message: localizeProviderText(entry.id, entry.distribution.problem.message, locale),
+        },
+      } : {}),
     } : undefined,
     credentials: entry.credentials?.map((field) => {
       const key = `settings.builtinProviders.${entry.id}.credentials.${field.env}`;
@@ -130,6 +126,10 @@ export function localizeProviderMetadata(entry: ProviderEntry, locale = 'ru'): P
           label: translator.t(locale, `${key}.options.${option.value}.label`, {}, option.label),
           hint: option.hint === undefined ? undefined
             : translator.t(locale, `${key}.options.${option.value}.hint`, {}, option.hint),
+          ...(option.group ? { group: {
+            ...option.group,
+            label: translator.t(locale, `${key}.groups.${option.group.id}`, {}, option.group.label),
+          } } : {}),
         })),
       };
     }),

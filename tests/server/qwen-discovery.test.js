@@ -10,8 +10,8 @@ import { QWEN_KEY, qwenAdapter, qwenFixture } from '../helpers/qwenFixture.mjs';
  * Удаление исходного settings повторяет чистую установку, а не подготовленный конфиг.
  * Каждый запрос каталога подменён; реальные ключи и внешние сервисы не используются.
  */
-async function cleanInstall(t, native = false) {
-  const fixture = await qwenFixture(t, { native, settings: {} });
+async function cleanInstall(t) {
+  const fixture = await qwenFixture(t, { settings: {} });
 
   await rm(fixture.file);
   delete process.env.GRIGDESK_QWEN_SERVICE;
@@ -20,7 +20,7 @@ async function cleanInstall(t, native = false) {
 }
 
 test('qwen-clean-install-discovers-and-refreshes-live-models-without-source-settings', async (t) => {
-  const fixture = await cleanInstall(t, true);
+  const fixture = await cleanInstall(t);
   const adapter = await qwenAdapter();
   const requests = [];
   const data = [{
@@ -46,7 +46,7 @@ test('qwen-clean-install-discovers-and-refreshes-live-models-without-source-sett
     fetch: async () => assert.fail('Ход использует уже полученный каталог'),
   });
 
-  assert.equal(snapshot.settings.modelProviders.openai[0].envKey, 'DASHSCOPE_API_KEY');
+  assert.equal(snapshot.models[0].entry.envKey, 'DASHSCOPE_API_KEY');
   assert.equal(JSON.stringify(snapshot).includes(QWEN_KEY), false);
   assert.equal(JSON.stringify(snapshot).includes('ignored-inline-key'), false);
   assert.equal(adapter.auth(fixture.config).available, true);
@@ -55,7 +55,6 @@ test('qwen-clean-install-discovers-and-refreshes-live-models-without-source-sett
 
   const refreshed = await adapter.catalog(fixture.config, { fetch });
 
-  assert.equal((await adapter.probe(fixture.config)).ok, true);
   assert.deepEqual(refreshed.map((entry) => entry.id),
     ['new-coder(openai)', 'appeared-after-install(openai)']);
   assert.equal(requests.length, 2, 'Обновление каталога не застревает в прежней копии');
@@ -94,12 +93,43 @@ test('qwen-service-and-key-isolate-discovery-and-auth-requires-secret', async (t
   assert.equal(urls.length, 3, 'Отсутствующий ключ не отправляется в сеть');
 });
 
+test('каждый регион QwenCloud использует только адрес выпуска ключа', async (t) => {
+  const fixture = await cleanInstall(t);
+  const regions = {
+    'qwencloud-intl': 'ap-southeast-1',
+    'qwencloud-cn-beijing': 'cn-beijing',
+    'qwencloud-eu-central-1': 'eu-central-1',
+    'qwencloud-cn-hongkong': 'cn-hongkong',
+    'qwencloud-ap-northeast-1': 'ap-northeast-1',
+    'qwencloud-us-east-1': 'us-east-1',
+  };
+
+  for (const [service, region] of Object.entries(regions)) {
+    process.env.GRIGDESK_QWEN_SERVICE = service;
+
+    const baseUrl = `https://${region}.maas.qwencloudapi.com/compatible-mode/v1`;
+    const urls = [];
+    const snapshot = await resolveQwenSnapshot(fixture.config, {
+      fetch: async (url, init) => {
+        urls.push(url);
+        assert.equal(init.headers.Authorization, `Bearer ${QWEN_KEY}`);
+        assert.equal(init.redirect, 'error');
+
+        return Response.json({ data: [{ id: 'fixture-model' }] });
+      },
+    });
+
+    assert.deepEqual(urls, [`${baseUrl}/models`]);
+    assert.equal(snapshot.models[0].entry.baseUrl, baseUrl);
+  }
+});
+
 /**
  * Individual Plan QwenCloud использует собственный endpoint, а не Alibaba Coding Plan.
  * Полный ответ API проходит native-подтверждение без общего семейства для разных моделей.
  */
 test('qwencloud-token-plan-preserves-qwen4-and-full-live-model-list', async (t) => {
-  const fixture = await cleanInstall(t, true);
+  const fixture = await cleanInstall(t);
   const adapter = await qwenAdapter();
   const ids = ['qwen4-max-preview', 'qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-plus', 'auto'];
   const urls = [];
@@ -125,9 +155,12 @@ test('qwen-discovery-refusal-is-visible-and-never-switches-service', async (t) =
   const adapter = await qwenAdapter();
   let calls = 0;
 
+  process.env.GRIGDESK_QWEN_SERVICE = 'qwencloud-eu-central-1';
+
   await assert.rejects(resolveQwenSnapshot(fixture.config, {
-    fetch: async () => {
+    fetch: async (url) => {
       calls += 1;
+      assert.match(url, /^https:\/\/eu-central-1\.maas\.qwencloudapi\.com\//u);
 
       return new Response(QWEN_KEY, { status: 401 });
     },
@@ -201,7 +234,7 @@ test('qwen-discovery-preserves-existing-provider-config-and-does-not-commit-stal
 });
 
 test('qwen-discovery-marks-nonchat-and-captures-created-without-leaking-into-cli-settings', async (t) => {
-  const fixture = await cleanInstall(t, true);
+  const fixture = await cleanInstall(t);
   const adapter = await qwenAdapter();
   const data = [
     { id: 'qwen3.8-max', created: 1760000000 },
@@ -218,7 +251,7 @@ test('qwen-discovery-marks-nonchat-and-captures-created-without-leaking-into-cli
   assert.equal(byId.get('qwen3.8-max(openai)').createdAt, new Date(1760000000 * 1000).toISOString());
   assert.equal(byId.get('qwen3.8-max(openai)').nonChat, undefined);
   assert.equal(byId.get('wan3.0-video(openai)').nonChat, true);
-  assert.match(byId.get('wan3.0-video(openai)').nonChatReason, /видео/u);
+  assert.match(byId.get('wan3.0-video(openai)').nonChatReason.reason, /видео/u);
   assert.equal(byId.get('qwen-audio-3.0-tts-plus(openai)').nonChat, true);
   assert.equal(byId.get('image-route(openai)').nonChat, true);
   assert.match(byId.get('image-route(openai)').nonChatReason, /нетекстовый/u);
@@ -227,7 +260,7 @@ test('qwen-discovery-marks-nonchat-and-captures-created-without-leaking-into-cli
   const snapshot = await resolveQwenSnapshot(fixture.config, {
     fetch: async () => assert.fail('Каталог уже получен и закэширован'),
   });
-  const serialized = JSON.stringify(snapshot.settings);
+  const serialized = JSON.stringify(snapshot.models.map((entry) => entry.entry));
 
   assert.equal(serialized.includes('nonChat'), false);
   assert.equal(serialized.includes('createdAt'), false);

@@ -55,11 +55,9 @@ Transient-юнит получает `DEEPSEEK_API_KEY` и `ZAI_API_KEY` толь
 
 ## Проверки
 
-Qwen использует внешний npm CLI и собственный host-wrapper. Каталог берётся из
-`modelProviders` с подтверждением native ids, без pinned-списка моделей; неизвестные
-efforts не подменяются ступенями. Карточка чата и наличие shell-модуля ещё не доказывают
-готовность узла: status, never и файловые границы проверяются отдельным запуском.
-Контракт и оставшиеся границы проверки — [Qwen Code](../../engine/qwen.md).
+Qwen использует общий бинарник DeepSeek Harness и helper `qwen-runner`.
+Параметры моделей берутся из каталога выбранного сервиса.
+[Контракт Qwen в конвейере](../../engine/qwen.md).
 
 - `tests/server/runners-catalog.test.js` — обнаружение модулей, включая DeepSeek.
 - `tests/server/factory-runner-override.test.js` — назначение DeepSeek, границы

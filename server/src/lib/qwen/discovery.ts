@@ -60,6 +60,10 @@ function automaticModels(body: unknown, baseUrl: string): Record<string, unknown
     const architecture = isRecord(entry.architecture) ? entry.architecture : {};
     const outputs = architecture.output_modalities;
 
+    if (Array.isArray(architecture.input_modalities) && architecture.input_modalities.includes('image')) {
+      model.generationConfig = { modalities: { image: true } };
+    }
+
     if (Array.isArray(outputs) && !outputs.includes('text')) {
       model.nonChat = true;
       model.nonChatReason = 'Сервис объявил нетекстовый вывод модели';

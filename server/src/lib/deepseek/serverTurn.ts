@@ -37,6 +37,9 @@ type PermissionAnswer = {
 };
 
 export interface DeepSeekServerTurnOptions {
+  promptImages?: readonly import('./serverClient.ts').DeepSeekPromptImage[];
+  readSteerImages?: (paths: readonly string[]) => Promise<import('./serverClient.ts').DeepSeekPromptImage[]>;
+  collectTurnTokens?: boolean;
   bin: string;
   runtime?: DeepSeekRuntimeDescriptor;
   overlayPath: string;
@@ -494,6 +497,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
     let descendantTokens = 0;
     let lastRootTokens = 0;
     let lastRootInfo: Record<string, unknown> = {};
+    const measurements = new Map<string, { inputTokens: number; outputTokens: number }>();
     const reportProgress = (tokens: number, info: Record<string, unknown>) => {
       lastRootTokens = tokens;
       lastRootInfo = info;
@@ -580,6 +584,13 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
 
         const input = usage.inputTokens;
         const validInput = typeof input === 'number' && Number.isFinite(input) && input >= 0;
+
+        if (options.collectTurnTokens && validInput
+          && typeof usage.outputTokens === 'number' && Number.isFinite(usage.outputTokens)
+          && usage.outputTokens >= 0) {
+          measurements.set(attempt, { inputTokens: prompt, outputTokens: usage.outputTokens });
+        }
+
         const context = validInput ? normalizeContextUsage({
           contextTokens: prompt,
           contextMetric: 'deepseek-web-usage',
@@ -881,7 +892,9 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       promptAttempted = true;
       await waitForDshOperation(
         variant?.startTurn?.(server.client, sessionId, operationSignal)
-          ?? server.client.prompt(sessionId, options.message, randomUUID(), 'queue', operationSignal),
+          ?? server.client.prompt(
+            sessionId, options.message, randomUUID(), 'queue', operationSignal, options.promptImages,
+          ),
         operationSignal,
       );
 
@@ -894,7 +907,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
          * Уточнение уходит в идущий ход как steer: DSH вставляет его в следующий шаг того же
          * хода. Закрытый ход и ожидание ответа на вопрос отказывают словами исполнителя.
          */
-        async deliver({ messageId, text }) {
+        async deliver({ messageId, text, images }) {
           if (finished || options.signal?.aborted) {
             return {
               ok: false,
@@ -905,8 +918,13 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
           if (awaitingAnswer) {
             return { ok: false, code: 'awaiting_answer', message: 'Агент ждёт ответа на вопрос.' };
           }
+
           try {
-            await server.client.prompt(sessionId, text, messageId, 'steer');
+            const content = images?.length
+              ? await options.readSteerImages?.(images.map((image) => image.path)) : undefined;
+
+            await server.client.prompt(sessionId, text, messageId, 'steer', options.signal, content);
+
             return { ok: true, state: 'forwarded' };
           } catch (error) {
             const value = error as DeepSeekWebError;
@@ -934,12 +952,21 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       await observer?.drain();
       await Promise.all([...writes]);
 
+      let inputTokens = 0;
+      let outputTokens = 0;
+
+      for (const sample of measurements.values()) {
+        inputTokens += sample.inputTokens;
+        outputTokens += sample.outputTokens;
+      }
+
       const result = {
         ...lastContextUsage,
         reply: deliveryFailure || reply,
         assistantMessageId: deliveryFailure || !replyMessageId ? '' : storageMessageId(replyMessageId),
         sessionId,
         steps: sink.steps,
+        ...(inputTokens || outputTokens ? { turnTokens: { inputTokens, outputTokens } } : {}),
         ...(actualModel ? { actualModel } : {}),
         ...(deliveryFailure ? {
           deliveryFailure: true,

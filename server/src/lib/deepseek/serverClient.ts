@@ -169,13 +169,14 @@ export class DeepSeekWebClient {
    */
   async prompt(
     sessionId: string, text: string, requestId: string, mode: 'queue' | 'steer', signal?: AbortSignal,
+    images: readonly DeepSeekPromptImage[] = [],
   ) {
     return this.rpc('session/prompt', {
       request: {
         requestId,
         sessionId,
         mode,
-        content: [{ type: 'text', text }],
+        content: [{ type: 'text', text }, ...images],
       },
     }, 30_000, signal) as Promise<{ accepted: true }>;
   }
@@ -187,4 +188,10 @@ export class DeepSeekWebClient {
   async answerEvent(clientId: string, eventId: string, outcome: { kind: string; value?: unknown }) {
     return this.rpc('$events/result', { clientId, eventId, outcome }, 30_000);
   }
+}
+
+export interface DeepSeekPromptImage {
+  type: 'image';
+  mediaType: string;
+  data: string;
 }

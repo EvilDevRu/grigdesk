@@ -22,7 +22,7 @@ function qwenEntry() {
   return {
     ...structuredClone(data.providers.providers[0]),
     id: 'qwen',
-    name: 'Qwen Code',
+    name: 'Qwen',
     type: 'universal',
     available: true,
     authLabel: Object.values(metadata?.auth ?? {})[0] || 'Настройте API-ключ.',
@@ -98,7 +98,18 @@ test('qwen-ru-en-metadata-and-credential-draft', async (t) => {
   assert.equal(input.element.value, '');
   assert.match(input.attributes('placeholder'), /6789/);
   await input.setValue('synthetic-private-draft');
-  await wrapper.get('select[aria-label="Сервис API и регион"]').setValue('qwencloud-intl');
+
+  const service = wrapper.get('select[aria-label="Сервис API и регион"]');
+  const regionGroup = service.get('optgroup[data-group-key="qwencloud-api"]');
+
+  assert.equal(service.get('option[value="qwencloud-token"]').text(), 'QwenCloud Token Plan');
+  assert.equal(service.get('option[value="qwencloud-token"]').element.parentElement?.tagName, 'SELECT');
+  assert.equal(regionGroup.attributes('label'), 'QwenCloud с оплатой по API');
+  assert.deepEqual(regionGroup.findAll('option').map((option) => option.text()),
+    ['Сингапур', 'Пекин', 'Франкфурт', 'Гонконг', 'Токио', 'Виргиния']);
+  await service.setValue('qwencloud-eu-central-1');
+  assert.match(wrapper.get('button[aria-label="Сервис API и регион"]').text(),
+    /QwenCloud с оплатой по API — Франкфурт/u);
   assert.equal(writes.length, 0);
   assert.equal(JSON.stringify(h.settings.$state).includes('synthetic-private-draft'), false);
   await h.module.localeAdapter.setUiLanguage('en');
@@ -119,8 +130,9 @@ test('qwen-ru-en-metadata-and-credential-draft', async (t) => {
 
   assert.match(planHint, /Individual Plan.*qwencloud.com/);
   assert.doesNotMatch(planHint, /[А-Яа-яЁё]/u);
+  assert.equal(regionGroup.attributes('label'), 'QwenCloud pay-as-you-go');
   assert.equal(wrapper.get('select[aria-label="API service and region"]').element.value,
-    'qwencloud-intl', 'Смена языка сохраняет выбранный сервис');
+    'qwencloud-eu-central-1', 'Смена языка сохраняет выбранный сервис');
   assert.equal(english.models[0].name, 'Моя внешняя модель');
   assert.equal(wrapper.get(`[aria-label="${english.credentials[0].label}"]`).element.value,
     'synthetic-private-draft', 'Смена языка сохраняет приватный draft');
@@ -131,7 +143,7 @@ test('qwen-ru-en-metadata-and-credential-draft', async (t) => {
   await h.settings.apply();
   assert.deepEqual(writes.at(-1), { values: {
     DASHSCOPE_API_KEY: 'synthetic-private-draft',
-    GRIGDESK_QWEN_SERVICE: 'qwencloud-intl',
+    GRIGDESK_QWEN_SERVICE: 'qwencloud-eu-central-1',
   } });
   await h.module.localeAdapter.setUiLanguage('ru');
   await h.flushPromises();
@@ -149,39 +161,19 @@ test('qwen-quota-message-describes-integration-support-in-both-languages', () =>
   assert.doesNotMatch(view.message, /CLI/);
 });
 
-test('Qwen: установить Preview.2 из карточки и повторить после сетевого отказа', async (t) => {
+test('Qwen скрывает старое npm-обновление в карточке общего Harness', async (t) => {
   const entry = qwenEntry();
-  const installUrl = '/api/providers/qwen/install-distribution';
-  let attempts = 0;
 
-  entry.installed = false;
-  entry.version = '';
   entry.distribution = {
-    label: 'Qwen Code 1.0 Preview.2',
+    label: 'DeepSeek Harness',
     managed: true,
-    canInstall: true,
-    ready: false,
+    ready: true,
+    runtimeVersion: '0.2.3-alpha.2',
   };
+  entry.version = '0.2.3-alpha.2';
 
   const h = await i18nComponent(t, {
-    fetch: async (url) => {
-      if (String(url) === installUrl) {
-        attempts += 1;
-
-        if (attempts === 1) {
-          return new Response('{"error":"fixture refusal"}', { status: 502 });
-        }
-
-        entry.installed = true;
-        entry.version = '1.0.0-preview.2';
-        entry.distribution.ready = true;
-
-        return new Response('{"ok":true}');
-      }
-
-      return new Response(JSON.stringify(String(url).split('?')[0] === '/api/providers'
-        ? { providers: [entry] } : {}));
-    },
+    fetch: async () => Response.json({ providers: [entry] }),
   });
   const providers = h.module.useProvidersStore(h.pinia);
 
@@ -199,19 +191,10 @@ test('Qwen: установить Preview.2 из карточки и повтор
     props: { active: true },
     global: { plugins: [h.pinia] },
   });
-  const installButton = () => page.findAll('button').find((button) => button.text() === 'Установить');
 
   t.after(() => page.unmount());
   await h.flushPromises();
-  await installButton().trigger('click');
-  await h.flushPromises();
-  assert.match(page.text(), /Установка не завершилась/);
-  await installButton().trigger('click');
-  await h.flushPromises();
-  assert.equal(attempts, 2);
-  assert.match(page.text(), /1\.0\.0-preview\.2/);
-  assert.doesNotMatch(page.text(), /Установка не завершилась/);
-  assert.equal(installButton(), undefined);
+  assert.doesNotMatch(page.text(), /Установить/);
 
   const installation = h.pinia._s.get('provider-install');
   const oldJob = job({
@@ -232,46 +215,101 @@ test('Qwen: установить Preview.2 из карточки и повтор
   assert.equal(installation.applySnapshot(snapshot(null, 1, { qwen: oldJob })), true);
   await h.flushPromises();
   assert.equal(installation.snapshot.recent.qwen.after, '0.27.3');
-  assert.match(page.text(), /1\.0\.0-preview\.2/);
+  assert.match(page.text(), /0\.2\.3-alpha\.2/);
   assert.doesNotMatch(page.text(), /0\.27\.[23]|Команда доступна в новом терминале/u);
+
+  const russian = messages.ru.settings.builtinProviderText.qwen.harnessOutdated;
+  const english = messages.en.settings.builtinProviderText.qwen.harnessOutdated;
+
+  providers.providers[0].distribution = {
+    ...entry.distribution,
+    ready: false,
+    problem: { message: russian },
+  };
+  await h.flushPromises();
+  assert.ok(page.text().includes(russian));
+  await h.module.localeAdapter.setUiLanguage('en');
+  await h.flushPromises();
+  assert.ok(page.text().includes(english));
 });
 
-test('Qwen Host: ручное подтверждение, Apply, отказ и повтор на английском', async (t) => {
-  const entry = qwenEntry();
+test('Мастер QwenCloud предлагает действия со ссылкой и сохраняет ключ после входа', async (t) => {
+  const entry = {
+    ...qwenEntry(),
+    browserCredentials: { name: 'QwenCloud', origin: 'https://account.qwencloud.com' },
+  };
   const writes = [];
-  let refusing = true;
-
-  entry.settings.push({
-    id: 'allowHostAccess',
-    kind: 'toggle',
-    value: false,
-    label: 'Режим «Хост»',
-    confirm: { on: {
-      text: 'Доступ к хосту',
-      label: 'Включить',
-      danger: true,
-    } },
-  });
-
+  const copied = [];
+  const signInUrl = 'https://account.qwencloud.com/test-approval';
+  const { promise: approval, resolve: approve } = Promise.withResolvers();
+  const newKey = 'sk-sp-synthetic.key+4567';
+  let clipboardAllowed = false;
   const h = await i18nComponent(t, {
+    prepareWindow(win) {
+      const clipboard = Object.getOwnPropertyDescriptor(win.navigator, 'clipboard');
+
+      Object.defineProperty(win.navigator, 'clipboard', {
+        configurable: true,
+        value: {
+          async writeText(value) {
+            if (!clipboardAllowed) {
+              throw new Error('Clipboard unavailable');
+            }
+
+            copied.push(value);
+          },
+        },
+      });
+      t.after(() => {
+        if (clipboard) {
+          Object.defineProperty(win.navigator, 'clipboard', clipboard);
+        } else {
+          delete win.navigator.clipboard;
+        }
+      });
+    },
     fetch: async (url, init = {}) => {
-      if (String(url) === '/api/providers/qwen/settings' && init.method === 'POST') {
-        const body = JSON.parse(init.body);
+      const route = new URL(String(url), 'http://localhost');
 
-        writes.push(body);
+      if (route.pathname === '/api/providers/qwen/browser-credentials') {
+        const input = JSON.parse(init.body);
 
-        if (refusing) {
-          return new Response(JSON.stringify({ error: 'fixture Host refusal' }), { status: 500 });
+        writes.push(input);
+
+        if (input.action === 'start') {
+          return Response.json({
+            state: 'open',
+            attemptId: 'test-attempt',
+            url: signInUrl,
+            retryMs: 1,
+          });
         }
 
-        entry.settings.at(-1).value = true;
+        if (input.action === 'poll') {
+          await approval;
 
-        // Серверный контракт saveSetting: ответ несёт обновлённый массив settings,
-        // иначе сессия не получает подтверждённое значение и сохраняет dirty.
-        return new Response(JSON.stringify({ ok: true, settings: entry.settings }));
+          return Response.json({
+            state: 'ready',
+            keys: [{
+              id: 'saved-key',
+              preview: 'sk-sp-…6789',
+              current: true,
+            }],
+          });
+        }
+
+        if (input.key === 'rejected synthetic key') {
+          return Response.json({ error: 'invalid_key' }, { status: 400 });
+        }
+
+        return Response.json({ state: 'saved' });
       }
 
-      return new Response(JSON.stringify(String(url) === '/api/providers' ? { providers: [entry] } : {}));
+      if (route.pathname === '/api/providers') {
+        return Response.json({ providers: [entry] });
+      }
+
+      return Response.json({});
     },
   });
   const providers = h.module.useProvidersStore(h.pinia);
@@ -281,59 +319,95 @@ test('Qwen Host: ручное подтверждение, Apply, отказ и �
   h.settings.setAuthenticated(true);
   h.settings.requestOpen({ pageId: 'agents.providers', entityId: 'qwen' });
 
-  const page = h.mount(h.module.ProviderPage, {
+  const wrapper = h.mount(h.module.ProviderPage, {
     attachTo: h.win.document.querySelector('#mount'),
     props: { active: true },
     global: { plugins: [h.pinia] },
   });
-  const dialog = h.mount(h.module.UiDialogHost, {
-    attachTo: h.win.document.body,
-    global: { plugins: [h.pinia] },
-  });
 
-  t.after(() => {
-    dialog.unmount();
-    page.unmount();
-  });
+  t.after(() => wrapper.unmount());
   await h.flushPromises();
-  h.settings.selectPage('agents.providers', 'qwen', 'parameters');
+  h.settings.selectPage('agents.providers', 'qwen', 'access');
   await h.flushPromises();
 
-  const toggle = page.get('[data-ordinary="allowHostAccess"] [role="switch"]');
+  const trigger = wrapper.findAll('button').find((button) => button.text() === 'Подключить QwenCloud');
 
-  await toggle.setValue(true);
+  assert.ok(trigger);
+  await trigger.trigger('click');
   await h.flushPromises();
-  assert.match(h.win.document.body.textContent, /Docker/);
 
-  const cancel = [...h.win.document.querySelectorAll('.ui-dialog-host .ui-dialog__footer button')][0];
+  const dialog = h.win.document.querySelector('[role="dialog"]');
+  const findButton = (name) => [...dialog.querySelectorAll('button')].find((button) =>
+    button.textContent.trim() === name);
+  const link = dialog.querySelector('a');
 
-  cancel.click();
+  assert.match(dialog.textContent, /Вход в аккаунт/u);
+  assert.equal(link.textContent.trim(), 'Открыть ссылку');
+  assert.equal(link.href, signInUrl);
+  assert.equal(link.target, '_blank');
+  assert.deepEqual(copied, []);
+  findButton('Скопировать ссылку').click();
   await h.flushPromises();
-  assert.equal(h.settings.getIntent('providerSettings:qwen', 'allowHostAccess'), undefined);
-  assert.equal(writes.length, 0);
-  await h.module.localeAdapter.setUiLanguage('en');
-  await h.flushPromises();
-  assert.match(page.text(), /Host mode/);
-  await toggle.setValue(true);
-  await h.flushPromises();
-  assert.match(h.win.document.body.textContent, /Enable Host mode/);
 
-  const accept = [...h.win.document.querySelectorAll('.ui-dialog-host .ui-dialog__footer button')].at(-1);
+  const linkInput = dialog.querySelector('input[readonly]');
 
-  accept.click();
+  assert.equal(linkInput.value, signInUrl);
+  assert.equal(linkInput.selectionEnd, signInUrl.length);
+  clipboardAllowed = true;
+  findButton('Скопировать ссылку').click();
   await h.flushPromises();
-  assert.equal(writes.length, 0, 'Подтверждение изменяет draft, не сохраняет преждевременно');
-  await h.settings.apply();
-  assert.match(page.text(), /fixture Host refusal/);
-  assert.equal(writes.length, 1);
-  assert.deepEqual(writes[0], {
-    settingId: 'allowHostAccess',
-    value: true,
-    confirmed: true,
-  });
-  refusing = false;
-  await h.settings.apply();
+  assert.deepEqual(copied, [signInUrl]);
+  assert.match(dialog.textContent, /Ссылка скопирована/u);
+
+  approve();
+  await new Promise((resolve) => setTimeout(resolve, 25));
   await h.flushPromises();
-  assert.equal(writes.length, 2);
-  assert.equal(h.settings.snapshot.dirtyCount, 0);
+
+  const select = dialog.querySelector('form select');
+
+  assert.match(dialog.textContent, /Доступ к модели/u);
+  assert.ok(select);
+  assert.equal(select.value, 'saved-key');
+  assert.match(select.textContent, /sk-sp-…6789/u);
+  assert.equal(dialog.querySelector('form input[type="password"]'), null);
+
+  const connect = findButton('Подключить');
+
+  assert.ok(connect);
+  findButton('Ввести новый ключ').click();
+  await h.flushPromises();
+  assert.equal(connect.disabled, true);
+
+  const input = dialog.querySelector('form input[type="password"]');
+  const enterKey = async (value) => {
+    input.value = value;
+    input.dispatchEvent(new h.win.Event('input', { bubbles: true }));
+    await h.flushPromises();
+  };
+
+  await enterKey('rejected synthetic key');
+  connect.click();
+  await h.flushPromises();
+  assert.equal(input.getAttribute('aria-invalid'), 'true');
+  assert.match(dialog.querySelector('form [role="alert"]').textContent, /API-ключ одной строкой/u);
+
+  await enterKey(newKey);
+  assert.equal(dialog.querySelector('form [role="alert"]'), null);
+  connect.click();
+  await h.flushPromises();
+
+  assert.deepEqual(writes, [
+    { action: 'start' },
+    { action: 'poll', attemptId: 'test-attempt' },
+    {
+      action: 'save',
+      attemptId: 'test-attempt',
+      key: 'rejected synthetic key',
+    },
+    {
+      action: 'save',
+      attemptId: 'test-attempt',
+      key: newKey,
+    },
+  ]);
 });

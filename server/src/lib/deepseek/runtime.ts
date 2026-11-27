@@ -55,7 +55,7 @@ interface DeepSeekConfig extends DeepSeekRuntimeConfig {
   rootDir?: string;
 }
 
-interface DeepSeekMcpServer {
+export interface DeepSeekMcpServer {
   name: string;
   command: string;
   args: string[];
@@ -153,6 +153,8 @@ export async function prepareDeepSeekLaunch({
   nativeSettings,
   runtime: preparedRuntime,
   toolPermissions,
+  modelRoute,
+  journalProvider = 'deepseek',
 }: {
   config: DeepSeekConfig;
   cwd: string;
@@ -167,6 +169,8 @@ export async function prepareDeepSeekLaunch({
   nativeSettings?: PreparedNativeSettings;
   runtime?: import('./runtimeProcess.ts').DeepSeekRuntimeDescriptor;
   toolPermissions?: import('./profile.ts').DeepSeekLaunchFilesOptions['toolPermissions'];
+  modelRoute?: import('./profile.ts').HarnessModelRoute;
+  journalProvider?: 'deepseek' | 'qwen';
 }) {
   const runtime = preparedRuntime || await resolveDeepSeekRuntimeAsync(config);
   const runtimeHome = runtime.kind !== 'binary' && runtime.buildId
@@ -176,7 +180,7 @@ export async function prepareDeepSeekLaunch({
   const launchDir = path.join(chatDir, 'turns', randomUUID());
 
   if (runtime.kind === 'binary') {
-    const legacyBuildId = await installedLegacyBuildId(config);
+    const legacyBuildId = journalProvider === 'deepseek' ? await installedLegacyBuildId(config) : undefined;
 
     if (legacyBuildId) {
       await adoptLegacyChatHome({
@@ -189,7 +193,7 @@ export async function prepareDeepSeekLaunch({
       });
     }
 
-    await ensureHarnessChatHome(dshHome, 'deepseek');
+    await ensureHarnessChatHome(dshHome, journalProvider);
   } else {
     await ensurePrivateDir(dshHome);
 
@@ -240,6 +244,7 @@ export async function prepareDeepSeekLaunch({
     mcpServers,
     nativeSettingsDocument,
     toolPermissions,
+    modelRoute,
     hooks: {
       bashToolName: DEEPSEEK_BASH_TOOL,
       ssh: providerSettings?.blockDirectSsh !== false,

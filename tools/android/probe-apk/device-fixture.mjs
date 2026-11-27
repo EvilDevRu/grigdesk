@@ -1,5 +1,5 @@
-// Автономная loopback-фикстура для DEVICE-пробы 3a (образец qwenNativeFixture.mjs,
-// без импортов репозитория — запускается настоящим Bionic Node на устройстве).
+// Автономная loopback-фикстура для DEVICE-пробы 3a (без импортов репозитория —
+// запускается настоящим Bionic Node на устройстве).
 // Настоящий Qwen CLI видит только этот локальный OpenAI-compatible API с
 // синтетическим ключом; ответы несут уникальную метку probe-3a-<runId>.
 // Запуск: libnode.so device-fixture.mjs --port 47900 --run-id probe-3a-1

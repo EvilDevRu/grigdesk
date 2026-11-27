@@ -9,7 +9,6 @@ import { readHarnessSkillCommands } from '../../server/src/lib/deepseek/skillCom
 import deepseek from '../../server/src/lib/executors/deepseek.ts';
 import { createGlmAdapter } from '../../server/src/lib/executors/glm.ts';
 import qwen from '../../server/src/lib/executors/qwen.ts';
-import { resolveQwenSkills } from '../../server/src/lib/qwen/skills.ts';
 import { artifactsPath } from '../../shared/runtime/dataHome.ts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -90,7 +89,7 @@ test('Harness соблюдает user-invocable и строгую граммат
   assert.deepEqual(await readHarnessSkillCommands({ home: path.join(f.home, 'missing') }), []);
 });
 
-test('Qwen публикует общие bundles, ссылки и явные навыки; скрывает flat и model-only', async (t) => {
+test('Qwen публикует bundles, Markdown и ссылки из общего каталога Harness', async (t) => {
   const f = await fixture(t);
   const previousHome = process.env.HOME;
 
@@ -118,19 +117,10 @@ test('Qwen публикует общие bundles, ссылки и явные н�
 
   const commands = await qwen.commands({});
 
-  assert.deepEqual(commands.map((entry) => entry.cmd), ['/explicit', '/linked', '/split-commit']);
+  assert.deepEqual(commands.map((entry) => entry.cmd), ['/explicit', '/flat', '/linked', '/split-commit']);
   assert.ok(commands.every((entry) => entry.kind === 'skill' && entry.run === 'prompt'));
-  assert.deepEqual(await resolveQwenSkills(), { directories: [f.skills], roots: [f.skills, linked] });
-  assert.deepEqual(await resolveQwenSkills(path.join(f.home, 'missing')), { directories: [], roots: [] });
-
-  const brokenHome = path.join(f.home, 'file-catalog');
-
-  await fs.mkdir(path.join(brokenHome, '.agents'), { recursive: true });
-  await fs.writeFile(path.join(brokenHome, '.agents', 'skills'), 'Это файл, а не каталог');
-  assert.deepEqual(await resolveQwenSkills(brokenHome), { directories: [], roots: [] });
-
   await fs.rm(path.join(f.skills, 'split-commit'), { recursive: true });
-  assert.deepEqual((await qwen.commands({})).map((entry) => entry.cmd), ['/explicit', '/linked']);
+  assert.deepEqual((await qwen.commands({})).map((entry) => entry.cmd), ['/explicit', '/flat', '/linked']);
 });
 
 test('Источник grigdesk-connect-project распознаётся меню без запуска сервера', async (t) => {

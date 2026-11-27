@@ -289,14 +289,8 @@ test('MAC-LOCK-OWNER: живой владелец и совпадение startt
 
 test('MAC-CONTAINED: отказ происходит до preflight или запуска Linux-песочницы', async () => {
   const { runContainedKimi } = await import('../../server/src/lib/kimi/runtime.ts');
-  const { startQwenSandbox } = await import('../../server/src/lib/qwen/sandbox.ts');
+  const { startQwenHarness } = await import('../../server/src/lib/qwen/harnessSandbox.ts');
   const fail = () => assert.fail('Linux-песочница попыталась запуститься');
-  const qwen = {
-    mode: 'default',
-    authType: 'test',
-    cwd: '/',
-    home: '/',
-  };
 
   await assert.rejects(runContainedKimi({
     config: {
@@ -313,15 +307,7 @@ test('MAC-CONTAINED: отказ происходит до preflight или за�
     },
   }), { code: 'platform_capability_unsupported' });
 
-  const snapshot = {
-    models: [],
-    settings: {},
-    fingerprint: '',
-    envKeys: [],
-    automatic: false,
-  };
-
-  await assert.rejects(startQwenSandbox({}, snapshot, qwen), {
+  await assert.rejects(startQwenHarness({} as never, {} as never), {
     code: 'platform_capability_unsupported',
   });
 });

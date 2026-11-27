@@ -825,8 +825,6 @@
   "blockDirectSshHint": "Закрывает прямой SSH для кооперативного агента; это не same-uid изоляция.",
   "allowDirectSsh": "Разрешить прямой SSH",
   "allowDirectSshConfirm": "Агент сможет запускать прямые SSH-клиенты с правами процесса GrigDesk. Режим прав Bash не заменяет этот запрет. Подтверждений и журнала SSH-инструмента не будет.",
-  "qwenHostAccessConfirm": "Qwen получит доступ к Docker, процессам и файлам с правами пользователя сервера. Подтверждения и запрет прямого SSH сохраняются. Изменение применяется к следующему ходу; текущий процесс закрывается отдельно.",
-  "qwenEnableHostAccess": "Включить режим «Хост»",
   "installStage": {
     "fetching": "Скачивание из источника",
     "validating": "Проверка пакета",
@@ -1222,40 +1220,72 @@
       "auth": {
         "configured": "Ключ API настроен.",
         "missing": "Настройте API-ключ.",
-        "settingsFailed": "Qwen: не удалось прочитать настройки моделей. Проверьте конфигурацию Qwen Code.",
-        "incompatible": "Qwen Code несовместим с GrigDesk. Обновите или переустановите Qwen Code в разделе «Обзор».",
+        "settingsFailed": "Qwen: не удалось прочитать настройки моделей. Проверьте конфигурацию Qwen.",
+        "incompatible": "Для Qwen нужен DeepSeek Harness с llm-pi-ai.",
         "sandboxMissing": "Qwen: недоступна песочница для запуска. На сервере Linux требуется установленный bwrap.",
-        "catalogFailed": "Qwen Code не смог загрузить модели. Нажмите «Перепроверить». Если ошибка повторится, обновите или переустановите Qwen Code в разделе «Обзор».",
-        "catalogEmpty": "Qwen Code не вернул модели. Проверьте сервис и ключ на вкладке «Доступ», затем нажмите «Перепроверить»."
+        "catalogFailed": "Qwen не смог загрузить модели. Нажмите «Перепроверить».",
+        "catalogEmpty": "Qwen не вернул модели. Проверьте сервис и ключ на вкладке «Доступ», затем нажмите «Перепроверить»."
       },
       "credentials": {
+        "GRIGDESK_QWENCLOUD_PLAN_EDITION": {
+          "label": "Вид QwenCloud Token Plan",
+          "hint": "Используется при подключении QwenCloud Token Plan. По умолчанию Individual."
+        },
+        "QWENCLOUD_QUOTA_ACCESS_TOKEN": {
+          "label": "Токен кабинета QwenCloud",
+          "hint": "OAuth access token того же аккаунта для чтения квоты Individual."
+        },
+        "ALIBABA_QUOTA_CONSOLE_TOKEN": {
+          "label": "Токен кабинета Alibaba Cloud",
+          "hint": "Console token того же аккаунта и региона для чтения квоты Alibaba."
+        },
         "GRIGDESK_QWEN_SERVICE": {
           "label": "Сервис API и регион",
-          "hint": "Выберите сервис, выдавший ключ. Без выбора используется Alibaba Model Studio в Сингапуре.",
+          "hint": "Выберите сервис и, если нужен регион, укажите регион выпуска ключа. По умолчанию Alibaba Model Studio в Сингапуре.",
+          "groups": {
+            "qwencloud-api": "QwenCloud с оплатой по API",
+            "model-studio": "Alibaba Model Studio",
+            "coding-plan": "Alibaba Coding Plan"
+          },
           "options": {
             "dashscope-intl": {
-              "label": "Alibaba Model Studio — Сингапур (по умолчанию)"
+              "label": "Сингапур (по умолчанию)"
             },
             "dashscope-china": {
-              "label": "Alibaba Model Studio — Китай"
+              "label": "Китай"
             },
             "dashscope-us": {
-              "label": "Alibaba Model Studio — США"
+              "label": "США"
             },
             "qwencloud-intl": {
-              "label": "QwenCloud — Сингапур"
+              "label": "Сингапур"
+            },
+            "qwencloud-cn-beijing": {
+              "label": "Пекин"
+            },
+            "qwencloud-eu-central-1": {
+              "label": "Франкфурт"
+            },
+            "qwencloud-cn-hongkong": {
+              "label": "Гонконг"
+            },
+            "qwencloud-ap-northeast-1": {
+              "label": "Токио"
+            },
+            "qwencloud-us-east-1": {
+              "label": "Виргиния"
             },
             "coding-intl": {
-              "label": "Alibaba Coding Plan — международный",
+              "label": "Международный",
               "hint": "Подписка Alibaba Cloud. Для Individual Plan на qwencloud.com выберите QwenCloud Token Plan."
             },
             "coding-china": {
-              "label": "Alibaba Coding Plan — Китай",
+              "label": "Китай",
               "hint": "Подписка Alibaba Cloud. Для Individual Plan на qwencloud.com выберите QwenCloud Token Plan."
             },
             "qwencloud-token": {
-              "label": "QwenCloud Token Plan — Сингапур",
-              "hint": "Individual Plan и Team Plan на qwencloud.com. Используйте ключ из кабинета QwenCloud."
+              "label": "QwenCloud Token Plan",
+              "hint": "Individual Plan и Team Plan на qwencloud.com. Регион API — Сингапур."
             },
             "openrouter": {
               "label": "OpenRouter"
@@ -1452,7 +1482,14 @@
     "qwen": {
       "guard": "Проверка перед исполнением инструмента.",
       "mcp": "MCP выдаётся сервером для каждого хода.",
-      "quotaUnsupported": "Получение квот Qwen пока не поддерживается в GrigDesk."
+      "harnessOutdated": "Ранняя сборка DeepSeek Harness блокирует ходы Qwen. Обновите DeepSeek Harness.",
+      "harnessPluginMissing": "В установленном DeepSeek Harness отсутствует плагин llm-pi-ai.",
+      "harnessBinaryMissing": "Бинарник DeepSeek Harness отсутствует.",
+      "harnessProbeFailed": "Не удалось проверить DeepSeek Harness для Qwen.",
+      "harnessPermissionsMissing": "Обновите бинарник DeepSeek: установленная версия не поддерживает подтверждение действий.",
+      "sandboxUnsupported": "Qwen требует Linux с песочницей bwrap.",
+      "sandboxUnavailable": "Песочница bwrap недоступна. Проверьте её установку на сервере Linux.",
+      "quotaUnsupported": "Квота этого подключения доступна в кабинете сервиса."
     }
   },
   "kimiDirectSshExtraConfirmation": "При будущей смене contained на host разрешение останется снятым.",
@@ -1977,6 +2014,29 @@
   "accessProfilesCli": "Вход через CLI",
   "accessProfilesScope": "Активное подключение используется в чатах и конвейерах.",
   "accessProfilesImmediate": "Изменения сохраняются сразу.",
+  "browserCredentialsTitle": "Подключить {provider}",
+  "browserCredentialsSignInStep": "Вход в аккаунт",
+  "browserCredentialsStarting": "Получаем ссылку для входа…",
+  "browserCredentialsWaiting": "Подтверди вход в {provider} в браузере. После этого здесь появится выбор ключа.",
+  "browserCredentialsOpen": "Открыть ссылку",
+  "browserCredentialsCopyLink": "Скопировать ссылку",
+  "browserCredentialsLinkCopied": "Ссылка скопирована",
+  "browserCredentialsCopyFailed": "Не удалось скопировать ссылку автоматически. Скопируй её из поля.",
+  "browserCredentialsLink": "Ссылка для входа",
+  "browserCredentialsModelStep": "Доступ к модели",
+  "browserCredentialsAccountKey": "Используй ключ Token Plan из аккаунта, в который ты вошёл.",
+  "browserCredentialsModelKey": "Сохранённый ключ",
+  "browserCredentialsKeyInput": "API-ключ модели",
+  "browserCredentialsCurrentKey": "Текущий ключ {key}",
+  "browserCredentialsNewKey": "Ввести новый ключ",
+  "browserCredentialsSavedKey": "Выбрать сохранённый ключ",
+  "browserCredentialsConnect": "Подключить",
+  "browserCredentialsExpired": "Время входа истекло. Начни заново.",
+  "browserCredentialsDenied": "Вход отклонён.",
+  "browserCredentialsInvalidKey": "Выбери ключ из списка или вставь полный API-ключ одной строкой.",
+  "browserCredentialsKeyAccountConflict": "Этот ключ сохранён для другого аккаунта. Он доступен после входа в тот аккаунт.",
+  "browserCredentialsConflict": "Настройки доступа изменились. Начни подключение заново.",
+  "browserCredentialsUnavailable": "Не удалось подключиться. Повтори попытку.",
   "accessProfilesAdd": "Добавить профиль",
   "accessProfilesRetry": "Повторить",
   "accessProfilesLoading": "Загрузка профилей…",

@@ -99,6 +99,10 @@ function signalGroup(pgid: number | undefined, signal: NodeJS.Signals | 0): bool
   }
 }
 
+function terminateChild(child: ChildProcess): void {
+  child.kill('SIGTERM');
+}
+
 /**
  * Владелец создаёт отдельную process group только для своего запуска бинарника.
  * Stop подтверждает фактический выход и не выдаёт эскалацию за успешный cleanup.
@@ -108,6 +112,7 @@ export function spawnDeepSeekBinary(
   args: readonly string[],
   options: SpawnOptions = {},
   spawnProcess: typeof spawn = spawn,
+  terminate: (child: ChildProcess) => void | Promise<void> = terminateChild,
 ): OwnedDeepSeekBinary {
   const child = spawnProcess(command, [...args], { ...options, detached: true });
   const pgid = child.pid;
@@ -166,7 +171,7 @@ export function spawnDeepSeekBinary(
       // Уже отправленный через child сигнал запускает disposal без повторного TERM.
       // После снятия обработчиков launcher второй TERM оборвал бы штатный выход 0/130.
       if (signalLauncher && !child.killed && child.exitCode === null && child.signalCode === null) {
-        child.kill('SIGTERM');
+        await terminate(child);
       }
 
       if (!await waitForGone(6000)) {

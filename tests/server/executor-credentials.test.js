@@ -150,7 +150,7 @@ test('декларация отбрасывает сломанные запис�
   assert.deepEqual(await declaredCredentials(adapterWith(undefined), {}), []);
 });
 
-test('условие when и подсказки вариантов: верные сохраняются, ссылка не на выбор отбрасывается', async () => {
+test('декларация сохраняет допустимые условия, подсказки и группы вариантов', async () => {
   const declared = await declaredCredentials(adapterWith([
     {
       env: 'TEST_MODE',
@@ -161,8 +161,13 @@ test('условие when и подсказки вариантов: верные
           value: 'api',
           label: 'API',
           hint: 'Оплата по расходу.',
+          group: { id: 'metered', label: ' По расходу ' },
         },
-        { value: 'plan', label: 'План' },
+        {
+          value: 'plan',
+          label: 'План',
+          group: { id: 'bad group id', label: 'Подписки' },
+        },
       ],
     },
     {
@@ -189,6 +194,7 @@ test('условие when и подсказки вариантов: верные
       value: 'api',
       label: 'API',
       hint: 'Оплата по расходу.',
+      group: { id: 'metered', label: 'По расходу' },
     },
     { value: 'plan', label: 'План' },
   ]);
@@ -336,5 +342,13 @@ test('без входа маршрут ключей закрыт общим auth
   });
 
   assert.equal(response.statusCode, 401);
+
+  const browser = await fixture.app.inject({
+    method: 'POST',
+    url: '/api/providers/keyed-provider/browser-credentials',
+    payload: { action: 'start' },
+  });
+
+  assert.equal(browser.statusCode, 401);
   assert.equal(await fs.readFile(fixture.file, 'utf8'), '# шапка\n');
 });

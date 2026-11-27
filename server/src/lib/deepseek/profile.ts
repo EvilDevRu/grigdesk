@@ -31,6 +31,7 @@ export interface DeepSeekLaunchFilesOptions {
     env: readonly { name: string; value: string }[];
   }[];
   nativeSettingsDocument?: string;
+  modelRoute?: HarnessModelRoute;
   hooks: {
     bashToolName: string;
     ssh: boolean;
@@ -38,6 +39,14 @@ export interface DeepSeekLaunchFilesOptions {
     strictDb: boolean;
     instructions: { projectRoot: string };
   };
+}
+
+export interface HarnessModelRoute {
+  provider: string;
+  model: string;
+  config: { [key: string]: YamlValue };
+  writableRoots?: readonly string[];
+  agentsHome?: string;
 }
 
 export interface DeepSeekLaunchFiles {
@@ -276,11 +285,28 @@ export async function buildLaunchFiles(
     },
   };
   const hooksJson = `${JSON.stringify(hooksDocument, null, 2)}\n`;
+  const route = options.modelRoute;
+  const routeRows: YamlValue[] = route ? [
+    ...[
+      'llm-deepseek', 'llm-deepseek-account', 'session-title-llm', 'web-search-deepseek',
+      'schedule', 'goal-round-driver', 'tool-jobs', 'tool-workflow', 'workflow-worker-thread',
+      'subagent-spawn-in-process', 'subagent-fork-in-process',
+    ].map((id) => ({ id, disabled: true })),
+    ...route.agentsHome ? [{ id: 'skill-filesystem', config: { agentsHome: route.agentsHome } }] : [],
+    { id: options.transport === 'web' ? 'agent-default-model' : 'acp', config: {
+      provider: route.provider,
+      model: route.model,
+    } },
+  ] : [];
   const overlay = serializeOverlay([
     ...(options.nativeSettingsDocument
       ? [{ id: 'settings', config: { path: options.nativeSettingsDocument } }]
       : []),
-    { id: 'sandbox-policy', config: { mode, workspaceRoot } },
+    { id: 'sandbox-policy', config: {
+      mode,
+      workspaceRoot,
+      ...route?.writableRoots?.length ? { additionalWritableRoots: [...route.writableRoots] } : {},
+    } },
     { id: 'approval', config: { policy: approval } },
     {
       // Upstream не объявляет preset для Factory-комбинаций `approval: never`.
@@ -306,8 +332,13 @@ export async function buildLaunchFiles(
     // от host-сервисов. ACP-список нельзя переносить сюда по id строк.
     ...(variant ? variant.rows
       : options.transport === 'web' ? [] : DISABLED_ROWS.map((id) => ({ id, disabled: true }))),
+    ...routeRows,
     {
-      insert: [...(variant?.insert ?? []), {
+      insert: [...(variant?.insert ?? []), ...(route ? [{
+        id: 'llm-pi-ai',
+        name: '@deepseek-ai/dsh-llm-pi-ai',
+        config: { providers: { [route.provider]: route.config } },
+      }] : []), {
         id: 'hooks-claude-code',
         name: '@deepseek-ai/dsh-hooks-claude-code',
         config: {
@@ -324,6 +355,7 @@ export async function buildLaunchFiles(
           command: server.command,
           args: [...server.args],
           env: mcpEnvironmentRecord(server.env),
+          ...route ? { failOnStartupError: true, reconnect: { enabled: false } } : {},
           ...variant?.mcpConfig,
         },
       }))],

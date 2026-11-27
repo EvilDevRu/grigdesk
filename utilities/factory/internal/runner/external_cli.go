@@ -28,7 +28,7 @@ var externalEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 // readExternalCLI принимает только частный descriptor хоста и закрепляет одну
 // физическую копию. Без записи своего провайдера работает локальный выбор CLI.
 func readExternalCLI(file, provider string) (*externalCLI, error) {
-	if file == "" || !slices.Contains([]string{"claude", "codex", "kimi", "qwen"}, provider) {
+	if file == "" || !slices.Contains([]string{"claude", "codex", "kimi"}, provider) {
 		return nil, nil
 	}
 	physical, err := filepath.EvalSymlinks(file)

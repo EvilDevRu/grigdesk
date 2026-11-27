@@ -19,7 +19,6 @@ export interface ProviderTurnTokens {
 export interface ProviderUsagePresentation {
   freshness: boolean;
   spentLabel: boolean;
-  subscriptionQuotaUnavailable?: boolean;
 }
 
 /**
@@ -65,6 +64,7 @@ export interface ProviderCredentialEntry {
     value: string;
     label: string;
     hint?: string;
+    group?: { id: string; label: string };
   }>;
   when?: { env: string; value: string };
   set: boolean;
@@ -159,6 +159,7 @@ export interface ProviderEntry {
   settingsCatalog?: boolean;
   settings?: ProviderSettingEntry[];
   credentials?: ProviderCredentialEntry[];
+  browserCredentials?: { name: string; origin: string };
   models?: ProviderModelEntry[];
   capabilities?: Record<string, boolean>;
   // Канал ввода в активный ход: подробный контракт отдельным полем, а не boolean-флагом.

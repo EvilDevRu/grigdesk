@@ -107,4 +107,4 @@ Settings-load failures require restoring connection or reloading.
 
 ## Related articles
 
-[Executors](chats.md) · [Connections](connections.md) · [Speech](speech.md) · [Plugins](plugins.md) · [Qwen Code](qwen.md)
+[Executors](chats.md) · [Connections](connections.md) · [Speech](speech.md) · [Plugins](plugins.md) · [Qwen](qwen.md)

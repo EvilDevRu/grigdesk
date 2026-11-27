@@ -5,6 +5,7 @@
 // процесса, поэтому ключ начинает действовать без перезапуска службы.
 // Значение секрета наружу не выходит никогда: карточка видит только «задан» и хвост ключа.
 import type { ExecutorAdapter } from './executors/index.ts';
+import type { BrowserCredentialResult } from '../../../shared/chat/browserCredentialContracts.ts';
 import {
   ENV_FILE_STATE_ERROR_CODES, EnvFileError, applyEnvChanges, isEnvName, readEnvFile, updateEnvFile,
 } from './envFile.ts';
@@ -16,6 +17,7 @@ export interface CredentialOption {
   value: string;
   label: string;
   hint?: string;
+  group?: { id: string; label: string };
 }
 
 // Условие показа: запись нужна, только пока выбор `env` равен `value` (ключ своего режима).
@@ -53,6 +55,21 @@ export interface CredentialRejection {
   error: string;
   message: string;
 }
+
+export interface BrowserCredentialCapability {
+  name: string;
+  origin: string;
+  available(config: unknown): boolean;
+  handle(input: unknown, context: BrowserCredentialContext): Promise<BrowserCredentialResult>;
+}
+
+export interface BrowserCredentialContext {
+  config: unknown;
+  envPath: string;
+  env: NodeJS.ProcessEnv;
+}
+
+export class BrowserCredentialError extends Error {}
 
 const OPTION_RE = /^[A-Za-z0-9._:-]{1,64}$/;
 const KINDS = new Set<CredentialKind>(['secret', 'choice']);
@@ -96,11 +113,16 @@ function normalizeDeclaration(raw: unknown): CredentialDeclaration | null {
   const options = (Array.isArray(item?.options) ? item.options : [])
     .map((option: Partial<CredentialOption> | null) => {
       const optionHint = boundedText(option?.hint, 200);
+      const group = option?.group;
+      const groupLabel = boundedText(group?.label, 120);
 
       return {
         value: typeof option?.value === 'string' ? option.value : '',
         label: boundedText(option?.label, 120),
         ...(optionHint ? { hint: optionHint } : {}),
+        ...(typeof group?.id === 'string' && OPTION_RE.test(group.id) && groupLabel
+          ? { group: { id: group.id, label: groupLabel } }
+          : {}),
       };
     })
     .filter((option) => OPTION_RE.test(option.value) && option.label);
@@ -113,7 +135,7 @@ function normalizeDeclaration(raw: unknown): CredentialDeclaration | null {
  * Невалидные записи и повтор имени отбрасываются; падение функции даёт пустой список.
  */
 export async function declaredCredentials(
-  executor: ExecutorAdapter | null | undefined,
+  executor: Pick<ExecutorAdapter, 'credentials'> | null | undefined,
   config: unknown,
 ): Promise<CredentialDeclaration[]> {
   const declared = executor?.credentials;
@@ -265,11 +287,13 @@ export async function applyCredentialValues({
   input,
   envPath,
   env = process.env,
+  expected,
 }: {
   declarations: readonly CredentialDeclaration[];
   input: unknown;
   envPath: string;
   env?: NodeJS.ProcessEnv;
+  expected?: Readonly<Record<string, string | null>>;
 }): Promise<CredentialApplyResult> {
   const planned = plannedChanges(declarations, input);
 
@@ -278,7 +302,7 @@ export async function applyCredentialValues({
   }
 
   try {
-    const { changed } = await updateEnvFile(envPath, planned.changes);
+    const { changed } = await updateEnvFile(envPath, planned.changes, { expected });
     const applied = Object.fromEntries(Object.entries(planned.changes)
       .filter(([name, value]) => value !== null || changed.includes(name)));
 

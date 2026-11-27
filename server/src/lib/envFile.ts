@@ -92,6 +92,14 @@ export function isEnvName(name: string): boolean {
   return NAME_RE.test(name);
 }
 
+/**
+ * Проверяет, можно ли записать строку в .env без кавычек и искажений.
+ * Мастера используют то же ограничение, что и сам писатель.
+ */
+export function isWritableEnvValue(value: string): boolean {
+  return value.length <= MAX_VALUE_LENGTH && VALUE_RE.test(value);
+}
+
 // Отсутствие файла — штатное состояние: его ещё не создали или он удалён.
 function isMissing(error: unknown): boolean {
   return (error as NodeJS.ErrnoException | null)?.code === 'ENOENT';
@@ -202,7 +210,7 @@ function validateChanges(changes: unknown): Map<string, string | null> {
       throw new EnvFileError('env_value_invalid', `Значение ${name} должно быть строкой.`);
     }
 
-    if (typeof value === 'string' && (value.length > MAX_VALUE_LENGTH || !VALUE_RE.test(value))) {
+    if (typeof value === 'string' && !isWritableEnvValue(value)) {
       throw new EnvFileError(
         'env_value_invalid',
         `Значение ${name} нельзя записать в .env без искажений: допустимы ${ALLOWED_VALUE_CHARS}.`,

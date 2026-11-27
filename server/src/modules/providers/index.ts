@@ -422,6 +422,10 @@ async function providersModule(
         settings: await settingsOf(ex),
         // Ключи доступа: что задано и откуда. Значения секретов сюда не попадают.
         credentials: credentialViews(await declaredCredentials(ex, config), serviceEnv, fileNames),
+        ...(ex.browserCredentials?.available(config) ? { browserCredentials: {
+          name: ex.browserCredentials.name,
+          origin: ex.browserCredentials.origin,
+        } } : {}),
       });
     }
     return providers;

@@ -15,7 +15,8 @@ func runQwenAdapter(
 	}
 	run.Model = model
 	result, err := runACPWrapper(run, wrapper, "qwen", policy.filesystem, prompt, []string{
-		"GRIGDESK_QWEN_BIN=" + run.Binary, "GRIGDESK_QWEN_CONFIG_ROOT=" + run.Worktree,
+		"GRIGDESK_QWEN_CONFIG_ROOT=" + run.Worktree,
+		"GRIGDESK_DEEPSEEK_CACHE_DIR=" + run.CacheDirectory,
 	})
 	if err != nil {
 		return Outcome{RC: err.Code}, err

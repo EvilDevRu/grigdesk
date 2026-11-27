@@ -132,6 +132,17 @@
           :provider-id="selected.id" />
         <p v-else-if="!ready">{{ t('settings.loading') }}</p>
         <template v-else-if="tab === 'access'">
+          <UiButton v-if="selected.browserCredentials" :disabled="accessDirty"
+            @click="browserConnectionOpen = true">
+            {{ t('settings.browserCredentialsTitle', { provider: selected.browserCredentials.name }) }}
+          </UiButton>
+          <ProviderBrowserConnection v-if="browserConnectionOpen && selected.browserCredentials"
+            :key="selected.id"
+            :provider-id="selected.id"
+            :capability="selected.browserCredentials"
+            @saved="browserConnected(selected.id)"
+            @close="browserConnectionOpen = false"
+          />
           <SettingsScope>{{ t('settings.keysAndAccessModeChangeAfterApply') }}</SettingsScope>
           <div v-for="field in visibleCredentials" :key="field.env">
             <SettingsField :address="fieldAddress('credentials', field.env)">
@@ -154,7 +165,7 @@
                 <p v-if="secretRemoval(field.env)">{{ t('settings.theKeyWillBeRemovedAfterApply') }}</p>
               </template>
               <UiSegmentedControl
-                v-else-if="(field.options?.length ?? 0) <= 4"
+                v-else-if="(field.options?.length ?? 0) <= 4 && !field.options?.some((option) => option.group)"
                 :model-value="credentialText(field.env)"
                 :options="field.options"
                 :label="field.label"
@@ -164,15 +175,26 @@
                 v-else
                 :model-value="credentialText(field.env)"
                 :aria-label="field.label"
+                :group-navigation="field.options?.some((option) => option.group)"
                 @update:model-value="editCredential(field.env, $event)"
               >
-                <option
-                  v-for="option in field.options"
-                  :key="option.value"
-                  :value="option.value"
-                >
-                  {{ option.label }}
-                </option>
+                <template v-for="group in credentialOptionGroups(field)" :key="group.key">
+                  <optgroup v-if="group.label" :label="group.label" :data-group-key="group.id">
+                    <option v-for="option in group.options" :key="option.value" :value="option.value">
+                      {{ option.label }}
+                    </option>
+                  </optgroup>
+                  <template v-else>
+                    <option v-for="option in group.options" :key="option.value" :value="option.value">
+                      {{ option.label }}
+                    </option>
+                  </template>
+                </template>
+                <template #value="{ option, value }">
+                  {{ option?.groupLabel
+                    ? `${option.groupLabel} — ${option.label}`
+                    : option?.label ?? (value || t('core.select')) }}
+                </template>
               </UiSelect>
               <p v-if="field.kind === 'choice'">
                 {{ field.options?.find((item) => item.value === credentialText(field.env))?.hint }}
@@ -479,6 +501,7 @@ import { providerAvailability, providerChatReadiness } from '../../../features/p
 import { api, failureText } from '../../../shared/apiClient.ts';
 import type { FieldAddress } from '../../../features/settings/contracts.ts';
 import ProviderQuotaPreferences from '../ProviderQuotaPreferences.vue';
+import ProviderBrowserConnection from '../ProviderBrowserConnection.vue';
 import SettingsField from '../SettingsField.vue';
 import AccessProfilePanel from '../../../shared/AccessProfilePanel.vue';
 import SettingsNativeEditor from './SettingsNativeEditor.vue';
@@ -488,6 +511,7 @@ const settings = useSettingsStore();
 const providers = useProvidersStore();
 const installation = useProviderInstallStore();
 const distributionInstalling = ref('');
+const browserConnectionOpen = ref(false);
 const distributionFailure = ref('');
 const native = useProviderSettingsStore();
 const registry = computed(() => (providers.providers as ProviderEntry[]).map((entry) => ({
@@ -671,6 +695,16 @@ async function refreshRegistry(): Promise<void> {
 }
 
 /**
+ * Мастер применил доступ на сервере. Просим реестр и окно квот
+ * перечитать сохранённое подключение той же командой, что ручное обновление.
+ */
+function browserConnected(providerId: string): void {
+  browserConnectionOpen.value = false;
+  void refreshRegistry();
+  void providers.refreshUsage(providerId);
+}
+
+/**
  * Холодный пустой снимок ещё не подтверждает отсутствие исполнителей.
  * Запрос делится с другими читателями и не сбрасывает кэш сервера.
  */
@@ -786,6 +820,35 @@ function credentialText(key: string): string {
   settings.snapshot;
 
   return String(settings.getValue(credentialsId.value, key) ?? '');
+}
+
+/**
+ * Собирает соседние варианты одного сервиса для UiSelect, сохраняя порядок
+ * декларации. Одиночные подключения остаются на верхнем уровне списка.
+ */
+function credentialOptionGroups(field: ProviderCredentialEntry) {
+  const groups: Array<{
+    key: string;
+    id?: string;
+    label?: string;
+    options: NonNullable<ProviderCredentialEntry['options']>;
+  }> = [];
+
+  for (const option of field.options ?? []) {
+    const previous = groups.at(-1);
+
+    if (previous && previous.id === option.group?.id) {
+      previous.options.push(option);
+    } else {
+      groups.push({
+        key: option.value,
+        ...option.group,
+        options: [option],
+      });
+    }
+  }
+
+  return groups;
 }
 
 function editCredential(key: string, value: unknown): void {
@@ -915,6 +978,9 @@ watch([activePage, () => selected.value?.id, () => settings.tabId, () => setting
 watch(() => settings.entityId, () => {
   showNative.value = false;
   nativeQuery.value = '';
+});
+watch([activePage, tab, () => settings.entityId, () => settings.snapshot.sessionId], () => {
+  browserConnectionOpen.value = false;
 });
 watch(() => settings.revealTarget, (target) => {
   if (target && target.entityId === settings.entityId && tab.value === 'parameters'

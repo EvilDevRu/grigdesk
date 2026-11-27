@@ -29,7 +29,7 @@
 - `build-server-bundle.sh` и `build-server-bundle.mts` — собирают
   `server-bundle.cjs` и его зависимости в `assets/runtime.zip`. SEA проверяется отдельно.
 - `device-fixture.mjs` — автономная loopback-фикстура OpenAI-compatible API
-  (образец `tests/helpers/qwenNativeFixture.mjs`, без импортов репозитория):
+  (без импортов репозитория):
   синтетический ключ, уникальная метка `probe-3a-<runId>`, журнал запросов.
 - `probe-profile/` — синтетический профиль движка для задачи фабрики с настоящим
   Qwen CLI, направленным в фикстуру (контракт — `docs/engine/PROFILE-CONTRACT.md`).

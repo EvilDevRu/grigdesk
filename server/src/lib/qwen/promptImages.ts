@@ -1,37 +1,18 @@
 import { IN_TURN_ATTACHMENT_LIMIT } from '../../../../shared/chat/chatInTurnContracts.ts';
+import type { DeepSeekPromptImage } from '../deepseek/serverClient.ts';
 import { readChatImage } from '../chat/chatImages.ts';
-
-export interface QwenImageContent {
-  type: 'image';
-  mimeType: string;
-  data: string;
-}
-
-export type QwenPromptContent = QwenImageContent | { type: 'text'; text: string };
 
 const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
 
 /**
- * Обычный prompt и уточнение используют одинаковые структурированные части ACP.
- * Подсказка направляет модель к уже вложенным байтам вместо чтения host-пути из текста.
- */
-export function qwenPromptContent(text: string, images: readonly QwenImageContent[]): QwenPromptContent[] {
-  return [{
-    type: 'text',
-    text: images.length
-      ? `${text}\n\nАнализируй изображения из вложений непосредственно в этом сообщении.` : text,
-  }, ...images];
-}
-
-/**
- * Картинки передаются в ACP байтами, без монтирования каталога вложений в CLI.
- * Общий reader проверяет корень, открытый файл, сигнатуру формата и предел 10 МБ.
+ * Первое сообщение и уточнение используют одну проверку корня и байтов.
+ * Harness получает медиа как отдельную часть запроса модели.
  */
 export async function readQwenImages(
   paths: readonly string[],
   root: string | undefined,
   signal?: AbortSignal,
-): Promise<QwenImageContent[]> {
+): Promise<DeepSeekPromptImage[]> {
   if (paths.length > IN_TURN_ATTACHMENT_LIMIT) {
     throw new Error(`Qwen: можно приложить не больше ${IN_TURN_ATTACHMENT_LIMIT} изображений.`);
   }
@@ -40,7 +21,7 @@ export async function readQwenImages(
     throw new Error('Qwen: каталог вложений недоступен. Повторно приложите изображения.');
   }
 
-  const content: QwenImageContent[] = [];
+  const content: DeepSeekPromptImage[] = [];
   let totalBytes = 0;
 
   for (const requested of paths) {
@@ -65,7 +46,7 @@ export async function readQwenImages(
 
     content.push({
       type: 'image',
-      mimeType: image.type,
+      mediaType: image.type,
       data: image.bytes.toString('base64'),
     });
   }

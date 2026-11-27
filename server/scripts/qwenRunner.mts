@@ -3,7 +3,7 @@ import { promises as fs } from 'node:fs';
 import qwen from '../src/lib/executors/qwen.ts';
 import { createQwenFactoryStatus } from '../src/lib/qwen/factoryStatus.ts';
 import { resolveQwenSnapshot } from '../src/lib/qwen/discovery.ts';
-import { record } from '../src/lib/qwen/transport.ts';
+import { recordOrEmpty as record } from '../../shared/lib/objects.ts';
 import {
   emitRunnerEvent,
   factoryRunIdentity,
@@ -24,7 +24,8 @@ const LABEL = 'Qwen Factory';
  */
 function runnerConfig(bin: string, env: NodeJS.ProcessEnv) {
   return {
-    qwenBin: bin,
+    deepseekBin: bin,
+    deepseekCacheDir: env.GRIGDESK_DEEPSEEK_CACHE_DIR || undefined,
     qwenHome: env.GRIGDESK_QWEN_HOME || env.QWEN_HOME,
     rootDir: env.GRIGDESK_QWEN_CONFIG_ROOT || process.cwd(),
     dataHome: env.GRIGDESK_HOME,
@@ -33,14 +34,14 @@ function runnerConfig(bin: string, env: NodeJS.ProcessEnv) {
 
 /**
  * Один metadata-only путь обслуживает models.tsv и варианты запуска раннера.
- * Preview.2 подтверждает текущий маршрут без prompt и обращения к чатовой базе моделей.
+ * Текущий маршрут читается без prompt и обращения к чатовой базе моделей.
  */
 async function metadata(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<void> {
   const { required } = parseRunnerArguments(argv, LABEL, ['--metadata', '--bin']);
   const mode = required('--metadata');
   const config = runnerConfig(required('--bin'), env);
   const discovered = await qwen.catalog!(config);
-  const entries = Array.isArray(discovered) ? discovered.map(record) : [];
+  const entries = Array.isArray(discovered) ? discovered.map(record).filter((model) => !model.nonChat) : [];
 
   if (!entries?.length) {
     throw new Error(`${LABEL}: каталог моделей недоступен, проверьте доступ в карточке Qwen`);
@@ -126,11 +127,11 @@ export async function runQwenFactory(argv = process.argv.slice(2), env = process
       message: prompt,
       model,
       cwd: args.cwd,
-      readonlyRoots: mode === 'state-only' ? [config.rootDir] : [],
+      factoryFilesystem: mode,
       signal: controller.signal,
       chatKey: `factory:${identity.task}:${identity.stage}:${identity.runId}:${identity.epoch}`,
       factory: true,
-      permissionMode: 'yolo',
+      permissionMode: 'workspace-write',
       mcpServers: [status.mcpServer],
       onPermission: async () => ({ allow: false }),
       onStep: (step) => {
@@ -141,6 +142,11 @@ export async function runQwenFactory(argv = process.argv.slice(2), env = process
     });
 
     controller.signal.throwIfAborted();
+
+    if (result.deliveryFailure) {
+      throw new Error(`${LABEL}: модель не завершила ход.`);
+    }
+
     await writeRunnerLast(args.runDir, String(result.reply || ''));
     emitRunnerEvent({ event: 'result', stopReason: 'end_turn' });
   } finally {

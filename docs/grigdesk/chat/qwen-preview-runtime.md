@@ -1,5 +1,7 @@
 # Поставка и защищённый запуск Qwen Code 1.0 Preview.2
 
+> Архив Qwen Code. Действующая интеграция описана в [Qwen на DeepSeek Harness](qwen-integration-boundaries.md).
+
 [Официальный релиз](https://github.com/QwenLM/qwen-code/releases/tag/v1.0.0-preview.2)
 публикует нативные архивы. Для Linux x64 кнопка «Установить» в карточке Qwen
 загружает архив, проверяет его размер и SHA-256, извлекает `qwen` и проверяет ELF.

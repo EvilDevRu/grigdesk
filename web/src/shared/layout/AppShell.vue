@@ -260,7 +260,6 @@
                        отказа вендора, кнопка гаснет и называет время: клик всё равно
                        вернул бы прошлый снимок, и молчащая кнопка честнее мёртвой. -->
                   <UiIconButton
-                    v-if="!p.usagePresentation?.subscriptionQuotaUnavailable"
                     data-context="topbar-popover-refresh"
                     role="embedded"
                     :label="t('core.checkLimitsNow')"
@@ -299,7 +298,7 @@
                   >{{ updateNoteOf(p)!.text }}</span>
                   <!-- Беда лимитов — СВЕРХУ и со ссылкой на состояние вендора: снизу её
                        читали уже после того, как начинали гадать о причине сбоя. -->
-                  <span v-if="usageOf(p).message && !p.usagePresentation?.subscriptionQuotaUnavailable"
+                  <span v-if="usageOf(p).message"
                     class="pu-state" :class="`is-${usageOf(p).tone}`">
                     <span>{{ usageOf(p)!.message }}</span>
                     <!-- Срок паузы — рядом с отказом: «временно ограничил» без «до когда»
@@ -324,7 +323,7 @@
                     </UiButton>
                   </span>
                   <ProviderUsageTransportNotice :provider-id="p.id" />
-                  <span v-if="prov.usageAutoRefresh === false && !p.usagePresentation?.subscriptionQuotaUnavailable"
+                  <span v-if="prov.usageAutoRefresh === false"
                     class="pu-reset">
                     {{ t('core.usageAutoRefreshOff') }}
                   </span>
@@ -341,14 +340,6 @@
                   </span>
                   <!-- Потребление лимитов подписки — как /usage в CLI -->
                   <span class="pu">
-                    <span v-if="p.usagePresentation?.subscriptionQuotaUnavailable" class="pu-row"
-                      aria-disabled="true" data-testid="provider-quota-unavailable">
-                      <span class="pu-head">
-                        <span>{{ t('core.providerSubscriptionQuota') }}</span>
-                        <span>{{ t('core.providerSubscriptionQuotaUnavailable') }}</span>
-                      </span>
-                      <span class="pu-bar" aria-hidden="true" />
-                    </span>
                     <span v-if="prov.usage[p.id]?.lastTurnTokens" class="pu-reset"
                       data-testid="provider-last-turn-tokens">
                       {{ turnTokenLabel(p) }}

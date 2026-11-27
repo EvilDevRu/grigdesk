@@ -1,21 +1,21 @@
 import { createHash } from 'node:crypto';
-import { accessSync, constants, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { parse, type ParseError } from 'jsonc-parser';
 
 import { isRecord } from '../../../../shared/lib/objects.ts';
-import { dataHome } from '../../../../shared/runtime/dataHome.ts';
-import { qwenPreviewBinary } from './previewRelease.ts';
-import { DEFAULT_QWEN_SERVICE, QWEN_SERVICE_ENV, qwenServiceCredential } from './services.ts';
+import type { DeepSeekRuntimeConfig } from '../deepseek/runtimeProcess.ts';
+import {
+  ALIBABA_QUOTA_TOKEN, DEFAULT_QWEN_SERVICE, QWEN_SERVICE_ENV, QWENCLOUD_QUOTA_TOKEN,
+  qwenQuotaCredentials, qwenServiceCredential,
+} from './services.ts';
 
-export interface QwenConfig {
+export interface QwenConfig extends DeepSeekRuntimeConfig {
   rootDir?: string;
   dataHome?: string;
-  qwenBin?: string;
   qwenHome?: string;
   qwenRuntimeHome?: string;
-  artifactsDir?: string;
 }
 
 export interface QwenModel {
@@ -29,7 +29,6 @@ export interface QwenModel {
 
 export interface QwenSnapshot {
   models: QwenModel[];
-  settings: Record<string, unknown>;
   fingerprint: string;
   envKeys: string[];
   automatic: boolean;
@@ -37,42 +36,6 @@ export interface QwenSnapshot {
 
 export const qwenConfig = (value: unknown): QwenConfig => isRecord(value) ? value : {};
 
-/**
- * Источник по умолчанию — проверяемый файл в каталоге данных, независимо от PATH.
- * Явная привязка всё равно проходит проверку байтов Preview.2 перед запуском.
- */
-export function qwenBin(value: unknown): string {
-  const config = qwenConfig(value);
-  const runtimeHome = config.dataHome || dataHome({ env: process.env, home: os.homedir() });
-
-  return config.qwenBin || qwenPreviewBinary(runtimeHome);
-}
-
-/**
- * Только сохранённый boolean включает доверенный доступ к хосту.
- * Строки из старых prefs и обычный текст запроса не меняют режим запуска.
- */
-export function qwenHostEnabled(value: unknown): boolean {
-  return isRecord(value) && value.allowHostAccess === true;
-}
-
-/**
- * Omni требует обе утилиты ещё до ACP handshake, иначе CLI не запускает даже чат.
- * Проверяются только каталоги PATH, которые действительно выдаются песочнице.
- */
-function nativeMediaAvailable(): boolean {
-  const directories = [path.dirname(process.execPath), '/usr/bin', '/bin'];
-
-  return ['ffmpeg', 'ffprobe'].every((name) => directories.some((directory) => {
-    try {
-      accessSync(path.join(directory, name), constants.X_OK);
-
-      return true;
-    } catch {
-      return false;
-    }
-  }));
-}
 
 /**
  * Имена доступа не могут менять загрузчик, команду или окружение хоста.
@@ -80,6 +43,7 @@ function nativeMediaAvailable(): boolean {
  */
 export function safeQwenEnvKey(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Z][A-Z0-9_]*$/.test(value)
+    && value !== QWENCLOUD_QUOTA_TOKEN && value !== ALIBABA_QUOTA_TOKEN
     && !/^(?:PATH|HOME|SHELL|ENV|BASH_ENV|IFS|CDPATH|TMPDIR|USER|LOGNAME|PWD|OLDPWD)$/.test(value)
     && !/^(?:NODE_|LD_|DYLD_|GRIGDESK_|FACTORY_|QWEN_CODE_|NPM_)/i.test(value)
     && !/^(?:QWEN_HOME|QWEN_RUNTIME_DIR|QWEN_CONVERSATIONS_DIR)$/.test(value);
@@ -150,7 +114,6 @@ export function readQwenSnapshot(
 
   const models: QwenModel[] = [];
   const envKeys = new Set(['DASHSCOPE_API_KEY']);
-  const sanitized: Record<string, unknown[]> = {};
 
   if (automatic && automaticModels) {
     providers = { openai: automaticModels };
@@ -185,7 +148,6 @@ export function readQwenSnapshot(
 
       if (!models.some((old) => old.id === model.id)) {
         models.push(model);
-        (sanitized[authType] ??= []).push(safe);
       }
     }
   }
@@ -199,36 +161,13 @@ export function readQwenSnapshot(
     models.unshift(...models.splice(preferred, 1));
   }
 
-  const settings = {
-    modelProviders: sanitized,
-    // Прямые имена MCP проходят final guard; скрывающий их ToolCall-мост не выдаётся.
-    // При отключённом поиске CLI объявляет разрешённые MCP-инструменты сразу.
-    tools: {
-      toolSearch: { enabled: false },
-      todoWrite: { enabled: true },
-      workflowsEnabled: true,
-      lspEnabled: true,
-    },
-    experimental: {
-      agentTeam: true,
-    },
-    // ACP живёт один ход: обычный субагент должен вернуть результат до выхода родителя.
-    // Явный фон остаётся native-возможностью с тем же сроком жизни процесса.
-    agents: { defaultBackground: false },
-    omni: { enabled: nativeMediaAvailable() },
-    telemetry: { enabled: false },
-    general: { enableAutoUpdate: false },
-    security: { auth: { selectedType: models[0]?.authType || 'openai' } },
-    model: { name: models[0]?.entry.id || '' },
-  };
   const fingerprint = createHash('sha256').update(JSON.stringify([
-    inputs, qwenBin(config), automatic ? process.env[QWEN_SERVICE_ENV] || DEFAULT_QWEN_SERVICE : '',
+    inputs, automatic ? process.env[QWEN_SERVICE_ENV] || DEFAULT_QWEN_SERVICE : '',
     [...envKeys].map((key) => [key, process.env[key] || '']),
   ])).digest('hex');
 
   return {
     models,
-    settings,
     fingerprint,
     envKeys: [...envKeys],
     automatic,
@@ -257,5 +196,5 @@ export function qwenCredentials(config: unknown) {
     kind: 'secret',
     label: env === 'DASHSCOPE_API_KEY' ? 'Ключ API' : env,
     ...(env === 'DASHSCOPE_API_KEY' ? { hint: 'Ключ API сервиса модели.' } : {}),
-  }))];
+  })), ...automatic ? qwenQuotaCredentials : []];
 }

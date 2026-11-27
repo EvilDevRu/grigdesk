@@ -39,8 +39,8 @@ import {
   buildFactoryExternalCliDescriptor, factoryExternalCliDescriptorPath,
 } from './providerInstall/factoryExternalCli.ts';
 import { nodeExecutable, runtimeKind } from './runtimePaths.ts';
-import { qwenBin } from './qwen/settings.ts';
 import { accessService, type AccessProfileService } from './accessProfiles/service.ts';
+import { ALIBABA_QUOTA_TOKEN, QWENCLOUD_QUOTA_TOKEN } from './qwen/services.ts';
 
 /**
  * На длинной попытке goto записал решение, но прежних 30 секунд не хватило на выход.
@@ -60,7 +60,7 @@ const CLI_PREPARATION_REASONS: Record<string, string> = {
 
 // Служебный ключ маршрута GLM этапам не передаётся ни в одной ветке: wrapper этапа
 // выводит его сам из ключа активного режима (buildGlmChildEnv), этапу нужен только исходный.
-const ROUTE_WITHHELD_NAMES = [GLM_ROUTE_KEY_ENV];
+const ROUTE_WITHHELD_NAMES = [GLM_ROUTE_KEY_ENV, QWENCLOUD_QUOTA_TOKEN, ALIBABA_QUOTA_TOKEN];
 
 // Необъявленное имя доступа тоже не становится публичным параметром маршрута.
 // Разрешённые ключи возвращаются отдельно из проверенного источника секретов.
@@ -76,7 +76,6 @@ const ROUTE_HOST_NAMES = [
   'HOME',
   'SHELL',
   'GRIGDESK_HOME',
-  'GRIGDESK_QWEN_BIN',
   'GRIGDESK_QWEN_HOME',
   'GRIGDESK_QWEN_CONFIG_ROOT',
   'QWEN_CODE_SYSTEM_SETTINGS_PATH',
@@ -125,7 +124,6 @@ export interface RouteConfig {
   factoryHome: string;
   profilesDir: string;
   factoryConfigRoot: string;
-  qwenBin?: string;
   qwenHome?: string;
   deepseekBin?: string;
   deepseekBinOverride?: string;
@@ -519,7 +517,6 @@ export function routeLaunchEnv(
     ...(config.deepseekRuntimeHome
       ? { GRIGDESK_DEEPSEEK_RUNTIME_HOME: config.deepseekRuntimeHome }
       : {}),
-    GRIGDESK_QWEN_BIN: qwenBin(config),
     GRIGDESK_QWEN_HOME: config.qwenHome || process.env.GRIGDESK_QWEN_HOME || process.env.QWEN_HOME || '',
     GRIGDESK_QWEN_CONFIG_ROOT: root,
     GRIGDESK_QWEN_SERVICE: process.env.GRIGDESK_QWEN_SERVICE || '',

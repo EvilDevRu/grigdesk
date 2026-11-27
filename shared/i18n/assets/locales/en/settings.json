@@ -825,8 +825,6 @@
   "blockDirectSshHint": "Blocks direct SSH for a cooperative agent; this does not isolate processes with the same user ID.",
   "allowDirectSsh": "Allow direct SSH",
   "allowDirectSshConfirm": "The agent will be able to run direct SSH clients with GrigDesk process permissions. Bash permission mode does not replace this restriction. SSH tool confirmations and logging will not apply.",
-  "qwenHostAccessConfirm": "Qwen will access Docker, processes and files with the server user's permissions. Approval modes and the direct SSH restriction remain active. The change applies to the next turn; close the current process separately.",
-  "qwenEnableHostAccess": "Enable Host mode",
   "installStage": {
     "fetching": "Downloading from source",
     "validating": "Verifying package",
@@ -1222,40 +1220,72 @@
       "auth": {
         "configured": "API key configured.",
         "missing": "Configure an API key.",
-        "settingsFailed": "Qwen: model settings could not be read. Check the Qwen Code configuration.",
-        "incompatible": "Qwen Code is incompatible with GrigDesk. Update or reinstall Qwen Code on the Overview tab.",
+        "settingsFailed": "Qwen: model settings could not be read. Check the Qwen configuration.",
+        "incompatible": "Qwen requires DeepSeek Harness with llm-pi-ai.",
         "sandboxMissing": "Qwen: the required sandbox is unavailable. The Linux server needs bwrap installed.",
-        "catalogFailed": "Qwen Code could not load models. Click Recheck. If the error persists, update or reinstall Qwen Code on the Overview tab.",
-        "catalogEmpty": "Qwen Code returned no models. Check the service and key on the Access tab, then click Recheck."
+        "catalogFailed": "Qwen could not load models. Click Recheck.",
+        "catalogEmpty": "Qwen returned no models. Check the service and key on the Access tab, then click Recheck."
       },
       "credentials": {
+        "GRIGDESK_QWENCLOUD_PLAN_EDITION": {
+          "label": "QwenCloud Token Plan edition",
+          "hint": "Used with QwenCloud Token Plan. The default is Individual."
+        },
+        "QWENCLOUD_QUOTA_ACCESS_TOKEN": {
+          "label": "QwenCloud console token",
+          "hint": "OAuth access token from the same account, used to read the Individual quota."
+        },
+        "ALIBABA_QUOTA_CONSOLE_TOKEN": {
+          "label": "Alibaba Cloud console token",
+          "hint": "Console token from the same account and region, used to read Alibaba quotas."
+        },
         "GRIGDESK_QWEN_SERVICE": {
           "label": "API service and region",
-          "hint": "Select the service that issued your key. The default is Alibaba Model Studio in Singapore.",
+          "hint": "Select the service and, where applicable, the region that issued your key. The default is Alibaba Model Studio in Singapore.",
+          "groups": {
+            "qwencloud-api": "QwenCloud pay-as-you-go",
+            "model-studio": "Alibaba Model Studio",
+            "coding-plan": "Alibaba Coding Plan"
+          },
           "options": {
             "dashscope-intl": {
-              "label": "Alibaba Model Studio — Singapore (default)"
+              "label": "Singapore (default)"
             },
             "dashscope-china": {
-              "label": "Alibaba Model Studio — China"
+              "label": "China"
             },
             "dashscope-us": {
-              "label": "Alibaba Model Studio — US"
+              "label": "US"
             },
             "qwencloud-intl": {
-              "label": "QwenCloud — Singapore"
+              "label": "Singapore"
+            },
+            "qwencloud-cn-beijing": {
+              "label": "Beijing"
+            },
+            "qwencloud-eu-central-1": {
+              "label": "Frankfurt"
+            },
+            "qwencloud-cn-hongkong": {
+              "label": "Hong Kong"
+            },
+            "qwencloud-ap-northeast-1": {
+              "label": "Tokyo"
+            },
+            "qwencloud-us-east-1": {
+              "label": "Virginia"
             },
             "coding-intl": {
-              "label": "Alibaba Coding Plan — International",
+              "label": "International",
               "hint": "Alibaba Cloud subscription. For an Individual Plan on qwencloud.com, select QwenCloud Token Plan."
             },
             "coding-china": {
-              "label": "Alibaba Coding Plan — China",
+              "label": "China",
               "hint": "Alibaba Cloud subscription. For an Individual Plan on qwencloud.com, select QwenCloud Token Plan."
             },
             "qwencloud-token": {
-              "label": "QwenCloud Token Plan — Singapore",
-              "hint": "Individual Plan and Team Plan on qwencloud.com. Use the key from your QwenCloud account."
+              "label": "QwenCloud Token Plan",
+              "hint": "Individual Plan and Team Plan on qwencloud.com. API region is Singapore."
             },
             "openrouter": {
               "label": "OpenRouter"
@@ -1452,7 +1482,14 @@
     "qwen": {
       "guard": "Checked before each tool executes.",
       "mcp": "MCP is provided by the server for each turn.",
-      "quotaUnsupported": "Qwen quota retrieval is not yet supported in GrigDesk."
+      "harnessOutdated": "An early build of DeepSeek Harness blocks Qwen turns. Update DeepSeek Harness.",
+      "harnessPluginMissing": "The installed DeepSeek Harness is missing the llm-pi-ai plugin.",
+      "harnessBinaryMissing": "The DeepSeek Harness binary is missing.",
+      "harnessProbeFailed": "Could not verify DeepSeek Harness for Qwen.",
+      "harnessPermissionsMissing": "Update the DeepSeek binary to a version that supports tool confirmations.",
+      "sandboxUnsupported": "Qwen requires Linux with the bwrap sandbox.",
+      "sandboxUnavailable": "The bwrap sandbox is unavailable. Check its installation on the Linux server.",
+      "quotaUnsupported": "This connection’s quota is available in the provider console."
     }
   },
   "kimiDirectSshExtraConfirmation": "If contained mode later changes to host mode, the permission remains disabled.",
@@ -1977,6 +2014,29 @@
   "accessProfilesCli": "CLI login",
   "accessProfilesScope": "The active connection is used in chats and pipelines.",
   "accessProfilesImmediate": "Changes are saved immediately.",
+  "browserCredentialsTitle": "Connect {provider}",
+  "browserCredentialsSignInStep": "Sign in to your account",
+  "browserCredentialsStarting": "Getting the sign-in link…",
+  "browserCredentialsWaiting": "Approve sign-in to {provider} in your browser to continue to key selection.",
+  "browserCredentialsOpen": "Open link",
+  "browserCredentialsCopyLink": "Copy link",
+  "browserCredentialsLinkCopied": "Link copied",
+  "browserCredentialsCopyFailed": "Could not copy the link automatically. Copy it from the field below.",
+  "browserCredentialsLink": "Sign-in link",
+  "browserCredentialsModelStep": "Model access",
+  "browserCredentialsAccountKey": "Use a Token Plan key from the account you signed in to.",
+  "browserCredentialsModelKey": "Saved key",
+  "browserCredentialsKeyInput": "Model API key",
+  "browserCredentialsCurrentKey": "Current key {key}",
+  "browserCredentialsNewKey": "Enter a new key",
+  "browserCredentialsSavedKey": "Choose a saved key",
+  "browserCredentialsConnect": "Connect",
+  "browserCredentialsExpired": "Sign-in expired. Start again.",
+  "browserCredentialsDenied": "Sign-in was denied.",
+  "browserCredentialsInvalidKey": "Select a key from the list or paste the full API key on one line.",
+  "browserCredentialsKeyAccountConflict": "This key is saved for another account. Sign in to that account to use it.",
+  "browserCredentialsConflict": "Access settings changed. Start connecting again.",
+  "browserCredentialsUnavailable": "Could not connect. Try again.",
   "accessProfilesAdd": "Add profile",
   "accessProfilesRetry": "Retry",
   "accessProfilesLoading": "Loading profiles…",

@@ -33,39 +33,15 @@ test('RW-1: workflow релиза запускается вручную, соб�
   assert.doesNotMatch(text, /GLM|glm-smoke|API_KEY/i);
 });
 
-test('RW-QWEN: native CLI закреплён, а Host имеет настоящий ограниченный user scope', async () => {
-  const yaml = await import('../../server/node_modules/yaml/dist/index.js');
-  const workflow = yaml.parse(await fs.readFile(
-    path.join(repository, '.github/workflows/grigdesk-release.yml'), 'utf8'));
-  const steps = workflow.jobs.server.steps;
-  const manager = steps.findIndex((step) => step.name === 'Пользовательский менеджер процессов тестов');
-  const tests = steps.findIndex((step) => step.id === 'server_tests');
-
-  assert.ok(manager >= 0 && tests > manager);
-  assert.match(steps[manager].run, /github-hosted/u);
-  assert.match(steps[manager].run, /MemoryMax=4G/u);
-  assert.match(steps[manager].run, /DBUS_SESSION_BUS_ADDRESS/u);
-  assert.ok(steps[tests].run.includes(pipelineEntry + ' --groups prepare-server,prepare-build,server'));
-
+test('RW-QWEN: серверные проверки используют общий DeepSeek Harness', async () => {
   const recipe = JSON.parse(await fs.readFile(path.join(repository, 'tools/releaseRecipe.json'), 'utf8'));
-  const cli = recipe.stages.find((stage) => stage.id === 'qwen-test-cli');
   const native = recipe.stages.find((stage) => stage.id === 'server-tests');
   const launcher = await fs.readFile(path.join(repository, 'tools/ci/run-release-server-tests.sh'), 'utf8');
-  const installer = await fs.readFile(path.join(repository, 'tools/install-qwen-preview.sh'), 'utf8');
-  const runtime = '$PWD/server/node_modules/.grigdesk-test/qwen-code/1.0.0-preview.2';
 
-  assert.equal(cli.group, 'prepare-server');
-  assert.deepEqual(cli.needs, ['server-install']);
-  assert.deepEqual(cli.argv, ['bash', '-c', `bash tools/install-qwen-preview.sh "${runtime}"`]);
-  assert.match(installer, /^version=1\.0\.0-preview\.2$/mu);
-  assert.match(installer, /sha256sum/u);
-  assert.ok(native.needs.includes('prepare-server'));
-  assert.equal(native.group, 'server');
+  assert.equal(recipe.stages.some((stage) => stage.id === 'qwen-test-cli'), false);
+  assert.ok(native.needs.includes('deepseek-warmup'));
   assert.deepEqual(native.argv, ['bash', 'tools/ci/run-release-server-tests.sh']);
-  assert.ok(launcher.includes(`GRIGDESK_QWEN_BIN="${runtime}/qwen"`));
-  assert.match(launcher, /GRIGDESK_QWEN_PREVIEW_TEST=1/u);
-  assert.match(launcher, /systemd-run --user --scope --collect/u);
-  assert.match(launcher, /app-grigdesk-tests-.*\.scope/u);
+  assert.doesNotMatch(launcher, /QWEN_BIN|QWEN_PREVIEW_TEST/u);
   assert.match(launcher, /npm --prefix server test/u);
 });
 

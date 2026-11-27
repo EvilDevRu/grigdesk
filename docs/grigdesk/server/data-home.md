@@ -130,14 +130,11 @@ UI-контексте (`chatId`). Чтение переписки допуска
 триаж задач. Переопределения путей перечислены в разделе «Что остаётся снаружи»;
 устройство — [конвейер](../pipeline/README.md).
 
-### qwen-runtime/ — homes сессий Qwen Code
+### qwen-runtime/ — память Qwen
 
-Каждая связка чата и рабочей области получает свой home: `qwen-runtime/<hash>/`,
-в host-режиме — `qwen-runtime/host-builtin-v1/<hash>/`. Hash — sha256 связки
-(chatKey, рабочая папка, отпечаток конфигурации, дополнительные папки). Внутри —
-`session.json` с привязанным sessionId исполнителя и `.qwen/` — runtime-каталог
-Qwen Code (память, проекты). Чужой sessionId не принимается: home выбирается
-точным совпадением сохранённой сессии (`server/src/lib/qwen/session.ts`, `host.ts`).
+`qwen-runtime/harness/chats/<hash>/` хранит журнал и профиль Qwen на DeepSeek
+Harness. Сервер проверяет привязку сессии к чату и рабочей папке. Старые каталоги
+Qwen Code остаются в данных при обновлении.
 
 ### runtimes/ — кэши поставок
 

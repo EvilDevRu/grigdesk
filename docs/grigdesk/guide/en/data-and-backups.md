@@ -20,7 +20,7 @@ Folders are created on demand: a missing folder means the feature has not been u
 | `state/` | Server state: settings, model registry, sessions and keys, SSH/DB profiles, logs, plugin data, speech and presentation resources |
 | `artifacts/` | Agent working folder: snapshots, dumps, scripts and verification reports |
 | `factory/` | Pipeline: engine state and executor homes, routes and drafts, task triage |
-| `qwen-runtime/` | Qwen Code session homes: memory and executor session bindings |
+| `qwen-runtime/` | Qwen session homes: memory and executor session bindings |
 | `runtimes/` | Standalone server and DeepSeek delivery caches |
 | `dev/android/` | Android SDK, Java, Android settings, Gradle, and source build downloads |
 | `profiles/` | Factory project profiles (binary delivery) |

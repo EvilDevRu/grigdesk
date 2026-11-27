@@ -1,0 +1,209 @@
+import os from 'node:os';
+import { realpath } from 'node:fs/promises';
+import path from 'node:path';
+
+import { isRecord, recordOrEmpty } from '../../../../shared/lib/objects.ts';
+
+import { preparedDeepSeekRuntime, requireDeepSeekToolPermissions } from '../deepseek/preparedRuntime.ts';
+import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
+import { runDeepSeekWebTurn } from '../deepseek/webRuntime.ts';
+import { ExecutorRuntimeError } from '../executors/errors.ts';
+import type { ExecutorRunInput } from '../executors/index.ts';
+import { projectQwenModels } from './catalog.ts';
+import { resolveQwenSnapshot } from './discovery.ts';
+import { startQwenHarness } from './harnessSandbox.ts';
+import { openQwenModelGateway, type QwenGatewayLog } from './modelGateway.ts';
+import { qwenModelProvider } from './modelProvider.ts';
+import { readQwenImages } from './promptImages.ts';
+import { qwenConfig } from './settings.ts';
+import { resolveQwenWorkspace } from './workspace.ts';
+
+const KEY_NAME = 'GRIGDESK_QWEN_ROUTE_KEY';
+// Плагин llm-pi-ai отправляет maxTokens модели как max_tokens каждого запроса.
+// Это потолок стоимости одного обращения: размышления thinking-моделей укладываются
+// в тот же бюджет, поэтому длинный ответ может оборваться на этой границе.
+const MAX_OUTPUT_TOKENS = 8192;
+const APIS = new Map([
+  ['openai', 'openai-completions'],
+  ['anthropic', 'anthropic-messages'],
+  ['gemini', 'google-generative-ai'],
+]);
+const FACTORY_STATUS_TOOLS = new Set([
+  'mcp__factory-status__stage_progress',
+  'mcp__factory-status__stage_result',
+]);
+// Alpha.2, собранная до перехода native gate на agent/created, блокирует все ходы.
+const EARLY_ALPHA_COMPOSITION =
+  'grigdesk-host-web-acp-v5:32fc82885b7724b2fc8714b421f225b8e62ef511fc5f31fc18c563413867b43a';
+
+/**
+ * Каталог можно прочитать отдельно, но рабочий запуск требует встроенного
+ * маршрутизатора и рабочего native gate этой поставки Harness.
+ */
+export function requireQwenHarnessRuntime(runtime: DeepSeekRuntimeDescriptor) {
+  const inputs = runtime.metadata?.glm?.inputs;
+
+  if (!inputs?.llmPiAi) {
+    throw new ExecutorRuntimeError(
+      'qwen_harness_plugin_missing', 'В установленном DeepSeek Harness отсутствует плагин llm-pi-ai.',
+    );
+  }
+
+  if (inputs.inputIdentity.composition === EARLY_ALPHA_COMPOSITION) {
+    throw new ExecutorRuntimeError(
+      'qwen_harness_outdated',
+      'Ранняя сборка DeepSeek Harness блокирует ходы Qwen. Обновите DeepSeek Harness.',
+    );
+  }
+
+  requireDeepSeekToolPermissions(runtime);
+}
+
+/**
+ * Один безопасный маршрут связывает сохранённый id GrigDesk, URL сервиса и
+ * ключ. Выбор делается до запуска процесса и не зависит от настроек Harness.
+ */
+export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatewayLog }) {
+  const config = qwenConfig(input.config);
+  const runtime = await preparedDeepSeekRuntime(config, input.preparedRuntime);
+
+  requireQwenHarnessRuntime(runtime);
+
+  if (!input.cwd || !config.deepseekBin
+    || !config.qwenRuntimeHome || !path.isAbsolute(config.qwenRuntimeHome)) {
+    throw new Error('Qwen: не заданы рабочая папка или приватный каталог Harness.');
+  }
+
+  const workspace = await resolveQwenWorkspace(input.cwd, input.extraDirs);
+  const snapshot = await resolveQwenSnapshot(config, { signal: input.signal });
+  const models = projectQwenModels(snapshot).filter((entry) => !entry.nonChat);
+  const selected = models.find((entry) => entry.id === (input.model || models[0]?.id));
+  const model = selected && snapshot.models.find((entry) => entry.id === selected.id);
+  const provider = model && qwenModelProvider(model);
+  const api = provider && APIS.get(provider.protocol);
+
+  if (!model || !provider || !api || !process.env[provider.envKey]) {
+    throw new Error('Qwen: выбранная модель или ключ отсутствует в каталоге подключения.');
+  }
+
+  const mode = input.permissionMode || 'default';
+  const factory = input.factory === true;
+  const stateOnly = input.factoryFilesystem === 'state-only';
+  const readOnly = mode === 'plan' || mode === 'read-only';
+
+  if (!['default', 'auto', 'plan', 'read-only', 'yolo', 'workspace-write'].includes(mode)) {
+    throw new Error('Qwen: выбранный режим недоступен в DeepSeek Harness.');
+  }
+
+  const generation = recordOrEmpty(model.entry.generationConfig);
+  const imagesEnabled = recordOrEmpty(generation.modalities).image === true;
+  const inputTypes = imagesEnabled ? ['text', 'image'] : ['text'];
+  const attachmentsDir = typeof input.attachmentsDir === 'string' ? input.attachmentsDir : undefined;
+  const attachmentRoot = attachmentsDir && await realpath(attachmentsDir).catch(() => undefined);
+  const extraDirs = workspace.extraDirs.filter((directory) => directory !== attachmentRoot);
+  const roots = [workspace.cwd, ...extraDirs];
+  const readImages = (paths: readonly string[]) => {
+    if (paths.length && !imagesEnabled) {
+      throw new Error('Qwen: выберите модель с поддержкой изображений.');
+    }
+
+    return readQwenImages(paths, attachmentsDir, input.signal);
+  };
+  const promptImages = await readImages(Array.isArray(input.attachmentPaths) ? input.attachmentPaths : []);
+  const id = String(model.entry.id);
+  const context = 'context' in selected ? selected.context : 32768;
+  const mcpServers = (Array.isArray(input.mcpServers) ? input.mcpServers : []).filter(isRecord)
+    .map((server) => ({
+      name: String(server.name),
+      command: String(server.command),
+      args: Array.isArray(server.args) ? server.args.map(String) : [],
+      env: Array.isArray(server.env) ? server.env : [],
+    }));
+  const readonly = (input.pluginDocsDirs || [])
+    .filter((value): value is string => typeof value === 'string' && path.isAbsolute(value));
+  const agentsHome = factory ? undefined : path.join(os.homedir(), '.agents');
+  const broker = await openQwenModelGateway({ ...snapshot, models: [model] },
+    mcpServers.some((server) => server.name === 'grigdesk-work'), input.log);
+
+  try {
+    const result = await runDeepSeekWebTurn({
+      ...input,
+      config: {
+        ...config,
+        deepseekBin: config.deepseekBin,
+        deepseekRuntimeHome: path.join(config.qwenRuntimeHome, 'harness'),
+      },
+      factory,
+      projectRoot: workspace.cwd,
+      cwd: workspace.cwd,
+      extraDirs,
+      mcpServers,
+      chatKey: String(input.chatKey || ''),
+      effort: undefined,
+      permissionMode: mode === 'plan' ? 'read-only'
+        : mode === 'yolo' || mode === 'workspace-write' ? 'auto' : mode,
+      model: JSON.stringify([provider.id, id]),
+      onPermission: async (request) => {
+        if (factory) {
+          return { allow: FACTORY_STATUS_TOOLS.has(String(request.tool)) };
+        }
+
+        if (mode === 'yolo' && !request.isQuestion
+          && recordOrEmpty(request.input).sandbox_permissions !== 'danger-full-access') {
+          return { allow: true };
+        }
+
+        const approve = input.onPermission as Parameters<typeof runDeepSeekWebTurn>[0]['onPermission'];
+
+        return approve ? approve(request) : { allow: false };
+      },
+      onRunMetadata: (metadata) => input.onRunMetadata?.({ ...metadata, actualModelId: model.id }),
+      startServer: (options) => startQwenHarness(options, {
+        writable: readOnly ? [] : stateOnly ? [workspace.cwd] : roots,
+        readonly: [
+          ...readonly,
+          ...readOnly ? roots : [],
+        ],
+        masked: [...roots, ...stateOnly && config.rootDir ? [config.rootDir] : []],
+        dataHome: config.dataHome,
+        sourceRoot: stateOnly ? config.rootDir : undefined,
+        skillDir: agentsHome && path.join(agentsHome, 'skills'),
+        mcpServers: readOnly && !factory
+          ? mcpServers.filter((server) => server.name === 'grigdesk-work') : mcpServers,
+      }),
+    }, {
+      journalProvider: 'qwen',
+      credential: { name: KEY_NAME, value: broker.token },
+      promptImages,
+      readSteerImages: readImages,
+      modelRoute: {
+        provider: provider.id,
+        model: id,
+        agentsHome,
+        writableRoots: !readOnly && !stateOnly ? extraDirs : [],
+        config: {
+          api,
+          baseURL: `${broker.origin}/${provider.id}`,
+          apiKeyEnv: KEY_NAME,
+          ...(api === 'openai-completions' ? { compat: {
+            maxTokensField: 'max_tokens',
+            supportsStore: false,
+            supportsDeveloperRole: false,
+          } } : {}),
+          retryPolicy: { mode: 'normal', maxRetries: 0 },
+          models: [{
+            id,
+            name: String(model.entry.name || id),
+            input: inputTypes,
+            contextWindow: context,
+            maxTokens: Math.min(context, MAX_OUTPUT_TOKENS),
+          }],
+        },
+      },
+    });
+
+    return { ...result, ...(result.actualModel ? { actualModel: model.id } : {}) };
+  } finally {
+    await broker.close();
+  }
+}
