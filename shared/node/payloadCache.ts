@@ -121,7 +121,13 @@ export function createPayloadCache(
 
     for (const entry of options.payload.entries) {
       if (entry.type === 'link') {
-        await fsp.symlink(entry.target, path.join(directory, entry.path));
+        const link = path.join(directory, entry.path);
+
+        await fsp.symlink(entry.target, link);
+
+        if (process.platform === 'darwin') {
+          await fsp.lchmod(link, entry.mode);
+        }
       }
     }
 

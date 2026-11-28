@@ -371,6 +371,17 @@
       "timeoutMs": 120000
     },
     {
+      "id": "mac-go-factory",
+      "group": "mac-prepare",
+      "needs": ["mac-env"],
+      "argv": [
+        "bash",
+        "-c",
+        "bash tools/build-factory.sh \"$PWD/engine/bin\" && mkdir -p \"$PWD/bin\" && cp \"$PWD/engine/bin/factory\" \"$PWD/bin/factory\""
+      ],
+      "timeoutMs": 1800000
+    },
+    {
       "id": "mac-server-typecheck",
       "group": "mac-check",
       "needs": [
@@ -398,7 +409,7 @@
         "test"
       ],
       "env": {
-        "NODE_OPTIONS": "--test-reporter=tap"
+        "NODE_OPTIONS": "--max-old-space-size=4096 --test-reporter=tap"
       },
       "timeoutMs": 5400000,
       "memory": {
@@ -477,6 +488,19 @@
         "heapMb": 1024,
         "concurrency": 1
       }
+    },
+    {
+      "id": "mac-go-engine-tests",
+      "group": "mac-check",
+      "needs": ["mac-prepare"],
+      "argv": [
+        "go",
+        "test",
+        "./utilities/factory/internal/cli",
+        "./utilities/factory/internal/engine",
+        "./utilities/factory/internal/hooks"
+      ],
+      "timeoutMs": 1800000
     },
     {
       "id": "mac-dist-contract",

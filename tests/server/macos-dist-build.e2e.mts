@@ -31,10 +31,14 @@ test('DIST-MAC-BUILD-FAIL-GATE: отказ mac-check закрывает упак
     filter: (source) => !source.split(path.sep).includes('node_modules'),
   });
 
-  for (const name of ['server/build', 'server/src/lib', 'web', 'desktop']) {
+  for (const name of ['server/build', 'server/src/lib', 'web', 'desktop', 'tests']) {
     await fs.mkdir(path.join(box.root, name), { recursive: true });
   }
 
+  await fs.copyFile(path.join(repository, 'go.mod'), path.join(box.root, 'go.mod'));
+  await fs.copyFile(path.join(repository, 'go.sum'), path.join(box.root, 'go.sum'));
+  await fs.copyFile(path.join(repository, 'tests/run-go-utilities.sh'),
+    path.join(box.root, 'tests/run-go-utilities.sh'));
   await fs.copyFile(path.join(repository, 'server/src/lib/factoryDarwinRuntime.ts'),
     path.join(box.root, 'server/src/lib/factoryDarwinRuntime.ts'));
   await fs.writeFile(path.join(box.root, 'server/src/app.ts'), 'export {};\n');

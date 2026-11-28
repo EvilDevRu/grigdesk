@@ -22,6 +22,7 @@ type DecisionRequest struct {
 	LaunchRequest
 	Node, Decision, Comment, Reason, Actor, ExpectedStage string
 	CommitOnly                                            bool
+	CommitRuntime                                         func(context.Context) (int, error)
 	Output                                                io.Writer
 	Visit, StopHash, AnswerFile                           string
 }
@@ -29,13 +30,26 @@ type DecisionRequest struct {
 // Decide открывает exact попытку и разделяет короткую мутацию и дальнейший запуск.
 // Gate --commit-only не запускает подготовку, разведку или исполнителя.
 func Decide(ctx context.Context, input DecisionRequest) (int, error) {
-	lock, rc, err := input.Store.LockOrchestrator(input.Task)
+	lock, rc, err := lockDecisionOrchestrator(input)
 	if err != nil {
-		if input.Mode == "gate" && rc == 73 {
-			writeRouteLog(input.LaunchRequest, "gate CAS не принят (код 75)")
-			return 75, fmt.Errorf("%w: gate CAS не принят (код 75)", err)
-		}
 		return rc, err
+	}
+	if input.CommitRuntime != nil {
+		_, rc, err = readDecisionAttempt(input)
+		closeErr := lock.Close()
+		if err != nil {
+			return rc, err
+		}
+		if closeErr != nil {
+			return 78, closeErr
+		}
+		if rc, err = input.CommitRuntime(ctx); rc != 0 || err != nil {
+			return rc, err
+		}
+		lock, rc, err = lockDecisionOrchestrator(input)
+		if err != nil {
+			return rc, err
+		}
 	}
 	rc, err = decideLocked(ctx, input)
 	_ = lock.Close()
@@ -47,14 +61,32 @@ func Decide(ctx context.Context, input DecisionRequest) (int, error) {
 	return Launch(ctx, next)
 }
 
-func decideLocked(ctx context.Context, input DecisionRequest) (int, error) {
+func lockDecisionOrchestrator(input DecisionRequest) (*os.File, int, error) {
+	lock, rc, err := input.Store.LockOrchestrator(input.Task)
+	if err != nil && input.Mode == "gate" && rc == 73 {
+		writeRouteLog(input.LaunchRequest, "gate CAS не принят (код 75)")
+		return nil, 75, fmt.Errorf("%w: gate CAS не принят (код 75)", err)
+	}
+	return lock, rc, err
+}
+
+func readDecisionAttempt(input DecisionRequest) (state.Attempt, int, error) {
 	attempt, err := input.Store.ReadAttempt(input.Task, input.Attempt)
 	if err != nil {
-		return projectResult(err)
+		rc, err := projectResult(err)
+		return attempt, rc, err
 	}
 	if attempt.Profile != input.Profile || attempt.RoutesDir != input.RoutesDir ||
 		(input.Mode != "recover" && attempt.Terminal != "") {
-		return 75, fmt.Errorf("решение адресовано другой попытке")
+		return attempt, 75, fmt.Errorf("решение адресовано другой попытке")
+	}
+	return attempt, 0, nil
+}
+
+func decideLocked(ctx context.Context, input DecisionRequest) (int, error) {
+	attempt, rc, err := readDecisionAttempt(input)
+	if err != nil {
+		return rc, err
 	}
 	if input.Mode == "bootstrap-answer" {
 		answer, err := readLaunchInput(input.AnswerFile, 256*1024)

@@ -26,7 +26,8 @@ const reporter = path.join(root, 'tools/ci/runtime-pin-reporter.mjs');
 await fs.mkdir(witness, { mode: 0o700 });
 
 const child = spawn('bash', ['tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1',
-  '--test-reporter=' + reporter, '--test-reporter-destination=' + output, testFile], {
+  '--test-reporter=' + reporter, '--test-reporter-destination=' + output,
+  '--test-reporter=spec', '--test-reporter-destination=stderr', testFile], {
   cwd: root,
   env: {
     ...process.env,

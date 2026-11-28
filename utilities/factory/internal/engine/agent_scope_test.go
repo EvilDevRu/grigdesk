@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -8,9 +9,77 @@ import (
 	"path/filepath"
 	"testing"
 
+	"grigdesk.local/tools/utilities/factory/internal/hooks"
 	"grigdesk.local/tools/utilities/factory/internal/runner"
 	"grigdesk.local/tools/utilities/factory/internal/state"
 )
+
+func TestWorkspaceSnapshotPreservesSplitIndex(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	git := func(args ...string) {
+		t.Helper()
+		command := exec.CommandContext(t.Context(), "git", args...)
+		command.Dir = root
+		if output, err := command.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, output)
+		}
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q", "--template=")
+	write("tracked.txt", "same bytes\n")
+	git("add", "tracked.txt")
+	git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "fixture")
+	git("config", "diff.autoRefreshIndex", "true")
+	git("update-index", "--split-index")
+	index := filepath.Join(root, ".git/index")
+	read := func() ([]byte, os.FileInfo) {
+		t.Helper()
+		data, err := os.ReadFile(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data, info
+	}
+	before, original := read()
+	e := execution{workspace: hooks.Workspace{Repositories: []hooks.Repository{{Name: "fixture", Worktree: root}}}}
+	e.invoke.Env = os.Environ()
+	snapshot := func() []byte {
+		t.Helper()
+		proof, err := e.snapshotWorkspace(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return proof
+	}
+	baseline := snapshot()
+	write("replacement", "same bytes\n")
+	if err := os.Rename(filepath.Join(root, "replacement"), filepath.Join(root, "tracked.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(baseline, snapshot()) {
+		t.Fatal("замена inode с тем же содержимым изменила снимок")
+	}
+	write("tracked.txt", "different bytes\n")
+	if bytes.Equal(baseline, snapshot()) {
+		t.Fatal("снимок пропустил изменение tracked-файла")
+	}
+	after, final := read()
+	if !os.SameFile(original, final) || !original.ModTime().Equal(final.ModTime()) || !bytes.Equal(before, after) {
+		t.Fatal("проверка рабочего дерева изменила Git index")
+	}
+}
 
 // TestRunnerRequestCarriesMetadataScope проверяет доверенный вход dispatcher.
 // Повреждение или исчезновение CLI ограничивают только допуск скорости.

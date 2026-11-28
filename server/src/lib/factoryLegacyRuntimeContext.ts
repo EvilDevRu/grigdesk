@@ -100,21 +100,31 @@ export async function readLegacyRuntimeContext(
 
   const stream = createReadStream('', {
     fd: 3,
-    autoClose: true,
+    autoClose: false,
     signal,
     highWaterMark: contextLimit + 1,
   });
   const chunks: Buffer[] = [];
   let size = 0;
 
-  for await (const chunk of stream) {
-    size += (chunk as Buffer).length;
+  try {
+    for await (const chunk of stream) {
+      size += (chunk as Buffer).length;
 
-    if (size > contextLimit) {
-      throw runtimeError('factory_runtime_context_invalid');
+      if (size > contextLimit) {
+        throw runtimeError('factory_runtime_context_invalid');
+      }
+
+      chunks.push(chunk as Buffer);
+    }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+
+    if (code === 'EBADF' || code === 'EINVAL') {
+      throw runtimeError('factory_runtime_context_missing');
     }
 
-    chunks.push(chunk as Buffer);
+    throw error;
   }
 
   if (size === 0) {

@@ -119,13 +119,13 @@ async function finishDarwinBuildProcesses(input: {
   signal: AbortSignal;
 }): Promise<boolean> {
   const signalled = new Set<string>();
-  let previous = '';
+  let previousClear = false;
 
   while (!input.signal.aborted) {
     const rows = await readDarwinProcessCensus(input.signal).catch(() => null);
 
     if (!rows) {
-      previous = '';
+      previousClear = false;
     } else {
       const { owned, unknown } = classifyDarwinBuildProcesses(
         rows, input.baseline, input.observed, input.root,
@@ -146,18 +146,13 @@ async function finishDarwinBuildProcesses(input: {
         }
       }
 
-      if (input.childExited() && owned.length === 0 && unknown.length === 0) {
-        const current = JSON.stringify(rows.filter((row) => !row.systemService)
-          .sort((a, b) => a.pid - b.pid));
+      const clear = input.childExited() && owned.length === 0 && unknown.length === 0;
 
-        if (current === previous) {
-          return true;
-        }
-
-        previous = current;
-      } else {
-        previous = '';
+      if (clear && previousClear) {
+        return true;
       }
+
+      previousClear = clear;
     }
 
     await delayWithAbort(pollMs, input.signal).catch(() => {});
