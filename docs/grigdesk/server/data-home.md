@@ -183,8 +183,8 @@ TLS-ключи мобильного входа, `devices.json` — реестр 
 ### browser/ и provider-cli-leases/
 
 `browser/relay.sock` — приватный сокет браузерного relay: один data home задаёт один
-listener независимо от поколения движка; длинный путь получает короткий hashed путь
-в `/tmp` (`server/src/lib/browser/factoryBrowserRuntime.ts`). `provider-cli-leases/` —
+listener независимо от поколения движка. Для длинного пути создаётся приватный каталог
+с хешем профиля под физическим `/tmp` (`/private/tmp` на macOS). `provider-cli-leases/` —
 leases копий внешних CLI исполнителей: живые сессии держат копию, lease защищает
 её от удаления во время работы (`server/src/lib/providerInstall/service.ts`).
 
