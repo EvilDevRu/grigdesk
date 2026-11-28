@@ -212,7 +212,7 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
       signal,
     }) : null;
 
-    const buildPath = darwin ? toolchain.bin : [toolchain.bin, await resolveReleaseGoDirectory()].join(':');
+    const buildPath = [toolchain.bin, await resolveReleaseGoDirectory()].join(':');
 
     for (const name of darwin ? ['build', 'verify'] : ['server', 'web', 'build', 'verify']) {
       signal.throwIfAborted();
@@ -278,7 +278,7 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
           env,
         });
 
-        env.PATH = [toolchain.bin, engine.PATH, '/opt/homebrew/bin'].join(':');
+        env.PATH = [buildPath, engine.PATH, '/opt/homebrew/bin'].join(':');
       }
 
       scopes.set(name, {

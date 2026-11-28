@@ -33,7 +33,18 @@ export function providerSettingConfirmation(
 } | undefined {
   const confirmation = value ? field.confirm?.on : field.confirm?.off;
 
-  if (!confirmation || !BUILTIN_PROVIDERS.has(providerId) || field.id !== 'blockDirectSsh' || value) {
+  if (!confirmation || !BUILTIN_PROVIDERS.has(providerId)) {
+    return confirmation;
+  }
+
+  if (providerId === 'glm' && field.id === 'allowDirectDb' && value) {
+    return {
+      ...confirmation,
+      text: providerMetadataMessage(providerId, confirmation.text, locale),
+    };
+  }
+
+  if (field.id !== 'blockDirectSsh' || value) {
     return confirmation;
   }
 

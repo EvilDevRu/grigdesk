@@ -281,6 +281,7 @@
   "chatAccessDirectSsh": "Прямой SSH",
   "chatAccessSshBlocked": "Запрещён настройкой исполнителя. Доступны выданные SSH-сессии с подтверждением.",
   "chatAccessDirectDb": "Прямые клиенты БД",
+  "chatAccessWorkflow": "Рабочие сценарии",
   "chatAccessWorkflowBlocked": "Включите workflow в настройках исполнителя GLM.",
   "chatAccessPlan": "Планирование и Ralph",
   "chatAccessDbBlocked": "В профиле GLM выключены прямые клиенты БД. Можно использовать выданное подключение GrigDesk.",

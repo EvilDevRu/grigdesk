@@ -7,6 +7,7 @@ import { promisify } from 'node:util';
 import { readTargetNodeRuntime, seaHostTarget, serverNodeRuntimeManifest }
   from '../../shared/node/nodeRuntime.ts';
 import { buildReleaseIdentity } from '../../shared/runtime/productReleaseVersion.ts';
+import { resolveReleaseGoDirectory } from '../releaseEnvironment.mts';
 import { decodeRecipe, requireBuildOutcomes, runStages } from '../releasePipeline.mts';
 import { candidateOrigin } from '../platformCandidate.mts';
 import { prepareDarwinFactoryEnvironment } from '../../server/src/lib/factoryDarwinRuntime.ts';
@@ -44,13 +45,9 @@ const receipts = path.join(output, 'receipts');
 const tools = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
   ['GRIGDESK_BUILD_PROCESS_HELPER', 'GRIGDESK_BUILD_PROCESS_HELPER_SHA256',
     'GRIGDESK_TEST_SETSID_BIN', 'GRIGDESK_BUILD_SETSID_SHA256'].includes(key)));
-const builtIn = [path.dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
-
-if (!darwin) {
-  const { resolveReleaseGoDirectory } = await import('../releaseEnvironment.mts');
-
-  builtIn.splice(1, 0, await resolveReleaseGoDirectory());
-}
+const nodeBin = path.dirname(process.execPath);
+const goBin = await resolveReleaseGoDirectory();
+const builtIn = [nodeBin, goBin, '/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 
 const env: NodeJS.ProcessEnv = {
   ...tools,
@@ -89,7 +86,7 @@ if (darwin) {
     env,
   });
 
-  env.PATH = [path.dirname(process.execPath), engine.PATH, '/opt/homebrew/bin'].join(':');
+  env.PATH = [nodeBin, goBin, engine.PATH, '/opt/homebrew/bin'].join(':');
 }
 
 const npmVersion = (await execute('npm', ['--version'], { env, timeout: 8000 })).stdout.trim();

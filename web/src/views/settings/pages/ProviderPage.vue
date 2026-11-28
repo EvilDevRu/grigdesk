@@ -1,6 +1,6 @@
 <template>
   <div
-    class="settings-provider"
+    class="settings-provider" data-ui-settings-provider
     :data-provider-page="selected?.id"
     :data-ready="ready"
   >

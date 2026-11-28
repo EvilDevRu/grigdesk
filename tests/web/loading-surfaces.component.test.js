@@ -269,7 +269,7 @@ for (const compact of [false, true]) {
 
             await h.resolve();
             assert.equal(h.wrapper.find('[data-ui-loading]').exists(), false);
-            assert.deepEqual(h.calls, ['/api/tasks?sources=1']);
+            assert.deepEqual(h.calls.toSorted(), ['/api/graph-workflows/runs', '/api/tasks?sources=1']);
             assert.ok(pendingBricks > 0, 'Конвейер использует свой каркас');
             assert.ok(props, 'режимы переданы лёгкому PipelineLoading');
             assert.equal(props.compact, compact);
@@ -395,7 +395,7 @@ test('LOAD-SURFACE-settings-provider: пустой до ответа реест�
       response = structuredClone(control.data.providers);
       providers.loaded = false;
       providers.providers = [];
-      control.handlers['/api/providers'] = () => pending.promise;
+      control.handlers['/api/providers?wait=1'] = () => pending.promise;
     },
   });
   const bricks = h.wrapper.findAll('[data-ui-skeleton]').length;

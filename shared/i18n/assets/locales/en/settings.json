@@ -1155,9 +1155,21 @@
     },
     "glm": {
       "settings": {
+        "writeAdditionalFolders": {
+          "label": "Allow writing to additional working folders",
+          "hint": "Applies to folders attached to the conversation. Attachments remain readable."
+        },
+        "allowDirectDb": {
+          "label": "Allow direct database clients",
+          "hint": "Without this permission, connect to databases using the GrigDesk tools you were granted."
+        },
         "allowSchedule": {
           "label": "Allow GLM schedules",
           "hint": "GrigDesk runs scheduled tasks while the window is closed."
+        },
+        "allowWorkflow": {
+          "label": "Allow workflows",
+          "hint": "Harness runs workflows in its own isolated process and starts child agents."
         }
       },
       "credentials": {
@@ -1472,6 +1484,8 @@
     },
     "glm": {
       "commandPolicy": "SSH and database commands are checked by the server-owned PreToolUse hook; the DSH sandbox sets the file boundary.",
+      "sshSettingNote": "The GLM policy checks each command before execution.",
+      "directDbConfirm": "Direct database clients use the environment's access. GrigDesk database confirmations and logging do not apply.",
       "sshPolicy": "The server-owned PreToolUse hook enforces the block within the GLM profile.",
       "authHint": "Set the mode and key using Access keys below, or GRIGDESK_GLM_API_MODE and ZAI_API_KEY / ZAI_CODING_API_KEY in the data folder .env file."
     },

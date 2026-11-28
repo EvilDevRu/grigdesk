@@ -140,6 +140,7 @@ async function checkLifecycle(t, entry, id) {
             docker: 'DockerLoading',
             'external-frame': 'PluginPanelLoading',
             'external-module': 'PluginPanelLoading',
+            'agents.providers': 'ProviderSettingsLoading',
         };
         const expected = names[id] || 'SettingsLoading';
         const layout = wrapper.findComponent({ name: expected });
@@ -157,6 +158,10 @@ async function checkLifecycle(t, entry, id) {
             assert.equal(layout.props('area'), 'panel');
         }
 
+        if (id === 'agents.providers') {
+            assert.ok(layout.find('[data-loading-region="provider-sidebar"]').exists());
+            assert.ok(layout.find('[data-loading-region="provider-editor"]').exists());
+        }
 
         } else {
             assert.equal(wrapper.find('[data-ui-loading]').exists(), true);

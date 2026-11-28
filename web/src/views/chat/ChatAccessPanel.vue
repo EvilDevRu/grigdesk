@@ -18,25 +18,25 @@
         </template>
         <template v-if="access.directSsh !== undefined">
           <dt>{{ t('core.chatAccessDirectSsh') }}</dt>
-          <dd>{{ t(access.directSsh ? 'core.chatAccessReady' : 'core.chatAccessSshBlocked') }}</dd>
+          <dd>{{ access.directSsh ? t('core.chatAccessReady') : t('core.chatAccessSshBlocked') }}</dd>
         </template>
         <template v-if="access.directDb !== undefined">
           <dt>{{ t('core.chatAccessDirectDb') }}</dt>
-          <dd>{{ t(access.directDb ? 'core.chatAccessReady' : 'core.chatAccessDbBlocked') }}</dd>
+          <dd>{{ access.directDb ? t('core.chatAccessReady') : t('core.chatAccessDbBlocked') }}</dd>
         </template>
         <dt>{{ t('core.chatAccessImages') }}</dt>
         <dd>
-          <span>{{ t(access.imageInput ? 'core.chatAccessReady' : 'core.chatAccessImageModel') }}</span>
+          <span>{{ access.imageInput ? t('core.chatAccessReady') : t('core.chatAccessImageModel') }}</span>
           <UiButton v-if="!access.imageInput" size="compact" @click="emit('navigate', 'model')">
             {{ t('core.chatAccessChooseModel') }}
           </UiButton>
         </dd>
         <dt>{{ t('core.chatAccessSearch') }}</dt>
-        <dd>{{ t(access.webSearch ? 'core.chatAccessSearchConfigured' : 'core.chatAccessSearchMissing') }}</dd>
+        <dd>{{ access.webSearch ? t('core.chatAccessSearchConfigured') : t('core.chatAccessSearchMissing') }}</dd>
         <dt>{{ t('core.chatAccessBrowser') }}</dt>
         <dd>
           {{ access.browser === 'ready' ? t('core.chatAccessBrowserCount', { count: access.browserTabs })
-            : t(browserReason[access.browserReason ?? 'unavailable']) }}
+            : browserReason[access.browserReason ?? 'unavailable'] }}
           <span v-if="access.browser === 'ready' && !access.browserTabs">{{ t('core.chatAccessBrowserGrant') }}</span>
           <span v-for="(title, index) in access.browserTabTitles" :key="index">{{ title }}</span>
           <RouterLink v-if="!access.browserTabs" to="/browser" @click="emit('close')">
@@ -62,8 +62,8 @@
           </div>
         </dd>
         <template v-if="access.workflow !== undefined">
-          <dt>Workflow</dt>
-          <dd>{{ t(access.workflow ? 'core.chatAccessReady' : 'core.chatAccessWorkflowBlocked') }}</dd>
+          <dt>{{ t('core.chatAccessWorkflow') }}</dt>
+          <dd>{{ access.workflow ? t('core.chatAccessReady') : t('core.chatAccessWorkflowBlocked') }}</dd>
         </template>
         <template v-if="access.schedule !== undefined">
           <dt>{{ t('core.chatAccessSchedule') }}</dt>
@@ -96,11 +96,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import type { ChatAccess } from '../../../../shared/chat/chatAccess.ts';
+import { messageLabels } from '../../../../shared/i18n/catalogs.ts';
 import { recordOrEmpty } from '../../../../shared/lib/objects.ts';
 
 import { api, failureText } from '../../shared/apiClient.ts';
 import type { ChatMessage } from '../../shared/chatContracts.ts';
-import { UiButton, UiDialog, UiInlineMessage, UiSpinner, t } from '../../ui';
+import { UiButton, UiDialog, UiInlineMessage, UiSpinner, t, uiLocale } from '../../ui';
 
 const props = defineProps<{
   chatId: string;
@@ -117,11 +118,11 @@ const emit = defineEmits<{
 const access = ref<ChatAccess | null>(null);
 const error = ref('');
 const loading = ref(false);
-const browserReason = {
+const browserReason = messageLabels({
   unavailable: 'core.chatAccessBrowserUnavailable',
   owner: 'core.chatAccessBrowserOwner',
   mode: 'core.chatAccessBrowserMode',
-} as const;
+}, uiLocale);
 let sequence = 0;
 
 /**
@@ -161,6 +162,7 @@ const failures = computed(() => {
  */
 async function refresh() {
   const request = ++sequence;
+
   loading.value = true;
   error.value = '';
 

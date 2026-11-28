@@ -1155,9 +1155,21 @@
     },
     "glm": {
       "settings": {
+        "writeAdditionalFolders": {
+          "label": "Разрешить запись в дополнительные рабочие папки",
+          "hint": "Действует на папки, подключённые к разговору. Вложения остаются доступны для чтения."
+        },
+        "allowDirectDb": {
+          "label": "Разрешить прямые клиенты БД",
+          "hint": "Без этого разрешения подключайтесь к БД через выданные инструменты GrigDesk."
+        },
         "allowSchedule": {
           "label": "Разрешить расписание GLM",
           "hint": "GrigDesk выполняет запланированные поручения, даже когда окно закрыто."
+        },
+        "allowWorkflow": {
+          "label": "Разрешить workflow",
+          "hint": "Harness выполняет сценарии в своём изолированном процессе и запускает дочерних агентов."
         }
       },
       "credentials": {
@@ -1472,6 +1484,8 @@
     },
     "glm": {
       "commandPolicy": "Команды SSH/БД проверяет server-owned PreToolUse hook; файловая граница — sandbox DSH.",
+      "sshSettingNote": "Команду перед исполнением проверяет политика GLM.",
+      "directDbConfirm": "Прямые клиенты БД используют доступ среды. Подтверждение и журнал GrigDesk для БД не применяются.",
       "sshPolicy": "Запрет обеспечивает server-owned PreToolUse hook внутри профиля GLM.",
       "authHint": "Задайте режим и ключ кнопкой «Ключи доступа» ниже или GRIGDESK_GLM_API_MODE и ZAI_API_KEY / ZAI_CODING_API_KEY в .env папки данных."
     },

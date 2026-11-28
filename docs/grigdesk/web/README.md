@@ -332,7 +332,7 @@
 - [«Связь теряется при отправках в несколько чатов» = POST держал соединение весь ход](../chat/concurrent-send-transport.md)
 - [«GrigDesk завис, все запросы (ожидает)» = съеден лимит соединений браузера](browser-connection-limit.md)
 - [Колонка чата без min-width: 0 — длинная команда выталкивает кнопки за экран](chat-column-overflow.md)
-- [Scoped-стили страниц настроек](settings-scoped-styles.md)
+- [Scoped-стили настроек и общая раскладка страницы исполнителей и скелетона](settings-scoped-styles.md)
 - [Событие есть на сервере, ветка есть во фронте, а не работает — забыли EVENT_NAMES](sse-event-registration.md)
 - [Таймер в state стора + $subscribe = бесконечный круг](store-timer-subscription-loop.md)
 - [Интерфейс внутри AppImage: неизменяемые версии, lazy-ресурсы и клавиши](packaged-ui.md)

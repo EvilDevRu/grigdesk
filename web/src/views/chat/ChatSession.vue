@@ -2051,6 +2051,7 @@ async function prepareAccessCommand(command: string) {
   await nextTick();
   taEl.value?.focus();
 }
+
 const body = ref<HTMLElement | null>(null);
 
 function scrollDown() {
@@ -2296,6 +2297,10 @@ function onBodyScroll() {
   }
 }
 
+/**
+ * Сдвигает ленту только в режиме слежения за свежим ответом.
+ * Повторная проверка после обновления DOM учитывает прокрутку и догрузку истории.
+ */
 async function autoScroll() {
   if (!atBottom.value || prepending.value) {
     return;

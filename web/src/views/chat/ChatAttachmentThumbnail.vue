@@ -51,9 +51,6 @@ const statusLabel = computed(() => {
   position: absolute;
   inset: 0;
 }
-.attachment-skeleton {
-  border-radius: 0;
-}
 .attachment-thumbnail img {
   width: 100%;
   height: 100%;

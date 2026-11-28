@@ -1809,3 +1809,80 @@
     border-radius: 0;
   }
 }
+
+/* Раскладка общая для страницы исполнителей и её состояния загрузки. */
+[data-ui-settings-provider] {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+:where([data-ui-settings-provider]) .settings-provider-general,
+[data-ui-settings-provider] > [role='alert'] {
+  grid-column: 1 / -1;
+}
+:where([data-ui-settings-provider]) .settings-provider-sidebar {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding-right: 16px;
+  border-right: 1px solid var(--line);
+}
+:where([data-ui-settings-provider]) .settings-provider-list {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+:where([data-ui-settings-provider]) .settings-provider-options {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+:where([data-ui-settings-provider]) .settings-provider-picker { display: none; }
+:where([data-ui-settings-provider]) .settings-provider-actions {
+  display: grid;
+  gap: 8px;
+}
+:where([data-ui-settings-provider]) .settings-provider-editor {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  min-width: 0;
+}
+:where([data-ui-settings-provider]) .settings-provider-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+}
+:where([data-ui-settings-provider]) .settings-provider-facts {
+  display: grid;
+  margin: 0;
+  font-size: 12px;
+}
+:where([data-ui-settings-provider]) .settings-provider-facts > div {
+  display: grid;
+  grid-template-columns: minmax(100px, .7fr) minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+@container settings-page (max-width: 680px) {
+  [data-ui-settings-provider] { grid-template-columns: minmax(0, 1fr); }
+  :where([data-ui-settings-provider]) .settings-provider-sidebar {
+    gap: 10px;
+    padding: 0 0 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  :where([data-ui-settings-provider]) .settings-provider-list { display: none; }
+  :where([data-ui-settings-provider]) .settings-provider-picker { display: block; }
+  :where([data-ui-settings-provider]) .settings-provider-actions {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}

@@ -22,7 +22,7 @@
           <template #meta>
             <span class="ssh-panel__summary" :aria-label="t('core.sshSvodkaSsh')"> {{ t('core.sshServerov') }} {{ store.connections?.length || 0 }} {{ t('core.sshSessiy') }} {{ store.sessions?.length || 0 }}
             </span>
-            <UiButton v-if="sshApprovals.length" variant="text" size="compact" class="ssh-waiting"
+            <UiButton v-if="sshApprovals.length" variant="text" size="compact" tone="warning"
                       @click="showApprovals">
               {{ sshApprovals.length }} {{ t('core.sshZhdetResheniya') }}
             </UiButton>
@@ -182,7 +182,8 @@
                   v-tooltip="sessionTabTitle(session)"
                 >
                   <span class="ssh-tab__content" aria-hidden="true">
-                    <span class="ssh-tab__dot"></span>
+                    <span class="ssh-tab__dot" :class="{ 'ssh-tab__dot--active': session.id === selectedSessionId }">
+                    </span>
                     <span class="ssh-tab__copy">
                       <span class="ssh-tab__project-line">
                         <small>{{ t('core.taskEditProject') }}</small>
@@ -2193,7 +2194,7 @@ defineExpose({ exportState, importState });
   color: var(--ink-low);
 }
 
-.ssh-session-tab[aria-selected='true'] .ssh-tab__dot {
+.ssh-tab__dot--active {
   color: var(--accent);
 }
 
@@ -2379,7 +2380,6 @@ defineExpose({ exportState, importState });
 }
 
 .ssh-approvals__icon,
-.ssh-waiting,
 .ssh-count.is-waiting {
   color: var(--warn);
 }

@@ -281,6 +281,7 @@
   "chatAccessDirectSsh": "Direct SSH",
   "chatAccessSshBlocked": "Blocked by the executor setting. Granted SSH sessions require approval.",
   "chatAccessDirectDb": "Direct database clients",
+  "chatAccessWorkflow": "Workflows",
   "chatAccessWorkflowBlocked": "Enable workflow in the GLM executor settings.",
   "chatAccessPlan": "Planning and Ralph",
   "chatAccessDbBlocked": "Direct database clients are disabled in the GLM profile. You can use a granted GrigDesk connection.",

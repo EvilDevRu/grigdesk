@@ -8,6 +8,26 @@
   "dynamicKeys": {},
   "technicalTokens": [
     {
+      "text": "/plan",
+      "file": "web/src/views/chat/ChatAccessPanel.vue",
+      "reason": "Точная команда агента, которую кнопка подставляет в поле чата"
+    },
+    {
+      "text": "/ralph",
+      "file": "web/src/views/chat/ChatAccessPanel.vue",
+      "reason": "Точная команда агента, которую кнопка подставляет в поле чата"
+    },
+    {
+      "text": "browser_credentials_response",
+      "file": "web/src/views/settings/ProviderBrowserConnection.vue",
+      "reason": "Внутренний код проверки ответа. Окно показывает settings.browserCredentialsUnavailable."
+    },
+    {
+      "text": "browser_credentials_url",
+      "file": "web/src/views/settings/ProviderBrowserConnection.vue",
+      "reason": "Внутренний код проверки URL. Окно показывает settings.browserCredentialsUnavailable."
+    },
+    {
       "text": "browser_preferences_ack_invalid",
       "file": "web/src/features/settings/resources/browser.ts",
       "reason": "Код повреждённого native ACK для resourceWriteFailure; не подпись интерфейса"
@@ -3033,6 +3053,11 @@
       ],
       "`${key}.options.${option.value}.hint`": [
         "settings.builtinProviders.*.credentials.*.options.*.hint"
+      ],
+      "`${key}.groups.${option.group.id}`": [
+        "settings.builtinProviders.qwen.credentials.GRIGDESK_QWEN_SERVICE.groups.qwencloud-api",
+        "settings.builtinProviders.qwen.credentials.GRIGDESK_QWEN_SERVICE.groups.model-studio",
+        "settings.builtinProviders.qwen.credentials.GRIGDESK_QWEN_SERVICE.groups.coding-plan"
       ],
       "`settings.builtinProviders.${entry.id}.settings.${field.id}.label`": [
         "settings.builtinProviders.*.settings.*.label"

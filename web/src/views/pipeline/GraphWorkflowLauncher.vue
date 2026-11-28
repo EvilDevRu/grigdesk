@@ -9,10 +9,13 @@
 
     <ul v-if="store.runs.length" class="gw-launcher__runs">
       <li v-for="item in store.runs" :key="item.id">
-        <button type="button" class="gw-launcher__run" :data-workflow-run="item.id" @click="store.openRun(item.id)">
-          <strong>{{ item.title }}</strong>
-          <span>{{ item.status }}</span>
-        </button>
+        <UiButton data-context="workspace-catalog-row" block wrap :data-workflow-run="item.id"
+                  @click="store.openRun(item.id)">
+          <span class="gw-launcher__run-copy">
+            <strong>{{ item.title }}</strong>
+            <span>{{ item.status }}</span>
+          </span>
+        </UiButton>
       </li>
     </ul>
     <p v-else-if="!unavailable" class="gw-launcher__empty">{{ t('core.workflowEmptyRuns') }}</p>
@@ -293,16 +296,10 @@ onBeforeUnmount(() => {
   padding: 0;
 }
 
-.gw-launcher__run {
+.gw-launcher__run-copy {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  width: 100%;
-  padding: 8px;
-  border: 1px solid var(--ui-border, #d0d7de);
-  border-radius: 8px;
-  background: transparent;
-  cursor: pointer;
 }
 
 .gw-launcher__form {

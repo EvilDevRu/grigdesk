@@ -105,7 +105,7 @@ export async function settingsHarness(t, pageId, component, options = {}) {
     } else if (path === '/api/settings/speech' || path === '/api/settings/speech?refresh=1') {
       Object.assign(control.data.speech.settings, body ?? {});
       value = control.data.speech;
-    } else if (path === '/api/providers') {
+    } else if (path === '/api/providers' || path === '/api/providers?wait=1') {
       value = { providers: providers.providers };
     } else if (path === '/api/plugins') {
       value = { plugins: plugins.list };

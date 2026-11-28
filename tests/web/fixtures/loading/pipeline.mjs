@@ -19,13 +19,23 @@ export async function mountLoadingPipeline(t, compact = false, loops = false) {
     const { mount, flushPromises } = await import(
         '../../../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'
     );
+    const { routeLocationKey } = await import('../../../../web/node_modules/vue-router/dist/vue-router.mjs');
     const prefix = `__loadingPipeline${serial += 1}`;
     let pending = Promise.withResolvers();
     const calls = [];
 
     globalThis[`${prefix}Api`] = {
+        /**
+         * История графовых маршрутов готова сразу и не ждёт список задач.
+         * Только запрос списка задач удерживается тестом между снимками загрузки.
+         */
         get(url) {
             calls.push(url);
+
+            if (url === '/api/graph-workflows/runs') {
+                return Promise.resolve({ runs: [], nextCursor: null });
+            }
+
             assert.equal(url, '/api/tasks?sources=1');
 
             return pending.promise;
@@ -50,7 +60,11 @@ export async function mountLoadingPipeline(t, compact = false, loops = false) {
     });
     const wrapper = mount(component, {
         attachTo: browser.document.querySelector('#mount'),
-        global: { plugins: [createPinia()], stubs: { teleport: true } },
+        global: {
+            plugins: [createPinia()],
+            provide: { [routeLocationKey]: { query: {} } },
+            stubs: { teleport: true },
+        },
     });
 
     t.after(() => {

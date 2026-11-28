@@ -27,14 +27,14 @@
       </UiSelect>
     </div>
     <div v-if="showSpeed" class="executor-field">
-      <label :for="`${fieldId}-speed`" v-tooltip="t(props.draft?.speed != null
-        ? 'core.stageSourceLocal' : 'core.stageSourceProfile')">{{ t('core.chatSpeedLabel') }}</label>
+      <label :for="`${fieldId}-speed`" v-tooltip="props.draft?.speed != null
+        ? t('core.stageSourceLocal') : t('core.stageSourceProfile')">{{ t('core.chatSpeedLabel') }}</label>
       <UiSelect :id="`${fieldId}-speed`" :model-value="draft?.speed ?? inheritValue"
                 :disabled="!editable" :aria-describedby="`${descriptionId} ${fieldId}-speed-cost`"
                 data-test="stage-runner-speed" @update:model-value="updateSpeed">
         <option :value="inheritValue">{{ t('core.stageSpeedProfile', { value: inheritedSpeedLabel }) }}</option>
-        <option v-if="unlistedSpeed" :value="unlistedSpeed" disabled>{{ t(speedLabels[unlistedSpeed]) }}</option>
-        <option v-for="mode in speedModes" :key="mode" :value="mode">{{ t(speedLabels[mode]) }}</option>
+        <option v-if="unlistedSpeed" :value="unlistedSpeed" disabled>{{ chatSpeedLabels[unlistedSpeed] }}</option>
+        <option v-for="mode in speedModes" :key="mode" :value="mode">{{ chatSpeedLabels[mode] }}</option>
       </UiSelect>
     </div>
     <p v-if="showSpeed" :id="`${fieldId}-speed-cost`" class="executor-speed-cost">
@@ -44,6 +44,8 @@
 </template>
 
 <script setup lang="ts">
+import { chatSpeedLabels } from '../../shared/chatSpeedLabels.ts';
+
 import { computed, useId } from 'vue';
 
 import { isChatSpeed, type ChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
@@ -69,11 +71,6 @@ const emit = defineEmits<{
 }>();
 const fieldId = `stage-executor-${useId()}`;
 const inheritValue = "\u0001inherit";
-const speedLabels = {
-  standard: 'core.chatSpeedStandard',
-  fast: 'core.chatSpeedFast',
-  ultrafast: 'core.chatSpeedUltrafast',
-} as const;
 const model = computed(() => runnerModelLabel(props.runner, props.provider));
 const effort = computed(() => runnerEffortLabel(props.runner, props.provider));
 const inheritedModel = computed(() => (
@@ -113,7 +110,7 @@ const inheritedSpeedLabel = computed(() => {
     return t('core.stageSpeedInvalidProfileShort');
   }
 
-  return t(selection?.speed ? speedLabels[selection.speed] : 'core.stageSpeedNative');
+  return selection?.speed ? chatSpeedLabels[selection.speed] : t('core.stageSpeedNative');
 });
 
 function updateModel(value: string | number | null) {

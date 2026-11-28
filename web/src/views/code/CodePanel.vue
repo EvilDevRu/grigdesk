@@ -475,7 +475,7 @@
 
         <UiLoadingState v-else-if="tab === 'git' && !git && (contextLoading || gitLoading) && !error"
                         class="git-navigator-loading" :data-code-loading="gitPane"
-                        :label="t(contextLoading ? 'core.codeZagruzhayuRabochuyuKopiyu' : 'core.codeChitayuGit')">
+                        :label="contextLoading ? t('core.codeZagruzhayuRabochuyuKopiyu') : t('core.codeChitayuGit')">
           <div v-if="gitPane === 'changes'" class="git-panel navigator-placeholder">
             <div class="git-panel-toolbar">
               <UiSkeleton width="96px" />
@@ -7846,7 +7846,7 @@ onBeforeUnmount(() => {
 .git-tracking-note.err { color: var(--bad); }
 .git-panel { order: 10; display: flex; flex: 1; flex-direction: column; min-width: 0;
   min-height: 0; }
-.git-navigator-loading { flex: 1; min-height: 0; }
+.git-navigator-loading { flex: 1; }
 .navigator-placeholder { height: 100%; }
 .navigator-placeholder .git-group > .subhead { justify-content: space-between; }
 .git-panel-toolbar {

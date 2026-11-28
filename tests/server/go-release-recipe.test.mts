@@ -23,7 +23,11 @@ test('GO-RELEASE: внешний staging tracker выпускает Go ELF, за
     output,
     cache: path.join(directory, 'cache'),
     version,
-    env: process.env,
+    env: {
+      ...process.env,
+      GOPATH: undefined,
+      GOMODCACHE: undefined,
+    },
   });
 
   const result = await execute(output, ['--runtime-info', '--json'], { env: { PATH: directory } });

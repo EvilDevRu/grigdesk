@@ -1580,9 +1580,9 @@ test('проба features list и metadata helper по тайм-ауту зак�
     const models = await codexModelFixture(t);
     const [sol, terra] = structuredClone(models.native);
 
-    sol.serviceTiers = [{ id: 'priority' }];
+    assert.ok(sol && terra);
     await fs.writeFile(models.metadataFile, JSON.stringify({
-      data: [sol, terra],
+      data: [{ ...sol, serviceTiers: [{ id: 'priority' }] }, terra],
       nextCursor: null,
     }));
     await fs.copyFile(models.binary, path.join(fx.root, 'codex-app-server.js'));

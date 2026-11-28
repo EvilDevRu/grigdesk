@@ -1,7 +1,7 @@
 <template>
   <span
     v-if="disabledTrigger"
-    ref="setTriggerElement"
+    :ref="setTriggerElement"
     class="ui-tooltip__disabled-trigger"
     role="group"
     tabindex="0"
@@ -23,7 +23,7 @@
 
   <span
     v-else
-    ref="setTriggerElement"
+    :ref="setTriggerElement"
     class="ui-tooltip__fallback-trigger"
     tabindex="0"
     :aria-label="t('core.tooltip')"

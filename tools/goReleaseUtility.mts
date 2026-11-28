@@ -29,14 +29,15 @@ interface ReleaseUtilityInput {
 }
 
 /**
- * Берёт ключ из исходников подготовленной копии сборки, как и остальные
- * потребители канала. Параметры запущенной программы ключ не меняют.
+ * Берёт ключ из исходников подготовленной копии сборки. Параметры запущенной программы ключ не меняют.
+ * Кэш модулей внутри этой сборки можно удалить вместе с её временным каталогом.
  */
 export async function buildReleaseUtility(
   name: keyof typeof packages, input: ReleaseUtilityInput,
 ): Promise<void> {
   const source = packages[name];
   const root = path.resolve(input.root);
+  const ownsModuleCache = input.env.GOPATH === undefined && input.env.GOMODCACHE === undefined;
   const env = {
     ...input.env,
     GOCACHE: input.env.GOCACHE ?? path.join(input.cache, 'build'),
@@ -44,7 +45,7 @@ export async function buildReleaseUtility(
     GOOS: process.platform,
     GOARCH: process.arch === 'x64' ? 'amd64' : process.arch,
     GOENV: 'off',
-    GOFLAGS: '',
+    GOFLAGS: ownsModuleCache ? '-modcacherw' : '',
     GOWORK: 'off',
     GOTOOLCHAIN: 'local',
     CGO_ENABLED: '0',

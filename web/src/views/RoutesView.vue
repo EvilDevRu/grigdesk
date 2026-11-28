@@ -27,7 +27,9 @@
           </UiTabs>
           <ul v-if="graphTab !== 'new'" class="graph-workflow-catalog__list">
             <li v-for="item in graphCatalog" :key="item.id">
-              <button type="button" :data-workflow-template="item.id" @click="openGraphTemplate(item.id)">{{ item.title }}</button>
+              <UiButton variant="ghost" :data-workflow-template="item.id" @click="openGraphTemplate(item.id)">
+                {{ item.title }}
+              </UiButton>
               <UiButton variant="ghost" :data-workflow-launch-template="item.id" @click="launchGraphTemplate(item.id)">
                 {{ t('core.workflowLaunch') }}
               </UiButton>

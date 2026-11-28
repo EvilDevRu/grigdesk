@@ -41,7 +41,7 @@
                 <option v-if="row.value && !row.speedModes.some((mode) => mode === row.value)"
                         :value="row.value" disabled>{{ row.value }}</option>
                 <option v-for="mode in row.speedModes" :key="mode" :value="mode">
-                  {{ t(speedLabels[mode]) }}
+                  {{ chatSpeedLabels[mode] }}
                 </option>
               </UiSelect>
               <UiInput v-else :model-value="session.edits[row.id] ?? row.value ?? ''"
@@ -116,6 +116,8 @@
 </template>
 
 <script setup lang="ts">
+import { chatSpeedLabels } from '../../shared/chatSpeedLabels.ts';
+
 import { computed, onBeforeUnmount, reactive, ref, shallowRef, useId, watch } from 'vue';
 
 import { isRecord } from '../../../../shared/lib/objects.ts';
@@ -155,11 +157,6 @@ const openGroup = ref<string | null>(null);
 const bodyId = `factory-config-${useId()}`;
 const readonlyId = `factory-config-readonly-${useId()}`;
 const confirmation = shallowRef<{ session: ConfigSession; plan: ConfigSavePlan } | null>(null);
-const speedLabels = {
-  standard: 'core.chatSpeedStandard',
-  fast: 'core.chatSpeedFast',
-  ultrafast: 'core.chatSpeedUltrafast',
-} as const;
 let selectionVersion = 0;
 let alive = true;
 

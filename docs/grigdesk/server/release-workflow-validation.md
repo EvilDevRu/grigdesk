@@ -44,6 +44,9 @@ Desktop использует ci --ignore-scripts и отдельную уста�
 токен GitHub только для загрузки, а локальный рецепт использует публичный HTTPS.
 Doctor проверяет наличие curl, unzip и 7z.
 
+Локальный кэш Go-модулей для релизных утилит создаётся с правом удаления владельцем
+сборки. Для кэша, заданного через `GOPATH` или `GOMODCACHE`, действуют обычные права Go.
+
 `tools/ci/provision-ubuntu.sh --disposable-environment` готовит одноразовую Ubuntu 24.04:
 пакеты, Playwright Chromium и его sandbox, AppArmor для bubblewrap/unshare, реальные пробы,
 xvfb и FUSE для проверки готового окна. Ни doctor, ни dist build не вызывают sudo.
@@ -98,6 +101,8 @@ Origin сборщика и publisher согласован через RELEASE_SIT
 версию выбранных комплектов. Соседний номер используется в изолированной
 приёмке обновления. Общие Ubuntu-проверки server/web выполняются по одному разу.
 Apple Silicon использует `macos-15`, свой Node pin и формулы из `tools/ci/Brewfile.macos`.
+До изоляции сборщик проверяет версию Go и переносит каталог закреплённого Go в PATH
+кандидата. На Apple Silicon он идёт перед каталогами инструментов Homebrew.
 
 В GitHub Environment `platform-candidate` хранится ключ Ed25519
 `CANDIDATE_SIGNING_KEY` и его публичный canonical SPKI PEM в Base64

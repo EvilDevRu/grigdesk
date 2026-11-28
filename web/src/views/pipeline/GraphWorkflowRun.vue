@@ -17,13 +17,13 @@
         <article v-for="row in details.rows" :key="row.key" class="gw-row">
           <h4>{{ row.title }}</h4>
           <p>{{ row.text }}</p>
-          <button
+          <UiButton
             v-for="mark in row.sources ?? []"
             :key="mark.inputKey + ':' + mark.line"
-            type="button"
+            size="compact"
             class="gw-source"
             @click="openSource(mark)"
-          >{{ sourceLabel(mark) }}</button>
+          >{{ sourceLabel(mark) }}</UiButton>
         </article>
         <p v-if="details.attempts" class="gw-attempts">{{ t('core.workflowAttempts', { count: details.attempts }) }}</p>
       </div>
@@ -428,11 +428,6 @@ defineExpose({
 
 .gw-source {
   margin-right: 8px;
-  padding: 2px 6px;
-  border: 1px solid var(--ui-border, #d0d7de);
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
 }
 
 .gw-source-text span {

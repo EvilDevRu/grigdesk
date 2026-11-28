@@ -4,7 +4,7 @@
       <span>{{ t('settings.providerUsageAutoRefresh') }}</span>
       <small>{{ t('settings.providerUsageAutoRefreshHint') }}</small>
     </div>
-    <UiSkeleton class="quota-field-switch" width="30px" height="17px" />
+    <UiSkeleton shape="circle" width="30px" height="17px" />
   </div>
 </template>
 
@@ -31,5 +31,4 @@ import { t, UiSkeleton } from '../../ui';
   font-size: 12px;
   line-height: 16px;
 }
-.quota-field-switch { border-radius: 999px; }
 </style>

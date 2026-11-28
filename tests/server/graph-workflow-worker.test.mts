@@ -358,7 +358,7 @@ test('SEA: упакованная выдача читает каталог и в
   const homeA = path.join(root, 'account-a');
   const homeB = path.join(root, 'account-b');
 
-  for (const [directory, account] of [[homeA, 'A'], [homeB, 'B']]) {
+  for (const [directory, account] of [[homeA, 'A'], [homeB, 'B']] as const) {
     await mkdir(directory);
     await writeFile(path.join(directory, 'auth.json'), JSON.stringify({ account }));
   }
@@ -379,6 +379,9 @@ test('SEA: упакованная выдача читает каталог и в
   await access.store.locked('codex', async () => {
     const settings = await access.manifest('codex');
     const first = settings.profiles[0];
+
+    assert.ok(first);
+
     const second = {
       ...first,
       id: 'second-test-profile',
@@ -437,7 +440,7 @@ test('SEA: упакованная выдача читает каталог и в
     calls: await readFile(marker, 'utf8').catch(() => ''),
   }));
   assert.equal(savedRun.rows.length, 1);
-  assert.equal(savedRun.rows[0].text, 'B');
+  assert.equal(savedRun.rows[0]?.text, 'B');
 
   const calls = (await readFile(marker, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
 

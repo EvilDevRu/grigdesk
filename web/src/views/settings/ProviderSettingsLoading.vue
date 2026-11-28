@@ -1,6 +1,6 @@
 <template>
   <UiLoadingState :label="t('settings.loadingProviders')">
-    <div class="settings-provider">
+    <div class="settings-provider" data-ui-settings-provider>
       <SettingsSection v-if="showQuota" class="settings-provider-general"
         :heading="t('settings.providerUsageAutoRefresh')">
         <ProviderQuotaFieldLoading />
@@ -56,10 +56,7 @@ import SettingsSection from './SettingsSection.vue';
 withDefaults(defineProps<{ showQuota?: boolean }>(), { showQuota: true });
 </script>
 
-<style src="./providerLayout.css"></style>
-
 <style scoped>
-.settings-provider-picker { height: var(--control-height); }
 .provider-loading-options {
   display: grid;
   gap: 13px;

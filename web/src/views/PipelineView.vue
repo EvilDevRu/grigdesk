@@ -970,7 +970,7 @@
                     }) }}
                   </p>
                   <p v-if="stageRunnerLive && runnerConfirmedActual?.speed" class="runner-hint">
-                    {{ translate('core.stageSpeedRequested') }} · {{ speedLabel(runnerConfirmedActual.speed) }}
+                    {{ translate('core.stageSpeedRequested') }} · {{ chatSpeedLabels[runnerConfirmedActual.speed] }}
                   </p>
                   <p v-if="stageRunnerLive && runnerConfirmedActual?.speedWarning" class="runner-hint" role="alert">
                     {{ translate('core.stageSpeedProfileFallback') }}
@@ -979,7 +979,7 @@
                     {{ translate('core.stageSpeedNext', runnerNextSpeed) }}
                   </p>
                   <p v-if="runnerSpeedForecast" class="runner-hint">
-                    {{ translate('core.stageSpeedProfileForecast', { value: speedLabel(runnerSpeedForecast) }) }}
+                    {{ translate('core.stageSpeedProfileForecast', { value: chatSpeedLabels[runnerSpeedForecast] }) }}
                   </p>
                   <div v-if="stageRunnerLive || runnerSettingsError && runnerSettingsDirty"
                        class="runner-settings-actions">
@@ -1132,6 +1132,8 @@
 </template>
 
 <script setup lang="ts">
+import { chatSpeedLabels } from '../shared/chatSpeedLabels.ts';
+
 import { boardSupportsTimer } from '../shared/trackerCapabilities.ts';
 import ProviderIcon from '../shared/ProviderIcon.vue';
 import StandLink from '../shared/browser/StandLink.vue';
@@ -1153,7 +1155,7 @@ import ChatPermission from './chat/ChatPermission.vue';
 import type { ChatQuestion as GlmQuestion, ChatPermission as GlmApproval } from '../shared/chatContracts.ts';
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { api, ApiError } from '../shared/apiClient.ts';
-import { isChatSpeed, type ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
+import { isChatSpeed } from '../../../shared/chat/chatSpeed.ts';
 import { isRecord } from '../../../shared/lib/objects.ts';
 import { errorMessage } from '../../../shared/lib/errors.ts';
 import {
@@ -2158,8 +2160,14 @@ function onStageDialogOpenChange(open: boolean) {
   }
 }
 
+/**
+ * Обновляет ожидающее решение GLM только для открытого этапа.
+ * Пока отправляется ответ, опрос не должен подменять запрос в окне.
+ */
 async function pollStageGlmDecision(opened: Stage) {
-  if (opened.readOnly || stageGlmAnswering.value) return;
+  if (opened.readOnly || stageGlmAnswering.value) {
+    return;
+  }
 
   const query = new URLSearchParams({ stage: opened.runnerKey });
   const response = await api.get(
@@ -2179,25 +2187,39 @@ async function pollStageGlmDecision(opened: Stage) {
   }
 }
 
+/**
+ * Отправляет ответ на показанный запрос GLM с его идентификатором.
+ * После смены этапа результат старого запроса не меняет новое окно.
+ */
 async function answerStageGlmDecision(answer: { answers: unknown } | { allow: boolean }) {
   const opened = stage.value;
   const decision = stageGlmDecision.value;
 
-  if (!opened || !decision || stageGlmAnswering.value) return;
+  if (!opened || !decision || stageGlmAnswering.value) {
+    return;
+  }
 
   stageGlmAnswering.value = true;
   stageGlmError.value = '';
 
   try {
     await api.post(`/api/tasks/${opened.task}/runner/glm-question`, {
-      stage: opened.runnerKey, requestId: decision.request.pid, ...answer,
+      stage: opened.runnerKey,
+      requestId: decision.request.pid,
+      ...answer,
     });
 
-    if (stage.value === opened) stageGlmDecision.value = null;
+    if (stage.value === opened) {
+      stageGlmDecision.value = null;
+    }
   } catch (error) {
-    if (stage.value === opened) stageGlmError.value = errorMessage(error, translate('core.apiRequestFailed'));
+    if (stage.value === opened) {
+      stageGlmError.value = errorMessage(error, translate('core.apiRequestFailed'));
+    }
   } finally {
-    if (stage.value === opened) stageGlmAnswering.value = false;
+    if (stage.value === opened) {
+      stageGlmAnswering.value = false;
+    }
   }
 }
 
@@ -2680,12 +2702,6 @@ const runnerPending = computed(() => stagePending.value?.runner || null);
 const stageRunnerActive = computed(() => (
   runnerDraft.value?.parametersFor || stage.value?.meta.runner?.primary || ''
 ));
-const speedLabels = {
-  standard: 'core.chatSpeedStandard',
-  fast: 'core.chatSpeedFast',
-  ultrafast: 'core.chatSpeedUltrafast',
-} as const;
-const speedLabel = (speed: ChatSpeed) => translate(speedLabels[speed]);
 const runnerNextSpeed = computed(() => {
   const options = runnerConfirmed.value;
 
@@ -2695,10 +2711,11 @@ const runnerNextSpeed = computed(() => {
   }
 
   const speed = options.effective.speed ?? options.selection.speed ?? options.inherited?.speed;
-  const source = options.sources.speed === 'node' ? 'core.stageSpeedSourceNode'
-    : options.inherited?.speed ? 'core.stageSpeedSourceProfile' : 'core.stageSpeedSourceNative';
+  const source = options.sources.speed === 'node' ? translate('core.stageSpeedSourceNode')
+    : options.inherited?.speed ? translate('core.stageSpeedSourceProfile')
+      : translate('core.stageSpeedSourceNative');
 
-  return { speed: speed ? speedLabel(speed) : translate('core.stageSpeedNative'), source: translate(source) };
+  return { speed: speed ? chatSpeedLabels[speed] : translate('core.stageSpeedNative'), source };
 });
 const runnerSpeedForecast = computed(() => {
   const options = runnerSettings.value;
@@ -2749,7 +2766,9 @@ function runnerSettingsHint(message: string) {
     && (runnerSettings.value?.inherited?.speedIssue === 'invalid_profile'
       || message.includes('неизвестный режим в профиле'));
 
-  return translate(invalidProfile ? 'core.stageSpeedInvalidProfile' : 'core.stageSpeedUnavailable');
+  return invalidProfile
+    ? translate('core.stageSpeedInvalidProfile')
+    : translate('core.stageSpeedUnavailable');
 }
 
 /**

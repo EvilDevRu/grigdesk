@@ -201,7 +201,7 @@ test('ENVIRONMENT-DOCTOR-CLI: doctor не меняет исходное дере
   assert.equal(typeof JSON.parse(result.stdout).format, 'number');
 });
 
-test('Linux переносит каталог закреплённого Go в изолированную сборку', async (t) => {
+test('Изолированная сборка получает только каталог закреплённого Go', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'release-go-'));
   const bin = path.join(root, 'bin');
   const go = path.join(bin, 'go');

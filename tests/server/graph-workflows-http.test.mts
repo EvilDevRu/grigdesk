@@ -210,7 +210,10 @@ test('две выдачи из двух процессов принимаютс�
 
 test('все 50 элементов запускаются до первого завершения дочернего вызова', async (t) => {
   const entered = new Set<string>();
-  const release = Promise.withResolvers<void>();
+  let release!: () => void;
+  const barrier = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   const fixtureRows = Array.from({ length: 50 }, (_, index) => ({
     title: 'Компания ' + (index + 1),
     text: 'Синтетические данные',
@@ -233,7 +236,7 @@ test('все 50 элементов запускаются до первого з
       });
     }
     entered.add(job.nodeId);
-    await release.promise;
+    await barrier;
 
     return { rows: job.rows };
   };
@@ -289,7 +292,7 @@ test('все 50 элементов запускаются до первого з
 
     assert.equal(live.nodes.filter((node: { status: string }) => node.status === 'running').length, 51);
   } finally {
-    release.resolve();
+    release();
   }
   await waitForRun((graph) => graph.status === 'done');
   const result = await app.inject({ method: 'GET', url: url + '/result', headers });
@@ -879,11 +882,17 @@ test('ворота показывают три TXT по 50 КиБ, итог от
   const observed: string[] = [];
 
   do {
-    const suffix = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
+    const suffix: string = cursor ? '?cursor=' + encodeURIComponent(cursor) : '';
     const page = await app.inject({ url: base + '/result' + suffix, headers });
 
     assert.equal(page.statusCode, 200, page.body);
-    const result = page.json();
+
+    const result: {
+      incomplete: boolean;
+      rows: WorkflowRow[];
+      nextCursor: string | null;
+    } = page.json();
+
     assert.equal(result.incomplete, false);
     observed.push(...result.rows.map((row: WorkflowRow) => row.text));
     cursor = result.nextCursor;

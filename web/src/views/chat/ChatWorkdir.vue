@@ -102,9 +102,9 @@
                     <span class="workdir-choice-heading">
                       <span class="workdir-choice-title">{{ option.title }}</span>
                       <span v-if="option.additional || (showAccess && option.selected)" class="workdir-caption">
-                        {{ t(showAccess && option.selected
-                          ? 'core.chatAccessReadWrite'
-                          : 'core.workdirExtraRepo') }}
+                        {{ showAccess && option.selected
+                          ? t('core.chatAccessReadWrite')
+                          : t('core.workdirExtraRepo') }}
                       </span>
                     </span>
                     <span v-if="option.detail" class="workdir-choice-detail">{{ option.detail }}</span>
