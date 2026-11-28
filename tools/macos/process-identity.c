@@ -379,8 +379,25 @@ static struct census_row *collect_census(size_t *result_count)
     return live;
 }
 
+/* Только launchd запускает эти системные службы в сессии PID 1. */
+static bool independent_system_service(const struct census_row *row)
+{
+    if (row->sid != 1 || row->info.pbi_ppid != 1) {
+        return false;
+    }
+
+    const pid_t pid = (pid_t)row->info.pbi_pid;
+    char executable[PROC_PIDPATHINFO_MAXSIZE];
+    struct proc_bsdinfo confirmed;
+
+    return proc_pidpath(pid, executable, sizeof(executable)) > 0
+        && strncmp(executable, "/System/Library/", sizeof("/System/Library/") - 1) == 0
+        && read_effective_uid_process(pid, &confirmed) == PROBE_OK
+        && same_start(&row->info, &confirmed) && confirmed.pbi_ppid == 1 && getsid(pid) == 1;
+}
+
 /*
- * Отдаёт только полный census. Ни argv, ни пути процессов в JSON не попадают.
+ * Отдаёт только полный census. Путь системной службы используется внутри helper.
  */
 static enum probe_status print_census(void)
 {
@@ -395,9 +412,10 @@ static enum probe_status print_census(void)
     for (size_t index = 0; index < length; index++) {
         const struct proc_bsdinfo *info = &live[index].info;
 
-        printf("%s{\"pid\":%u,\"ppid\":%u,\"pgid\":%u,\"sid\":%d,\"starttime\":\"%" PRIu64 "%06" PRIu64 "\"}",
+        printf("%s{\"pid\":%u,\"ppid\":%u,\"pgid\":%u,\"sid\":%d,\"starttime\":\"%" PRIu64 "%06" PRIu64 "\"%s}",
             index == 0 ? "" : ",", info->pbi_pid, info->pbi_ppid, info->pbi_pgid, live[index].sid,
-            info->pbi_start_tvsec, info->pbi_start_tvusec);
+            info->pbi_start_tvsec, info->pbi_start_tvusec,
+            independent_system_service(&live[index]) ? ",\"systemService\":true" : "");
     }
 
     free(live);

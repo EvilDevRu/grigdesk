@@ -21,7 +21,8 @@ function sameProcess(row: ProcessRow, reference: ProcessRow | undefined): boolea
 }
 
 /**
- * Привязывает новые записи только к живой цепочке родителей либо подтверждённой сессии.
+ * Привязывает новые записи к подтверждённой сессии или цепочке родителей.
+ * Нативно подтверждённые системные службы launchd независимы от команды.
  * PID после повторной выдачи, новый orphan и цепочка с пропуском остаются неизвестными.
  */
 export function classifyDarwinBuildProcesses(rows: ProcessRow[], baseline: ProcessMap,
@@ -50,7 +51,7 @@ export function classifyDarwinBuildProcesses(rows: ProcessRow[], baseline: Proce
 
     if (sameProcess(row, observed.get(row.pid)) || sessionConfirmed && row.sid === root?.sid) {
       owner = 'owned';
-    } else if (sameProcess(row, prior)) {
+    } else if (row.systemService || sameProcess(row, prior)) {
       owner = 'independent';
     } else if (parent && parent.pid !== 1 && BigInt(parent.starttime) < BigInt(row.starttime)) {
       const ancestor = ownership(parent);
@@ -164,7 +165,8 @@ async function finishDarwinBuildProcesses(input: {
       }
 
       if (input.childExited() && owned.length === 0 && unknown.length === 0) {
-        const current = JSON.stringify(rows.toSorted((a, b) => a.pid - b.pid));
+        const current = JSON.stringify(rows.filter((row) => !row.systemService)
+          .sort((a, b) => a.pid - b.pid));
 
         if (current === previous) {
           return true;

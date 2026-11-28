@@ -25,6 +25,7 @@ export interface DarwinProcessCensusEntry {
   pgid: number;
   sid: number;
   starttime: string;
+  systemService?: true;
 }
 
 export interface DarwinProcessIdentity extends DarwinProcessCensusEntry {
@@ -570,7 +571,11 @@ export async function readDarwinProcessCensus(signal: AbortSignal): Promise<Darw
   }
 
   for (const row of rows) {
-    if (!row || Object.keys(row).sort().join(',') !== censusKeys
+    const keys = row && Object.keys(row).sort().join(',');
+    const markedSystemService = keys === `${censusKeys},systemService`
+      && row.systemService === true && row.ppid === 1 && row.sid === 1;
+
+    if (!row || (keys !== censusKeys && !markedSystemService)
       || ![row.pid, row.pgid, row.sid].every((id) => Number.isSafeInteger(id) && id > 0)
       || !Number.isSafeInteger(row.ppid) || row.ppid < 0 || seen.has(row.pid)
       || typeof row.starttime !== 'string' || !starttimePattern.test(row.starttime)) {
