@@ -56,7 +56,7 @@
   "linkChannelName": "Фоновая связь GrigDesk",
   "linkChannelDescription": "Постоянное уведомление о работе приложения в фоне.",
   "linkServiceTitle": "GrigDesk на связи",
-  "linkServiceText": "Оповещения приходят, пока приложение свёрнуто.",
+  "linkServiceText": "Подключение работает, пока окно свёрнуто.",
   "widgetRefreshInvalid": "Неверный запрос обновления виджета.",
   "widgetTitle": "Конвейер",
   "widgetRunning": "В работе",

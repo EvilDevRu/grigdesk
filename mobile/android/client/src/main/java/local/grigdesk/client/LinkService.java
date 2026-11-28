@@ -7,13 +7,15 @@ import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.os.IBinder;
 import android.os.PowerManager;
+import androidx.core.app.ServiceCompat;
 
 /**
  * Foreground-сервис удерживает процесс и CPU живыми, пока включена фоновая связь.
- * Данные продолжает доставлять живая труба и WebView; сервис лишь не даёт системе
- * усыпить процесс и показывает постоянное уведомление о работе в фоне.
+ * Данные доставляют труба и загруженный WebView. Служба показывает системный
+ * индикатор работы и удерживает CPU, когда погашен экран.
  */
 public final class LinkService extends Service {
   public static final String CHANNEL_ID = "grigdesk-link";
@@ -21,7 +23,7 @@ public final class LinkService extends Service {
   private PowerManager.WakeLock wakeLock;
 
   /**
-   * Запуск допускается из видимой Activity: тумблер настройки или старт приложения.
+   * Запуск допускается из видимой Activity: тумблер настройки или возврат в приложение.
    * Повторный запуск живого сервиса не создаёт второе уведомление и wake lock.
    */
   public static void start(Context context) {
@@ -77,7 +79,8 @@ public final class LinkService extends Service {
   @Override
   public int onStartCommand(Intent intent, int flags, int startId) {
     ensureChannel();
-    startForeground(NOTIFY_ID, buildNotification());
+    ServiceCompat.startForeground(this, NOTIFY_ID, buildNotification(),
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
 
     if (wakeLock == null) {
       PowerManager power = getSystemService(PowerManager.class);
@@ -86,7 +89,8 @@ public final class LinkService extends Service {
       wakeLock.acquire();
     }
 
-    return START_STICKY;
+    // После завершения процесса соединению нужен новый WebView, который открывает Activity.
+    return START_NOT_STICKY;
   }
 
   @Override

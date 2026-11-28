@@ -21,6 +21,7 @@
     </div>
     <DesktopExitSetting v-if="settings.pageId === 'interface.behavior'" />
     <AndroidAppLockSetting v-if="settings.pageId === 'interface.behavior'" />
+    <AndroidBackgroundLinkSetting v-if="settings.pageId === 'interface.behavior'" />
     <p v-if="error" role="alert">{{ resolveUiText(error) }}</p>
     <SettingsField
       v-for="field in fields"
@@ -52,7 +53,6 @@
           {{ t('settings.notificationsAreAllowedOnThisDevice') }}
         </p>
         <p v-else-if="!device.notificationSupported">{{ t('settings.systemNotificationsAreUnavailableInThisBrowser') }}</p>
-        <AndroidBackgroundLinkSetting />
       </template>
       <template v-else-if="loaded('hotkeys')">
         <p v-if="rows.some((row) => row.availability === 'pending')">

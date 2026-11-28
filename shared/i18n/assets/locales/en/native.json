@@ -56,7 +56,7 @@
   "linkChannelName": "GrigDesk background link",
   "linkChannelDescription": "Persistent notification while the app works in the background.",
   "linkServiceTitle": "GrigDesk is connected",
-  "linkServiceText": "Alerts arrive while the app is minimized.",
+  "linkServiceText": "The connection stays active while the window is minimized.",
   "widgetRefreshInvalid": "Invalid widget refresh request.",
   "widgetTitle": "Pipeline",
   "widgetRunning": "Running",

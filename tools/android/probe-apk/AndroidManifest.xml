@@ -3,10 +3,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <uses-permission android:name="android.permission.WAKE_LOCK" />
-
     <application>
         <activity android:name="local.grigdesk.client.MainActivity" android:exported="false"
             tools:node="replace" />
@@ -21,7 +17,11 @@
         <service
             android:name="local.grigdesk.client.LocalServerService"
             android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="On-device GrigDesk server executing user-started agent and pipeline work while the window is minimized" />
+        </service>
     </application>
 
 </manifest>

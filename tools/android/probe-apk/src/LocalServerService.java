@@ -7,10 +7,12 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
+import androidx.core.app.ServiceCompat;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -76,7 +78,8 @@ public class LocalServerService extends Service {
             .setSmallIcon(android.R.drawable.stat_notify_sync)
             .build();
 
-        startForeground(NOTIFICATION_ID, notification);
+        ServiceCompat.startForeground(this, NOTIFICATION_ID, notification,
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
         requestServerStart();
 
         return START_STICKY;

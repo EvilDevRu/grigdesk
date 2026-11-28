@@ -90,7 +90,7 @@ async function mountSetting() {
   };
 }
 
-test('тумблер фоновой связи: сохранение, busy, отказ и скрытие без блока', async (t) => {
+test('тумблер работы в фоне: сохранение, busy, отказ и скрытие без блока', async (t) => {
   const saved = globalThis.fetch;
 
   t.after(() => globalThis.fetch = saved);
@@ -108,7 +108,7 @@ test('тумблер фоновой связи: сохранение, busy, от
 
   const field = document.querySelector('[data-ui-settings-field]');
 
-  assert.match(field.textContent, /Оповещения в фоне/);
+  assert.match(field.textContent, /Работа в фоне/);
 
   const calls = [];
   let rejectSave;

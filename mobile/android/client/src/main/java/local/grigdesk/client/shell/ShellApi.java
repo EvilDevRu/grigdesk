@@ -489,11 +489,13 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
 
     try {
       if (gate != null && gate.locked()) {
-        // Виджет получает только счётчики: обновление разрешено и при закрытом gate,
-        // интерфейс при этом остаётся заблокированным.
+        // Фоновый документ может показать и снять оповещение после блокировки.
+        // Запрос системного разрешения и остальные настройки требуют открытого интерфейса.
+        boolean backgroundNotification = backgroundLinkEnabled()
+          && (path.equals("/__shell/notify") || path.equals("/__shell/notify-cancel"));
         boolean allowed = head.method().equals("GET") && path.equals("/__shell/state")
-          || head.method().equals("POST") && path.equals("/__shell/unlock")
-          || head.method().equals("POST") && path.equals("/__shell/widget-refresh");
+          || head.method().equals("POST") && (path.equals("/__shell/unlock")
+            || path.equals("/__shell/widget-refresh") || backgroundNotification);
 
         if (!allowed) {
           return PipeResponse.error(423, "locked");

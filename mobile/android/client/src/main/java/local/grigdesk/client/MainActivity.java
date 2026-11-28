@@ -137,11 +137,6 @@ public class MainActivity extends AppCompatActivity {
 
     captureNotifyUrl(getIntent());
 
-    // Сохранённая фоновая связь поднимает сервис при каждом старте видимой Activity.
-    if (((ClientApplication) getApplication()).backgroundLink.enabled()) {
-      LinkService.start(this);
-    }
-
     PendingNavigation.Entry waiting = navigation.peek();
 
     if (waiting != null) {
@@ -385,6 +380,23 @@ public class MainActivity extends AppCompatActivity {
   protected void onStart() {
     super.onStart();
     appLockScreen.started();
+  }
+
+  /**
+   * Видимое окно восстанавливает службу связи и при возврате в уже созданную Activity.
+   * Отказ платформы в запуске не прерывает работу интерфейса на переднем плане.
+   */
+  @Override
+  protected void onPostResume() {
+    super.onPostResume();
+
+    if (((ClientApplication) getApplication()).backgroundLink.enabled()) {
+      try {
+        LinkService.start(this);
+      } catch (IllegalStateException | SecurityException error) {
+        android.util.Log.w("GrigDesk", "Не удалось запустить фоновую связь", error);
+      }
+    }
   }
 
   /**

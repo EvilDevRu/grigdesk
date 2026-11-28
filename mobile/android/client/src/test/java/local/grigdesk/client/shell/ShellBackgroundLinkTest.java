@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import local.grigdesk.client.pipe.HttpHead;
 import local.grigdesk.client.pipe.PipeResponse;
@@ -30,7 +31,33 @@ public class ShellBackgroundLinkTest {
         calls.add("link:" + enabled);
         link.set(enabled);
       }
+      public String notifyPermission() {
+        return "granted";
+      }
+      public String requestNotifyPermission() {
+        calls.add("request-permission");
+
+        return "granted";
+      }
+      public boolean notify(String title, String body, String tag, String url) {
+        calls.add("notify:" + title + ":" + tag);
+
+        return true;
+      }
+      public void cancelNotification(String tag) {
+        calls.add("cancel:" + tag);
+      }
     };
+  }
+
+  /**
+   * Запрос проходит ту же маршрутизацию и проверку JSON, что и вызов из WebView.
+   * Ответ закрывает сам сценарий после сверки статуса и тела.
+   */
+  private static PipeResponse post(ShellApi shell, String path, String json) throws Exception {
+    HttpHead head = new HttpHead("POST /__shell/" + path + " HTTP/1.1", Map.of());
+
+    return shell.handle(head, new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
   }
 
   /**
@@ -133,6 +160,67 @@ public class ShellBackgroundLinkTest {
       assertNull(shell.upstream(id));
     } finally {
       Files.deleteIfExists(file);
+      Files.deleteIfExists(root);
+    }
+  }
+
+  /**
+   * При блокировке приложения в фоне живой документ может показать и снять оповещение.
+   * Запрос системного разрешения требует разблокировки, а отключение фона закрывает и этот канал.
+   */
+  @Test
+  public void lockedBackgroundLinkDeliversAndCancelsNotifications() throws Exception {
+    Path root = Files.createTempDirectory("grigdesk-shell-link-notify-");
+    ProfileStore store = new ProfileStore(root.resolve("profiles.json").toFile(), port -> true);
+    AtomicBoolean link = new AtomicBoolean(true);
+    List<String> calls = new ArrayList<>();
+    ShellApi.Gate lockedGate = new ShellApi.Gate() {
+      public boolean locked() {
+        return true;
+      }
+      public JSONObject snapshot() {
+        return new JSONObject();
+      }
+      public void unlocked() {
+      }
+      public void update(JSONObject data) {
+      }
+    };
+
+    try (ShellApi shell = new ShellApi(store, null, null, (callback, delay) -> () -> {}, Runnable::run,
+      id -> {}, recordingNative(calls, link), () -> 0.5, 0, 1, null, lockedGate, link::get)) {
+      shell.suspend();
+      String notice = "{\"title\":\"Агент ответил\",\"tag\":\"chat-1\"}";
+
+      try (PipeResponse response = post(shell, "notify", notice)) {
+        assertEquals(200, response.status);
+        assertTrue(new JSONObject(StaticAssets.readText(response.body, 4096)).getBoolean("shown"));
+      }
+
+      try (PipeResponse response = post(shell, "notify-cancel", "{\"tag\":\"chat-1\"}")) {
+        assertEquals(200, response.status);
+      }
+
+      try (PipeResponse response = post(shell, "notify", "{\"title\":42}")) {
+        assertEquals(400, response.status);
+      }
+
+      try (PipeResponse response = post(shell, "notify-permission", "{}")) {
+        assertEquals(423, response.status);
+      }
+
+      link.set(false);
+
+      try (PipeResponse response = post(shell, "notify", notice)) {
+        assertEquals(423, response.status);
+      }
+
+      try (PipeResponse response = post(shell, "notify-cancel", "{\"tag\":\"chat-1\"}")) {
+        assertEquals(423, response.status);
+      }
+
+      assertEquals(List.of("notify:Агент ответил:chat-1", "cancel:chat-1"), calls);
+    } finally {
       Files.deleteIfExists(root);
     }
   }

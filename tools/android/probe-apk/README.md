@@ -24,8 +24,8 @@
   ключа окна и автоматически получает локальную сессию.
 - `src/ProbeSplashView.java` — отображает встроенные `desktop/assets/splash` в
   компактном окне 3:2. Gradle копирует HTML, CSS, фон и фирменную надпись в APK.
-- `AndroidManifest.xml` — probe-overlay: объявление сервиса с
-  `foregroundServiceType="dataSync"`, разрешение FOREGROUND_SERVICE.
+- `AndroidManifest.xml` — probe-overlay: служба длительного выполнения локальных задач
+  с `foregroundServiceType="specialUse"`. Разрешение наследуется из основного манифеста.
 - `build-server-bundle.sh` и `build-server-bundle.mts` — собирают
   `server-bundle.cjs` и его зависимости в `assets/runtime.zip`. SEA проверяется отдельно.
 - `device-fixture.mjs` — автономная loopback-фикстура OpenAI-compatible API
