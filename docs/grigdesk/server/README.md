@@ -29,7 +29,7 @@
 - [Первый импорт папки данных, синхронный граф и отдельный поиск CLI/AppImage](early-data-home-imports.md)
 - [Shell-установщик, офлайн-ZIP и .deb для Linux x64, кандидат Apple Silicon и доверие dist](lightweight-installer.md)
 - [Локальная сборка Windows x64 из Linux, офлайн-установка Windows x64 и ARM64 и приёмка](windows-offline-installation.md)
-- [Darwin, владение задачами и каталогом моделей, flock, закрепление runtime и допуск обновления](darwin-process-identity.md)
+- [Darwin: снимок процессов по эффективному UID, владение задачами и допуск обновления](darwin-process-identity.md)
 - [История автономного установщика: потоковый хвост архивов, ограничение postject и проверка ELF](installer-archive-tail.md)
 - [Подписанный канал сайта, защита от отката, офлайн-приёмка и справка RU/EN](site-release-channel.md)
 - [Ручной выбор full/skip, причина, identity и запись решения в выпуске](release-test-selection.md)
@@ -59,7 +59,7 @@
 - [Guard данных и внешние команды payload](server-binary-placement.md)
 - [CJS payload и ленивый запуск приложения](server-binary-entry.md)
 - [Ресурсы payload, grigdesk-connect-project и пути установки](server-binary-paths.md)
-- [Кэш payload: marker, leases/pins, продолжение попытки и ручной GC](server-binary-cache.md)
+- [Кэш payload: проверка состава и ссылок, marker, leases/pins и ручной GC](server-binary-cache.md)
 - [Лишний `__pycache__` в поколении ломает prepare и установку окна; источник — юниты конвейера](stray-pycache-in-package.md)
 - [Контракт metadata и CLI автономного сервера](server-binary-contract.md)
 - [Внешний DeepSeek: опись SEA, обычный Node Factory и граница исходников](sea-deepseek-boundary.md)
@@ -86,7 +86,7 @@
 - [Сервер только API: встроенный интерфейс, снимки и страницы плагинов](api-only-server.md)
 - [Дочерний сервер приложения: владение по IPC, код 75, обновление и контроллер запуска](desktop-owned-server.md)
 - [Доступ приложения: ключ, сессии, восстановление и авторизованная dev-проверка](desktop-only-access.md)
-- [Единая команда: окно, сервер, статус связей посредников и защита хода агента](grigdesk-cli.md)
+- [Единая команда: окно, запуск сервера со статусом JSON, связи посредников и защита хода агента](grigdesk-cli.md)
 - [Локальный доступ: один HTTP-сокет и вход по ключу](loopback-access.md)
 - [Удалённый доступ через посредника и его wire-протокол](../mobile/relay-deploy.md#wire-протокол-посредника) —
   основной HTTP остаётся на loopback; клиентский TLS-вход включается отдельно.

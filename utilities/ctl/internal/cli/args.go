@@ -101,7 +101,8 @@ func parse(argv []string) (arguments, error) {
 	for index := 0; index < len(args.tail); index++ {
 		flag := args.tail[index]
 		switch {
-		case flag == "--json" && (args.kind == "status" || args.action.Name == "status"):
+		case flag == "--json" && (args.kind == "status" || args.action.Name == "status" ||
+			args.kind == "server" && args.action.Name == "start"):
 			args.json = true
 		case flag == "--force" && (args.kind == "open" ||
 			args.kind == "server" && (args.action.Name == "stop" || args.action.Name == "restart")):
