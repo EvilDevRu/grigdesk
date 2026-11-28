@@ -351,9 +351,11 @@ static enum probe_status runner_replace(char operation, int *fds, char **command
     }
 
     for (size_t index = 0; index < runner_fd_count(operation); index++) {
-        const int isolated = fcntl(fds[index], F_DUPFD_CLOEXEC, 10);
+        /* XNU drops FD_CLOEXEC descriptors before SETEXEC file actions. */
+        const int isolated = fcntl(fds[index], F_DUPFD, 10);
 
-        if (isolated < 0 || posix_spawn_file_actions_adddup2(&actions, isolated, destinations[index]) != 0) {
+        if (isolated < 0 || posix_spawn_file_actions_adddup2(&actions, isolated, destinations[index]) != 0
+            || posix_spawn_file_actions_addclose(&actions, isolated) != 0) {
             return PROBE_UNKNOWN;
         }
     }

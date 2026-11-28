@@ -78,12 +78,11 @@ export function assertLegacyRuntimeContextFd(): void {
 
   try {
     descriptor = fstatSync(3);
-  } catch (error) {
-    throw runtimeError((error as NodeJS.ErrnoException).code === 'EBADF'
-      ? 'factory_runtime_context_missing' : 'factory_runtime_context_invalid');
+  } catch {
+    throw runtimeError('factory_runtime_context_missing');
   }
 
-  if (!descriptor.isFIFO() && !descriptor.isSocket()) {
+  if (!descriptor.isSocket()) {
     throw runtimeError('factory_runtime_context_missing');
   }
 }

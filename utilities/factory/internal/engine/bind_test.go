@@ -17,6 +17,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 const [repo, data, binary, controlRoot, stateRoot, profileRoot] = process.argv.slice(1);
+const { configureDarwinBuildProcessHelper } = await import(pathToFileURL(repo + '/shared/node/processIdentity.ts'));
+await configureDarwinBuildProcessHelper();
 const { reserveFactoryRuntime } = await import(pathToFileURL(repo + '/server/src/lib/factoryRuntimePins.ts'));
 const cacheDir = path.join(data, 'cache');
 const packageId = 'a'.repeat(64);

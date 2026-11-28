@@ -57,10 +57,14 @@ test('RELEASE-MAC-WINDOW: оконный сборщик возвращает ZIP
           '<key>CFBundleShortVersionString</key><string>0.2.0</string>',
           '<key>CFBundleVersion</key><string>0.2.0</string>',
         ].join('\n'));
+        await fs.chmod(binary, 0o755);
+        await fs.chmod(path.join(app, 'Contents/Info.plist'), 0o644);
       } else if (file.endsWith('/plutil')) {
         await fs.copyFile(args[4]!, args[3]!);
       } else if (file.endsWith('/ditto')) {
-        assert.deepEqual(args.slice(0, 4), ['-c', '-k', '--sequesterRsrc', '--keepParent']);
+        assert.deepEqual(args.slice(0, -2), [
+          '-c', '-k', '--keepParent', '--norsrc', '--noextattr', '--noacl', '--noqtn',
+        ]);
         assert.equal(args.at(-2), app);
         await writeStoredMacZip(args.at(-1), [{
           name: 'grigdesk.app/Contents/Info.plist',

@@ -125,9 +125,12 @@ async function sourceWriterFaultFixture(testCase: TestContext, failure: 'registr
   const traceFile = path.join(directory, 'writer-trace.json');
 
   await fs.mkdir(scripts, { recursive: true, mode: 0o700 });
+  await fs.mkdir(path.join(runtime, 'server/build'), { mode: 0o700 });
   await fs.mkdir(path.join(runtime, 'bin'), { mode: 0o700 });
   await fs.cp(path.join(checkout, 'engine'), path.join(runtime, 'engine'), { recursive: true });
   await fs.copyFile(path.join(checkout, 'bin/factory'), path.join(runtime, 'bin/factory'));
+  await fs.copyFile(path.join(checkout, 'server/build/helpers.json'),
+    path.join(runtime, 'server/build/helpers.json'));
   await fs.writeFile(holdFile, failure, { mode: 0o600 });
   await fs.writeFile(path.join(scripts, 'factoryRuntimePin.mts'), `
     import { readFile, writeFile } from 'node:fs/promises';
@@ -294,7 +297,8 @@ test('MAC-SOURCE-RUNTIME-PIN', { timeout: 480_000 }, async (t) => {
     const witness = JSON.parse(await fs.readFile(seeded.traceFile, 'utf8'));
 
     assert.equal(witness.phase, 'registry');
-    assert.ok(witness.chain.length >= 3);
+    assert.ok(witness.chain.length >= 2);
+    assert.equal(witness.chain[0].sid, witness.chain[0].pid);
 
     for (const owner of witness.chain) {
       const actual = await readDarwinProcessIdentity(owner.pid);

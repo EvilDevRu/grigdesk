@@ -393,6 +393,20 @@ export async function evaluateWindow(endpoint: string, expression: string, wait 
 }
 
 /**
+ * Закрывает окно той же командой, что кнопка заголовка GrigDesk.
+ * Оболочка подтверждает запрос до начала штатного выхода.
+ */
+export async function requestCandidateWindowClose(endpoint: string) {
+  const accepted = await evaluateWindow(endpoint, `fetch('/__shell/window', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: '{"action":"close"}',
+  }).then(async (response) => response.ok && (await response.json()).accepted)`);
+
+  assert.equal(accepted, true, 'Окно должно принять штатную команду закрытия');
+}
+
+/**
  * Русские названия и публичные пути не влияют на проверку: все три режима
  * проходят общий verifier на фактических проверенных архивах B.
  */
