@@ -5,8 +5,10 @@ import {
 } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 
 import { Analyzer } from '../../server/src/lib/analysis/analyzer.ts';
+import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
 
 const RESULT = {
   task: 42,
@@ -54,8 +56,14 @@ test('выбранное фото читается только из per-run inp
   const chatsDir = path.join(root, 'chats');
   const attachmentRoot = path.join(chatsDir, 'attachments');
   await mkdir(analysisDir);
-  await mkdir(attachmentRoot, { recursive: true });
-  await writeFile(path.join(attachmentRoot, 'selected.png'), 'selected-photo-bytes');
+
+  const selected = await storeChatAttachment(
+    attachmentRoot,
+    'selected.png',
+    Readable.from(['selected-photo-bytes']),
+  );
+  const selectedName = path.basename(selected.path);
+
   await writeFile(path.join(attachmentRoot, 'unselected.png'), 'private-photo-bytes');
   await writeFile(path.join(analysisDir, 't42.analysis.json'), JSON.stringify({
     task: 42,
@@ -68,7 +76,7 @@ test('выбранное фото читается только из per-run inp
     status: 'answered',
     selection: [],
     text: 'Снимок приложен.',
-    attachments: [{ file: 'selected.png', name: '..' }],
+    attachments: [{ file: selected.file, name: '..' }],
   })).toString('base64url');
   await writeFile(path.join(analysisDir, 't42.clarify.md'), [
     '## Ответ человека',
@@ -87,8 +95,7 @@ test('выбранное фото читается только из per-run inp
       const readableFiles = (await Promise.all(
         (access.readableRoots || []).map((entry) => filesBelow(entry)),
       )).flat();
-      const materialized = readableFiles.find((entry) => path.basename(entry) === 'screen.png')
-        || readableFiles.find((entry) => path.basename(entry) === 'selected.png');
+      const materialized = readableFiles.find((entry) => path.basename(entry) === selectedName);
       calls.push({
         access,
         prompt: String(options.message || options.prompt || ''),

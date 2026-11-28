@@ -1330,27 +1330,35 @@ export class Analyzer {
     const markdown = await this.readClarifications(id, options);
     const lines = [];
     const root = path.join(this.config.chatsDir || '', 'attachments');
-    const copyResolved = async (
-      resolved: { file: string; path: string },
-      requestedName?: unknown,
-    ) => {
-      const name = path.basename(String(requestedName || resolved.file));
-      const safeName = name && name !== '.' && name !== '..' ? name : resolved.file;
+
+    /**
+     * Копирует проверенный файл во входную папку запуска. Запасное имя берётся с диска,
+     * чтобы служебный префикс месяца из идентификатора не попадал в имя копии.
+     */
+    const copyResolved = async (sourcePath: string, requestedName?: unknown) => {
+      const storedName = path.basename(sourcePath);
+      const name = path.basename(String(requestedName || storedName));
+      const safeName = name && name !== '.' && name !== '..' ? name : storedName;
       let target = path.join(inputDir, safeName);
+
       if (await fs.stat(target).then(() => true, () => false)) {
         target = path.join(inputDir, `${lines.length + 1}-${safeName}`);
       }
-      await fs.copyFile(resolved.path, target);
+
+      await fs.copyFile(sourcePath, target);
       lines.push(`[приложено фото: ${target}]`);
     };
+
     for (const entry of clarificationEntries(markdown)) {
       for (const attachment of entry.attachments) {
         const resolved = await resolveChatAttachment(root, attachment.file);
+
         if (!resolved) {
           lines.push('[вложение недоступно]');
           continue;
         }
-        await copyResolved(resolved, attachment.name);
+
+        await copyResolved(resolved.path, attachment.name);
       }
     }
 
@@ -1360,8 +1368,9 @@ export class Analyzer {
     for (const match of String(markdown || '').matchAll(legacy)) {
       sanitized += String(markdown).slice(cursor, match.index);
       const resolved = await resolveLegacyChatAttachment(root, match[1]);
+
       if (resolved) {
-        await copyResolved(resolved, resolved.file);
+        await copyResolved(resolved.path, resolved.file);
         sanitized += `[старое вложение: ${resolved.file}]`;
       } else {
         sanitized += '[вложение недоступно]';

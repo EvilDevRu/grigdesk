@@ -85,6 +85,7 @@ import {
   chatAttachmentsBlock,
   resolveChatAttachment,
   resolveInTurnAttachments,
+  storeChatAttachment,
 } from '../../lib/chat/attachments.ts';
 import { isWithinChatImageRoot, readChatImage } from '../../lib/chat/chatImages.ts';
 import { withChatImageHint } from '../../lib/chat/imageHint.ts';
@@ -4806,7 +4807,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     }
   }
 
-  // ── Вложения чата: файлы в chats/attachments/ (самогитигнор через chats/.gitignore) ──
+  // Корень старых вложений и новых помесячных папок.
   const attachDir = path.join(config.chatsDir, 'attachments');
 
   function safeName(name: unknown) {
@@ -4842,17 +4843,26 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     return resolved?.path || null;
   }
 
-  // Загрузка вложения (картинка и т.п.) → { file, name, url }. Файл потом
-  // прикладывается к сообщению (attachments) и читается агентом через Read.
+  // Загрузка возвращает идентификатор для сообщения и путь для чтения агентом.
   fastify.post<ChatRoute>('/api/chat/upload', async (request, reply) => {
     const data = await request.file();
-    if (!data) return reply.code(400).send({ error: 'no_file' });
-    await fs.mkdir(attachDir, { recursive: true });
-    const file = `${Date.now()}-${safeName(data.filename)}`;
-    await pipeline(data.file, createWriteStream(path.join(attachDir, file)));
-    // path — абсолютный путь на диске: его вписывают в комментарии/уточнения,
-    // чтобы АГЕНТ (чата или триажа) мог открыть файл инструментом Read.
-    return { file, name: data.filename || file, url: `/api/chat/attachment/${file}`, path: path.join(attachDir, file), mime: data.mimetype || '' };
+
+    if (!data) {
+      return reply.code(400).send({ error: 'no_file' });
+    }
+
+    const stored = await storeChatAttachment(attachDir, safeName(data.filename), data.file);
+
+    if (!stored) {
+      return reply.code(413).send({ error: 'file_too_large' });
+    }
+
+    return {
+      ...stored,
+      name: data.filename || stored.file,
+      url: `/api/chat/attachment/${stored.file}`,
+      mime: data.mimetype || '',
+    };
   });
 
   // Отдача вложения (превью в истории чата).

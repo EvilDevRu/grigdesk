@@ -1,5 +1,8 @@
+import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 import type { InTurnAttachment } from '../../../../shared/chat/chatInTurnContracts.ts';
 
@@ -13,17 +16,59 @@ const IMAGE_MIME: Record<string, string> = {
   '.gif': 'image/gif',
 };
 const ATTACHMENT_NAME_LIMIT = 200;
+const MONTHLY_ATTACHMENT = /^(\d{4}-(?:0[1-9]|1[0-2]))-([\w-]{12}-.+)$/u;
 
-/**
- * Превращает присланный клиентом token в обычный файл внутри server-owned каталога.
- * Симлинки и любые варианты выхода по пути отклоняются до чтения содержимого.
- */
-// Вложение чата после проверки: имя файла и его реальный путь внутри каталога.
+// Вложение чата после проверки: идентификатор для API и путь к файлу.
 export interface ChatAttachment {
   file: string;
   path: string;
 }
 
+/**
+ * Новый файл попадает в каталог UTC-месяца загрузки. Месяц в идентификаторе
+ * позволяет найти файл без перебора папок и сохранить URL с одним сегментом.
+ */
+export async function storeChatAttachment(
+  root: string,
+  safeName: string,
+  source: Readable & { readonly truncated?: boolean },
+): Promise<ChatAttachment | null> {
+  const month = new Date(Date.now()).toISOString().slice(0, 7);
+  const id = randomBytes(9).toString('base64url');
+  const name = `${id}-${safeName}`;
+
+  await fs.mkdir(root, { recursive: true });
+
+  const directory = path.join(await fs.realpath(root), month);
+
+  await fs.mkdir(directory, { recursive: true });
+
+  if (!(await fs.lstat(directory)).isDirectory()) {
+    throw new Error('invalid_chat_attachment_directory');
+  }
+
+  const temporary = path.join(directory, `.upload-${id}`);
+  const handle = await fs.open(temporary, 'wx');
+
+  try {
+    await pipeline(source, handle.createWriteStream());
+
+    if (source.truncated) {
+      return null;
+    }
+
+    await fs.rename(temporary, path.join(directory, name));
+
+    return { file: `${month}-${name}`, path: path.join(root, month, name) };
+  } finally {
+    await fs.rm(temporary, { force: true });
+  }
+}
+
+/**
+ * По идентификатору ищет обычный файл в прежнем корне или в месяце из идентификатора.
+ * Конечный файл и каталог месяца должны лежать по построенному сервером пути.
+ */
 export async function resolveChatAttachment(
   root: string,
   token: unknown,
@@ -36,25 +81,28 @@ export async function resolveChatAttachment(
     return null;
   }
 
-  try {
-    const [rootReal, entryStat] = await Promise.all([
-      fs.realpath(root),
-      fs.lstat(path.join(root, file)),
-    ]);
-    if (!entryStat.isFile() || entryStat.isSymbolicLink()) {
-      return null;
-    }
+  const canonical = await fs.realpath(root).catch(() => null);
 
-    const resolved = await fs.realpath(path.join(root, file));
-    const relative = path.relative(rootReal, resolved);
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-      return null;
-    }
-
-    return { file, path: resolved };
-  } catch {
+  if (!canonical) {
     return null;
   }
+
+  const candidates = [path.join(canonical, file)];
+  const [, month, name] = MONTHLY_ATTACHMENT.exec(file) ?? [];
+
+  if (month && name) {
+    candidates.push(path.join(canonical, month, name));
+  }
+
+  for (const candidate of candidates) {
+    const entry = await fs.lstat(candidate).catch(() => null);
+
+    if (entry?.isFile() && await fs.realpath(candidate).catch(() => null) === candidate) {
+      return { file, path: candidate };
+    }
+  }
+
+  return null;
 }
 
 /** Старый клиент сохранял абсолютный path; принимаем его только внутри того же root. */

@@ -5,8 +5,10 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 
+import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
 import {
   chatAppFixture,
   saveChat,
@@ -392,9 +394,8 @@ test('картинка уточнения доходит до порта пут�
   const { executor, delivered } = inTurnExecutor({ images: true });
   const { app, config } = await chatAppFixture(t, { executor });
   const attachDir = path.join(config.chatsDir, 'attachments');
+  const shot = await storeChatAttachment(attachDir, 'shot.png', Readable.from(['png-bytes']));
 
-  await fs.mkdir(attachDir, { recursive: true });
-  await fs.writeFile(path.join(attachDir, '1700000000000-shot.png'), 'png-bytes');
   await fs.writeFile(path.join(attachDir, '1700000000001-notes.txt'), 'text');
   await saveChat(app, 'chat-fixture');
   await startTurn(app, 'chat-fixture', 'turn-fixture-0001');
@@ -405,22 +406,22 @@ test('картинка уточнения доходит до порта пут�
     targetRunId: started.runId,
     messageId: 'message-fixture-0001',
     text: 'Сравни с референсом',
-    attachments: [{ file: '1700000000000-shot.png', name: 'shot.png' }],
+    attachments: [{ file: shot.file, name: 'shot.png' }],
   };
   const accepted = await app.inject({ method: 'POST', url: '/api/chat/in-turn', payload });
 
   assert.equal(accepted.statusCode, 202, accepted.body);
   assert.deepEqual(accepted.json().attachments, [{
-    file: '1700000000000-shot.png',
+    file: shot.file,
     name: 'shot.png',
-    url: '/api/chat/attachment/1700000000000-shot.png',
+    url: `/api/chat/attachment/${shot.file}`,
     mime: 'image/png',
   }]);
 
   const sent = await waitFor(() => delivered.find((item) => item.messageId === 'message-fixture-0001'), {
     what: 'передачу картинки в порт',
   });
-  const realPath = await fs.realpath(path.join(attachDir, '1700000000000-shot.png'));
+  const realPath = await fs.realpath(shot.path);
 
   assert.deepEqual(sent.images, [{ path: realPath }]);
   assert.match(sent.text, /\[Вложения\]/);

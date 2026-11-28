@@ -31,11 +31,13 @@ Folders are created on demand: a missing folder means the feature has not been u
 | `3d/` | Library of the 3D section |
 | `browser/`, `provider-cli-leases/` | Browser relay socket and external CLI executor leases |
 
-Each chat is a separate file `chats/YYYY-MM/<id>.json`, where `YYYY-MM` is the chat's creation month;
-attachments live in `chats/attachments/`, defaults for new chats in `meta.json`, and deletion records
-in `deleted.json`. To find a chat by ID, look for `<id>.json` inside the month folders; if the creation
-month is unknown, check every `YYYY-MM/` folder. The chat ID is visible in the interface address.
+Each chat is a separate file `chats/YYYY-MM/<id>.json`, where `YYYY-MM` is the chat's creation month.
+To find a chat by the ID in the interface address, look for `<id>.json` in the month folders.
+Defaults for new chats live in `meta.json` and deletion records in `deleted.json`.
 Reading conversations is only allowed with explicit human permission.
+
+New attachments go in `chats/attachments/YYYY-MM/` by UTC upload month.
+Older attachments stay directly in `chats/attachments/` and their existing links still work.
 
 ## What to do
 
