@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import os from 'node:os';
 import test from 'node:test';
 
 import { platformFixture } from '../helpers/platformReleaseAcceptance.mts';
 
 test('Apple Silicon · signed server start, runtime identity and stop', async (t) => {
+  const previous = process.env.TMPDIR;
+  const parent = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'gd-acceptance-'));
+  process.env.TMPDIR = parent;
   const box = await platformFixture(t, 'server');
+  if (previous === undefined) delete process.env.TMPDIR;
+  else process.env.TMPDIR = previous;
 
   await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
   console.log('Signed candidate installed');
@@ -23,6 +29,7 @@ test('Apple Silicon · signed server start, runtime identity and stop', async (t
     await box.ctl(['server', 'stop']);
     assert.equal(JSON.parse((await box.ctl(['server', 'status', '--json'])).stdout).running, false);
     console.log('Signed candidate stopped');
+    t.after(() => fs.rmdir(parent));
   } catch (error) {
     const log = await fs.readFile(path.join(box.root, 'update/server.log'), 'utf8').catch(() => '');
 
