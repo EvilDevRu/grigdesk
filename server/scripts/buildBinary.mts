@@ -214,7 +214,7 @@ async function buildBinaryWithSignal(options: BinaryBuildOptions, signal?: Abort
 
       await loggedStage({
         name: 'factory',
-        file: '/usr/bin/bash',
+        file: '/bin/bash',
         args: [path.join(sourceRoot, 'tools/build-factory.sh'), output],
         cwd: sourceRoot,
         env: {

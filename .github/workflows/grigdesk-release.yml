@@ -76,6 +76,11 @@ jobs:
           if [ -f "$dir/build.log" ]; then
             tail -n 100 "$dir/build.log"
           fi
+          for log in "$dir"/unsigned/build/s22-*.log; do
+            [ -f "$log" ] || continue
+            printf '\n%s\n' "$log"
+            tail -n 16 "$log"
+          done
       - name: Диагностика сборки
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -86,4 +91,4 @@ jobs:
           path: |
             ${{ runner.temp }}/candidate-work/previous/staging/build.log
             ${{ runner.temp }}/candidate-work/previous/staging/receipts/pipeline-*.json
-            ${{ runner.temp }}/candidate-work/previous/staging/unsigned/build/s22-*-smoke.log
+            ${{ runner.temp }}/candidate-work/previous/staging/unsigned/build/s22-*.log
