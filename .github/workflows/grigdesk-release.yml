@@ -1,6 +1,12 @@
 name: GrigDesk Apple Silicon staging diagnostics
 
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        type: choice
+        options: [previous, current]
+        default: previous
 
 permissions:
   contents: read
@@ -11,6 +17,7 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     env:
+      DIAGNOSTIC_PART: ${{ inputs.part }}
       CANDIDATE_PREVIOUS_VERSION: 0.2.0-dev.167
       CANDIDATE_VERSION: 0.2.0-dev.168
       CANDIDATE_SOURCE_DIGEST: 'd95e6c55afca192554d1c41514125821e13ef3efa0b6d4b2ed1c8b569dbded56'
@@ -88,17 +95,17 @@ jobs:
             await rm(fixture, { recursive: true });
           }
           JS
-      - name: Сборка предыдущего кандидата
+      - name: Сборка диагностического кандидата
         run: |
-          scope="$RUNNER_TEMP/candidate-work/previous"
+          scope="$RUNNER_TEMP/candidate-work/$DIAGNOSTIC_PART"
           mkdir -m 700 "$scope"
           git clone --shared --no-checkout "$GITHUB_WORKSPACE" "$scope/source"
           git -C "$scope/source" checkout --detach "$GITHUB_SHA"
-          node tools/ci/stage-platform-candidate.mts "$scope/source" "$scope/staging" previous
+          node tools/ci/stage-platform-candidate.mts "$scope/source" "$scope/staging" "$DIAGNOSTIC_PART"
       - name: Печать причины отказа
         if: ${{ failure() }}
         run: |
-          dir="$RUNNER_TEMP/candidate-work/previous/staging"
+          dir="$RUNNER_TEMP/candidate-work/$DIAGNOSTIC_PART/staging"
           if [ -f "$dir/build.log" ]; then
             tail -n 100 "$dir/build.log"
           fi
@@ -115,6 +122,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
           path: |
-            ${{ runner.temp }}/candidate-work/previous/staging/build.log
-            ${{ runner.temp }}/candidate-work/previous/staging/receipts/pipeline-*.json
-            ${{ runner.temp }}/candidate-work/previous/staging/unsigned/build/s22-*.log
+            ${{ runner.temp }}/candidate-work/${{ inputs.part }}/staging/build.log
+            ${{ runner.temp }}/candidate-work/${{ inputs.part }}/staging/receipts/pipeline-*.json
+            ${{ runner.temp }}/candidate-work/${{ inputs.part }}/staging/unsigned/build/s22-*.log
