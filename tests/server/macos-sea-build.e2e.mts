@@ -116,6 +116,11 @@ test('MAC-RECIPE-TIMEOUT: квитанция сохраняет 124 и блок�
 
     t.after(() => fs.rm(work, { recursive: true, force: true }));
 
+    const runtimePin = 'server/build/node-runtime-darwin-arm64.json';
+
+    await fs.mkdir(path.join(work, 'server/build'), { recursive: true });
+    await fs.copyFile(path.resolve(import.meta.dirname, '../..', runtimePin), path.join(work, runtimePin));
+
     const recipe: ReleaseRecipe = {
       format: 1,
       stages: [

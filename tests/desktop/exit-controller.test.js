@@ -51,10 +51,12 @@ for (const mode of [
 ]) {
   test(`EX01/barrier: прежний close вне собственного видимого main ${JSON.stringify(mode)}`, async (t) => {
     const f = await exitMain(t, mode);
+    const inspectOwnership = process.platform === 'darwin' && 'ownership' in mode;
 
-    assert.equal(f.window.close().defaultPrevented, false);
+    assert.equal(f.window.close().defaultPrevented, inspectOwnership);
     await f.settle();
-    assert.equal(f.commands.length, 0);
+    assert.equal(f.calls.includes('inspect'), inspectOwnership);
+    assert.equal(f.calls.includes('stop-pipelines'), false);
     assert.equal(f.calls.includes('pipelines-stopped'), false);
   });
 }

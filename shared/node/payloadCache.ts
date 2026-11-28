@@ -178,6 +178,8 @@ export function createPayloadCache(
         const stat = fs.lstatSync(file, { bigint: true });
 
         if (!selected || (stat.mode & 0o777n) !== BigInt(selected.entry.mode)) {
+          console.error('payload mode diagnosis', item,
+            (stat.mode & 0o777n).toString(8), selected?.entry.mode?.toString(8), selected?.entry.type);
           invalidPayload();
         }
 
