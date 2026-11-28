@@ -64,7 +64,7 @@ async function holdBeforeStop(hook: string, witness: string): Promise<void> {
         const loaded = next(url, context);
         if (url !== ${JSON.stringify(moduleUrl)}) return loaded;
         const source = String(loaded.source);
-        const mark = "      await execute(maintenance, ['verify-stop-server',";
+        const mark = '      if (installed.format === 2) {';
         if (source.split(mark).length !== 2) throw new Error('candidate_check_boundary_missing');
         return { ...loaded, source: source.replace(mark, () => ${JSON.stringify(barrier)} + mark) };
       }
