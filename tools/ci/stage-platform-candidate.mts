@@ -16,7 +16,7 @@ const execute = promisify(execFile);
 const [root, output, part] = process.argv.slice(2);
 
 if (!root || !output || !path.isAbsolute(root) || !path.isAbsolute(output)
-  || !['current', 'previous'].includes(part ?? '')) {
+  || !['current', 'previous', 'gates'].includes(part ?? '')) {
   throw new Error('candidate_stage_arguments_invalid');
 }
 
@@ -28,7 +28,7 @@ if (process.versions.node !== pin.version) {
   throw new Error('release_toolchain_invalid');
 }
 
-const version = part === 'current' ? process.env.CANDIDATE_VERSION : process.env.CANDIDATE_PREVIOUS_VERSION;
+const version = part === 'previous' ? process.env.CANDIDATE_PREVIOUS_VERSION : process.env.CANDIDATE_VERSION;
 const sourceDigest = process.env.CANDIDATE_SOURCE_DIGEST;
 const recipeDigest = process.env.CANDIDATE_RECIPE_DIGEST;
 const commit = process.env.GITHUB_SHA;
@@ -92,8 +92,17 @@ if (darwin) {
 const npmVersion = (await execute('npm', ['--version'], { env, timeout: 8000 })).stdout.trim();
 const recipeFile = path.join(root, 'tools/releaseRecipe.json');
 const recipe = decodeRecipe(JSON.parse(await fs.readFile(recipeFile, 'utf8')));
-const groups = darwin ? ['mac-prepare', ...(part === 'current' ? ['mac-check'] : []), 'mac-build']
+const groups = darwin ? ['mac-prepare', ...(part !== 'previous' ? ['mac-check'] : []),
+  ...(part === 'gates' ? [] : ['mac-build'])]
   : ['prepare-build', 'build', 'candidate-build'];
+
+if (part === 'gates') {
+  for (const stage of recipe.stages) {
+    if (stage.group === 'mac-check' && !['mac-dist-contract', 'mac-runtime-pin-source'].includes(stage.id)) {
+      stage.group = 'diagnostic-not-selected';
+    }
+  }
+}
 let cleanupConfirmed = false;
 
 try {

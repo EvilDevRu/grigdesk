@@ -5,7 +5,7 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current, linux, pair, linux-pair]
+        options: [previous, current, linux, pair, linux-pair, gates]
         default: previous
 
 permissions:
