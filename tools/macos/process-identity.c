@@ -34,7 +34,7 @@ static bool same_start(const struct proc_bsdinfo *a, const struct proc_bsdinfo *
  * Отсутствие PID подтверждается ядром. Пустой либо короткий ответ libproc
  * и ошибка доступа остаются неизвестным состоянием.
  */
-static enum probe_status read_process(pid_t pid, struct proc_bsdinfo *info)
+static enum probe_status read_effective_uid_process(pid_t pid, struct proc_bsdinfo *info)
 {
     errno = 0;
     const int size = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, info, sizeof(*info));
@@ -50,12 +50,20 @@ static enum probe_status read_process(pid_t pid, struct proc_bsdinfo *info)
         return PROBE_UNKNOWN;
     }
 
-    if (info->pbi_pid != (uint32_t)pid || info->pbi_uid != geteuid() || info->pbi_ruid != getuid()
+    if (info->pbi_pid != (uint32_t)pid || info->pbi_uid != geteuid()
         || info->pbi_start_tvsec == 0 || info->pbi_start_tvusec >= 1000000) {
         return PROBE_UNKNOWN;
     }
 
     return info->pbi_status == SZOMB ? PROBE_DEAD : PROBE_OK;
+}
+
+/* Адресная проба и сигнал требуют свой реальный UID в дополнение к эффективному. */
+static enum probe_status read_process(pid_t pid, struct proc_bsdinfo *info)
+{
+    const enum probe_status result = read_effective_uid_process(pid, info);
+
+    return result == PROBE_OK && info->pbi_ruid != getuid() ? PROBE_UNKNOWN : result;
 }
 
 /*
@@ -286,7 +294,7 @@ static enum probe_status census_identity(const struct kinfo_proc *row, struct ce
     }
 
     struct proc_bsdinfo before;
-    const enum probe_status first = read_process(pid, &before);
+    const enum probe_status first = read_effective_uid_process(pid, &before);
 
     if (first != PROBE_OK) {
         return first;
@@ -294,7 +302,7 @@ static enum probe_status census_identity(const struct kinfo_proc *row, struct ce
 
     const pid_t sid = getsid(pid);
     struct proc_bsdinfo after;
-    const enum probe_status second = read_process(pid, &after);
+    const enum probe_status second = read_effective_uid_process(pid, &after);
 
     if (second != PROBE_OK) {
         return second;
@@ -303,6 +311,8 @@ static enum probe_status census_identity(const struct kinfo_proc *row, struct ce
     if (sid <= 0 || getsid(pid) != sid || !same_start(&before, &after)
         || after.pbi_start_tvsec != (uint64_t)row->kp_proc.p_starttime.tv_sec
         || after.pbi_start_tvusec != (uint64_t)row->kp_proc.p_starttime.tv_usec
+        || before.pbi_ruid != after.pbi_ruid
+        || after.pbi_ruid != row->kp_eproc.e_pcred.p_ruid
         || before.pbi_pgid != after.pbi_pgid || before.pbi_ppid != after.pbi_ppid
         || after.pbi_pgid != (uint32_t)row->kp_eproc.e_pgid
         || after.pbi_ppid != (uint32_t)row->kp_eproc.e_ppid) {
@@ -1084,15 +1094,20 @@ static enum probe_status installed_desktop_census(const char *expected)
         char executable[PROC_PIDPATHINFO_MAXSIZE];
         struct proc_bsdinfo confirmed;
         const int bytes = proc_pidpath(pid, executable, sizeof(executable));
-        const enum probe_status probe = read_process(pid, &confirmed);
+        const enum probe_status probe = read_effective_uid_process(pid, &confirmed);
         if (probe == PROBE_DEAD) {
             continue;
         }
-        if (bytes <= 0 || probe != PROBE_OK || !same_start(&confirmed, &rows[index].info)) {
+        if (bytes <= 0 || probe != PROBE_OK || !same_start(&confirmed, &rows[index].info)
+            || confirmed.pbi_ruid != rows[index].info.pbi_ruid) {
             result = PROBE_UNKNOWN;
             break;
         }
         if (strcmp(executable, expected) == 0) {
+            if (confirmed.pbi_ruid != getuid()) {
+                result = PROBE_UNKNOWN;
+                break;
+            }
             matches[size++] = pid;
         }
     }
