@@ -98,7 +98,7 @@ jobs:
           }
           JS
       - name: Сборка диагностического кандидата
-        if: ${{ inputs.part != 'pair' }}
+        if: ${{ inputs.part != 'pair' && inputs.part != 'smoke' }}
         run: |
           scope="$RUNNER_TEMP/candidate-work/$DIAGNOSTIC_PART"
           mkdir -m 700 "$scope"
