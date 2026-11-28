@@ -99,6 +99,11 @@ func (service Service) Worker(ctx context.Context, action, id string) error {
 	if err := workerTransition(ctx, layout, job, saved, status); err != nil {
 		status.State, status.Error = "failed", err.Error()
 		_ = writeWorkerStatus(root, status)
+		if err.Error() == "release_server_drain_proof_missing" {
+			_ = saveStage(layout, job, "manual_recovery_required", &JobError{
+				Code: err.Error(), NextAction: "recover-update",
+			})
+		}
 		return err
 	}
 	job, err = service.apply(ctx, job, manifest)

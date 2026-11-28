@@ -316,7 +316,42 @@ func RegisterServerLaunch(layout *installation.Layout, executable string) error 
 
 // StartServer запускает подтверждённую роль текущей установки.
 func StartServer(ctx context.Context, layout *installation.Layout, pointer installation.Pointer, wait bool) error {
-	return startServer(ctx, layout, pointer.Server, wait)
+	if err := startServer(ctx, layout, pointer.Server, wait); err != nil {
+		return err
+	}
+	if wait && layout.Receipt.Mode == "server" {
+		return confirmStandaloneServerBoot(ctx, layout, pointer)
+	}
+	return nil
+}
+
+// Первый ручной Start после переключения подтверждает фактически запущенный сервер.
+func confirmStandaloneServerBoot(ctx context.Context, layout *installation.Layout, pointer installation.Pointer) error {
+	job, _, err := readJob(layout, jobPath)
+	if err != nil || job == nil || job.Stage != "applied_not_started" || job.Scope != "server" {
+		return err
+	}
+	unlock, err := installation.AcquireLock(filepath.Join(layout.Receipt.Root, "update", "installation.install-lock"))
+	if err != nil {
+		return errors.New("release_update_in_progress")
+	}
+	defer unlock()
+	job, manifest, err := readJob(layout, jobPath)
+	if err != nil || job == nil || job.Stage != "applied_not_started" || job.Scope != "server" {
+		return err
+	}
+	active, err := layout.Current()
+	if err != nil || !equalPointers(active, pointer) || !equalPointers(active, job.Target) || job.Intent == nil {
+		return errors.New("release_update_pointer_changed")
+	}
+	owner, err := inspectServer(ctx, layout, active.Server)
+	if err != nil || owner == nil {
+		return errors.New("release_server_boot_proof_missing")
+	}
+	if err := registerServerBoot(layout, job, manifest, owner); err != nil {
+		return err
+	}
+	return saveStage(layout, job, "completed", nil)
 }
 
 // StopServer завершает подтверждённого владельца текущей регистрации.
