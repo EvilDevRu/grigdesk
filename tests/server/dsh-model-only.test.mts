@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test, { type TestContext } from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import { createRequire } from 'node:module';
 
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
@@ -120,7 +121,7 @@ function rewriteModelSnapshot(t: TestContext, field: string) {
   });
 }
 
-test('DSH-MODEL: завершённый текст, private cwd, ноль tools и никакого poison', async (t) => {
+testWithDeepSeekBinary('DSH-MODEL: ответ, приватный cwd, нет tools и poison', async (t) => {
   const f = await fixture(t);
   const value = await invoke({
     ...input,
@@ -139,7 +140,7 @@ test('DSH-MODEL: завершённый текст, private cwd, ноль tools 
     code: 'ENOENT'
   });
 });
-test('DSH-MODEL: навязанный shell не исполняется и не вызывает второй запрос', async (t) => {
+testWithDeepSeekBinary('DSH-MODEL: навязанный shell не запускается и не повторяет запрос', async (t) => {
   const marker = path.join(os.tmpdir(), `forbidden-dsh-${process.pid}-${Date.now()}`);
 
   t.after(() => fs.rm(marker, {
@@ -169,7 +170,7 @@ test('DSH-MODEL: навязанный shell не исполняется и не 
   });
   assert.equal(f.mock.payloads.length, 1);
 });
-test('DSH-MODEL: чужой proof закрывает процесс до создания сессии', async (t) => {
+testWithDeepSeekBinary('DSH-MODEL: чужой proof закрывает процесс до создания сессии', async (t) => {
   const f = await fixture(t);
   let created = false;
   let stopped = false;
@@ -235,7 +236,7 @@ test('DSH-MODEL: ранний abort и images не достигают runtime', 
 
   assert.equal(f.launches.length, 0);
 });
-test('DSH-MODEL: отмена после запроса, пустой и чрезмерный ответ не дают успех', async (t) => {
+testWithDeepSeekBinary('DSH-MODEL: отмена, пустой и чрезмерный ответ приводят к отказу', async (t) => {
   const controller = new AbortController();
   const f = await fixture(t, async () => {
     controller.abort();
@@ -275,7 +276,7 @@ test('DSH-MODEL: отмена после запроса, пустой и чре�
     code: 'model_run_failed'
   });
 });
-test('DSH-MODEL: собственный срок до prompt, повторов нет', async (t) => {
+testWithDeepSeekBinary('DSH-MODEL: собственный срок до prompt, повторов нет', async (t) => {
   const f = await fixture(t);
 
   await assert.rejects(invoke({
@@ -292,7 +293,7 @@ test('DSH-MODEL: собственный срок до prompt, повторов �
     });
   }
 });
-test('DSH-MODEL: параллельные вызовы не разделяют home/cwd', async (t) => {
+testWithDeepSeekBinary('DSH-MODEL: параллельные вызовы не разделяют home/cwd', async (t) => {
   const f = await fixture(t);
   const values = await Promise.all([invoke(input, f.route), invoke(input, f.route)]);
 
@@ -307,7 +308,7 @@ test('DSH-MODEL: параллельные вызовы не разделяют h
 });
 
 for (const field of ['provider', 'model', 'reasoningEffort']) {
-  test(`DSH-MODEL: неверный snapshot ${field}, нет prompt и утечки ошибки`, async (t) => {
+  testWithDeepSeekBinary(`DSH-MODEL: неверный snapshot ${field}, нет prompt и утечки ошибки`, async (t) => {
     const f = await fixture(t);
 
     rewriteModelSnapshot(t, field);
@@ -352,7 +353,7 @@ for (const field of ['provider', 'model', 'reasoningEffort']) {
   });
 }
 for (const finishReason of ['length', 'tool_calls']) {
-  test(`DSH-MODEL: partial + ${finishReason} не считается успехом`, async (t) => {
+  testWithDeepSeekBinary(`DSH-MODEL: partial + ${finishReason} не считается успехом`, async (t) => {
     const f = await fixture(t, async () => ({
       deltas: [{
         role: 'assistant',
@@ -417,7 +418,7 @@ for (const cancellation of ['deadline', 'parent-abort']) {
 }
 
 for (const cancellation of ['parent-abort', 'deadline']) {
-  test(`DSH-MODEL: ${cancellation} во время повторной startup verification`, {
+  testWithDeepSeekBinary(`DSH-MODEL: ${cancellation} во время повторной startup verification`, {
     timeout: 15000
   }, async (t) => {
     const { root, binary } = await writeDeepSeekBinaryStub(t, '');
@@ -579,7 +580,7 @@ test('DSH-MODEL: ошибка подготовки пересоздаётся б
   });
 });
 
-test('DSH-MODEL: чрезмерное размышление закрывает stream после одного запроса', async (t) => {
+testWithDeepSeekBinary('DSH-MODEL: чрезмерное размышление закрывает поток после запроса', async (t) => {
   const f = await fixture(t, async () => ({
     deltas: [{
       reasoning_content: 'x'.repeat(2100000),

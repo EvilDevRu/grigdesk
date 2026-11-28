@@ -23,7 +23,7 @@ test('RW-1: workflow релиза запускается вручную, соб�
   assert.ok(text.includes(pipelineEntry + ' --groups prepare-web,prepare-build,web'));
   assert.doesNotMatch(text, /npm --prefix mobile ci/u);
   assert.match(text, /go-version: '1\.27\.4'/u);
-  assert.match(text, /npm --prefix deepseek ci/);
+  assert.doesNotMatch(text, /npm --prefix deepseek ci/u);
   assert.match(text, /npm --prefix desktop ci/);
   assert.match(text, /tools\/bundle\.mts/);
   assert.match(text, /tools\/buildDeb\.mts/);
@@ -33,13 +33,27 @@ test('RW-1: workflow релиза запускается вручную, соб�
   assert.doesNotMatch(text, /GLM|glm-smoke|API_KEY/i);
 });
 
-test('RW-QWEN: серверные проверки используют общий DeepSeek Harness', async () => {
+test('RW-DSH-RELEASE: проверки и сборки GrigDesk запускаются без внешнего ELF', async () => {
+  const yaml = await import('../../server/node_modules/yaml/dist/index.js');
+
+  for (const name of ['release', 'stable-native', 'linux-arm64-probe']) {
+    const filename = path.join(repository, `.github/workflows/grigdesk-${name}.yml`);
+    const source = await fs.readFile(filename, 'utf8');
+
+    assert.ok(yaml.parse(source).jobs);
+    assert.doesNotMatch(source, /grigdesk-dsh|fetchDeepSeekRelease|deepseek_tag/u);
+    assert.doesNotMatch(source, /GRIGDESK_TEST_DEEPSEEK_BINARY/u);
+  }
+});
+
+test('RW-QWEN: серверные проверки самодостаточны', async () => {
   const recipe = JSON.parse(await fs.readFile(path.join(repository, 'tools/releaseRecipe.json'), 'utf8'));
   const native = recipe.stages.find((stage) => stage.id === 'server-tests');
   const launcher = await fs.readFile(path.join(repository, 'tools/ci/run-release-server-tests.sh'), 'utf8');
 
   assert.equal(recipe.stages.some((stage) => stage.id === 'qwen-test-cli'), false);
-  assert.ok(native.needs.includes('deepseek-warmup'));
+  assert.ok(!native.needs.includes('deepseek-check'));
+  assert.ok(!recipe.stages.some((stage) => stage.id === 'cache-root-check'));
   assert.deepEqual(native.argv, ['bash', 'tools/ci/run-release-server-tests.sh']);
   assert.doesNotMatch(launcher, /QWEN_BIN|QWEN_PREVIEW_TEST/u);
   assert.match(launcher, /npm --prefix server test/u);

@@ -9,13 +9,13 @@ import type { DeepSeekBinaryFile } from './binaryProbe.ts';
 import type { ExecutorProbe } from '../executors/index.ts';
 import { dataHome, dataPath } from '../../../../shared/runtime/dataHome.ts';
 import type { DeepSeekRuntimeInfo } from '../../../../shared/chat/deepSeekBinary.ts';
-import { deepSeekRuntimeError, type DeepSeekArtifactContract }
-  from '../../../../shared/node/deepSeekArtifact.ts';
+import { deepSeekRuntimeError } from './runtimeError.ts';
 
 export interface DeepSeekRuntimeConfig {
   rootDir?: string;
   deepseekBin?: string;
   deepseekBinOverride?: string;
+  deepseekManagedBin?: string;
   deepseekRuntimeMode?: 'installed' | 'embedded' | 'binary';
   deepseekCacheDir?: string;
   deepseekArtifactDir?: string;
@@ -31,7 +31,7 @@ export interface DeepSeekRuntimeDescriptor {
   readonly runtimeVersion: string;
   readonly generationDir: string | null;
   readonly identity: string;
-  readonly capabilities: Readonly<DeepSeekArtifactContract['capabilities']>;
+  readonly capabilities: Readonly<DeepSeekRuntimeInfo['capabilities']>;
   readonly metadata?: DeepSeekRuntimeInfo;
   readonly binaryFile?: DeepSeekBinaryFile;
 }

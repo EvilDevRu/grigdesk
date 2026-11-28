@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../../helpers/deepseekIntegration.mts';
 
 import { isolatedBinary } from './isolation.mts';
 

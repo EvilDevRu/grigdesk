@@ -38,10 +38,10 @@ import {
   glmFactoryToolInventory,
 } from './factoryPolicy.ts';
 import { assertGlmGenerationAdmission, describeGlmGenerationAsync, glmRuntimeConfig } from './generation.ts';
-import { adoptLegacyGlmHome, glmChatHome, prepareGlmLaunch, startGlmProcess } from './launch.ts';
+import { glmChatHome, prepareGlmLaunch, startGlmProcess } from './launch.ts';
 import { createGlmTurnGuard } from './permissions.ts';
 import { runScopedGlmTurn } from './scopedTurn.ts';
-import { assertGlmSessionJournal, glmSessionJournalDir, isGlmSessionCorrupt } from './session.ts';
+import { glmSessionJournalDir, isGlmSessionCorrupt } from './session.ts';
 
 type PermissionAnswer = {
   allow?: boolean;
@@ -318,17 +318,11 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
     ? factory.context.stateDir! : options.cwd!);
   const approvedMcp = factory ? undefined : await approveGlmProjectMcp(cwd, options);
   const runtimeHome = assertGlmRuntimeHome(String(options.config.glmRuntimeHome ?? ''));
-  const home = runtime.kind === 'binary' ? glmChatHome(runtimeHome, options.chatKey!)
-    : glmChatHome(runtimeHome, identity, options.chatKey!);
+  const home = glmChatHome(runtimeHome, options.chatKey!);
   let sessionId = options.sessionId;
   let journalNote: ChatStep | undefined;
 
-  // У этапа home живёт в RUN_DIR попытки: прежних chat homes для переноса у него нет.
-  if (runtime.kind === 'binary' && !factory) {
-    await adoptLegacyGlmHome(runtimeHome, identity, options.chatKey!);
-  }
-
-  if (sessionId && runtime.kind === 'binary') {
+  if (sessionId) {
     glmSessionJournalDir(home, cwd, sessionId);
 
     const journal = await inspectSessionJournal(home, cwd, sessionId, runtime.metadata!.journal.read);
@@ -345,8 +339,6 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
       };
       options.onStep?.(journalNote);
     }
-  } else if (sessionId) {
-    await assertGlmSessionJournal(home, cwd, sessionId);
   }
 
   const descriptors = factory ? [] : (options.workTools as { descriptors?: unknown } | null)?.descriptors;
@@ -359,7 +351,6 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
   const launch = await prepareGlmLaunch({
     runtimeHome: assertGlmRuntimeHome(String(options.config.glmRuntimeHome ?? '')),
     identity,
-    homeLayout: runtime.kind === 'binary' ? 'stable' : 'legacy',
     chatKey: options.chatKey!,
     cwd,
     workspaceRoot: cwd,

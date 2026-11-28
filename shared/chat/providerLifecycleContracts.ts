@@ -19,6 +19,11 @@ export interface ProviderLifecycleTarget {
   error: ProviderInstallNotice | null;
 }
 
+export interface ProviderDownloadProgress {
+  receivedBytes: number;
+  totalBytes: number;
+}
+
 export interface ProviderLifecycleJob
   extends Omit<ProviderInstallJob, 'operation' | 'stage' | 'status' | 'outcome'> {
   operation: ProviderLifecycleOperation;
@@ -28,6 +33,7 @@ export interface ProviderLifecycleJob
   affectedProviderIds: string[];
   targets: ProviderLifecycleTarget[];
   migrationPhase?: string;
+  downloadProgress?: ProviderDownloadProgress;
 }
 
 export interface ProviderLifecycleSnapshot {
@@ -66,7 +72,7 @@ export interface ProviderLifecyclePreparation {
   affectedProviderIds: string[];
   operation: ProviderLifecycleOperation;
   installationId: string | null;
-  method: 'npm' | 'native';
+  method: 'npm' | 'native' | 'distribution';
   fromVersion: string | null;
   targetVersion: string | null;
   command: string;
@@ -136,6 +142,10 @@ const providerId = (value: unknown): value is string => typeof value === 'string
 const outcome = (value: unknown): boolean => value === null || OUTCOMES.includes(String(value));
 const identity = (value: unknown): boolean => value === null
   || typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);
+const validDownloadProgress = (value: unknown): boolean => isRecord(value)
+  && typeof value.receivedBytes === 'number' && Number.isSafeInteger(value.receivedBytes)
+  && typeof value.totalBytes === 'number' && Number.isSafeInteger(value.totalBytes)
+  && value.totalBytes > 0 && value.receivedBytes >= 0 && value.receivedBytes <= value.totalBytes;
 
 /**
  * Общие поля проверяются прежним validator, enum v2 — отдельно, без вывода подставленных значений.
@@ -157,6 +167,7 @@ export function isProviderLifecycleJob(value: unknown): value is ProviderLifecyc
     || new Set(value.affectedProviderIds).size !== value.affectedProviderIds.length
     || !value.affectedProviderIds.includes(String(value.providerId))
     || !Array.isArray(value.targets) || value.targets.length !== value.affectedProviderIds.length
+    || value.downloadProgress !== undefined && !validDownloadProgress(value.downloadProgress)
     || (value.status === 'running' ? value.finishedAt !== null : value.finishedAt === null)) {
     return false;
   }
@@ -216,7 +227,7 @@ export function isProviderLifecyclePreparation(value: unknown): value is Provide
   if (!isRecord(value) || value.schemaVersion !== 2 || typeof value.token !== 'string' || !value.token
     || typeof value.expiresAt !== 'number' || !Number.isFinite(value.expiresAt) || value.expiresAt <= 0
     || !providerId(value.providerId) || !OPERATIONS.includes(String(value.operation))
-    || !identity(value.installationId) || !['npm', 'native'].includes(String(value.method))
+    || !identity(value.installationId) || !['npm', 'native', 'distribution'].includes(String(value.method))
     || !['fromVersion', 'targetVersion'].every((key) => value[key] === null || typeof value[key] === 'string')
     || typeof value.command !== 'string' || !value.command
     || !(value.prefix === null || typeof value.prefix === 'string' && value.prefix.startsWith('/'))

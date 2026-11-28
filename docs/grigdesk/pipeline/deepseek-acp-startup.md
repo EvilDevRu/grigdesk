@@ -1,7 +1,7 @@
 # Холодный запуск ACP
 
-Первый `initialize` отдельного DeepSeek ELF включает подготовку runtime. В
-`deepseek/src/launcher/main.ts` launcher сначала ждёт `materializePayload`, затем запускает
+Первый `initialize` отдельного DeepSeek ELF включает подготовку runtime.
+Launcher grigdesk-dsh сначала ждёт `materializePayload`, затем запускает
 обычный Node worker через `runLauncherWorker`. На холодном кэше
 `shared/node/payloadCache.ts` распаковывает архив, проверяет все файлы и публикует ready marker.
 Только после этого worker импортирует host entry, Loader подключает плагины и ACP reader.

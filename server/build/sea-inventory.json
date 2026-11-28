@@ -263,13 +263,49 @@
       "detail": "Source-команда build готовит закреплённый Node и читает descriptor окна; в payload не входит."
     },
     {
-      "file": "server/scripts/deepSeekCandidateGate.ts",
-      "construct": "exec-path",
-      "target": "",
+      "file": "server/scripts/deepseekInstall.mts",
+      "construct": "import-meta",
+      "target": "url",
       "count": 1,
       "owner": "deepseek-plan",
       "fate": "development-only",
-      "detail": "Source-sync gate запускает отдельный builder обычным Node; не входит в серверный SEA или runtime DeepSeek."
+      "detail": "CLI checkout разрешает обязательный VERSION и проверяет готовый ELF."
+    },
+    {
+      "file": "server/scripts/deepseekInstall.mts",
+      "construct": "resource-ref",
+      "target": ".",
+      "count": 1,
+      "owner": "deepseek-plan",
+      "fate": "development-only",
+      "detail": "Версия потребителя берётся из checkout; сервер получает её из R."
+    },
+    {
+      "file": "server/scripts/fetchDeepSeekRelease.mts",
+      "construct": "import-meta",
+      "target": "url",
+      "count": 1,
+      "owner": "deepseek-plan",
+      "fate": "development-only",
+      "detail": "Явная команда установки Harness читает файлы рабочего дерева."
+    },
+    {
+      "file": "server/scripts/fetchDeepSeekRelease.mts",
+      "construct": "resource-ref",
+      "target": ".",
+      "count": 1,
+      "owner": "deepseek-plan",
+      "fate": "development-only",
+      "detail": "Команда получает версию и контракт из checkout."
+    },
+    {
+      "file": "server/scripts/deepseekPrune.mts",
+      "construct": "import-meta",
+      "target": "url",
+      "count": 1,
+      "owner": "deepseek-plan",
+      "fate": "development-only",
+      "detail": "Явная CLI-команда чистки папки данных из checkout."
     },
     {
       "file": "server/scripts/deepseekRunner.mts",
@@ -320,19 +356,10 @@
       "file": "server/scripts/glmLiveSmoke.mts",
       "construct": "import-meta",
       "target": "url",
-      "count": 3,
+      "count": 2,
       "owner": "deepseek-plan",
       "fate": "deferred-deepseek",
       "detail": "Отложено: generation DeepSeek и её обёртки меняет отдельный план deepseek-binary-tdd."
-    },
-    {
-      "file": "server/scripts/glmLiveSmoke.mts",
-      "construct": "resource-ref",
-      "target": "deepseek/compatibility/glm.json",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "development-only",
-      "detail": "Ручной source smoke с явным admit обновляет compatibility текущего дерева перед следующей сборкой; runtime payload этот файл не выбирает."
     },
     {
       "file": "server/scripts/glmLiveSmoke.mts",
@@ -522,24 +549,6 @@
       "owner": "task-14",
       "fate": "development-only",
       "detail": "Сборка и локальная проверка релиза, не входит в runtime."
-    },
-    {
-      "file": "server/scripts/verifyDeepSeekCandidate.mts",
-      "construct": "import-meta",
-      "target": "url",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "deferred-deepseek",
-      "detail": "Отложено: generation DeepSeek и её обёртки меняет отдельный план deepseek-binary-tdd."
-    },
-    {
-      "file": "server/scripts/verifyDeepSeekCandidate.mts",
-      "construct": "resource-ref",
-      "target": ".",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "deferred-deepseek",
-      "detail": "Отложено: generation DeepSeek и её обёртки меняет отдельный план deepseek-binary-tdd."
     },
     {
       "file": "server/src/app.js",
@@ -855,15 +864,6 @@
       "owner": "deepseek-plan",
       "fate": "helper",
       "detail": "Source сохраняет прежний hook argv; packaged profile использует helperCommand и явный Node из R."
-    },
-    {
-      "file": "server/src/lib/grigDeskRelease.ts",
-      "construct": "dynamic-import",
-      "target": "./deepseek/binaryReadiness.ts",
-      "count": 2,
-      "owner": "task-15",
-      "fate": "development-only",
-      "detail": "Обе проверки внешнего ELF принадлежат git-updater исходников. SEA заменяет releaseServices на packagedRelease и не включает grigDeskRelease в bundle."
     },
     {
       "file": "server/src/lib/grigDeskRelease.ts",
@@ -1566,14 +1566,6 @@
     },
     {
       "path": "server/scripts/prepareDeepSeekRuntime.mts",
-      "kind": "file",
-      "expect": "source",
-      "owner": "deepseek-plan",
-      "fate": "development-only",
-      "detail": "Source-команда или контракт независимого DeepSeek; не входит в R и не строит Harness при обновлении серверного SEA."
-    },
-    {
-      "path": "server/scripts/verifyDeepSeekCandidate.mts",
       "kind": "file",
       "expect": "source",
       "owner": "deepseek-plan",

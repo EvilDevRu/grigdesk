@@ -15,7 +15,7 @@
 содержимое страницы остаётся недоверенными данными. Файловые права, shell и проектные MCP
 регулируются прежней [политикой разрешений](deepseek-tool-permissions.md).
 
-Проверки: `tests/deepseek/toolPermissionPolicy.test.mts` покрывает три режима, недоверенную
+Проверки: `tests/toolPermissionPolicy.test.mts` репозитория grigdesk-dsh покрывает три режима, недоверенную
 регистрацию и похожие имена; `toolPermissionGate.test.mts` исполняет оба инструмента через
 настоящий native registry с подсчётом эффектов и отсутствия вопросов.
 `tests/server/deepseek-tool-permission-parity.test.js` проверяет настоящий ELF и оба

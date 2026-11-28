@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
@@ -9,6 +9,7 @@ import { createGlmAdapter } from '../../server/src/lib/executors/glm.ts';
 import { GLM_SEARCH_KEY_ENV } from '../../server/src/lib/glm/env.ts';
 import { ensureTestDeepSeekBinary } from '../helpers/deepseekBinary.mts';
 import { glmBinaryFixture } from '../helpers/glmBinary.mts';
+import { glmRequestMessages } from '../helpers/glmLoopback.mts';
 import { glmTextReply, glmToolCall } from '../helpers/glmProductionFixture.mts';
 
 test('Настоящий GLM видит цели только по явной команде и выполняет нативный раунд', {

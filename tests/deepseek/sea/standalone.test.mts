@@ -4,14 +4,15 @@ import type { SpawnOptions } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../../helpers/deepseekIntegration.mts';
 import { promisify } from 'node:util';
 
-import { ensureTestDeepSeekBinary, ensureTestDeepSeekBinaryPair } from '../../helpers/deepseekBinary.mts';
+import {
+  ensureTestDeepSeekBinary, ensureTestDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
+} from '../../helpers/deepseekBinary.mts';
 import { sha256File } from '../../../shared/node/hash.ts';
 import { createAcpClient } from '../../../server/src/lib/acp/client.ts';
 import { glmCompatibilityIdentity } from '../../../server/src/lib/glm/contract.ts';
-import { GLM_ADMISSION } from '../../../deepseek/src/runtime/glmCompatibility.ts';
 import { startDeepSeekServer } from '../../../server/src/lib/deepseek/serverRuntime.ts';
 import { runDeepSeekServerTurn } from '../../../server/src/lib/deepseek/serverTurn.ts';
 import {
@@ -49,7 +50,7 @@ function journalDirectory(root: string, cwd: string, id: string): string {
   return path.join(root, `--${slug.slice(0, 251)}--`, id);
 }
 
-test('реальный ELF читает metadata после удаления source fixture без HOME, PATH или cache', {
+test('реальный ELF читает metadata после копирования в пустой каталог без HOME, PATH или cache', {
   timeout: 900000,
 }, async (t) => {
   const candidate = await ensureTestDeepSeekBinary();
@@ -68,20 +69,20 @@ test('реальный ELF читает metadata после удаления sou
 
   assert.equal(result.stderr, '');
   assert.equal(info.packageId, candidate.info.packageId);
-  assert.equal(info.workerNode.version, '24.22.3');
+  assert.equal(info.workerNode.version, candidate.info.workerNode.version);
   assert.notEqual(info.workerNode.abi, '', 'ABI worker получен из настоящего Node');
-  assert.deepEqual(await fs.readdir(scratch), ['deepseek']);
-  assert.equal((await fs.readdir(path.dirname(path.dirname(candidate.binary))))
-    .some((name) => name.startsWith('source-')), false, 'Приватная source fixture уже удалена');
+  assert.deepEqual(await fs.readdir(scratch), ['deepseek'], 'Metadata не распаковывают payload');
   assert.equal((await run(binary, ['-V'], { env: { PATH: '' }, timeout: 10000 })).stdout,
     `${info.upstreamVersion}\n`);
 });
 
 test('A/B сохраняют generation и compatibility, меняя версию, packageId и bytes ELF', {
   timeout: 900000,
+  skip: testDeepSeekBinaryPairSkip(),
 }, async () => {
   const { a, b } = await ensureTestDeepSeekBinaryPair();
 
+  assert.ok(b, 'Пара требует второй ELF');
   assert.equal(a.info.buildId, b.info.buildId);
   assert.notEqual(a.info.binaryVersion, b.info.binaryVersion);
   assert.notEqual(a.info.packageId, b.info.packageId);
@@ -92,9 +93,13 @@ test('A/B сохраняют generation и compatibility, меняя верси�
 
   assert.ok(pluginA, 'Candidate A включает GLM plugin');
   assert.ok(pluginB, 'Candidate B включает GLM plugin');
-  assert.equal(glmCompatibilityIdentity({ ...a.info.glm.inputs, llmPiAi: pluginA }, 'api'),
-    glmCompatibilityIdentity({ ...b.info.glm.inputs, llmPiAi: pluginB }, 'api'));
-  assert.deepEqual(a.info.glm.admission, GLM_ADMISSION, 'Перенос не расширяет frozen admission');
+
+  const identity = glmCompatibilityIdentity({ ...a.info.glm.inputs, llmPiAi: pluginA }, 'api');
+
+  assert.equal(identity, glmCompatibilityIdentity({ ...b.info.glm.inputs, llmPiAi: pluginB }, 'api'));
+  assert.deepEqual(a.info.glm.admission, b.info.glm.admission, 'Перенос не расширяет admission');
+  assert.ok(a.info.glm.admission.some((entry) => entry.mode === 'api' && entry.compatibility === identity),
+    'Допуск api вычислен по входам самого ELF');
 });
 
 test('SEA и обычный worker не исполняют NODE_OPTIONS preload, ACP стартует с пустым PATH', {

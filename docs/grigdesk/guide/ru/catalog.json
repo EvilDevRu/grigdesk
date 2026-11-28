@@ -125,7 +125,10 @@
       "glm",
       "ключ",
       "баланс",
-      "harness"
+      "harness",
+      "установка Harness",
+      "обновить Harness",
+      "откат Harness"
     ]
   },
   {
@@ -455,7 +458,7 @@
   {
     "file": "qwen.md",
     "id": "qwen",
-    "title": "Подключить Qwen Code",
+    "title": "Подключить Qwen",
     "section": "Разговоры",
     "keywords": [
       "qwen",

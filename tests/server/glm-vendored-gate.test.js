@@ -2,13 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
-import { runtimeYaml } from '../../deepseek/scripts/runtimeComposition.ts';
-import { testDeepSeekRuntimeDependencies } from '../helpers/deepseekBinary.mts';
+import { runtimeYaml } from '../helpers/runtimeYaml.mts';
 import { glmSubagentFixture } from '../helpers/glmSubagents.mjs';
 
-const yaml = runtimeYaml((await testDeepSeekRuntimeDependencies()).directory);
 const quote = (value) => `'${String(value).replaceAll("'", `'"'"'`)}'`;
 
 /**
@@ -18,7 +16,7 @@ const quote = (value) => `'${String(value).replaceAll("'", `'"'"'`)}'`;
 function injectFault(fault) {
   return (launchDir, { root, cwd }) => {
     const overlay = path.join(launchDir, 'overlay.yml');
-    const rows = yaml.load(readFileSync(overlay, 'utf8'));
+    const rows = runtimeYaml.load(readFileSync(overlay, 'utf8'));
     const inserts = rows.find((row) => row.insert).insert;
     const gate = inserts.find((row) => row.id === 'grigdesk-glm-gate');
     const helper = path.join(root, 'fault-helper.mjs');
@@ -69,7 +67,7 @@ process.exit(result.status ?? 1);
       gate.config.command = `${quote(process.execPath)} ${quote(helper)}`;
     }
 
-    writeFileSync(overlay, yaml.dump(rows));
+    writeFileSync(overlay, runtimeYaml.dump(rows));
   };
 }
 

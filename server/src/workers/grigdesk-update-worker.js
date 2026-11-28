@@ -9,8 +9,6 @@ import {
   readPersistentState,
 } from '../lib/grigDeskRelease.ts';
 
-import { assertDeepSeekBinaryReady } from '../lib/deepseek/binaryReadiness.ts';
-
 const MAX_BUFFER = 4 * 1024 * 1024;
 const PUBLISH_CONTRACT = '2';
 
@@ -365,8 +363,6 @@ async function main() {
   let workDir = null;
   let job = null;
   let releasePreparation = null;
-  let binary = null;
-  let binarySha = null;
   let checkoutApplied = false;
   let publicationComplete = false;
   try {
@@ -397,18 +393,7 @@ async function main() {
 
     await assertReleaseNodeRuntime(source);
 
-    const contract = await runtimeContract(source);
-
-    if (contract) {
-      binary = process.env.GRIGDESK_DEEPSEEK_BIN || path.join(rootDir, 'bin/deepseek');
-
-      const proof = await assertDeepSeekBinaryReady(binary,
-        path.join(source, 'server/deepseek-host-contract.json'));
-
-      binarySha = proof.sha256;
-      await setJob(statePath, jobId, { expectedDeepSeekBinary: binary });
-    }
-
+    await runtimeContract(source);
     await stage(statePath, jobId, 'installing');
     await command('npm', ['ci', '--no-audit', '--no-fund'], { cwd: path.join(source, 'server') },
       'server_dependencies_failed', 'Не удалось установить зависимости сервера.');
@@ -440,7 +425,6 @@ async function main() {
       env: {
         ...process.env,
         GRIGDESK_RELEASE_PUBLISH_CONTRACT: PUBLISH_CONTRACT,
-        ...(binary ? { GRIGDESK_DEEPSEEK_BIN: binary, GRIGDESK_RELEASE_BINARY_PATH: binary } : {}),
       },
     },
       'smoke_test_failed', 'Smoke-тест обновления завершился ошибкой.');
@@ -460,17 +444,6 @@ async function main() {
 
     await stage(statePath, jobId, 'applying');
     await ensureCheckout(rootDir, job, { requireMain: job.kind === 'update' });
-
-    if (binary) {
-      const current = await assertDeepSeekBinaryReady(binary,
-        path.join(source, 'server/deepseek-host-contract.json'), { fullVerify: false });
-
-      if (current.sha256 !== binarySha) {
-        throw Object.assign(new Error('DeepSeek изменился во время обновления; повторите обновление'), {
-          safeCode: 'deepseek_binary_changed',
-        });
-      }
-    }
 
     await setJob(statePath, jobId, { publicationStage: 'applying-checkout' });
 

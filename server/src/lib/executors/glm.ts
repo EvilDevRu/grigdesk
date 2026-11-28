@@ -5,7 +5,12 @@ import path from 'node:path';
 import { RETRY_CONTRACT } from '../chat/retryContract.ts';
 import { probeDeepSeekRuntime, resolveDeepSeekRuntimeAsync } from '../deepseek/runtimeProcess.ts';
 import type { DeepSeekRuntimeConfig } from '../deepseek/runtimeProcess.ts';
-import { selectedDeepSeekBinary } from '../deepseek/distribution.ts';
+import {
+  availableDeepSeekRelease, deepSeekDeliveryGroup, deepSeekDistributionActions,
+  installDeepSeekDelivery, prepareDeepSeekDistribution, refreshDeepSeekDelivery,
+} from '../deepseek/delivery.ts';
+import type { ProviderDistributionRequest } from '../../../../shared/chat/providersContracts.ts';
+import { canManageDeepSeekBinary, selectedDeepSeekBinary } from '../deepseek/distribution.ts';
 import type { ExecutorDistributionProbe, ExecutorProbe } from './index.ts';
 import {
   GLM_ALLOWED_MODES,
@@ -88,14 +93,12 @@ function shellArgument(value: string): string {
  * Карточка направляет к установке совместимого бинарного выпуска.
  * Плагин и допуск проверяются по его metadata без файлов legacy generation.
  */
-function problemFor(config: GlmConfig, code: string): Problem {
-  const directory = config.rootDir ? path.join(config.rootDir, 'deepseek') : 'deepseek';
-
+function problemFor(code: string): Problem {
   return {
     message: code === 'glm_plugin_missing'
       ? 'В поставке нет модельного плагина GLM (llm-pi-ai); установите совместимый бинарник.'
       : 'Поставка DeepSeek для GLM не прошла проверку.',
-    command: `npm --prefix ${shellArgument(directory)} run install:binary`,
+    command: 'grigdesk-ctl deepseek install --tag latest',
   };
 }
 
@@ -315,14 +318,30 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
       },
     ],
 
+    distributionInstallGroup: deepSeekDeliveryGroup,
+    prepareDistribution: prepareDeepSeekDistribution,
+    distributionActions: deepSeekDistributionActions,
+    refreshDistribution: refreshDeepSeekDelivery,
+    /**
+     * GLM использует ту же установку, что DeepSeek, с допуском режима сервиса.
+     * Ключ профиля не передаётся в загрузчик и проверку кандидата.
+     */
+    installDistribution(config: GlmConfig, signal: AbortSignal, request: ProviderDistributionRequest) {
+      const { mode } = resolveGlmAccess({ env: deps.env, admission: deps.admission });
+
+      return installDeepSeekDelivery(config, signal, request, mode ?? 'api');
+    },
     /**
      * Способ доставки определяется конфигурацией, состояние приходит из готового probe.
      * Карточка без probe не проверяет файлы и не объявляет сборку работоспособной.
      */
     distribution(config: GlmConfig, probe?: ExecutorDistributionProbe) {
+      const canInstall = canManageDeepSeekBinary(config);
       const base = {
         kind: 'binary' as const,
         managed: true,
+        canInstall,
+        external: !canInstall,
         label: 'Отдельная поставка DeepSeek',
         authHint: 'Задайте режим и ключ кнопкой «Ключи доступа» ниже или GRIGDESK_GLM_API_MODE '
           + 'и ZAI_API_KEY / ZAI_CODING_API_KEY в .env папки данных.',
@@ -334,12 +353,14 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
 
       return {
         ...base,
+        ...(probe.binaryVersion ? { installedVersion: probe.binaryVersion } : {}),
+        ...availableDeepSeekRelease(config, probe.binaryVersion),
         ...(probe.buildId ? { buildId: probe.buildId } : {}),
         ...(probe.runtimeVersion ? { runtimeVersion: probe.runtimeVersion } : {}),
         ...(probe.packageId ? { packageId: probe.packageId, binaryVersion: probe.binaryVersion } : {}),
         ...(!probe.ok ? {
           error: probe.code,
-          problem: problemFor(config, String(probe.code || '')),
+          problem: problemFor(String(probe.code || '')),
         } : {}),
       };
     },

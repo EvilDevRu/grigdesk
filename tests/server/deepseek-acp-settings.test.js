@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
 import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
 import { resolveDeepSeekRuntime } from '../../server/src/lib/deepseek/runtimeProcess.ts';

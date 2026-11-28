@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import { createGlmAdapter } from '../../server/src/lib/executors/glm.ts';
 import { createPluginRuntimeServices } from '../../server/src/modules/plugins/runtimeServices.ts';
 import { describeGlmGenerationAsync } from '../../server/src/lib/glm/generation.ts';
@@ -13,7 +14,7 @@ import { writeGlmEgressGuard } from '../helpers/glmEgressGuard.mts';
 
 for (const transport of ['core', 'showcase-timeout']) {
   for (const mode of ['api', 'coding-plan'] as const) {
-    test(`CORE-MODEL/GLM: ${transport}/${mode}, свой ключ, пустые tools, receipt`, async (t) => {
+    testWithDeepSeekBinary(`CORE-MODEL/GLM: ${transport}/${mode}, ключ, пустые tools, receipt`, async (t) => {
       const selected = await ensureGlmTestRuntime();
       const generation = await describeGlmGenerationAsync(selected.config);
       const identity = glmCompatibilityIdentity(generation.runtime, mode);
@@ -144,7 +145,7 @@ test('GLM model-only: setup-only не объявляет capability', () => {
   assert.equal(setup.runUntrusted, undefined);
   assert.equal(setup.untrustedInput, undefined);
 });
-test('GLM model-only: wrong identity не запускает процесс и не делает fallback ключа', async (t) => {
+testWithDeepSeekBinary('GLM model-only: чужая identity блокирует процесс и подмену ключа', async (t) => {
   const selected = await ensureGlmTestRuntime();
   const adapter = createGlmAdapter({
     env: {
@@ -175,7 +176,7 @@ test('GLM model-only: wrong identity не запускает процесс и �
 
 for (const mode of ['api', 'coding-plan'] as const) {
   for (const finishReason of ['length', 'tool_calls', 'http-error', 'auth-error', 'disconnect']) {
-    test(`CORE-MODEL/GLM: ${mode}, ${finishReason}, только отказ и один запрос`, async (t) => {
+    testWithDeepSeekBinary(`CORE-MODEL/GLM: ${mode}, ${finishReason}, отказ после одного запроса`, async (t) => {
       const selected = await ensureGlmTestRuntime();
       const generation = await describeGlmGenerationAsync(selected.config);
       const identity = glmCompatibilityIdentity(generation.runtime, mode);

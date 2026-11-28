@@ -9,10 +9,8 @@ import { buildLaunchFiles } from '../../server/src/lib/deepseek/profile.ts';
 import { GLM_PROFILE_REVISION, buildGlmRoute } from '../../server/src/lib/glm/contract.ts';
 import { glmChatHome, prepareGlmLaunch } from '../../server/src/lib/glm/launch.ts';
 import { buildGlmLaunchFiles, glmLaunchFingerprint } from '../../server/src/lib/glm/profile.ts';
-import { runtimeYaml } from '../../deepseek/scripts/runtimeComposition.ts';
-import { testDeepSeekRuntimeDependencies } from '../helpers/deepseekBinary.mts';
+import { runtimeYaml } from '../helpers/runtimeYaml.mts';
 
-const DEPENDENCIES = await testDeepSeekRuntimeDependencies();
 
 const REPO_ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const GOLDEN = path.join(REPO_ROOT, 'tests/fixtures/glm/deepseek-launch-golden.json');
@@ -76,7 +74,7 @@ function prepareOptions(f, overrides = {}) {
 }
 
 async function overlayRows(files) {
-  return runtimeYaml(DEPENDENCIES.directory).load(await fs.readFile(files.overlayPath, 'utf8'));
+  return runtimeYaml.load(await fs.readFile(files.overlayPath, 'utf8'));
 }
 
 function insertRows(rows) {
@@ -96,8 +94,8 @@ test('overlay выключает llm-deepseek и session-title-llm и назна
     assert.deepEqual(byId.get(modelRow)?.config, { provider: 'zai', model: 'glm-5.3' });
     assert.equal(byId.has(transport === 'web' ? 'acp' : 'agent-default-model'), false);
 
-    // Факт G2 (F8): без строки web штатный preset не монтируется, поэтому она не выключается.
-    assert.equal(byId.has('web'), false);
+    assert.deepEqual(byId.get('web')?.config, transport === 'web'
+      ? { searchProvider: 'deepseek-official', fetchProvider: 'http' } : undefined);
   }
 });
 
@@ -138,20 +136,19 @@ test('web использует native gate, UserPromptSubmit сохраняет 
   assert.equal(bridge?.config.projectDir, f.cwd);
 });
 
-test('homes GLM вне homes DeepSeek, разделены по identity и хэшу chatKey; chatKey с ../ не выходит из корня',
+test('homes GLM вне homes DeepSeek, разделены по хэшу chatKey; ../ не выходит из корня',
   async (t) => {
     const f = await fixture(t);
-    const first = glmChatHome(f.runtimeHome, IDENTITY, 'chat-a');
+    const first = glmChatHome(f.runtimeHome, 'chat-a');
     const homes = [
       first,
-      glmChatHome(f.runtimeHome, IDENTITY, 'chat-b'),
-      glmChatHome(f.runtimeHome, 'e'.repeat(64), 'chat-a'),
-      glmChatHome(f.runtimeHome, IDENTITY, '../../escape'),
+      glmChatHome(f.runtimeHome, 'chat-b'),
+      glmChatHome(f.runtimeHome, '../../escape'),
     ];
 
     assert.equal(new Set(homes).size, homes.length);
     assert.equal(path.dirname(path.dirname(first)), f.runtimeHome);
-    assert.equal(path.basename(path.dirname(first)), IDENTITY.slice(0, 16));
+    assert.equal(path.basename(path.dirname(first)), 'chats');
 
     for (const home of homes) {
       const relative = path.relative(f.runtimeHome, home);

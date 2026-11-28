@@ -17,11 +17,11 @@ export const REPO_ROOT = fileURLToPath(new URL('../', import.meta.url));
 // Разница между ними только в том, кто нажимает кнопку: строковый путь одинаково
 // невидим компилятору во всех трёх случаях.
 export const ENTRYPOINTS: readonly string[] = [
-    // Launcher и worker DeepSeek имеют отдельные SEA/Node точки входа.
-    'deepseek/src/launcher/main.ts',
-    'deepseek/src/launcher/workerBootstrap.ts',
-    'deepseek/src/runtime/verifyWorker.ts',
+    // Установка Harness и проверки путей запускаются отдельно от серверного процесса.
     'server/scripts/dataHomeCheck.mts',
+    'server/scripts/deepseekInstall.mts',
+    'server/scripts/deepseekPrune.mts',
+    'server/scripts/fetchDeepSeekRelease.mts',
     'server/src/app.js',
     'server/src/lib/chat/permission-mcp.js',
     'server/src/lib/executors/work-mcp.js',
@@ -46,7 +46,6 @@ const SCANNED_DIRS: readonly { dir: string; skip: (name: string) => boolean }[] 
     // Зонды и guard-ы: каждый файл здесь — самостоятельная программа, и ссылку на неё
     // держит либо package script, либо человек в терминале.
     { dir: 'tools', skip: () => false },
-    { dir: 'deepseek/scripts', skip: () => false },
     { dir: 'web/scripts', skip: (name) => name.endsWith('.py') },
 ];
 

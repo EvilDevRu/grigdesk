@@ -99,6 +99,7 @@ async function routeFixture(t, { provider = deepSeekFixture(), auth = false } = 
 
   const config = {
     rootDir: root,
+    dataHome: root,
     modelsPath: path.join(root, 'models.json'),
     providerUsageSeenPath: path.join(root, 'usage-seen.json'),
     deepseekBin: path.join(root, 'fixture-cli'),

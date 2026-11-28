@@ -6,8 +6,7 @@
 и работу сборщика `tools/bundle.mts`, который запускает release-workflow.
 
 Сборщик заново собирает Linux x64 комплект в `release/`,
-архив `release.tar.gz` и внешние суммы `release.tar.gz.sha256`. DeepSeek пересобирается
-из закреплённого upstream-снимка вместе с сервером, tracker, посредником и AppImage.
+архив `release.tar.gz` и внешние суммы `release.tar.gz.sha256`. Внешние исполнители устанавливаются отдельно.
 Номер версии берётся из `VERSION`; до выпуска он остаётся `0.1.0`.
 При `GRIGDESK_RELEASE_SIGNING_KEY=<путь PKCS8 PEM>` сборщик подписывает точный файл
 сумм ed25519 и выпускает `channel.json` и `release.tar.gz.sha256.sig` — локальный
@@ -17,7 +16,7 @@
 
 В корне находятся `GrigDesk`, `README.md` и служебный каталог `bin/`:
 
-- `grigdesk-server`, `tracker`, `pipeline`, `routes`, `voice`, `grigdesk-relay`, `deepseek`, `grigdesk-ctl`;
+- `grigdesk-server`, `tracker`, `pipeline`, `routes`, `voice`, `grigdesk-relay`, `grigdesk-ctl`;
 - `lib/runtime-env.sh` для автономного ctl;
 - `bundle.json`: format 1, kind portable, версия, commit, dirty и список файлов
   с относительным path, size, mode и SHA256.
@@ -33,8 +32,7 @@
 
 Сборщик использует build-only входы с отдельными out/cache. AppImage включает свежий UI;
 готовые установленные бинарники входами не являются. HOME, D, XDG и временные каталоги
-принадлежат сборке, личные token/loader/VITE overrides не передаются. DeepSeek проходит
-полный verify и проверку host/GLM compatibility текущего сервера.
+принадлежат сборке, личные token/loader/VITE overrides не передаются.
 
 Payload копируется по закрытому списку. В него не включаются папка данных, чаты, `.env`,
 ключи, токены, фабричные профили, пользовательские плагины и квитанции установщиков.

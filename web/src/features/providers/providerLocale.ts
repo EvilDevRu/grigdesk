@@ -50,7 +50,7 @@ export function providerChatReadiness(
 
   const t = localeTranslator(locale);
 
-  if (provider.installed === false && provider.kind !== 'api') {
+  if (provider.installed === false && provider.kind !== 'api' && !provider.distribution?.installedVersion) {
     return {
       available: false,
       label: t('settings.providerChatNotInstalled'),

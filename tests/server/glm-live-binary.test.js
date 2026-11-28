@@ -3,6 +3,7 @@ import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
@@ -23,7 +24,8 @@ import {
 const exec = promisify(execFile);
 const smokeScript = fileURLToPath(new URL('../../server/scripts/glmLiveSmoke.mts', import.meta.url));
 
-test('GLM передаёт approval человеку после resume настоящей сессии', { timeout: 900000 }, async (t) => {
+testWithDeepSeekBinary('GLM передаёт approval после resume сессии',
+  { timeout: 900000 }, async (t) => {
   let target;
   let asked = 0;
   const f = await glmBinaryFixture(t, { respond: (_payload, index) => index === 1
@@ -140,7 +142,7 @@ function smokeModel() {
   };
 }
 
-test('smoke выбирает явный ELF/cache, отчёт loopback и не меняет допуск выпуска', {
+testWithDeepSeekBinary('smoke выбирает явный ELF/cache, отчёт loopback и не меняет допуск выпуска', {
   timeout: 900000,
 }, async (t) => {
   const candidate = await ensureTestDeepSeekBinary();
@@ -275,7 +277,7 @@ test('оба режима smoke проверяют абсолютные пути
   }
 });
 
-test('smoke сохраняет HTTP-статус и тело 1113 из настоящего ELF и останавливается на первом отказе', {
+testWithDeepSeekBinary('smoke сохраняет HTTP-статус и тело 1113, затем останавливается', {
   timeout: 900000,
 }, async (t) => {
   const candidate = await ensureTestDeepSeekBinary();

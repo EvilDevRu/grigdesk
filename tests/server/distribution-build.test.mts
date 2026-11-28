@@ -88,7 +88,7 @@ test('DIST-BUILD-FAIL-GATE: настоящий source dist выполняет т
     stage('prepare-a', 'prepare-server', 'process.exit(0)'),
     stage('prepare-b', 'prepare-build', [
       "const fs = require('fs'), path = require('path');",
-      "const generation = path.join(process.env.GRIGDESK_DEEPSEEK_NODE_CACHE,",
+      "const generation = path.join(process.env.GRIGDESK_TEST_DEEPSEEK_ROOT,",
       "'generations', 'a'.repeat(64));",
       'fs.mkdirSync(generation, { recursive: true });',
       "fs.writeFileSync(path.join(generation, 'prepared-runtime'), 'pinned');",

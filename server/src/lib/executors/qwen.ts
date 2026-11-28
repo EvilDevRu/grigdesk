@@ -1,7 +1,11 @@
-import type { ExecutorAdapter } from './index.ts';
+import type { ExecutorAdapter, ExecutorProbe } from './index.ts';
 import { directSshSetting } from './_directSshPolicy.ts';
 import { ExecutorRuntimeError } from './errors.ts';
-import { selectedDeepSeekBinary } from '../deepseek/distribution.ts';
+import { canManageDeepSeekBinary, selectedDeepSeekBinary } from '../deepseek/distribution.ts';
+import {
+  availableDeepSeekRelease, deepSeekDeliveryGroup, deepSeekDistributionActions,
+  installDeepSeekDelivery, prepareDeepSeekDistribution, refreshDeepSeekDelivery,
+} from '../deepseek/delivery.ts';
 import { prepareDeepSeekChatRuntime, preparedDeepSeekRuntime } from '../deepseek/preparedRuntime.ts';
 import { probeDeepSeekRuntime, resolveDeepSeekRuntimeAsync } from '../deepseek/runtimeProcess.ts';
 import { readHarnessSkillCommands } from '../deepseek/skillCommands.ts';
@@ -23,36 +27,57 @@ const adapter: ExecutorAdapter = {
   color: '#6153d9',
   order: 6,
   bin: (config) => selectedDeepSeekBinary(qwenConfig(config)),
-  distribution: (_config, probe) => ({
-    managed: true,
-    kind: 'binary',
-    label: 'DeepSeek Harness',
-    ...(probe?.ok ? { runtimeVersion: probe.runtimeVersion || probe.version || undefined } : {}),
-    ...(probe && !probe.ok ? { problem: {
-      message: probe.error || 'Не удалось проверить DeepSeek Harness для Qwen.',
-    } } : {}),
-  }),
+  distributionInstallGroup: deepSeekDeliveryGroup,
+  prepareDistribution: (config, operation) => prepareDeepSeekDistribution(qwenConfig(config), operation),
+  distributionActions: (config) => deepSeekDistributionActions(qwenConfig(config)),
+  refreshDistribution: (config, signal, force) => refreshDeepSeekDelivery(qwenConfig(config), signal, force),
+  installDistribution: (config, signal, request) =>
+    installDeepSeekDelivery(qwenConfig(config), signal, request),
+  /**
+   * Общий Harness и готовность Qwen отражаются отдельно, чтобы ошибка Qwen
+   * не скрывала версию и действия уже установленной программы.
+   */
+  distribution(config, probe) {
+    const settings = qwenConfig(config);
+    const canInstall = canManageDeepSeekBinary(settings);
+
+    return {
+      managed: true,
+      kind: 'binary',
+      label: 'DeepSeek Harness',
+      canInstall,
+      external: !canInstall,
+      ...(probe?.binaryVersion ? { installedVersion: probe.binaryVersion } : {}),
+      ...(probe ? availableDeepSeekRelease(settings, probe.binaryVersion) : {}),
+      ...(probe?.ok ? { runtimeVersion: probe.runtimeVersion || probe.version || undefined } : {}),
+      ...(probe && !probe.ok ? { problem: {
+        message: probe.error || 'Не удалось проверить DeepSeek Harness для Qwen.',
+      } } : {}),
+    };
+  },
   /**
    * Доступность проверяется по тому же ELF и правам, которые потребляет ход.
    * Каталог моделей сам по себе не подтверждает готовность исполнителя.
    */
   async probe(config) {
     const settings = qwenConfig(config);
+    let result: ExecutorProbe = { ok: false, version: null };
 
     try {
-      await requireQwenSandbox();
-
       const runtime = await resolveDeepSeekRuntimeAsync(settings);
 
+      result = await probeDeepSeekRuntime(settings, runtime);
+      await requireQwenSandbox();
       requireQwenHarnessRuntime(runtime);
 
-      return await probeDeepSeekRuntime(settings, runtime);
+      return result;
     } catch (error) {
       const code = (error as { code?: string })?.code;
       const message = error instanceof ExecutorRuntimeError ? error.message
         : code === 'deepseek_binary_missing' ? 'Бинарник DeepSeek Harness отсутствует.' : undefined;
 
       return {
+        ...result,
         ok: false,
         version: null,
         code,

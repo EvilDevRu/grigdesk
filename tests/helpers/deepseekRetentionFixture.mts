@@ -15,7 +15,7 @@ export const NOW = 1_800_000_000_000;
 const ENVIRONMENT = [
   'HOME', 'GRIGDESK_HOME', 'GRIGDESK_ARTIFACTS_DIR', 'GRIGDESK_TEST_DEEPSEEK_ROOT',
   'GRIGDESK_TEST_DEEPSEEK_BINARY', 'GRIGDESK_TEST_DEEPSEEK_CACHE_DIR',
-  'GRIGDESK_TEST_DEEPSEEK_PAYLOAD', 'GRIGDESK_DEEPSEEK_NODE_CACHE',
+  'GRIGDESK_DEEPSEEK_NODE_CACHE',
   'GRIGDESK_TEST_DEEPSEEK_RETENTION', 'GRIGDESK_TEST_DEEPSEEK_KEEP_GENERATIONS',
 ] as const;
 
@@ -30,7 +30,6 @@ export async function retentionFixture(t: TestContext) {
   const root = path.join(artifacts, 'deepseek-binary');
   const binary = path.join(home, 'binary');
   const cache = path.join(root, 'explicit-cache/current');
-  const payload = path.join(home, 'payload.zip');
   const calls = path.join(home, 'calls.jsonl');
   const control = path.join(home, 'control.json');
   const info = runtimeInfoFixture();
@@ -58,10 +57,8 @@ export async function retentionFixture(t: TestContext) {
     GRIGDESK_TEST_DEEPSEEK_ROOT: root,
     GRIGDESK_TEST_DEEPSEEK_BINARY: binary,
     GRIGDESK_TEST_DEEPSEEK_CACHE_DIR: cache,
-    GRIGDESK_TEST_DEEPSEEK_PAYLOAD: payload,
   });
   await fs.mkdir(cache, { recursive: true });
-  await fs.writeFile(payload, 'private payload');
   await fs.writeFile(control, '{}');
   await fs.writeFile(binary, `#!${process.execPath}
 const fs = require('node:fs');
@@ -92,7 +89,6 @@ process.stdout.write(JSON.stringify(args.includes('--runtime-info') ? info : pro
     root,
     binary,
     cache,
-    payload,
     calls,
     control,
     info,
@@ -200,13 +196,12 @@ export async function waitFile(file: string): Promise<void> {
 }
 
 /**
- * Имя pinned-архива берётся из того же pin и nodeArchive, что использует candidateRoot.
+ * Имя pinned-архива берётся из синтетической версии через общий nodeArchive.
  * Остальные sentinels представляют постоянные части cache, включая неизвестного ребёнка.
  */
 export async function pinnedCacheFixture(root: string): Promise<string> {
   const cache = path.join(root, 'node-cache');
-  const pinFile = new URL('../../deepseek/build/node-runtime.json', import.meta.url);
-  const pin = JSON.parse(await fs.readFile(pinFile, 'utf8'));
+  const pin = { version: '24.13.0', platform: 'linux-x64' };
 
   await fs.mkdir(cache, { recursive: true });
   await fs.writeFile(path.join(cache, nodeArchive(pin).name), 'pinned archive sentinel');

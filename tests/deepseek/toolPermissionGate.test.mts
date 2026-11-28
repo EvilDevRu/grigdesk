@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
 import { runToolPermissionRegistry } from '../helpers/deepseekToolRegistry.mts';
 

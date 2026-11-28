@@ -1,3 +1,7 @@
+import type {
+  ProviderDistribution, ProviderDistributionRequest, ProviderDistributionResult,
+} from '../../../../shared/chat/providersContracts.ts';
+
 // Загрузчик исполнителей (LLM-движков) — МОДУЛЬНОЕ подключение:
 // один файл в этой папке = один ИИ. Файл экспортирует default-объект контракта:
 //   id       — стабильный ключ (на него ссылаются схемы/чаты)
@@ -384,7 +388,9 @@ export interface ExecutorAdapter {
   login?: string;
   // Сборку, входящую в GrigDesk, описывает адаптер; probe передаётся, чтобы причина отказа
   // проверки версии тоже дошла до карточки. problem — текст и команда исправления.
-  distribution?: (config: unknown, probe?: ExecutorDistributionProbe) => {
+  distribution?: (
+    config: unknown, probe?: ExecutorDistributionProbe,
+  ) => Omit<ProviderDistribution, 'ready'> & {
     kind: 'embedded' | 'binary';
     managed: boolean;
     label: string;
@@ -397,7 +403,15 @@ export interface ExecutorAdapter {
     error?: string;
     problem?: { message: string; command?: string };
   } | null;
-  installDistribution?: (config: unknown, signal?: AbortSignal) => Promise<void>;
+  distributionInstallGroup?: string;
+  prepareDistribution?: (config: unknown,
+    operation: import('../providerInstall/distributionPlan.ts').DistributionOperation)
+    => Promise<import('../providerInstall/distributionPlan.ts').DistributionPlan>;
+  distributionActions?: (config: unknown) => Promise<Pick<ProviderDistribution,
+    'canUninstall' | 'canRollback' | 'rollbackVersion' | 'rollbackTag'>>;
+  refreshDistribution?: (config: unknown, signal?: AbortSignal, force?: boolean) => Promise<void>;
+  installDistribution?: (config: unknown, signal: AbortSignal, request: ProviderDistributionRequest)
+    => Promise<ProviderDistributionResult | void>;
   statusPage?: string;
   updateCmd?: readonly string[];
   catalogLive?: boolean;

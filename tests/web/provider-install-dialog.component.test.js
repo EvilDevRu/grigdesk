@@ -496,6 +496,86 @@ test('отказ проверки npm показывает перевод при
   }
 });
 
+test('окно Harness показывает принятые байты и переходит к проверке версии', async (t) => {
+  const fixture = await dialogFixture(t, job());
+  const { providers, store, wrapper, flushPromises } = fixture;
+  const progress = job({
+    providerId: 'glm',
+    affectedProviderIds: ['deepseek', 'glm', 'qwen'],
+    targets: ['deepseek', 'glm', 'qwen'].map((providerId) => ({
+      providerId,
+      installationId: null,
+      phase: 'download-install',
+      outcome: null,
+      error: null,
+    })),
+    downloadProgress: { receivedBytes: 1048576, totalBytes: 4194304 },
+  });
+
+  providers.providers[0].installation.lifecycleProtocol = 2;
+  providers.providers.push({
+    ...card,
+    id: 'qwen',
+    name: 'Qwen',
+    distribution: { kind: 'binary', managed: true },
+  });
+  store.show('qwen');
+  assert.equal(store.applySnapshot({ ...snapshot(progress, 4), schemaVersion: 2 }), true);
+  await flushPromises();
+
+  const bar = wrapper.get('[role="progressbar"]');
+
+  assert.equal(bar.attributes('aria-valuenow'), '25');
+  assert.equal(bar.attributes('aria-valuetext'), 'Скачано 1 МБ из 4 МБ');
+  assert.equal(wrapper.get('.provider-install-transfer-label strong').text().replace(/\s/gu, ''), '25%');
+  assert.equal(wrapper.find('.provider-install-steps').exists(), false);
+  assert.equal(wrapper.get('[data-role="provider-download-progress"]').text(), 'Скачано 1 МБ из 4 МБ');
+
+  const version = {
+    ...progress,
+    stage: 'version',
+    targets: progress.targets.map((target) => ({ ...target, phase: 'version' })),
+  };
+
+  delete version.downloadProgress;
+  assert.equal(store.applySnapshot({ ...snapshot(version, 5), schemaVersion: 2 }), true);
+  await flushPromises();
+
+  assert.equal(wrapper.get('[role="progressbar"]').attributes('aria-valuenow'), undefined);
+  assert.equal(wrapper.get('[role="progressbar"]').attributes('aria-label'), 'Проверка версии');
+  assert.equal(wrapper.find('[data-role="provider-download-progress"]').exists(), false);
+});
+
+test('актуальный Harness показан как результат проверки без ошибки и повтора', async (t) => {
+  const fixture = await dialogFixture(t, job({
+    status: 'succeeded',
+    outcome: 'installed',
+    after: '0.2.0',
+    outputTail: 'прошлый вывод установки',
+    finishedAt: 1_700_000_001_000,
+  }), {
+    prepare: async () => {
+      throw new ApiError('Conflict', 409, { error: 'distribution_current', message: '' });
+    },
+  });
+
+  fixture.providers.providers[0].installation.lifecycleProtocol = 2;
+  await fixture.store.requestInstall('claude', 'update');
+  await fixture.flushPromises();
+
+  assert.equal(fixture.wrapper.find('[role="alert"]').exists(), false);
+  assert.match(fixture.wrapper.get('[role="status"]').text(), /Уже установлена последняя/u);
+  assert.doesNotMatch(fixture.wrapper.text(), /Повторить|прошлый вывод/u);
+  assert.equal(fixture.calls.confirmations.length, 0);
+  assert.equal(fixture.calls.posts.length, 1);
+  assert.equal(fixture.calls.posts[0].url.endsWith('/prepare'), true);
+
+  fixture.module.setUiLocale('en');
+  await fixture.flushPromises();
+  assert.match(fixture.wrapper.get('[role="status"]').text(), /latest compatible Harness version/u);
+  assert.doesNotMatch(fixture.wrapper.text(), /Retry/u);
+});
+
 test('Войти не исполняет installer', async (t) => {
   const fixture = await dialogFixture(t, job({
     operation: 'install',

@@ -19,7 +19,7 @@ export interface BinaryProbeOptions {
 }
 
 const exec = promisify(execFile);
-const installCommand = 'npm --prefix deepseek run install:binary';
+const installCommand = 'npm --prefix server run deepseek:install';
 
 export interface DeepSeekBinaryFile {
   signature: string;

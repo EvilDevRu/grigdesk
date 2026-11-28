@@ -1,34 +1,25 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import type { SpawnOptions } from 'node:child_process';
-import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
-import os from 'node:os';
+import { copyFile, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../../helpers/deepseekIntegration.mts';
 import { promisify } from 'node:util';
 
 import { createAcpClient } from '../../../server/src/lib/acp/client.ts';
 import { startDeepSeekServer } from '../../../server/src/lib/deepseek/serverRuntime.ts';
-import { sha256 } from '../../../shared/node/hash.ts';
-import { artifactsPath } from '../../../shared/runtime/dataHome.ts';
-import { hashRuntimePayload } from '../../../deepseek/scripts/buildRuntime.mts';
 import {
-  ensureTestDeepSeekBinary,
-  testDeepSeekRuntimeDependencies,
+  deepSeekTestArtifactsRoot, ensureTestDeepSeekBinary,
 } from '../../helpers/deepseekBinary.mts';
 import { nativeSource, ptcWorkerSource, workerSource } from '../../helpers/deepseekNativeProbes.mts';
 
 const run = promisify(execFile);
 
-test('изолированный Node 24 runtime работает через ELF в ACP и web без fixture исходников', {
+test('изолированный worker Node работает через ELF в ACP и web без fixture исходников', {
   timeout: 600000,
 }, async (t) => {
-  const dependencies = await testDeepSeekRuntimeDependencies();
   const candidate = await ensureTestDeepSeekBinary();
-  const artifacts = path.join(artifactsPath({ env: process.env, home: os.homedir() }), 'deepseek-binary');
-  const scratch = path.join(artifacts, 's10a/native-proof');
-  const source = path.join(dependencies.directory, 'node_modules');
-  const before = sha256(JSON.stringify(await hashRuntimePayload(source)));
+  const scratch = path.join(deepSeekTestArtifactsRoot(), 's10a/native-proof');
 
   await mkdir(scratch, { recursive: true });
 
@@ -58,7 +49,6 @@ test('изолированный Node 24 runtime работает через ELF
     }
   });
 
-  assert.equal(candidate.info.workerNode.version, '24.22.3');
   await mkdir(binaryDir);
   await copyFile(candidate.binary, binary);
   await writeFile(nativeProbe, nativeSource);
@@ -67,8 +57,6 @@ test('изолированный Node 24 runtime работает через ELF
 
   await writeFile(workerProbe, ptc ? ptcWorkerSource : workerSource);
   assert.deepEqual(await readdir(binaryDir), ['deepseek']);
-  assert.equal((await readdir(path.dirname(path.dirname(candidate.binary))))
-    .some((name) => name.startsWith('source-')), false, 'Приватная source fixture удалена helper-ом');
 
   const home = path.join(temporary, 'home');
 
@@ -164,20 +152,16 @@ test('изолированный Node 24 runtime работает через ELF
   assert.ok(webDescription.namespaces.some((entry: { ns: string }) => entry.ns === 'llm-deepseek'));
   await server.stop();
 
-  const after = await hashRuntimePayload(source);
-
-  await writeFile(path.join(scratch, 'prepared-deps-before.sha256'), `${before}\n`);
-  await writeFile(path.join(scratch, 'prepared-deps-after.sha256'), `${sha256(JSON.stringify(after))}\n`);
-  assert.equal(sha256(JSON.stringify(after)), before);
   await writeFile(path.join(scratch, 'transport-proof.json'), `${JSON.stringify({
     hostNode: process.versions.node,
     workerNode: nativeInfo.nodeVersion,
     workerAbi: nativeInfo.nativeAbi,
     metadataAbi: candidate.info.workerNode.abi,
+    packageId: candidate.info.packageId,
+    binaryVersion: candidate.info.binaryVersion,
     acpProtocolVersion: initialized.protocolVersion,
     acpSettingsContract: initialized.agentCapabilities._meta['grigdesk.settings'].contract,
     acpSettings: acpDescription.writable,
     webSettings: webDescription.writable,
-    preparedDependenciesUnchanged: true,
   }, null, 2)}\n`);
 });

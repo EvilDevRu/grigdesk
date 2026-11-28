@@ -2,24 +2,25 @@ import assert from 'node:assert/strict';
 import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
 import { pathToFileURL } from 'node:url';
+
+import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
 /**
  * События получает настоящий host gate, а shell возвращает детерминированный ответ helper.
- * Фикстура хранит журнал обеих сессий и не требует ELF, ключа или модели.
+ * Фикстура хранит журнал обеих сессий и использует plugin из выбранного ELF.
  */
 async function fixture(t) {
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'glm-alpha-lineage-'));
   const host = path.join(scratch, 'glmGate.mjs');
   const policyFile = path.join(scratch, 'policy.json');
   const handlers = new Map();
-  const protocol = new URL('../../shared/node/glmGateProtocol.ts', import.meta.url);
+  const { generation } = await testDeepSeekBinarySelection();
 
   t.after(() => rm(scratch, { recursive: true, force: true }));
-  await copyFile(new URL('../../deepseek/src/host/glmGate.mjs', import.meta.url), host);
-  await writeFile(path.join(scratch, 'glmGateProtocol.mjs'),
-    `export * from ${JSON.stringify(protocol.href)};\n`);
+  await copyFile(path.join(generation, 'glmGate.mjs'), host);
+  await copyFile(path.join(generation, 'glmGateProtocol.mjs'), path.join(scratch, 'glmGateProtocol.mjs'));
   await writeFile(policyFile, '{}');
 
   const { apply } = await import(pathToFileURL(host).href);

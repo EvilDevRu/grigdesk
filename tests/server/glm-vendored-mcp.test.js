@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
 import { createGlmAdapter } from '../../server/src/lib/executors/glm.ts';
 import { artifactsPath } from '../../shared/runtime/dataHome.ts';

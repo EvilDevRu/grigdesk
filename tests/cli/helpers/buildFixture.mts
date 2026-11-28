@@ -64,19 +64,6 @@ export async function terminalBuildFixture(t: TestContext, useGo = process.env.G
     `echo fixture-open >> '${calls}'`,
   ].join('\n'), { mode: 0o755 });
 
-  // Вердикт preflight управляется файлом в HOME фикстуры, без реального дерева deepseek.
-  // Отсутствие файла означает, что оба режима требуют живого допуска.
-  await mkdir(path.join(box.root, 'deepseek/scripts'), { recursive: true });
-  await writeFile(path.join(box.root, 'deepseek/scripts/admissionPreflight.mts'), [
-    'import fs from "node:fs";',
-    'const control = process.env.STUB_HOME + "/preflight.json";',
-    'let verdict = { consumerMode: "api", missing: ["api", "coding-plan"], pluginMissing: false };',
-    'if (fs.existsSync(control)) {',
-    '  verdict = { ...verdict, ...JSON.parse(fs.readFileSync(control, "utf8")) };',
-    '}',
-    'process.stdout.write(JSON.stringify(verdict));',
-  ].join('\n'));
-
   const insert = [
     'process.stdout.write("fixture-out " + args.join(" ") + "\\n");',
     'process.stderr.write("fixture-err\\n");',
@@ -99,15 +86,6 @@ export async function terminalBuildFixture(t: TestContext, useGo = process.env.G
   if (useGo) {
     Object.assign(env, { GRIGDESK_CTL_CHECKOUT_ROOT: box.root });
 
-    const backport = 'deepseek/scripts/glm54Backport.mts';
-    const vendor = path.join(box.root, 'deepseek/vendor/deepseek-harness');
-
-    await cp(path.join(repository, backport), path.join(box.root, backport));
-    await mkdir(vendor, { recursive: true });
-    await writeFile(path.join(vendor, 'upstream.lock.json'), JSON.stringify({
-      version: '0.2.0',
-      commit: 'test',
-    }));
   }
 
   return {
@@ -131,7 +109,7 @@ export function launchBuild(t: TestContext, box: Awaited<ReturnType<typeof termi
 }
 
 /**
- * Порядок пунктов совпадает с меню: all/server/web/window/deepseek/apk.
+ * Порядок пунктов совпадает с меню: all/server/web/window/apk.
  * Ожидание подменю не зависит от скорости запуска Node или системных команд.
  */
 export async function chooseBuild(session: ReturnType<typeof startPty>, target: string) {
@@ -142,7 +120,7 @@ export async function chooseBuild(session: ReturnType<typeof startPty>, target: 
   session.write(down.repeat(5) + '\r');
   await session.wait(/Android APK/iu, 4000, before);
 
-  const targets = ['all', 'server', 'web', 'window', 'deepseek', 'apk'];
+  const targets = ['all', 'server', 'web', 'window', 'apk'];
 
   session.write(down.repeat(targets.indexOf(target)) + '\r');
 }

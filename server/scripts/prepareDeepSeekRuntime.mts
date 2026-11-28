@@ -5,11 +5,11 @@ import { resolveDeepSeekRuntimeAsync } from '../src/lib/deepseek/runtimeProcess.
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
-// Прежний prepare entrypoint теперь только проверяет независимую установленную поставку.
-// deps/run/dev не собирают Harness и не меняют binary, cache или homes чатов.
+// Ручная диагностика установленного исполнителя проверяет его метаданные.
+// Действие не меняет binary, кэш или homes чатов.
 try {
   if (process.argv.length !== 2) {
-    throw new Error('Legacy prepare/recover сняты; используйте install:binary для готового ELF');
+    throw new Error('Legacy prepare/recover сняты; используйте deepseek:install для готового ELF');
   }
 
   const runtime = await resolveDeepSeekRuntimeAsync({
@@ -24,7 +24,7 @@ try {
   })}\n`);
 } catch {
   process.stderr.write('DeepSeek не установлен или несовместим. Установите готовый ELF: '
-    + 'npm --prefix deepseek run install:binary -- --binary <candidate> '
+    + 'npm --prefix server run deepseek:install -- --binary <candidate> '
     + '--target bin/deepseek --host-contract server/deepseek-host-contract.json\n');
   process.exitCode = 1;
 }

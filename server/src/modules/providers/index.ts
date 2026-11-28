@@ -32,14 +32,19 @@ import { createProviderUsagePoller, type UsagePollContext } from '../../lib/prov
 import { createProviderStatusProbe, VENDOR_FAULT_USAGE_STATES } from '../../lib/providerStatus.ts';
 import { ProviderUsageSeenStore, isFreshGroup } from '../../lib/providerUsageSeen.ts';
 import type { ProviderUsage, ProviderUsagePatch, UsageBar } from '../../lib/providerUsage.ts';
-import { isProviderTurnTokens, type ProviderTurnTokens } from '../../../../shared/chat/providersContracts.ts';
+import {
+  isProviderTurnTokens, type ProviderDistributionRequest, type ProviderDistributionResult,
+  type ProviderTurnTokens,
+} from '../../../../shared/chat/providersContracts.ts';
 import { acceptPatch, projectUsage, settlePoll } from '../../lib/providerUsageLive.ts';
 import type { LiveUsage } from '../../lib/providerUsageLive.ts';
 import type { PrefsStore } from '../../lib/prefsStore.ts';
 import { registerProviderNativeSettings } from './settings.ts';
 import { registerProviderCredentials } from './credentials.ts';
 import { registerProviderInstallations } from './installations.ts';
-import { ProviderInstallService, type ProviderInstallOptions } from '../../lib/providerInstall/service.ts';
+import {
+  ProviderInstallError, ProviderInstallService, type ProviderInstallOptions,
+} from '../../lib/providerInstall/service.ts';
 import { resolveProviderInstallation } from '../../lib/providerInstall/commands.ts';
 import { discoverExternalCli } from '../../lib/providerInstall/inventory.ts';
 import { runtimeInstallationRoot, runtimeRoot } from '../../lib/runtimePaths.ts';
@@ -77,6 +82,32 @@ export interface ProvidersModuleOptions {
 interface ProviderRoute {
   Params: { id: string };
   Querystring: { refresh?: string };
+}
+
+/**
+ * Запрос карточки содержит действие и при необходимости подтверждённый тег.
+ * Откат адресует резерв по SHA, а удаление относится ко всей активной поставке.
+ */
+function distributionRequest(value: unknown): ProviderDistributionRequest | null {
+  const source = value === undefined ? {} : value;
+
+  if (!isRecord(source) || Object.keys(source).some((key) => key !== 'action' && key !== 'tag')) {
+    return null;
+  }
+
+  const { action = 'install', tag } = source;
+
+  if (action !== 'install' && action !== 'update' && action !== 'rollback' && action !== 'uninstall') {
+    return null;
+  }
+
+  const pattern = action === 'rollback' ? /^[a-f0-9]{64}$/u : /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/u;
+
+  if (tag !== undefined && (action === 'uninstall' || typeof tag !== 'string' || !pattern.test(tag))) {
+    return null;
+  }
+
+  return { action, tag };
 }
 
 interface ProviderUsageRefreshRoute {
@@ -262,6 +293,8 @@ async function providersModule(
 
       const distribution = ex.distribution?.(config, probe) || null;
       const managed = distribution?.managed === true;
+      const managedLifecycle = managed && Boolean(ex.prepareDistribution);
+      const distributionActions = distribution?.canInstall ? await ex.distributionActions?.(config) : undefined;
       let installation = managed ? null : await resolveProviderInstallation(ex, config,
         serviceEnv, opts.providerInstall?.runtimePaths);
       const home = serviceEnv.HOME || os.homedir();
@@ -374,7 +407,7 @@ async function providersModule(
         directSshPolicy: await directSshPolicyOf(ex),
         installed: ok,
         install: managed ? null : ex.install || null,
-        distribution: distribution ? { ...distribution, ready: ok } : null,
+        distribution: distribution ? { ...distribution, ...distributionActions, ready: ok } : null,
         // Куда смотреть при сбое вендора. Какой домен «свой» — знает только адаптер,
         // поэтому Vue домены не перечисляет и по вендорам не ветвится.
         statusPage: ex.statusPage || null,
@@ -402,6 +435,19 @@ async function providersModule(
             canInstall: !ok && (!selectedCopy || selectedCopy.state === 'missing'),
             canUpdate,
           },
+        } : managedLifecycle && distribution ? {
+          installation: {
+            lifecycleProtocol: 2,
+            installCommand: '',
+            updateCommand: null,
+            fallbackInstallCommand: '',
+            fallbackUpdateCommand: null,
+            loginCommand: '',
+            canInstall: distribution.external || !distribution.installedVersion && !ok,
+            canUpdate: !distribution.external && Boolean(distribution.installedVersion),
+            canReinstall: !distribution.external && Boolean(distribution.installedVersion),
+            canUninstall: distributionActions?.canUninstall ?? false,
+          },
         } : {}),
         // Сообщает ли исполнитель о своих MCP-серверах. Сам список сюда НЕ кладём:
         // адаптер может делать health-check или читать конфиг, UI ходит отдельным маршрутом.
@@ -409,8 +455,10 @@ async function providersModule(
         settingsCatalog: typeof ex.nativeSettings?.discover === 'function',
         // Индикатор «вышла новая версия» — из фоновой проверки (updates), не из этого запроса:
         // ходить в сеть на каждый рендер топбара незачем.
-        latest: managed ? null : updates.get(ex.id)?.latest || null,
-        updateAvailable: !managed && !!updates.get(ex.id)?.outdated,
+        latest: managed ? distribution?.availableVersion ?? null : updates.get(ex.id)?.latest ?? null,
+        updateAvailable: managed ? Boolean(!distribution?.external
+          && distribution?.installedVersion && distribution.availableVersion)
+          : Boolean(updates.get(ex.id)?.outdated),
         checkedAt: updates.get(ex.id)?.at || null,
         models: chatEnabled ? models[ex.id] || [] : [],
         modes: modes || [],
@@ -922,8 +970,11 @@ async function providersModule(
 
   fastify.decorate('invalidateProviderRuntime', invalidateProviderRuntime);
 
-  // Одновременные клики используют одну установку закреплённой поставки.
-  const distributionInstalls = new Map<string, Promise<void>>();
+  // Один физический target может принадлежать нескольким карточкам.
+  const distributionInstalls = new Map<string, {
+    operation: string;
+    pending: Promise<ProviderDistributionResult | void>;
+  }>();
   const distributionAbort = new AbortController();
 
   /**
@@ -932,41 +983,93 @@ async function providersModule(
    */
   async function stopDistributionInstalls(): Promise<void> {
     distributionAbort.abort();
-    await Promise.allSettled(distributionInstalls.values());
+    await Promise.allSettled([...distributionInstalls.values()].map(({ pending }) => pending));
   }
 
   fastify.shutdown?.register('установки поставок исполнителей', stopDistributionInstalls);
   fastify.addHook('preClose', stopDistributionInstalls);
 
+  /**
+   * Общая очередь защищает физический файл и для прежнего маршрута отката.
+   * Подтверждённый lifecycle job не присоединяется к операции с другим preview.
+   */
+  async function runDistribution(
+    id: string,
+    group: string,
+    action: ProviderDistributionRequest['action'],
+    run: () => Promise<ProviderDistributionResult | void>,
+    operation?: string,
+  ) {
+    const inFlight = distributionInstalls.get(group);
+
+    if (inFlight) {
+      if (operation && inFlight.operation === operation) {
+        return inFlight.pending;
+      }
+
+      throw new ProviderInstallError(409, 'distribution_install_busy', 'Уже обслуживается общая поставка');
+    }
+
+    const pending = Promise.resolve().then(run).then(async (result) => {
+      registryCache.clear();
+      invalidateModelsRegistry(config.modelsPath);
+
+      try {
+        const adapters = await adaptersOf();
+
+        for (const candidate of adapters.values()) {
+          if ((candidate.distributionInstallGroup ?? candidate.id) === group) {
+            await invalidateProviderRuntime(candidate.id, { removed: action === 'uninstall' });
+          }
+        }
+      } catch (error) {
+        fastify.log.warn({ provider: id, err: error }, 'не удалось обновить реестр после обслуживания');
+      }
+
+      fastify.sse?.broadcast?.('providers-update', { installation: id });
+
+      return result;
+    }).finally(() => distributionInstalls.delete(group));
+
+    distributionInstalls.set(group, { operation: operation ?? '', pending });
+
+    return pending;
+  }
+
   fastify.post<ProviderRoute>('/api/providers/:id/install-distribution', async (request, reply) => {
+    const action = distributionRequest(request.body);
+
+    if (!action) {
+      return reply.code(400).send({ error: 'distribution_install_invalid' });
+    }
+
     const { id } = request.params;
-    const adapter = (await adaptersOf()).get(id);
+    const adapters = await adaptersOf();
+    const adapter = adapters.get(id);
     const distribution = adapter?.distribution?.(config);
 
     if (!adapter?.installDistribution || distribution?.managed !== true || distribution.canInstall !== true) {
       return reply.code(404).send({ error: 'distribution_install_unavailable' });
     }
 
-    let pending = distributionInstalls.get(id);
-
-    if (!pending) {
-      const install = adapter.installDistribution;
-
-      pending = (async () => {
-        await install(config, distributionAbort.signal);
-        await invalidateProviderRuntime(id);
-        invalidateModelsRegistry(config.modelsPath);
-        fastify.sse?.broadcast?.('providers-update', { installation: id });
-      })().finally(() => distributionInstalls.delete(id));
-      distributionInstalls.set(id, pending);
-    }
+    const group = adapter.distributionInstallGroup ?? id;
+    const run = adapter.installDistribution;
 
     try {
-      await pending;
+      const result = await runDistribution(id, group, action.action,
+        () => run(config, distributionAbort.signal, action), JSON.stringify(action));
 
-      return { ok: true };
+      return { ok: true, ...(result ? { memory: result.memory } : {}) };
     } catch (error) {
-      fastify.log.warn({ provider: id, err: error }, 'не удалась установка закреплённой поставки');
+      if (error instanceof ProviderInstallError) {
+        return reply.code(error.statusCode).send({ error: error.code });
+      }
+
+      fastify.log.warn({ provider: id, action: action.action, err: error }, 'сбой операции с поставкой');
+
+      if ((error as { code?: string })?.code === 'deepseek_glm_unadmitted') {
+        return reply.code(422).send({ error: 'deepseek_glm_unadmitted' });
+      }
 
       return reply.code(502).send({ error: 'distribution_install_failed' });
     }
@@ -987,13 +1090,46 @@ async function providersModule(
    * Проверяет версии только у адаптеров текущего источника, включая фоновый таймер.
    * Обновление остаётся ручным; новые метаданные не убирают прежние карточки на время сбора.
    */
-  async function checkUpdates() {
+  async function checkUpdates(force = false) {
     const executors = await adaptersOf();
+    const distributionChecks = new Map<string, Promise<void>>();
     let changed = false;
 
     for (const ex of executors.values()) {
       if (ex.distribution?.(config)?.managed === true) {
-        changed = updates.delete(ex.id) || changed;
+        if (!ex.refreshDistribution) {
+          changed = updates.delete(ex.id) || changed;
+
+          continue;
+        }
+
+        const group = ex.distributionInstallGroup ?? ex.id;
+        const check = distributionChecks.get(group)
+          ?? ex.refreshDistribution(config, distributionAbort.signal, force);
+
+        distributionChecks.set(group, check);
+
+        try {
+          await check;
+        } catch {
+          continue;
+        }
+
+        const distribution = ex.distribution(config, await ex.probe(config));
+        const latest = distribution?.availableVersion ?? '';
+        const current = distribution?.installedVersion ?? '';
+        const outdated = Boolean(current && latest);
+        const previous = updates.get(ex.id);
+
+        if ((previous?.latest ?? '') !== latest || (previous?.outdated ?? false) !== outdated) {
+          changed = true;
+        }
+
+        if (latest) {
+          updates.set(ex.id, { latest, current, outdated, at: Date.now() });
+        } else {
+          updates.delete(ex.id);
+        }
 
         continue;
       }
@@ -1023,14 +1159,14 @@ async function providersModule(
   }
 
   const firstTimer = setTimeout(() => { checkUpdates().catch(() => {}); }, FIRST_CHECK_MS);
-  const everyTimer = setInterval(() => { checkUpdates().catch(() => {}); }, CHECK_EVERY_MS);
+  const everyTimer = setInterval(() => { checkUpdates(true).catch(() => {}); }, CHECK_EVERY_MS);
   // unref: таймеры проверки не должны держать процесс живым при остановке.
   firstTimer.unref?.();
   everyTimer.unref?.();
   fastify.addHook('onClose', async () => { clearTimeout(firstTimer); clearInterval(everyTimer); });
 
   // Ручная проверка «прямо сейчас» (кнопка в настройках).
-  fastify.post('/api/providers/check-updates', async () => ({ updates: await checkUpdates() }));
+  fastify.post('/api/providers/check-updates', async () => ({ updates: await checkUpdates(true) }));
 
   fastify.get<{ Querystring: { cached?: string } }>('/api/providers/usage', async (request) => {
     if (request.query.cached !== '1') {
@@ -1281,6 +1417,9 @@ async function providersModule(
     },
     broadcast: (snapshot) => fastify.sse?.broadcast?.('provider-install', snapshot),
     broadcastLifecycle: (snapshot) => fastify.sse?.broadcast?.('provider-install-v2', snapshot),
+    runDistribution: (id, group, action, plan, signal, progress) =>
+      runDistribution(id, group, action,
+        () => plan.run(AbortSignal.any([signal, distributionAbort.signal]), progress)),
     invalidateRuntime: async (id, options) => {
       await invalidateProviderRuntime(id, options);
     },

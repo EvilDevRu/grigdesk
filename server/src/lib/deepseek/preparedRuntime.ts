@@ -8,7 +8,7 @@ import {
   verifyDeepSeekRuntimeDescriptorAsync,
 } from './runtimeProcess.ts';
 import type { DeepSeekRuntimeConfig, DeepSeekRuntimeDescriptor } from './runtimeProcess.ts';
-import { deepSeekRuntimeError } from './runtimeArtifact.ts';
+import { deepSeekRuntimeError } from './runtimeError.ts';
 import { selectedDeepSeekBinary, usesDeepSeekBinary } from './distribution.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
 

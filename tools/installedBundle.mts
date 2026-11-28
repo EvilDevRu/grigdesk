@@ -159,7 +159,6 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
     routes: 'server/bin/routes',
     voice: 'server/bin/voice',
     relay: 'server/bin/grigdesk-relay',
-    deepseek: 'server/bin/deepseek',
     window: platform.os === 'darwin' ? 'desktop/' + MAC_APP_ARCHIVE : 'desktop/GrigDesk',
   };
 
@@ -201,11 +200,6 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
       await fs.chmod(destination, 0o444);
     }
   }
-
-  const deepseek = path.join(work, 'server/bin/deepseek');
-
-  await options.verifyDeepSeek(deepseek, env);
-  await options.verifyDeepSeekCompatibility(deepseek, env);
 
   await buildReleaseUtility('grigdesk-ctl', {
     root,
@@ -443,7 +437,6 @@ export async function sealInstalledBundle(
     manifestDigest: sha256(releaseSignedBytes(envelope)),
     checks: {
       schema: 'passed',
-      deepseek: 'passed',
       installer: 'built',
     },
     runtimeAcceptance: 'not-performed',

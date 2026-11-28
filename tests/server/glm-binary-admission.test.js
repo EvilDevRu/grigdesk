@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile, spawn } from 'node:child_process';
@@ -140,7 +141,7 @@ test('без admission в deps способность run определяетс
   assert.equal(typeof coding.run, 'function');
 });
 
-test('GLM probe принимает настоящий ELF с точным test admission без legacy generation', {
+testWithDeepSeekBinary('GLM probe принимает настоящий ELF с точным test admission без legacy generation', {
   timeout: 900000,
 }, async (t) => {
   const candidate = await ensureTestDeepSeekBinary();
@@ -182,7 +183,7 @@ test('GLM probe принимает настоящий ELF с точным test a
   await assert.rejects(fs.access(config.deepseekGenerationRoot), { code: 'ENOENT' });
 });
 
-test('--verify настоящего ELF обнаруживает изменённый GLM plugin в собственном test cache', {
+testWithDeepSeekBinary('--verify обнаруживает изменённый GLM plugin в тестовом кэше', {
   timeout: 900000,
 }, async (t) => {
   const candidate = await ensureTestDeepSeekBinary();
@@ -230,7 +231,7 @@ test('--verify настоящего ELF обнаруживает изменён�
   assert.equal(JSON.parse(restored.stdout).verified, true);
 });
 
-test('GLM catalog/run выбирают настоящий binary, а чужой admission отказывает до model call', {
+testWithDeepSeekBinary('GLM catalog/run используют настоящий ELF и отвергают чужой допуск', {
   timeout: 900000,
 }, async (t) => {
   const candidate = await ensureTestDeepSeekBinary();
@@ -313,7 +314,7 @@ test('GLM catalog/run выбирают настоящий binary, а чужой 
   await assert.rejects(fs.access(config.deepseekGenerationRoot), { code: 'ENOENT' });
 });
 
-test('registry, загруженный без ELF, обнаруживает первую установку без пересоздания адаптера', {
+testWithDeepSeekBinary('registry обнаруживает установку ELF без пересоздания адаптера', {
   timeout: 900000,
 }, async (t) => {
   const candidate = await ensureTestDeepSeekBinary();

@@ -69,7 +69,6 @@ const env: NodeJS.ProcessEnv = {
   GRIGDESK_RELEASE_ID: identity.releaseId,
   GRIGDESK_RELEASE_ORIGIN: candidateOrigin,
   GRIGDESK_RELEASE_NOTES_JSON: process.env.CANDIDATE_NOTES_JSON,
-  GRIGDESK_DEEPSEEK_NODE_CACHE: path.join(output, 'pinned-deepseek'),
   GRIGDESK_TEST_DEEPSEEK_ROOT: path.join(output, 'deepseek-tests'),
   GRIGDESK_ARTIFACTS_DIR: path.join(output, 'deepseek-tests'),
   GRIGDESK_BUNDLE_STAGE: path.join(output, 'unsigned'),
@@ -77,7 +76,7 @@ const env: NodeJS.ProcessEnv = {
 };
 
 for (const directory of [home, cache, env.XDG_DATA_HOME!, env.XDG_CONFIG_HOME!, env.GRIGDESK_HOME!,
-  env.GRIGDESK_DEEPSEEK_NODE_CACHE!, env.GRIGDESK_TEST_DEEPSEEK_ROOT!]) {
+  env.GRIGDESK_TEST_DEEPSEEK_ROOT!]) {
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
 }
 

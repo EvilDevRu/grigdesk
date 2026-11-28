@@ -1,6 +1,7 @@
 // Источник DSH читает объявленные namespaces выбранного сервером профиля.
 // Нативный документ не возвращается браузеру и не становится хранилищем GrigDesk.
 
+import { selectedDeepSeekBinary } from '../deepseek/distribution.ts';
 import type { NativeSettingsContext, NativeSettingsOwnership, NativeSettingsSnapshot } from './types.ts';
 import type { NativeSettingsEvidence, PreparedNativeSettings } from './types.ts';
 import type { PreparedExecutorRuntime } from './types.ts';
@@ -93,7 +94,7 @@ export async function readDeepSeekSettings(
     await fs.writeFile(overlayPath, '[]\n', { mode: 0o600 });
     server = await startServer({
       runtime,
-      bin: config.deepseekBin,
+      bin: runtime.command,
       overlayPath,
       cwd: context.cwdRealpath,
       signal,
@@ -160,7 +161,7 @@ export async function readDeepSeekSettings(
 export const deepSeekNativeSettings = createNativeSettingsCapability<DeepSeekSettingsConfig>({
   id: 'deepseek',
   consumers: ['chat', 'pipeline'],
-  bin: (config) => config.deepseekBin,
+  bin: selectedDeepSeekBinary,
   context: deepSeekSettingsContext,
   profile: (_config, consumer) => ({
     transport: consumer === 'pipeline' ? 'acp' : 'web',

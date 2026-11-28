@@ -30,13 +30,8 @@ staging на filesystem target. Копия закрывается, получа�
 Пробы получают отдельные HOME/D/tmp/cache вне установки и окружение без ключей и loaders.
 SHA и файловый отпечаток staged inode проверяются повторно после проб и backup.
 
-До backup и публикации проверяется [совместимость с установленным DeepSeek/GLM](server-executor-install-guard.md)
-по контракту из payload кандидата сервера. При несовместимости прежний сервер и receipt
-сохраняются. Для нестандартного пути исполнителя есть `--deepseek-binary <ELF>`;
-по умолчанию проверяется соседний `bin/deepseek`, если он установлен.
-Флаг `--glm-mode api|coding-plan` выбирает фактический режим admission потребителя;
-без него проверяется режим host-контракта. `grigdesk-ctl build` передаёт режим сам:
-[правило выбора](server-install-glm-mode.md).
+Проверки и публикация относятся к серверному ELF. DeepSeek устанавливается отдельно
+через [карточку или CLI](deepseek-binary-install.md).
 
 Чужие target, symlink и неправильные receipt отклоняются. Private receipt
 `grigdesk-server.grigdesk-server.json` имеет режим 0600 и привязан к абсолютному target.

@@ -112,7 +112,7 @@
 | `plugins/ssh/sessionLabels.ts` | Одинаковые подписи SSH-вкладок в панели и подтверждениях чата |
 | `node/hash.ts` | SHA256 байтов и потокового файла; отдельно короткий хеш JSON.stringify без канонизации |
 | `node/factorySnapshotHash.ts` | Прежний fingerprint factory: SHA256 JSON с рекурсивной сортировкой ключей через localeCompare и сохранением порядка массивов; общий для сервера и pipeline |
-| `node/deepSeekArtifact.ts` | Полный manifest/payload generation и совместимость с явно выбранным Node |
+| `node/deepSeekRelease.ts` | Manifest и каталог внешнего Harness, выбор платформы и сверка SHA-256 |
 | `node/glmCompatibility.ts` | Прежняя формула compatibility GLM для сервера и установщика ELF |
 | `node/installerArchiveTail.ts` | Потоковое размещение и чтение архивов за ELF установщика: подписанные размеры/SHA, O_NOFOLLOW и эксклюзивная копия |
 | `node/binaryInstall.ts` | Общий протокол установщиков: O_NOFOLLOW copy/fsync, inode/SHA, uid/mode receipt, approved CAS и target lock; формат ELF, backup и admission задают потребители ([сервер](../server/server-binary-install.md)) |

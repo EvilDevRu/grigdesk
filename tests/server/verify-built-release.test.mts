@@ -10,7 +10,6 @@ import { buildStableLinuxZip } from '../../tools/linuxOfflinePackage.mts';
 import { buildDeb } from '../../tools/buildDeb.mts';
 import { resolveReleaseChecks } from '../../tools/releaseChecks.mts';
 import { installedBuild, loadInstalledModule } from '../helpers/installedBuildFixture.mjs';
-import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
 
 interface FixtureBinaryMetadata {
   version: string;
@@ -62,14 +61,13 @@ test('VERIFY-BUILT-INSTALLATION: официальный verifier доказыв�
           entryCount: 1
         },
       };
-      const info = name === 'server' ? server : name === 'deepseek' ? runtimeInfoFixture() : metadata;
+      const info = name === 'server' ? server : metadata;
       const proof = {
         verified: true,
         version: metadata.version,
-        packageId: name === 'server' ? metadata.packageId : runtimeInfoFixture().packageId,
+        packageId: metadata.packageId,
         nativeBindingsVerified: 2,
         filesVerified: 1,
-        glmPlugin: true,
       };
 
       return '#!/bin/sh\ncase "$1" in\n'

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from './deepseekIntegration.mts';
 import { spawn } from 'node:child_process';
 
 import deepseek from '../../server/src/lib/executors/deepseek.ts';
@@ -10,8 +10,6 @@ import { runDeepSeekWebTurn } from '../../server/src/lib/deepseek/webRuntime.ts'
 import { startDeepSeekServer } from '../../server/src/lib/deepseek/serverRuntime.ts';
 import { prepareChatNativeSettings } from '../../server/src/lib/executorSettings/launch.ts';
 import { PrefsStore } from '../../server/src/lib/prefsStore.ts';
-import { artifactsPath } from '../../shared/runtime/dataHome.ts';
-import { ensureTestDeepSeekArtifact } from './deepseekRuntimeArtifact.mts';
 import {
   deepSeekUsesMessages, startDeepSeekLoopback, writeDeepSeekLoopbackOverlay,
 } from './deepseekLoopback.mts';
@@ -25,21 +23,15 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
  */
 export async function deepSeekProductionChatFixture(t, mockOptions, {
   outsideTemp = false,
-  mode = 'binary',
   candidate: checkedCandidate,
 } = {}) {
-  const candidate = mode === 'binary' ? checkedCandidate ?? await ensureTestDeepSeekBinary() : null;
-  const artifact = candidate
-    ? path.join(candidate.cacheDir, 'packages', candidate.info.packageId, 'generation')
-    : await ensureTestDeepSeekArtifact();
-  const version = candidate?.info.upstreamVersion
-    ?? JSON.parse(await fs.readFile(path.join(artifact, 'runtime.json'), 'utf8')).runtimeVersion;
+  const candidate = checkedCandidate ?? await ensureTestDeepSeekBinary();
+  const artifact = path.join(candidate.cacheDir, 'packages', candidate.info.packageId, 'generation');
+  const version = candidate.info.upstreamVersion;
   const messages = deepSeekUsesMessages(version);
   const flash = messages ? 'deepseek-flash' : 'deepseek-v4-flash';
 
-  const fixtures = mode === 'binary'
-    ? path.join(deepSeekTestArtifactsRoot(), 's12/fs-fixtures')
-    : path.join(artifactsPath({ env: process.env, home: os.homedir() }), 'deepseek-vendoring/fs-fixtures');
+  const fixtures = path.join(deepSeekTestArtifactsRoot(), 's12/fs-fixtures');
   const parent = outsideTemp
     ? fixtures
     : os.tmpdir();
@@ -63,12 +55,9 @@ export async function deepSeekProductionChatFixture(t, mockOptions, {
 
   const config = {
     rootDir: REPO_ROOT,
-    deepseekBin: '/no-global-dsh',
-    ...(candidate ? {
-      deepseekRuntimeMode: 'binary',
-      deepseekBin: candidate.binary,
-      deepseekCacheDir: candidate.cacheDir,
-    } : { deepseekArtifactDir: artifact }),
+    deepseekRuntimeMode: 'binary',
+    deepseekBin: candidate.binary,
+    deepseekCacheDir: candidate.cacheDir,
     deepseekRuntimeHome: path.join(root, 'runtime-home'),
   };
   const launches = [];
@@ -176,14 +165,11 @@ function toolResponse(name, args) {
 }
 
 /**
- * Один набор поведенческих ожиданий исполняется на legacy generation и автономном ELF.
- * Меняется только выбор runtime: Harness, loopback API, hooks и sandbox остаются настоящими.
+ * Поведенческие сценарии используют внешнюю поставку Harness.
+ * Loopback задаёт ответы модели, hooks и файловая песочница работают штатно.
  */
-export function registerDeepSeekChatParity(mode = 'binary') {
-  const fixture = (t, mockOptions, options = {}) => deepSeekProductionChatFixture(t, mockOptions, {
-    ...options,
-    mode,
-  });
+export function registerDeepSeekChatParity() {
+  const fixture = deepSeekProductionChatFixture;
 
   test('настоящий чат resume сохраняет память, инструкции, model/effort и поток reasoning', async (t) => {
     const f = await fixture(t, { respond: async () => ({

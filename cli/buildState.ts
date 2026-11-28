@@ -21,16 +21,6 @@ const seconds: Record<string, number> = {
   'voice.deps': 120,
   'voice.build': 90,
   'apk.build': 180,
-  'deepseek.deps': 120,
-  'deepseek.prepare': 60,
-  'deepseek.build': 240,
-  'deepseek.verify': 60,
-  'deepseek.admission-api': 15,
-  'deepseek.admission-coding-plan': 15,
-  'deepseek.smoke-api': 120,
-  'deepseek.smoke-coding-plan': 120,
-  'deepseek.install': 30,
-  'deepseek.prune': 15,
 };
 
 /**
@@ -87,11 +77,6 @@ export function buildStepIds(variant: string): string[] {
     return ['apk.build'];
   }
 
-  if (variant === 'deepseek') {
-    return ['deepseek.deps', 'deepseek.prepare', 'deepseek.build', 'deepseek.verify',
-      'deepseek.admission-api', 'deepseek.smoke-api', 'deepseek.admission-coding-plan',
-      'deepseek.smoke-coding-plan', 'deepseek.install', 'deepseek.prune'];
-  }
 
   // all собирает сервер, окно, tasks и voice параллельными цепочками, поэтому стадии CLI
   // идут после упаковки окна; установка окна — строго последней, после сервера.

@@ -5,8 +5,8 @@ Access and payment configuration depend on the selected service.
 
 ## Before you begin
 
-Install a compatible binary through the supported distribution and configure access in the executor's settings.
-Its absence does not disable other executors.
+Install Harness separately from the provider card, then configure access in the provider's settings.
+Qwen uses the same Harness.
 
 ## What to do
 
@@ -21,20 +21,30 @@ Its absence does not disable other executors.
 
 ## Result
 
-### GLM admission when building from source
+### Install, update, or remove Harness
 
-In `grigdesk-ctl`, open **Build → DeepSeek Harness → Build and install**.
-The standard Harness 0.2.3-alpha.2 build includes GLM-5.4 automatically.
-If the built candidate lacks admission for the configured GLM mode, the terminal
-offers a live check. Select the required mode or both available modes. If both need
-admission, their checks run in parallel. Each uses its own Z.ai key and quota.
-After the selected checks succeed, the build continues with the new admission.
-If you defer the check, the current installation stays in place and the terminal
-shows the candidate path.
+1. Open **Settings → AI providers → Providers → DeepSeek, GLM, or Qwen → Overview**.
+2. Choose **Install** above the program details and confirm the version. The maintenance
+   dialog shows how much of the file has downloaded, followed by the version check.
+   If an external Harness is selected, GrigDesk switches new launches to its own copy after verification.
+3. Select **Check for updates** and then **Update CLI** when a new release is available.
+   The dialog tells you if the latest compatible release is already installed.
+   **Reinstall** installs the same version. **Roll back to …** selects a backup copy.
+4. To remove the CLI, select **Uninstall program** and confirm. GrigDesk keeps your sign-in,
+   settings, and history. New turns in DeepSeek, GLM, and Qwen require installing Harness again.
 
-To check admission for both modes, open **Build → DeepSeek Harness →
-Get GLM admission**. The corresponding commands are `grigdesk-ctl build deepseek`
-and `grigdesk-ctl build deepseek-admission`.
+All three cards manage the same Harness. New turns use the new version.
+If the installed release has not been approved for the selected GLM mode, its card
+shows the Harness version and explains why chat is unavailable. GrigDesk downloads
+the same platform file from the GitHub release that npm uses for terminal installation.
+Slow downloads continue while data is arriving. If the transfer stalls, the dialog
+explains what happened and offers **Retry**.
+If the two versions use incompatible session journals, the card warns that executor memory may start
+fresh. The conversation remains available. A rollback copy is saved when the installed release is replaced.
+
+From a checkout, `grigdesk-ctl deepseek install` installs the pinned release. Use `--tag latest`
+to select a stable release. Add `--yes` when running without a terminal.
+The `dsh-…` files for manual installation are on the [Harness downloads page](https://grigdesk.com/harness/).
 
 ### GLM chat access
 
@@ -54,7 +64,7 @@ Keys saved through the window apply on the server without manual file editing.
 
 GLM's ordinary API and Coding Plan are separate access profiles with separate keys and limits.
 One executor profile is active at a time.
-The GrigDesk build of Harness 0.2.3-alpha.2 lists GLM-5.4 in both profiles.
+The external release of Harness 0.2.3-alpha.2 lists GLM-5.4 in both profiles.
 The ordinary API catalog also lists GLM-5.3-FlashX and GLM-5.3-FlashX-Legal.
 Chat requires a build approved for the selected mode. Model responses depend on access at Z.ai.
 DeepSeek cannot identify the account belonging to a replacement key during sign-in.

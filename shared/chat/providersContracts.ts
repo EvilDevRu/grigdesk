@@ -148,14 +148,7 @@ export interface ProviderEntry {
   authLabel?: string;
   setupCommand?: string;
   install?: string;
-  distribution?: {
-    label?: string;
-    managed?: boolean;
-    ready: boolean;
-    canInstall?: boolean;
-    authHint?: string;
-    problem?: { message: string; command?: string };
-  };
+  distribution?: ProviderDistribution;
   settingsCatalog?: boolean;
   settings?: ProviderSettingEntry[];
   credentials?: ProviderCredentialEntry[];
@@ -164,6 +157,54 @@ export interface ProviderEntry {
   capabilities?: Record<string, boolean>;
   // Канал ввода в активный ход: подробный контракт отдельным полем, а не boolean-флагом.
   inTurn?: InTurnCapability;
+}
+
+export interface ProviderDistribution {
+  label?: string;
+  managed?: boolean;
+  external?: boolean;
+  ready: boolean;
+  canInstall?: boolean;
+  canUninstall?: boolean;
+  authHint?: string;
+  installedVersion?: string;
+  availableVersion?: string;
+  availableTag?: string;
+  canRollback?: boolean;
+  rollbackVersion?: string;
+  rollbackTag?: string;
+  error?: string;
+  problem?: { message: string; command?: string };
+}
+
+export interface ProviderDistributionRequest {
+  action: 'install' | 'update' | 'reinstall' | 'rollback' | 'uninstall';
+  tag?: string;
+}
+
+export interface ProviderDistributionResult {
+  memory: 'unknown' | 'continues' | 'resets';
+  version?: string;
+}
+
+/**
+ * Старые серверы могут не прислать метаданные действий.
+ * При наличии поля его тип проверяется перед показом кнопок и команд.
+ */
+export function isProviderDistribution(value: unknown): value is ProviderDistribution {
+  if (!isRecord(value) || typeof value.ready !== 'boolean') {
+    return false;
+  }
+
+  const textFields = ['label', 'authHint', 'installedVersion', 'availableVersion', 'availableTag',
+    'rollbackVersion', 'rollbackTag', 'error'];
+  const flags = ['managed', 'external', 'canInstall', 'canRollback', 'canUninstall'];
+  const problem = value.problem;
+
+  return textFields.every((key) => value[key] === undefined || typeof value[key] === 'string')
+    && flags.every((key) => value[key] === undefined || typeof value[key] === 'boolean')
+    && (problem === undefined || isRecord(problem) && typeof problem.message === 'string'
+      && (problem.command === undefined || typeof problem.command === 'string'));
 }
 
 export class ProvidersContractError extends Error {

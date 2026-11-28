@@ -13,4 +13,4 @@ integrity pi-ai, hash исходников плагина, ревизии про
 Установщик вычисляет compatibility по metadata проверяемой копии и требованиям установленного
 host. Он требует совпадающую запись допуска API, а не только наличие плагина или строку режима.
 Проверки формулы и всех её входов: `tests/server/glm-contract.test.js`; проверка admission
-и целостности ELF при установке: `tests/deepseek/install.test.mts`.
+и целостности ELF при установке: `tests/server/deepseek-binary-install.test.mts`.

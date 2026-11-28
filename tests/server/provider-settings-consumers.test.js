@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 
 import { ProviderSettingsCatalogCache } from '../../server/src/lib/executorSettings/catalog.ts';
 import { projectNativeSettingsCatalog } from '../../server/src/lib/executorSettings/projection.ts';
@@ -169,7 +170,7 @@ test('несовместимые schemas не становятся writable, sec
   assert.equal(projected.fields.find((field) => field.id === '["token"]').writable, false);
 });
 
-test('настоящий candidate объединяет web/ACP схемы без ключа и сохраняет opaque field IDs', async () => {
+testWithDeepSeekBinary('ELF объединяет web/ACP схемы без ключа и сохраняет opaque IDs', async () => {
   const { config } = await testDeepSeekBinarySelection();
   const context = await deepseek.nativeSettings.context(config, process.cwd(), 'pipeline');
   const read = await new ProviderSettingsCatalogCache().read(deepseek.nativeSettings, context);

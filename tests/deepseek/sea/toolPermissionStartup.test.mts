@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../../helpers/deepseekIntegration.mts';
 import { promisify } from 'node:util';
 
 import { deepSeekTestArtifactsRoot, ensureTestDeepSeekBinary } from '../../helpers/deepseekBinary.mts';

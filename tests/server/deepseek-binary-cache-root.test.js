@@ -3,11 +3,13 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 import { promisify } from 'node:util';
 
 import { ensureTestDeepSeekBinary } from '../helpers/deepseekBinary.mts';
-import { startDeepSeekLoopback, writeDeepSeekLoopbackOverlay } from '../helpers/deepseekLoopback.mts';
+import {
+  deepSeekUsesMessages, startDeepSeekLoopback, writeDeepSeekLoopbackOverlay,
+} from '../helpers/deepseekLoopback.mts';
 import { resolveDeepSeekRuntimeAsync } from '../../server/src/lib/deepseek/runtimeProcess.ts';
 import { buildDeepSeekChildEnv } from '../../server/src/lib/deepseek/env.ts';
 import { startDeepSeekServer } from '../../server/src/lib/deepseek/serverRuntime.ts';
@@ -121,6 +123,8 @@ test('verify, web/ACP settings, catalog и чат распаковывают ELF
   assert.ok(catalog.models.length > 0);
   assert.equal(mock.payloads.length, 0, 'Metadata/settings/catalog не вызывают модель');
 
+  const flash = deepSeekUsesMessages(candidate.info.upstreamVersion) ? 'deepseek-flash' : 'deepseek-v4-flash';
+
   const result = await runDeepSeekServerTurn({
     bin: candidate.binary,
     runtime,
@@ -128,7 +132,7 @@ test('verify, web/ACP settings, catalog и чат распаковывают ELF
     cwd: workspace,
     env,
     message: 'Проверь выбранный cache root.',
-    model: '["deepseek-official","deepseek-v4-flash"]',
+    model: JSON.stringify(['deepseek-official', flash]),
     effort: 'off',
     signal: AbortSignal.timeout(60000),
   });

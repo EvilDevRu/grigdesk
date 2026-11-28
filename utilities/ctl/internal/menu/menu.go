@@ -149,16 +149,16 @@ func rootItems() []item {
 			{label: "serverOnly", group: "application", argv: []string{"build", "server"}},
 			{label: "web", group: "application", argv: []string{"build", "web"}},
 			{label: "window", group: "application", argv: []string{"build", "window"}},
-			{label: "deepseek", group: "separateBuilds", desc: "deepseekDescription", children: []item{
-				{label: "deepseekBuild", argv: []string{"build", "deepseek"}},
-				{label: "harnessAdmission.action", argv: []string{"build", "deepseek-admission"}},
-			}},
 			{label: "apk", group: "separateBuilds", argv: []string{"build", "apk"}},
 		}},
 		{label: "development", children: []item{
 			{label: "dev", argv: []string{"dev"}},
 			{label: "deps", argv: []string{"deps"}},
 			{label: "run", argv: []string{"run"}},
+			{label: "deepseek", children: []item{
+				{label: "deepseekInstall", argv: []string{"deepseek", "install"}},
+				{label: "deepseekPrune", argv: []string{"deepseek", "prune"}},
+			}},
 		}},
 		{label: "artifactsCleanup", argv: []string{"artifacts-cleanup"}},
 		{label: "dist", children: []item{

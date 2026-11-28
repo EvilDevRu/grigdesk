@@ -243,7 +243,6 @@ for (const mode of ['default-root', 'root-override', 'default-explicit-cache', '
     const selectedBefore = await treeSnapshot(expectedCache);
     const neighborBefore = await treeSnapshot(neighbor);
     const binaryBefore = await fs.readFile(box.binary);
-    const payloadBefore = await fs.readFile(box.payload);
     const unusedBefore = root === box.root ? null : await treeSnapshot(box.root);
     const result = await ensureTestDeepSeekBinary();
 
@@ -255,7 +254,6 @@ for (const mode of ['default-root', 'root-override', 'default-explicit-cache', '
     assert.deepEqual(await treeSnapshot(external), externalBefore);
     assert.deepEqual(await treeSnapshot(neighbor), neighborBefore);
     assert.deepEqual(await fs.readFile(box.binary), binaryBefore);
-    assert.deepEqual(await fs.readFile(box.payload), payloadBefore);
 
     if (mode === 'external-cache') {
       assert.deepEqual(await treeSnapshot(expectedCache), selectedBefore);

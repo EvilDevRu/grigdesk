@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -15,7 +16,9 @@ import { prepareDeepSeekLifecycle } from '../helpers/deepseekLifecycle.mts';
 import { startDeepSeekAcpSettings } from '../../server/src/lib/deepseek/nativeSettingsRpc.ts';
 import { readDeepSeekCatalog } from '../../server/src/lib/deepseek/catalog.ts';
 import { deepSeekTestArtifactsRoot } from '../helpers/deepseekBinary.mts';
-import { startDeepSeekLoopback, writeDeepSeekLoopbackOverlay } from '../helpers/deepseekLoopback.mts';
+import {
+  deepSeekUsesMessages, startDeepSeekLoopback, writeDeepSeekLoopbackOverlay,
+} from '../helpers/deepseekLoopback.mts';
 import { runDeepSeekServerTurn } from '../../server/src/lib/deepseek/serverTurn.ts';
 
 const fixture = fileURLToPath(new URL('../fixtures/deepseek-harness/binaryGroup.mjs', import.meta.url));
@@ -279,7 +282,7 @@ async function webFixture(t, { hang = false, boot = false, prepared } = {}) {
   };
 }
 
-test('GLM сохраняет launchDir при честном cleanup отказе настоящего binary worker', {
+testWithDeepSeekBinary('GLM сохраняет launchDir при честном cleanup отказе настоящего binary worker', {
   timeout: 900000,
 }, async (t) => {
   const { options, ready, root, launcher } = await webFixture(t, { hang: true });
@@ -310,7 +313,7 @@ test('GLM сохраняет launchDir при честном cleanup отказ�
   await fs.access(options.launch.launchDir);
 });
 
-test('ACP settings владеет отдельной группой настоящего launcher и ждёт stop', {
+testWithDeepSeekBinary('ACP settings владеет отдельной группой настоящего launcher и ждёт stop', {
   timeout: 900000,
 }, async (t) => {
   const { options, ready } = await webFixture(t);
@@ -336,7 +339,7 @@ test('ACP settings владеет отдельной группой настоя
   assert.equal(alive(shell), false);
 });
 
-test('catalog создаёт собственную process group для настоящего binary', {
+testWithDeepSeekBinary('catalog создаёт собственную process group для настоящего binary', {
   timeout: 900000,
 }, async (t) => {
   const { config, options } = await webFixture(t);
@@ -381,7 +384,7 @@ async function waitForGone(pids, milliseconds = 6000) {
   assert.ok(pids.every((pid) => !alive(pid)), 'Worker и managed command исчезли за 6 с');
 }
 
-test('web и GLM на настоящем ELF проходят полную таблицу исходов остановки', {
+testWithDeepSeekBinary('web и GLM на настоящем ELF проходят полную таблицу исходов остановки', {
   timeout: 900000,
 }, async (t) => {
   const prepared = await prepareDeepSeekLifecycle();
@@ -524,7 +527,7 @@ test('web и GLM на настоящем ELF проходят полную та�
   }
 });
 
-test('cleanup отказ после настоящего prompt сохраняет session и запрещает pre-prompt retry', {
+testWithDeepSeekBinary('отказ cleanup после prompt сохраняет session и запрещает ранний retry', {
   timeout: 900000,
 }, async (t) => {
   const { options, root, ready } = await webFixture(t, { hang: true });
@@ -544,13 +547,16 @@ test('cleanup отказ после настоящего prompt сохраняе
     document,
   });
 
+  const messages = deepSeekUsesMessages(options.runtime.metadata.upstreamVersion);
+  const flash = messages ? 'deepseek-flash' : 'deepseek-v4-flash';
+
   await fs.appendFile(overlayPath, await fs.readFile(options.overlayPath, 'utf8'));
   await assert.rejects(runDeepSeekServerTurn({
     ...options,
     overlayPath,
     env: { ...options.env, DEEPSEEK_API_KEY: 'synthetic-loopback-key' },
     message: 'Проверь cleanup после единственного model request.',
-    model: '["deepseek-official","deepseek-v4-flash"]',
+    model: JSON.stringify(['deepseek-official', flash]),
     effort: 'off',
     signal: AbortSignal.timeout(60000),
     onSessionCreated: (id) => {

@@ -3,7 +3,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test, { before } from 'node:test';
+import { before } from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -19,6 +20,10 @@ let candidate;
 // Полная подготовка и integrity ELF не расходуют минутный срок аварийного запуска.
 // Один проверенный candidate используется всеми сценариями файла без подмены runtime.
 before(async () => {
+  if (!process.env.GRIGDESK_TEST_DEEPSEEK_BINARY) {
+    return;
+  }
+
   candidate = await ensureTestDeepSeekBinary();
 }, { timeout: 900000 });
 

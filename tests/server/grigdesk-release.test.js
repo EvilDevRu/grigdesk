@@ -19,23 +19,13 @@ import {
 const SHA_A = '1'.repeat(40);
 const SHA_B = '2'.repeat(40);
 
-test('binary релиз требует contract 2 и явно установленный ELF до merge', async () => {
+test('релиз проверяет contract 2 без отдельного исполнителя', async () => {
   const root = fileURLToPath(new URL('../../', import.meta.url));
-  const supplied = process.env.GRIGDESK_RELEASE_PUBLISH_CONTRACT;
 
-  if (supplied !== '2') {
-    await assertReleasePublishContract(root, supplied);
-  }
-
-  const binary = process.env.GRIGDESK_RELEASE_BINARY_PATH ?? (
-    await import('../helpers/deepseekBinary.mts').then((helper) => helper.ensureTestAdmittedDeepSeekBinary())
-  ).binary;
-
-  await assertReleasePublishContract(root, supplied, { binary, fullVerify: false });
+  await assert.rejects(assertReleasePublishContract(root, '1'), /contract 2/u);
+  await assertReleasePublishContract(root, '2');
 });
 
-// Старый worker запускает этот JS-файл в новом дереве обычным node --test.
-// До merge и замены web/dist он обязан узнать, сможет ли новый сервер стартовать.
 test('целевой релиз запускается текущим Node без флагов старого сервера', async () => {
   await assertReleaseNodeRuntime(fileURLToPath(new URL('../../', import.meta.url)), {
     required: true,
@@ -229,7 +219,7 @@ test('the old process cannot confirm apply of the same SHA before it actually re
   newProcess.stop();
 });
 
-test('новый running SHA без совместимого binary не подтверждает обновление', async (t) => {
+test('новый running SHA подтверждает обновление без отдельно установленного исполнителя', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-binary-readiness-'));
   const statePath = path.join(root, 'state.json');
 
@@ -249,7 +239,7 @@ test('новый running SHA без совместимого binary не под�
   });
   const status = await service.getStatus({ fresh: true });
 
-  assert.equal(status.job.status, 'failed');
-  assert.equal(status.job.error.code, 'deepseek_binary_readiness_failed');
+  assert.equal(status.job.status, 'done');
+  assert.equal(status.job.error, null);
   service.stop();
 });

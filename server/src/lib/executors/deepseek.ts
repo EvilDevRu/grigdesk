@@ -3,7 +3,6 @@ import { deepSeekAccess } from '../accessProfiles/drivers/api.ts';
 import { accessEnvironment } from '../accessProfiles/runtime.ts';
 import path from 'node:path';
 
-import { DEEPSEEK_PIN } from '../deepseek/contract.ts';
 import {
   probeDeepSeekRuntime,
 } from '../deepseek/runtimeProcess.ts';
@@ -11,7 +10,11 @@ import { prepareDeepSeekChatRuntime, preparedDeepSeekRuntime } from '../deepseek
 import { normalizeDeepSeekPermissionMode } from '../deepseek/toolPermissionPolicy.ts';
 import type { PreparedExecutorRuntime } from '../executorSettings/types.ts';
 import type { DeepSeekRuntimeConfig } from '../deepseek/runtimeProcess.ts';
-import { selectedDeepSeekBinary } from '../deepseek/distribution.ts';
+import {
+  availableDeepSeekRelease, deepSeekDeliveryGroup, deepSeekDistributionActions,
+  installDeepSeekDelivery, prepareDeepSeekDistribution, refreshDeepSeekDelivery,
+} from '../deepseek/delivery.ts';
+import { canManageDeepSeekBinary, selectedDeepSeekBinary } from '../deepseek/distribution.ts';
 import type { ExecutorAdapter, ExecutorDistributionProbe } from './index.ts';
 import {
   deepSeekAuth,
@@ -29,7 +32,6 @@ import { RETRY_CONTRACT } from '../chat/retryContract.ts';
 import { DSH_TURN_FAILURE_RULES } from '../deepseek/turnFailureRules.ts';
 import { directSshSetting } from './_directSshPolicy.ts';
 import { deepSeekNativeSettings } from '../executorSettings/deepseek.ts';
-import { installedLegacyBuildId } from '../deepseek/legacyCutover.ts';
 import { runScopedDsh } from './scopedDsh.ts';
 import { runDeepSeekModelOnly } from '../deepseek/modelOnly.ts';
 import { buildDeepSeekChildEnv } from '../deepseek/env.ts';
@@ -43,21 +45,14 @@ type DeepSeekConfig = DeepSeekRuntimeConfig & {
 
 const DEEPSEEK_EFFORTS = Object.freeze(['off', 'low', 'high', 'max']);
 
-function shellArgument(value: string): string {
-  return /^[\w./-]+$/u.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
-}
-
 /**
  * Недоступная поставка исправляется явной установкой отдельного ELF.
  * Карточка не предлагает пересборку сервера или восстановление legacy current.
  */
-function deepSeekDistributionProblem(config: DeepSeekConfig): { message: string; command: string } {
-  const root = config.rootDir && path.isAbsolute(config.rootDir) ? config.rootDir : '';
-  const prefix = root ? shellArgument(path.join(root, 'deepseek')) : 'deepseek';
-
+function deepSeekDistributionProblem(): { message: string; command: string } {
   return {
     message: 'Автономная поставка DeepSeek недоступна или не прошла проверку.',
-    command: `npm --prefix ${prefix} run install:binary`,
+    command: 'grigdesk-ctl deepseek install --tag latest',
   };
 }
 
@@ -69,14 +64,12 @@ export function deepSeekAuthProfileId(env: NodeJS.ProcessEnv = process.env): str
 
 /**
  * У бинарной поставки профиль содержит права и ревизию политики без версии runtime.
- * Legacy identity сохраняется только до явного cutover установленного home.
+ * Обновление ELF сохраняет прежние настройки и формулу привязки чата.
  */
 export function deepSeekSecurityProfile(
   settings: Record<string, unknown> = {},
-  runtimeIdentity?: string,
 ): string {
   const fingerprint = createHash('sha256').update(JSON.stringify({
-    ...(runtimeIdentity ? { version: DEEPSEEK_PIN.version, runtimeIdentity } : {}),
     profile: DEEPSEEK_PROFILE_REVISION,
     ssh: settings.blockDirectSsh !== false,
     db: settings.blockDirectDb === true,
@@ -136,21 +129,6 @@ const deepSeekAdapter = {
   },
   workdir: { switch: 'reseed', roots: 'single' },
   sessionBinding: {
-    /**
-     * Только установленный legacy current определяет прежнюю формулу binding.
-     * Проверка handle не позволяет использовать профиль от другого подготовленного runtime.
-     */
-    legacySecurityProfiles: async (
-      config: DeepSeekConfig,
-      settings: Record<string, unknown> = {},
-      preparedRuntime?: PreparedExecutorRuntime,
-    ) => {
-      await preparedDeepSeekRuntime(config, preparedRuntime);
-
-      const buildId = await installedLegacyBuildId(config);
-
-      return buildId ? [deepSeekSecurityProfile(settings, `deepseek-build:${buildId}`)] : [];
-    },
     authProfileId: () => deepSeekAuthProfileId(process.env),
     securityProfile: async (
       config: DeepSeekConfig,
@@ -162,14 +140,22 @@ const deepSeekAdapter = {
       return deepSeekSecurityProfile(settings);
     },
   },
+  distributionInstallGroup: deepSeekDeliveryGroup,
+  prepareDistribution: prepareDeepSeekDistribution,
+  distributionActions: deepSeekDistributionActions,
+  refreshDistribution: refreshDeepSeekDelivery,
+  installDistribution: installDeepSeekDelivery,
   /**
    * Доставка объявляется адаптером; общий UI не перечисляет провайдеров.
    * Доступность отдельного ELF приходит только из готового async probe.
    */
   distribution(config: DeepSeekConfig, probe?: ExecutorDistributionProbe) {
+    const canInstall = canManageDeepSeekBinary(config);
     const base = {
       kind: 'binary' as const,
       managed: true,
+      canInstall,
+      external: !canInstall,
       label: 'Отдельная поставка DeepSeek',
       authHint: 'Задайте ключ кнопкой «Ключи доступа» ниже или DEEPSEEK_API_KEY в .env папки данных.',
     };
@@ -180,12 +166,14 @@ const deepSeekAdapter = {
 
     return {
       ...base,
+      ...(probe.binaryVersion ? { installedVersion: probe.binaryVersion } : {}),
+      ...availableDeepSeekRelease(config, probe.binaryVersion),
       ...(probe.buildId ? { buildId: probe.buildId } : {}),
       ...(probe.runtimeVersion ? { runtimeVersion: probe.runtimeVersion } : {}),
       ...(probe.packageId ? { packageId: probe.packageId, binaryVersion: probe.binaryVersion } : {}),
       ...(!probe.ok ? {
         error: probe.code,
-        problem: deepSeekDistributionProblem(config),
+        problem: deepSeekDistributionProblem(),
       } : {}),
     };
   },

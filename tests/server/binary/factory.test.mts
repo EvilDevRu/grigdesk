@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../../helpers/deepseekIntegration.mts';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -251,7 +252,7 @@ async function hashFile(file: string): Promise<string> {
   return hash.digest('hex');
 }
 
-test('SB26-deepseek: настоящие progress/result принимаются engine, неправильный token отвергнут', {
+testWithDeepSeekBinary('SB26-deepseek: engine принимает progress/result и отвергает чужой token', {
   timeout: 260_000,
 }, async (t) => {
   const report = await packagedPhase(t, 'deepseek');
@@ -267,7 +268,7 @@ test('SB26-deepseek: настоящие progress/result принимаются e
   assert.equal(report.runtimeUnchanged, true);
 });
 
-test('SB26-glm: оба режима ФС завершают этап, политика и вопрос не обходят host', {
+testWithDeepSeekBinary('SB26-glm: оба режима ФС завершают этап, политика и вопрос не обходят host', {
   timeout: 260_000,
 }, async (t) => {
   const report = await packagedPhase(t, 'glm');
@@ -290,7 +291,7 @@ test('SB26-glm: оба режима ФС завершают этап, полит
   assert.equal(report.runtimeUnchanged, true);
 });
 
-test('SB26-isolation: provider stages используют только R, физические profiles и внешний DSH ELF', {
+testWithDeepSeekBinary('SB26-isolation: этапы используют только R, физические profiles и внешний ELF', {
   timeout: 260_000,
 }, async (t) => {
   const report = await packagedPhase(t, 'isolation');
@@ -345,7 +346,7 @@ async function publishGateRoutes(directory: string): Promise<void> {
   }, { expectedCatalogHash: null });
 }
 
-test('SB26-gates: настоящий factory сохраняет pin A и attempt/catalog при B и rollback', {
+testWithDeepSeekBinary('SB26-gates: настоящий factory сохраняет pin A и attempt/catalog при B и rollback', {
   timeout: 360_000,
 }, async (t) => {
   const root = await fixture(t);

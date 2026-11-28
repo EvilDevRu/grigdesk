@@ -12,7 +12,9 @@ import { chatAppFixture, saveChat } from './helpers/chat-turns.js';
 import deepseek from '../../server/src/lib/executors/deepseek.ts';
 import { resolveDeepSeekRuntimeAsync } from '../../server/src/lib/deepseek/runtimeProcess.ts';
 import { startDeepSeekServer } from '../../server/src/lib/deepseek/serverRuntime.ts';
-import { ensureTestDeepSeekBinaryPair } from '../helpers/deepseekBinary.mts';
+import {
+  ensureTestDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
+} from '../helpers/deepseekBinary.mts';
 import { startDeepSeekLoopback, writeDeepSeekLoopbackOverlay } from '../helpers/deepseekLoopback.mts';
 
 test('optional runtime hook передаёт server-only handle в native context; старый адаптер работает',
@@ -241,6 +243,7 @@ test('без overrides prepareRuntime нужен до security; отказ и ч
 
 test('настоящая замена A→B после security/CAS до run сохраняет binding без prompt и retry', {
   timeout: 900000,
+  skip: testDeepSeekBinaryPairSkip(),
 }, async (t) => {
   const { a, b } = await ensureTestDeepSeekBinaryPair();
   const mock = await startDeepSeekLoopback();

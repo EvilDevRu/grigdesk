@@ -3,7 +3,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
-import { ensureTestDeepSeekBinaryPair } from '../helpers/deepseekBinary.mts';
+import {
+  ensureTestDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
+} from '../helpers/deepseekBinary.mts';
 import { deepSeekProductionChatFixture } from '../helpers/deepseekChatParity.mjs';
 import { chatHomeFor } from '../../server/src/lib/deepseek/env.ts';
 import { sessionJournalDirectory } from '../../server/src/lib/deepseek/journal.ts';
@@ -14,6 +16,7 @@ import { sessionJournalDirectory } from '../../server/src/lib/deepseek/journal.t
  */
 test('настоящий binary rollback сохраняет активный A, память B→A и будущий журнал', {
   timeout: 900000,
+  skip: testDeepSeekBinaryPairSkip(),
 }, async (t) => {
   const { a, b } = await ensureTestDeepSeekBinaryPair();
   const arrived = Promise.withResolvers();

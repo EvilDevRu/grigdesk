@@ -88,7 +88,7 @@ test('metadata-only окружение Harness не требует и не на�
 test('per-chat/per-run home детерминированы, private dir имеет 0700', async (t) => {
   const root = await tempRoot(t);
   const expected = createHash('sha256').update('chat-one').digest('hex');
-  assert.equal(chatHomeFor(root, 'chat-one'), path.join(root, 'chat', expected, 'home'));
+  assert.equal(chatHomeFor(root, 'chat-one'), path.join(root, 'chats', expected));
   assert.notEqual(chatHomeFor(root, 'chat-one'), chatHomeFor(root, 'chat-two'));
   assert.equal(runHomeFor('/run/one'), '/run/one/deepseek/home');
 

@@ -142,10 +142,6 @@ if [[ ! -f "$GRIGDESK_DIR/release.json" && -z "$_grigdesk_server_binary" ]]; the
 
   echo "→ Зависимости сервера…"
   ( cd "$GRIGDESK_DIR/server" && npm install --no-audit --no-fund )
-  # DeepSeek — один из исполнителей: без компилятора или сети установка GrigDesk продолжается.
-  ( cd "$GRIGDESK_DIR/server" && npm run deepseek:prepare ) || \
-    echo "⚠ DeepSeek не подготовлен; повтор после установки: grigdesk-ctl deps" >&2
-
   echo "→ Зависимости web + сборка…"
   ( cd "$GRIGDESK_DIR/web" && npm install --no-audit --no-fund && npm run build )
 fi

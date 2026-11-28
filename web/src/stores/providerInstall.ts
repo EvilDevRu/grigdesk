@@ -31,6 +31,14 @@ const t = localeTranslator(uiLocalePort);
 type ProviderInstallJob = ProviderInstallJobV1 | ProviderLifecycleJob;
 type ProviderInstallSnapshot = ProviderInstallSnapshotV1 | ProviderLifecycleSnapshot;
 
+/**
+ * Общая поставка открывает тот же job из карточки любого затронутого исполнителя.
+ * Снимки прежнего протокола адресуются исходной карточкой.
+ */
+export function providerInstallAffects(job: ProviderInstallJob | null, id: string): boolean {
+  return job !== null && (job.providerId === id
+    || 'affectedProviderIds' in job && job.affectedProviderIds.includes(id));
+}
 
 const noticeKeys: Readonly<Record<string, string>> = {
   busy: 'settings.providerInstallationBusy',
@@ -41,6 +49,13 @@ const noticeKeys: Readonly<Record<string, string>> = {
   not_installed: 'settings.providerInstallationNotInstalled',
   timeout: 'settings.providerInstallationTimeout',
   interrupted: 'settings.providerInstallationInterrupted',
+  distribution_switch_managed: 'settings.providerDistributionSwitchManaged',
+  distribution_shared: 'settings.providerDistributionShared',
+  distribution_memory_reset: 'settings.providerDistributionMemoryReset',
+  distribution_install_busy: 'settings.providerInstallationBusy',
+  distribution_current: 'settings.providerDistributionCurrent',
+  deepseek_release_download_timeout: 'settings.providerDistributionDownloadTimeout',
+  deepseek_glm_unadmitted: 'settings.providerDistributionGlmUnadmitted',
   command_exit_failed: 'settings.providerInstallationCommandFailed',
   uninstall_unverified: 'settings.providerInstallationUninstallUnverified',
   version_unverified: 'settings.providerInstallationVersionUnverified',
@@ -258,6 +273,7 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
     },
   });
   const startFailure = ref<StartFailure | null>(null);
+  const currentUpdate = ref('');
   let generation = 0;
   let selectedV2 = false;
   let receivedSnapshot = false;
@@ -270,8 +286,9 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
     ? { ...startFailure.value, message: providerInstallNoticeText(startFailure.value.message) } : null);
   const selectedRequest = computed(() => request.value?.providerId === providerId.value
     ? request.value : null);
-  const selectedJob = computed(() => selectedFailure.value ? null
-    : snapshot.value.active?.providerId === providerId.value
+  const selectedCurrent = computed(() => !!currentUpdate.value && currentUpdate.value === providerId.value);
+  const selectedJob = computed(() => selectedFailure.value || selectedCurrent.value ? null
+    : providerInstallAffects(snapshot.value.active, providerId.value)
       ? snapshot.value.active
       : selectedRequest.value ? null : snapshot.value.recent[providerId.value] || null);
 
@@ -285,12 +302,16 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
     const results = { ...providers.updateResults };
     let refreshRegistry = false;
 
-    if (snapshot.value.active) {
-      results[snapshot.value.active.providerId] = null;
+    const active = snapshot.value.active;
+
+    if (active) {
+      for (const id of 'affectedProviderIds' in active ? active.affectedProviderIds : [active.providerId]) {
+        results[id] = null;
+      }
     }
 
     for (const [id, job] of Object.entries(snapshot.value.recent)) {
-      if (snapshot.value.active?.providerId === id) {
+      if (providerInstallAffects(active, id)) {
         continue;
       }
 
@@ -363,6 +384,13 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
       uncertain.value = false;
       error.value = '';
 
+      const currentId = currentUpdate.value;
+
+      if (currentId && (providerInstallAffects(next.active, currentId)
+        || next.recent[currentId]?.id !== previous.recent[currentId]?.id)) {
+        currentUpdate.value = '';
+      }
+
       const failure = startFailure.value;
       const resolvedJob = failure && (next.active?.providerId === failure.providerId
         ? next.active : next.recent[failure.providerId]);
@@ -420,6 +448,7 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
     const wasVisible = visible.value && providerId.value === id;
     const previousFailure = startFailure.value;
     const previousError = errorNotice.value;
+    const previousCurrent = currentUpdate.value;
 
     pending.value = id;
     request.value = {
@@ -428,6 +457,7 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
       phase: 'preparing',
     };
     startFailure.value = null;
+    currentUpdate.value = '';
     error.value = '';
     show(id);
     project(snapshot.value);
@@ -436,6 +466,7 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
       visible.value = wasVisible;
       startFailure.value = previousFailure;
       errorNotice.value = previousError;
+      currentUpdate.value = previousCurrent;
     };
   }
 
@@ -618,7 +649,8 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
       const action = t(actionKeys[operation]);
       const version = operation === 'uninstall' ? response.fromVersion
         : response.targetVersion ?? response.fromVersion;
-      const program = [provider.name, version].filter(Boolean).join(' ');
+      const name = response.method === 'distribution' ? response.command : provider.name;
+      const program = [name, version].filter(Boolean).join(' ');
       const body = [
         `${t(`settings.providerLifecycleSummary_${operation}`, { program })} `
           + t('settings.providerLifecyclePreserveData'),
@@ -666,13 +698,23 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
         return;
       }
 
-      errorNotice.value = failureNotice(failure);
+      const notice = failureNotice(failure);
+
+      if (phase === 'prepare' && operation === 'update' && failure instanceof ApiError
+        && failure.status === 409 && typeof notice !== 'string' && notice.code === 'distribution_current') {
+        currentUpdate.value = id;
+        show(id);
+
+        return;
+      }
+
+      errorNotice.value = notice;
       startFailure.value = {
         providerId: id,
         previousJobId: snapshot.value.recent[id]?.id || '',
         operation,
         phase,
-        message: failureNotice(failure),
+        message: notice,
         fallbackCommand: '',
       };
       show(id);
@@ -702,7 +744,7 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
    * второй confirm или POST.
    */
   async function requestInstall(id: string, operation: ProviderLifecycleOperation): Promise<void> {
-    if (snapshot.value.active?.providerId === id) {
+    if (providerInstallAffects(snapshot.value.active, id)) {
       show(id);
 
       return;
@@ -849,6 +891,7 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
     providerId.value = '';
     error.value = '';
     startFailure.value = null;
+    currentUpdate.value = '';
     providers.updating = '';
     providers.updateResults = {};
   }, { flush: 'sync' });
@@ -864,6 +907,7 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
     visible,
     providerId,
     selectedJob,
+    selectedCurrent,
     selectedFailure,
     selectedRequest,
     pending,

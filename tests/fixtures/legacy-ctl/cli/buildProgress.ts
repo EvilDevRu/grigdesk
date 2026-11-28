@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { constants } from 'node:os';
 import os from 'node:os';
@@ -6,7 +6,6 @@ import path from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import type { Readable } from 'node:stream';
 import { setTimeout as pause } from 'node:timers/promises';
-import { promisify } from 'node:util';
 
 import { dataHome, dataPath } from '../../../../shared/runtime/dataHome.ts';
 import { openBuildLog, readBuildTimings, saveBuildTimings } from './buildLog.ts';
@@ -25,8 +24,6 @@ interface ObservedStep extends BuildStep {
   startedAt?: number;
   code?: number;
 }
-
-const runTool = promisify(execFile);
 
 function duration(milliseconds: number): string {
   const seconds = Math.floor(milliseconds / 1000);
@@ -66,100 +63,6 @@ async function offerOpenWindow(
   return choice === 'cancel' ? 0 : choice;
 }
 
-interface GlmAdmissionState {
-  consumerMode: string;
-  missing: string[];
-}
-
-/**
- * Режим потребителя читает тот же ctlBuild, что и shell; preflight сверяет входы дерева.
- * Любой сбой, таймаут или некорректный ответ возвращает прежний вопрос с пропуском:
- * квота живого API расходуется по умолчанию лишь при доказанном отсутствии допуска.
- */
-async function deepSeekAdmissionState(
-  root: string, input: { env: NodeJS.ProcessEnv; home: string },
-): Promise<GlmAdmissionState | null> {
-  try {
-    const mode = (await runTool(process.execPath, [
-      path.join(root, 'server/scripts/ctlBuild.mts'),
-      'glm-mode',
-      path.join(dataHome(input), '.env'),
-    ], { timeout: 10_000, env: input.env })).stdout.trim();
-    const verdict = JSON.parse((await runTool(process.execPath, [
-      path.join(root, 'deepseek/scripts/admissionPreflight.mts'),
-      '--mode', mode,
-    ], { timeout: 20_000, env: input.env })).stdout);
-    const modes = ['api', 'coding-plan'];
-
-    if (!modes.includes(mode) || verdict?.consumerMode !== mode || !Array.isArray(verdict.missing)
-      || !verdict.missing.every((value: unknown) => typeof value === 'string' && modes.includes(value))) {
-      return null;
-    }
-
-    return { consumerMode: mode, missing: verdict.missing };
-  } catch {
-    return null;
-  }
-}
-
-/**
- * При доказанном отсутствии допуска вопрос называет режим и предлагает его живой smoke.
- * Если preflight не смог ответить, прежний вопрос сохраняет пропуск по умолчанию.
- */
-async function askDeepSeekSmoke(
-  session: TerminalSession,
-  admission: GlmAdmissionState | null,
-): Promise<'none' | 'consumer' | 'both' | null> {
-  const { t } = cliTranslator();
-  const mode = admission && admission.missing.includes(admission.consumerMode)
-    ? admission.consumerMode
-    : null;
-  const informed = mode !== null;
-  const choices: Array<'none' | 'consumer' | 'both'> = informed
-    ? ['consumer', 'both', 'none']
-    : ['none', 'consumer', 'both'];
-  let selected = 0;
-  const render = () => showScreen(session, {
-    title: `${t('build')}: ${t('deepseek')}`,
-    state: {
-      text: t(informed ? 'smokeQuestionMissing' : 'smokeQuestion', { mode: mode ?? '' }),
-      tone: 'accent',
-    },
-    lines: choices.map((choice, index) => ({
-      text: `${index === selected ? '›' : ' '} ${t(
-        informed ? `smokeMissingChoice.${choice}` : `smokeChoice.${choice}`,
-        { mode: mode ?? '' },
-      )}`,
-      selected: index === selected,
-    })),
-    footer: t(informed ? 'smokeMissingNavigation' : 'smokeNavigation'),
-  });
-
-  session.resume();
-  render();
-
-  while (true) {
-    const key = await session.nextKey();
-
-    if (['interrupt', 'terminate'].includes(key.name)) {
-      session.suspend();
-
-      return null;
-    }
-
-    if (['escape', 'eof', 'return'].includes(key.name)) {
-      session.suspend();
-
-      return choices[selected]!;
-    }
-
-    if (key.name === 'down' || key.name === 'up') {
-      selected = (selected + (key.name === 'down' ? 1 : -1) + choices.length) % choices.length;
-      render();
-    }
-  }
-}
-
 /**
  * Контроллер запускает прежнюю оболочку, читая отдельный канал фактических стадий.
  * Он владеет только своей группой и доказанными потомками, не трогая службы или окно.
@@ -169,18 +72,6 @@ async function observeBuild(
 ): Promise<number> {
   const { t } = cliTranslator();
   const input = { env: process.env, home: process.env.HOME || os.homedir() };
-
-  // Покрытый допуск режима потребителя позволяет начать сборку без вопроса.
-  // При сбое preflight возвращается прежний вопрос с пропуском по умолчанию.
-  const admission = variant === 'deepseek' ? await deepSeekAdmissionState(root, input) : null;
-  const smokeNeeded = admission === null || admission.missing.includes(admission.consumerMode);
-  const smokeChoice = variant === 'deepseek' && smokeNeeded
-    ? await askDeepSeekSmoke(session, admission)
-    : undefined;
-
-  if (variant === 'deepseek' && smokeChoice === null) {
-    return 130;
-  }
 
   let log: Awaited<ReturnType<typeof openBuildLog>>;
 
@@ -217,7 +108,6 @@ async function observeBuild(
   let previousPercent = 0;
   let frame = 0;
   let selectServer = false;
-  let deferredAdmission = '';
   let queuedServer = false;
   let interrupted = 0;
   let cancellation: Promise<void> | undefined;
@@ -229,7 +119,6 @@ async function observeBuild(
     cwd: root,
     env: {
       ...process.env,
-      ...smokeChoice ? { GRIGDESK_DEEPSEEK_SMOKE: smokeChoice } : {},
       GRIGDESK_CTL_BUILD_CHILD: '1',
       GRIGDESK_CTL_BUILD_OBSERVED: '1',
     },
@@ -391,10 +280,6 @@ async function observeBuild(
           selectServer = true;
         }
 
-        if (type === 'hint' && id === 'deepseek-deferred') {
-          deferredAdmission = code || 'api';
-        }
-
         if (type === 'hint' && id === 'queued-server') {
           queuedServer = true;
           selectServer = false;
@@ -502,16 +387,13 @@ async function observeBuild(
   const summary = `summary${variant[0]!.toUpperCase()}${variant.slice(1)}`;
   const target = variant === 'server' ? 'bin/grigdesk-server'
     : variant === 'window' ? 'bin/grigdesk-app'
-    : variant === 'deepseek' ? 'bin/deepseek' : 'web/dist';
+    : 'web/dist';
   const resultPath = variant === 'apk'
     ? path.resolve(root, process.env.GRIGDESK_MOBILE_APK_DIR || dataPath(dataHome(input), 'mobileApk'),
       'grigdesk-mobile-debug.apk')
     : path.join(root, target);
-  const deferred = variant === 'deepseek' && deferredAdmission !== '';
   const lines: Array<string | ScreenLine> = [
-    deferred
-      ? { text: t('deepseekDeferred', { mode: deferredAdmission }), tone: 'warning' }
-      : t(summary, { path: resultPath }),
+    t(summary, { path: resultPath }),
     t('total', { time: duration(elapsed) }),
   ];
 
@@ -525,11 +407,7 @@ async function observeBuild(
 
   if (variant !== 'apk') {
     lines.push(variant === 'web' ? t('webHint')
-      : variant === 'deepseek'
-        ? deferred
-          ? { text: t('deepseekDeferredHint', { mode: deferredAdmission }), tone: 'muted' }
-          : t('deepseekHint')
-        : selectServer ? t('serverNotSelected') : t('reopen'));
+      : selectServer ? t('serverNotSelected') : t('reopen'));
   }
 
   const summaryScreen: ScreenOptions = {
@@ -547,7 +425,7 @@ async function observeBuild(
     full: true,
   };
 
-  if (variant === 'deepseek' || variant === 'apk') {
+  if (variant === 'apk') {
     showScreen(session, summaryScreen);
 
     return 0;

@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -14,7 +15,9 @@ import { mergeNativeSettingsConsumers } from '../../server/src/lib/executorSetti
 import { runDeepSeekFactory } from '../../server/scripts/deepseekRunner.mts';
 import { runDeepSeekTurn, prepareDeepSeekLaunch } from '../../server/src/lib/deepseek/runtime.ts';
 import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
-import { ensureTestDeepSeekBinary, ensureTestDeepSeekBinaryPair } from '../helpers/deepseekBinary.mts';
+import {
+  ensureTestDeepSeekBinary, ensureTestDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
+} from '../helpers/deepseekBinary.mts';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
 import { writeDeepSeekBinaryStub } from '../helpers/deepseekBinaryStub.mts';
 import {
@@ -118,7 +121,7 @@ test('Factory читает canonical prefs заново для каждого у
   assert.ok(Object.isFrozen(first.nativeSettings));
 });
 
-test('узел конвейера блокирует прямой SSH даже при чатовом blockDirectSsh: false', async (t) => {
+testWithDeepSeekBinary('узел конвейера блокирует SSH при чатовом blockDirectSsh: false', async (t) => {
   const f = await fixture(t);
   const { candidate } = await testDeepSeekBinarySelection();
   const runDir = path.join(f.root, 'run');
@@ -176,7 +179,7 @@ test('узел конвейера блокирует прямой SSH даже �
  * Настоящий wrapper, native bridge, ACP и HTTP payload не подменяются.
  */
 function registerFactoryOverrides(delivery) {
-  test(`${delivery}: настоящий Factory wrapper читает общие overrides каждого узла`, async (t) => {
+  testWithDeepSeekBinary(`${delivery}: Factory wrapper читает общие overrides каждого узла`, async (t) => {
     const f = await fixture(t);
     const candidate = await ensureTestDeepSeekBinary();
     const flash = deepSeekUsesMessages(candidate.info.upstreamVersion)
@@ -256,6 +259,7 @@ registerFactoryOverrides('binary');
 
 test('binary Factory: замена ELF после prefs до run отклоняется до ACP/model', {
   timeout: 900000,
+  skip: testDeepSeekBinaryPairSkip(),
 }, async (t) => {
   const f = await fixture(t);
   const { a, b } = await ensureTestDeepSeekBinaryPair();

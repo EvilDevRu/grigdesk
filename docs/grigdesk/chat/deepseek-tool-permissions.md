@@ -48,7 +48,7 @@ Path resolver использует компонентную канонизаци
 
 ## Native enforcement
 
-`deepseek/src/host/toolPermissionGate.mjs` подключается обязательным host-флагом
+Плагин `toolPermissionGate.mjs` из grigdesk-dsh подключается обязательным host-флагом
 `--grigdesk-tool-policy` с приватным JSON policy. В нём режим, realpath cwd, ревизия и
 точная action-матрица рабочих MCP. `toolPermissionPolicy.mjs` принимает готовые path facts;
 отдельный `toolPermissionPaths.mjs` делает файловые проверки. Все модули входят в payload,

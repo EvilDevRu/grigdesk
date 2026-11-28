@@ -51,7 +51,7 @@ Linux-песочница shell через bubblewrap монтирует коре
 Общий binary probe тоже сверяет ревизию с host-контрактом. Поэтому прежний общий
 ELF DSH с v2 отвергается как `deepseek_binary_incompatible` ещё до проверки допуска
 GLM; для восстановления исполнителей нужна совместимая поставка с текущей политикой и новым допуском.
-[Проверка пары при установке сервера](../server/server-executor-install-guard.md)
+[Отдельная установка Harness](../server/deepseek-binary-install.md)
 сохраняет этот отказ и не заменяет работающие процессы.
 
 Проверено по `server/src/lib/glm/contract.ts`, `server/src/lib/glm/policy.ts`,

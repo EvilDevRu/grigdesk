@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 
 import providersModule from '../../server/src/modules/providers/index.ts';
 import { PrefsStore } from '../../server/src/lib/prefsStore.ts';
@@ -61,7 +62,7 @@ export async function nativeRouteFixture(t, provider = syntheticProvider(), {
   };
 }
 
-test('настоящий candidate публикует binary readiness и общую форму без ключа', async (t) => {
+testWithDeepSeekBinary('ELF публикует состояние поставки и общую форму без ключа', async (t) => {
   const candidate = await ensureTestDeepSeekBinary();
   const provider = {
     ...deepseek,
@@ -155,7 +156,7 @@ test('отсутствующий binary объясняет причину и к�
   assert.equal(card.distribution.ready, false);
   assert.equal(card.distribution.error, 'deepseek_binary_missing');
   assert.match(card.distribution.problem.message, /поставка DeepSeek недоступна/u);
-  assert.match(card.distribution.problem.command, /run install:binary/);
+  assert.equal(card.distribution.problem.command, 'grigdesk-ctl deepseek install --tag latest');
   assert.equal(card.install, null);
 });
 

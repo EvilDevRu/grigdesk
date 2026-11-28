@@ -9,7 +9,9 @@ import { promisify } from 'node:util';
 
 import { routeFailure } from '../../server/src/lib/factoryRouteCli.ts';
 import { resolveDeepSeekRuntimeAsync } from '../../server/src/lib/deepseek/runtimeProcess.ts';
-import { ensureTestDeepSeekBinaryPair } from '../helpers/deepseekBinary.mts';
+import {
+  ensureTestDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
+} from '../helpers/deepseekBinary.mts';
 import { prepareDeepSeekLaunch } from '../../server/src/lib/deepseek/runtime.ts';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
 
@@ -79,6 +81,7 @@ async function binaryFixture(t) {
 
 test('binary Factory: descriptor равен чату, probe/catalog/coverage видят packageId A→B', {
   timeout: 900000,
+  skip: testDeepSeekBinaryPairSkip(),
 }, async (t) => {
   const f = await binaryFixture(t);
   const chat = await resolveDeepSeekRuntimeAsync(f.config);
@@ -115,6 +118,7 @@ test('binary Factory: descriptor равен чату, probe/catalog/coverage в�
 
 test('binary Factory: служебный Harness probe передаёт cache/prefix и завершает ACP без prompt', {
   timeout: 900000,
+  skip: testDeepSeekBinaryPairSkip(),
 }, async (t) => {
   const f = await binaryFixture(t);
   const launch = await prepareDeepSeekLaunch({

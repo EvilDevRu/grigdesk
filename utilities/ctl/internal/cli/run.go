@@ -137,6 +137,8 @@ func dispatch(ctx context.Context, args arguments, settings service.Settings, tt
 		}
 		color := ctlterm.IsTTY(terminal.Stdout) && settings.Env["NO_COLOR"] == "" && settings.Env["TERM"] != "dumb"
 		return service.Device(ctx, settings, device, color, terminal)
+	case "deepseek":
+		return source.DeepSeek(ctx, settings, args.harness, terminal)
 	case "build":
 		target := ""
 		if len(args.tail) != 0 {

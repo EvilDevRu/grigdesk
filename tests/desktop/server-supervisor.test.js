@@ -13,8 +13,8 @@ import { probeGrigDesk } from '../../shared/runtime/grigDeskReadiness.ts';
 import { openServerLog, runVpnGate, spawnServer } from '../../desktop/src/serverProcess.ts';
 import { createServerSupervisor, decideStart } from '../../desktop/src/serverSupervisor.ts';
 import { freePort } from '../server/helpers/pluginBootFixture.js';
-import { packagePayload } from '../../deepseek/scripts/packagePayload.mts';
-import { deepSeekPayloadFixture } from '../helpers/deepseekPayload.mts';
+import { packagePayload } from '../../server/scripts/binary/packagePayload.mts';
+import { serverPayloadFixture } from '../helpers/serverPayloadFixture.mts';
 import { createServerManifest, packageIdFor, serverManifestBytes } from '../../server/src/binary/metadata.ts';
 import {
   inspectRuntimeLeases,
@@ -937,7 +937,7 @@ test('SB24-prepare-foreign-ack: неверные ACK и spawn не снимаю�
 });
 
 test('SB24-prepare-A-port: настоящий lease A, ACK G1 и child exit', async (t) => {
-  const archive = await deepSeekPayloadFixture(t);
+  const archive = await serverPayloadFixture(t);
   const payload = await packagePayload(archive.options);
   const packageId = packageIdFor({ payload });
   const cacheDir = path.join(archive.root, 'server-cache');
@@ -1070,7 +1070,7 @@ test('SB24-prepare-deadline: отсутствие ACK останавливает
 });
 
 test('SB24-prepare-B-port: supervisor принимает ACK настоящего runServerBinary линии B', async (t) => {
-  const archive = await deepSeekPayloadFixture(t);
+  const archive = await serverPayloadFixture(t);
   const payload = await packagePayload(archive.options);
   const manifest = createServerManifest(payload, {
     version: '0.2.0',

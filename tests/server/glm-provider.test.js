@@ -149,7 +149,7 @@ test('stock override DeepSeek отвергается без fallback на вст
   assert.equal(probe.ok, false);
   assert.equal(probe.version, null);
   assert.equal(probe.code, 'deepseek_binary_unsupported');
-  assert.match(probe.error, /install:binary/u);
+  assert.match(probe.error, /deepseek:install/u);
 });
 
 test('отсутствующий binary даёт deepseek_binary_missing без legacy fallback', async (t) => {

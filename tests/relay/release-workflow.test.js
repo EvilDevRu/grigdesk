@@ -38,7 +38,6 @@ test('RL-45: посредник выпускается через общий wor
 
     for (const command of [
       'npm --prefix server ci', 'npm --prefix web ci',
-      'npm --prefix deepseek ci',
       'npm --prefix desktop ci',
     ]) {
       const index = jobSource.indexOf(command);

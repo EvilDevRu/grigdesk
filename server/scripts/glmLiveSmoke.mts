@@ -24,7 +24,6 @@ import { assertGlmGenerationAdmission, describeGlmGenerationAsync } from '../src
 import { glmAccessError } from '../src/lib/glm/env.ts';
 import { resolveDeepSeekRuntimeAsync } from '../src/lib/deepseek/runtimeProcess.ts';
 import chatModule from '../src/modules/chat/index.ts';
-import { writeGlmSmokeAdmission } from './glmSmokeAdmission.mts';
 import {
   cleanGlmSmokeDiagnostic,
   glmSmokeSecrets,
@@ -316,18 +315,17 @@ export async function runGlmLiveSmoke(options: GlmSmokeOptions) {
 /**
  * Точка входа человека: режим и явное подтверждение живого запуска обязательны.
  * Отчёт пишется в каталог артефактов этапа, временные homes удаляются.
- * `--admit` дописывает допуск только после полностью успешного сценария.
  */
 async function main(): Promise<void> {
   const mode = parseGlmAccessMode(shellArgument('--mode'));
   const binary = shellArgument('--binary');
   const cacheDir = shellArgument('--cache-dir');
 
-  if (!mode || !process.argv.includes('--confirm-live')
+  if (!mode || !process.argv.includes('--confirm-live') || process.argv.includes('--admit')
     || !path.isAbsolute(binary) || !path.isAbsolute(cacheDir)) {
     process.stderr.write('Использование: node server/scripts/glmLiveSmoke.mts --mode api|coding-plan '
       + '--confirm-live --binary <абсолютный ELF> --cache-dir <отдельный cache> '
-      + '[--model glm-5.3-flash] [--admit]\n');
+      + '[--model glm-5.3-flash]\n');
     process.exitCode = 2;
 
     return;
@@ -358,14 +356,6 @@ async function main(): Promise<void> {
     await fs.writeFile(file, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
     process.stdout.write(`${report.ok ? 'OK' : 'FAIL'} ${file}\n`);
     process.exitCode = report.ok ? 0 : 1;
-
-    if (report.ok && process.argv.includes('--admit')) {
-      const compatibilityFile = fileURLToPath(new URL('../../deepseek/compatibility/glm.json', import.meta.url));
-
-      await writeGlmSmokeAdmission(compatibilityFile, mode, report.compatibility);
-      process.stdout.write(`ADMIT ${mode} ${report.compatibility}\n`);
-      process.stdout.write('Повторите сборку поставки, чтобы заморозить новый допуск в metadata.\n');
-    }
   } finally {
     await fs.rm(work, { recursive: true, force: true });
   }

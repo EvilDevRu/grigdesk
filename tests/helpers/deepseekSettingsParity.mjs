@@ -3,9 +3,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from './deepseekIntegration.mts';
 
-import { ensureTestDeepSeekArtifact } from './deepseekRuntimeArtifact.mts';
 import {
   deepSeekUsesMessages, startDeepSeekLoopback, writeDeepSeekLoopbackOverlay,
 } from './deepseekLoopback.mts';
@@ -42,21 +41,18 @@ import { ensureTestDeepSeekBinary } from './deepseekBinary.mts';
  * Стенд имеет отдельные homes/documents и запрет внешнего fetch в каждом процессе.
  * Выбранная generation остаётся неизменной между mutation и рабочим запуском.
  */
-async function settingsFixture(t, mode) {
-  const candidate = mode === 'binary' ? await ensureTestDeepSeekBinary() : null;
-  const artifact = candidate
-    ? path.join(candidate.cacheDir, 'packages', candidate.info.packageId, 'generation')
-    : await ensureTestDeepSeekArtifact();
-  const version = candidate?.info.upstreamVersion
-    ?? JSON.parse(await fs.readFile(path.join(artifact, 'runtime.json'), 'utf8')).runtimeVersion;
+async function settingsFixture(t) {
+  const candidate = await ensureTestDeepSeekBinary();
+  const artifact = path.join(candidate.cacheDir, 'packages', candidate.info.packageId, 'generation');
+  const version = candidate.info.upstreamVersion;
   const messages = deepSeekUsesMessages(version);
   const flash = messages ? 'deepseek-flash' : 'deepseek-v4-flash';
 
-  const config = candidate ? {
+  const config = {
     deepseekRuntimeMode: 'binary',
     deepseekBin: candidate.binary,
     deepseekCacheDir: candidate.cacheDir,
-  } : { deepseekArtifactDir: artifact, deepseekBin: process.execPath };
+  };
   const runtime = await resolveDeepSeekRuntimeAsync(config);
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deepseek-wire-settings-'));
   const mock = await startDeepSeekLoopback();
@@ -78,11 +74,11 @@ async function settingsFixture(t, mode) {
 }
 
 /**
- * Web/ACP настройки проверяются одинаковыми сценариями на двух способах поставки.
+ * Web/ACP настройки проверяются на той же поставке, что и production.
  * Меняется только fixture descriptor; mutation, CAS/readback и модельный HTTP настоящие.
  */
-export function registerDeepSeekSettingsParity(mode = 'binary') {
-  const fixture = (t) => settingsFixture(t, mode);
+export function registerDeepSeekSettingsParity() {
+  const fixture = (t) => settingsFixture(t);
 
   test('настоящий web maxTokens 64/128 меняет max_tokens HTTP без внешнего API', async (t) => {
     const { artifact, runtime, root, mock, messages, flash } = await fixture(t);

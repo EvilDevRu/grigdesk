@@ -1,6 +1,6 @@
 # Штатные разрешения Harness и граница оценки опасности
 
-Проверено по закреплённым исходникам `deepseek/vendor/deepseek-harness/upstream/`.
+Проверено по закреплённому upstream-снимку Harness, который теперь поставляет grigdesk-dsh.
 Политика файлов и согласование расширения доступа — независимые механизмы Harness:
 
 - `sandbox-policy` с `mode: workspace-write` разрешает изменения внутри realpath cwd

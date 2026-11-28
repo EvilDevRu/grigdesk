@@ -14,7 +14,7 @@
 `RATE_LIMIT` сразу передаётся чату для проверки бизнес-кода Z.ai. Константа усилия
 без выбора — `high`. См. [ход GLM](glm-turn-runtime.md).
 
-Список `GLM_ADMISSION` пакета берётся из `deepseek/compatibility/glm.json`, заморожен и
+Выпускной список допуска формирует grigdesk-dsh и он
 допускает режимы `api` и `coding-plan`. Сервер получает его из metadata актуального бинарника,
 а политика разрешённых режимов остаётся у сервера ([бинарный допуск](glm-binary-admission.md)).
 Coding Plan требует [полной живой проверки выбранного выпуска](glm-coding-plan-smoke.md).

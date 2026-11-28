@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
 import { ensureTestDeepSeekBinary } from '../helpers/deepseekBinary.mts';
 import { createGlmBinaryFixtureRoot } from '../helpers/glmBinary.mts';

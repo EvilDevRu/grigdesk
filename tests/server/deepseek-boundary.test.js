@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
@@ -43,11 +43,11 @@ test('изолированный server и Factory работают через �
     });
   }
 
-  await fs.copyFile(path.join(repository, 'server/package.json'), path.join(root, 'server/package.json'));
-  await fs.copyFile(path.join(repository, 'server/deepseek-host-contract.json'),
-    path.join(root, 'server/deepseek-host-contract.json'));
-  await fs.copyFile(path.join(repository, 'server/deepseek-runtime-contract.json'),
-    path.join(root, 'server/deepseek-runtime-contract.json'));
+  for (const file of ['VERSION', 'server/package.json', 'server/deepseek-distribution.json',
+    'server/deepseek-host-contract.json', 'server/deepseek-runtime-contract.json']) {
+    await fs.copyFile(path.join(repository, file), path.join(root, file));
+  }
+
   await fs.mkdir(path.join(root, 'server/build'));
   await fs.copyFile(path.join(repository, 'server/build/helpers.json'),
     path.join(root, 'server/build/helpers.json'));

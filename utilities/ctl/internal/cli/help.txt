@@ -27,12 +27,12 @@ grigdesk-ctl artifacts-cleanup --inventory [--topic <имя>] [--json]
                                 Занятое место по категориям и крупнейшим папкам, без удаления
 grigdesk-ctl desktop … | tracker … | pipeline … | voice … | mobile … | release …
 grigdesk-ctl desktop use-server <ELF|R>  Выбрать серверный ELF или прежний SEA-комплект для окна
-grigdesk-ctl build [all|server|web|window|factory|deepseek|deepseek-admission|apk]
+grigdesk-ctl build [all|server|web|window|factory|apk]
                                 Без аргументов: сервер, окно, tasks и voice (all)
                                 factory: автономный движок в bin/factory
-                                deepseek: собрать и установить DeepSeek Harness
-                                deepseek-admission: проверить допуск GLM для обоих режимов
                                 apk: Android-приложение со встроенным вебом
+grigdesk-ctl deepseek install [--tag <тег>|latest] [--yes]  Установить Harness из checkout
+grigdesk-ctl deepseek prune      Очистить старые поколения и резервы Harness
 grigdesk-ctl dist build [--target linux-x64|windows-x64] [--channel release|dev]
                                 Прогон в снимке исходников; Windows x64 — локальный ZIP канала dev
 grigdesk-ctl dist doctor        Диагностика среды

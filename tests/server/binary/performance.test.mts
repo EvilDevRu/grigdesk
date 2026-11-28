@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { loadavg } from 'node:os';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../../helpers/deepseekIntegration.mts';
 import { promisify } from 'node:util';
 
 import { sha256File } from '../../../shared/node/hash.ts';

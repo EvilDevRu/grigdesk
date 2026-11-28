@@ -5,8 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { packagePayload } from '../../deepseek/scripts/packagePayload.mts';
-import { deepSeekPayloadFixture } from '../helpers/deepseekPayload.mts';
+import { packagePayload } from '../../server/scripts/binary/packagePayload.mts';
+import { serverPayloadFixture } from '../helpers/serverPayloadFixture.mts';
 import { packageIdFor } from '../../server/src/binary/metadata.ts';
 import {
   adoptPreparation,
@@ -24,7 +24,7 @@ import {
  * AfterReady даёт барьер внутри настоящего lock распаковщика.
  */
 async function leaseFixture(t) {
-  const { root, options } = await deepSeekPayloadFixture(t);
+  const { root, options } = await serverPayloadFixture(t);
   const payload = await packagePayload(options);
   const packageId = packageIdFor({ payload });
   const cacheDir = path.join(root, 'cache');

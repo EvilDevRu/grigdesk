@@ -28,7 +28,7 @@ runtime в исходную фикстуру не входят.
 Прежние `factory`, `factoryState`, `factoryControl`, `factoryConfig`, `factoryRoutes`
 и `factoryAnalysis` не входят в этот реестр: пути внешнего движка задаются отдельно.
 
-После выноса хеша `deepseek/scripts/deepseekVendorManifest.ts` импортирует `shared/node/hash.ts`.
+Сборка Harness теперь принадлежит отдельному репозиторию grigdesk-dsh.
 Если копировать только инструменты, подготовка завершается `ERR_MODULE_NOT_FOUND`
 до проверки установки. Фикстура должна переносить общий исходный слой целиком,
 как настоящий checkout, сохраняя ограничения на кэш и зависимости.

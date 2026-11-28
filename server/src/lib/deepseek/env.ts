@@ -76,21 +76,13 @@ export function buildDeepSeekChildEnv({
 }
 
 /**
- * Новая поставка хранит home по chatKey без версии бинарника или generation.
- * Legacy layout остаётся доступен до явного переноса установленной памяти.
+ * Home привязан к хешу ключа разговора и сохраняется при замене ELF.
+ * Ни ключ разговора, ни версия Harness не становятся сегментом пути.
  */
-export function chatHomeFor(
-  runtimeHome: string,
-  chatKey: string,
-  layout: 'legacy' | 'stable' = 'legacy',
-): string {
+export function chatHomeFor(runtimeHome: string, chatKey: string): string {
   const digest = createHash('sha256').update(chatKey).digest('hex');
 
-  if (layout === 'stable') {
-    return path.join(runtimeHome, 'chats', digest);
-  }
-
-  return path.join(runtimeHome, 'chat', digest, 'home');
+  return path.join(runtimeHome, 'chats', digest);
 }
 
 export function runHomeFor(runDir: string): string {

@@ -7,24 +7,22 @@ import test from 'node:test';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-import { packagePayload } from '../../deepseek/scripts/packagePayload.mts';
+import { packagePayload } from '../../server/scripts/binary/packagePayload.mts';
 import { materializePayload } from '../../server/src/binary/cache.ts';
-import { materializePayload as materializeDeepSeekPayload } from '../../deepseek/src/launcher/extract.ts';
 
 import { packageIdFor } from '../../server/src/binary/metadata.ts';
-import { deepSeekPayloadFixture } from '../helpers/deepseekPayload.mts';
+import { serverPayloadFixture } from '../helpers/serverPayloadFixture.mts';
 
 import { acquireDirectoryLock, processOwnerState } from '../../shared/node/directoryLock.ts';
 import { sha256File } from '../../shared/node/hash.ts';
 
-const materializeServerPayload = materializePayload;
 
 /**
  * Распаковщик получает только индекс и bytes из закрытого архива, без доступа к sources.
  * Кэш и все внешние sentinels находятся в собственном одноразовом каталоге теста.
  */
 async function fixture(t ) {
-  const { root, options } = await deepSeekPayloadFixture(t);
+  const { root, options } = await serverPayloadFixture(t);
   const payload = await packagePayload(options);
   const packageId = packageIdFor({ payload });
   const cacheDir = path.join(root, 'cache с пробелами');
@@ -568,61 +566,52 @@ test('переиспользованный PID с другим временем 
   assert.equal(await fs.access(directory).then(() => true, () => false), false);
 });
 
-test('SB04-repair: server восстанавливает marker, DeepSeek сохраняет строгий отказ', async (t) => {
-  const { root, options } = await deepSeekPayloadFixture(t);
+test('SB04-repair: server восстанавливает повреждённый marker', async (t) => {
+  const { root, options } = await serverPayloadFixture(t);
   const payload = await packagePayload(options);
   const packageId = packageIdFor({ payload });
 
   for (const damage of ['missing', 'json', 'format', 'fields']) {
-    for (const [consumer, materialize] of [
-      ['server', materializeServerPayload],
-      ['deepseek', materializeDeepSeekPayload],
-    ]) {
-      const input = {
-        cacheDir: path.join(root, `${consumer}-${damage}`),
-        packageId,
-        payload,
-        archive: () => createReadStream(options.outputFile),
-      };
-      const directory = await materialize(input);
-      const file = path.join(directory, '.ready.json');
-      const marker = JSON.parse(await fs.readFile(file, 'utf8'));
+    const input = {
+      cacheDir: path.join(root, `server-${damage}`),
+      packageId,
+      payload,
+      archive: () => createReadStream(options.outputFile),
+    };
+    const directory = await materializePayload(input);
+    const file = path.join(directory, '.ready.json');
+    const marker = JSON.parse(await fs.readFile(file, 'utf8'));
 
-      if (damage === 'missing') {
-        await fs.unlink(file);
-      } else if (damage === 'json') {
-        await fs.writeFile(file, '{');
-      } else {
-        const changed = damage === 'format' ? { ...marker, format: 999 } : { ...marker, statFields: [] };
+    if (damage === 'missing') {
+      await fs.unlink(file);
+    } else if (damage === 'json') {
+      await fs.writeFile(file, '{');
+    } else {
+      const changed = damage === 'format' ? { ...marker, format: 999 } : { ...marker, statFields: [] };
 
-        await fs.writeFile(file, JSON.stringify(changed));
-      }
-
-      const hashes = [];
-      const retry = {
-        ...input,
-        archive: () => {
-          throw new Error('Готовый cache не требует ZIP');
-        },
-        fileSystem: {
-          hashFile: async (name) => {
-            hashes.push(name);
-
-            return sha256File(name);
-          },
-        },
-      };
-
-      if (consumer === 'deepseek') {
-        await assert.rejects(() => materialize(retry), { code: 'deepseek_payload_invalid' });
-      } else {
-        assert.equal(await materialize(retry), directory);
-        assert.equal(hashes.length, payload.entries.filter((entry) => entry.type === 'file').length);
-        hashes.length = 0;
-        assert.equal(await materialize(retry), directory);
-        assert.deepEqual(hashes, []);
-      }
+      await fs.writeFile(file, JSON.stringify(changed));
     }
+
+    const hashes = [];
+    const retry = {
+      ...input,
+      archive: () => {
+        throw new Error('Готовый cache не требует ZIP');
+      },
+      fileSystem: {
+        hashFile: async (name) => {
+          hashes.push(name);
+
+          return sha256File(name);
+        },
+      },
+    };
+
+    assert.equal(await materializePayload(retry), directory);
+    assert.equal(hashes.length, payload.entries.filter((entry) => entry.type === 'file').length);
+    hashes.length = 0;
+    assert.equal(await materializePayload(retry), directory);
+    assert.deepEqual(hashes, []);
   }
 });
 

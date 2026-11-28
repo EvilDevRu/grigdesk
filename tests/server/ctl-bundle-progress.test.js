@@ -7,8 +7,8 @@ import test from 'node:test';
 import { executeBundle } from '../../tools/bundleSteps.mts';
 import { streamProbe } from './helpers/streamProbe.js';
 
-const names = ['server', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'deepseek', 'window'];
-const steps = [...names, 'verify', 'pack', 'publish'].map((name) => `bundle.${name}`);
+const names = ['server', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'window'];
+const steps = [...names, 'pack', 'publish'].map((name) => `bundle.${name}`);
 
 /**
  * Каждый callback действительно создаёт новый исполняемый файл во временном outDir.
@@ -58,18 +58,6 @@ async function bundleFixture(t, failStage) {
       id: event.id,
       ...(event.type === 'end' ? { code: event.code } : {}),
     }),
-    verifyDeepSeek: async () => {
-      calls.push('verify');
-      assert.equal(events.at(-1)?.id, 'bundle.verify');
-
-      if (failStage === 'verify') {
-        throw failure;
-      }
-    },
-    verifyDeepSeekCompatibility: async () => {
-      calls.push('compatibility');
-      assert.equal(events.at(-1)?.id, 'bundle.verify');
-    },
     audit: async () => {
       assert.equal(events.at(-1)?.id, 'bundle.pack');
 
@@ -117,11 +105,11 @@ test('BUNDLE-EVENTS: observer обрамляет прежние реальные
       code: 0,
     },
   ]));
-  assert.deepEqual(box.calls, [...names, 'verify', 'compatibility']);
+  assert.deepEqual(box.calls, names);
   assert.ok((await fs.stat(path.join(box.root, 'release.tar.gz'))).isFile());
 });
 
-for (const stage of [...names, 'verify', 'pack', 'publish']) {
+for (const stage of [...names, 'pack', 'publish']) {
   test(`BUNDLE-EVENTS: отказ ${stage} не создаёт success или будущие события`, async (t) => {
     const box = await bundleFixture(t, stage);
 

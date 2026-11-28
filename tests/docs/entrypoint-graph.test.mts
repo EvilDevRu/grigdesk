@@ -50,18 +50,18 @@ test('URL на текущий/родительский каталог не ст�
  * MTS script пакета — самостоятельная точка входа, даже без обычного import из приложения.
  * Broken dependency такого script должна обнаруживаться тем же графом, что у TS entry.
  */
-test('обход scripts DeepSeek включает MTS и обнаруживает отсутствующий импорт', async (t) => {
+test('обход tools включает MTS и обнаруживает отсутствующий импорт', async (t) => {
   const fs = await import('node:fs/promises');
   const os = await import('node:os');
   const path = await import('node:path');
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'entrypoint-mts-'));
-  const scripts = path.join(root, 'deepseek/scripts');
+  const scripts = path.join(root, 'tools');
 
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   await fs.mkdir(scripts, { recursive: true });
   await fs.writeFile(path.join(scripts, 'build.mts'), "import './missing.ts';\n");
 
-  const dependency = path.join(root, 'deepseek/node_modules/dependency/index.mjs');
+  const dependency = path.join(root, 'node_modules/dependency/index.mjs');
 
   await fs.mkdir(path.dirname(dependency), { recursive: true });
   await fs.writeFile(dependency, 'const bundled = "import(\'./not-a-product-file.mjs\')";');
@@ -70,12 +70,12 @@ test('обход scripts DeepSeek включает MTS и обнаруживае
     record.from.includes('node_modules')), []);
 
   assert.deepEqual(brokenEntrypointReferences(root).filter((record) =>
-    record.from === 'deepseek/scripts/build.mts'), [{
-    from: 'deepseek/scripts/build.mts', spec: './missing.ts',
+    record.from === 'tools/build.mts'), [{
+    from: 'tools/build.mts', spec: './missing.ts',
   }]);
 
   await fs.rm(dependency);
   assert.ok(brokenEntrypointReferences(root).some((record) =>
-    record.from === 'deepseek/scripts/build.mts' && record.spec === '../node_modules/dependency/index.mjs'));
+    record.from === 'tools/build.mts' && record.spec === '../node_modules/dependency/index.mjs'));
 
 });

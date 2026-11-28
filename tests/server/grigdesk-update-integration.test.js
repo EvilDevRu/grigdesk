@@ -39,10 +39,7 @@ async function workerBeforeRuntimePreflight(temp) {
   const legacy = path.join(temp, 'legacy-update-worker.mjs');
 
   assert.ok(source.includes(call), 'копия должна удалить только новый preflight');
-  await writeFile(legacy, source.replace(call, '').replace('../lib/grigDeskRelease.ts', releaseLibrary)
-    .replace('../lib/deepseek/binaryReadiness.ts', pathToFileURL(fileURLToPath(
-      new URL('../../server/src/lib/deepseek/binaryReadiness.ts', import.meta.url),
-    )).href));
+  await writeFile(legacy, source.replace(call, '').replace('../lib/grigDeskRelease.ts', releaseLibrary));
 
   return legacy;
 }

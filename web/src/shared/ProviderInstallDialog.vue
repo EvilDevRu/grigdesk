@@ -22,14 +22,32 @@
     </template>
     <div class="provider-install" :data-tone="tone" :data-phase="install.selectedRequest?.phase || job?.stage">
       <UiProgress
-        v-if="job?.status === 'running' || install.selectedRequest && install.selectedRequest.phase !== 'confirming'"
+        v-if="!managedDistribution && showProgress"
         size="line"
         indeterminate
         :label="currentStage"
       />
 
       <div class="provider-install-body">
-        <ol v-if="install.selectedRequest && !job" class="provider-install-steps">
+        <div v-if="managedDistribution && showProgress" class="provider-install-transfer">
+          <div class="provider-install-transfer-label">
+            <span role="status">{{ currentStage }}</span>
+            <strong v-if="downloadProgress" aria-hidden="true">{{ downloadPercentText }}</strong>
+          </div>
+          <UiProgress
+            :value="downloadPercent"
+            :indeterminate="!downloadProgress"
+            :label="currentStage"
+            :value-text="downloadProgressText || undefined"
+          />
+          <p v-if="downloadProgressText" class="provider-install-note" data-role="provider-download-progress">
+            {{ downloadProgressText }}
+          </p>
+        </div>
+        <p v-else-if="managedDistribution && install.selectedRequest" class="provider-install-note" role="status">
+          {{ currentStage }}
+        </p>
+        <ol v-if="!managedDistribution && install.selectedRequest && !job" class="provider-install-steps">
           <li data-state="current" aria-current="step" role="status">
             <span class="provider-install-mark" aria-hidden="true">
               <UiSpinner v-if="install.selectedRequest.phase !== 'confirming'" decorative />
@@ -48,7 +66,7 @@
               <span v-if="resultLines[1]" class="provider-install-status-detail">{{ resultLines[1] }}</span>
             </span>
           </p>
-          <ol class="provider-install-steps">
+          <ol v-if="!managedDistribution" class="provider-install-steps">
             <li
               v-for="entry in stages"
               :key="entry.stage"
@@ -78,7 +96,7 @@
             v-if="job.status !== 'running' && migrationNote"
             class="provider-install-note"
           >{{ migrationNote }}</p>
-          <section v-if="job.command || job.outputTail" class="provider-install-log">
+          <section v-if="job.outputTail || !managedDistribution && job.command" class="provider-install-log">
             <UiDisclosureButton
               v-model:open="outputOpen"
               class="provider-install-log-toggle"
@@ -94,7 +112,10 @@
               :aria-label="t('settings.providerInstallationOutput')"
             >{{ job.outputTail }}</pre>
           </section>
-          <p v-if="job.status === 'succeeded' && job.operation === 'install'" class="provider-install-note">
+          <p
+            v-if="!managedDistribution && job.status === 'succeeded' && job.operation === 'install'"
+            class="provider-install-note"
+          >
             {{ t('settings.providerInstallationOldTerminal') }}
           </p>
         </template>
@@ -102,7 +123,10 @@
         <UiInlineMessage v-if="install.uncertain" tone="warning">
           {{ t('settings.providerInstallationUnknown') }}
         </UiInlineMessage>
-        <UiInlineMessage v-if="install.selectedFailure" tone="danger">
+        <UiInlineMessage v-if="install.selectedCurrent">
+          {{ t('settings.providerDistributionCurrent') }}
+        </UiInlineMessage>
+        <UiInlineMessage v-else-if="install.selectedFailure" tone="danger">
           {{ selectedFailureText }}
         </UiInlineMessage>
         <UiInlineMessage v-if="install.snapshot.blockedReason" tone="danger">
@@ -154,6 +178,7 @@ import { computed, nextTick, onMounted, ref, useId, watch } from 'vue';
 import type { ProviderLifecycleOperation, ProviderLifecyclePhase }
   from '../../../shared/chat/providerLifecycleContracts.ts';
 import type { MessageKey } from '../../../shared/i18n/catalogs.ts';
+import { formatBytes, formatNumber } from '../../../shared/i18n/formats.ts';
 import {
   UiButton,
   UiDialog,
@@ -220,7 +245,26 @@ const outputElement = ref<HTMLElement | null>(null);
 const outputOpen = ref(false);
 
 const job = computed(() => install.selectedJob);
+const showProgress = computed(() => job.value?.status === 'running'
+  || Boolean(install.selectedRequest && install.selectedRequest.phase !== 'confirming'));
+const downloadProgress = computed(() => {
+  const active = job.value;
+
+  return active?.status === 'running' && active.stage === 'download-install' && 'downloadProgress' in active
+    ? active.downloadProgress : undefined;
+});
+const downloadPercent = computed(() => downloadProgress.value
+  ? downloadProgress.value.receivedBytes / downloadProgress.value.totalBytes * 100 : 0);
+const downloadPercentText = computed(() => formatNumber(Math.floor(downloadPercent.value) / 100, uiLocale, {
+  style: 'percent',
+}));
+const downloadProgressText = computed(() => downloadProgress.value
+  ? t('settings.providerDistributionDownloadProgress', {
+    received: formatBytes(downloadProgress.value.receivedBytes, uiLocale),
+    total: formatBytes(downloadProgress.value.totalBytes, uiLocale),
+  }) : '');
 const provider = computed(() => providers.providers.find((entry) => entry.id === install.providerId));
+const managedDistribution = computed(() => provider.value?.distribution?.managed === true);
 const iconProvider = computed(() => ({
   id: install.providerId,
   name: provider.value?.name || install.providerId || '?',
@@ -269,7 +313,9 @@ async function openLogin() {
 const heading = computed(() => {
   const name = provider.value?.name;
   const operation = install.selectedRequest?.operation
-    || job.value?.operation || install.selectedFailure?.operation;
+    || job.value?.operation
+    || install.selectedFailure?.operation
+    || (install.selectedCurrent ? 'update' : null);
 
   if (name && operation) {
     if (['reinstall', 'uninstall', 'migrate'].includes(operation)) {
@@ -311,7 +357,7 @@ const stages = computed(() => {
   return sequence.map((stage, index) => ({
     stage,
     label: t(STAGE_LABELS[stage]),
-    state: stageState(index, current),
+    state: stageState(stage, index, current),
   }));
 });
 const modelsWarning = computed(() => Boolean(job.value?.warnings.some((warning) =>
@@ -326,6 +372,9 @@ const currentStage = computed(() => {
   if (install.selectedRequest) {
     return t(install.selectedRequest.phase === 'confirming'
       ? 'settings.providerLifecycleConfirming' : 'settings.providerLifecyclePreparing');
+  }
+  if (managedDistribution.value && job.value?.stage === 'download-install') {
+    return t('settings.providerDistributionDownloading');
   }
 
   return t(STAGE_LABELS[job.value?.stage || 'download-install']);
@@ -350,12 +399,12 @@ const actions = createSettingsActions({
  * Успех закрывает все фазы, кроме каталога моделей с предупреждением об отказе обновления;
  * отказ или перезапуск отмечает фазу, на которой операция остановилась.
  */
-function stageState(index: number, current: number): StageState {
+function stageState(stage: ProviderLifecyclePhase, index: number, current: number): StageState {
   if (job.value?.status === 'succeeded') {
-    if (STAGES[index] === 'models' && modelsWarning.value) {
+    if (stage === 'models' && modelsWarning.value) {
       return 'warning';
     }
-    if (STAGES[index] === 'terminal' && job.value.terminal
+    if (stage === 'terminal' && job.value.terminal
       && job.value.terminal.status !== 'ready') {
       return 'warning';
     }
@@ -503,6 +552,21 @@ watch([() => job.value?.outputTail, outputElement, outputOpen], async (current, 
 
 .provider-install-body > * {
   flex-shrink: 0;
+}
+
+.provider-install-transfer {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.provider-install-transfer-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.provider-install-transfer-label strong {
+  font-variant-numeric: tabular-nums;
 }
 
 .provider-install-status {

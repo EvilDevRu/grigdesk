@@ -10,7 +10,7 @@ upstream текущей закреплённой версией и не срав
 Ноль — настоящий исторический codec upstream (`session.jsonl`), а не wildcard совместимости.
 Версия поставки и совместимость журнала являются разными свойствами.
 
-`deepseek/src/runtime/metadata.ts` вычисляет packageId как SHA256 канонического manifest
+Producer grigdesk-dsh вычисляет packageId как SHA256 канонического manifest
 без самого поля packageId. В отпечаток входят binaryVersion и дополнительные поля
 manifest. Ключи объектов сортируются рекурсивно, порядок массивов сохраняется. Общая
 канонизация в `shared/lib/canonicalJson.ts` также сохраняет прежнюю формулу допуска GLM.
@@ -20,7 +20,7 @@ format, hostContract, capabilities и ревизиям профиля/полит
 поставку с этим отдельным документом. Чтение metadata не доказывает целостность payload
 и само по себе не предоставляет модельный допуск.
 
-Парсер `deepseek/src/launcher/args.ts` читает флаги launcher до первого аргумента
+Launcher grigdesk-dsh читает флаги launcher до первого аргумента
 Harness. Остаток argv передаётся целиком, включая неизвестные и совпадающие с
 launcher флаги. Metadata-режимы несовместимы с аргументами Harness; `runtime-info`
 и `verify` требуют `--json`. `--cache-dir` принимает только абсолютный путь,

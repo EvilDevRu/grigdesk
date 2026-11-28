@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
 import { ChatSessionBindingStore } from '../../server/src/lib/chat/sessionBindingStore.ts';
 import { chatHomeFor } from '../../server/src/lib/deepseek/env.ts';
@@ -68,9 +68,7 @@ async function fixture(t, loopbackOptions) {
     identity,
     adapter,
     mock,
-    home: (chatKey) => config.deepseekRuntimeMode === 'binary'
-      ? glmChatHome(config.glmRuntimeHome, chatKey)
-      : glmChatHome(config.glmRuntimeHome, identity, chatKey),
+    home: (chatKey) => glmChatHome(config.glmRuntimeHome, chatKey),
     run: (options = {}) => adapter.run({
       config,
       cwd: project,

@@ -22,8 +22,7 @@ export { writeGlmEgressGuard } from './glmEgressGuard.mts';
  * окружение allowlist и web-процесс. Подменены только адрес модели и сторож fetch.
  */
 export async function startGlmProductionProcess(options: {
-  artifact: string;
-  runtimeConfig?: DeepSeekRuntimeConfig;
+  runtimeConfig: DeepSeekRuntimeConfig;
   root: string;
   cwd: string;
   projectRoot?: string;
@@ -33,8 +32,7 @@ export async function startGlmProductionProcess(options: {
   beforeLaunch?: (paths: { dshHome: string }) => Promise<void>;
   launch?: Partial<GlmLaunchOptions>;
 }) {
-  const config = options.runtimeConfig
-    ?? { deepseekArtifactDir: options.artifact, deepseekRuntimeMode: 'embedded' as const };
+  const config = options.runtimeConfig;
   const runtime = await resolveDeepSeekRuntimeAsync(config);
   const generation = await describeGlmGenerationAsync(config, runtime);
   const identity = glmCompatibilityIdentity(generation.runtime, 'api');
@@ -44,7 +42,6 @@ export async function startGlmProductionProcess(options: {
   const base = {
     runtimeHome,
     identity,
-    homeLayout: runtime.kind === 'binary' ? 'stable' as const : 'legacy' as const,
     chatKey: options.chatKey ?? 'fixture-chat',
     cwd: options.cwd,
     workspaceRoot: options.cwd,
@@ -64,8 +61,7 @@ export async function startGlmProductionProcess(options: {
 
   if (options.beforeLaunch) {
     const { glmChatHome } = await import('../../server/src/lib/glm/launch.ts');
-    const dshHome = runtime.kind === 'binary' ? glmChatHome(runtimeHome, base.chatKey)
-      : glmChatHome(runtimeHome, identity, base.chatKey);
+    const dshHome = glmChatHome(runtimeHome, base.chatKey);
 
     await fs.mkdir(dshHome, { recursive: true, mode: 0o700 });
     await options.beforeLaunch({ dshHome });

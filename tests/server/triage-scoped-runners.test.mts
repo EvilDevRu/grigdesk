@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
@@ -57,7 +58,7 @@ async function workspace(t: TestContext) {
 }
 
 for (const provider of ['deepseek', 'glm'] as const) {
-  test(`настоящий ${provider} читает код и пишет оценку через изолированный MCP`, {
+  testWithDeepSeekBinary(`настоящий ${provider} читает код и пишет оценку через изолированный MCP`, {
     timeout: 90_000,
   }, async (t) => {
     const selection = await ensureGlmTestRuntime();
@@ -308,7 +309,7 @@ test('настоящий Kimi выбирает модель, читает код
   }
 });
 
-test('DSH с чужим подтверждением guard останавливается до создания сессии', async (t) => {
+testWithDeepSeekBinary('DSH с чужим подтверждением guard останавливается до создания сессии', async (t) => {
   const selection = await ensureGlmTestRuntime();
   const f = await workspace(t);
   let created = false;

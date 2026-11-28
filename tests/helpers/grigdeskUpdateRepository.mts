@@ -125,8 +125,7 @@ export async function fixtureRepository(
 
     await writeFile(path.join(publisher, 'tests/server/grigdesk-release.test.js'), `
 import { assertReleasePublishContract } from ${JSON.stringify(library)};
-await assertReleasePublishContract(process.cwd(), process.env.GRIGDESK_RELEASE_PUBLISH_CONTRACT,
-  { fullVerify:false });
+await assertReleasePublishContract(process.cwd(), process.env.GRIGDESK_RELEASE_PUBLISH_CONTRACT);
 `);
     await mkdir(path.join(publisher, 'server/scripts'), { recursive: true });
     await writeFile(path.join(publisher, 'server/scripts/prepareDeepSeekRuntime.mts'),

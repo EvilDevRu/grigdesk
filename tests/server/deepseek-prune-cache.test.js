@@ -7,7 +7,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 const execute = promisify(execFile);
-const script = path.resolve(import.meta.dirname, '../../deepseek/scripts/pruneRuntimeCache.mts');
+const script = path.resolve(import.meta.dirname, '../../server/scripts/deepseekPrune.mts');
 
 /**
  * Поколение одного buildId: несколько packageId одной поставки должны удаляться вместе.

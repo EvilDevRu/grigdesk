@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
 import { materializePayload } from '../../server/src/binary/cache.ts';
-import type { PayloadDescriptor } from '../../deepseek/src/runtime/payloadIndex.ts';
+import type { PayloadDescriptor } from '../../server/src/binary/payload.ts';
 
 interface StartMessage {
   kind: 'start';

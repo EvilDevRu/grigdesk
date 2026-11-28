@@ -4,13 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test, { type TestContext } from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import { createRequire } from 'node:module';
 
 import deepseek from '../../server/src/lib/executors/deepseek.ts';
 import { createPluginRuntimeServices } from '../../server/src/modules/plugins/runtimeServices.ts';
 import { startDeepSeekServer } from '../../server/src/lib/deepseek/serverRuntime.ts';
-import { ensureGlmTestRuntime } from '../helpers/glmTestRuntime.mts';
-import { startDeepSeekLoopback } from '../helpers/deepseekLoopback.mts';
+import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
+import { deepSeekUsesMessages, startDeepSeekLoopback } from '../helpers/deepseekLoopback.mts';
 import { writeGlmEgressGuard } from '../helpers/glmEgressGuard.mts';
 
 const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -41,12 +42,14 @@ function rewriteModelSnapshot(t: TestContext, field: string) {
 }
 
 for (const mismatch of [null, 'provider', 'model', 'reasoningEffort', 'showcase-timeout']) {
-  test(`CORE-MODEL/DeepSeek: capability, core и snapshot=${mismatch}`, async (t) => {
+  testWithDeepSeekBinary(`CORE-MODEL/DeepSeek: capability, core и snapshot=${mismatch}`, async (t) => {
     if (mismatch && mismatch !== 'showcase-timeout') {
       rewriteModelSnapshot(t, mismatch);
     }
 
-    const selected = await ensureGlmTestRuntime();
+    const selected = await testDeepSeekBinarySelection();
+    const messages = deepSeekUsesMessages(selected.candidate.info.upstreamVersion);
+    const model = JSON.stringify(['deepseek-official', messages ? 'deepseek-flash' : 'deepseek-v4-flash']);
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'deepseek-model-only-'));
     const mock = await startDeepSeekLoopback();
     const guard = await writeGlmEgressGuard(root);
@@ -108,7 +111,7 @@ for (const mismatch of [null, 'provider', 'model', 'reasoningEffort', 'showcase-
         ok: true,
         ref: {
           provider: 'deepseek',
-          model: '["deepseek-official","deepseek-v4-flash"]'
+          model
         },
         effort: 'high',
         executor: {
@@ -124,7 +127,7 @@ for (const mismatch of [null, 'provider', 'model', 'reasoningEffort', 'showcase-
     if (mismatch === 'showcase-timeout') {
       const value = await runUntrusted({
         config: selected.config,
-        model: '["deepseek-official","deepseek-v4-flash"]',
+        model,
         effort: 'high',
         message: 'Return a text answer.',
         images: [],
@@ -144,7 +147,7 @@ for (const mismatch of [null, 'provider', 'model', 'reasoningEffort', 'showcase-
     const pending = runtime.modelText({
       modelRef: {
         provider: 'deepseek',
-        model: '["deepseek-official","deepseek-v4-flash"]',
+        model,
         effort: 'high'
       },
       message: 'Return a text answer.',

@@ -14,3 +14,6 @@ hooks-alive, прямой SSH даёт exit 2. Сам instructions hook раск
 
 Проверка использует маленький CJS payload и собранные helpers с путями с пробелами и кавычками.
 Она подтверждает host hook protocol; полный ELF и настоящие chat turns проверяются отдельно.
+
+Host helpers принадлежат GrigDesk. Состав Harness и встроенные плагины приходят вместе
+с отдельным бинарником [внешней поставки](deepseek-distribution-source.md).

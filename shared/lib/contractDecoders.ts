@@ -74,6 +74,39 @@ export function contractDecoders(fail: (path: string) => never) {
     return value;
   }
 
+  // Идентификаторы и версии должны содержать текст, а не пустой placeholder.
+  function nonemptyText(value: unknown, path: string): string {
+    const result = text(value, path);
+
+    if (result.trim() === '') {
+      fail(path);
+    }
+
+    return result;
+  }
+
+  // Публичные SHA256 записываются полным lowercase hex; сами байты проверяются отдельно.
+  function sha256Text(value: unknown, path: string): string {
+    const result = text(value, path);
+
+    if (!/^[a-f0-9]{64}$/u.test(result)) {
+      fail(path);
+    }
+
+    return result;
+  }
+
+  // Нумерация публичных контрактов начинается с единицы: ноль обозначает отсутствие.
+  function positiveInteger(value: unknown, path: string): number {
+    const result = wholeNumber(value, path);
+
+    if (result === 0) {
+      fail(path);
+    }
+
+    return result;
+  }
+
   function boolean(value: unknown, path: string): boolean {
     if (typeof value !== 'boolean') {
       fail(path);
@@ -138,11 +171,14 @@ export function contractDecoders(fail: (path: string) => never) {
     listOf,
     mapOf,
     nullable,
+    nonemptyText,
     numeric,
     objectOf,
     optional,
     oneOf,
+    positiveInteger,
     record,
+    sha256Text,
     text,
     wholeNumber,
   };

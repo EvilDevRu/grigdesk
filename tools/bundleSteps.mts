@@ -11,12 +11,12 @@ import { auditStage, normalizeStageModes } from '../server/scripts/sea/stage.mts
 
 const execute = promisify(execFile);
 const payload = [
-  'GrigDesk', 'README.md', 'bin/tracker', 'bin/pipeline', 'bin/voice', 'bin/deepseek', 'bin/grigdesk-ctl',
+  'GrigDesk', 'README.md', 'bin/tracker', 'bin/pipeline', 'bin/voice', 'bin/grigdesk-ctl',
   'bin/routes', 'bin/grigdesk-relay', 'bin/grigdesk-server', 'bin/lib/runtime-env.sh',
 ];
 const executables = payload.filter((file) => !file.endsWith('.md') && !file.endsWith('.sh'));
 
-type Stage = 'server' | 'tracker' | 'pipeline' | 'routes' | 'voice' | 'relay' | 'deepseek' | 'window';
+type Stage = 'server' | 'tracker' | 'pipeline' | 'routes' | 'voice' | 'relay' | 'window';
 
 export interface BundleBuildInput {
   outDir: string;
@@ -30,8 +30,6 @@ export interface BundleOptions {
   env?: NodeJS.ProcessEnv;
   builders: Record<Stage, (input: BundleBuildInput) => Promise<string>>;
   readSourceState?(): Promise<{ commit: string; dirty: boolean }>;
-  verifyDeepSeek(binary: string, env: NodeJS.ProcessEnv): Promise<void>;
-  verifyDeepSeekCompatibility(binary: string, env: NodeJS.ProcessEnv): Promise<void>;
   audit?(root: string): Promise<void>;
   /**
    * Подпись ed25519 точного текста release.tar.gz.sha256: закрывает архив и опись
@@ -216,7 +214,6 @@ export async function executeBundle(options: BundleOptions): Promise<void> {
       routes: 'bin/routes',
       voice: 'bin/voice',
       relay: 'bin/grigdesk-relay',
-      deepseek: 'bin/deepseek',
       window: 'GrigDesk',
     };
 
@@ -245,12 +242,6 @@ export async function executeBundle(options: BundleOptions): Promise<void> {
       });
     }
 
-    const deepseek = path.join(stage, 'bin/deepseek');
-
-    await step('bundle.verify', async () => {
-      await options.verifyDeepSeek(deepseek, env);
-      await options.verifyDeepSeekCompatibility(deepseek, env);
-    });
     await step('bundle.pack', async () => {
       await files.copyFile(path.join(root, 'bin/utilities/ctl'), path.join(stage, 'bin/grigdesk-ctl'));
       await files.copyFile(path.join(root, 'deploy/lib/runtime-env.sh'),

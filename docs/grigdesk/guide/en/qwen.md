@@ -1,12 +1,10 @@
 # Connect Qwen
 
 GrigDesk runs Qwen through the shared DeepSeek Harness on Linux with bwrap.
-Check the Harness version and readiness in **Settings → AI Executors → Qwen → Overview**.
-
-If the card reports an early build, update DeepSeek Harness. Both builds may
-display the same `0.2.3-alpha.2` version. For a source installation, open
-**Build → DeepSeek Harness → Build and install** in `grigdesk-ctl`.
-Select **Recheck** after the update. [Updating Harness](deepseek.md)
+Open **Settings → AI providers → Providers → Qwen → Overview** to install, update,
+or remove Harness. These actions also apply to DeepSeek and GLM. If the card reports
+an early build, select **Check for updates** and install the offered release.
+[Managing Harness](deepseek.md)
 
 ## Access and models
 

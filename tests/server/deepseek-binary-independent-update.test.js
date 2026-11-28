@@ -11,7 +11,9 @@ import { preparedDeepSeekRuntime } from '../../server/src/lib/deepseek/preparedR
 import { preparedGlmRuntime } from '../../server/src/lib/glm/preparedRuntime.ts';
 import { ChatSessionBindingStore } from '../../server/src/lib/chat/sessionBindingStore.ts';
 import { sha256File } from '../../shared/node/hash.ts';
-import { ensureTestAdmittedDeepSeekBinaryPair } from '../helpers/deepseekBinary.mts';
+import {
+  ensureTestAdmittedDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
+} from '../helpers/deepseekBinary.mts';
 import { deepSeekProductionChatFixture } from '../helpers/deepseekChatParity.mjs';
 import { glmBinaryFixture } from '../helpers/glmBinary.mts';
 import { chatAppFixture } from './helpers/chat-turns.js';
@@ -24,7 +26,7 @@ const repository = path.resolve(import.meta.dirname, '../..');
  * Host contract принадлежит неизменному потребителю; disposable releases не касаются рабочего bin.
  */
 async function install(candidate, target, root) {
-  const result = await execute(process.execPath, [path.join(repository, 'deepseek/scripts/install.mts'),
+  const result = await execute(process.execPath, [path.join(repository, 'server/scripts/deepseekInstall.mts'),
     '--binary', candidate.binary,
     '--target', target,
     '--host-contract', path.join(repository, 'server/deepseek-host-contract.json'),
@@ -61,6 +63,7 @@ async function serverFingerprint() {
 for (const provider of ['deepseek', 'glm']) {
   test(`независимая установка ${provider}: один сервер, реальный ELF и совместимая память`, {
     timeout: 900000,
+    skip: testDeepSeekBinaryPairSkip(),
   }, async (t) => {
     const pair = await ensureTestAdmittedDeepSeekBinaryPair();
     const arrived = Promise.withResolvers();

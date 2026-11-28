@@ -58,11 +58,11 @@ else process.exitCode = 9;
   };
 }
 
-test('contract 2 принимает установленный binary без generation в target и не меняет его bytes', async (t) => {
+test('contract 2 проверяет целевую схему публикации без запуска исполнителя', async (t) => {
   const { target, binary } = await fixture(t);
   const before = await sha256File(binary);
 
-  await assertReleasePublishContract(target, '2', { binary });
+  await assertReleasePublishContract(target, '2');
   assert.equal(await sha256File(binary), before);
   await assert.rejects(fs.access(path.join(target, 'server/runtime/deepseek')));
 });
@@ -73,7 +73,7 @@ test('замороженный worker contract 1 безопасно отверг
   await assert.rejects(legacyRuntimeContract(target), /unsupported_runtime_publish_contract/);
 });
 
-test('worker обновляет только сервер/web, явно передавая установленный ELF target smoke', async (t) => {
+test('worker обновляет сервер и web, сохраняя внешний ELF и его данные', async (t) => {
   const { root: temp, binary } = await fixture(t);
   const { root, first, second } = await fixtureRepository(temp, { binaryContract: true });
   const { id, statePath } = await queueJob(root, first, second);
@@ -122,7 +122,7 @@ test('default всегда binary: прежние mode/artifact flags не вы�
   }
 });
 
-test('missing, stock и несовместимый binary оставляют checkout и web прежними', async (t) => {
+test('обновление проходит без доступного и совместимого DeepSeek', async (t) => {
   for (const failure of ['missing', 'stock', 'bridge', 'glm']) {
     const { root: temp, binary, info } = await fixture(t);
     const { root, first, second } = await fixtureRepository(temp, { binaryContract: true });
@@ -146,19 +146,18 @@ test('missing, stock и несовместимый binary оставляют che
         `#!${process.execPath}\nconsole.log(${JSON.stringify(JSON.stringify(info))});`);
     }
 
-    await assert.rejects(run(process.execPath, [worker, '--root', root, '--state', statePath,
-      '--job', id, '--mode', 'script', '--work-root', path.join(temp, 'staging')], { env }));
+    await run(process.execPath, [worker, '--root', root, '--state', statePath,
+      '--job', id, '--mode', 'script', '--work-root', path.join(temp, 'staging')], { env });
 
     const job = (await readPersistentState(statePath)).job;
 
-    assert.equal(job.error.code, 'deepseek_binary_not_ready', failure);
-    assert.match(job.error.message, /npm --prefix deepseek run install:binary/);
-    assert.equal(await git(root, 'rev-parse', 'HEAD'), first);
-    assert.equal(await fs.readFile(path.join(root, 'web/dist/index.html'), 'utf8'), 'old\n');
+    assert.equal(job.status, 'restarting', failure);
+    assert.equal(await git(root, 'rev-parse', 'HEAD'), second);
+    assert.equal(await fs.readFile(path.join(root, 'web/dist/index.html'), 'utf8'), 'two\n');
   }
 });
 
-test('prepare для deps только читает metadata и сообщает отдельную установку при отсутствии', async (t) => {
+test('ручная диагностика читает metadata и сообщает отдельную установку при отсутствии', async (t) => {
   const { binary, info, root } = await fixture(t);
   const script = fileURLToPath(new URL('../../server/scripts/prepareDeepSeekRuntime.mts', import.meta.url));
   const before = await sha256File(binary);
@@ -172,7 +171,7 @@ test('prepare для deps только читает metadata и сообщает
     env: { ...process.env, GRIGDESK_DEEPSEEK_BIN: path.join(root, 'missing') },
   }), (error) => {
     assert.equal(error.code, 1);
-    assert.match(error.stderr, /npm --prefix deepseek run install:binary/);
+    assert.match(error.stderr, /npm --prefix server run deepseek:install/);
 
     return true;
   });

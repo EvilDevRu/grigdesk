@@ -17,8 +17,6 @@ import { verifyReleaseEnvelope }
   from '../shared/node/releaseTrust.ts';
 import { decodeServerBinaryInfo }
   from '../shared/runtime/serverBinary.ts';
-import { decodeDeepSeekRuntimeInfo }
-  from '../shared/chat/deepSeekBinary.ts';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { createGunzip } from 'node:zlib';
 import { pipeline } from 'node:stream/promises';
@@ -212,25 +210,6 @@ export async function verifyBuiltRelease(directory: string, expectedCommit: stri
       verified: true,
       nativeBindingsVerified: 2,
       filesVerified: serverProof.filesVerified,
-    };
-
-    const deepseek = path.join(work, 'server/bin/deepseek');
-    const deepseekMetadata = await execute(deepseek, ['--runtime-info', '--json'], options);
-
-    assert.equal(deepseekMetadata.stderr, '');
-
-    const deepseekInfo = decodeDeepSeekRuntimeInfo(JSON.parse(deepseekMetadata.stdout));
-    const deepseekResult = await execute(deepseek, ['--verify', '--json'], options);
-    const deepseekProof = JSON.parse(deepseekResult.stdout);
-
-    assert.equal(deepseekResult.stderr, '');
-    assert.equal(deepseekProof.verified, true);
-    assert.equal(deepseekProof.packageId, deepseekInfo.packageId);
-    assert.equal(deepseekProof.glmPlugin, true);
-    runtime.deepseek = {
-      packageId: deepseekInfo.packageId,
-      verified: true,
-      glmPlugin: true,
     };
   } finally {
     await removePrivateTree(work);

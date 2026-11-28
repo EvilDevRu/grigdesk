@@ -99,6 +99,111 @@ test('страница исполнителя не предлагает отде
   assert.doesNotMatch(h.wrapper.text(), /Привести установки в порядок|Tidy up installations/u);
 });
 
+test('карточка Qwen предлагает обновить и удалить Harness, после удаления предлагает установить', async (t) => {
+  const route = '/api/providers/qwen/install-distribution';
+  const h = await settingsHarness(t, 'agents.providers', 'ProviderPage', {
+    entityId: 'qwen',
+    prepare({ providers, control }) {
+      const provider = Object.assign(providers.providers[0], {
+        id: 'qwen',
+        name: 'Qwen',
+        installed: true,
+        available: true,
+        distribution: {
+          managed: true,
+          ready: true,
+          canInstall: true,
+          canUninstall: true,
+          installedVersion: '1.0.0',
+          availableVersion: '1.1.0',
+          availableTag: 'v1.1.0',
+        },
+      });
+
+      control.handlers[route] = () => Response.json({ ok: true });
+      control.handlers['/api/providers?refresh=1'] = () => Response.json({
+        providers: [{
+          ...provider,
+          installed: false,
+          available: false,
+          distribution: { managed: true, ready: false, canInstall: true, canUninstall: false },
+        }],
+      });
+    },
+  });
+
+  h.settings.selectPage('agents.providers', 'qwen', 'overview');
+  await h.flushPromises();
+
+  const button = (name) => h.wrapper.findAll('button').find((entry) => entry.text() === name);
+  const remove = button('Удалить программу');
+
+  assert.ok(button('Обновить до 1.1.0'));
+  assert.ok(remove);
+  h.control.answer = false;
+  await remove.trigger('click');
+  assert.equal(h.writes().length, 0);
+  assert.equal(h.control.confirms[0][1].danger, true);
+
+  h.control.answer = true;
+  await remove.trigger('click');
+  await h.flushPromises();
+
+  const request = h.writes().find((entry) => entry.path === route);
+
+  assert.deepEqual(request?.body, { action: 'uninstall' });
+  assert.match(h.wrapper.text(), /Harness удалён из GrigDesk/u);
+  assert.ok(button('Установить'));
+  assert.equal(button('Удалить программу'), undefined);
+});
+
+test('карточка GLM объясняет выбор внешнего Harness и отказ установки по допуску', async (t) => {
+  const route = '/api/providers/glm/install-distribution';
+  const h = await settingsHarness(t, 'agents.providers', 'ProviderPage', {
+    entityId: 'glm',
+    prepare({ providers, control }) {
+      const provider = Object.assign(providers.providers[0], {
+        id: 'glm',
+        name: 'GLM (Z.ai)',
+        installed: false,
+        available: false,
+        distribution: {
+          managed: true,
+          ready: false,
+          canInstall: false,
+          problem: { message: 'Ошибка поставки', command: 'grigdesk-ctl deepseek install' },
+        },
+      });
+
+      control.handlers[route] = () => Response.json({ error: 'deepseek_glm_unadmitted' }, { status: 422 });
+      control.handlers['/api/providers?refresh=1'] = () => Response.json({ providers: [provider] });
+    },
+  });
+
+  h.settings.selectPage('agents.providers', 'glm', 'overview');
+  await h.flushPromises();
+
+  const actions = h.wrapper.get('.settings-provider-install-actions');
+
+  assert.equal(actions.find('button').exists(), false);
+  assert.match(h.wrapper.text(), /Выбран внешний Harness.*GRIGDESK_DEEPSEEK_BIN/su);
+  assert.doesNotMatch(h.wrapper.text(), /grigdesk-ctl deepseek install/u);
+
+  h.providers.providers[0].distribution.canInstall = true;
+  await h.flushPromises();
+
+  const install = actions.get('button');
+
+  assert.equal(install.text(), 'Установить');
+  assert.equal(actions.element.previousElementSibling?.hasAttribute('data-provider-chat-notice'), true);
+  assert.doesNotMatch(h.wrapper.text(), /Выбран внешний Harness/u);
+  await install.trigger('click');
+  await h.flushPromises();
+
+  assert.deepEqual(h.writes().find((entry) => entry.path === route)?.body, { action: 'install' });
+  assert.match(h.wrapper.get('[role="alert"]').text(), /не прошла проверку для выбранного режима GLM/u);
+});
+
 test('Запрет SSH: подтверждение при правке, отказ, общий Apply и один диалог', async (t) => {
   const h = await settingsHarness(t, 'agents.providers', 'ProviderPage', {
     entityId: 'fixture',

@@ -18,6 +18,10 @@ const KEYS = {
   ZAI_API_KEY: 'synthetic-zai-route-key',
   ZAI_CODING_API_KEY: 'synthetic-coding-plan-route-key',
 };
+const GLM_STAGE_GRANTS = {
+  GRIGDESK_GLM_FACTORY_WRITE_DIRS: '{"BUILD":["/project/additional"]}',
+  GRIGDESK_GLM_FACTORY_PROJECT_MCP: '{"BUILD":"fixture"}',
+};
 const HOSTILE_EXTRA = {
   PATH: '/evil/bin',
   FACTORY_HOME: '/evil/engine',
@@ -26,6 +30,8 @@ const HOSTILE_EXTRA = {
   GRIGDESK_DEEPSEEK_BIN: '/evil/deepseek',
   GRIGDESK_DEEPSEEK_CACHE_DIR: '/evil/cache',
   GRIGDESK_GLM_API_MODE: 'coding-plan',
+  GRIGDESK_GLM_FACTORY_WRITE_DIRS: '{"BUILD":["/evil/root"]}',
+  GRIGDESK_GLM_FACTORY_PROJECT_MCP: '{"BUILD":"untrusted"}',
   GRIGDESK_PROVIDER_PREFS_PATH: '/evil/prefs.json',
   DEEPSEEK_API_KEY: 'extra-deepseek-key',
   ZAI_API_KEY: 'extra-zai-key',
@@ -102,7 +108,7 @@ require('node:fs').writeFileSync(${JSON.stringify(capture)},
   JSON.stringify({ argv: process.argv.slice(2), env: process.env }));
 `, { mode: 0o755 });
   process.env.PATH = `${bin}:${userCli}:/usr/bin:/bin`;
-  Object.assign(process.env, KEYS, { GRIGDESK_GLM_API_MODE: 'api' });
+  Object.assign(process.env, KEYS, GLM_STAGE_GRANTS, { GRIGDESK_GLM_API_MODE: 'api' });
   // Запрет pyc обязан приходить от хоста явно, а не случайно из env процесса тестов.
   delete process.env.PYTHONDONTWRITEBYTECODE;
 
@@ -165,6 +171,9 @@ function assertHostEnvironment(env, { config, userCli }) {
   assert.equal(env.GRIGDESK_DEEPSEEK_CACHE_DIR, config.deepseekCacheDir);
   assert.equal(env.GRIGDESK_PROVIDER_PREFS_PATH, config.prefsPath);
   assert.equal(env.GRIGDESK_GLM_API_MODE, 'api');
+  for (const [key, value] of Object.entries(GLM_STAGE_GRANTS)) {
+    assert.equal(env[key], value);
+  }
   assert.equal(env.DEEPSEEK_API_KEY, KEYS.DEEPSEEK_API_KEY);
   assert.equal(env.ZAI_API_KEY, KEYS.ZAI_API_KEY);
   assert.equal(env.ZAI_CODING_API_KEY, KEYS.ZAI_CODING_API_KEY);

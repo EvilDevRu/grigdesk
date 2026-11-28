@@ -135,7 +135,8 @@ export async function fixture(t, { source = true, binary = true, release = false
 
   for (const command of ['npm', 'systemctl', 'kill', 'xdg-open']) {
     const effect = command === 'npm' ? [
-      'if (!failed && args.includes("install:binary")) {',
+      // Оба установщика (серверный install:binary и deepseek:install потребителя) публикуют --target.
+      'if (!failed && (args.includes("install:binary") || args.includes("deepseek:install"))) {',
       '  const target = args[args.indexOf("--target") + 1];',
       `  fs.copyFileSync(${JSON.stringify(template)}, target);`,
       '}',
@@ -230,10 +231,6 @@ export function expectedAllPhases(box) {
       command: 'npm',
       cwd: path.join(box.root, 'server'),
       args: ['install', '--no-audit', '--no-fund'],
-    }, {
-      command: 'npm',
-      cwd: path.join(box.root, 'server'),
-      args: ['run', '--silent', 'deepseek:prepare'],
     }],
     tracks: [
       [
@@ -249,8 +246,7 @@ export function expectedAllPhases(box) {
           args: ['--prefix', path.join(box.root, 'server'), 'run', 'install:binary', '--',
             '--binary', path.join(cache, 'out/grigdesk-server'),
             '--target', path.join(box.root, 'bin/grigdesk-server'),
-            '--releases-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/server/releases'),
-            '--glm-mode', 'api'],
+            '--releases-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/server/releases')],
         },
       ],
       [
@@ -371,8 +367,7 @@ export function expectedBuildCalls(box, target) {
       args: ['--prefix', path.join(box.root, 'server'), 'run', 'install:binary', '--',
         '--binary', path.join(cache, 'out/grigdesk-server'),
         '--target', path.join(box.root, 'bin/grigdesk-server'),
-        '--releases-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/server/releases'),
-        '--glm-mode', 'api'],
+        '--releases-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/server/releases')],
     },
   ];
   const web = [
@@ -380,11 +375,6 @@ export function expectedBuildCalls(box, target) {
       command: 'npm',
       cwd: path.join(box.root, 'server'),
       args: ['install', '--no-audit', '--no-fund'],
-    },
-    {
-      command: 'npm',
-      cwd: path.join(box.root, 'server'),
-      args: ['run', '--silent', 'deepseek:prepare'],
     },
     {
       command: 'npm',
@@ -404,60 +394,6 @@ export function expectedBuildCalls(box, target) {
       args: ['install'],
     },
   ];
-
-  if (target === 'deepseek') {
-    const deepseekCache = path.join(box.env.XDG_CACHE_HOME, 'grigdesk/deepseek-binary');
-
-    return [
-      {
-        command: 'npm',
-        cwd: '/',
-        args: ['--prefix', path.join(box.root, 'deepseek'), 'install', '--no-audit', '--no-fund'],
-      },
-      {
-        command: 'npm',
-        cwd: '/',
-        args: ['--prefix', path.join(box.root, 'deepseek'), 'run', '--silent', 'prepare:runtime', '--',
-          '--node-cache-dir', path.join(deepseekCache, 'cache')],
-      },
-      {
-        command: 'npm',
-        cwd: '/',
-        args: ['--prefix', path.join(box.root, 'deepseek'), 'run', 'build', '--',
-          '--out-dir', path.join(deepseekCache, 'out'),
-          '--node-cache-dir', path.join(deepseekCache, 'cache')],
-      },
-      {
-        command: 'npm',
-        cwd: '/',
-        args: ['--prefix', path.join(box.root, 'deepseek'), 'run', 'verify', '--',
-          '--binary', path.join(deepseekCache, 'out/deepseek')],
-      },
-      {
-        command: 'npm',
-        cwd: '/',
-        args: ['--prefix', path.join(box.root, 'deepseek'), 'run', '--silent', 'admission:check', '--',
-          '--binary', path.join(deepseekCache, 'out/deepseek'), '--mode', 'api',
-          '--host-contract', path.join(box.root, 'server/deepseek-host-contract.json')],
-      },
-      {
-        command: 'npm',
-        cwd: '/',
-        args: ['--prefix', path.join(box.root, 'deepseek'), 'run', '--silent', 'install:binary', '--',
-          '--binary', path.join(deepseekCache, 'out/deepseek'),
-          '--target', path.join(box.root, 'bin/deepseek'),
-          '--host-contract', path.join(box.root, 'server/deepseek-host-contract.json'),
-          '--releases-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/deepseek/releases'),
-          '--glm-mode', 'api'],
-      },
-      {
-        command: 'npm',
-        cwd: '/',
-        args: ['--prefix', path.join(box.root, 'deepseek'), 'run', '--silent', 'prune:cache', '--',
-          '--cache-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/deepseek')],
-      },
-    ];
-  }
 
   if (target === 'server') {
     return server;

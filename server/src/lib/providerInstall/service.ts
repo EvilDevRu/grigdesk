@@ -37,7 +37,8 @@ import {
 import { setupBashTerminal } from './terminalSetup.ts';
 import {
   projectLifecycleV1, type ProviderLifecycleJob, type ProviderLifecycleOperation,
-  type ProviderLifecycleSnapshot, type ProviderMigrationEntry, type ProviderSessionHolder,
+  type ProviderLifecyclePreparation, type ProviderLifecycleSnapshot, type ProviderMigrationEntry,
+  type ProviderSessionHolder,
 } from '../../../../shared/chat/providerLifecycleContracts.ts';
 import {
   prepareLifecycleContext, lifecycleEnvironmentHash, type LifecycleRecord,
@@ -69,6 +70,8 @@ import type {
   ProviderInstallStatus,
   ProviderInstallTerminal,
 } from '../../../../shared/chat/providerInstallContracts.ts';
+import type { ProviderDistributionResult } from '../../../../shared/chat/providersContracts.ts';
+import type { DistributionOperation, DistributionPlan, DistributionProgress } from './distributionPlan.ts';
 
 export interface ProviderInstallOptions {
   runCommand?: PluginCommandRunner;
@@ -97,6 +100,16 @@ interface ServicePorts extends ProviderInstallOptions {
   broadcast(snapshot: ProviderInstallSnapshot): void;
   broadcastLifecycle?(snapshot: ProviderLifecycleSnapshot): void;
   invalidateRuntime?(id: string, options: { removed: boolean }): Promise<void>;
+  runDistribution?(id: string, group: string, action: DistributionOperation, plan: DistributionPlan,
+    signal: AbortSignal, progress: DistributionProgress):
+    Promise<ProviderDistributionResult | void>;
+}
+
+interface DistributionPreparation {
+  scope: string;
+  group: string;
+  preview: ProviderLifecyclePreparation;
+  plan: DistributionPlan;
 }
 
 /**
@@ -176,6 +189,7 @@ export class ProviderInstallService {
   private outputTimer: ReturnType<typeof setTimeout> | null = null;
   private preparations = new Map<string, PreparationRecord>();
   private lifecyclePreparations = new Map<string, LifecycleRecord>();
+  private distributionPreparations = new Map<string, DistributionPreparation>();
   private migrationPreparations = new Map<string, MigrationPlan>();
 
   private readonly ports: ServicePorts;
@@ -319,6 +333,7 @@ export class ProviderInstallService {
             const dirty = Boolean(saved.lifecycleRecovery);
 
             job.status = dirty ? 'needs_attention' : 'interrupted';
+            delete job.downloadProgress;
             job.finishedAt = Date.now();
             job.updatedAt = job.finishedAt;
             job.error = {
@@ -714,13 +729,18 @@ export class ProviderInstallService {
       throw new ProviderInstallError(409, 'busy', 'Уже идёт обслуживание исполнителя');
     }
 
-    const adapter = (await this.ports.adaptersOf()).get(id);
+    const adapters = await this.ports.adaptersOf();
+    const adapter = adapters.get(id);
 
     if (!adapter) {
       throw new ProviderInstallError(404, 'unknown_provider', 'Исполнитель не найден');
     }
 
     try {
+      if (adapter.prepareDistribution && this.ports.runDistribution) {
+        return await this.prepareDistributionLifecycle(adapter, adapters, operation, scope, installationId);
+      }
+
       const record = await prepareLifecycleContext({
         adapter,
         config: this.ports.config,
@@ -757,6 +777,64 @@ export class ProviderInstallService {
     } catch (error) {
       throw this.lifecycleFailure(error);
     }
+  }
+
+  /**
+   * Для общей поставки preview закрепляет проверенный релиз, целевой файл и полный список карточек.
+   * Тело запроса не может указать сторонний путь или изменить сохранённый кандидат.
+   */
+  private async prepareDistributionLifecycle(
+    adapter: ExecutorAdapter, adapters: Map<string, ExecutorAdapter>,
+    operation: DistributionOperation, scope: string, installationId?: string,
+  ): Promise<ProviderLifecyclePreparation> {
+    if (installationId) {
+      throw new ProviderInstallError(400, 'unsupported_action', 'У поставки один управляемый путь');
+    }
+
+    const plan = await adapter.prepareDistribution!(this.ports.config, operation);
+    const group = adapter.distributionInstallGroup ?? adapter.id;
+    const affectedProviderIds = [...adapters.values()]
+      .filter((candidate) => (candidate.distributionInstallGroup ?? candidate.id) === group)
+      .map(({ id }) => id);
+    const now = Date.now();
+
+    for (const [token, record] of this.distributionPreparations) {
+      if (record.preview.expiresAt <= now) {
+        this.distributionPreparations.delete(token);
+      }
+    }
+    if (this.distributionPreparations.size >= MAX_PREPARATIONS) {
+      throw new ProviderInstallError(429, 'too_many_preparations', 'Слишком много подготовленных операций');
+    }
+
+    const preview: ProviderLifecyclePreparation = {
+      schemaVersion: 2,
+      token: randomUUID(),
+      expiresAt: now + (this.ports.preparationTtlMs ?? PREPARATION_TTL_MS),
+      providerId: adapter.id,
+      affectedProviderIds,
+      operation,
+      installationId: null,
+      method: 'distribution',
+      fromVersion: plan.fromVersion,
+      targetVersion: plan.targetVersion,
+      command: adapter.distribution?.(this.ports.config)?.label ?? adapter.name ?? adapter.id,
+      prefix: null,
+      footprint: [{
+        path: plan.target,
+        action: operation === 'uninstall' ? 'remove' : operation === 'install' ? 'install' : 'replace',
+        reason: 'managed_distribution',
+      }],
+      shellChanges: [],
+      warnings: [{
+        code: plan.external ? 'distribution_switch_managed' : 'distribution_shared',
+        message: '',
+      }],
+    };
+
+    this.distributionPreparations.set(preview.token, { scope, group, preview, plan });
+
+    return structuredClone(preview);
   }
 
   /**
@@ -823,6 +901,21 @@ export class ProviderInstallService {
     try {
       await this.initialize();
       this.assertNotBlocked();
+
+      const distribution = this.distributionPreparations.get(token);
+
+      if (distribution) {
+        const { preview } = distribution;
+
+        if (distribution.scope !== scope || preview.providerId !== id || preview.operation !== operation
+          || preview.expiresAt <= Date.now()) {
+          throw new ProviderInstallError(409, 'preparation_invalid', 'Подтверждение операции устарело');
+        }
+
+        this.distributionPreparations.delete(token);
+
+        return await this.startDistributionLifecycle(distribution, operation);
+      }
 
       const record = this.lifecyclePreparations.get(token);
 
@@ -929,6 +1022,128 @@ export class ProviderInstallService {
           await this.sessionHolders(id))
         : failure;
     }
+  }
+
+  /**
+   * Harness выполняет файловую транзакцию своим установщиком. Окно и восстановление
+   * получают те же durable intent и финал, что операции npm и native.
+   */
+  private async startDistributionLifecycle(record: DistributionPreparation, operation: DistributionOperation) {
+    const { preview } = record;
+    const now = Date.now();
+    const stage = operation === 'uninstall' ? 'cleanup' : 'download-install';
+    const job: ProviderLifecycleJob = {
+      id: randomUUID(),
+      providerId: preview.providerId,
+      operation,
+      status: 'running',
+      stage,
+      before: preview.fromVersion ?? '',
+      after: '',
+      outcome: null,
+      error: null,
+      warnings: [],
+      outputTail: '',
+      command: preview.command,
+      fallbackCommand: '',
+      loginCommand: '',
+      startedAt: now,
+      updatedAt: now,
+      finishedAt: null,
+      affectedProviderIds: preview.affectedProviderIds,
+      targets: preview.affectedProviderIds.map((providerId) => ({
+        providerId,
+        installationId: null,
+        phase: stage,
+        outcome: null,
+        error: null,
+      })),
+    };
+
+    this.state.lifecycle ??= { schemaVersion: 2, revision: 0, active: null, recent: {}, blockedReason: null };
+    this.state.lifecycle.active = job;
+
+    try {
+      await this.publish();
+    } catch (error) {
+      this.state.lifecycle.active = null;
+
+      throw error;
+    }
+
+    this.controller = new AbortController();
+
+    if (this.closing) {
+      this.controller.abort();
+    }
+
+    const snapshot = this.lifecycleSnapshot();
+    const completion = this.executeDistributionLifecycle(record, operation, job, this.controller.signal);
+
+    this.task = completion;
+
+    return { snapshot, completion };
+  }
+
+  /**
+   * Результат одного файла проецируется на все карточки. Закрытие окна не прерывает
+   * загрузку, а shutdown передаёт сигнал отмены и дожидается устойчивого финала.
+   */
+  private async executeDistributionLifecycle(
+    record: DistributionPreparation, operation: DistributionOperation, job: ProviderLifecycleJob,
+    signal: AbortSignal,
+  ): Promise<InstallResult> {
+    try {
+      const result = await this.ports.runDistribution!(job.providerId, record.group, operation,
+        record.plan, signal, async (phase, downloadProgress) => {
+          job.stage = phase;
+          job.updatedAt = Date.now();
+          job.downloadProgress = downloadProgress;
+
+          for (const target of job.targets) {
+            target.phase = phase;
+          }
+
+          await this.publish();
+        });
+
+      job.after = result?.version ?? record.preview.targetVersion ?? '';
+      job.outcome = operation === 'uninstall' ? 'uninstalled'
+        : operation === 'reinstall' ? 'reinstalled' : operation === 'update' ? 'updated' : 'installed';
+      job.status = 'succeeded';
+
+      if (result?.memory === 'resets') {
+        job.warnings.push({ code: 'distribution_memory_reset', message: '' });
+      }
+    } catch (error) {
+      const failure = this.lifecycleFailure(error);
+
+      job.status = signal.aborted ? 'interrupted' : 'failed';
+      job.error = { code: signal.aborted ? 'interrupted' : failure.code, message: failure.message };
+    } finally {
+      delete job.downloadProgress;
+      job.finishedAt = Date.now();
+      job.updatedAt = job.finishedAt;
+
+      for (const target of job.targets) {
+        target.outcome = job.outcome;
+        target.error = job.error;
+        this.state.lifecycle!.recent[target.providerId] = job;
+      }
+
+      this.state.lifecycle!.active = null;
+      await this.publish().catch(() => {});
+      this.admitted = false;
+      this.controller = null;
+    }
+
+    return {
+      ok: job.status === 'succeeded',
+      before: job.before,
+      after: job.after,
+      changed: job.status === 'succeeded',
+      output: '',
+    };
   }
 
   /**
@@ -1291,8 +1506,10 @@ export class ProviderInstallService {
     if (error instanceof Error && typeof (error as Error & { code?: unknown }).code === 'string'
       && /^[a-z][a-z0-9_]{1,63}$/u.test((error as Error & { code: string }).code)) {
       const code = (error as Error & { code: string }).code;
-      const message = code === 'installer_strategy_unverified' || code === 'npm_graph_invalid'
-        ? '' : 'Подготовка операции не удалась';
+      const localized = code === 'installer_strategy_unverified' || code === 'npm_graph_invalid'
+        || code === 'distribution_current' || code === 'deepseek_glm_unadmitted'
+        || code === 'deepseek_release_download_timeout';
+      const message = localized ? '' : 'Подготовка операции не удалась';
 
       return new ProviderInstallError(409, code, message);
     }

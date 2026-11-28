@@ -74,6 +74,7 @@ jobs:
         shell: bash
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+          GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$STABLE_NATIVE_TARGET" = linux-arm64 ]; then
             bash tools/ci/provision-ubuntu.sh --disposable-environment
@@ -82,20 +83,13 @@ jobs:
           fi
           npm --prefix server ci --ignore-scripts --no-audit --no-fund
           npm --prefix web ci --ignore-scripts --no-audit --no-fund
-          npm --prefix deepseek ci --ignore-scripts --no-audit --no-fund
           npm --prefix desktop ci --ignore-scripts --no-audit --no-fund
           node server/node_modules/esbuild/install.js
           node web/node_modules/esbuild/install.js
           node desktop/node_modules/esbuild/install.js
           target="$RUNNER_TEMP/appimage-tools"
           bash tools/ci/prepare-release-desktop.sh "$target"
-          printf '%s\n' "GRIGDESK_APPIMAGE_TOOLS_PATH=$target" \
-            "GRIGDESK_DEEPSEEK_NODE_CACHE=$RUNNER_TEMP/deepseek-node-cache" >> "$GITHUB_ENV"
-          npm --prefix deepseek run prepare:runtime -- --node-cache-dir "$RUNNER_TEMP/deepseek-node-cache"
-          node --input-type=module <<'NODE'
-          import { materializeDeepSeekSnapshot } from './deepseek/scripts/deepseekVendorManifest.ts';
-          await materializeDeepSeekSnapshot('./deepseek/vendor/deepseek-harness');
-          NODE
+          printf '%s\n' "GRIGDESK_APPIMAGE_TOOLS_PATH=$target" >> "$GITHUB_ENV"
       - name: План выпуска по ID
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:

@@ -27,7 +27,7 @@ import { deepSeekWorkActions, normalizeDeepSeekPermissionMode } from './toolPerm
 import { createDeepSeekToolPermissionObserver } from './toolPermissionContext.ts';
 import type { PreparedExecutorRuntime } from '../executorSettings/types.ts';
 import { inspectSessionJournal } from './journal.ts';
-import { deepSeekRuntimeError } from './runtimeArtifact.ts';
+import { deepSeekRuntimeError } from './runtimeError.ts';
 import type { ChatStep } from '../chat/streamSteps.ts';
 
 type BaseOptions = Parameters<typeof runDeepSeekTurn>[0];
@@ -145,7 +145,7 @@ export async function runDeepSeekWebTurn(options: WebOptions, route?: WebModelRo
       .map((entry) => String(entry?.name || entry?.function?.name || '')).filter(Boolean));
     const result = await runDeepSeekServerTurn({
       runtime,
-      bin: options.config.deepseekBin,
+      bin: runtime.command,
       overlayPath: launch.overlayPath,
       toolPolicyPath: launch.toolPolicyPath,
       ...(launch.toolPolicyPath && selectedMode.ok ? {

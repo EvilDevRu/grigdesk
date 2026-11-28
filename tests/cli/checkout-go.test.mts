@@ -97,18 +97,12 @@ test('CTL-GO-BUILD-GROUPS: отдельные сборки видны, стре�
     .map((line) => line.trim().replace(/\s+›$/u, ''));
   const buildRows = rows.slice(rows.lastIndexOf('Сборка') + 1);
   const expected = [
-    'ПРИЛОЖЕНИЕ', 'Окно вместе с вебом', 'ОТДЕЛЬНЫЕ СБОРКИ', 'DeepSeek Harness', 'Android APK',
+    'ПРИЛОЖЕНИЕ', 'Окно вместе с вебом', 'ОТДЕЛЬНЫЕ СБОРКИ', 'Android APK',
   ];
 
   assert.deepEqual(buildRows.filter((line) => expected.includes(line)), expected);
+  assert.ok(!buildRows.includes('DeepSeek Harness'));
   session.write(down.repeat(4) + '\r');
-  await session.wait(/› Собрать и установить/u, 4000, beforeBuild);
-
-  const beforeReturn = session.output().length;
-
-  session.write('\x1b');
-  await session.wait(/› DeepSeek Harness/u, 4000, beforeReturn);
-  session.write(down + '\r');
   await session.wait(/Сборка завершена|Сборка выполнена/iu);
 
   const log = await buildLog(fixture);

@@ -68,7 +68,7 @@ export async function loadInstalledModule(t, relative, publicKeyPem, stubs = {})
 
 /**
  * Настоящий bundle пишет подписанные tar и индекс в отдельном git-проекте фикстуры.
- * Компиляторы и SEA builder заменены, admission вызывается и фиксируется отдельно.
+ * Компиляторы заменены, опись установленного комплекта строится штатным путём.
  */
 export async function installedBuild(t, channel, options = {}) {
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'installed-build-'));
@@ -76,7 +76,6 @@ export async function installedBuild(t, channel, options = {}) {
   const signer = signedIndex({ channel });
   const version = signer.identity.version;
   const captured = [];
-  const admission = [];
 
   t.after(() => fs.rm(temporary, { recursive: true, force: true }));
   await fs.mkdir(root, { mode: 0o700 });
@@ -97,7 +96,7 @@ export async function installedBuild(t, channel, options = {}) {
 
   const builders = {};
 
-  for (const name of ['server', 'window', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'deepseek']) {
+  for (const name of ['server', 'window', 'tracker', 'pipeline', 'routes', 'voice', 'relay']) {
     if (options.omitBuilder === name) {
       continue;
     }
@@ -161,12 +160,6 @@ export async function installedBuild(t, channel, options = {}) {
     builders,
     env: { GRIGDESK_RELEASE_CHANNEL: channel, GRIGDESK_RELEASE_VERSION: version },
     sign: async (text) => sign(null, Buffer.from(text), signer.privateKey).toString('base64'),
-    verifyDeepSeek: async () => {
-      admission.push('verify');
-    },
-    verifyDeepSeekCompatibility: async () => {
-      admission.push('compatibility');
-    },
   });
 
   const directory = path.join(root, 'release-artifacts');
@@ -178,7 +171,6 @@ export async function installedBuild(t, channel, options = {}) {
     directory,
     index,
     captured,
-    admission,
     signer,
   };
 }

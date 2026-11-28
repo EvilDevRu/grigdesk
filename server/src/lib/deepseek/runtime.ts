@@ -47,7 +47,6 @@ import {
   spawnDeepSeekBinary,
   type OwnedDeepSeekBinary,
 } from './binaryProcess.ts';
-import { adoptLegacyChatHome, installedLegacyBuildId } from './legacyCutover.ts';
 
 interface DeepSeekConfig extends DeepSeekRuntimeConfig {
   deepseekRuntimeHome: string;
@@ -173,42 +172,10 @@ export async function prepareDeepSeekLaunch({
   journalProvider?: 'deepseek' | 'qwen';
 }) {
   const runtime = preparedRuntime || await resolveDeepSeekRuntimeAsync(config);
-  const runtimeHome = runtime.kind !== 'binary' && runtime.buildId
-    ? path.join(config.deepseekRuntimeHome, 'generations', runtime.buildId) : config.deepseekRuntimeHome;
-  const dshHome = chatHomeFor(runtimeHome, chatKey, runtime.kind === 'binary' ? 'stable' : 'legacy');
-  const chatDir = runtime.kind === 'binary' ? dshHome : path.dirname(dshHome);
-  const launchDir = path.join(chatDir, 'turns', randomUUID());
+  const dshHome = chatHomeFor(config.deepseekRuntimeHome, chatKey);
+  const launchDir = path.join(dshHome, 'turns', randomUUID());
 
-  if (runtime.kind === 'binary') {
-    const legacyBuildId = journalProvider === 'deepseek' ? await installedLegacyBuildId(config) : undefined;
-
-    if (legacyBuildId) {
-      await adoptLegacyChatHome({
-        directory: dshHome,
-        legacyDirectory: chatHomeFor(
-          path.join(config.deepseekRuntimeHome, 'generations', legacyBuildId), chatKey,
-        ),
-        provider: 'deepseek',
-        legacyIdentity: legacyBuildId,
-      });
-    }
-
-    await ensureHarnessChatHome(dshHome, journalProvider);
-  } else {
-    await ensurePrivateDir(dshHome);
-
-    try {
-      const binding = JSON.parse(await fs.readFile(path.join(dshHome, '.grigdesk-runtime.json'), 'utf8'));
-
-      if (binding.buildId !== runtime.buildId || binding.journalFormat !== 1) {
-        throw new Error('Копия home закреплена за другим или несовместимым runtime');
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error;
-      }
-    }
-  }
+  await ensureHarnessChatHome(dshHome, journalProvider);
 
   let nativeSettingsDocument: string | undefined;
 
@@ -536,13 +503,9 @@ export async function runDeepSeekTurn({
         stdio: ['pipe', 'pipe', 'pipe'],
       };
 
-      if (runtime.kind === 'binary') {
-        owned = spawnDeepSeekBinary(runtime.command, args, spawnOptions, deps.spawn || spawn);
+      owned = spawnDeepSeekBinary(runtime.command, args, spawnOptions, deps.spawn || spawn);
 
-        return owned.child;
-      }
-
-      return (deps.spawn || spawn)(runtime.command, args, spawnOptions);
+      return owned.child;
     } catch (error) {
       const pending = preparation;
 

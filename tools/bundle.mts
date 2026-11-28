@@ -4,12 +4,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-import { materializeDeepSeekSnapshot } from '../deepseek/scripts/deepseekVendorManifest.ts';
-import { prepareRuntimeDependencies } from '../deepseek/scripts/prepareRuntimeDeps.mts';
-import {
-  assertDeepSeekHostCompatibility, decodeDeepSeekHostContract, decodeDeepSeekRuntimeInfo,
-} from '../shared/chat/deepSeekBinary.ts';
-import { assertDeepSeekGlmApiAdmission } from '../shared/node/glmCompatibility.ts';
 import { writeBuildStepEvent } from '../shared/node/buildStepEvents.ts';
 import { configureDarwinBuildProcessHelper } from '../shared/node/processIdentity.ts';
 import { buildReleaseUtility } from './goReleaseUtility.mts';
@@ -79,37 +73,11 @@ export async function run(command: string, args: string[], input: BundleBuildInp
 }
 
 /**
- * Metadata и verify DeepSeek используют отдельную D без доступа к ключам сборщика.
- * Публичный ответ проверяется теми же decoder и admission, что установщиком.
- */
-async function deepSeekInfo(binary: string, env: NodeJS.ProcessEnv) {
-  const result = await execute(binary, ['--runtime-info', '--json'], {
-    cwd: '/',
-    env,
-    timeout: 30000,
-    maxBuffer: 65536,
-  });
-
-  if (result.stderr !== '') {
-    throw new Error('Проба DeepSeek записала ошибку');
-  }
-
-  return decodeDeepSeekRuntimeInfo(JSON.parse(result.stdout));
-}
-
-/**
  * Вход запускается только явной командой bundle из checkout.
- * Подготовка vendor вынесена в дочерний процесс с тем же синтетическим HOME.
+ * В состав входят приложение, сервер и собственные утилиты GrigDesk.
  */
 async function main(): Promise<void> {
   await configureDarwinBuildProcessHelper();
-
-  if (process.argv[2] === '--prepare-deepseek' && process.argv.length === 4) {
-    await materializeDeepSeekSnapshot(path.join(root, 'deepseek/vendor/deepseek-harness'));
-    await prepareRuntimeDependencies(process.argv[3]!);
-
-    return;
-  }
 
   const stage = process.argv[2] === '--stage-installed' && process.argv.length === 5;
 
@@ -157,50 +125,9 @@ async function main(): Promise<void> {
       routes: goBuilder('routes'),
       voice: goBuilder('voice'),
       relay: goBuilder('grigdesk-relay'),
-      async deepseek(input) {
-        await run(process.execPath, [fileURLToPath(import.meta.url),
-          '--prepare-deepseek', input.cacheDir], input);
-        await run('npm', ['--prefix', path.join(root, 'deepseek'), 'run', 'build', '--',
-          '--out-dir', input.outDir, '--node-cache-dir', input.cacheDir], input);
-
-        return path.join(input.outDir, 'deepseek');
-      },
       async window(input) {
         return buildDesktopRelease({ ...input, root }, { run });
       },
-    },
-    /**
-     * Полный verify обязателен даже после успешной сборки отдельного исполнителя.
-     * Подтверждение связывается с packageId и проверкой GLM-плагина.
-     */
-    async verifyDeepSeek(binary, env) {
-      const info = await deepSeekInfo(binary, env);
-      const result = await execute(binary, ['--cache-dir', path.join(env.XDG_CACHE_HOME!, 'verify'),
-        '--verify', '--json'], {
-        cwd: '/',
-        env,
-        timeout: 120000,
-        maxBuffer: 65536,
-      });
-      const proof = JSON.parse(result.stdout);
-
-      if (result.stderr !== '' || proof.verified !== true || proof.packageId !== info.packageId
-        || proof.glmPlugin !== true) {
-        throw new Error('Полная проверка DeepSeek не подтвердила комплект');
-      }
-    },
-    /**
-     * Совместимость проверяется с контрактом именно текущего дерева сервера.
-     * Декларации host и фактический admission GLM обязательны одновременно.
-     */
-    async verifyDeepSeekCompatibility(binary, env) {
-      const info = await deepSeekInfo(binary, env);
-      const host = decodeDeepSeekHostContract(JSON.parse(await readFile(
-        path.join(root, 'server/deepseek-host-contract.json'), 'utf8',
-      )));
-
-      assertDeepSeekHostCompatibility(info, host);
-      assertDeepSeekGlmApiAdmission(info, host);
     },
   };
 

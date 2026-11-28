@@ -67,7 +67,7 @@
 - [Отказ среды не повторяется](environment-failure-stop.md) — failed/environment
   останавливает узел сразу: причина в комментарии и строке остановки, решение у человека.
 
-- [Холодный запуск ACP: единый бюджет без повтора initialize](deepseek-acp-startup.md)
+- [Холодный запуск ACP внешнего Harness: единый бюджет initialize](deepseek-acp-startup.md)
 - [Упакованные Factory helpers и границы стадий status MCP](../server/server-binary-factory-helpers.md)
 - [Бинарный DeepSeek в Factory: descriptor, package coverage, cache и prepared handle](deepseek-binary-factory.md)
 - [DeepSeek: canonical prefs, runtime identity и host status каждого узла](deepseek-native-settings-runtime.md)

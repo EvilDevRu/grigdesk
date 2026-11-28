@@ -157,10 +157,13 @@ export const config = {
     path.join(rootDir, 'server/deepseek-runtime-contract.json'),
   ),
   deepseekBinOverride: process.env.GRIGDESK_DEEPSEEK_BIN,
+  // Внешний исполнитель хранится в папке данных и переживает смену версии сервера.
+  deepseekManagedBin: runtimeKind() === 'packaged'
+    ? path.join(dataPath(dataHome, 'deepseekRuntime'), 'bin/deepseek') : undefined,
   deepseekGenerationRoot: path.join(rootDir, 'server', 'runtime', 'deepseek'),
   deepseekBin: process.env.GRIGDESK_DEEPSEEK_BIN
     || path.join(installationBin, 'deepseek'),
-  // GLM (Z.ai) работает на той же встроенной сборке DSH, но со своими homes и ключами.
+  // GLM (Z.ai) использует тот же внешний Harness со своими homes и ключами.
   glmRuntimeHome,
   // Реестр моделей исполнителей (редактируемый; сеется из lib/models-registry.js).
   modelsPath: process.env.GRIGDESK_MODELS_PATH || path.join(dataStateDir, 'models.json'),

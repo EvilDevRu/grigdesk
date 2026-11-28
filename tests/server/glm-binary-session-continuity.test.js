@@ -5,7 +5,9 @@ import path from 'node:path';
 import test from 'node:test';
 
 import deepseek from '../../server/src/lib/executors/deepseek.ts';
-import { ensureTestDeepSeekBinaryPair } from '../helpers/deepseekBinary.mts';
+import {
+  ensureTestDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
+} from '../helpers/deepseekBinary.mts';
 import { glmBinaryFixture } from '../helpers/glmBinary.mts';
 import { chatAppFixture } from './helpers/chat-turns.js';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
@@ -103,6 +105,7 @@ async function boundGlmChat(t, pair) {
 
 test('GLM binary сохраняет память при A→B→A и отвергает чужие prepared handles', {
   timeout: 900000,
+  skip: testDeepSeekBinaryPairSkip(),
 }, async (t) => {
   const pair = await ensureTestDeepSeekBinaryPair();
 

@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 import { fileURLToPath } from 'node:url';
 
@@ -43,7 +44,7 @@ test('SB12c: расход GLM — unavailable, а не нулевой billing', 
   assert.deepEqual(usage.samples, []);
 });
 
-test('state-only: ELF пишет артефакты любого узла в STATE_DIR и отказывает вне корня', {
+testWithDeepSeekBinary('state-only: ELF пишет артефакты любого узла в STATE_DIR и отказывает вне корня', {
   timeout: 180_000,
 }, async (t) => {
   const candidate = await ensureTestDeepSeekBinary();

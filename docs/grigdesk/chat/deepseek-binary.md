@@ -1,6 +1,6 @@
 # Самостоятельная поставка DeepSeek
 
-GrigDesk запускает один автономный `bin/deepseek`. Внутри находятся pinned worker Node,
+GrigDesk запускает один отдельно установленный автономный файл `deepseek`. Внутри находятся pinned worker Node,
 Harness, web/ACP-мосты, native modules, плагин GLM и лицензии. Default и явный
 `GRIGDESK_DEEPSEEK_BIN` принимают только совместимый ELF GrigDesk с metadata;
 stock `dsh`, поиск в PATH и режимы `installed`/`external` не поддерживаются.
@@ -10,29 +10,30 @@ stock `dsh`, поиск в PATH и режимы `installed`/`external` не по
 уже начатый ход заканчивается на A, следующий получает B. Проверка перед spawn
 не позволяет незаметно применить настройки A к B.
 
-Сборка и установка описаны в [README пакета](../../../deepseek/README.md) и
-[контракте установщика](../server/deepseek-binary-install.md). Откат — установка прежнего
-ELF тем же установщиком. Обновление GrigDesk проверяет установленный ELF, не собирает
-Harness и не заменяет независимо установленный выпуск своей копией.
+ELF собирает и публикует [grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh).
+В GrigDesk откройте «Настройки → ИИ-исполнители → Исполнители → DeepSeek, GLM или Qwen → Обзор».
+Карточка показывает версию Harness и действия установки, обновления, удаления или отката.
+Все три исполнителя используют один файл. После его удаления новые ходы требуют повторной установки.
+В рабочей копии также доступна команда `grigdesk-ctl deepseek install`. Обновление и
+откат используют атомарный [установщик потребителя](../server/deepseek-binary-install.md).
+[Выбор выпуска](../server/deepseek-distribution-source.md).
 
 Распакованные ресурсы находятся в приватном `runtimes/deepseek/packages/<packageId>` папки
 данных; home разговора — отдельно, `<runtimeHome>/chats/<sha256(chatKey)>`. Совместимые
 A→B→A сохраняют сессию и память модели. Нечитаемый номер журнала вызывает новую сессию
-с заметкой, сохраняя ленту; пропавший или повреждённый журнал даёт отказ. Первый переход
-переносит прежний DeepSeek home по buildId установленной legacy generation, GLM — по
-прежней compatibility. [Переход](deepseek-binary-cutover.md) проверяется отдельно.
+с заметкой, сохраняя ленту; пропавший или повреждённый журнал даёт отказ. Старые homes до перехода на
+ELF остаются на диске. Текущие запуски используют стабильный путь чата.
 
 GLM допускается по metadata конкретного выпуска и серверной политике режимов/ревизий.
 Совместимость с произвольным будущим upstream не обещается. Новый compatibility требует
-compiled и живого допуска; Coding Plan закрыт. Offline-проверки используют synthetic keys.
+выпуска с допуском нужного режима. Offline-проверки используют синтетические ключи.
 
 Рабочий хост — Linux x64/glibc. Системный Node для Harness не нужен; shell, работоспособный
 bubblewrap и средства управляемых команд по-прежнему нужны. Холодный запуск распаковывает
 payload. Тёплый сверяет состав и fingerprints; `--verify` всегда считает полные хэши.
 Поколения кэша и резервные ELF не удаляются самой установкой, поэтому занимают диск.
-Штатная чистка встроена в `grigdesk-ctl build deepseek`: остаются две свежие группы
-поколений по buildId и два свежих резервных ELF ([контракт цели](../server/ctl-build.md));
-та же чистка доступна вручную как `npm --prefix deepseek run prune:cache`.
+Явная чистка `grigdesk-ctl deepseek prune` сохраняет две свежие группы поколений
+по buildId и два свежих резервных файла. [Контракт CLI](../server/ctl-build.md).
 
 Изолированная копия server/shared/engine с одним ELF выполняет DeepSeek и GLM с resume и
 Factory metadata probe без source package, tools, upstream snapshot и legacy runtime tree.

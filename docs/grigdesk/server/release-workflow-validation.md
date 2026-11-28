@@ -50,9 +50,9 @@ xvfb и FUSE для проверки готового окна. Ни doctor, н�
 Отключение Chromium sandbox не считается успешной пробой.
 
 Подготовка проверяет ffmpeg, ffprobe, ripgrep и импорт Pillow для генерации растровых
-значков. Серверный рецепт использует общую тестовую поставку DeepSeek Harness.
-Тест Qwen запускает её с синтетическим ключом и API на loopback.
-Сторож запускает DeepSeek source-sync отдельно. Срок compiled status MCP для настоящего
+значков. Серверный рецепт использует локальные фикстуры. Интеграционные случаи
+с настоящим Harness запускаются с явным путём к файлу вне обязательного CI.
+Срок compiled status MCP для настоящего
 route loop составляет 180 секунд при общем сроке случая 190 секунд.
 
 Удаление .NET/GHC/CodeQL остаётся отдельным github-hosted шагом с явным guard;
@@ -73,7 +73,7 @@ Verify скачивает точный artifact ID build и проверяет �
 поля .deb и побайтное совпадение встроенных файлов stable ZIP и .deb с сырым комплектом.
 `verified-proof.json` содержит SHA и размеры трёх публичных файлов Linux x64 для release
 и пустой `publicAssets` для dev. Proof выгружается отдельно с ID в `proof_artifact_id`.
-Затем выполняются реальные server/DeepSeek пробы и установка local/remote/server в приватных HOME/XDG.
+Затем выполняются реальные пробы сервера и установка local/remote/server в приватных HOME/XDG.
 Установка запускается без GUI; desktop release probe работает под xvfb.
 Системный Node/npm в PATH установки не требуется. Это не приёмка настоящего окна.
 

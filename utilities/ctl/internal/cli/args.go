@@ -7,14 +7,16 @@ import (
 	"strings"
 
 	"grigdesk.local/tools/utilities/ctl/internal/service"
+	"grigdesk.local/tools/utilities/ctl/internal/source"
 )
 
 type arguments struct {
-	kind   string
-	action service.Action
-	tail   []string
-	json   bool
-	force  bool
+	kind    string
+	action  service.Action
+	tail    []string
+	json    bool
+	force   bool
+	harness source.HarnessCommand
 }
 
 const hint = "Справка: grigdesk-ctl --help"
@@ -42,13 +44,17 @@ func parse(argv []string) (arguments, error) {
 
 	switch args.kind {
 	case "build":
-		targets := []string{"all", "server", "web", "window", "factory", "deepseek", "deepseek-admission", "apk"}
+		targets := []string{"all", "server", "web", "window", "factory", "apk"}
 		if len(args.tail) <= 1 && (len(args.tail) == 0 ||
 			slices.Contains(targets, args.tail[0])) {
 			return args, nil
 		}
 		const usage = "Укажите цель: grigdesk-ctl build [%s]. %s"
 		return arguments{}, fmt.Errorf(usage, strings.Join(targets, "|"), hint)
+	case "deepseek":
+		command, err := source.ParseHarness(args.tail)
+		args.harness = command
+		return args, err
 	case "dev", "deps", "run":
 		if len(args.tail) != 0 {
 			return arguments{}, fmt.Errorf("Лишний аргумент: %s. %s", args.tail[0], hint)

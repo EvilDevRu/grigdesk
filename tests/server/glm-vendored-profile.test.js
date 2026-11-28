@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
 import { artifactsPath } from '../../shared/runtime/dataHome.ts';
-import { runtimeYaml } from '../../deepseek/scripts/runtimeComposition.ts';
-import { testDeepSeekRuntimeDependencies } from '../helpers/deepseekBinary.mts';
+import { runtimeYaml } from '../helpers/runtimeYaml.mts';
 import { ensureGlmTestRuntime } from '../helpers/glmTestRuntime.mts';
 import { runGlmTurn } from '../helpers/glmDriver.mts';
 import { startGlmLoopback } from '../helpers/glmLoopback.mts';
@@ -17,7 +16,6 @@ import {
   startGlmProductionProcess,
 } from '../helpers/glmProductionFixture.mts';
 
-const DEPENDENCIES = await testDeepSeekRuntimeDependencies();
 
 const ARTIFACTS = path.join(artifactsPath({ env: process.env, home: os.homedir() }), 'glm/G4/fixtures');
 
@@ -153,7 +151,7 @@ test('настоящий процесс GLM не применяет retryPolicy,
     await new Promise((resolve) => setTimeout(resolve, 1000));
 
     // Факт G4: DSH сам сохраняет в документ выбор модели, но секции llm-pi-ai там нет.
-    const document = runtimeYaml(DEPENDENCIES.directory).load(
+    const document = runtimeYaml.load(
       await fs.readFile(launch.settingsDocument, 'utf8'),
     );
 

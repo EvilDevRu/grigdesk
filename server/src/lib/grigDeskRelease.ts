@@ -117,13 +117,12 @@ export function releaseUrl(remote: unknown, tag: unknown): string | null {
 }
 
 /**
- * Target smoke проверяет независимый установленный ELF, переданный старым деревом явно.
+ * Target smoke проверяет только версию контракта публикации из целевого дерева.
  * Контракт 1 безопасно отказывает контракту 2 до переключения checkout.
  */
 export async function assertReleasePublishContract(
   rootDir: string,
   supplied: string | undefined,
-  options: { binary?: string; fullVerify?: boolean } = {},
 ) {
   const file = path.join(rootDir, 'server/deepseek-runtime-contract.json');
   const contract = JSON.parse(await readFile(file, 'utf8'));
@@ -135,14 +134,6 @@ export async function assertReleasePublishContract(
   if (supplied !== '2') {
     throw new Error('Updater не поддерживает независимый binary publish contract 2');
   }
-
-  const { assertDeepSeekBinaryReady } = await import('./deepseek/binaryReadiness.ts');
-
-  await assertDeepSeekBinaryReady(
-    options.binary ?? process.env.GRIGDESK_DEEPSEEK_BIN ?? path.join(rootDir, 'bin/deepseek'),
-    path.join(rootDir, 'server/deepseek-host-contract.json'),
-    { fullVerify: options.fullVerify },
-  );
 }
 
 /**
@@ -452,42 +443,24 @@ export class GrigDeskReleaseService {
     if (job?.status === 'restarting' && job.targetSha === running.sha && newProcessInstance) {
       const completedAt = this.now().toISOString();
       const finished = job;
-      let runtimeError: string | null = null;
-
-      if (job.expectedDeepSeekBinary) {
-        try {
-          const { assertDeepSeekBinaryReady } = await import('./deepseek/binaryReadiness.ts');
-
-          await assertDeepSeekBinaryReady(job.expectedDeepSeekBinary,
-            path.join(this.rootDir, 'server/deepseek-host-contract.json'), { fullVerify: false });
-        } catch {
-          runtimeError = 'deepseek_binary_readiness_failed';
-        }
-      }
-
       const next = await mutatePersistentState(this.statePath, (state) => ({
         ...state,
         job: state.job?.id === finished.id
           ? {
             ...state.job,
-            status: runtimeError ? 'failed' : 'done',
-            stage: runtimeError ? 'failed' : 'done',
+            status: 'done',
+            stage: 'done',
             completedAt,
-            error: runtimeError ? {
-              code: runtimeError,
-              message: 'DeepSeek не совместим с новым GrigDesk; установите совместимый ELF.',
-            } : null,
+            error: null,
           }
           : state.job,
       }));
       job = next.job || job;
-      this.broadcast('grigdesk-update', { at: Date.now(), reason: runtimeError ? 'job-failed' : 'job-done' });
+      this.broadcast('grigdesk-update', { at: Date.now(), reason: 'job-done' });
 
       try {
-        if (!runtimeError) {
-          await this.#cleanupBackups(job);
-          job = { ...job, backups: null };
-        }
+        await this.#cleanupBackups(job);
+        job = { ...job, backups: null };
       } catch { /* backup останется для ручной диагностики; статус обновления уже честный */ }
     }
     const latest = persisted.releaseCheck?.latest || null;

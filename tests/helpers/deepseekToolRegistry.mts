@@ -9,7 +9,7 @@ const execute = promisify(execFile);
 let selection: ReturnType<typeof testDeepSeekBinarySelection> | undefined;
 
 /**
- * Проверяет исходный host-plugin на настоящем compiled registry закреплённого Harness.
+ * Проверяет host-plugin из ELF на настоящем compiled registry закреплённого Harness.
  * Приватный scratch разделяет только неизменные зависимости candidate и удаляется целиком.
  */
 export async function runToolPermissionRegistry(scenario: string): Promise<string> {
@@ -23,7 +23,7 @@ export async function runToolPermissionRegistry(scenario: string): Promise<strin
     await fs.symlink(path.join(candidate.generation, 'node_modules'), path.join(directory, 'node_modules'));
 
     for (const file of ['toolPermissionGate.mjs', 'toolPermissionPolicy.mjs', 'toolPermissionPaths.mjs']) {
-      await fs.copyFile(path.join(repository, 'deepseek/src/host', file), path.join(directory, file));
+      await fs.copyFile(path.join(candidate.generation, file), path.join(directory, file));
     }
 
     await fs.copyFile(path.join(repository, 'tests/fixtures/deepseek-harness/toolPermissionRegistry.mjs'),

@@ -42,7 +42,6 @@ async function fixture(t) {
     routes: 'bin/routes',
     voice: 'bin/voice',
     relay: 'bin/grigdesk-relay',
-    deepseek: 'bin/deepseek',
     window: 'GrigDesk',
   };
 
@@ -74,8 +73,6 @@ const baseOptions = (root, builders, sign) => {
       dirty: false
     });
   },
-  verifyDeepSeek: async () => {},
-  verifyDeepSeekCompatibility: async () => {},
   ...(sign ? { sign } : {}),
 });
 };

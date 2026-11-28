@@ -1,6 +1,6 @@
 # Ревизия политики в producer и host
 
-`deepseek/compatibility/glm.json` задаёт ревизии, которые `buildPayload.mts`
+Опись допуска grigdesk-dsh задаёт ревизии, которые сборщик Harness
 включает в metadata нового ELF. Изменение только серверного host-контракта
 не обновляет producer: пересборка продолжит выпускать несовместимый бинарник,
 а живой smoke остановится на binary probe до обращения к модели.
@@ -11,5 +11,5 @@ producer compatibility. Допуски прежней политики удал�
 сборкой в metadata ELF. Пустой admission не мешает проверке host-совместимости,
 но не разрешает обычную установку и запуск GLM.
 
-`tests/deepseek/metadata.test.mts` сверяет ревизии producer с host-контрактом
+`tests/metadata.test.mts` репозитория grigdesk-dsh сверяет ревизии producer с host-контрактом
 и адаптером, чтобы рассогласование обнаруживалось до сборки и live smoke.

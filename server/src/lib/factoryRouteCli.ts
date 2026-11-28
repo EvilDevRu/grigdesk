@@ -1,3 +1,4 @@
+import { selectedDeepSeekBinary } from './deepseek/distribution.ts';
 import type { FactoryEngineProtocol } from './factoryRuntime.ts';
 // Вызовы route-движка из GrigDesk: аргументы, запуск в отвязанном юните и разбор отказов.
 //
@@ -127,6 +128,7 @@ export interface RouteConfig {
   qwenHome?: string;
   deepseekBin?: string;
   deepseekBinOverride?: string;
+  deepseekManagedBin?: string;
   deepseekRuntimeMode?: 'binary';
   deepseekCacheDir?: string;
   deepseekArtifactDir?: string;
@@ -512,8 +514,8 @@ export function routeLaunchEnv(
     GRIGDESK_DEEPSEEK_GENERATION_ROOT: config.deepseekGenerationRoot || '',
     GRIGDESK_DEEPSEEK_ARTIFACT_DIR: config.deepseekArtifactDir || '',
     GRIGDESK_DEEPSEEK_CACHE_DIR: config.deepseekCacheDir || '',
-    GRIGDESK_DEEPSEEK_BIN: config.deepseekBinOverride || config.deepseekBin
-      || (root ? path.join(root, 'bin/deepseek') : ''),
+    GRIGDESK_DEEPSEEK_BIN: config.deepseekManagedBin || config.deepseekBinOverride || config.deepseekBin || root
+      ? selectedDeepSeekBinary(config) : '',
     ...(config.deepseekRuntimeHome
       ? { GRIGDESK_DEEPSEEK_RUNTIME_HOME: config.deepseekRuntimeHome }
       : {}),

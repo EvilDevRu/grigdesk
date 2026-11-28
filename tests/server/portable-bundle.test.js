@@ -11,7 +11,7 @@ import { promisify } from 'node:util';
 const execute = promisify(execFile);
 const repository = path.resolve(import.meta.dirname, '../..');
 const payload = [
-  'GrigDesk', 'README.md', 'bin/tracker', 'bin/pipeline', 'bin/voice', 'bin/deepseek', 'bin/grigdesk-ctl',
+  'GrigDesk', 'README.md', 'bin/tracker', 'bin/pipeline', 'bin/voice', 'bin/grigdesk-ctl',
   'bin/routes', 'bin/grigdesk-relay', 'bin/grigdesk-server', 'bin/lib/runtime-env.sh',
 ].sort();
 const executable = new Set(payload.filter((file) => !file.endsWith('.md') && !file.endsWith('.sh')));
@@ -71,7 +71,6 @@ async function fixture(t) {
   const home = path.join(temporary, 'owner');
   const calls = [];
   const built = [];
-  const probeEnvironments = [];
   const fail = { stage: null };
   let generation = 0;
   const sentinels = [
@@ -135,7 +134,6 @@ async function fixture(t) {
     routes: 'routes',
     voice: 'voice',
     relay: 'grigdesk-relay',
-    deepseek: 'deepseek',
     window: 'GrigDesk.AppImage',
   };
   const builders = {};
@@ -166,22 +164,6 @@ async function fixture(t) {
     env,
     builders,
     readSourceState: async () => ({ commit: '1'.repeat(40), dirty: true }),
-    verifyDeepSeek: async (binary, probeEnv) => {
-      probeEnvironments.push(probeEnv);
-      calls.push('verify-deepseek');
-      assert.match(await fs.readFile(binary, 'utf8'), /^deepseek:generation=/u);
-
-      if (fail.stage === 'verify-deepseek') {
-        throw new Error('Синтетический отказ full verify');
-      }
-    },
-    verifyDeepSeekCompatibility: async () => {
-      calls.push('compatibility');
-
-      if (fail.stage === 'compatibility') {
-        throw new Error('Синтетический отказ host/GLM compatibility');
-      }
-    },
     audit: async () => {
       calls.push('audit');
 
@@ -221,7 +203,6 @@ async function fixture(t) {
     options,
     calls,
     built,
-    probeEnvironments,
     fail,
     next() {
       generation += 1;
@@ -255,7 +236,7 @@ test('PB-PACK-01: повторная сборка свежая и не меня�
     code: 'ENOENT',
   });
 
-  for (const stage of ['server', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'deepseek', 'window']) {
+  for (const stage of ['server', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'window']) {
     assert.equal(box.calls.filter((call) => call === stage).length, 2);
   }
 
@@ -275,18 +256,16 @@ test('PB-PACK-02: точный allowlist не включает receipts, env, ч
   await box.unchanged();
 });
 
-test('PB-PACK-03: среда builder и verify изолирована от настроек и загрузчиков владельца', async (t) => {
+test('PB-PACK-03: среда builder изолирована от настроек и загрузчиков владельца', async (t) => {
   const box = await fixture(t);
   const build = await bundleApi();
 
   await build(box.options);
   assert.deepEqual(box.built.map((input) => input.stage), [
-    'server', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'deepseek', 'window',
+    'server', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'window',
   ]);
 
-  assert.equal(box.probeEnvironments.length, 1);
-
-  for (const input of [...box.built, ...box.probeEnvironments.map((env) => ({ env, stage: 'verify' }))]) {
+  for (const input of box.built) {
     assert.notEqual(input.env.HOME, box.env.HOME);
     assert.notEqual(input.env.GRIGDESK_HOME, box.env.GRIGDESK_HOME);
     assert.ok(path.isAbsolute(input.env.HOME));
@@ -364,21 +343,18 @@ test('PB-PACK-05: версия из VERSION, commit, dirty и SHA каждого
   }
 });
 
-test('PB-PACK-06: DeepSeek пересобирается, full verify и host/GLM compatibility обязательны', async (t) => {
+test('PB-PACK-06: установленный внешний исполнитель остаётся вне комплекта', async (t) => {
   const box = await fixture(t);
   const build = await bundleApi();
 
   await build(box.options);
-  assert.equal(await fs.readFile(path.join(box.root, 'release/bin/deepseek'), 'utf8'),
-    'deepseek:generation=0');
-  assert.equal(box.calls.filter((stage) => stage === 'verify-deepseek').length, 1);
-  assert.equal(box.calls.filter((stage) => stage === 'compatibility').length, 1);
-  assert.ok(box.calls.indexOf('deepseek') < box.calls.indexOf('verify-deepseek'));
+  await assert.rejects(fs.access(path.join(box.root, 'release/bin/deepseek')), { code: 'ENOENT' });
+  await box.unchanged();
 });
 
-test('PB-PACK-FAIL: любой build, verify, audit, tar и rename сохраняют прежний комплект', async (t) => {
-  for (const stage of ['server', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'deepseek',
-    'window', 'verify-deepseek', 'compatibility', 'audit', 'tar', 'rename']) {
+test('PB-PACK-FAIL: любой build, audit, tar и rename сохраняют прежний комплект', async (t) => {
+  for (const stage of ['server', 'tracker', 'pipeline', 'routes', 'voice', 'relay',
+    'window', 'audit', 'tar', 'rename']) {
     await t.test(stage, async (t) => {
       const box = await fixture(t);
       const build = await bundleApi();
@@ -407,7 +383,7 @@ test('PB-PACK-FAIL: любой build, verify, audit, tar и rename сохран�
 const { installedBuild } = await import('../helpers/installedBuildFixture.mjs');
 const { extractReleaseArtifact } = await import('../../shared/node/releaseArchive.ts');
 
-test('PB-PACK-INSTALLED-01–06: allowlist, bytes, mode и admission installer', async (t) => {
+test('PB-PACK-INSTALLED-01–06: allowlist, bytes, mode установщика', async (t) => {
   const built = await installedBuild(t, 'release');
   const payload = built.index.latest.payload;
 
@@ -418,7 +394,7 @@ test('PB-PACK-INSTALLED-01–06: allowlist, bytes, mode и admission installer',
     await extractReleaseArtifact(path.join(built.directory, `${component}.tar.gz`), directory, artifact);
     assert.deepEqual(artifact.files.map((entry) => entry.path).sort(), component === 'desktop'
       ? ['GrigDesk']
-      : ['bin/deepseek', 'bin/grigdesk-relay', 'bin/grigdesk-server',
+      : [ 'bin/grigdesk-relay', 'bin/grigdesk-server',
         'bin/pipeline', 'bin/routes', 'bin/tracker', 'bin/voice']);
 
     for (const entry of artifact.files) {
@@ -444,12 +420,11 @@ test('PB-PACK-INSTALLED-01–06: allowlist, bytes, mode и admission installer',
     }
   }
 
-  assert.deepEqual(built.admission, ['verify', 'compatibility']);
   assert.equal(await fs.readFile(path.join(built.root, 'VERSION'), 'utf8'), '0.3.0\n');
 });
 
 for (const failBuilder of [
-  'server', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'deepseek', 'window',
+  'server', 'tracker', 'pipeline', 'routes', 'voice', 'relay', 'window',
 ]) {
   test(`PB-PACK-INSTALLED-FAIL: ${failBuilder} не выдаёт готовый выпуск`, async (t) => {
     await assert.rejects(installedBuild(t, 'release', { failBuilder }),

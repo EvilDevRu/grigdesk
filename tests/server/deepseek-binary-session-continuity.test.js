@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import test from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
 import deepseek from '../../server/src/lib/executors/deepseek.ts';
-import { ensureTestDeepSeekBinaryPair } from '../helpers/deepseekBinary.mts';
+import {
+  ensureTestDeepSeekBinary, ensureTestDeepSeekBinaryPair, testDeepSeekBinaryPairSkip,
+} from '../helpers/deepseekBinary.mts';
 import { deepSeekProductionChatFixture } from '../helpers/deepseekChatParity.mjs';
 import { chatAppFixture } from './helpers/chat-turns.js';
 import { ChatSessionBindingStore } from '../../server/src/lib/chat/sessionBindingStore.ts';
@@ -15,9 +17,10 @@ import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 
 test('DeepSeek A→B→A сохраняет home, security profile, sessionId и память в model requests', {
   timeout: 900000,
+  skip: testDeepSeekBinaryPairSkip(),
 }, async (t) => {
   const { a, b } = await ensureTestDeepSeekBinaryPair();
-  const f = await deepSeekProductionChatFixture(t, undefined, { mode: 'binary', candidate: a });
+  const f = await deepSeekProductionChatFixture(t, undefined, { candidate: a });
   const profileA = await deepseek.sessionBinding.securityProfile(f.config);
   const first = await f.run({ message: 'continuity-first-on-a' });
 
@@ -57,9 +60,9 @@ test('DeepSeek A→B→A сохраняет home, security profile, sessionId и
 test('журнал v99 ротирует настоящую сессию через CAS до model call, сохраняя ленту и pendingSeed', {
   timeout: 900000,
 }, async (t) => {
-  const { a } = await ensureTestDeepSeekBinaryPair();
-  const runtime = await deepSeekProductionChatFixture(t, undefined, { mode: 'binary', candidate: a });
-  const model = '["deepseek-official","deepseek-v4-flash"]';
+  const a = await ensureTestDeepSeekBinary();
+  const runtime = await deepSeekProductionChatFixture(t, undefined, { candidate: a });
+  const model = JSON.stringify(['deepseek-official', runtime.flash]);
   let atModel;
   const executor = {
     ...deepseek,
@@ -134,9 +137,10 @@ test('журнал v99 ротирует настоящую сессию чере
   assert.equal((await f.app.inject('/api/chat/store/chat/journal-chat')).json().chat.pendingSeed,
     'pending-journal-seed');
 
-  const home = chatHomeFor(f.config.deepseekRuntimeHome, 'journal-chat', 'stable');
+  const home = chatHomeFor(f.config.deepseekRuntimeHome, 'journal-chat');
   const directory = sessionJournalDirectory(home, runtime.cwd, before.sessionId);
-  const current = (await fs.readdir(directory)).find((name) => /^session\.v3\.jsonl(?:\.zstd)?$/u.test(name));
+  const codec = new RegExp(`^session\\.v${a.info.journal.write}\\.jsonl(?:\\.zstd)?$`, 'u');
+  const current = (await fs.readdir(directory)).find((name) => codec.test(name));
 
   assert.ok(current, 'Fixture создала настоящий текущий журнал');
 

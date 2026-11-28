@@ -72,14 +72,9 @@ func Build(ctx context.Context, settings service.Settings, target string, screen
 		runner.totalSteps = buildStageCount(target)
 		defer runner.progress.Close()
 
-		label := target
-		if target == "deepseek" || target == "deepseek-admission" {
-			label = runner.lang.Text("deepseek")
-			runner.enableHarnessQuestions(ctx)
-		}
 		if term.Screen == nil || !term.Screen.Positioned() {
 			console := ctlterm.NewScreen(term.Stdout, settings.Env)
-			title := runner.lang.Text("build") + " GrigDesk · " + label
+			title := runner.lang.Text("build") + " GrigDesk · " + target
 			terminalWrite(term.Stdout, console.Label(title, ctlterm.Accent)+"\n")
 		}
 		terminalWrite(term.Stdout, logLabel(runner.lang, log.Name)+"\n")
@@ -129,7 +124,7 @@ func (runner *builder) event(kind, id string, status ...int) {
 }
 
 // buildStageCount учитывает только стадии, известные до запуска выбранной цели.
-// Сценарий DeepSeek зависит от допуска и может добавлять повторные сборки.
+// Число стадий используется только индикатором текущей цели.
 func buildStageCount(target string) int {
 	if runtime.GOOS == "darwin" && target == "all" {
 		return 2
@@ -243,8 +238,6 @@ func (runner *builder) run(ctx context.Context) int {
 		return runner.factory(ctx)
 	case "apk":
 		return runner.step(ctx, "apk.build", root, filepath.Join(root, "tools", "mobile"), "build")
-	case "deepseek", "deepseek-admission":
-		return runner.deepseek(ctx)
 	case "server":
 		if code := runner.dependencies(ctx, false, false); code != 0 {
 			return code
@@ -293,14 +286,6 @@ func (runner *builder) dependencies(ctx context.Context, forceWeb, withWeb bool)
 	if _, err := os.Stat(filepath.Join(web, "node_modules")); withWeb && (forceWeb || err != nil) {
 		if code := runner.step(ctx, "", web, "npm", "install", "--no-audit", "--no-fund"); code != 0 {
 			return code
-		}
-	}
-	if withWeb {
-		server := filepath.Join(root, "server")
-		if runner.step(ctx, "", server, "npm", "run", "--silent", "deepseek:prepare") != 0 {
-			runner.progress.Line()
-			terminalWrite(runner.term.Stderr,
-				"DeepSeek недоступен; GrigDesk работает без него. Установите совместимый ELF через install:binary\n")
 		}
 	}
 	return 0
@@ -418,11 +403,6 @@ func (runner *builder) server(ctx context.Context) int {
 	}
 	cache := filepath.Join(cacheDir, "grigdesk", "server-binary")
 	tool := filepath.Join(root, "server", "scripts", "ctlBuild.mts")
-	modeCommand := runner.execute(ctx, root, "node", tool, "glm-mode", filepath.Join(data, ".env"))
-	mode, err := modeCommand.Output()
-	if err != nil {
-		return service.ExitCode(err)
-	}
 	if code := runner.step(ctx, "server.node", root, "node", tool, "prepare-runtime", filepath.Join(cache, "cache")); code != 0 {
 		return code
 	}
@@ -438,11 +418,7 @@ func (runner *builder) server(ctx context.Context) int {
 	target := filepath.Join(root, "bin", "grigdesk-server")
 	arguments := []string{"--prefix", server, "run", "install:binary", "--",
 		"--binary", filepath.Join(cache, "out", "grigdesk-server"), "--target", target,
-		"--releases-dir", filepath.Join(data, "runtimes", "server", "releases"),
-		"--glm-mode", strings.TrimSpace(string(mode))}
-	if worker := runner.settings.Env["GRIGDESK_DEEPSEEK_BIN"]; worker != "" {
-		arguments = append(arguments, "--deepseek-binary", worker)
-	}
+		"--releases-dir", filepath.Join(data, "runtimes", "server", "releases")}
 	if code := runner.step(ctx, "server.install", root, "npm", arguments...); code != 0 {
 		return code
 	}

@@ -4,19 +4,18 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { Unzip, UnzipInflate, zipSync } from '../../deepseek/node_modules/fflate/esm/index.mjs';
-import { packagePayload } from '../../deepseek/scripts/packagePayload.mts';
+import { Unzip, UnzipInflate, zipSync } from '../../server/node_modules/fflate/esm/index.mjs';
+import { packagePayload } from '../../server/scripts/binary/packagePayload.mts';
 import { consumePayloadArchive, decodePayloadIndex } from '../../server/src/binary/payload.ts';
-import { packagePayload as packageServerPayload } from '../../server/scripts/binary/packagePayload.mts';
 import { createServerManifest, decodeServerManifest, packageIdFor,
   serverManifestBytes } from '../../server/src/binary/metadata.ts';
 import { makeReadOnlyTree } from '../../shared/node/files.ts';
 import { createPayloadCodec } from '../../shared/node/payloadArchive.ts';
 import { sha256 } from '../../shared/node/hash.ts';
-import { deepSeekPayloadFixture } from '../helpers/deepseekPayload.mts';
+import { serverPayloadFixture } from '../helpers/serverPayloadFixture.mts';
 
 test('SB03: общий codec использует ZIP port и ошибку своего consumer', async (t) => {
-  const { options } = await deepSeekPayloadFixture(t);
+  const { options } = await serverPayloadFixture(t);
   const payload = await packagePayload(options);
   const bytes = await readFile(options.outputFile);
   const failure = Object.assign(new Error('fixture payload invalid'), { code: 'fixture_payload_invalid' });
@@ -60,7 +59,7 @@ test('SB03: общий codec использует ZIP port и ошибку св�
 });
 
 test('SB03: server adapter сохраняет modes и links, неизвестный ZIP отвергается', async (t) => {
-  const { options } = await deepSeekPayloadFixture(t);
+  const { options } = await serverPayloadFixture(t);
   const payload = await packagePayload(options);
   const bytes = await readFile(options.outputFile);
 
@@ -126,7 +125,7 @@ test('SB03: полный index отвергает опасные пути, paren
 });
 
 test('SB03: повреждённый, оборванный, повторный и слишком большой архив дают отказ', async (t) => {
-  const { options } = await deepSeekPayloadFixture(t);
+  const { options } = await serverPayloadFixture(t);
   const payload = await packagePayload(options);
   const bytes = await readFile(options.outputFile);
   const damaged = Buffer.from(bytes);
@@ -190,8 +189,8 @@ async function serverPackageFixture(t) {
 test('SB20: sorted ZIP/index/id одинаковы между каталогами; bytes/modes/launcher меняют id', async (t) => {
   const first = await serverPackageFixture(t);
   const second = await serverPackageFixture(t);
-  const a = await packageServerPayload(first);
-  const b = await packageServerPayload(second);
+  const a = await packagePayload(first);
+  const b = await packagePayload(second);
 
   assert.ok(a.entries.length > 0, 'индекс содержит stage');
   assert.deepEqual(a, b);
@@ -208,24 +207,24 @@ test('SB20: sorted ZIP/index/id одинаковы между каталогам
   await writeFile(helpFile, 'HELP-B');
   await chmod(helpFile, 0o444);
 
-  const helpChanged = await packageServerPayload(second);
+  const helpChanged = await packagePayload(second);
 
   assert.notEqual(packageIdFor({ payload: a }), packageIdFor({ payload: helpChanged }));
   await chmod(helpFile, 0o644);
   await writeFile(helpFile, 'HELP-A');
   await chmod(helpFile, 0o444);
-  assert.equal(packageIdFor({ payload: a }), packageIdFor({ payload: await packageServerPayload(second) }));
+  assert.equal(packageIdFor({ payload: a }), packageIdFor({ payload: await packagePayload(second) }));
 
   await chmod(path.join(second.directory, 'engine/factory'), 0o555);
 
-  const changed = await packageServerPayload(second);
+  const changed = await packagePayload(second);
 
   assert.notEqual(packageIdFor({ payload: a }), packageIdFor({ payload: changed }));
   await chmod(path.join(second.directory, 'engine/factory'), 0o644);
   await writeFile(path.join(second.directory, 'engine/factory'), 'changed-engine');
   await chmod(path.join(second.directory, 'engine/factory'), 0o444);
 
-  const bytesChanged = await packageServerPayload(second);
+  const bytesChanged = await packagePayload(second);
 
   assert.notEqual(packageIdFor({ payload: a }), packageIdFor({ payload: bytesChanged }));
   await consumePayloadArchive([await readFile(first.outputFile)], a);
@@ -235,7 +234,7 @@ test('SB20: mutation/обрыв не публикуют ZIP и сохраняю�
   const input = await serverPackageFixture(t);
 
   await writeFile(input.outputFile, 'previous');
-  await assert.rejects(packageServerPayload({
+  await assert.rejects(packagePayload({
     ...input,
     afterInventory: async () => {
       await chmod(path.join(input.directory, 'VERSION'), 0o644);
@@ -244,7 +243,7 @@ test('SB20: mutation/обрыв не публикуют ZIP и сохраняю�
     },
   }), /изменил|изменён|изменился/);
   assert.equal(await readFile(input.outputFile, 'utf8'), 'previous');
-  await assert.rejects(packageServerPayload({
+  await assert.rejects(packagePayload({
     ...input,
     afterInventory: async () => {
       throw new Error('fixture ENOSPC');
@@ -296,19 +295,19 @@ test('SB20: manifest связывает launcher, npm lock, license, native, hel
 
 test('HELP-KEEP-EN-ID: только EN байты меняют packageId, возврат восстанавливает ID', async (t) => {
   const input = await serverPackageFixture(t);
-  const initial = await packageServerPayload(input);
+  const initial = await packagePayload(input);
   const file = path.join(input.directory, 'server/help/help.en.json');
 
   await chmod(file, 0o644);
   await writeFile(file, 'HELP-EN-B');
   await chmod(file, 0o444);
 
-  const changed = await packageServerPayload(input);
+  const changed = await packagePayload(input);
 
   assert.notEqual(packageIdFor({ payload: changed }), packageIdFor({ payload: initial }));
   await chmod(file, 0o644);
   await writeFile(file, 'HELP-EN-A');
   await chmod(file, 0o444);
-  assert.equal(packageIdFor({ payload: await packageServerPayload(input) }),
+  assert.equal(packageIdFor({ payload: await packagePayload(input) }),
     packageIdFor({ payload: initial }));
 });

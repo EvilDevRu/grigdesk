@@ -1,16 +1,16 @@
 # DeepSeek Harness
 
-DeepSeek и GLM используют автономный бинарник `bin/deepseek`, собранный пакетом
-`deepseek/`. В нём закреплённые Harness, worker Node, зависимости и лицензии. Чат использует
+DeepSeek и GLM используют автономный бинарник `bin/deepseek`, выпущенный репозиторием
+grigdesk-dsh. В нём закреплённые Harness, worker Node, зависимости и лицензии. Чат использует
 web RPC/events на loopback, каталог моделей и Factory — ACP. Ключи остаются в данных службы.
 
 ## Установка
 
 Сборка из чистого checkout и подготовка pinned dependencies описаны в
-[README пакета](../../../deepseek/README.md). После сборки в отдельный каталог:
+[репозитории grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh). Скачайте выпуск или укажите готовый ELF:
 
 ```bash
-npm --prefix deepseek run install:binary -- --binary /absolute/release/deepseek \
+npm --prefix server run deepseek:install -- --binary /absolute/release/deepseek \
   --target "$PWD/bin/deepseek" --host-contract "$PWD/server/deepseek-host-contract.json"
 node server/scripts/deepseekRuntimeInfo.mts --probe
 ```

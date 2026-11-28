@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Единый прогон проекта: не запускает GrigDesk и не вызывает реальные ИИ.
-# Холодная legacy fixture сама устанавливает exact зависимости; прогретая работает без npm.
+# Внешние исполнители участвуют в интеграционных проверках по явным путям.
 set -uo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "$0")/.." && pwd -P)" || exit 1
@@ -56,35 +56,22 @@ if [[ -z "${GRIGDESK_TEST_DEEPSEEK_ROOT:-}" ]]; then
 fi
 export GRIGDESK_TEST_DEEPSEEK_ROOT
 export GRIGDESK_ARTIFACTS_DIR="$GRIGDESK_TEST_DEEPSEEK_ROOT"
-export GRIGDESK_DEEPSEEK_NODE_CACHE="${GRIGDESK_DEEPSEEK_NODE_CACHE:-$GRIGDESK_TEST_DEEPSEEK_ROOT/node-cache}"
 
-# Один проверенный ELF передаётся всем наборам; исходники Harness рядом с ним не нужны.
-# Preflight сам проходит сторож памяти, не загружает зависимости и не меняет рабочий bin.
-if ! DEEPSEEK_TEST_INFO=$(NODE_TEST_MAX_RSS_MB=4096 bash "$PROJECT_ROOT/tests/run-node-tests-safe.sh" \
-  "$PROJECT_ROOT/tests/helpers/deepseekBinary.mts" --prepare-suite); then
-  exit 1
+# Явно переданный внешний ELF включает интеграционные проверки. Обычные наборы идут
+# со своими фикстурами. Подготовка проверяет ELF через сторож и выдаёт кэш для всех интеграций.
+if [[ -n "${GRIGDESK_TEST_DEEPSEEK_BINARY:-}" ]]; then
+  if ! DEEPSEEK_TEST_INFO=$(NODE_TEST_MAX_RSS_MB=4096 bash "$PROJECT_ROOT/tests/run-node-tests-safe.sh" \
+    "$PROJECT_ROOT/tests/helpers/deepseekBinary.mts" --prepare-suite); then
+    exit 1
+  fi
+
+  GRIGDESK_TEST_DEEPSEEK_CACHE_DIR=$(node -e \
+    'process.stdout.write(JSON.parse(process.argv[1]).cacheDir)' "$DEEPSEEK_TEST_INFO") || exit 1
+  export GRIGDESK_TEST_DEEPSEEK_CACHE_DIR
 fi
-GRIGDESK_TEST_DEEPSEEK_BINARY=$(node -e \
-  'process.stdout.write(JSON.parse(process.argv[1]).binary)' "$DEEPSEEK_TEST_INFO")
-GRIGDESK_TEST_DEEPSEEK_CACHE_DIR=$(node -e \
-  'process.stdout.write(JSON.parse(process.argv[1]).cacheDir)' "$DEEPSEEK_TEST_INFO")
-GRIGDESK_TEST_DEEPSEEK_PAYLOAD=$(node -e \
-  'process.stdout.write(JSON.parse(process.argv[1]).payloadFile)' "$DEEPSEEK_TEST_INFO")
-export GRIGDESK_TEST_DEEPSEEK_BINARY GRIGDESK_TEST_DEEPSEEK_CACHE_DIR GRIGDESK_TEST_DEEPSEEK_PAYLOAD
 export GRIGDESK_RELEASE_PUBLISH_CONTRACT=2
-export GRIGDESK_TEST_GLM_DELIVERY=binary
-
-# Cutover fixture сама готовит отдельные зависимости под ABI тестового Node.
-# Рабочую поставку и подготовленный pinned prefix эта установка не меняет.
-if ! GRIGDESK_TEST_DEEPSEEK_ARTIFACT=$(NODE_TEST_MAX_RSS_MB=4096 \
-  bash "$PROJECT_ROOT/tests/run-node-tests-safe.sh" "$PROJECT_ROOT/tests/helpers/deepseekRuntimeArtifact.mts"); then
-  exit 1
-fi
-export GRIGDESK_TEST_DEEPSEEK_ARTIFACT
-
-npm --prefix "$PROJECT_ROOT/deepseek" run typecheck || RC=1
-npm --prefix "$PROJECT_ROOT/deepseek" test || RC=1
-npm --prefix "$PROJECT_ROOT/deepseek" run test:sea || RC=1
+NODE_TEST_MAX_RSS_MB=4096 node "$PROJECT_ROOT/tests/deepseek/run.mts" || RC=1
+NODE_TEST_MAX_RSS_MB=4096 node "$PROJECT_ROOT/tests/deepseek/run.mts" --sea || RC=1
 
 bash "$PROJECT_ROOT/tests/layout.sh" || RC=1
 # Часть проверок уже на TypeScript: с минимумом Node 22.18 они исполняются как есть.

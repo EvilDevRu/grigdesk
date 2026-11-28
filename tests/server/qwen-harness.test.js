@@ -4,6 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 
 import { createWorkIpc } from '../../server/src/lib/executors/workIpc.ts';
 import { ExecutorRuntimeError } from '../../server/src/lib/executors/errors.ts';
@@ -38,7 +39,7 @@ test('Qwen различает раннюю сборку Harness и отсутс�
   });
 });
 
-test('Qwen исполнит ход через общий DeepSeek Harness и выбранный модельный маршрут', {
+testWithDeepSeekBinary('Qwen исполнит ход через общий DeepSeek Harness и выбранный модельный маршрут', {
   skip: process.platform !== 'linux', timeout: 900_000,
 }, async (t) => {
   const requests = [];

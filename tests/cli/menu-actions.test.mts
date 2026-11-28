@@ -40,7 +40,7 @@ test('MA-NAV: порядок, описания, стрелки, Enter и Esc м�
   await session.wait(/Android APK/u);
 
   const build = session.output().slice(first.length);
-  const buildTitles = [/Всё/u, /Только сервер/u, /Только веб/u, /Окно/u, /DeepSeek/u,
+  const buildTitles = [/Всё/u, /Только сервер/u, /Только веб/u, /Окно/u,
     /Android APK/u];
 
   for (const title of buildTitles) {
@@ -48,11 +48,11 @@ test('MA-NAV: порядок, описания, стрелки, Enter и Esc м�
   }
 
   assert.match(build, /сервер.*веб.*окно/iu);
-  assert.match(build, /\(server, desktop, tasks\)/u);
+  assert.match(build, /\(server, desktop, tasks(?:, voice)?\)/u);
 
   const apkStart = session.output().length;
 
-  session.write(down.repeat(5));
+  session.write(down.repeat(4));
   await session.wait(/собрать приложение со встроенным вебом/iu, 4000, apkStart);
 
   const before = session.output().length;

@@ -141,6 +141,7 @@ async function stageServer(
 ): Promise<void> {
   const files = ['server/src', 'server/seed', 'server/build',
     'server/deepseek-runtime-contract.json', 'server/deepseek-host-contract.json',
+    'server/deepseek-distribution.json',
     'server/package.json', 'server/package-lock.json', 'shared', 'cli/darwinBuildProcesses.ts',
     'deploy', 'docs/grigdesk/guide',
     'docs/engine', 'docs/README.md', 'server/requirements-media.txt', 'VERSION'];

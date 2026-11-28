@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test, { before } from 'node:test';
+import { before } from 'node:test';
+import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
 
 import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
 import { startGlmLoopback } from '../helpers/glmLoopback.mts';
@@ -19,6 +20,10 @@ let runtime;
 // Исходники, полный verify и выбор ELF относятся к подготовке всего набора.
 // Каждый запуск ниже проверяет закреплённый descriptor, не пересобирая тот же candidate.
 before(async () => {
+  if (!process.env.GRIGDESK_TEST_DEEPSEEK_BINARY) {
+    return;
+  }
+
   const selection = await testDeepSeekBinarySelection();
 
   runtime = await resolveDeepSeekRuntimeAsync(selection.config);

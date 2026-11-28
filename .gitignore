@@ -18,11 +18,6 @@ tools/android/probe-apk/assets/*.zip
 web/dist.grigdesk-backup-*/
 server/node_modules.grigdesk-backup-*/
 /grigdesk-update-work.*/
-server/runtime/deepseek/
-# Пакет DeepSeek владеет snapshot по commit из upstream.lock.json; в Git — manifest и патчи.
-/deepseek/vendor/deepseek-harness/upstream/
-/deepseek/vendor/.deepseek-*/
-/deepseek/vendor/deepseek-harness.sync-lock/
 # Кэш пребандла dev-сервера vite. Локальные стенды предпросмотра поднимают его с root в корне
 # репозитория, где нет package.json, — тогда vite кладёт кэш не в web/node_modules/.vite, а сюда.
 .vite/
@@ -85,14 +80,12 @@ web/.generated/markdown/
 /bin/.voice-*.tmp
 /voice/.cache/
 
-# Готовый DeepSeek и отдельные зависимости и кэш его SEA-сборки.
+# Установленный DeepSeek Harness и его private receipt.
 /bin/deepseek
 /bin/deepseek.grigdesk-deepseek.json
 /bin/deepseek.install-lock/
 /bin/.deepseek-install-*/
 /bin/.deepseek-*.tmp
-/deepseek/node_modules/
-/deepseek/.cache/
 
 # Установленный серверный ELF, private receipt и собственный install staging.
 /bin/grigdesk-server

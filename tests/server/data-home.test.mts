@@ -42,9 +42,9 @@ test('GT-02: сторож не создаёт отсутствующую нас�
   assert.equal(existsSync(path.join(directory, '.grigdesk')), false);
 });
 
-test('GT-03: сборщик тестового runtime требует явные артефакты при пустом HOME', (t) => {
+test('GT-03: проверка тестового runtime требует явный бинарник при пустом HOME', (t) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'grigdesk-runtime-home-'));
-  const helper = fileURLToPath(new URL('../helpers/deepseekRuntimeArtifact.mts', import.meta.url));
+  const helper = fileURLToPath(new URL('../helpers/deepseekBinary.mts', import.meta.url));
 
   t.after(() => rmSync(directory, { recursive: true, force: true }));
 
@@ -58,7 +58,7 @@ test('GT-03: сборщик тестового runtime требует явные
   });
 
   assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /GRIGDESK_ARTIFACTS_DIR/);
+  assert.match(result.stderr, /GRIGDESK_TEST_DEEPSEEK_BINARY/);
   assert.equal(existsSync(path.join(directory, '.grigdesk')), false);
 });
 

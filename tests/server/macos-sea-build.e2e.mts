@@ -39,29 +39,17 @@ test('MAC-CLI: сборка выпускает автономные ARM64-ком
 
     const version = (await fs.readFile(path.join(root, 'VERSION'), 'utf8')).trim();
     const commands = ['tracker', 'pipeline', 'routes', 'voice', 'grigdesk-relay', 'grigdesk-ctl',
-      'grigdesk-maintenance', 'deepseek'] as const;
+      'grigdesk-maintenance'] as const;
 
     for (const name of commands) {
       await t.test(name, async () => {
-        if (name === 'deepseek') {
-          await execute(process.execPath, ['tools/bundle.mts', '--prepare-deepseek', cache], {
-            cwd: root, timeout: 360000,
-          });
-          await execute('npm', ['--prefix', path.join(root, 'deepseek'), 'run', 'build', '--',
-            '--out-dir', out, '--node-cache-dir', cache], {
-            cwd: root,
-            timeout: 360000,
-            maxBuffer: 8 * 1024 * 1024,
-          });
-        } else {
-          await buildReleaseUtility(name, {
-            root,
-            output: path.join(out, name),
-            cache,
-            version,
-            env: process.env,
-          });
-        }
+        await buildReleaseUtility(name, {
+          root,
+          output: path.join(out, name),
+          cache,
+          version,
+          env: process.env,
+        });
 
         const binary = path.join(out, name);
         const { stdout: architecture } = await execute('/usr/bin/file', ['-b', binary], { env });
@@ -75,31 +63,15 @@ test('MAC-CLI: сборка выпускает автономные ARM64-ком
           timeout: 30000,
         });
 
-        if (name === 'deepseek') {
-          const value = JSON.parse(stdout);
-
-          assert.equal(value.platform, 'darwin');
-          assert.equal(value.arch, 'arm64');
-
-          const proof = await execute(binary, ['--cache-dir', path.join(work, 'runtime-cache'),
-            '--verify', '--json'], {
-            cwd: work,
-            env,
-            timeout: 120000,
-          });
-
-          assert.equal(JSON.parse(proof.stdout).glmPlugin, true);
-        } else {
-          assert.deepEqual(JSON.parse(stdout), {
-            schema: 1,
-            kind: name,
-            version,
-            runtime: 'go',
-            go: 'go1.27.4',
-            os: 'darwin',
-            arch: 'arm64',
-          });
-        }
+        assert.deepEqual(JSON.parse(stdout), {
+          schema: 1,
+          kind: name,
+          version,
+          runtime: 'go',
+          go: 'go1.27.4',
+          os: 'darwin',
+          arch: 'arm64',
+        });
       });
     }
   });

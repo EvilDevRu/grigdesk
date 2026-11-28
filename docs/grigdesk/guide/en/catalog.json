@@ -126,7 +126,10 @@
       "glm",
       "key",
       "balance",
-      "harness"
+      "harness",
+      "install Harness",
+      "update Harness",
+      "roll back Harness"
     ]
   },
   {
@@ -451,7 +454,7 @@
   {
     "file": "qwen.md",
     "id": "qwen",
-    "title": "Connecting Qwen Code",
+    "title": "Connect Qwen",
     "section": "Conversations",
     "keywords": [
       "qwen",

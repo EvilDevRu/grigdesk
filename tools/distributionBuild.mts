@@ -2,6 +2,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createPrivateKey, sign } from 'node:crypto';
 
 import { artifactsPath, dataHome, dataPath } from '../shared/runtime/dataHome.ts';
@@ -22,6 +24,7 @@ import { apiContractFingerprint } from './api-version.mjs';
 import { prepareDarwinBuildTools } from './darwinBuildTools.mts';
 import { configureDarwinBuildProcessHelper } from '../shared/node/processIdentity.ts';
 
+const execute = promisify(execFile);
 const pipelines = [
   ['server', ['prepare-server', 'prepare-build', 'server']],
   ['web', ['prepare-web', 'prepare-build', 'web']],
@@ -55,12 +58,11 @@ async function stageEnvironment(scope: string, toolchain: string, version: strin
     GRIGDESK_RELEASE_COMMIT: commit,
     GRIGDESK_TEST_DEEPSEEK_ROOT: path.join(scope, 'deepseek-tests'),
     GRIGDESK_ARTIFACTS_DIR: path.join(scope, 'artifacts'),
-    GRIGDESK_DEEPSEEK_NODE_CACHE: path.join(scope, 'deepseek-node-cache'),
   };
 
   for (const key of ['HOME', 'GRIGDESK_HOME', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME',
     'XDG_CACHE_HOME', 'XDG_RUNTIME_DIR', 'TMPDIR', 'PLAYWRIGHT_BROWSERS_PATH',
-    'GRIGDESK_TEST_DEEPSEEK_ROOT', 'GRIGDESK_ARTIFACTS_DIR', 'GRIGDESK_DEEPSEEK_NODE_CACHE']) {
+    'GRIGDESK_TEST_DEEPSEEK_ROOT', 'GRIGDESK_ARTIFACTS_DIR']) {
     await fs.mkdir(env[key]!, { recursive: true, mode: 0o700 });
   }
 

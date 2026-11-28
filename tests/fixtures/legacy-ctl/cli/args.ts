@@ -65,7 +65,7 @@ grigdesk-ctl artifacts-cleanup [--dry-run] [--older-than 7d] [--keep-generations
                                 Срок: положительное целое с m (минуты), h (часы), d (сутки)
 grigdesk-ctl desktop … | tracker … | pipeline … | voice … | mobile … | release …
 grigdesk-ctl desktop use-server <ELF|R>  Выбрать серверный ELF или прежний SEA-комплект для окна
-grigdesk-ctl build [all|server|web|window|deepseek|apk]
+grigdesk-ctl build [all|server|web|window|apk]
                                 Без аргументов: сервер, окно, tasks и voice (all)
                                 apk: Android-приложение со встроенным вебом
 grigdesk-ctl dist build | doctor

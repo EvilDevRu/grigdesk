@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 import { pathToFileURL } from 'node:url';
 
 import { factoryBrowserChildEnv } from '../../server/src/lib/browser/factoryBrowserEnvironment.ts';
@@ -12,10 +13,9 @@ import { DEEPSEEK_BASH_TOOL } from '../../server/src/lib/deepseek/contract.ts';
 import {
   FACTORY_STATUS_ENV_NAMES, factoryStatusEnvironment,
 } from '../../server/src/lib/factoryProviderRunner.ts';
-import { ensureTestDeepSeekArtifact } from '../helpers/deepseekRuntimeArtifact.mts';
+import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
 
 const NONCE = '0123456789abcdef'.repeat(4);
-const ARTIFACT = await ensureTestDeepSeekArtifact();
 const SOURCE = {
   FACTORY_BROWSER_NONCE: NONCE,
   FACTORY_BROWSER_ENABLED: '1',
@@ -92,13 +92,14 @@ test('BR9-E2: настоящий profile overlay/hooks не содержит cre
   }
 });
 
-test('BR9-E3: pinned MCP stdio child получает ambient nonce при пустом config.env',
+testWithDeepSeekBinary('BR9-E3: pinned MCP stdio child получает ambient nonce при пустом config.env',
   { timeout: 30000 }, async (t) => {
+    const { generation: ARTIFACT } = await testDeepSeekBinarySelection();
     const source = path.join(ARTIFACT, 'packages/mcp/mcp-client/src/transport.ts');
     const bytes = await readFile(source);
 
     assert.equal(createHash('sha256').update(bytes).digest('hex'),
-      '07f977e2fa72f1c11f7a45621e6d20e04a1bee1e73168974860b860e75ea6be6');
+      '3cac54fb22a2fe72d79057a6f991658b09a6eda8ae1a15ca64d7909d09dd0327');
 
     const transportModule = await import(pathToFileURL(path.join(ARTIFACT,
       'packages/mcp/mcp-client/lib/types/transport.js')).href) as {

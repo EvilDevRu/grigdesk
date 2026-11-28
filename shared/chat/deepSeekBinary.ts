@@ -4,9 +4,12 @@ const decoders = contractDecoders(invalidMetadata);
 const {
   boolean,
   listOf,
+  nonemptyText,
   nullable,
   objectOf,
   oneOf,
+  positiveInteger,
+  sha256Text,
   text,
   wholeNumber,
 } = decoders;
@@ -91,48 +94,6 @@ function invalidMetadata(path: string): never {
   throw Object.assign(new Error(`Некорректное описание DeepSeek: ${path}`), {
     code: 'deepseek_metadata_invalid',
   });
-}
-
-/**
- * Идентификаторы и версии должны содержать текст, а не пустой placeholder.
- * Точная upstream-версия при этом не является ограничением совместимости.
- */
-function nonemptyText(value: unknown, path: string): string {
-  const result = text(value, path);
-
-  if (result.trim() === '') {
-    invalidMetadata(path);
-  }
-
-  return result;
-}
-
-/**
- * Публичные SHA256 записываются полным lowercase hex.
- * Проверка фактических байтов payload выполняется отдельно от чтения metadata.
- */
-function sha256Text(value: unknown, path: string): string {
-  const result = text(value, path);
-
-  if (!/^[a-f0-9]{64}$/u.test(result)) {
-    invalidMetadata(path);
-  }
-
-  return result;
-}
-
-/**
- * Major публичного host contract начинается с единицы, в отличие от codec журнала v0.
- * Общий декодер также отвергает дробные и небезопасные целые числа.
- */
-function positiveInteger(value: unknown, path: string): number {
-  const result = wholeNumber(value, path);
-
-  if (result === 0) {
-    invalidMetadata(path);
-  }
-
-  return result;
 }
 
 /**

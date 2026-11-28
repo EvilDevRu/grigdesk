@@ -38,7 +38,6 @@ for (const channel of ['release', 'dev'] as const) {
     }
 
     assert.deepEqual(envelope, built.index.latest);
-    assert.deepEqual(built.admission, ['verify', 'compatibility']);
     assert.equal(await fs.stat(path.join(built.directory, 'grigdesk-install')).then(() => true), true);
   });
 }

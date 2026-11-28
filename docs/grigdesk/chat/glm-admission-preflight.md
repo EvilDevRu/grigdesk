@@ -1,20 +1,9 @@
-# Preflight живого допуска GLM
+# Проверка совместимости выпуска с режимом GLM
 
-`deepseek/scripts/admissionPreflight.mts --mode api|coding-plan` проверяет входы рабочего
-дерева до сборки, без модели и изменения списка допуска. Флаги `--compatibility <файл>`
-и `--host-contract <файл>` позволяют явно выбрать список и ревизии host-контракта.
-Команда `npm --prefix deepseek run --silent admission:preflight -- --mode api` вызывает
-тот же скрипт.
+Допуск выдаёт producer [grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh) и публикует
+в metadata каждого выпуска. GrigDesk перед установкой пересчитывает compatibility из
+входов кандидата и сверяет запись для фактического режима службы. Команда
+`grigdesk-ctl deepseek install` передаёт `api` или `coding-plan` из настроек потребителя.
 
-Одна строка JSON содержит `consumerMode`, `missing` (режимы без совпавшей записи) и
-`pluginMissing`. Отсутствующий llm-pi-ai закрывает оба режима. Ошибка чтения или расчёта
-даёт ненулевой код.
-
-`glmRuntimeIdentity` в `buildRuntime.mts` — общий источник vendor commit, composition,
-dependency lock и identity плагина для preflight и metadata сборки. Правка входов,
-включая код самого билдера, требует нового живого допуска с `--admit`. Окончательные
-ворота остаются у `admission:check` кандидата, установщика и runtime.
-
-Go CLI задаёт вопрос по результату `admission:check` уже собранного ELF.
-Preflight можно запускать отдельно для диагностики входов рабочего дерева.
-[Действия меню, режимы и результат отложенной установки](../server/ctl-build.md).
+Если проверка отказала, действующий файл сохраняется. Выберите выпуск с действующим допуском
+требуемого режима. [Контракт допуска](glm-binary-admission.md).
