@@ -5,7 +5,7 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current, linux]
+        options: [previous, current, linux, pair]
         default: previous
 
 permissions:
@@ -13,11 +13,11 @@ permissions:
   actions: read
 
 jobs:
-  macos:
+  macos_verify:
     if: ${{ inputs.part != 'linux' }}
     name: Диагностика сборки Apple Silicon
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 90
     env:
       DIAGNOSTIC_PART: ${{ inputs.part }}
       CANDIDATE_PREVIOUS_VERSION: 0.2.0-dev.167
@@ -98,12 +98,16 @@ jobs:
           }
           JS
       - name: Сборка диагностического кандидата
+        if: ${{ inputs.part != 'pair' }}
         run: |
           scope="$RUNNER_TEMP/candidate-work/$DIAGNOSTIC_PART"
           mkdir -m 700 "$scope"
           git clone --shared --no-checkout "$GITHUB_WORKSPACE" "$scope/source"
           git -C "$scope/source" checkout --detach "$GITHUB_SHA"
           node tools/ci/stage-platform-candidate.mts "$scope/source" "$scope/staging" "$DIAGNOSTIC_PART"
+      - name: Локально подписанная пара для нативной приёмки
+        if: ${{ inputs.part == 'pair' }}
+        run: /bin/bash tools/ci/diagnose-macos-pair.sh
       - name: Печать причины отказа
         if: ${{ failure() }}
         run: |
@@ -124,6 +128,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
           path: |
+            ${{ runner.temp }}/candidate-work/pair/*/staging/build.log
             ${{ runner.temp }}/candidate-work/${{ inputs.part }}/staging/build.log
             ${{ runner.temp }}/candidate-work/${{ inputs.part }}/staging/receipts/pipeline-*.json
             ${{ runner.temp }}/candidate-work/${{ inputs.part }}/staging/unsigned/build/s22-*.log

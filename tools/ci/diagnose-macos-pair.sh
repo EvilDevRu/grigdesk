@@ -1,0 +1,64 @@
+#!/bin/bash
+set -euo pipefail
+
+scratch="$RUNNER_TEMP/candidate-work/pair"
+mkdir -m 700 "$scratch" "$RUNNER_TEMP/candidate-plan"
+export GITHUB_ENV="$scratch/isolated-env"
+export GITHUB_OUTPUT="$scratch/isolated-output"
+export CANDIDATE_PLATFORMS=macos CANDIDATE_CHANNEL=dev CANDIDATE_PUBLISH=false CANDIDATE_TEST_MODE=full
+
+plan="$RUNNER_TEMP/candidate-plan/candidate-plan.json"
+node tools/platformCandidate.mts plan "$plan"
+export CANDIDATE_PLAN_SHA256="$(/usr/bin/shasum -a 256 "$plan" | cut -d ' ' -f 1)"
+export CANDIDATE_SOURCE_DIGEST="$(jq -r '.plan.sourceDigest' "$plan")"
+export CANDIDATE_RECIPE_DIGEST="$(jq -r '.plan.recipeDigest' "$plan")"
+export CANDIDATE_PREVIOUS_VERSION="$(jq -r '.plan.previous.version' "$plan")"
+export CANDIDATE_VERSION="$(jq -r '.plan.candidate.version' "$plan")"
+
+key="$scratch/diagnostic-key.pem"
+trap 'rm -f "$key"' EXIT
+export CANDIDATE_PUBLIC_KEY_B64="$(node --input-type=module - "$key" <<'JS'
+import { generateKeyPairSync } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+writeFileSync(process.argv[2], privateKey.export({ type: 'pkcs8', format: 'pem' }), { mode: 0o600, flag: 'wx' });
+console.log(Buffer.from(publicKey.export({ type: 'spki', format: 'pem' })).toString('base64'));
+JS
+)"
+
+for part in previous current; do
+    scope="$scratch/$part"
+    mkdir -m 700 "$scope"
+    node tools/platformCandidate.mts scope "$scope/source"
+    version="$(jq -r --arg part "$part" '.plan[if $part == "previous" then "previous" else "candidate" end].version' "$plan")"
+    CANDIDATE_PREVIOUS_VERSION="$version" node tools/ci/stage-platform-candidate.mts \
+        "$scope/source" "$scope/staging" previous
+    CANDIDATE_SIGNING_KEY_FILE="$key" node "$scope/source/tools/platformCandidate.mts" seal darwin-arm64 "$part" \
+        "$scope/staging/unsigned" "$scope/staging/unsigned.sha256" "$scope/sealed"
+done
+
+rm -f "$key"
+node --input-type=module - "$scratch" "$plan" <<'JS'
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { candidateKey } from './tools/platformCandidate.mts';
+import { runPlatformAcceptance } from './tools/verifyPlatformCandidate.mts';
+
+const [scratch, planFile] = process.argv.slice(2);
+const plan = JSON.parse(await readFile(planFile, 'utf8'));
+const publicKeyBase64 = process.env.CANDIDATE_PUBLIC_KEY_B64;
+const { fingerprint: signerFingerprint } = candidateKey(publicKeyBase64);
+const current = path.join(scratch, 'current/sealed');
+const previous = path.join(scratch, 'previous/sealed');
+
+async function trust(directory) {
+  const { manifestDigest } = JSON.parse(await readFile(path.join(directory, 'release-acceptance.json'), 'utf8'));
+
+  return { publicKeyBase64, signerFingerprint, manifestDigest };
+}
+
+const result = await runPlatformAcceptance(
+  'darwin-arm64', current, previous, plan, await trust(current), await trust(previous),
+);
+console.log(result);
+JS

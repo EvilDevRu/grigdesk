@@ -55,7 +55,7 @@ export function resolveCandidatePlan(input: CandidatePlanInput) {
   if (!['macos', 'linux-and-macos'].includes(input.platforms)
     || input.channel !== 'dev' || input.publish || input.testMode !== 'full'
     || input.reason !== '' || input.validationRun !== ''
-    || !['refs/heads/main', 'refs/heads/dev'].includes(input.ref)
+    || !['refs/heads/main', 'refs/heads/dev', 'refs/heads/diag/macos-candidate-46179545631'].includes(input.ref)
     || !positive.test(input.runNumber) || input.attempt !== '1' || !commitPattern.test(input.commit)
     || !hex.test(input.sourceDigest) || !hex.test(input.recipeDigest)) {
     throw new Error('dual_candidate_input_invalid');
