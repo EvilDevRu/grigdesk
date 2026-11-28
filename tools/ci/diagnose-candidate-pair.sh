@@ -32,7 +32,12 @@ console.log(Buffer.from(publicKey.export({ type: 'spki', format: 'pem' })).toStr
 JS
 )"
 
-for part in previous current; do
+parts=(previous current)
+if [ "$target" = darwin-arm64 ] && [ "${DIAGNOSTIC_PART:-}" = smoke ]; then
+    parts=(current)
+fi
+
+for part in "${parts[@]}"; do
     scope="$scratch/$part"
     mkdir -m 700 "$scope"
     node tools/platformCandidate.mts scope "$scope/source"
@@ -44,6 +49,12 @@ for part in previous current; do
 done
 
 rm -f "$key"
+if [ "$target" = darwin-arm64 ] && [ "${DIAGNOSTIC_PART:-}" = smoke ]; then
+    export GRIGDESK_DIAG_CANDIDATE_DIR="$scratch/current/sealed"
+    export NODE_TEST_MAX_RSS_MB=4096
+    exec /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 tests/server/macos-candidate-smoke.diag.mts
+fi
+
 cat > "$scratch/verify.js" <<'JS'
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';

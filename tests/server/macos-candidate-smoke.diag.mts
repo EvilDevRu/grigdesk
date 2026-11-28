@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test from 'node:test';
+
+import { platformFixture } from '../helpers/platformReleaseAcceptance.mts';
+
+test('Apple Silicon · signed server start, runtime identity and stop', async (t) => {
+  const box = await platformFixture(t, 'server');
+
+  await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
+  console.log('Signed candidate installed');
+
+  try {
+    const result = await box.ctl(['server', 'start', '--wait', '--json']);
+    const live = JSON.parse(result.stdout);
+    const api = await box.api('/api/system/runtime-identity');
+
+    assert.equal(live.running, true);
+    assert.equal(api.status, 200);
+    assert.equal(live.instanceId, api.body.instanceId);
+    console.log('Running', { kind: live.kind, process: live.process, launcher: live.launcher });
+    await box.ctl(['server', 'stop']);
+    assert.equal(JSON.parse((await box.ctl(['server', 'status', '--json'])).stdout).running, false);
+    console.log('Signed candidate stopped');
+  } catch (error) {
+    const log = await fs.readFile(path.join(box.root, 'update/server.log'), 'utf8').catch(() => '');
+
+    console.error('Startup diagnostic', log.split('\n').slice(-16).join('\n'));
+    throw error;
+  }
+});

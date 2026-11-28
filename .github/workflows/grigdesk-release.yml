@@ -5,7 +5,7 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current, linux, pair, linux-pair, gates]
+        options: [previous, current, linux, pair, linux-pair, gates, smoke]
         default: previous
 
 permissions:
@@ -106,7 +106,7 @@ jobs:
           git -C "$scope/source" checkout --detach "$GITHUB_SHA"
           node tools/ci/stage-platform-candidate.mts "$scope/source" "$scope/staging" "$DIAGNOSTIC_PART"
       - name: Локально подписанная пара для нативной приёмки
-        if: ${{ inputs.part == 'pair' }}
+        if: ${{ inputs.part == 'pair' || inputs.part == 'smoke' }}
         run: /bin/bash tools/ci/diagnose-candidate-pair.sh darwin-arm64
       - name: Печать причины отказа
         if: ${{ failure() }}
