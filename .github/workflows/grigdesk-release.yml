@@ -43,6 +43,13 @@ jobs:
         run: |
           mkdir -m 700 "$RUNNER_TEMP/candidate-work"
           node tools/ci/mac-candidate-bootstrap.mts compile "$RUNNER_TEMP/candidate-work/native"
+      - name: Проба снимка UID
+        run: |
+          if "$GRIGDESK_BUILD_PROCESS_HELPER" uid-census >/dev/null; then
+            echo 'UID census returned a complete snapshot'
+          else
+            echo "UID census exit: $?"
+          fi
       - name: Сборка предыдущего кандидата
         run: |
           scope="$RUNNER_TEMP/candidate-work/previous"

@@ -371,6 +371,9 @@ export async function runStages(input: {
           : (result.error as Error).message;
 
         await log.write(`\n[${stage.id}] ${detail}\n`);
+        if (result.error) await log.write(String(result.error) + '\n');
+        const stderr = (result.error as { stderr?: string } | undefined)?.stderr;
+        if (stderr) await log.write(stderr + '\n');
       }
 
       const status = reason === 124 ? 'failed' : reason !== null ? 'cancelled'

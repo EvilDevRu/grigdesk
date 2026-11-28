@@ -47,11 +47,13 @@ static enum probe_status read_process(pid_t pid, struct proc_bsdinfo *info)
             return PROBE_DEAD;
         }
 
+        fprintf(stderr, "read_process pid=%d size=%d errno=%d\n", pid, size, failure);
         return PROBE_UNKNOWN;
     }
 
     if (info->pbi_pid != (uint32_t)pid || info->pbi_uid != geteuid() || info->pbi_ruid != getuid()
         || info->pbi_start_tvsec == 0 || info->pbi_start_tvusec >= 1000000) {
+        fprintf(stderr, "read_process identity pid=%d pbi_pid=%u uid=%u/%u ruid=%u/%u time=%" PRIu64 ".%" PRIu64 "\n", pid, info->pbi_pid, info->pbi_uid, geteuid(), info->pbi_ruid, getuid(), info->pbi_start_tvsec, info->pbi_start_tvusec);
         return PROBE_UNKNOWN;
     }
 
@@ -306,6 +308,12 @@ static enum probe_status census_identity(const struct kinfo_proc *row, struct ce
         || before.pbi_pgid != after.pbi_pgid || before.pbi_ppid != after.pbi_ppid
         || after.pbi_pgid != (uint32_t)row->kp_eproc.e_pgid
         || after.pbi_ppid != (uint32_t)row->kp_eproc.e_ppid) {
+        fprintf(stderr, "census pid=%d sid=%d sid2=%d same_start=%d times=%" PRIu64 ".%" PRIu64 "/%lld.%d ppid=%u/%u/%d pgid=%u/%u/%d\n",
+            pid, sid, getsid(pid), same_start(&before, &after),
+            after.pbi_start_tvsec, after.pbi_start_tvusec,
+            (long long)row->kp_proc.p_starttime.tv_sec, (int)row->kp_proc.p_starttime.tv_usec,
+            before.pbi_ppid, after.pbi_ppid, row->kp_eproc.e_ppid,
+            before.pbi_pgid, after.pbi_pgid, row->kp_eproc.e_pgid);
         return PROBE_UNKNOWN;
     }
 
@@ -325,6 +333,7 @@ static struct census_row *collect_census(size_t *result_count)
     struct kinfo_proc *rows = read_census(&count);
 
     if (rows == NULL) {
+        fprintf(stderr, "read_census returned NULL errno=%d\n", errno);
         return NULL;
     }
 
@@ -360,6 +369,7 @@ static struct census_row *collect_census(size_t *result_count)
     free(rows);
 
     if (!self_seen) {
+        fprintf(stderr, "census self missing for pid=%d\n", getpid());
         free(live);
 
         return NULL;
