@@ -1,11 +1,17 @@
 #!/bin/bash
 set -euo pipefail
 
+target="$1"
 scratch="$RUNNER_TEMP/candidate-work/pair"
 mkdir -m 700 "$scratch" "$RUNNER_TEMP/candidate-plan"
 export GITHUB_ENV="$scratch/isolated-env"
 export GITHUB_OUTPUT="$scratch/isolated-output"
-export CANDIDATE_PLATFORMS=macos CANDIDATE_CHANNEL=dev CANDIDATE_PUBLISH=false CANDIDATE_TEST_MODE=full
+if [ "$target" = linux-x64 ]; then
+    export CANDIDATE_PLATFORMS=linux-and-macos
+else
+    export CANDIDATE_PLATFORMS=macos
+fi
+export CANDIDATE_CHANNEL=dev CANDIDATE_PUBLISH=false CANDIDATE_TEST_MODE=full
 
 plan="$RUNNER_TEMP/candidate-plan/candidate-plan.json"
 node tools/platformCandidate.mts plan "$plan"
@@ -33,18 +39,18 @@ for part in previous current; do
     version="$(jq -r --arg part "$part" '.plan[if $part == "previous" then "previous" else "candidate" end].version' "$plan")"
     CANDIDATE_PREVIOUS_VERSION="$version" node tools/ci/stage-platform-candidate.mts \
         "$scope/source" "$scope/staging" previous
-    CANDIDATE_SIGNING_KEY_FILE="$key" node "$scope/source/tools/platformCandidate.mts" seal darwin-arm64 "$part" \
+    CANDIDATE_SIGNING_KEY_FILE="$key" node "$scope/source/tools/platformCandidate.mts" seal "$target" "$part" \
         "$scope/staging/unsigned" "$scope/staging/unsigned.sha256" "$scope/sealed"
 done
 
 rm -f "$key"
-node --input-type=module - "$scratch" "$plan" <<'JS'
+cat > "$scratch/verify.js" <<'JS'
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { candidateKey } from './tools/platformCandidate.mts';
 import { runPlatformAcceptance } from './tools/verifyPlatformCandidate.mts';
 
-const [scratch, planFile] = process.argv.slice(2);
+const [scratch, planFile, platform] = process.argv.slice(2);
 const plan = JSON.parse(await readFile(planFile, 'utf8'));
 const publicKeyBase64 = process.env.CANDIDATE_PUBLIC_KEY_B64;
 const { fingerprint: signerFingerprint } = candidateKey(publicKeyBase64);
@@ -58,7 +64,21 @@ async function trust(directory) {
 }
 
 const result = await runPlatformAcceptance(
-  'darwin-arm64', current, previous, plan, await trust(current), await trust(previous),
+  platform, current, previous, plan, await trust(current), await trust(previous),
 );
 console.log(result);
 JS
+
+verify=( "$(command -v node)" --input-type=module - "$scratch" "$plan" "$target" )
+if [ "$target" = linux-x64 ]; then
+    sudo /usr/bin/unshare --net /bin/bash -euc '
+        /usr/sbin/ip link set lo up
+        uid=$1 gid=$2 runner_path=$3 runner_home=$4 public_key=$5
+        shift 5
+        exec /usr/bin/setpriv --reuid "$uid" --regid "$gid" --init-groups \
+            /usr/bin/env PATH="$runner_path" HOME="$runner_home" GRIGDESK_ACCEPTANCE_NETNS=1 \
+            CANDIDATE_PUBLIC_KEY_B64="$public_key" "$@"
+    ' bash "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$CANDIDATE_PUBLIC_KEY_B64" "${verify[@]}" < "$scratch/verify.js"
+else
+    "${verify[@]}" < "$scratch/verify.js"
+fi

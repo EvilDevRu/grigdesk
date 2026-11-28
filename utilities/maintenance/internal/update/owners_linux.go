@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -19,19 +20,17 @@ import (
 
 func processPath(pid int) (string, string, error) {
 	dir := "/proc/" + strconv.Itoa(pid)
-	info, err := os.Stat(dir)
-	if err != nil {
+	if err := localProcessDirectory(dir); err != nil {
 		return "", "", err
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !ok || int(stat.Uid) != os.Getuid() {
-		return "", "", os.ErrPermission
 	}
 	exe, err := os.Readlink(filepath.Join(dir, "exe"))
 	if err != nil {
 		return "", "", err
 	}
 	if !strings.Contains(exe, "/.mount_") {
+		if image := extractedAppImage(pid, exe); image != "" {
+			return exe, image, nil
+		}
 		return exe, exe, nil
 	}
 	file, err := os.Open(filepath.Join(dir, "environ"))
@@ -55,6 +54,51 @@ func processPath(pid int) (string, string, error) {
 		return exe, image, err
 	}
 	return exe, exe, nil
+}
+
+func localProcessDirectory(dir string) error {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return err
+	}
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok || int(stat.Uid) != os.Getuid() {
+		return os.ErrPermission
+	}
+	return nil
+}
+
+// У type-2 в режиме extract-and-run исходный AppImage ждёт своего дочернего окна.
+// Принадлежность подтверждает удержанный ядром inode родителя, а не переменная окружения.
+func extractedAppImage(pid int, executable string) string {
+	directory := filepath.Base(filepath.Dir(executable))
+	digest, found := strings.CutPrefix(directory, "appimage_extracted_")
+	if filepath.Base(executable) != "grigdesk" || !found || len(digest) != 32 {
+		return ""
+	}
+	if _, err := hex.DecodeString(digest); err != nil {
+		return ""
+	}
+	parent := processParent(pid)
+	start, dead := processidentity.Start(parent)
+	if parent <= 1 || dead || start == "" {
+		return ""
+	}
+	dir := "/proc/" + strconv.Itoa(parent)
+	if localProcessDirectory(dir) != nil {
+		return ""
+	}
+	parentExe := filepath.Join(dir, "exe")
+	image, err := os.Readlink(parentExe)
+	if err != nil || !filepath.IsAbs(image) || filepath.Clean(image) != image ||
+		filepath.Base(image) != "GrigDesk" || !matchesHeldAppImage(parentExe, image) {
+		return ""
+	}
+	current, dead := processidentity.Start(parent)
+	if dead || current != start || processParent(pid) != parent {
+		return ""
+	}
+	return image
 }
 
 // heldAppImage подтверждает файл, удержанный проверенным fd запуска.

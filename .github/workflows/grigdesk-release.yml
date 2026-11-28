@@ -5,7 +5,7 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current, linux, pair]
+        options: [previous, current, linux, pair, linux-pair]
         default: previous
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   macos_verify:
-    if: ${{ inputs.part != 'linux' }}
+    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' }}
     name: Диагностика сборки Apple Silicon
     runs-on: macos-15
     timeout-minutes: 90
@@ -107,7 +107,7 @@ jobs:
           node tools/ci/stage-platform-candidate.mts "$scope/source" "$scope/staging" "$DIAGNOSTIC_PART"
       - name: Локально подписанная пара для нативной приёмки
         if: ${{ inputs.part == 'pair' }}
-        run: /bin/bash tools/ci/diagnose-macos-pair.sh
+        run: /bin/bash tools/ci/diagnose-candidate-pair.sh darwin-arm64
       - name: Печать причины отказа
         if: ${{ failure() }}
         run: |
@@ -173,3 +173,35 @@ jobs:
               /usr/bin/env PATH="$runner_path" HOME="$runner_home" GRIGDESK_ACCEPTANCE_NETNS=1 "$@"
           ' bash "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$(command -v node)" \
             tools/ci/diagnose-linux-candidate.mts "$RUNNER_TEMP"
+
+  linux_pair:
+    if: ${{ inputs.part == 'linux-pair' }}
+    name: Диагностика подписанной пары Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: go.sum
+      - name: Среда сборки и проверки Linux
+        run: |
+          bash tools/ci/provision-ubuntu.sh --disposable-environment
+          sudo apt-get install -y --no-install-recommends xvfb xauth libfuse2t64 iproute2 strace
+          mkdir -m 700 "$RUNNER_TEMP/candidate-work"
+      - name: Подписанная пара и офлайн-обновление
+        run: /bin/bash tools/ci/diagnose-candidate-pair.sh linux-x64
+      - name: Журнал диагностики пары
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate-linux-pair-diagnostic
+          if-no-files-found: ignore
+          retention-days: 3
+          path: ${{ runner.temp }}/candidate-work/pair/*/staging/build.log
