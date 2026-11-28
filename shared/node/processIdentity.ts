@@ -525,6 +525,30 @@ async function runDarwinBuildProbe(args: string[], signal: AbortSignal, maxBuffe
 }
 
 /**
+ * Читает ограниченное число байтов через openat, удерживая каждый каталог.
+ * Использует тот же проверенный инструмент для сборки и установленного runtime.
+ */
+export async function readDarwinContainedText(root: string, relative: string,
+  limit: number): Promise<string | null> {
+  if (!configuredHelper) {
+    await configureDarwinBuildProcessHelper();
+  }
+
+  const byteLimit = (limit + 1) * 4;
+  const content = await runDarwinBuildProbe(
+    ['read-contained-text', root, relative, String(byteLimit)], AbortSignal.timeout(5000), byteLimit,
+  ).catch((error: unknown) => {
+    if ((error as { code?: unknown })?.code === 3) {
+      return null;
+    }
+
+    throw error;
+  });
+
+  return content === null || content.includes('\0') ? null : content.slice(0, limit + 1);
+}
+
+/**
  * Native census возвращает только свои PID с точно ожидаемым executable.
  * Плохой либо неполный ответ считается неразрешимым владельцем.
  */
