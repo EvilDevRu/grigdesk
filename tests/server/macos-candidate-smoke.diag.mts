@@ -37,3 +37,35 @@ test('Apple Silicon · signed server start, runtime identity and stop', async (t
     throw error;
   }
 });
+
+import {
+  configureDecisionApi, macosRuntimePinFixture, prepareRuntime, seedRuntimePinGate,
+} from '../helpers/macosRuntimePinFixture.mts';
+import {
+  verifyPackagedEngineExternalLease, verifyPackagedEngineStatusChannel,
+} from '../helpers/macosFactoryEngineAcceptance.mts';
+import { verifyFactoryLaunchRecovery } from '../helpers/macosFactoryDrainAcceptance.mts';
+
+for (const probe of ['status', 'external-lease', 'bootstrap'] as const) {
+  test('Apple Silicon · packaged factory ' + probe, async (t) => {
+    const box = await platformFixture(t, 'server');
+    await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
+    const pointer = await box.state('current.json');
+    const binary = path.join(box.root, pointer.server, 'bin/grigdesk-server');
+    const { runtimeRoot, packageId } = await prepareRuntime(box, binary);
+    const directory = await fs.mkdtemp(path.join(box.homeRoot, 'engine-' + probe + '-'));
+    const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
+
+    if (probe === 'status') {
+      await seedRuntimePinGate(fixture);
+      await verifyPackagedEngineStatusChannel(fixture);
+    } else if (probe === 'external-lease') {
+      await verifyPackagedEngineExternalLease(fixture);
+    } else {
+      await seedRuntimePinGate(fixture);
+      await configureDecisionApi(box, fixture);
+      await box.ctl(['server', 'start', '--wait']);
+      await verifyFactoryLaunchRecovery(box, fixture, binary);
+    }
+  });
+}

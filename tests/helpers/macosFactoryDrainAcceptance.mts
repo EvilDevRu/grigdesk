@@ -414,48 +414,36 @@ export async function verifyFactoryLaunchRecovery(box: Installed, fixture: Fixtu
   const { controlRoot, stateRoot, profile } = fixture.identity;
   const task = '74';
   const script = fileURLToPath(new URL('./macosFactoryLaunchProbe.cjs', import.meta.url));
-  const physical = fixture.runtime.engineBin;
-  const input = await fs.readFile(physical, 'utf8');
-  const hook = 'set -uo pipefail\n';
   const directory = path.dirname(controlRoot);
   const sentinel = path.join(directory, 'started-engine');
   const release = path.join(directory, 'release-engine');
+  const bootstrap = path.join(directory, 'bootstrap-fixture.sh');
   const projection = path.join(stateRoot, `t${task}.pipeline`);
   const original = await box.api('/api/system/runtime-identity');
 
   assert.equal(original.status, 200);
-  assert.ok(input.includes(hook));
-
-  for (const file of [sentinel, release]) {
-    assert.match(file, /^\/[\w./-]+$/u);
-  }
-
-  const holdInitialEngine = [
-    `if [[ "\${1:-}" == '${task}' && "\${2:-}" == start ]]; then`,
-    `  printf '%s' "$$" > '${sentinel}' || exit 78`,
-    `  while [[ ! -e '${release}' ]] && (( SECONDS < 90 )); do /bin/sleep 0.1; done`,
-    '  exit 0',
-    'fi',
+  await fs.writeFile(bootstrap, [
+    'set -eu',
+    'printf \'%s\' "$$" > "$1"',
+    'while [[ ! -e "$2" ]] && (( SECONDS < 90 )); do /bin/sleep 0.1; done',
     '',
-  ].join('\n');
+  ].join('\n'), { flag: 'wx', mode: 0o600 });
 
-  const blocked = () => input.replace(hook, () => hook + holdInitialEngine);
-  const { stdout } = await withRuntimePinFault(physical, blocked,
-    () => execute(fixture.runtime.node, [script, JSON.stringify({
-      binary,
-      payload: path.join(fixture.runtime.runtimeRoot, 'server/payload.cjs'),
-      sentinel,
-      input: {
-        task,
-        attempt: null,
-        dispatch: null,
-        controlRoot,
-        command: fixture.env.FACTORY_DARWIN_BASH,
-        args: [physical, task, 'start', '--profile', profile],
-        env: fixture.env,
-        logFile: path.join(directory, 'launch.log'),
-      },
-    })], { env: fixture.env, timeout: 30_000 }));
+  const { stdout } = await execute(fixture.runtime.node, [script, JSON.stringify({
+    binary,
+    payload: path.join(fixture.runtime.runtimeRoot, 'server/payload.cjs'),
+    sentinel,
+    input: {
+      task,
+      attempt: null,
+      dispatch: null,
+      controlRoot,
+      command: fixture.env.FACTORY_DARWIN_BASH,
+      args: [bootstrap, sentinel, release],
+      env: fixture.env,
+      logFile: path.join(directory, 'launch.log'),
+    },
+  })], { env: fixture.env, timeout: 30_000 });
   const live = JSON.parse(stdout);
 
   assert.match(live.launchId, /^[a-f0-9-]{36}$/u);
