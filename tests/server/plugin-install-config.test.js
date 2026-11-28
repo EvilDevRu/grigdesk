@@ -65,12 +65,14 @@ test('CFG1: config defaults/overrides, safe paths и VERSION проверяют�
   assert.equal(config.userPluginsDir, selected.userPluginsDir);
   assert.equal(config.userPluginsDataDir, selected.userPluginsDataDir);
   assert.equal(config.pluginInstallsStatePath, selected.pluginInstallsStatePath);
-  await writeFile(path.join(root, 'VERSION'), '1.2.3\n');
-  assert.deepEqual(await readPluginInstallConfiguration(selected), {
-    pluginsDir: selected.userPluginsDir,
-    statePath: selected.pluginInstallsStatePath,
-    grigDeskVersion: '1.2.3',
-  });
+  for (const productVersion of ['1.2.3', '1.2.3-dev.167']) {
+    await writeFile(path.join(root, 'VERSION'), `${productVersion}\n`);
+    assert.deepEqual(await readPluginInstallConfiguration(selected), {
+      pluginsDir: selected.userPluginsDir,
+      statePath: selected.pluginInstallsStatePath,
+      grigDeskVersion: '1.2.3',
+    });
+  }
 
   for (const patch of [
     { userPluginsDataDir: path.join(selected.userPluginsDir, 'data') },
@@ -88,8 +90,10 @@ test('CFG1: config defaults/overrides, safe paths и VERSION проверяют�
     userPluginsDataDir: path.join(root, 'link/data') }));
   await assert.rejects(readPluginInstallConfiguration({ ...selected,
     pluginInstallsStatePath: path.join(root, 'link/install.json') }));
-  await writeFile(path.join(root, 'VERSION'), 'invalid');
-  await assert.rejects(readPluginInstallConfiguration(selected));
+  for (const productVersion of ['invalid', '1.2.3-dev.01', '1.2.3-beta.1']) {
+    await writeFile(path.join(root, 'VERSION'), productVersion);
+    await assert.rejects(readPluginInstallConfiguration(selected), /VERSION содержит некорректную версию/);
+  }
   assert.equal(await lstat(selected.userPluginsDir).catch(() => null), null, 'не создан owner/work root');
   assert.equal(await lstat(selected.userPluginsDataDir).catch(() => null), null);
   assert.equal(await lstat(selected.pluginInstallsStatePath).catch(() => null), null);

@@ -103,6 +103,9 @@ Origin сборщика и publisher согласован через RELEASE_SIT
 Apple Silicon использует `macos-15`, свой Node pin и формулы из `tools/ci/Brewfile.macos`.
 До изоляции сборщик проверяет версию Go и переносит каталог закреплённого Go в PATH
 кандидата. На Apple Silicon он идёт перед каталогами инструментов Homebrew.
+При сбое сборки кандидата Actions сохраняет журналы сборки и запуска серверного
+бинарника, если они успели появиться, и квитанцию рецепта. Эти артефакты относятся
+к шагу сборки до получения ключа подписи.
 
 В GitHub Environment `platform-candidate` хранится ключ Ed25519
 `CANDIDATE_SIGNING_KEY` и его публичный canonical SPKI PEM в Base64

@@ -2,8 +2,8 @@ import { constants } from 'node:fs';
 import { lstat, open } from 'node:fs/promises';
 import path from 'node:path';
 
+import { parseProductVersion } from '../../../../shared/runtime/productReleaseVersion.ts';
 import type { GrigDeskConfig } from '../../config.ts';
-import { parseSemVer } from '../releaseCommon.ts';
 
 export type PluginInstallConfiguration = Pick<GrigDeskConfig,
   'rootDir' | 'userPluginsDir' | 'userPluginsDataDir' | 'pluginInstallsStatePath'>;
@@ -56,11 +56,14 @@ export async function readPluginInstallConfiguration(config: PluginInstallConfig
     const buffer = Buffer.alloc(4097);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
 
-    grigDeskVersion = buffer.subarray(0, bytesRead).toString('utf8').trim();
+    const version = parseProductVersion(buffer.subarray(0, bytesRead).toString('utf8').trim());
 
-    if (bytesRead > 4096 || !parseSemVer(grigDeskVersion)) {
+    if (bytesRead > 4096 || !version) {
       throw new TypeError('VERSION содержит некорректную версию GrigDesk.');
     }
+
+    // Минимальная версия в манифестах пакетов использует стабильную тройку X.Y.Z.
+    grigDeskVersion = `${version.major}.${version.minor}.${version.patch}`;
   } finally {
     await handle.close();
   }

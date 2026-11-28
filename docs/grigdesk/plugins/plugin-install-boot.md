@@ -1,7 +1,9 @@
 # Конфигурация и boot установки плагинов
 
 Для пользовательских плагинов приложение создаёт PluginInstallService и передаёт его модулю плагинов. Версия
-берётся из bounded обычного VERSION; reservedIds — полный SYSTEM. Installer recovery
+берётся из небольшого обычного файла `VERSION`. Boot принимает стабильный `X.Y.Z` и
+нумерованный `X.Y.Z-dev.N`. Для сравнения с минимальной версией в манифестах плагинов
+и драйверов БД используется базовый `X.Y.Z`. ReservedIds охватывает весь SYSTEM. Installer recovery
 выполняется до user scan/import, runtime связывается до обслуживания install API.
 OnClose ждёт весь installer lifetime и durable callbacks до выхода процесса.
 [Драйверы БД](db-engine-install.md) используют отдельный экземпляр того же сервиса со своими путями.

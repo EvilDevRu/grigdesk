@@ -726,6 +726,7 @@ jobs:
       - name: Рабочий каталог кандидата
         run: mkdir -m 700 "$RUNNER_TEMP/candidate-work"
       - name: Сборка двух версий без ключа подписи
+        id: stage
         run: |
           for part in previous current; do
             scope="$RUNNER_TEMP/candidate-work/$part"
@@ -733,6 +734,17 @@ jobs:
             node tools/platformCandidate.mts scope "$scope/source"
             node tools/ci/stage-platform-candidate.mts "$scope/source" "$scope/staging" "$part"
           done
+      - name: Диагностика сбоя сборки Linux
+        if: ${{ failure() && steps.stage.conclusion == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate-linux-build-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 5
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/candidate-work/*/staging/build.log
+            ${{ runner.temp }}/candidate-work/*/staging/receipts/pipeline-*.json
+            ${{ runner.temp }}/candidate-work/*/staging/unsigned/build/s22-*-smoke.log
       - name: Подпись проверенного staging
         id: seal
         env:
@@ -920,6 +932,7 @@ jobs:
         id: native_tools
         run: node tools/ci/mac-candidate-bootstrap.mts compile "$RUNNER_TEMP/candidate-work/native"
       - name: Сборка двух версий без ключа подписи
+        id: stage
         run: |
           for part in previous current; do
             scope="$RUNNER_TEMP/candidate-work/$part"
@@ -927,6 +940,17 @@ jobs:
             node tools/platformCandidate.mts scope "$scope/source"
             node tools/ci/stage-platform-candidate.mts "$scope/source" "$scope/staging" "$part"
           done
+      - name: Диагностика сбоя сборки macOS
+        if: ${{ failure() && steps.stage.conclusion == 'failure' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: candidate-macos-build-failure-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 5
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/candidate-work/*/staging/build.log
+            ${{ runner.temp }}/candidate-work/*/staging/receipts/pipeline-*.json
+            ${{ runner.temp }}/candidate-work/*/staging/unsigned/build/s22-*-smoke.log
       - name: Устойчивый результат source runtime pin
         id: source_pin
         run: |
