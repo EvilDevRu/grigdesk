@@ -135,6 +135,8 @@ test('Проверка готового macOS кандидата', { timeout: 4_
       await fs.copyFile(path.join(input.candidate, name), path.join(directory, name));
     }
 
+    await fs.chmod(path.join(directory, 'server.tar.gz'), 0o600);
+
     const changed = await fs.open(path.join(directory, 'server.tar.gz'), 'r+');
 
     try {

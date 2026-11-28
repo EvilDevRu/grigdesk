@@ -210,6 +210,7 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
   });
 
   const artifacts = {} as ReleasePayload['artifacts'];
+  const tar = platform.os === 'darwin' ? '/opt/homebrew/opt/gnu-tar/bin/gtar' : 'tar';
 
   for (const component of ['desktop', 'server', 'control'] as const) {
     const directory = path.join(work, component);
@@ -222,10 +223,8 @@ export async function stageInstalledBundle(options: BundleOptions, work: string)
     const inventory = entries.map(({ type: _type, ...file }) => file);
     const archive = path.join(work, `${component}.tar.gz`);
 
-    await execute('tar', ['--format=ustar', '-czf', archive, '-C', directory,
-      '--', ...inventory.map((file) => file.path)], {
-      env: { ...env, ...(platform.os === 'darwin' ? { COPYFILE_DISABLE: '1' } : {}) },
-    });
+    await execute(tar, ['--format=ustar', '-czf', archive, '-C', directory,
+      '--', ...inventory.map((file) => file.path)], { env });
 
     const artifact: ReleaseArtifact = {
       url: `${origin.origin}/${releasePath}/${version}/${component}.tar.gz`,

@@ -50,15 +50,21 @@ async function runLinuxOfflineAcceptance(args: string[], env: NodeJS.ProcessEnv,
 
   const trace = path.join(temp, 'network.log');
 
-  await run('/usr/bin/strace', ['-f', '-q', '-e', 'trace=connect,sendto,sendmsg,sendmmsg',
+  await run('/usr/bin/strace', ['-f', '-q', '-e', 'trace=connect,sendto,sendmsg,sendmmsg,execve',
     '-o', trace, '--', '/usr/bin/xvfb-run', '-a', '/bin/bash', ...args], {
     ...env, APPIMAGE_EXTRACT_AND_RUN: '1',
   });
 
   const lines = createInterface({ input: createReadStream(trace), crlfDelay: Infinity });
   let loopbackSeen = false;
+  const commands = new Map<string, string>();
 
   for await (const line of lines) {
+    const command = /^(\d+)\s+execve\("([^"]+)"/u.exec(line);
+    if (command) {
+      commands.set(command[1]!, path.basename(command[2]!));
+    }
+
     const addresses = line.matchAll(/sa_family=AF_INET(6)?[, ]([^}]+)/gu);
 
     for (const [, ipv6, address] of addresses) {
@@ -67,6 +73,10 @@ async function runLinuxOfflineAcceptance(args: string[], env: NodeJS.ProcessEnv,
         : /inet_addr\("127\.(?:\d{1,3}\.){2}\d{1,3}"\)/u.test(address!);
 
       if (!loopback) {
+        const syscall = /^(\d+)\s+(\w+)/u.exec(line);
+        console.error(JSON.stringify({
+          pid: syscall?.[1], call: syscall?.[2], program: commands.get(syscall?.[1] ?? ''), address,
+        }));
         throw new Error('candidate_linux_outbound_attempt');
       }
 

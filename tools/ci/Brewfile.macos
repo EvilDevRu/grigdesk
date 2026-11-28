@@ -1,6 +1,7 @@
 brew "bash"
 brew "coreutils"
 brew "gnu-sed"
+brew "gnu-tar"
 brew "findutils"
 brew "grep"
 brew "jq"

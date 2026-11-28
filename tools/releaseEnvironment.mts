@@ -151,6 +151,7 @@ async function darwinDependencyChecks(probes: EnvironmentProbes, record: CheckRe
   const { darwinEngineFormulas } = await import('../server/src/lib/factoryDarwinRuntime.ts');
   const formulas = [...darwinEngineFormulas,
     ['ffmpeg', 'bin', ['ffmpeg', 'ffprobe']], ['ripgrep', 'bin', ['rg']],
+    ['gnu-tar', 'bin', ['gtar']],
   ] as const;
 
   for (const [formula, directory, commands] of formulas) {
