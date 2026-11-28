@@ -744,7 +744,7 @@ jobs:
           path: |
             ${{ runner.temp }}/candidate-work/*/staging/build.log
             ${{ runner.temp }}/candidate-work/*/staging/receipts/pipeline-*.json
-            ${{ runner.temp }}/candidate-work/*/staging/unsigned/build/s22-*-smoke.log
+            ${{ runner.temp }}/candidate-work/*/staging/unsigned/build/s22-*.log
       - name: Подпись проверенного staging
         id: seal
         env:
@@ -950,7 +950,7 @@ jobs:
           path: |
             ${{ runner.temp }}/candidate-work/*/staging/build.log
             ${{ runner.temp }}/candidate-work/*/staging/receipts/pipeline-*.json
-            ${{ runner.temp }}/candidate-work/*/staging/unsigned/build/s22-*-smoke.log
+            ${{ runner.temp }}/candidate-work/*/staging/unsigned/build/s22-*.log
       - name: Устойчивый результат source runtime pin
         id: source_pin
         run: |

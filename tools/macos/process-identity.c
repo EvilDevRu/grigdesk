@@ -379,8 +379,60 @@ static struct census_row *collect_census(size_t *result_count)
     return live;
 }
 
+/* XNU PROC_PIDUNIQIDENTIFIERINFO, см. bsd/sys/proc_info_private.h. */
+struct process_generation {
+    uint8_t executable_uuid[16];
+    uint64_t id;
+    uint64_t parent_id;
+    int32_t version;
+    int32_t original_parent_version;
+    uint64_t reserved[2];
+};
+
+static bool read_generation(pid_t pid, struct process_generation *generation)
+{
+    const int unique_identifier_info = 17;
+    _Static_assert(sizeof(*generation) == 56, "process generation ABI");
+
+    return proc_pidinfo(pid, unique_identifier_info, 0, generation, sizeof(*generation))
+        == (int)sizeof(*generation) && generation->id != 0;
+}
+
+/* Читающая операция XNU CS_OPS_STATUS, недоступная в заголовках SDK. */
+extern int csops(pid_t pid, unsigned int operation, void *data, size_t size);
+
+static bool apple_platform_binary(pid_t pid)
+{
+    const unsigned int cs_ops_status = 0;
+    const uint32_t cs_valid = 0x00000001;
+    const uint32_t cs_platform_binary = 0x04000000;
+    const uint32_t required = cs_valid | cs_platform_binary;
+    uint32_t status = 0;
+
+    return csops(pid, cs_ops_status, &status, sizeof(status)) == 0 && (status & required) == required;
+}
+
+/* Версия исходного родителя отличает службу launchd от усыновлённого потомка. */
+static bool independent_system_service(const struct census_row *row, const struct process_generation *launchd)
+{
+    if (row->info.pbi_ppid != 1) {
+        return false;
+    }
+
+    const pid_t pid = (pid_t)row->info.pbi_pid;
+    struct proc_bsdinfo confirmed;
+    struct process_generation before, after;
+
+    return read_generation(pid, &before) && before.parent_id == launchd->id
+        && before.original_parent_version == launchd->version && apple_platform_binary(pid)
+        && read_generation(pid, &after) && after.id == before.id
+        && memcmp(after.executable_uuid, before.executable_uuid, sizeof(after.executable_uuid)) == 0
+        && read_effective_uid_process(pid, &confirmed) == PROBE_OK
+        && same_start(&row->info, &confirmed) && confirmed.pbi_ppid == 1 && getsid(pid) == row->sid;
+}
+
 /*
- * Отдаёт только полный census. Ни argv, ни пути процессов в JSON не попадают.
+ * Отдаёт только полный census. Свойства подписи и поколения остаются внутри helper.
  */
 static enum probe_status print_census(void)
 {
@@ -390,14 +442,19 @@ static enum probe_status print_census(void)
         return PROBE_UNKNOWN;
     }
 
+    struct process_generation launchd;
+    const bool launchd_known = read_generation(1, &launchd);
+
     putchar('[');
 
     for (size_t index = 0; index < length; index++) {
         const struct proc_bsdinfo *info = &live[index].info;
 
-        printf("%s{\"pid\":%u,\"ppid\":%u,\"pgid\":%u,\"sid\":%d,\"starttime\":\"%" PRIu64 "%06" PRIu64 "\"}",
+        printf("%s{\"pid\":%u,\"ppid\":%u,\"pgid\":%u,\"sid\":%d,\"starttime\":\"%" PRIu64 "%06" PRIu64 "\"%s}",
             index == 0 ? "" : ",", info->pbi_pid, info->pbi_ppid, info->pbi_pgid, live[index].sid,
-            info->pbi_start_tvsec, info->pbi_start_tvusec);
+            info->pbi_start_tvsec, info->pbi_start_tvusec,
+            launchd_known && independent_system_service(&live[index], &launchd)
+                ? ",\"systemService\":true" : "");
     }
 
     free(live);
