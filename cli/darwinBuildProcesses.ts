@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import type { Writable } from 'node:stream';
 
@@ -119,9 +119,14 @@ async function finishDarwinBuildProcesses(input: {
 }): Promise<boolean> {
   const signalled = new Set<string>();
   let previous = '';
+  let lastDiagnostic = '';
+  let failures = 0;
 
   while (!input.signal.aborted) {
-    const rows = await readDarwinProcessCensus(input.signal).catch(() => null);
+    const rows = await readDarwinProcessCensus(input.signal).catch((error) => {
+      if (++failures <= 4) console.error('cleanup census failed', error);
+      return null;
+    });
 
     if (!rows) {
       previous = '';
@@ -129,6 +134,19 @@ async function finishDarwinBuildProcesses(input: {
       const { owned, unknown } = classifyDarwinBuildProcesses(
         rows, input.baseline, input.observed, input.root,
       );
+
+      const diag = JSON.stringify({ childExited: input.childExited(), root: input.root, owned, unknown });
+      if (diag !== lastDiagnostic) {
+        console.error('cleanup census', diag);
+        if (unknown.length) {
+          try {
+            console.error(execFileSync('/bin/ps',
+              ['-p', unknown.map(({ pid }) => pid).join(','), '-o', 'pid=,ppid=,uid=,ruid=,comm='],
+              { encoding: 'utf8', timeout: 500 }));
+          } catch {}
+        }
+        lastDiagnostic = diag;
+      }
 
       for (const row of owned) {
         input.observed.set(row.pid, row);
