@@ -462,6 +462,79 @@ static enum probe_status print_census(void)
     return puts("]") < 0 ? PROBE_UNKNOWN : PROBE_OK;
 }
 
+/* openat удерживает родителей даже при конкурентной замене подкаталога. */
+static enum probe_status read_contained_text(const char *root, char *relative, const char *limit)
+{
+    char *end = NULL;
+    errno = 0;
+    const unsigned long length = strtoul(limit, &end, 10);
+
+    if (errno || end == limit || *end || length > 4 * (1048576 + 1) || root[0] != '/') {
+        return PROBE_USAGE;
+    }
+
+    int directory = open(root, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+
+    if (directory < 0) {
+        return PROBE_UNKNOWN;
+    }
+
+    char *name = relative;
+    for (;;) {
+        char *next = strchr(name, '/');
+        if (next != NULL) {
+            *next++ = '\0';
+        }
+        if (*name == '\0' || strcmp(name, ".") == 0 || strcmp(name, "..") == 0 || strchr(name, '\\')) {
+            close(directory);
+            return PROBE_DEAD;
+        }
+
+        const int descriptor = openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC
+            | (next ? O_DIRECTORY : O_NONBLOCK));
+        const int failure = errno;
+        close(directory);
+
+        if (descriptor < 0) {
+            return failure == ENOENT || failure == ENOTDIR || failure == ELOOP ? PROBE_DEAD : PROBE_UNKNOWN;
+        }
+        directory = descriptor;
+        if (next == NULL) {
+            break;
+        }
+        name = next;
+    }
+
+    struct stat info;
+    enum probe_status result = PROBE_OK;
+    if (fstat(directory, &info) != 0) {
+        result = PROBE_UNKNOWN;
+    } else if (!S_ISREG(info.st_mode)) {
+        result = PROBE_DEAD;
+    } else {
+        char buffer[8192];
+        size_t remaining = length;
+        while (remaining > 0) {
+            const size_t wanted = remaining < sizeof(buffer) ? remaining : sizeof(buffer);
+            const ssize_t bytes = read(directory, buffer, wanted);
+            if (bytes < 0 && errno == EINTR) {
+                continue;
+            }
+            if (bytes < 0 || (bytes > 0 && fwrite(buffer, 1, (size_t)bytes, stdout) != (size_t)bytes)) {
+                result = PROBE_UNKNOWN;
+                break;
+            }
+            if (bytes == 0) {
+                break;
+            }
+            remaining -= (size_t)bytes;
+        }
+    }
+    close(directory);
+
+    return fflush(stdout) == EOF ? PROBE_UNKNOWN : result;
+}
+
 /*
  * Сигнал адресуется одному участнику стадии. UID, поколение PID и принадлежность
  * сессии и группе проверяются в том же вызове непосредственно перед сигналом.
@@ -1217,6 +1290,10 @@ int main(int argc, char **argv)
 
     if (argc == 2 && strcmp(argv[1], "uid-census") == 0) {
         return print_census();
+    }
+
+    if (argc == 5 && strcmp(argv[1], "read-contained-text") == 0) {
+        return read_contained_text(argv[2], argv[3], argv[4]);
     }
 
     if (argc == 2 && strcmp(argv[1], "quiesce-bound-runner") == 0) {

@@ -62,6 +62,32 @@ jobs:
             ['identity', String(foreign[0])], { stdio: 'ignore' }), { status: 74 });
           console.log('UID census and targeted ownership checks passed');
           JS
+      - name: Проба чтения через openat
+        run: |
+          node --input-type=module - <<'JS'
+          import assert from 'node:assert/strict';
+          import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+          import { tmpdir } from 'node:os';
+          import path from 'node:path';
+          import { readContainedText } from './shared/node/readContainedText.ts';
+          const fixture = await mkdtemp(path.join(tmpdir(), 'grigdesk-openat-'));
+          try {
+            const docs = path.join(fixture, 'docs');
+            await mkdir(docs);
+            await writeFile(path.join(docs, 'guide'), 'справка');
+            await writeFile(path.join(docs, 'binary'), Buffer.from([65, 0, 66]));
+            await symlink(docs, path.join(fixture, 'linked'));
+            await symlink('guide', path.join(docs, 'alias'));
+            assert.equal(await readContainedText(fixture, 'docs/guide', 3), 'спра');
+            assert.equal(await readContainedText(fixture, 'docs/binary', 16), null);
+            assert.equal(await readContainedText(fixture, 'docs/alias', 16), null);
+            assert.equal(await readContainedText(fixture, 'linked/guide', 16), null);
+            assert.equal(await readContainedText(fixture, '../outside', 16), null);
+            console.log('Bounded UTF-8 read and symlink refusals passed');
+          } finally {
+            await rm(fixture, { recursive: true });
+          }
+          JS
       - name: Сборка предыдущего кандидата
         run: |
           scope="$RUNNER_TEMP/candidate-work/previous"
