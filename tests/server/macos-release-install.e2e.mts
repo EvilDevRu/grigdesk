@@ -204,6 +204,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     await box.install(input.candidate);
 
     const pointer = await box.state('current.json');
+    const serverBin = path.join(box.root, pointer.server, 'bin');
     const inventory = [
       ['grigdesk-server', ['--runtime-info', '--json']],
       ['tracker', ['--version']],
@@ -211,7 +212,6 @@ test('Проверка готового macOS кандидата', { timeout: 4_
       ['routes', ['--version']],
       ['voice', ['version']],
       ['grigdesk-relay', ['--version']],
-      ['deepseek', ['--runtime-info', '--json']],
     ] as const;
     const env = {
       ...box.env,
@@ -220,7 +220,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     };
 
     for (const [file, argv] of inventory) {
-      const binary = path.join(box.root, pointer.server, 'bin', file);
+      const binary = path.join(serverBin, file);
       const { stdout } = await execute('/usr/bin/file', ['-b', binary], { env });
 
       assert.match(stdout, /Mach-O.*arm64/u);
@@ -239,6 +239,8 @@ test('Проверка готового macOS кандидата', { timeout: 4_
         assert.match(version.stdout, /darwin arm64/u);
       }
     }
+
+    await assert.rejects(fs.lstat(path.join(serverBin, 'deepseek')), { code: 'ENOENT' });
 
     const desktop = await execute(path.join(box.bin, 'grigdesk'), ['--grigdesk-release-probe'], {
       env,

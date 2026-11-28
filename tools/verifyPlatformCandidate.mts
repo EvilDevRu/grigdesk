@@ -8,6 +8,7 @@ import { createInterface } from 'node:readline';
 
 import type { CandidatePlan, CandidatePlatform, CandidateVerification } from './platformCandidate.mts';
 import { checkRuntimePinOutcomes, readRuntimePinJson } from './ci/runtimePinEvidence.mts';
+import { resolveReleaseGoDirectory } from './releaseEnvironment.mts';
 import { removePrivateTree } from '../shared/node/files.ts';
 
 interface InputTrust {
@@ -111,6 +112,12 @@ export async function runPlatformAcceptance(
 ): Promise<CandidateVerification> {
   const darwin = platform === 'darwin-arm64';
   const prefix = darwin ? 'MACOS_' : 'LINUX_';
+  const toolDirectories = [path.dirname(process.execPath)];
+
+  if (darwin) {
+    toolDirectories.push(await resolveReleaseGoDirectory());
+  }
+
   const temp = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'gd-acceptance-'));
   const reports = path.join(temp, 'pin');
   const report = path.join(temp, 'platform.json');
@@ -118,7 +125,7 @@ export async function runPlatformAcceptance(
   await fs.mkdir(reports, { mode: 0o700 });
 
   const env: NodeJS.ProcessEnv = {
-    PATH: [path.dirname(process.execPath), '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
+    PATH: [...toolDirectories, '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
     HOME: process.env.HOME,
     TMPDIR: temp,
     LANG: 'C.UTF-8',
