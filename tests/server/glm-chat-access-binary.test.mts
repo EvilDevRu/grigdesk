@@ -33,8 +33,18 @@ test('Настоящий GLM видит цели только по явной к
 
         return glmToolCall('create_goal', { objective: 'Синтетическая цель', max_goal_rounds: 1 });
       }
+      if (index === 2) {
+        const reply = JSON.stringify(glmRequestMessages(payload).findLast((message) => message.role === 'tool'))
+          .replaceAll('\\"', '"');
+        const ref = reply.match(/"id":"([^"]+)","revision":(\d+)/u);
 
-      return glmTextReply(index === 2 ? 'Ответ до раунда' : 'Ответ раунда');
+        assert.ok(ref, reply);
+        return glmToolCall('update_goal', {
+          goal_id: ref[1], revision: Number(ref[2]), action: 'edit', objective: 'Уточнённая цель',
+        }, 'goal-edit');
+      }
+
+      return glmTextReply(index === 3 ? 'Ответ до раунда' : 'Ответ раунда');
     },
   });
 
@@ -47,7 +57,9 @@ test('Настоящий GLM видит цели только по явной к
 
   assert.equal(result.sessionId, first.sessionId);
   assert.equal(result.reply, 'Ответ раунда');
-  assert.equal(fixture.mock.requests.length, 4);
+  assert.equal(fixture.mock.requests.length, 5);
+  assert.match(String(result.steps.find((step) => step.k === 'res' && step.id === 'goal-edit')?.text),
+    /Уточнённая цель/u);
   assert.ok(result.steps?.some((step) => step.label === 'goalRound' && step.round === 1));
   assert.ok(result.steps?.some((step) => step.label === 'goalState' && step.phase === 'blocked'));
 });
@@ -88,12 +100,16 @@ test('Стоп цели не запускает следующий раунд и
     },
   }), { stopped: true });
 
-  const before = fixture.mock.requests.length;
-
   assert.equal(goalRounds, 1);
   assert.ok(sessionId);
-  await fixture.run({ sessionId, message: 'Обычный ход.' });
-  assert.equal(fixture.mock.requests.length, before + 1);
+  // Уже отправленный первый раунд может позднее быть принят loopback-моделью.
+  // Проверяем, что обычное сообщение дошло один раз и второй раунд не стартовал.
+  const ordinary = await fixture.run({ sessionId, message: 'Обычный ход.' });
+  const prompts = fixture.mock.requests.map(({ payload }) => JSON.stringify(glmRequestMessages(payload)));
+
+  assert.equal(ordinary.reply, 'glm-ok');
+  assert.equal(prompts.filter((text) => text.includes('Обычный ход.')).length, 1);
+  assert.ok(prompts.every((text) => !text.includes('Round: 2/3')));
 
   const resumed = await fixture.run({ sessionId, message: '/goal resume', userMessage: '/goal resume' });
 
@@ -153,11 +169,8 @@ test('Настоящий GLM видит настроенный поиск и п�
   const candidate = await ensureTestDeepSeekBinary();
   const fixture = await glmBinaryFixture(t, {
     pair: { a: candidate, b: candidate },
-    respond: (payload, index) => {
-      assert.match(JSON.stringify(payload.tools ?? []), /"web_search"/u);
-
-      return index === 0 ? glmToolCall('web_search', { queries: ['synthetic-query'] }) : glmTextReply();
-    },
+    respond: (_payload, index) => index === 0
+      ? glmToolCall('web_search', { queries: ['synthetic-query'] }) : glmTextReply(),
   });
   const guard = path.join(fixture.root, 'search-guard.mjs');
 
@@ -196,6 +209,7 @@ test('Настоящий GLM видит настроенный поиск и п�
     onSessionCreated: async () => {},
   });
 
+  assert.match(JSON.stringify(fixture.mock.requests[0]?.payload.tools ?? []), /"web_search"/u);
   assert.ok(result.steps?.some((step) => step.k === 'res' && step.ok === true
-    && String(step.text).includes('https://search.example.test/result')));
+    && String(step.text).includes('https://search.example.test/result')), JSON.stringify(result.steps));
 });

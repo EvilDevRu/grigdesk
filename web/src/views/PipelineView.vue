@@ -523,7 +523,8 @@
         <div id="stage-task-context" class="stage-context">
           <div class="shead-state">
             <span class="sbadge" :class="stageArbitrating ? 'arb' : stage!.status">{{
-              stageArbitrating ? translate('core.pipelineArbitrRazbiraet') : stageStatusHint(stage!)
+              stageGlmDecision ? translate('core.chatZhdetOtveta')
+                : stageArbitrating ? translate('core.pipelineArbitrRazbiraet') : stageStatusHint(stage!)
             }}</span>
             <span v-if="stageActivity" class="smchip jf" :class="{ on: stageActivity.journalFresh }">{{
               agentActivityLabel(stageActivity)
@@ -554,6 +555,15 @@
             </span>
             <span v-else class="stage-stand-state">{{ translate('core.pipelineNePodnyat') }}</span>
           </div>
+        </div>
+
+        <div v-if="stageGlmDecision" :inert="stageGlmAnswering">
+          <ChatQuestion v-if="stageGlmDecision.kind === 'question'" :req="stageGlmDecision.request"
+            @answer="(answers) => answerStageGlmDecision({ answers })"
+            @skip="answerStageGlmDecision({ answers: [] })" />
+          <ChatPermission v-else :req="stageGlmDecision.request" :accepts-comment="false"
+            @answer="(allow) => answerStageGlmDecision({ allow })" />
+          <p v-if="stageGlmError" role="alert">{{ stageGlmError }}</p>
         </div>
 
         <!-- Идущий разбор виден плашкой на каждой вкладке, кроме самой вкладки арбитра:
@@ -1138,6 +1148,9 @@ import type {
   StageRunnerOptions, StageRunnerSelection, StageRunnerApply,
 } from '../../../shared/pipeline/stageRunnerSettings.ts';
 import BootstrapDecision from './pipeline/BootstrapDecision.vue';
+import ChatQuestion from './chat/ChatQuestion.vue';
+import ChatPermission from './chat/ChatPermission.vue';
+import type { ChatQuestion as GlmQuestion, ChatPermission as GlmApproval } from '../shared/chatContracts.ts';
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue';
 import { api, ApiError } from '../shared/apiClient.ts';
 import { isChatSpeed, type ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
@@ -1889,6 +1902,10 @@ const rebindBusy = ref(false);
 // каждый ответ обязан приехать агенту привязанным к ЕГО вопросу, а не сплошняком.
 const rewindAnswers = ref<Record<string, string>>({});
 const stageActivity = ref<PipelineActivity | null>(null);
+const stageGlmDecision = ref<{ kind: 'question'; request: GlmQuestion }
+  | { kind: 'approval'; request: GlmApproval } | null>(null);
+const stageGlmAnswering = ref(false);
+const stageGlmError = ref('');
 const stageDoc = ref('');       // документ этапа (план/разведнота/диагноз…) — рендерится в модалке
 const stageDocOpen = ref(true);
 const stageLogOpen = ref(false);
@@ -2095,6 +2112,9 @@ function openStage(t: PipelineViewTask, node: StageNode) {
   rewindComment.value = '';
   rewindAnswers.value = {};
   stageActivity.value = null;
+  stageGlmDecision.value = null;
+  stageGlmAnswering.value = false;
+  stageGlmError.value = '';
   stageDoc.value = '';
   stageDocOpen.value = true;
   stageDocLoading.value = false;
@@ -2138,6 +2158,48 @@ function onStageDialogOpenChange(open: boolean) {
   }
 }
 
+async function pollStageGlmDecision(opened: Stage) {
+  if (opened.readOnly || stageGlmAnswering.value) return;
+
+  const query = new URLSearchParams({ stage: opened.runnerKey });
+  const response = await api.get(
+    `/api/tasks/${opened.task}/runner/glm-question?${query}`,
+  ).catch(() => null);
+
+  if (isRecord(response) && stage.value === opened && !stageGlmAnswering.value) {
+    const { question, approval } = response;
+
+    if (isRecord(question) && typeof question.pid === 'string' && Array.isArray(question.questions)) {
+      stageGlmDecision.value = { kind: 'question', request: question as unknown as GlmQuestion };
+    } else if (isRecord(approval) && typeof approval.pid === 'string' && typeof approval.tool === 'string') {
+      stageGlmDecision.value = { kind: 'approval', request: approval as unknown as GlmApproval };
+    } else {
+      stageGlmDecision.value = null;
+    }
+  }
+}
+
+async function answerStageGlmDecision(answer: { answers: unknown } | { allow: boolean }) {
+  const opened = stage.value;
+  const decision = stageGlmDecision.value;
+
+  if (!opened || !decision || stageGlmAnswering.value) return;
+
+  stageGlmAnswering.value = true;
+  stageGlmError.value = '';
+
+  try {
+    await api.post(`/api/tasks/${opened.task}/runner/glm-question`, {
+      stage: opened.runnerKey, requestId: decision.request.pid, ...answer,
+    });
+
+    if (stage.value === opened) stageGlmDecision.value = null;
+  } catch (error) {
+    if (stage.value === opened) stageGlmError.value = errorMessage(error, translate('core.apiRequestFailed'));
+  } finally {
+    if (stage.value === opened) stageGlmAnswering.value = false;
+  }
+}
 
 /**
  * Обновляет активность только открытого узла существующим опросом.
@@ -2149,6 +2211,8 @@ async function pollActivity() {
   if (!opened) {
     return;
   }
+
+  void pollStageGlmDecision(opened);
 
   try {
     const activity = decodePipelineActivity(await api.get(`/api/tasks/${opened.task}/activity`));
@@ -2201,6 +2265,7 @@ watch(stageLive, (live) => {
   }
   else {
     stageActivity.value = null;
+    stageGlmDecision.value = null;
   }
 });
 

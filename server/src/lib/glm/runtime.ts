@@ -1,4 +1,5 @@
 import { factoryBrowserChildEnv } from '../browser/factoryBrowserEnvironment.ts';
+import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
@@ -9,6 +10,7 @@ import { recordOrEmpty } from '../../../../shared/lib/objects.ts';
 import type { InTurnAssistantEvent, InTurnPort } from '../../../../shared/chat/chatInTurnContracts.ts';
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
 import { contextCacheStatus } from '../chat/contextCache.ts';
+import { validateWorkdirPath } from '../chat/workdir.ts';
 import type { ChatStep } from '../chat/streamSteps.ts';
 import { nearestProjectRoot } from '../deepseek/projectMcp.ts';
 import { inspectSessionJournal } from '../deepseek/journal.ts';
@@ -29,6 +31,8 @@ import {
 } from './env.ts';
 import { classifyGlmModelError } from './modelErrors.ts';
 import { createGlmGoalTurn, resumeGlmGoal } from './goalTurn.ts';
+import { pollGlmSchedule, waitForGlmStageSchedule } from './scheduleTurn.ts';
+import type { ExecutorScheduleRun } from '../chat/scheduledTurns.ts';
 import { approveGlmProjectMcp } from './mcp.ts';
 import { assertGlmFactoryContext } from './factoryContext.ts';
 import type { GlmFactoryTurnContext } from './factoryContext.ts';
@@ -39,7 +43,7 @@ import {
 } from './factoryPolicy.ts';
 import { assertGlmGenerationAdmission, describeGlmGenerationAsync, glmRuntimeConfig } from './generation.ts';
 import { glmChatHome, prepareGlmLaunch, startGlmProcess } from './launch.ts';
-import { createGlmTurnGuard } from './permissions.ts';
+import { createGlmTurnGuard, glmDirectDbBlocked } from './permissions.ts';
 import { runScopedGlmTurn } from './scopedTurn.ts';
 import { glmSessionJournalDir, isGlmSessionCorrupt } from './session.ts';
 
@@ -82,6 +86,7 @@ export interface GlmTurnOptions {
   untrustedInput?: unknown;
   scopedWorkspace?: unknown;
   providerSettings?: Record<string, unknown> | null;
+  schedule?: ExecutorScheduleRun;
   mcpServers?: readonly {
     name: string;
     command: string;
@@ -90,6 +95,7 @@ export interface GlmTurnOptions {
   }[];
   workTools?: unknown;
   attachmentPaths?: readonly string[];
+  attachmentsDir?: string;
   extraDirs?: readonly string[];
   onStep?: (step: ChatStep) => void;
   onProgress?: (tokens: number, info?: Record<string, unknown>) => void;
@@ -311,12 +317,36 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
   // STATE_DIR — единственный workspace проверяющего узла. Рабочие деревья читаются
   // по абсолютным путям, а native write/edit и shell остаются в одной песочнице DSH.
   const factory = selected.factory;
+  const nativeFactory = Boolean(factory && runtime.metadata?.capabilities.glmNativeGate === true);
+
+  if (factory?.context.nativeTools && !nativeFactory) {
+    throw glmAccessError('glm_policy_gate_missing', 'Для расширенного профиля этапа нужен native gate GLM.');
+  }
+  if (factory?.context.interaction && !options.onPermission) {
+    throw glmAccessError('glm_factory_context_invalid', 'Нет канала решений для интерактивного этапа GLM.');
+  }
+
   const goalRequested = !factory && /^\/goal\s+\S/u.test(options.userMessage?.trim() ?? '');
   const goalResume = goalRequested && options.userMessage?.trim() === '/goal resume';
-  const webSearch = !factory && Boolean(deps.env[GLM_SEARCH_KEY_ENV]?.trim());
+  const planRequested = factory?.context.plan === true
+    || !factory && /^\/plan(?:\s|$)/u.test(options.userMessage?.trim() ?? '');
+  const scheduledSession = options.schedule?.dispatchSessionId;
+  const chatSchedule = !factory && options.providerSettings?.allowSchedule === true
+    && runtime.metadata?.capabilities.glmManagedSchedule === true && options.schedule;
+  const stageSchedule = factory?.context.schedule === true;
+
+  if (stageSchedule && runtime.metadata?.capabilities.glmManagedSchedule !== true) {
+    throw glmAccessError('glm_schedule_unavailable', 'Поставка DSH не поддерживает расписание этапа GLM.');
+  }
+  if (scheduledSession && (!chatSchedule || options.sessionId !== scheduledSession)) {
+    throw glmAccessError('glm_schedule_unavailable', 'Расписание недоступно в текущей сессии GLM.');
+  }
+
+  const webSearch = (!factory || nativeFactory) && Boolean(deps.env[GLM_SEARCH_KEY_ENV]?.trim());
   const cwd = await fs.realpath(factory?.context.filesystem === 'state-only'
     ? factory.context.stateDir! : options.cwd!);
-  const approvedMcp = factory ? undefined : await approveGlmProjectMcp(cwd, options);
+  const projectMcp = factory?.context.projectMcp;
+  const approvedMcp = !factory || projectMcp ? await approveGlmProjectMcp(cwd, options, projectMcp) : undefined;
   const runtimeHome = assertGlmRuntimeHome(String(options.config.glmRuntimeHome ?? ''));
   const home = glmChatHome(runtimeHome, options.chatKey!);
   let sessionId = options.sessionId;
@@ -331,6 +361,9 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
       throw glmAccessError('glm_session_missing', 'Журнал сессии GLM не найден; сбрось память чата.');
     }
     if (journal.state === 'incompatible') {
+      if (scheduledSession) {
+        throw glmAccessError('glm_schedule_unavailable', 'Журнал сессии расписания GLM несовместим.');
+      }
       sessionId = null;
       journalNote = {
         k: 'note',
@@ -348,24 +381,54 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
     ))
     .filter(Boolean);
   const settings = options.providerSettings ?? {};
+  const extraDirs = options.extraDirs ?? [];
+  const factoryRoots = factory?.context.writableRoots ?? [];
+  const resolvedFactoryRoots = await Promise.all(factoryRoots.map((dir) => validateWorkdirPath(dir)));
+
+  if (resolvedFactoryRoots.some((dir, index) => dir !== factoryRoots[index])) {
+    throw glmAccessError('glm_factory_context_invalid', 'Дополнительная папка этапа GLM сменила физический путь.');
+  }
+
+  let writableRoots = [...new Set(resolvedFactoryRoots)].filter((dir) => dir !== cwd);
+
+  if (!factory && settings.writeAdditionalFolders === true && extraDirs.length) {
+    const attachmentRoot = options.attachmentsDir
+      ? await fs.realpath(options.attachmentsDir).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+
+        return path.resolve(options.attachmentsDir!);
+      }) : undefined;
+    const roots = await Promise.all(extraDirs.filter((dir) => dir !== options.attachmentsDir)
+      .map((dir) => validateWorkdirPath(dir)));
+
+    writableRoots = [...new Set(roots)].filter((dir) => {
+      if (dir === cwd) return false;
+      if (!attachmentRoot) return true;
+
+      const relative = path.relative(dir, attachmentRoot);
+
+      return path.isAbsolute(relative) || relative === '..' || relative.startsWith(`..${path.sep}`);
+    });
+  }
   const launch = await prepareGlmLaunch({
     runtimeHome: assertGlmRuntimeHome(String(options.config.glmRuntimeHome ?? '')),
     identity,
     chatKey: options.chatKey!,
     cwd,
     workspaceRoot: cwd,
+    writableRoots,
     projectRoot: await nearestProjectRoot(cwd),
     accessMode: selected.accessMode,
     model: selected.model,
     transport: 'web',
-    // Этап не читает чатовые тумблеры: прямые SSH и клиенты БД закрыты строгой политикой.
+    // Fallback hooks этапа закрыты, его отдельные разрешения проверяет native gate.
     hooks: factory ? {
       ssh: true,
       db: true,
       strictDb: true,
     } : {
       ssh: settings.blockDirectSsh !== false,
-      db: settings.blockDirectDb === true,
+      db: glmDirectDbBlocked(settings),
       strictDb: settings.strictUnknownDbClient === true,
     },
     mcpServers: factory ? [factory.context.statusServer] : options.mcpServers,
@@ -373,12 +436,20 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
       factory: {
         filesystem: factory.context.filesystem,
         ...(factory.context.browser ? { browser: true as const } : {}),
+        ...(nativeFactory ? { native: true as const } : {}),
+        ...(factory.context.nativeTools ? { nativeWork: true as const } : {}),
+        ...(factory.context.interaction ? { interaction: true as const } : {}),
+        ...(factory.context.directSsh ? { directSsh: true as const } : {}),
+        ...(factory.context.directDb ? { directDb: true as const } : {}),
       },
       hostServer: GLM_FACTORY_STATUS_SERVER,
     } : {}),
     workTools,
     approvedMcp,
     goalRequested,
+    workflow: !factory && settings.allowWorkflow === true,
+    schedule: Boolean(chatSchedule || stageSchedule),
+    ralph: !factory && /^\/ralph\s+\S/u.test(options.userMessage?.trim() ?? ''),
     webSearch,
     modelEndpoint: deps.modelEndpoint,
     egressGuard: deps.egressGuard,
@@ -420,9 +491,7 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
     } as ChatStep);
   }
 
-  // Дополнительные каталоги не расширяют границу записи песочницы DSH.
-  // Их доступность для чтения не зависит от поддержки изображений моделью.
-  if (options.extraDirs?.length) {
+  if (extraDirs.length && !writableRoots.length) {
     options.onStep?.({
       k: 'note',
       level: 'warn',
@@ -460,15 +529,18 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
        */
       onSessionCreated: async (sessionId) => {
         try {
+          if (scheduledSession && sessionId !== scheduledSession) {
+            throw glmAccessError('glm_schedule_unavailable', 'Harness открыл другую сессию GLM.');
+          }
           await options.onSessionCreated?.(sessionId);
+          if (chatSchedule) await chatSchedule.beforePrompt?.(sessionId);
         } catch (error) {
           state.bindingError = error;
 
           throw error;
         }
       },
-      // Отвязанный этап не ждёт человека: вопрос и approval получают отказ сразу.
-      onPermission: factory ? async () => ({ allow: false }) : options.onPermission,
+      onPermission: factory && !factory.context.interaction ? async () => ({ allow: false }) : options.onPermission,
       permissionMode: factory ? factory.policy.mode : options.permissionMode,
       factory: Boolean(factory),
       onPromptAttempted: () => {
@@ -486,13 +558,50 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
       }),
       variant: {
         labels: LABELS,
-        ...(goalRequested ? { goal: createGlmGoalTurn() } : {}),
+        ...(chatSchedule ? {
+          schedule: {
+            ...(scheduledSession ? {
+              async dispatch(client, sessionId, signal) {
+                await chatSchedule.validate?.();
+
+                return (await pollGlmSchedule(client, sessionId, true, signal)).dispatched;
+              },
+            } : {}),
+            async onIdle(client, sessionId, signal) {
+              const { nextAt } = await pollGlmSchedule(client, sessionId, false, signal);
+
+              await chatSchedule.onNext(sessionId, nextAt);
+            },
+          },
+        } : {}),
+        ...(stageSchedule ? { schedule: { afterTurn: waitForGlmStageSchedule } } : {}),
+        ...(goalRequested || factory?.context.nativeTools ? { goal: createGlmGoalTurn() } : {}),
         ...(goalResume ? { startTurn: resumeGlmGoal } : {}),
+        ...(planRequested ? {
+          async startTurn(client, sessionId, signal) {
+            const leave = options.userMessage?.trim() === '/plan off';
+            const execution = recordOrEmpty(await client.rpc('commands/execute', {
+              agentId: sessionId,
+              line: leave ? '/plan off' : '/plan',
+              submittedAttachments: [],
+            }, 5000, signal));
+
+            if (recordOrEmpty(execution.result).kind !== 'success') {
+              throw glmAccessError('glm_plan_unavailable', 'Harness не подтвердил переключение режима планирования.');
+            }
+
+            return client.prompt(sessionId, String(options.message || ''), randomUUID(), 'queue', signal);
+          },
+        } : {}),
         ...(launch.nativeGate ? {
           createObserver: (context) => createGlmTreeObserver({
             ...context,
             ...launch.nativeGate!,
             workTools,
+            ...(factory ? {
+              rawMcpTools: glmFactoryToolInventory(factory.context.browser === true),
+              hostServer: GLM_FACTORY_STATUS_SERVER,
+            } : {}),
           }),
         } : {}),
         classifyModelError: classifyGlmModelError,

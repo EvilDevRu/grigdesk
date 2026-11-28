@@ -36,6 +36,7 @@ import { prepareGlmRuntime, preparedGlmRuntime } from '../glm/preparedRuntime.ts
 import type { PreparedExecutorRuntime } from '../executorSettings/types.ts';
 import type { GlmRuntimeDeps, GlmTurnOptions } from '../glm/runtime.ts';
 import { directSshSetting } from './_directSshPolicy.ts';
+import { glmDirectDbBlocked } from '../glm/permissions.ts';
 import { DSH_TURN_FAILURE_RULES } from '../deepseek/turnFailureRules.ts';
 import { readHarnessSkillCommands } from '../deepseek/skillCommands.ts';
 
@@ -71,22 +72,19 @@ function keyName(mode: GlmAccessMode | null): string {
  */
 function glmChatSecurityProfile(
   mode: GlmAccessMode, endpoint: unknown, settings: Record<string, unknown>, policy: string,
+  profile = GLM_PROFILE_REVISION,
 ) {
   const fingerprint = createHash('sha256').update(JSON.stringify({
-    profile: GLM_PROFILE_REVISION,
+    profile,
     policy,
     mode,
     endpoint,
     ssh: settings.blockDirectSsh !== false,
-    db: settings.blockDirectDb === true,
+    db: policy === GLM_POLICY_REVISION ? glmDirectDbBlocked(settings) : settings.blockDirectDb === true,
     strictDb: settings.strictUnknownDbClient === true,
   })).digest('hex');
 
-  return `${GLM_PROFILE_REVISION}:${fingerprint}`;
-}
-
-function shellArgument(value: string): string {
-  return /^[\w./-]+$/u.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
+  return `${profile}:${fingerprint}`;
 }
 
 /**
@@ -156,6 +154,7 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
       } as const,
     } : {}),
     id: 'glm',
+    scheduledTurnsEnabled: (settings: Record<string, unknown>) => settings.allowSchedule === true,
     usageRequiresRuntime: false,
     accessProfiles: {
       ...glmAccess,
@@ -173,13 +172,22 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
     color: '#FFFFFF',
     order: 5,
     workToolsTransport: 'mcp',
-    workdir: { switch: 'reseed', roots: 'single' },
-    async chatAccess({ cwd, model }: { cwd: string; model: string }) {
+    workdir: { switch: 'reseed', roots: 'multi' },
+    async chatAccess({ cwd, model, settings = {} }: {
+      cwd: string;
+      model: string;
+      settings?: Record<string, unknown>;
+    }) {
       return {
         imageInput: glmImageInput(model),
         webSearch: Boolean(deps.env[GLM_SEARCH_KEY_ENV]?.trim()),
         goalRoundLimit: GLM_GOAL_ROUND_LIMIT,
         projectMcpNames: await listGlmProjectMcpNames(cwd),
+        writeAdditionalFolders: settings.writeAdditionalFolders === true,
+        directSsh: settings.blockDirectSsh === false,
+        directDb: !glmDirectDbBlocked(settings),
+        workflow: settings.allowWorkflow === true,
+        schedule: settings.allowSchedule === true,
       };
     },
     sessionBinding: {
@@ -214,7 +222,8 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
 
         return [
           `${GLM_PROFILE_REVISION}:${fingerprint}`,
-          glmChatSecurityProfile(mode, endpoint, settings, 'grigdesk-glm-policy-v4'),
+          glmChatSecurityProfile(mode, endpoint, settings, 'grigdesk-glm-policy-v5', 'grigdesk-glm-profile-v3'),
+          glmChatSecurityProfile(mode, endpoint, settings, 'grigdesk-glm-policy-v4', 'grigdesk-glm-profile-v3'),
         ];
       },
       /**
@@ -279,9 +288,43 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
       enforcement: 'command-hook',
       note: 'Команды SSH/БД проверяет server-owned PreToolUse hook; файловая граница — sandbox DSH.',
     },
-    settings: [directSshSetting({
-      note: 'Запрет обеспечивает server-owned PreToolUse hook внутри профиля GLM.',
-    })],
+    settings: [
+      directSshSetting({ note: 'Команду перед исполнением проверяет политика GLM.' }),
+      {
+        id: 'writeAdditionalFolders',
+        kind: 'toggle',
+        value: false,
+        label: 'Разрешить запись в дополнительные рабочие папки',
+        hint: 'Действует на папки, подключённые к разговору. Вложения остаются доступны для чтения.',
+      },
+      {
+        id: 'allowDirectDb',
+        kind: 'toggle',
+        value: false,
+        label: 'Разрешить прямые клиенты БД',
+        hint: 'Без этого разрешения подключайтесь к БД через выданные инструменты GrigDesk.',
+        confirm: {
+          on: {
+            text: 'Прямые клиенты БД используют доступ среды. Подтверждение и журнал GrigDesk для БД не применяются.',
+            danger: true,
+          },
+        },
+      },
+      {
+        id: 'allowSchedule',
+        kind: 'toggle',
+        value: false,
+        label: 'Разрешить расписание GLM',
+        hint: 'GrigDesk выполняет запланированные поручения, даже когда окно закрыто.',
+      },
+      {
+        id: 'allowWorkflow',
+        kind: 'toggle',
+        value: false,
+        label: 'Разрешить workflow',
+        hint: 'Harness выполняет сценарии в своём изолированном процессе и запускает дочерних агентов.',
+      },
+    ],
     // Режим и ключи задаются окном «Ключи доступа»: окно и карточка показывают только ключ
     // выбранного режима, ключ другого режима не подставляется.
     credentials: [

@@ -77,10 +77,10 @@ export function selectGlmMcpServers({
  * После подтверждения повторно сверяем выбранную запись и передаём ровно этот снимок.
  */
 export async function approveGlmProjectMcp(
-  cwd: string, options: GlmTurnOptions,
+  cwd: string,
+  options: GlmTurnOptions,
+  name = options.userMessage?.trim().match(/^(?:\/goal\s+)?\/mcp\s+(\S+)(?:\s|$)/u)?.[1],
 ): Promise<GlmMcpServer | undefined> {
-  const name = options.userMessage?.trim().match(/^(?:\/goal\s+)?\/mcp\s+(\S+)(?:\s|$)/u)?.[1];
-
   if (!name) {
     return;
   }

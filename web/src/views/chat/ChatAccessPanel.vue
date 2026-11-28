@@ -7,6 +7,7 @@
         <dt>{{ t('core.chatAccessReadWrite') }}</dt>
         <dd>
           <code>{{ access.writablePath }}</code>
+          <code v-for="path in access.additionalWritablePaths" :key="path">{{ path }}</code>
           <UiButton size="compact" @click="emit('navigate', 'workspace')">
             {{ t('core.chatOptionWorkdir') }}
           </UiButton>
@@ -14,6 +15,14 @@
         <template v-if="access.readOnlyPaths.length">
           <dt>{{ t('core.chatAccessReadOnly') }}</dt>
           <dd><code v-for="path in access.readOnlyPaths" :key="path">{{ path }}</code></dd>
+        </template>
+        <template v-if="access.directSsh !== undefined">
+          <dt>{{ t('core.chatAccessDirectSsh') }}</dt>
+          <dd>{{ t(access.directSsh ? 'core.chatAccessReady' : 'core.chatAccessSshBlocked') }}</dd>
+        </template>
+        <template v-if="access.directDb !== undefined">
+          <dt>{{ t('core.chatAccessDirectDb') }}</dt>
+          <dd>{{ t(access.directDb ? 'core.chatAccessReady' : 'core.chatAccessDbBlocked') }}</dd>
         </template>
         <dt>{{ t('core.chatAccessImages') }}</dt>
         <dd>
@@ -27,7 +36,8 @@
         <dt>{{ t('core.chatAccessBrowser') }}</dt>
         <dd>
           {{ access.browser === 'ready' ? t('core.chatAccessBrowserCount', { count: access.browserTabs })
-            : t('core.chatAccessBrowserUnavailable') }}
+            : t(browserReason[access.browserReason ?? 'unavailable']) }}
+          <span v-if="access.browser === 'ready' && !access.browserTabs">{{ t('core.chatAccessBrowserGrant') }}</span>
           <span v-for="(title, index) in access.browserTabTitles" :key="index">{{ title }}</span>
           <RouterLink v-if="!access.browserTabs" to="/browser" @click="emit('close')">
             {{ t('core.chatAccessOpenBrowser') }}
@@ -51,6 +61,23 @@
             </UiButton>
           </div>
         </dd>
+        <template v-if="access.workflow !== undefined">
+          <dt>Workflow</dt>
+          <dd>{{ t(access.workflow ? 'core.chatAccessReady' : 'core.chatAccessWorkflowBlocked') }}</dd>
+        </template>
+        <template v-if="access.schedule !== undefined">
+          <dt>{{ t('core.chatAccessSchedule') }}</dt>
+          <dd>
+            {{ access.schedule ? t('core.chatAccessScheduleEnabled') : t('core.chatAccessScheduleDisabled') }}
+          </dd>
+        </template>
+        <template v-if="access.workflow !== undefined">
+          <dt>{{ t('core.chatAccessPlan') }}</dt>
+          <dd>
+            <UiButton size="compact" :disabled="running" @click="emit('prepare', '/plan')">/plan</UiButton>
+            <UiButton size="compact" :disabled="running" @click="emit('prepare', '/ralph')">/ralph</UiButton>
+          </dd>
+        </template>
       </dl>
       <section v-if="failures.length" aria-labelledby="chat-access-failures">
         <h3 id="chat-access-failures">{{ t('core.chatAccessFailures') }}</h3>
@@ -90,6 +117,11 @@ const emit = defineEmits<{
 const access = ref<ChatAccess | null>(null);
 const error = ref('');
 const loading = ref(false);
+const browserReason = {
+  unavailable: 'core.chatAccessBrowserUnavailable',
+  owner: 'core.chatAccessBrowserOwner',
+  mode: 'core.chatAccessBrowserMode',
+} as const;
 let sequence = 0;
 
 /**

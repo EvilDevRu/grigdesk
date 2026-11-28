@@ -1,4 +1,6 @@
 import { accessService } from '../../lib/accessProfiles/service.ts';
+import { answerFactoryInteraction, factoryInteractionAnswer, listFactoryInteractions }
+  from '../../lib/glm/factoryInteraction.ts';
 import { randomUUID } from 'node:crypto';
 import {
   decodeStageRunnerApply, decodeStageRunnerIdentity, StageRunnerSettingsInputError, STAGE_RUNNER_SPEED_ACCEPT,
@@ -2963,6 +2965,82 @@ async function factoryModule(
           ? options : legacyStageRunnerOptions(options);
       } catch (error) {
         return stageSettingsError(error, reply);
+      }
+    },
+  );
+
+  async function currentGlmInteraction(task: string, stage: unknown, reply: FastifyReply) {
+    if (!FACTORY_TASK_ID.test(task) || typeof stage !== 'string' || !/^[A-Z][A-Z0-9_]*$/u.test(stage)) {
+      reply.code(400).send({ error: 'bad_glm_interaction' });
+
+      return null;
+    }
+
+    if (process.platform !== 'linux' || process.env.GRIGDESK_GLM_FACTORY_INTERACTION !== '1') return null;
+
+    const records = (await listFactoryInteractions(config.factoryControlDir, task))
+      .filter((item) => item.owner.stage === stage);
+
+    if (!records.length) return null;
+
+    const managed = await managedRegistry(task, reply);
+
+    if (!managed || managed.trusted.terminal) return null;
+
+    const node = managed.trusted.cursor?.node;
+    const matching = records.filter(({ owner }) => owner.attempt === managed.trusted.attempt && owner.node === node);
+
+    if (!node || !matching.length) return null;
+
+    const actual = await runnerControl.settingsCommand('show', {
+      task, stage, node, attempt: managed.trusted.attempt, profile: managed.trusted.profile,
+    }).then((options) => options.actual).catch(() => null);
+
+    if (actual?.provider !== 'glm') return null;
+
+    return matching.find(({ owner }) => owner.runId === actual.run.id && owner.epoch === String(actual.run.epoch))
+      ?? null;
+  }
+
+  fastify.get<{ Params: { id: string }; Querystring: { stage?: string } }>(
+    '/api/tasks/:id/runner/glm-question', async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const pending = await currentGlmInteraction(request.params.id, request.query.stage, reply);
+
+      return reply.sent ? reply : { question: pending?.question ?? null, approval: pending?.approval ?? null };
+    },
+  );
+
+  fastify.post<{ Params: { id: string }; Body: { stage?: string; requestId?: string; answers?: unknown; allow?: unknown } }>(
+    '/api/tasks/:id/runner/glm-question', async (request, reply) => {
+      const body = request.body;
+      const pending = await currentGlmInteraction(request.params.id, body?.stage, reply);
+
+      if (reply.sent) return reply;
+
+      if (!pending || body?.requestId !== pending.id) {
+        return reply.code(409).send({ error: 'glm_interaction_stale' });
+      }
+
+      try {
+        if (pending.approval) {
+          if (typeof body.allow !== 'boolean') return reply.code(400).send({ error: 'bad_glm_interaction' });
+
+          await answerFactoryInteraction(config.factoryControlDir, pending, { allow: body.allow });
+
+          return { ok: true };
+        }
+
+        const answer = factoryInteractionAnswer(body.answers);
+
+        if (answer.length && answer.length !== pending.question.questions.length) {
+          return reply.code(400).send({ error: 'bad_glm_interaction' });
+        }
+        await answerFactoryInteraction(config.factoryControlDir, pending, answer);
+
+        return { ok: true };
+      } catch (error) {
+        return reply.code(error instanceof TypeError ? 400 : 409).send({ error: 'glm_interaction_rejected' });
       }
     },
   );

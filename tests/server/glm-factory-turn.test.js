@@ -252,6 +252,9 @@ test('SB10: factory ход доходит до транспорта с host stat
       filesystem,
       ...(filesystem === 'state-only' ? { stateDir: await fs.realpath(f.stateDir) } : {}),
       rawTools: [...GLM_FACTORY_STATUS_TOOLS],
+      native: {
+        workTools: [], ssh: true, db: true, strictDb: true, search: false, image: false, presentation: true,
+      },
     });
     assert.deepEqual(rows.get('approval')?.config, { policy: 'never' });
     assert.equal(rows.get('sandbox-policy')?.config.mode, 'workspace-write');
@@ -260,6 +263,7 @@ test('SB10: factory ход доходит до транспорта с host stat
     assert.deepEqual(mounted.map((row) => row.config.serverName), ['factory-status']);
     assert.equal(mounted[0].config.env.FACTORY_RUN_ID, IDENTITY.runId);
     assert.equal(mounted[0].config.failOnStartupError, true);
+    assert.equal(mounted[0].config.singleStdioLaunch, true);
     assert.deepEqual(mounted[0].config.reconnect, { enabled: false });
     assert.equal(launch.launchDir.startsWith(f.config.glmRuntimeHome + path.sep), true);
     assert.deepEqual(steps, [PROGRESS, RESULT]);
@@ -373,7 +377,7 @@ test('SB10: вопрос и approval этапа отклоняются сраз�
   assert.deepEqual(verdict.message.result, { kind: 'result', value: 'rejected' });
 });
 
-test('SB10: потеря статусного MCP и вызов без hook останавливают ход', async (t) => {
+test('SB10: потеря статусного MCP и вызов без доказательства native gate останавливают ход', async (t) => {
   const lost = await fixture(t, {
     hooks: true,
     waitForCancel: true,
@@ -389,7 +393,7 @@ test('SB10: потеря статусного MCP и вызов без hook ос
   });
 
   await assert.rejects(unhooked.run({ signal: AbortSignal.timeout(15_000) }),
-    { code: 'glm_policy_hook_missing' });
+    { code: 'glm_policy_gate_failed' });
   assert.equal(await lost.closed(), true);
   assert.equal(await unhooked.closed(), true);
 });
@@ -410,9 +414,13 @@ test('SB10: обычный чат сохраняет политику grigdesk-w
   assert.deepEqual(launch.policy, {
     workTools: [],
     ssh: true,
-    db: false,
+    db: true,
     strictDb: false,
-    delegation: 'foreground-v1',
+    search: false,
+    image: false,
+    planning: true,
+    presentation: true,
+    delegation: 'native-v2',
   });
   assert.deepEqual(rowsById(launch.overlay).get('approval')?.config, { policy: 'ask' });
 });

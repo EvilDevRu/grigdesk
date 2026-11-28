@@ -20,7 +20,7 @@ export function remoteQuestions(request: Record<string, unknown>) {
     return {
       key: String(question.id || `q_${index}`),
       header: String(question.header || `Вопрос ${index + 1}`),
-      question: String(question.question || ''),
+      question: [question.question, question.detail].filter((part) => typeof part === 'string').join('\n\n'),
       options: Array.isArray(question.options) ? question.options : [],
       multiSelect: question.multiSelect === true,
       allowFreeText: true,

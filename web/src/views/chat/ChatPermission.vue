@@ -182,6 +182,7 @@ const props = defineProps({
     type: Object as PropType<ChatPermission>,
     required: true,
   },
+  acceptsComment: { type: Boolean, default: true },
 });
 const emit = defineEmits(['answer']);
 
@@ -453,7 +454,7 @@ function displayText(value: unknown): string {
  * висеть, а введённый текст уезжает третьим аргументом прежнего контракта.
  */
 async function reject(choice = '') {
-  if (isExternalUrl.value) {
+  if (isExternalUrl.value || !props.acceptsComment) {
     emit('answer', false, false, '', choice);
 
     return;

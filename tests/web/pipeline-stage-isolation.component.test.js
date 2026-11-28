@@ -358,6 +358,41 @@ test('старый ответ активности не попадает в ок
   assert.equal(fx.wrapper.vm.stageActivity?.journalFresh, false);
 });
 
+test('решения по MCP отправляются только для открытого запуска этапа', async (t) => {
+  const fx = await mountPipelines(t, { running: true });
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const endpoint = (id) => `/api/tasks/${id}/runner/glm-question`;
+
+  for (const id of [42, 43]) {
+    fx.reads.set(`${endpoint(id)}?stage=BROWSER`, { promise: Promise.resolve({
+      approval: { pid: `approval-${id}`, tool: 'MCP: fixture', input: { command: `fixture-${id}` } },
+      question: null,
+    }) });
+  }
+  fx.writes.set(endpoint(42), first);
+  fx.writes.set(endpoint(43), second);
+
+  await fx.open(0);
+  assert.equal(fx.wrapper.get('.perm .cmd').text(), 'fixture-42');
+  await fx.wrapper.get('.perm .p-act button:last-child').trigger('click');
+
+  await fx.open(1);
+  assert.equal(fx.wrapper.get('.perm .cmd').text(), 'fixture-43');
+  await fx.wrapper.get('.perm .p-act button:first-child').trigger('click');
+  first.resolve({ ok: true });
+  await fx.flushPromises();
+
+  assert.deepEqual(fx.posts, [
+    { url: endpoint(42), body: { stage: 'BROWSER', requestId: 'approval-42', allow: true } },
+    { url: endpoint(43), body: { stage: 'BROWSER', requestId: 'approval-43', allow: false } },
+  ]);
+  assert.equal(fx.wrapper.get('.perm').element.parentElement.inert, true);
+  second.resolve({ ok: true });
+  await fx.flushPromises();
+  assert.equal(fx.wrapper.find('.perm').exists(), false);
+});
+
 test('завершение выбора исполнителя не сбрасывает выбор другого конвейера', async (t) => {
   const fx = await mountPipelines(t);
   const first = Promise.withResolvers();

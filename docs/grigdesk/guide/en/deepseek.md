@@ -48,14 +48,28 @@ The `dsh-…` files for manual installation are on the [Harness downloads page](
 
 ### GLM chat access
 
-Open **Available in this chat** next to the composer to check folder permissions, image input,
+Open **Available in this chat** above the paperclip. On phones, it sits to the left of the paperclip.
+The dialog shows folder permissions, image input,
 search configuration, available browser tabs, project MCP servers, and tool failure counts in loaded history.
 
+- Select GrigDesk as the agent browser and share the tab with the chat.
 - For web search, set the service variable `GRIGDESK_GLM_SEARCH_API_KEY` to a DeepSeek search key.
 - Select a project MCP server in the dialog or send `/mcp name request`. Approve its startup and each call.
   If the required `grigdesk-work` server fails to start, GLM stops before its first model request.
 - For extended work, send `/goal objective`. The activity feed shows each round and the outcome.
   Use **Stop** to interrupt the run. Send `/goal resume` to resume the goal.
+- Ask GLM to delegate independent tasks. The feed shows child steps and results beneath
+  their originating call, and child questions appear in the current chat's prompt panel.
+- Send `/plan task` to start planning and review the plan. Send `/ralph task` to request Ralph.
+- Enable additional workspace writes, workflow, and direct database clients in the GLM
+  executor settings. The access dialog lists the folders the agent can write to.
+- Turn on **Allow GLM schedules** in the executor settings and ask GLM to schedule
+  a task. GrigDesk delivers the result to the same conversation when the window is
+  closed. After a restart, GrigDesk checks current access before dispatching.
+  Turning off the setting or archiving the chat pauses delivery.
+
+In `deepseek chat`, `--add-dir` adds a writable project folder. `--schedule` enables
+scheduled prompts for an open GLM terminal session in workspace-write mode.
 
 The executor uses the available models and selected policy.
 Keys saved through the window apply on the server without manual file editing.

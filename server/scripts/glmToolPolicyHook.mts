@@ -64,8 +64,8 @@ const policy = factoryPolicy ? null : parseGlmToolPolicy(document);
 const payload = JSON.parse(await stdin()) as Record<string, unknown> | null;
 
 if (process.argv.includes('--native-gate')) {
-  if (!policy || factoryPolicy || !payload || typeof payload !== 'object') {
-    deny('повреждена native политика чата');
+  if ((!policy && !factoryPolicy?.native) || !payload || typeof payload !== 'object') {
+    deny('повреждена native политика запуска');
   }
 
   const policyHash = glmGateHash(document);
@@ -87,7 +87,8 @@ if (process.argv.includes('--native-gate')) {
     deny('аргументы native gate не совпали');
   }
 
-  const decision = decideGlmTool(binding.name, payload!.arguments, policy!);
+  const decision = factoryPolicy ? decideGlmFactoryTool(binding.name, payload!.arguments, factoryPolicy)
+    : decideGlmTool(binding.name, payload!.arguments, policy!);
 
   process.stdout.write(JSON.stringify({
     ...binding,

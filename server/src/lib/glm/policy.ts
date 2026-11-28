@@ -14,9 +14,15 @@ export interface GlmToolPolicy {
   ssh: boolean;
   db: boolean;
   strictDb: boolean;
-  delegation?: 'foreground-v1';
+  delegation?: 'foreground-v1' | 'native-v2';
   goal?: true;
   search?: boolean;
+  image?: boolean;
+  presentation?: true;
+  planning?: true;
+  workflow?: true;
+  ralph?: true;
+  schedule?: true;
   projectMcp?: string;
 }
 
@@ -73,7 +79,46 @@ const KINDS: Readonly<Record<string, GlmToolKind>> = Object.freeze({
   get_goal: 'read',
   create_goal: 'plan',
   update_goal: 'plan',
+  exit_plan_mode: 'plan',
+  present: 'read',
+  list_subagent_models: 'read',
+  list_agents: 'read',
+  wait_agent: 'read',
+  send_message: 'execute',
+  interrupt_agent: 'execute',
+  workflow: 'execute',
+  ralph: 'execute',
+  structured_output: 'other',
+  schedule_create: 'execute',
+  schedule_edit: 'execute',
+  schedule_list: 'read',
+  schedule_view: 'read',
 });
+
+const SCHEDULE_TOOLS = ['schedule_create', 'schedule_edit', 'schedule_list', 'schedule_view'];
+const GOAL_TOOLS = ['get_goal', 'create_goal', 'update_goal'];
+const DELEGATION_TOOLS = ['subagent', 'subagent_fork'];
+const DELEGATION_CONTROL = ['list_subagent_models', 'list_agents', 'wait_agent', 'send_message', 'interrupt_agent'];
+
+/**
+ * Одна таблица определяет выдачу схемы и допуск вызова до разбора аргументов.
+ * MCP проходит отдельную проверку точного inventory или выданного сервера.
+ */
+export function glmVisibleTools(policy: GlmToolPolicy): string[] {
+  return [
+    ...GLM_NATIVE_TOOLS.filter((name) => (name !== 'web_search' || policy.search !== false)
+      && (name !== 'read_image' || policy.image !== false)),
+    ...(policy.delegation ? [...DELEGATION_TOOLS, 'get_goal'] : []),
+    ...(policy.delegation === 'native-v2' ? DELEGATION_CONTROL : []),
+    ...(policy.goal ? ['create_goal', 'update_goal'] : []),
+    ...(policy.planning ? ['exit_plan_mode'] : []),
+    ...(policy.schedule ? SCHEDULE_TOOLS : []),
+    ...(policy.presentation ? ['present'] : []),
+    ...(policy.workflow ? ['workflow'] : []),
+    ...(policy.ralph ? ['ralph'] : []),
+    ...(policy.workflow || policy.ralph ? ['structured_output'] : []),
+  ];
+}
 
 /**
  * Имя MCP-инструмента по формуле dsh-mcp-client: `mcp__<сервер>__<инструмент>`;
@@ -125,8 +170,14 @@ export function parseGlmToolPolicy(value: unknown): GlmToolPolicy {
     || typeof policy.strictDb !== 'boolean'
     || policy.goal !== undefined && policy.goal !== true
     || policy.search !== undefined && typeof policy.search !== 'boolean'
+    || policy.image !== undefined && typeof policy.image !== 'boolean'
+    || policy.presentation !== undefined && policy.presentation !== true
+    || policy.planning !== undefined && policy.planning !== true
+    || policy.workflow !== undefined && policy.workflow !== true
+    || policy.ralph !== undefined && policy.ralph !== true
+    || policy.schedule !== undefined && policy.schedule !== true
     || policy.projectMcp !== undefined && !glmProjectMcpNameAllowed(policy.projectMcp)
-    || policy.delegation !== undefined && policy.delegation !== 'foreground-v1') {
+    || policy.delegation !== undefined && !['foreground-v1', 'native-v2'].includes(policy.delegation)) {
     throw new TypeError('Политика инструментов GLM повреждена');
   }
 
@@ -138,6 +189,12 @@ export function parseGlmToolPolicy(value: unknown): GlmToolPolicy {
     ...(policy.delegation ? { delegation: policy.delegation } : {}),
     ...(policy.goal ? { goal: policy.goal } : {}),
     ...(policy.search !== undefined ? { search: policy.search } : {}),
+    ...(policy.image !== undefined ? { image: policy.image } : {}),
+    ...(policy.presentation ? { presentation: true } : {}),
+    ...(policy.planning ? { planning: true } : {}),
+    ...(policy.workflow ? { workflow: true } : {}),
+    ...(policy.ralph ? { ralph: true } : {}),
+    ...(policy.schedule ? { schedule: true } : {}),
     ...(policy.projectMcp ? { projectMcp: policy.projectMcp } : {}),
   };
 }
@@ -167,7 +224,7 @@ function decideGoal(name: string, input: unknown, policy: GlmToolPolicy): GlmToo
 export function decideGlmTool(name: string, input: unknown, policy: GlmToolPolicy): GlmToolDecision {
   const kind = glmToolKind(name);
 
-  if (policy.delegation === 'foreground-v1' && ['get_goal', 'create_goal', 'update_goal'].includes(name)) {
+  if ((policy.delegation || policy.goal) && GOAL_TOOLS.includes(name)) {
     return decideGoal(name, input, policy);
   }
 
@@ -175,9 +232,13 @@ export function decideGlmTool(name: string, input: unknown, policy: GlmToolPolic
     return { allow: false, kind, reason: 'Веб-поиск GLM не настроен' };
   }
 
+  if (name === 'read_image' && policy.image === false) {
+    return { allow: false, kind, reason: 'Выбранная модель GLM не поддерживает изображения' };
+  }
+
   if (name.startsWith('mcp__')) {
     const allowed = policy.workTools.some((tool) => glmMcpToolName(GLM_WORK_SERVER_NAME, tool) === name)
-      || Boolean(policy.delegation === 'foreground-v1' && policy.projectMcp
+      || Boolean(policy.delegation && policy.projectMcp
         && name.startsWith(`mcp__${policy.projectMcp}__`));
 
     return {
@@ -187,28 +248,38 @@ export function decideGlmTool(name: string, input: unknown, policy: GlmToolPolic
     };
   }
 
-  const delegation = policy.delegation === 'foreground-v1'
-    && ['subagent', 'subagent_fork'].includes(name);
-
-  if (delegation) {
+  if (policy.delegation && DELEGATION_TOOLS.includes(name)) {
     const args = input as Record<string, unknown> | null;
+    const legacy = policy.delegation === 'foreground-v1';
+    const selection = !legacy && name === 'subagent';
+    const routeFields = ['provider', 'model', 'reasoning_effort'];
     const invalid = !args || typeof args !== 'object' || Array.isArray(args)
-      || args.run_in_background !== undefined && args.run_in_background !== false
-      || ['provider', 'model', 'reasoning_effort'].some((key) => Object.hasOwn(args, key));
+      || args.run_in_background !== undefined && (typeof args.run_in_background !== 'boolean'
+        || legacy && args.run_in_background === true)
+      || (!selection && routeFields.some((key) => Object.hasOwn(args, key)))
+      || (selection && routeFields.some((key) => Object.hasOwn(args, key))
+        && (args.provider !== 'zai' || typeof args.model !== 'string' || !args.model.trim()));
 
     return {
       allow: !invalid,
       kind,
-      reason: invalid ? 'Делегирование GLM допускает только foreground с моделью родителя' : '',
+      reason: invalid ? 'Параметры делегирования выходят за профиль или каталог GLM' : '',
     };
   }
 
-  if (!GLM_NATIVE_TOOLS.includes(name)) {
+  if (!glmVisibleTools(policy).includes(name)) {
     return {
       allow: false,
       kind,
       reason: `инструмент «${name}» GLM не разрешён`,
     };
+  }
+
+  if (name === 'schedule_create' || name === 'schedule_edit') {
+    const target = (input as { target?: unknown } | null)?.target;
+    const allow = target === 'this_session' || (name === 'schedule_edit' && target === undefined);
+
+    return { allow, kind, reason: allow ? '' : 'Расписание принадлежит текущей основной сессии' };
   }
 
   if (name === 'bash') {

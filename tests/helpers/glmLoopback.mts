@@ -1,5 +1,13 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { recordOrEmpty } from '../../shared/lib/objects.ts';
+
+/** Фикстура хранит весь HTTP-запрос, а тесты читают сообщения как JSON-объекты. */
+export function glmRequestMessages(payload?: Record<string, unknown>): Record<string, unknown>[] {
+  const messages = payload?.messages;
+
+  return Array.isArray(messages) ? messages.map(recordOrEmpty) : [];
+}
 
 export interface GlmStreamScenario {
   kind: 'stream';

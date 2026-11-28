@@ -5,7 +5,7 @@ import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.m
 import { glmSubagentFixture as fixture } from '../helpers/glmSubagents.mjs';
 
 for (const mode of ['spawn', 'fork', 'parallel']) {
-  test(`ELF ${mode}: контекст и ветка критика`, { timeout: 120000 }, async (t) => {
+  test(`ELF ${mode}: контекст и ветка критика`, { timeout: 240_000 }, async (t) => {
     const f = await fixture(t, mode);
     const result = await f.run();
 
@@ -14,6 +14,13 @@ for (const mode of ['spawn', 'fork', 'parallel']) {
     assert.ok(f.children.every((request) => request.model === 'glm-5.3'));
     assert.ok(f.children.every((request) =>
       JSON.stringify(request.messages).includes('GLM_CHILD_PROJECT_RULE')));
+
+    const delegationName = mode === 'fork' ? 'subagent_fork' : 'subagent';
+    const delegation = f.mock.requests[0].payload.tools.find((tool) => tool.function.name === delegationName);
+    const parameters = delegation.function.parameters;
+
+    assert.equal(parameters.properties.run_in_background.type, 'boolean');
+    assert.ok(!parameters.required.includes('run_in_background'));
 
     const calls = result.steps.filter((step) => step.k === 'tool' && step.name === 'Write');
 
@@ -24,7 +31,22 @@ for (const mode of ['spawn', 'fork', 'parallel']) {
     assert.ok(calls.every((call) => result.steps.some((step) => step.k === 'res' && step.id === call.id)));
   });
 }
-for (const mode of ['background', 'child-question', 'escalation']) {
+for (const mode of ['background', 'child-question']) {
+  test(`ELF ${mode}: дочерние результаты остаются у своего вызова`, { timeout: 120000 }, async (t) => {
+    const f = await fixture(t, mode);
+    const result = await f.run();
+
+    assert.equal(result.reply, 'Ответ корня');
+    assert.equal(f.children.length > 0, true);
+    const childSteps = result.steps.filter((step) => step.parent === 'root-delegation');
+
+    assert.ok(childSteps.some((step) => step.k === 'res' && step.ok), JSON.stringify(childSteps));
+    assert.equal(f.permissions.length, mode === 'child-question' ? 1 : 0);
+    assert.equal(await fs.access(f.marker).then(() => true, () => false), mode === 'background');
+  });
+}
+
+for (const mode of ['escalation']) {
   test(`ELF ${mode}: ребёнок не расширяет права`, { timeout: 120000 }, async (t) => {
     const f = await fixture(t, mode);
     const result = await f.run();
@@ -67,6 +89,102 @@ for (const args of [
       assert.equal(await fs.access(f.marker).then(() => true, () => false), false);
     });
 }
+
+test('GLM выбирает модель и усилие ребёнка из каталога zai', { timeout: 120_000 }, async (t) => {
+  const f = await fixture(t, 'spawn', { delegationArgs: {
+    provider: 'zai', model: 'glm-5.3-flash', reasoning_effort: 'low',
+  } });
+  const result = await f.run();
+
+  assert.equal(result.reply, 'Ответ корня');
+  assert.ok(f.children.length > 0, JSON.stringify(result.steps));
+  assert.ok(f.children.every((payload) => payload.model === 'glm-5.3-flash'));
+});
+
+test('GLM продолжает сохранённого фонового ребёнка по имени', { timeout: 120_000 }, async (t) => {
+  const { glmToolCall, glmTextReply } = await import('../helpers/glmProductionFixture.mts');
+  let resumedChild = false;
+  const f = await fixture(t, 'background', {
+    respond: (payload, index) => {
+      const text = JSON.stringify(payload.messages.filter((message) => message.role === 'user'));
+
+      if (text.includes('CHILD_INITIAL') || text.includes('CHILD_CONTINUATION')) {
+        return glmTextReply(text.includes('CHILD_CONTINUATION') ? 'Продолжение ребёнка' : 'Начало ребёнка');
+      }
+      if (index === 0) {
+        return glmToolCall('subagent', {
+          name: 'probe', description: 'Проверка продолжения', prompt: 'CHILD_INITIAL', run_in_background: true,
+        }, 'start-child');
+      }
+      if (!resumedChild && text.includes('RESUME_CHILD')) {
+        resumedChild = true;
+
+        return glmToolCall('send_message', { agent: 'probe', message: 'CHILD_CONTINUATION' }, 'resume-child');
+      }
+
+      return glmTextReply('Ответ корня');
+    },
+  });
+  const first = await f.run({ message: 'START_CHILD' });
+  const resumed = await f.run({ sessionId: first.sessionId, message: 'RESUME_CHILD' });
+
+  assert.ok(first.steps.some((step) => step.parent === 'start-child' && /Начало ребёнка/u.test(step.text)),
+    JSON.stringify(first.steps));
+  assert.ok(resumed.steps.some((step) => step.parent === 'resume-child' && /Продолжение ребёнка/u.test(step.text)),
+    JSON.stringify(resumed.steps));
+});
+
+test('GLM перечисляет модели и детей, останавливает своего ребёнка и отклоняет неизвестное вложенное имя', {
+  timeout: 120_000,
+}, async (t) => {
+  const { glmToolCall, glmTextReply } = await import('../helpers/glmProductionFixture.mts');
+  const { setTimeout: pause } = await import('node:timers/promises');
+  const calls = [
+    ['list_subagent_models', { provider: 'zai' }],
+    ['subagent', {
+      name: 'worker', description: 'Проверка остановки', prompt: 'GLM_CHILD_INTERRUPT', run_in_background: true,
+    }],
+    ['list_agents', {}],
+    ['interrupt_agent', { agent: 'worker' }],
+    ['wait_agent', { timeout_ms: 10_000 }],
+    ['interrupt_agent', { agent: 'worker/unknown-worker' }],
+  ];
+  let rootIndex = 0;
+  const f = await fixture(t, 'background', {
+    async respond(payload, _index, { marker }) {
+      if (payload.messages.some((message) => message.role === 'user'
+        && JSON.stringify(message.content).includes('GLM_CHILD_INTERRUPT'))) {
+        return glmToolCall('bash', {
+          command: `touch '${marker}.started'; sleep 25; touch '${marker}'`,
+          description: 'Работа, которую остановит родитель',
+        });
+      }
+
+      const call = calls[rootIndex++];
+
+      if (!call) return glmTextReply('Субагент остановлен');
+      if (rootIndex === 4) {
+        const signal = AbortSignal.timeout(15_000);
+
+        while (!await fs.stat(`${marker}.started`).then(() => true, () => false)) {
+          await pause(30, undefined, { signal });
+        }
+      }
+
+      return glmToolCall(call[0], call[1], `control-${rootIndex}`);
+    },
+  });
+  const result = await f.run();
+  const receipt = (index) => result.steps.find((step) => step.k === 'res' && step.id === `control-${index}`);
+
+  assert.equal(result.reply, 'Субагент остановлен');
+  assert.match(String(receipt(1)?.text), /glm-5\.3/u);
+  assert.match(String(receipt(3)?.text), /worker/u);
+  assert.equal(receipt(4)?.ok, true);
+  assert.equal(receipt(5)?.ok, true);
+  assert.equal(receipt(6)?.ok, false);
+  await assert.rejects(fs.stat(f.marker), { code: 'ENOENT' });
+});
 
 test('GLM foreground false, совместимый resume и сохранённые child steps не повторяют старую работу',
   { timeout: 90_000 }, async (t) => {

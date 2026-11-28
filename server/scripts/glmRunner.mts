@@ -6,8 +6,11 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import type { ChatStep } from '../src/lib/chat/streamSteps.ts';
+import { validateWorkdirPath } from '../src/lib/chat/workdir.ts';
 import { glmAccessError } from '../src/lib/glm/env.ts';
+import { openFactoryInteraction } from '../src/lib/glm/factoryInteraction.ts';
 import { GLM_FACTORY_MODELS, glmFactoryModel } from '../src/lib/glm/factoryCatalog.ts';
+import { glmFactoryProjectMcpNameAllowed } from '../src/lib/glm/factoryPolicy.ts';
 import type { GlmFactoryFilesystem } from '../src/lib/glm/factoryPolicy.ts';
 import { prepareGlmRuntime, preparedGlmRuntime } from '../src/lib/glm/preparedRuntime.ts';
 import { runGlmTurn } from '../src/lib/glm/runtime.ts';
@@ -87,15 +90,72 @@ function parseArguments(argv: readonly string[]): Arguments {
  * остаются в private журнале DSH, а не в потоке wrapper-а.
  */
 function stepEvent(step: ChatStep): Record<string, unknown> | null {
+  const relation = { id: step.id, ...(step.parent ? { parent: step.parent } : {}) };
+
   if (step.k === 'tool') {
-    return { event: 'tool_call', name: String(step.name || '') };
+    return { event: 'tool_call', name: String(step.name || ''), ...relation };
+  }
+  if (step.k === 'note' && step.jobId) {
+    return { event: 'job_settled', jobId: step.jobId, status: step.jobStatus, ...relation };
   }
 
-  return step.k === 'res' ? { event: 'tool_result' } : null;
+  return step.k === 'res' ? { event: 'tool_result', ok: step.ok, ...relation } : null;
 }
 
 function errorCode(error: unknown): string {
   return String((error as { code?: unknown } | null)?.code || '') || 'glm_wrapper_error';
+}
+
+/** Разрешения хоста выбираются только по точному ключу этапа из его identity. */
+function stageGrant(value: string | undefined, stage: string, setting: string): unknown {
+  if (!value?.trim()) return undefined;
+
+  let grants: unknown;
+
+  try {
+    grants = JSON.parse(value);
+  } catch {
+    throw glmAccessError('glm_factory_context_invalid', `Неверный JSON настройки ${setting}.`);
+  }
+
+  if (!grants || typeof grants !== 'object' || Array.isArray(grants)) {
+    throw glmAccessError('glm_factory_context_invalid', `Настройка ${setting} требует объект с ключами этапов.`);
+  }
+
+  return Object.hasOwn(grants, stage) ? (grants as Record<string, unknown>)[stage] : undefined;
+}
+
+/** Служебные каталоги выходят за пределы выдачи дополнительных корней записи. */
+async function stageWritableRoots(selection: unknown, reserved: Array<string | undefined>) {
+  if (selection === undefined) return [];
+
+  if (!Array.isArray(selection) || selection.some((dir) => typeof dir !== 'string')) {
+    throw glmAccessError('glm_factory_context_invalid', 'Для этапа GLM требуется список абсолютных папок.');
+  }
+  if (!selection.length) return [];
+
+  const roots = await Promise.all(selection.map((dir) => validateWorkdirPath(dir)));
+  const protectedPaths = reserved.filter((dir): dir is string => typeof dir === 'string' && path.isAbsolute(dir));
+  const privateRoots = await Promise.all(protectedPaths.map(async (dir) => {
+    const absolute = path.resolve(dir);
+
+    return fs.realpath(absolute).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+
+      return absolute;
+    });
+  }));
+  const inside = (parent: string, child: string) => {
+    const relative = path.relative(parent, child);
+
+    return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
+  };
+
+  if (roots.some((dir) => privateRoots.some((reservedDir) => inside(dir, reservedDir) || inside(reservedDir, dir)))) {
+    throw glmAccessError('glm_factory_context_invalid', 'Дополнительная папка пересекается со служебным каталогом.');
+  }
+
+  return [...new Set(roots)];
 }
 
 /**
@@ -160,6 +220,27 @@ export async function runGlmFactory(
       env,
       catalog: GLM_FACTORY_MODELS,
     }));
+    const nativeTools = env.GRIGDESK_GLM_FACTORY_NATIVE_TOOLS === '1';
+    const directAccess = nativeTools && args.filesystem === 'workspace-write';
+    const scopedAccess = directAccess && process.platform === 'linux';
+    const interactive = nativeTools && env.GRIGDESK_GLM_FACTORY_INTERACTION === '1' && process.platform === 'linux';
+    const projectMcp = scopedAccess && interactive
+      ? stageGrant(env.GRIGDESK_GLM_FACTORY_PROJECT_MCP, identity.stage, 'GRIGDESK_GLM_FACTORY_PROJECT_MCP') : undefined;
+
+    if (projectMcp !== undefined && !glmFactoryProjectMcpNameAllowed(projectMcp)) {
+      throw glmAccessError('glm_factory_context_invalid', 'Недопустимое имя проектного MCP этапа GLM.');
+    }
+
+    const writableRoots = scopedAccess ? await stageWritableRoots(
+      stageGrant(env.GRIGDESK_GLM_FACTORY_WRITE_DIRS, identity.stage, 'GRIGDESK_GLM_FACTORY_WRITE_DIRS'),
+      [env.GRIGDESK_HOME, env.STATE_DIR, env.FACTORY_CONTROL_ROOT, args.runDir, config.deepseekCacheDir],
+    ) : [];
+    const interaction = interactive ? await openFactoryInteraction(String(env.FACTORY_CONTROL_ROOT ?? ''),
+        [args.cwd, args.runDir, ...writableRoots], {
+          ...identity,
+          attempt: String(env.FACTORY_RUN_ATTEMPT ?? ''),
+          node: String(env.FACTORY_RUN_NODE ?? ''),
+        }, controller.signal, projectMcp) : undefined;
     const result = await runTurn({
       config,
       preparedRuntime,
@@ -173,6 +254,15 @@ export async function runGlmFactory(
       factoryContext: {
         ...identity,
         filesystem: args.filesystem,
+        ...(nativeTools ? { nativeTools: true as const } : {}),
+        ...(nativeTools && env.GRIGDESK_GLM_FACTORY_SCHEDULE_STAGE === identity.stage
+          ? { schedule: true as const } : {}),
+        ...(interaction ? { interaction: true as const } : {}),
+        ...(interaction && env.GRIGDESK_GLM_FACTORY_PLAN_STAGE === identity.stage ? { plan: true as const } : {}),
+        ...(directAccess && env.GRIGDESK_GLM_FACTORY_DIRECT_SSH === '1' ? { directSsh: true as const } : {}),
+        ...(directAccess && env.GRIGDESK_GLM_FACTORY_DIRECT_DB === '1' ? { directDb: true as const } : {}),
+        ...(writableRoots.length ? { writableRoots } : {}),
+        ...(projectMcp ? { projectMcp } : {}),
         ...(args.filesystem === 'state-only' ? { stateDir: args.cwd } : {}),
         statusServer: {
           name: 'factory-status',
@@ -181,6 +271,7 @@ export async function runGlmFactory(
           env: factoryStatusEnvironment(env),
         },
       },
+      onPermission: interaction,
       onSessionCreated: () => {
         publish({ event: 'session_created' });
       },

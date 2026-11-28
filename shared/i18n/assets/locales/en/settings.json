@@ -1154,6 +1154,12 @@
       }
     },
     "glm": {
+      "settings": {
+        "allowSchedule": {
+          "label": "Allow GLM schedules",
+          "hint": "GrigDesk runs scheduled tasks while the window is closed."
+        }
+      },
       "credentials": {
         "GRIGDESK_GLM_API_MODE": {
           "label": "Z.ai access mode",

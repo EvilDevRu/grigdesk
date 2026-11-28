@@ -359,7 +359,7 @@ export interface PermissionModeContext {
 }
 
 export interface ExecutorAdapter {
-  chatAccess?: (input: { cwd: string; model: string }) =>
+  chatAccess?: (input: { cwd: string; model: string; settings?: Record<string, unknown> }) =>
     Promise<import('../../../../shared/chat/chatAccess.ts').ExecutorChatAccess>;
   catalogAccessScope?: (config: unknown) => string | Promise<string>;
   accessProfiles?: AccessCapability;
@@ -418,6 +418,7 @@ export interface ExecutorAdapter {
   catalogOmissionGraceMs?: number;
   autoCompactEnv?: string;
   chatAutoCompact?: boolean;
+  scheduledTurnsEnabled?: (settings: Record<string, unknown>) => boolean;
   // Вендорные коды и статусы сбоя хода объявляет сам адаптер; ядро читает таблицу
   // и не ветвится по id исполнителя. Нет поля — работают только общие признаки.
   turnFailureRules?: readonly TurnFailureRule[];

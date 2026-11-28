@@ -323,7 +323,14 @@ func (run Run) statusEnvironment(provider string, deferred bool) ([]string, *os.
 		if err := os.Mkdir(dir, 0700); err != nil {
 			return nil, nil, err
 		}
-		return append(env, "FACTORY_STATUS_MODE=request", "FACTORY_STATUS_REQUEST_DIR="+dir), nil, nil
+		env = append(env, "FACTORY_STATUS_MODE=request", "FACTORY_STATUS_REQUEST_DIR="+dir)
+		if provider == "glm" && runtime.GOOS == "linux" {
+			env = append(env, "FACTORY_CONTROL_ROOT="+run.Store.ControlDir, "FACTORY_RUN_NODE="+run.Node)
+			if data := environmentMap(run.Environment)["GRIGDESK_HOME"]; data != "" {
+				env = append(env, "GRIGDESK_HOME="+data)
+			}
+		}
+		return env, nil, nil
 	}
 	token, err := capabilityFile(run.Store.ControlDir, run.Capability)
 	if err != nil {

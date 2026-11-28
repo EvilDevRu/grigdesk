@@ -1154,6 +1154,12 @@
       }
     },
     "glm": {
+      "settings": {
+        "allowSchedule": {
+          "label": "Разрешить расписание GLM",
+          "hint": "GrigDesk выполняет запланированные поручения, даже когда окно закрыто."
+        }
+      },
       "credentials": {
         "GRIGDESK_GLM_API_MODE": {
           "label": "Режим доступа Z.ai",

@@ -3,21 +3,28 @@
 Обычный чат GLM не меняется: прежний JSON политики без поля `consumer`, approval `ask`
 и собственные ревизии профиля и политики.
 Этап фабрики — отдельный потребитель со своими ревизиями
-`grigdesk-glm-factory-profile-v2`/`grigdesk-glm-factory-policy-v4`; допуск сборки DSH
+`grigdesk-glm-factory-profile-v3`/`grigdesk-glm-factory-policy-v5`; допуск сборки DSH
 проверяется прежней формулой identity для режима `api`.
+
+Флаг хоста `GRIGDESK_GLM_FACTORY_NATIVE_TOOLS=1` передаётся в окружение этапа
+из настроек службы. Wrapper добавляет `nativeTools: true` в контекст этапа,
+а документ политики расширяет раздел `native`. Совместимый ELF применяет native gate
+и единый набор инструментов также в базовом профиле. [Настройка и ограничения](../pipeline/glm-state-artifacts.md).
 
 ## Политика этапа
 
 - `glmFactoryPolicy`: оба файловых режима используют sandbox `workspace-write`;
   у `state-only` cwd и workspaceRoot равны физическому `STATE_DIR`, у `workspace-write` — cwd проекта.
-  Approval всегда `never`, вопросов нет. Другой режим — `glm_factory_policy_unsupported`.
+  Расширение песочницы отклоняется. Без проектного MCP DSH применяет `approval: never`.
+  При выданном MCP разовые решения этого сервера доставляются через `approval: ask`.
+  Другой файловый режим даёт `glm_factory_policy_unsupported`.
 - Документ политики hook пишет только хост: `{format:1, consumer:'factory', filesystem,
   rawTools}`, где rawTools — ровно `mcp__factory-status__stage_progress` и `stage_result`.
   Только у `state-only` обязательно дополнительное поле `stateDir` — физический корень записи.
   Hook различает потребителя до разбора: документ с ключом `consumer` идёт только в строгий
   parser этапа; лишний ключ, неполный или повторный inventory — отказ (exit 2).
 - Решение этапа: статус — по точному имени (похожий префикс `factory-status-extra` запрещён),
-  `ask_user_question` запрещён, в `state-only` разрешены `write`/`edit` только внутри
+  `ask_user_question` требует `interaction: true`. В `state-only` разрешены `write`/`edit` только внутри
   `stateDir` без символических ссылок, shell проходит строгую политику прямого SSH и клиентов БД
   и файловую песочницу DSH. Контракт — [GLM и артефакты state-only](../pipeline/glm-state-artifacts.md).
   Общий базовый набор разрешает `web_search` и `web_fetch`:
@@ -34,9 +41,31 @@
   работает и на подписке, ключ активного режима подставляет `buildGlmChildEnv`.
 - У `state-only` в контексте обязателен абсолютный `stateDir`, полученный wrapper-ом от
   раннера. Runtime выбирает его как рабочий каталог, даже если исходный cwd указывает на проект.
-- Монтируется только `factory-status` (`failOnStartupError`, без переподключения); его
-  потеря — `glm_mcp_not_ready`, вызов без дескриптора hook — `glm_policy_hook_missing`.
-- Вопрос и approval этапа получают отказ сразу, обработчик человека не вызывается.
+- Узел `workspace-write` на Linux с расширенным профилем получает дополнительные физические
+  корни из `GRIGDESK_GLM_FACTORY_WRITE_DIRS`, заданной службой по точному ключу этапа. Они
+  передаются в песочницу DSH. Пересечение с каталогами состояния, контроля и рантайма
+  останавливает запуск до обращения к модели.
+- `factory-status` монтируется с `failOnStartupError`, без переподключения. Его потеря —
+  `glm_mcp_not_ready`, вызов без дескриптора hook — `glm_policy_hook_missing`.
+- `GRIGDESK_GLM_FACTORY_PROJECT_MCP='{"IMPLEMENT":"example"}'` разрешает выбранный
+  stdio MCP из `.mcp.json` для одного ключа этапа. Требуются Linux, `workspace-write`,
+  расширенный профиль и канал решений. Служебные имена зарезервированы. Окно этапа
+  принимает одно решение на запуск и отдельное решение на каждый вызов. При отказе
+  запуска процесс MCP и ход модели не стартуют. Доступ есть только у корневой сессии.
+- `GRIGDESK_GLM_FACTORY_INTERACTION=1` на Linux открывает вопросы при включённом
+  `GRIGDESK_GLM_FACTORY_NATIVE_TOOLS=1`. Ответ связан с задачей, попыткой, узлом, run,
+  epoch и разовым идентификатором вопроса. Сервер перед выдачей и записью решения
+  проверяет текущую попытку и живого исполнителя через Go. Документы обмена лежат в
+  `FACTORY_CONTROL_ROOT` вне корней записи этапа. Стоп отменяет ожидание, ответ по прежнему
+  идентификатору отклоняется. Срок прогона включает время ожидания. Нативный план для
+  отдельного stage key задаётся через `GRIGDESK_GLM_FACTORY_PLAN_STAGE`. Подтверждение
+  плана проходит тем же каналом.
+- `GRIGDESK_GLM_FACTORY_SCHEDULE_STAGE=IMPLEMENT` даёт штатное расписание одному
+  ключу этапа при включённом расширенном профиле. Сроки и вызовы принадлежат этому
+  запуску. Узел ждёт запланированные поручения в своём процессе и в пределах
+  исходного таймаута. Стоп прерывает и таймер, и начатый ход. Новая попытка получает
+  отдельное расписание. Повторяющееся поручение удерживает узел, пока агент его
+  не приостановит, не удалит или не завершится правило.
 - Home этапа — в `RUN_DIR/glm/runtime`, перенос прежних chat homes не выполняется.
 
 ## Host-wrapper и metadata
@@ -47,7 +76,8 @@
   Режим доступа — режим службы (`api` или `coding-plan`, factory-policy-v2): ключ активного
   режима подставляет `buildGlmChildEnv`. Сверка
   `--runtime-identity`/`--runtime-version` с закреплённым ELF — до prompt (`glm_runtime_changed`).
-  После SIGTERM/SIGINT событие `result` не публикуется. События не несут prompt и ключ.
+  После SIGTERM/SIGINT событие `result` не публикуется. События инструментов содержат id
+  вызова, ссылку на родительский вызов и исход. Аргументы и ответы остаются в журнале DSH.
 - `server/scripts/glmRuntimeInfo.mts`: descriptor, `--probe` и `--catalog` без ключа, процесса
   DSH и модели. Probe требует режим службы (`api` или `coding-plan`) и допуск этого режима
   в metadata ELF.

@@ -38,6 +38,8 @@ export interface RunActivity {
 // Одно действие ленты агента: форма общая для инструмента, текста и субагента.
 export interface AgentAction {
   type: string;
+  id?: string;
+  parent?: string;
   ts?: string | null;
   name?: string;
   desc?: string;
@@ -97,6 +99,11 @@ interface LiveEvent {
 // Wrapper GLM оставляет только имя инструмента и безопасную причину отказа, без аргументов.
 interface GlmLiveEvent {
   event: string;
+  id?: string;
+  parent?: string;
+  jobId?: string;
+  status?: string;
+  ok?: boolean;
   model?: string;
   name?: string;
   timestamp?: string;
@@ -422,6 +429,7 @@ export function readAgentLive({ stateDir, task, registry = {} }: {
   const subagents = new Map<string, number>();   // tool_use_id → index in actions
   const pendingCodex = new Map<string, number>(); // item id → index in actions
   const pendingGlm: number[] = [];
+  const glmCalls = new Map<string, number>();
   let model = readRunModel(active?.runDir);
 
   for (const line of lines) {
@@ -439,6 +447,8 @@ export function readAgentLive({ stateDir, task, registry = {} }: {
       const ts = ev.timestamp || null;
 
       if (ev.event === 'glm_start') {
+        glmCalls.clear();
+        pendingGlm.length = 0;
         model = runnerModelName(ev.model) || model;
       } else if (ev.event === 'tool_call' && typeof ev.name === 'string') {
         actions.push({
@@ -446,18 +456,33 @@ export function readAgentLive({ stateDir, task, registry = {} }: {
           ts,
           name: ev.name,
           status: 'run',
+          ...(typeof ev.id === 'string' ? { id: ev.id } : {}),
+          ...(typeof ev.parent === 'string' ? { parent: ev.parent } : {}),
         });
-        pendingGlm.push(actions.length - 1);
+        if (typeof ev.id === 'string') {
+          glmCalls.set(ev.id, actions.length - 1);
+        } else {
+          pendingGlm.push(actions.length - 1);
+        }
       } else if (ev.event === 'tool_result') {
-        const pending = indexed(actions, pendingGlm.pop());
+        const pending = indexed(actions, typeof ev.id === 'string' ? glmCalls.get(ev.id) : pendingGlm.pop());
 
         if (pending) {
-          pending.status = 'done';
+          pending.status = ev.ok === false ? 'error' : 'done';
 
           if (ts) {
             pending.doneAt = ts;
           }
         }
+      } else if (ev.event === 'job_settled' && typeof ev.jobId === 'string') {
+        const origin = indexed(actions, typeof ev.parent === 'string' ? glmCalls.get(ev.parent) : undefined);
+
+        actions.push({
+          type: 'tool', id: ev.jobId, ts,
+          name: 'Фоновое задание', desc: origin?.name,
+          ...(typeof ev.parent === 'string' ? { parent: ev.parent } : {}),
+          status: ev.status === 'completed' ? 'done' : 'error',
+        });
       } else if (ev.event === 'wrapper_error') {
         const failure = inspectGlmFactoryFailure(t);
 

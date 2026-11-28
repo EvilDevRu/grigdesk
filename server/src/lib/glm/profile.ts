@@ -10,14 +10,14 @@ import { DEEPSEEK_PIN } from '../deepseek/contract.ts';
 import { buildLaunchFiles } from '../deepseek/profile.ts';
 import type { DeepSeekLaunchFiles, YamlValue } from '../deepseek/profile.ts';
 import {
-  GLM_FACTORY_PROFILE_REVISION, GLM_GOAL_ROUND_LIMIT, GLM_NATIVE_TOOLS, GLM_PROFILE_REVISION,
+  GLM_FACTORY_PROFILE_REVISION, GLM_GOAL_ROUND_LIMIT, GLM_PROFILE_REVISION,
   buildGlmRoute, glmImageInput,
 } from './contract.ts';
 import type { GlmAccessMode } from './contract.ts';
 import { GLM_SEARCH_KEY_ENV } from './env.ts';
 import { glmFactoryPolicy, glmFactoryToolPolicy } from './factoryPolicy.ts';
 import type { GlmFactoryFilesystem } from './factoryPolicy.ts';
-import { GLM_WORK_SERVER_NAME, glmMcpToolName } from './policy.ts';
+import { GLM_WORK_SERVER_NAME, glmMcpToolName, glmVisibleTools } from './policy.ts';
 import { helperCommand, runtimeKind } from '../runtimePaths.ts';
 import { shellQuote as quoteShellArgument } from '../../../../shared/lib/shellQuote.ts';
 
@@ -38,6 +38,10 @@ export interface GlmLaunchFilesOptions {
   // Сырые имена инструментов grigdesk-work этого запуска: hook пропускает только их.
   workTools?: readonly string[];
   goalRequested?: boolean;
+  workflow?: boolean;
+  ralph?: boolean;
+  schedule?: boolean;
+  writableRoots?: readonly string[];
   webSearch?: boolean;
   projectMcp?: string;
   mcpServers?: readonly {
@@ -56,6 +60,11 @@ export interface GlmLaunchFilesOptions {
 export interface GlmFactoryProfileContext {
   filesystem: GlmFactoryFilesystem;
   browser?: true;
+  native?: true;
+  nativeWork?: true;
+  interaction?: true;
+  directSsh?: true;
+  directDb?: true;
 }
 
 export const GLM_POLICY_HOOK_PATH = fileURLToPath(
@@ -101,13 +110,47 @@ export async function buildGlmLaunchFiles(
 ): Promise<DeepSeekLaunchFiles & { nativeGate?: NativeGateIdentity }> {
   // Режим и approval этапа выбирает только проверенная функция политики, до записи файлов.
   const factory = options.factory ? glmFactoryPolicy(options.factory.filesystem) : null;
-  const nativeGate = !factory && options.transport === 'web';
-  const visibleTools = [
-    ...GLM_NATIVE_TOOLS.filter((name) => (name !== 'web_search' || options.webSearch === true)
-      && (name !== 'read_image' || glmImageInput(options.model))),
-    'get_goal', 'subagent', 'subagent_fork',
-    ...(options.goalRequested ? ['create_goal', 'update_goal'] : []),
-  ];
+  const nativeGate = options.transport === 'web' && (!factory || options.factory?.native === true);
+  const chatPolicy = {
+    workTools: [...options.workTools ?? []],
+    ...options.hooks,
+    ...(nativeGate ? {
+      search: options.webSearch === true,
+      image: glmImageInput(options.model),
+      presentation: true as const,
+      planning: true as const,
+      ...(options.workflow ? { workflow: true as const } : {}),
+      ...(options.ralph ? { ralph: true as const } : {}),
+      ...(options.schedule ? { schedule: true as const } : {}),
+      ...(options.goalRequested ? { goal: true as const } : {}),
+      ...(options.projectMcp ? { projectMcp: options.projectMcp } : {}),
+      delegation: 'native-v2' as const,
+    } : {}),
+  };
+  const factoryNative = options.factory?.native ? {
+    workTools: [],
+    ssh: options.factory.directSsh !== true,
+    db: options.factory.directDb !== true,
+    strictDb: options.factory.directDb !== true,
+    search: options.webSearch === true,
+    image: glmImageInput(options.model),
+    presentation: true as const,
+    ...(options.factory.interaction ? { planning: true as const } : {}),
+    ...(options.schedule ? { schedule: true as const } : {}),
+    ...(options.factory.nativeWork ? {
+      delegation: 'native-v2' as const,
+      workflow: true as const,
+      ralph: true as const,
+      goal: true as const,
+    } : {}),
+  } : undefined;
+  const policy = options.factory
+    ? glmFactoryToolPolicy(options.factory.filesystem, options.workspaceRoot,
+      options.factory.browser === true, factoryNative, options.factory.interaction === true,
+      options.projectMcp) : chatPolicy;
+  const visibleTools = factoryNative
+    ? glmVisibleTools(factoryNative).filter((name) => name !== 'ask_user_question' || options.factory?.interaction)
+    : glmVisibleTools(chatPolicy);
   const launchId = randomUUID();
   const route = {
     ...buildGlmRoute(options.accessMode),
@@ -129,8 +172,10 @@ export async function buildGlmLaunchFiles(
     launchDir: options.launchDir,
     cwd: options.cwd,
     workspaceRoot: options.workspaceRoot,
+    writableRoots: options.writableRoots,
     mode: factory?.mode ?? 'workspace-write',
-    approval: factory?.approval ?? 'ask',
+    // Согласие на точный MCP идёт в callback этапа. Запросы расширения ФС он отклоняет.
+    approval: options.projectMcp ? 'ask' : factory?.approval ?? 'ask',
     transport: options.transport,
     mcpServers: options.mcpServers,
     nativeSettingsDocument: options.settingsDocument,
@@ -151,8 +196,17 @@ export async function buildGlmLaunchFiles(
       }, {
         id: 'goal', config: { defaultMaxGoalRounds: GLM_GOAL_ROUND_LIMIT },
       }, {
+        id: 'goal-round-driver', disabled: !options.goalRequested && !options.factory?.nativeWork,
+      }, {
         id: 'web-search-deepseek', config: { apiKeyEnv: GLM_SEARCH_KEY_ENV },
+      }, {
+        id: 'web', config: { searchProvider: 'deepseek-official', fetchProvider: 'http' },
       }] : []),
+      ...(options.transport === 'web' ? [
+        nativeGate && options.schedule
+          ? { id: 'schedule', config: { grigdeskManaged: true } }
+          : { id: 'schedule', disabled: true },
+      ] : []),
       { id: 'llm-deepseek', disabled: true },
       { id: 'session-title-llm', disabled: true },
       options.transport === 'web'
@@ -168,7 +222,8 @@ export async function buildGlmLaunchFiles(
           policyFile,
           launchId,
           visibleTools,
-          workToolNames: (options.workTools ?? []).map((name) => glmMcpToolName(GLM_WORK_SERVER_NAME, name)),
+          workToolNames: 'rawTools' in policy ? policy.rawTools
+            : (options.workTools ?? []).map((name) => glmMcpToolName(GLM_WORK_SERVER_NAME, name)),
         },
       }] : []),
       {
@@ -193,22 +248,9 @@ export async function buildGlmLaunchFiles(
     mcpConfig: {
       failOnStartupError: true,
       reconnect: { enabled: false },
+      ...(nativeGate ? { singleStdioLaunch: true } : {}),
     },
   });
-
-  // Hook различает потребителя по форме документа: у чата прежний JSON без consumer.
-  const policy = options.factory
-    ? glmFactoryToolPolicy(options.factory.filesystem, options.workspaceRoot,
-      options.factory.browser === true) : {
-    workTools: [...options.workTools ?? []],
-    ssh: options.hooks.ssh,
-    db: options.hooks.db,
-    strictDb: options.hooks.strictDb,
-    ...(nativeGate ? { search: options.webSearch === true } : {}),
-    ...(nativeGate && options.goalRequested ? { goal: true } : {}),
-    ...(nativeGate && options.projectMcp ? { projectMcp: options.projectMcp } : {}),
-    ...(nativeGate ? { delegation: 'foreground-v1' } : {}),
-  };
 
   await fs.writeFile(policyFile, `${JSON.stringify(policy)}\n`, { mode: 0o600 });
   await fs.chmod(policyFile, 0o600);

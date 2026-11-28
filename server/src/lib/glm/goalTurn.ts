@@ -27,6 +27,18 @@ export async function resumeGlmGoal(client: DeepSeekWebClient, sessionId: string
   }, 5000, signal);
 }
 
+/** Стоп записывает паузу по свежей ревизии до завершения процесса и журнала. */
+async function pauseGlmGoal(client: DeepSeekWebClient, sessionId: string): Promise<void> {
+  const goal = recordOrEmpty(await client.rpc('goals/get', { agentId: sessionId }, 5000));
+
+  if (goal.phase === 'active' && typeof goal.id === 'string' && Number.isSafeInteger(goal.revision)) {
+    await client.rpc('goals/pause', {
+      agentId: sessionId,
+      ref: { id: goal.id, revision: goal.revision },
+    }, 5000);
+  }
+}
+
 /**
  * Учитывает только новые события родительской сессии. Сохранённая или остановленная
  * цель оживает после явного resume, который Harness подтверждает собственным событием.
@@ -37,6 +49,7 @@ export function createGlmGoalTurn() {
 
   return {
     isActive: () => active,
+    pause: pauseGlmGoal,
     inspect(event: Record<string, unknown>, emit: (step: ChatStep) => void) {
       const data = recordOrEmpty(event.data);
 

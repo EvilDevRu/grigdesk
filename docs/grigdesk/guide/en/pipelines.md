@@ -229,6 +229,16 @@ To check DeepSeek on a Linux build with the Go engine, choose a stage that allow
 browser access. After you continue, the runner can use the GrigDesk browser tool
 while that stage is active.
 
+On Linux, a GLM stage with human interaction enabled shows its question in the stage
+window with a waiting status. Answer or skip the question to continue the current turn.
+The stage can also request approval of a native Harness plan. Stop cancels the wait.
+A `workspace-write` stage on Linux can receive additional writable folders from the host by stage key.
+If the host grants a project MCP server to that stage, its window asks for permission to start it and for each call.
+
+If the host enables scheduling for a GLM stage, the agent can schedule work within
+that stage. Waiting counts toward the stage timeout. **Stop** cancels the timer and
+any work in progress. A retry has its own schedule.
+
 ## Related articles
 
 [Qwen](qwen.md) · [Tasks](tasks.md) · [Gates](gates.md) · [Routes](routes.md) · [Environments](sandboxes.md) · [Backups](data-and-backups.md)

@@ -279,7 +279,7 @@ test(PROJECT_MCP_TEST, async (t) => {
   assert.equal(mcp[0]?.config.failOnStartupError, true);
   assert.deepEqual(mcp[0]?.config.reconnect, { enabled: false });
   assert.equal(warnings.length, 2);
-  assert.ok(warnings.every((warning) => /не подключается к GLM/u.test(warning)));
+  assert.ok(warnings.every((warning) => /не подключён к GLM/u.test(warning)));
 });
 
 test('buildLaunchFiles DeepSeek после параметризации даёт прежний overlay байт в байт', async (t) => {

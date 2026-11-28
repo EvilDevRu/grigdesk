@@ -125,7 +125,7 @@ test('tree: поздняя страница >50, seed, duplicate suffix и до�
       step: 1,
       message: { content: [{ type: 'text', text: 'child-only' }] },
       usage: { outputTokens: 7 },
-    }), record(63, 'turn/end', { turn: 1 })],
+    }), record(63, 'turn/end', { turn: 1, reason: { kind: 'completed' } })],
   });
   follow.onItem(record(62, 'assistant/message', { usage: { outputTokens: 999 } }));
   await f.observer.drain();

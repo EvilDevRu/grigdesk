@@ -6,6 +6,14 @@ import { glmAccessError } from './env.ts';
 import { glmMcpLossError } from './mcp.ts';
 import { GLM_WORK_SERVER_NAME, glmArgumentsHash, glmMcpToolName, glmToolKind } from './policy.ts';
 
+/**
+ * Прямой клиент БД требует явного разрешения GLM и проходит песочницу DSH.
+ * Подключение надзорного расширения не меняет право на прямой клиент.
+ */
+export function glmDirectDbBlocked(settings: Record<string, unknown>): boolean {
+  return settings.allowDirectDb !== true;
+}
+
 interface CallRecord {
   name: string;
   hash: string | null;

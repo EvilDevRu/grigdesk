@@ -4,7 +4,7 @@ import { factoryBrowserPublicEnabled } from '../browser/factoryBrowserCapability
 import path from 'node:path';
 
 import { glmAccessError } from './env.ts';
-import { GLM_FACTORY_STATUS_SERVER, glmFactoryPolicy } from './factoryPolicy.ts';
+import { GLM_FACTORY_STATUS_SERVER, glmFactoryPolicy, glmFactoryProjectMcpNameAllowed } from './factoryPolicy.ts';
 import type { GlmFactoryFilesystem } from './factoryPolicy.ts';
 import type { GlmMcpServer } from './mcp.ts';
 
@@ -16,6 +16,14 @@ export interface GlmFactoryTurnContext {
   filesystem: GlmFactoryFilesystem;
   stateDir?: string;
   browser?: true;
+  nativeTools?: true;
+  interaction?: true;
+  plan?: true;
+  schedule?: true;
+  directSsh?: true;
+  directDb?: true;
+  writableRoots?: readonly string[];
+  projectMcp?: string;
   statusServer: GlmMcpServer;
 }
 
@@ -98,7 +106,18 @@ export function assertGlmFactoryContext(value: unknown): GlmFactoryTurnContext {
 
   const browser = factoryBrowserPublicEnabled(Object.fromEntries(env));
 
-  if (context.browser !== undefined && context.browser !== (browser ? true : undefined)) {
+  if (context.browser !== undefined && context.browser !== (browser ? true : undefined)
+    || context.nativeTools !== undefined && context.nativeTools !== true
+    || context.interaction !== undefined && (context.interaction !== true || !context.nativeTools)
+    || context.schedule !== undefined && (context.schedule !== true || !context.nativeTools)
+    || context.plan !== undefined && (context.plan !== true || !context.interaction)
+    || context.projectMcp !== undefined && (!glmFactoryProjectMcpNameAllowed(context.projectMcp)
+      || !context.interaction || context.filesystem !== 'workspace-write')
+    || [context.directSsh, context.directDb].some((grant) => grant !== undefined
+      && (grant !== true || !context.nativeTools || context.filesystem !== 'workspace-write'))
+    || context.writableRoots !== undefined && (!context.nativeTools || context.filesystem !== 'workspace-write'
+      || !Array.isArray(context.writableRoots)
+      || !context.writableRoots.every((dir) => cleanText(dir) && path.isAbsolute(dir)))) {
     throw invalidContext();
   }
 
@@ -110,6 +129,14 @@ export function assertGlmFactoryContext(value: unknown): GlmFactoryTurnContext {
     filesystem: context.filesystem!,
     ...(context.filesystem === 'state-only' ? { stateDir: context.stateDir! } : {}),
     ...(browser ? { browser: true as const } : {}),
+    ...(context.nativeTools ? { nativeTools: true as const } : {}),
+    ...(context.interaction ? { interaction: true as const } : {}),
+    ...(context.plan ? { plan: true as const } : {}),
+    ...(context.schedule ? { schedule: true as const } : {}),
+    ...(context.directSsh ? { directSsh: true as const } : {}),
+    ...(context.directDb ? { directDb: true as const } : {}),
+    ...(context.writableRoots?.length ? { writableRoots: [...context.writableRoots] } : {}),
+    ...(context.projectMcp ? { projectMcp: context.projectMcp } : {}),
     statusServer: server,
   };
 }

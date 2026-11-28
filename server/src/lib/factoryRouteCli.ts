@@ -35,7 +35,7 @@ import type { FactoryRuntimeSelection } from './factoryRuntimePins.ts';
 import { grigDeskCliPath } from './cliPath.ts';
 import { getProviderAdapters } from './executors/index.ts';
 import { parseGlmAccessMode } from './glm/contract.ts';
-import { GLM_ROUTE_KEY_ENV } from './glm/env.ts';
+import { GLM_ROUTE_KEY_ENV, GLM_SEARCH_KEY_ENV } from './glm/env.ts';
 import {
   buildFactoryExternalCliDescriptor, factoryExternalCliDescriptorPath,
 } from './providerInstall/factoryExternalCli.ts';
@@ -61,7 +61,7 @@ const CLI_PREPARATION_REASONS: Record<string, string> = {
 
 // Служебный ключ маршрута GLM этапам не передаётся ни в одной ветке: wrapper этапа
 // выводит его сам из ключа активного режима (buildGlmChildEnv), этапу нужен только исходный.
-const ROUTE_WITHHELD_NAMES = [GLM_ROUTE_KEY_ENV, QWENCLOUD_QUOTA_TOKEN, ALIBABA_QUOTA_TOKEN];
+const ROUTE_WITHHELD_NAMES = [GLM_ROUTE_KEY_ENV, GLM_SEARCH_KEY_ENV, QWENCLOUD_QUOTA_TOKEN, ALIBABA_QUOTA_TOKEN];
 
 // Необъявленное имя доступа тоже не становится публичным параметром маршрута.
 // Разрешённые ключи возвращаются отдельно из проверенного источника секретов.
@@ -83,6 +83,14 @@ const ROUTE_HOST_NAMES = [
   'QWEN_CODE_SYSTEM_DEFAULTS_PATH',
   'GRIGDESK_PROVIDER_PREFS_PATH',
   'GRIGDESK_GLM_API_MODE',
+  'GRIGDESK_GLM_FACTORY_NATIVE_TOOLS',
+  'GRIGDESK_GLM_FACTORY_INTERACTION',
+  'GRIGDESK_GLM_FACTORY_PLAN_STAGE',
+  'GRIGDESK_GLM_FACTORY_SCHEDULE_STAGE',
+  'GRIGDESK_GLM_FACTORY_DIRECT_SSH',
+  'GRIGDESK_GLM_FACTORY_DIRECT_DB',
+  'GRIGDESK_GLM_FACTORY_WRITE_DIRS',
+  'GRIGDESK_GLM_FACTORY_PROJECT_MCP',
   'GRIGDESK_DEEPSEEK_NODE_BIN',
   'GRIGDESK_DEEPSEEK_RUNTIME_MODE',
   'GRIGDESK_DEEPSEEK_GENERATION_ROOT',
@@ -509,6 +517,14 @@ export function routeLaunchEnv(
     ...(prefsPath ? { GRIGDESK_PROVIDER_PREFS_PATH: path.resolve(prefsPath) } : {}),
     // Режим доступа GLM — явный выбор человека; неизвестное значение этапу не передаётся.
     GRIGDESK_GLM_API_MODE: parseGlmAccessMode(process.env.GRIGDESK_GLM_API_MODE) ?? '',
+    GRIGDESK_GLM_FACTORY_NATIVE_TOOLS: process.env.GRIGDESK_GLM_FACTORY_NATIVE_TOOLS === '1' ? '1' : '',
+    GRIGDESK_GLM_FACTORY_INTERACTION: process.env.GRIGDESK_GLM_FACTORY_INTERACTION === '1' ? '1' : '',
+    GRIGDESK_GLM_FACTORY_SCHEDULE_STAGE: process.env.GRIGDESK_GLM_FACTORY_SCHEDULE_STAGE ?? '',
+    GRIGDESK_GLM_FACTORY_PLAN_STAGE: process.env.GRIGDESK_GLM_FACTORY_PLAN_STAGE ?? '',
+    GRIGDESK_GLM_FACTORY_DIRECT_SSH: process.env.GRIGDESK_GLM_FACTORY_DIRECT_SSH === '1' ? '1' : '',
+    GRIGDESK_GLM_FACTORY_DIRECT_DB: process.env.GRIGDESK_GLM_FACTORY_DIRECT_DB === '1' ? '1' : '',
+    GRIGDESK_GLM_FACTORY_WRITE_DIRS: process.env.GRIGDESK_GLM_FACTORY_WRITE_DIRS ?? '',
+    GRIGDESK_GLM_FACTORY_PROJECT_MCP: process.env.GRIGDESK_GLM_FACTORY_PROJECT_MCP ?? '',
     GRIGDESK_DEEPSEEK_NODE_BIN: config.runtimeNode ?? nodeExecutable(),
     GRIGDESK_DEEPSEEK_RUNTIME_MODE: 'binary',
     GRIGDESK_DEEPSEEK_GENERATION_ROOT: config.deepseekGenerationRoot || '',
@@ -1254,6 +1270,10 @@ export async function spawnRouteEngine(config: RouteConfig, {
     // Старые вызовы без access service могут не иметь графа до запуска движка.
     // В таком случае новые динамические ключи не выдаются, прежний запуск сохраняется.
     participants ??= await routeProviders(config, String(task), args).catch(() => []);
+
+    if (participants.includes('glm') && process.env.GRIGDESK_GLM_FACTORY_NATIVE_TOOLS === '1') {
+      allowedSecrets.push(GLM_SEARCH_KEY_ENV);
+    }
 
     const adapters = service ? await service.adaptersOf() : await getProviderAdapters();
 

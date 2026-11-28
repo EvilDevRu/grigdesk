@@ -43,7 +43,7 @@
   `pipelineAutoStart`, `start --hold-start`, двухфазный `HELD_START`, ручной старт
   существующим resume и назначения исполнителей до начала работы.
 - [Арбитр: учёт ответов, короткое продолжение, пустые вопросы и следующий шаг](arbiter-dialog-progress.md)
-- [GLM: обязательные артефакты state-only и граница записи STATE_DIR](glm-state-artifacts.md)
+- [GLM: граница записи STATE_DIR, инструменты, решения человека и расписание узла](glm-state-artifacts.md)
 - [Массовый запуск и остановка: области, гейты и блокировка повторов](bulk-run-controls.md)
 - [Выбор модели триажа и профили доступа Codex](triage-model-selection.md)
 - [Триаж GLM, Kimi и DeepSeek: файловый брокер и проверка инструментов](triage-executors.md)

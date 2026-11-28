@@ -29,13 +29,16 @@ export interface NativeGateIdentity {
 export function createGlmNativeGuard(options: NativeGateIdentity & {
   rootSessionId: string;
   workTools: readonly string[];
+  rawMcpTools?: readonly string[];
+  hostServer?: string;
 }) {
   const owners = new Map<string, string>();
   const sessions = new Set<string>();
   const turns = new Map<string, number>();
   const calls = new Map<string, Call>();
   const proofs = new Map<string, GlmGateProof>();
-  const work = new Set(options.workTools.map((name) => glmMcpToolName(GLM_WORK_SERVER_NAME, name)));
+  const work = new Set(options.rawMcpTools
+    ?? options.workTools.map((name) => glmMcpToolName(GLM_WORK_SERVER_NAME, name)));
   const key = (sessionId: string, turn: number, callId: string) => JSON.stringify([sessionId, turn, callId]);
 
   /**
@@ -124,7 +127,7 @@ export function createGlmNativeGuard(options: NativeGateIdentity & {
       const block = content.find((item) => item.toolCallId === callId) ?? message;
       const proof = proofs.get(key(sessionId, Number(data.turn), callId));
       const error = glmMcpLossError(call?.name ?? '', block.content, block.isError === true,
-        GLM_WORK_SERVER_NAME);
+        options.hostServer ?? GLM_WORK_SERVER_NAME);
 
       if (!proof && block.isError !== true) {
         throw glmAccessError('glm_policy_gate_failed', 'Результат GLM не подтверждён native gate.');
@@ -174,22 +177,22 @@ export function createGlmNativeGuard(options: NativeGateIdentity & {
     while (!signal.aborted && Date.now() < deadline) {
       const sessionId = owners.get(String(frame.agentId));
 
-      if (sessionId && sessionId !== options.rootSessionId) {
-        return null;
-      }
-
-      const turn = turns.get(options.rootSessionId);
-      const callKey = key(options.rootSessionId, turn ?? -1, callId);
+      const turn = sessionId ? turns.get(sessionId) : undefined;
+      const callKey = key(sessionId ?? options.rootSessionId, turn ?? -1, callId);
       const call = calls.get(callKey);
       const proof = proofs.get(callKey);
 
       if (call && proof && sessionId) {
         if (call.done || proof.decision !== 'allow' || proof.turn !== call.turn
           || proof.sha256 !== call.hash || proof.agentId !== frame.agentId
-          || (question ? call.name !== 'ask_user_question' : call.name !== request.toolName)) {
+          || (question ? !['ask_user_question', 'exit_plan_mode'].includes(call.name)
+            : call.name !== request.toolName)) {
           return null;
         }
         if (question && glmGateHash(native) !== glmGateHash(proof)) {
+          return null;
+        }
+        if (!question && sessionId !== options.rootSessionId && !call.name.startsWith('mcp__')) {
           return null;
         }
 
@@ -238,7 +241,8 @@ export function createGlmNativeGuard(options: NativeGateIdentity & {
     isDelegation(sessionId: string, turn: number, callId: string) {
       const proof = proofs.get(key(sessionId, turn, callId));
 
-      return proof?.decision === 'allow' && ['subagent', 'subagent_fork'].includes(proof.name);
+      return proof?.decision === 'allow'
+        && ['subagent', 'subagent_fork', 'send_message', 'workflow', 'ralph'].includes(proof.name);
     },
     isReady: (sessionId: string) => sessions.has(sessionId),
   };

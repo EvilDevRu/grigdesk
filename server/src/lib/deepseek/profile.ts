@@ -17,6 +17,7 @@ export interface DeepSeekLaunchFilesOptions {
   launchDir: string;
   cwd: string;
   workspaceRoot: string;
+  writableRoots?: readonly string[];
   mode: 'read-only' | 'workspace-write';
   approval: 'ask' | 'never';
   toolPermissions?: {
@@ -286,6 +287,12 @@ export async function buildLaunchFiles(
   };
   const hooksJson = `${JSON.stringify(hooksDocument, null, 2)}\n`;
   const route = options.modelRoute;
+  const writableRoots = options.writableRoots ?? route?.writableRoots ?? [];
+
+  for (const root of writableRoots) {
+    assertAbsolute('additionalWritableRoot', root);
+  }
+
   const routeRows: YamlValue[] = route ? [
     ...[
       'llm-deepseek', 'llm-deepseek-account', 'session-title-llm', 'web-search-deepseek',
@@ -305,7 +312,7 @@ export async function buildLaunchFiles(
     { id: 'sandbox-policy', config: {
       mode,
       workspaceRoot,
-      ...route?.writableRoots?.length ? { additionalWritableRoots: [...route.writableRoots] } : {},
+      ...writableRoots.length ? { additionalWritableRoots: [...writableRoots] } : {},
     } },
     { id: 'approval', config: { policy: approval } },
     {

@@ -10,8 +10,8 @@ export type GlmAccessMode = 'api' | 'coding-plan';
 
 export type { GlmCompatibilityRuntime };
 
-export const GLM_PROFILE_REVISION = 'grigdesk-glm-profile-v3';
-export const GLM_POLICY_REVISION = 'grigdesk-glm-policy-v5';
+export const GLM_PROFILE_REVISION = 'grigdesk-glm-profile-v4';
+export const GLM_POLICY_REVISION = 'grigdesk-glm-policy-v6';
 export const GLM_GOAL_ROUND_LIMIT = 16;
 
 /**
@@ -25,7 +25,7 @@ export function glmImageInput(model: string): boolean {
 }
 // Ревизии отвязанного этапа фабрики отдельны от чата: смена Factory профиля или политики
 // не меняет отпечаток, допуск и память обычного чата GLM.
-export const GLM_FACTORY_PROFILE_REVISION = 'grigdesk-glm-factory-profile-v2';
+export const GLM_FACTORY_PROFILE_REVISION = 'grigdesk-glm-factory-profile-v3';
 // policy-v2 (29.10.2026, решение владельца): этапу разрешены оба режима доступа службы —
 // api и coding-plan; ключ активного режима доезжает до этапов файлом route-secrets.env.
 // До этого этап был объявлен только для Обычного API, чтобы марафоны конвейера не выжигали
@@ -33,7 +33,8 @@ export const GLM_FACTORY_PROFILE_REVISION = 'grigdesk-glm-factory-profile-v2';
 // policy-v3: state-only разрешает файловые артефакты только в STATE_DIR;
 // read-only рабочих деревьев обеспечивается границей workspace песочницы DSH.
 // policy-v4: общий базовый набор разрешает web_search и web_fetch.
-export const GLM_FACTORY_POLICY_REVISION = 'grigdesk-glm-factory-policy-v4';
+// policy-v5: native inventory и отдельное право этапа на решение человека.
+export const GLM_FACTORY_POLICY_REVISION = 'grigdesk-glm-factory-policy-v5';
 export const GLM_DEFAULT_EFFORT = 'high';
 export const GLM_ALLOWED_MODES: readonly GlmAccessMode[] = Object.freeze(['api', 'coding-plan']);
 

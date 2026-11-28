@@ -91,6 +91,18 @@ test('лента GLM показывает инструменты, заверше
   events.push({ event: 'result', stopReason: 'end_turn' });
   await writeEvents();
   assert.equal(readAgentLive(input).actions.length, 3);
+
+  events.push(
+    { event: 'tool_call', id: 'own', name: 'bash' },
+    { event: 'tool_call', id: 'parallel', name: 'write' },
+    { event: 'tool_result', id: 'own', ok: true },
+    { event: 'tool_result', id: 'other-run', ok: true },
+    { event: 'job_settled', jobId: 'job-owned', parent: 'own', status: 'completed' },
+  );
+  await writeEvents();
+  assert.deepEqual(readAgentLive(input).actions.slice(-3).map(({ id, status, parent }) => [id, status, parent]), [
+    ['own', 'done', undefined], ['parallel', 'run', undefined], ['job-owned', 'done', 'own'],
+  ]);
 });
 
 test('activity follows the active run and renders Codex JSONL events', async (t) => {

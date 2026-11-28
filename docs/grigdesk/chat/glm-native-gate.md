@@ -1,8 +1,8 @@
-# Native gate и foreground-делегирование GLM
+# Native gate и делегирование GLM
 
-Профиль чата `grigdesk-glm-profile-v3` и политика `grigdesk-glm-policy-v4` используют
-host plugin `deepseek/src/host/glmGate.mjs`. Factory и ACP-каталог сохраняют прежнюю
-hook-политику. Наличие реализации не заменяет допуск конкретного ELF через живую проверку.
+Профиль чата `grigdesk-glm-profile-v4` и политика `grigdesk-glm-policy-v6` используют
+host plugin `glmGate.mjs` из grigdesk-dsh. Расширенный профиль этапа Factory использует
+этот же gate с отдельным контекстом этапа. Для выпуска требуется живой допуск ELF.
 
 ## До эффекта инструмента
 
@@ -30,13 +30,12 @@ Metadata содержит `capabilities.glmNativeGate`; composition identity в�
 ## Дочерние сессии
 
 Preset `grigdesk-glm` копируется из закреплённого standard при сборке. У `subagent`
-и `subagent_fork`: `enableRunInBackground: false`, `backgroundMode: one-shot`,
-`modelSelectionSettings: false`, `maxDepth: 3`. Helper дополнительно отвергает background
-и provider/model/reasoning_effort overrides. Остальные будущие инструменты остаются закрыты.
-
-Ребёнок наследует маршрут, effort, cwd, инструкции и preset. Его штатные ограничения
-сохраняются: `approvalPolicy: never`, вопросы человеку — `DELEGATED_CALLER`.
-Недостающие права и вопросы ребёнок сообщает родителю; родитель делает собственный вызов.
+и `subagent_fork` глубина ограничена тремя уровнями. Ожидающий вызов создаёт одноразового
+ребёнка. Фоновый создаёт продолжимого ребёнка с именем в каталоге текущего дерева.
+Spawn принимает маршрут из каталога GLM и проверяет его effort до старта. Fork наследует
+маршрут родителя. Ребёнок наследует cwd, инструкции и файловую политику. Служебная проверка
+отклоняет увеличение песочницы. Прямой вопрос ребёнка связывается с proof его инструмента
+и доставляется в панель того же родительского чата.
 
 AsyncLocalStorage вокруг `tools/execute` связывает конкретное делегирование с созданием
 ребёнка. Parent-owned `grigdesk/glm-delegation` содержит точный parent call и child identity.
@@ -55,13 +54,13 @@ snapshot дочитываются с постоянным throughSeq. Ready со
 fork и старый launch. Child steps имеют детерминированные id и parent вызова делегирования.
 Live block-end и durable message не дублируются. Повторная попытка в том же turn/step
 получает отдельный номер settlement; оборванный prefix восстанавливается также из журнала.
-Child terminal, текст, модель и usage
-не заменяют корневой ответ или контекст. Итог ждёт дочерние terminal suffix.
+Дочерние текст, ошибка и расход попадают под вызов в ленте. После ответа корня наблюдатель
+дочитывает завершение собственных детей и зарегистрированных фоновых заданий.
 
 Remote envelope проверяется по agentId и активному call до UI и автоодобрения служебного
-MCP. Для root question native bridge добавляет proof из текущего execution: в штатном
+MCP. Для вопроса native bridge добавляет proof из текущего execution: в штатном
 question request нет callId. Pending изолированы по clientId/eventId, показываются по
-очереди и отменяются своим signal. Cancel, stop, конец хода и потеря carrier закрывают
+очереди и отменяются своим signal. Cancel, stop, закрытие запуска и потеря carrier закрывают
 ожидания; поздний ответ не уходит в новое поколение. F5 окна не закрывает серверный pending.
 
 Проверки: `glm-vendored-{gate,subagents}`, `glm-native-guard`, `glm-tree-observer`, `glm-child-presentation` и

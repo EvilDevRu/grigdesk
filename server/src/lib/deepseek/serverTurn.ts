@@ -111,6 +111,12 @@ export interface DeepSeekTurnVariant {
   goal?: {
     isActive: () => boolean;
     inspect: (event: Record<string, unknown>, emit: (step: ChatStep) => void) => void;
+    pause?: (client: DeepSeekWebClient, sessionId: string) => Promise<void>;
+  };
+  schedule?: {
+    dispatch?: (client: DeepSeekWebClient, sessionId: string, signal?: AbortSignal) => Promise<boolean>;
+    afterTurn?: (client: DeepSeekWebClient, sessionId: string, signal?: AbortSignal) => Promise<boolean>;
+    onIdle?: (client: DeepSeekWebClient, sessionId: string, signal?: AbortSignal) => Promise<void>;
   };
   startTurn?: (client: DeepSeekWebClient, sessionId: string, signal?: AbortSignal) => Promise<unknown>;
   // Перевод approval/request: отказ без человека либо представление для onPermission.
@@ -343,8 +349,10 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
     let lastContextUsage: ChatContextUsage = { contextMetric: 'unavailable' };
     let replyMessageId = '';
     let turnStarted = false;
+    let scheduleSkipped = false;
     let goalTimer: ReturnType<typeof setTimeout> | undefined;
     let finished = false;
+    let draining = false;
     let awaitingAnswer = false;
     let failure: Error | null = null;
     let deliveryFailure = '';
@@ -446,7 +454,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
      * Повторное закрытие сокета после завершения не меняет результат хода.
      */
     const fail = (error: Error) => {
-      if (finished) {
+      if ((finished && !draining) || failure) {
         return;
       }
 
@@ -468,9 +476,29 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
 
       sink.emitAll(thoughts.flush());
       finished = true;
-      scopedRemote?.close();
       options.onInTurnAvailability?.({ available: false, reason: 'not_ready' });
       notify();
+    };
+
+    /**
+     * Этап сохраняет собственный процесс и подписки до исполнения его расписания.
+     * Отмена или сбой канала прерывают таймер вместе с остальной работой этапа.
+     */
+    const finishCompletedTurn = () => {
+      const wait = variant?.schedule?.afterTurn;
+
+      if (!wait) {
+        finish();
+
+        return;
+      }
+
+      turnStarted = false;
+      void wait(server.client, sessionId, observerSignal).then((started) => {
+        if (!started) {
+          finish();
+        }
+      }).catch(fail);
     };
 
     /**
@@ -488,7 +516,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       awaitingAnswer = value;
       options.onInTurnAvailability?.(value
         ? { available: false, reason: 'awaiting_answer' }
-        : { available: true });
+        : finished ? { available: false, reason: 'not_ready' } : { available: true });
     };
     /**
      * Суммирует выход дерева, сохраняя сведения о контексте только корня.
@@ -669,7 +697,9 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       variant?.goal?.inspect(event, sink.emit);
 
       if (goalTimer && event.type === 'goal/change' && !variant?.goal?.isActive()) {
-        finish();
+        clearTimeout(goalTimer);
+        goalTimer = undefined;
+        finishCompletedTurn();
 
         return;
       }
@@ -735,7 +765,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
           turnStarted = false;
           waitForGoalRound();
         } else {
-          finish();
+          finishCompletedTurn();
         }
       }
     };
@@ -875,7 +905,10 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       fail(stoppedError());
 
       if (!variant?.interruptOnAbort) {
-        cancellation ||= server.client.cancel(sessionId).catch(() => {});
+        cancellation ||= (async () => {
+          await variant?.goal?.pause?.(server.client, sessionId).catch(() => {});
+          await server.client.cancel(sessionId).catch(() => {});
+        })();
       }
     };
     options.signal?.addEventListener('abort', abort, { once: true });
@@ -890,13 +923,21 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
 
       options.onPromptAttempted?.();
       promptAttempted = true;
-      await waitForDshOperation(
-        variant?.startTurn?.(server.client, sessionId, operationSignal)
-          ?? server.client.prompt(
-            sessionId, options.message, randomUUID(), 'queue', operationSignal, options.promptImages,
-          ),
-        operationSignal,
-      );
+      if (variant?.schedule?.dispatch) {
+        scheduleSkipped = !await variant.schedule.dispatch(server.client, sessionId, operationSignal);
+
+        if (scheduleSkipped) {
+          finish();
+        }
+      } else {
+        await waitForDshOperation(
+          variant?.startTurn?.(server.client, sessionId, operationSignal)
+            ?? server.client.prompt(
+              sessionId, options.message, randomUUID(), 'queue', operationSignal, options.promptImages,
+            ),
+          operationSignal,
+        );
+      }
 
       if (variant?.startTurn && !turnStarted && !goalTimer && !finished) {
         waitForGoalRound();
@@ -949,8 +990,12 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       }
       if (failure) throw failure;
 
+      draining = true;
       await observer?.drain();
+      draining = false;
+      if (failure) throw failure;
       await Promise.all([...writes]);
+      await variant?.schedule?.onIdle?.(server.client, sessionId, operationSignal);
 
       let inputTokens = 0;
       let outputTokens = 0;
@@ -966,6 +1011,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
         assistantMessageId: deliveryFailure || !replyMessageId ? '' : storageMessageId(replyMessageId),
         sessionId,
         steps: sink.steps,
+        ...(scheduleSkipped ? { scheduleSkipped: true as const } : {}),
         ...(inputTokens || outputTokens ? { turnTokens: { inputTokens, outputTokens } } : {}),
         ...(actualModel ? { actualModel } : {}),
         ...(deliveryFailure ? {

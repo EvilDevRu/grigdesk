@@ -68,6 +68,9 @@ import type { MobileTurnOwner } from '../../lib/chat/turnLedger.ts';
 import { writeDurableFile } from '../../lib/durableFile.ts';
 import { InTurnMessages } from '../../lib/chat/inTurnMessages.ts';
 import { ChatBackgroundRuns, visibleExtraDirs } from '../../lib/chat/backgroundRuns.ts';
+import { ChatScheduledTurns } from '../../lib/chat/scheduledTurns.ts';
+import type { ExecutorScheduleRun, ScheduleOwner } from '../../lib/chat/scheduledTurns.ts';
+import { settingsFingerprint } from '../../lib/executorSettings/fingerprint.ts';
 import { ChatLiveSessions, liveSessionEnabled } from '../../lib/chat/liveSessions.ts';
 import { validateStructuredAnswers } from '../../lib/chat/structuredAnswers.ts';
 import { createPermissionQueue } from '../../lib/chat/permissionQueue.ts';
@@ -342,6 +345,7 @@ interface ChatExecutor {
   workToolPolicy?: ExecutorAdapter['workToolPolicy'];
   // Канал ввода в активный ход объявляет сам адаптер; отсутствие — честное «не умею».
   inTurnInput?: ExecutorAdapter['inTurnInput'];
+  scheduledTurnsEnabled?: ExecutorAdapter['scheduledTurnsEnabled'];
   workToolsTransport?: string;
   autoCompactEnv?: string;
   retryContract?: string;
@@ -498,6 +502,7 @@ type ChatTurnExecutionInput = ChatTurnInput & {
   model: string;
   target: RunTarget;
   summaryWorkspace?: ResolvedWorkdir;
+  scheduledOwner?: ScheduleOwner;
   queued: boolean;
   context: UiContext | null;
 };
@@ -1108,6 +1113,19 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     log: fastify.log,
   });
 
+  const scheduledTurns = new ChatScheduledTurns(
+    path.join(config.chatsDir, 'scheduled-turns'),
+    deliverScheduledTurn,
+    () => fastify.log.warn('чат: не удалось проверить расписание'),
+  );
+
+  fastify.addHook('onReady', async () => {
+    await scheduledTurns.start();
+  });
+  fastify.addHook('onClose', async () => {
+    scheduledTurns.close();
+  });
+
   // Проверка учитывает принятые и фоновые ходы, включая ожидание своей очереди.
   // Разрешение их папок не публикует содержимое переписки или id сессий.
   fastify.decorate('codeAgentsBusy', async (root: string) => {
@@ -1254,6 +1272,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
    */
   async function drainTurns(): Promise<void> {
     draining = true;
+    scheduledTurns.close();
 
     try {
       await drainActiveRuns();
@@ -1582,17 +1601,27 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       const workspace = await workspaceOf(record);
       const owner = await chatBrowserOwners.owner(request.params.id);
-      const tabs = owner && opts.browser?.routing.mode() === 'grigdesk'
-        ? recordOrEmpty(await opts.browser.access.invoke(owner, { action: 'list' }, {
+      const browser = opts.browser;
+      const browserReason = !owner ? 'owner' : browser && browser.routing.mode() !== 'grigdesk' ? 'mode' : undefined;
+      const tabs = owner && browser && !browserReason
+        ? recordOrEmpty(await browser.access.invoke(owner, { action: 'list' }, {
           signal: AbortSignal.timeout(2500),
         }).catch(() => null)) : {};
       const visibleTabs = Array.isArray(tabs.tabs) ? tabs.tabs : [];
+      const settings = prefs?.read?.().providerSettings?.[executor.id] ?? {};
+      const access = await executor.chatAccess({
+        cwd: workspace.cwd,
+        model: ref.model,
+        settings: { ...settings, blockDirectDb: fastify.pluginEnabled?.('db') === true },
+      });
 
       return {
-        ...await executor.chatAccess({ cwd: workspace.cwd, model: ref.model }),
+        ...access,
         writablePath: workspace.cwd,
-        readOnlyPaths: workspace.extraDirs,
+        readOnlyPaths: access.writeAdditionalFolders ? [] : workspace.extraDirs,
+        ...(access.writeAdditionalFolders ? { additionalWritablePaths: workspace.extraDirs } : {}),
         browser: tabs.ok === true ? 'ready' : 'unavailable',
+        ...(browserReason ? { browserReason } : {}),
         browserTabs: visibleTabs.length,
         browserTabTitles: visibleTabs.map((tab) => recordOrEmpty(tab).title)
           .filter((title): title is string => typeof title === 'string' && Boolean(title)).slice(0, 20),
@@ -2469,12 +2498,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     return `o${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;
   }
 
-  async function writeOrphan(entry: Record<string, unknown> & { id: string }) {
+  async function writeOrphan(entry: Record<string, unknown> & { id: string }, durable = false) {
     await fs.mkdir(pendingDir, { recursive: true });
     const p = path.join(pendingDir, `${entry.id}.json`);
     const turn = turnLedger.get(String(entry.turnId || entry.id || ''));
 
-    if (turn?.mobileOwner) {
+    if (durable || turn?.mobileOwner) {
       await writeDurableFile(p, JSON.stringify(entry));
     } else {
       await fs.writeFile(p + '.tmp', JSON.stringify(entry));
@@ -3349,6 +3378,82 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   }
 
   /**
+   * Тихий запуск под обычной блокировкой чата. Модель, папка, настройки и binding
+   * берутся заново, а итог едет в pending без реплики от имени человека.
+   */
+  async function deliverScheduledTurn(chatKey: string, owner: ScheduleOwner): Promise<void> {
+    const scope = { chatKey, provider: owner.provider, sessionId: owner.sessionId };
+
+    if (draining || turnLocks.isBusy(scope) || acceptedTurns.get(chatKey) || backgroundRuns.has(chatKey)
+      || workdirTransitions.isBusy(chatKey) || deletingChats.has(chatKey)) {
+      return;
+    }
+
+    await turnLocks.run(scope, async () => {
+      if (draining || !scheduledTurns.isCurrent(chatKey, owner)) {
+        return;
+      }
+
+      const binding = await bindingStore.read(chatKey);
+      const record = await history.readOne(chatKey);
+
+      if (!record || binding?.provider !== owner.provider || binding.sessionId !== owner.sessionId) {
+        await scheduledTurns.save(chatKey, owner.provider, owner.sessionId, null);
+
+        return;
+      }
+
+      const executor = await executorResolver(owner.provider);
+      const settings = prefs.read().providerSettings?.[owner.provider] ?? {};
+
+      if (record.archived || !executor?.scheduledTurnsEnabled?.(settings) || draining) {
+        return;
+      }
+
+      const input: ChatTurnInput = {
+        id: record.taskId ?? null,
+        chatKey,
+        modelRef: record.modelRef,
+        effort: String(record.effort || ''),
+        mode: String(record.mode || ''),
+        modeSelection: record.modeSelection,
+      };
+      const prepared = await prepareTurn(input);
+
+      if (!prepared.ok || prepared.target.provider !== owner.provider || draining) {
+        return;
+      }
+
+      const channel: TurnChannel = {
+        turnId: '',
+        detached: () => true,
+        async park(result) {
+          const runId = String(result.runId || channel.runId || '');
+          const deliveryId = orphanId();
+
+          await writeOrphan({
+            ...result, id: deliveryId, at: Date.now(), chatKey, runId, unsolicited: true, source: 'background',
+          }, true);
+          fastify.sse.broadcast('chat-orphan', { chatKey, runId, source: 'background' });
+        },
+        closeAbandoned: async () => {},
+        refuse: () => undefined,
+        settled: () => undefined,
+      };
+
+      await runChatTurn(channel, {
+        ...input,
+        context: prepared.context,
+        model: prepared.target.model,
+        sessionId: owner.sessionId,
+        target: prepared.target,
+        scheduledOwner: owner,
+        queued: false,
+      });
+    });
+  }
+
+  /**
    * Подготовка может упасть до регистрации исполнения: итог и конец принятого хода
    * уходят окну до освобождения очереди, чтобы позднее событие не погасило следующий запуск.
    */
@@ -3385,7 +3490,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   async function executeChatTurn(channel: TurnChannel, {
     id, message, model, effort, mode: wantMode, modeSelection, sessionId, context, attachments,
     chatKey, queued, requestTitle, sentAt, compact, slashCommand, target, summaryWorkspace, workspaceKey,
-    mobileOwner,
+    mobileOwner, scheduledOwner,
   }: ChatTurnExecutionInput) {
     // Клиент фиксирует момент нажатия «отправить» до durable save. Он нужен только
     // страховочной записи pending: если окно закрылось и вопрос пришлось восстановить,
@@ -3671,6 +3776,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     const currentPrefs = prefs?.read?.() || {};
     const savedSettings = currentPrefs.providerSettings?.[executor.id] || {};
+    const scheduledSettings = scheduledOwner && settingsFingerprint(savedSettings);
     const { nativeSettings: _container, ...localSettings } = savedSettings;
     const localRunSettings = {
       ...localSettings,
@@ -3797,6 +3903,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       let current = await bindingStore.read(chatKey!);
 
+      if (scheduledOwner && (!current?.sessionId || current.sessionId !== scheduledOwner.sessionId
+        || current.securityProfile !== securityProfile || current.authProfileId !== authProfileId
+        || current.cwdRealpath !== cwdRealpath || current.model !== model)) {
+        return;
+      }
+
       // Только адаптер знает прежнюю формулу; остальные поля identity должны совпадать.
       // CAS сохраняет sessionId и отвергает конкурентную смену binding до resume.
       if (current && current.securityProfile !== securityProfile
@@ -3874,6 +3986,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     // Ход можно оборвать кнопкой «стоп»: контроллер живёт в activeRuns, POST /api/chat/stop
     // дёргает abort, execFile убивает CLI.
+    if (scheduledOwner && (draining || !providerBinding?.sessionId)) {
+      return;
+    }
+
+    let scheduleDispatchAttempted = false;
     const ac = new AbortController();
     // compact — служебный ход сжатия: окна показывают его не «думает…», а вертящимся
     // кольцом контекста. Флаг обязан быть здесь, а не только в затеявшем окне: у родного
@@ -3910,7 +4027,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     // же завершится позже, запись снимается, чтобы ответ не приехал дважды.
     let abandonedId: string | null = null;
     runRec.abandon = async () => {
-      if (abandonedId || !chatKey) return;
+      if (abandonedId || !chatKey || scheduledOwner && !scheduleDispatchAttempted) return;
       abandonedId = orphanId();
       await writeOrphan({
         id: abandonedId,
@@ -4085,6 +4202,51 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           + '[/Системные инструменты GrigDesk]';
       }
 
+      let schedule: ExecutorScheduleRun | undefined;
+      const browserGeneration = opts.browser?.broker.generation();
+
+      if (chatKey && !summaryWorkspace && executor.scheduledTurnsEnabled?.(providerSettings)) {
+        const saveSchedule = (session: string, nextAt: number | null) =>
+          scheduledTurns.save(chatKey, executor.id, session, nextAt);
+
+        schedule = scheduledOwner ? {
+          dispatchSessionId: scheduledOwner.sessionId,
+          async validate() {
+            const fresh = await history.readOne(chatKey);
+            const binding = await bindingStore.read(chatKey);
+            const workspaceNow = fresh && await workspaceOf(fresh);
+            const branchBusy = (await Promise.all([cwd, ...extraDirs].map((dir) =>
+              fastify.codeBranchBusy?.(dir)))).some(Boolean);
+            const strictDb = (fastify.pluginSettings?.('db') as { strictClientPolicy?: unknown } | null)
+              ?.strictClientPolicy === true;
+
+            if (!fresh || fresh.archived || draining || ac.signal.aborted || deletingChats.has(chatKey)
+              || branchBusy || workdirTransitions.isBusy(chatKey)
+              || binding?.generation !== providerBinding?.generation
+              || workspaceNow?.workspaceKey !== workspace.workspaceKey
+              || !sameModelRef(fresh.modelRef, target.record?.modelRef)
+              || fresh.mode !== target.record?.mode || fresh.effort !== target.record?.effort
+              || settingsFingerprint(prefs.read().providerSettings?.[executor.id] ?? {})
+                !== scheduledSettings
+              || localRunSettings.blockDirectDb !== (fastify.pluginEnabled?.('db') === true)
+              || localRunSettings.strictUnknownDbClient !== strictDb
+              || opts.browser?.broker.generation() !== browserGeneration) {
+              throw new Error('Состояние чата изменилось до доставки расписания.');
+            }
+
+            scheduleDispatchAttempted = true;
+          },
+          onNext: saveSchedule,
+        } : {
+          beforePrompt: (session) => saveSchedule(session, 0),
+          onNext: saveSchedule,
+        };
+      }
+
+      if (scheduledOwner && !schedule) {
+        return channel.settled();
+      }
+
       const runArgs: ExecutorTurnOptions = {
         // Это поколение аккаунта процесса: callback работает после хода и в простое.
         // Сверка activeRuns здесь отвергла бы события живой сессии следующего хода.
@@ -4116,6 +4278,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         workTools: workToolsValue,
         workToolScopeKey,
         providerSettings,
+        ...(schedule ? { schedule } : {}),
         nativeSettings,
         preparedRuntime,
         nativeSettingsFingerprint: nativeSettings?.fingerprint ?? '',
@@ -4354,6 +4517,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // Тип шире результата адаптера: после петли у хода появляются поля цепочки
       // (вид сбоя, число начатых продолжений, исход) — их читает итог.
       let out: ExecutorRunResult & Partial<AutoContinueResult> = await runTurn();
+
+      if (scheduledOwner && out.scheduleSkipped) {
+        return channel.settled();
+      }
       // Пустой ход (ноль шагов, ноль стоимости) = CLI умер на старте и НИЧЕГО не сделал.
       // Повторить его безопасно — и честнее, чем отдать человеку заглушку и ждать, что
       // он пришлёт сообщение заново (а он пришлёт — и получит то же самое).
@@ -4388,7 +4555,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // Автопродолжение: тот же ход, тот же runId, только просьба продолжить. Исходный
       // запрос не повторяется ни при каком значении признаков адаптера, поэтому решение
       // принимается по явному turnRecovery Р2 и реестру видов сбоя.
-      const continuationMode = !plan && !slash && !summaryWorkspace && Boolean(chatKey)
+      const continuationMode = !scheduledOwner && !plan && !slash && !summaryWorkspace && Boolean(chatKey)
         && !out?.stopped && !out?.sessionReset && !out?.sessionResetFailed;
 
       if (out?.deliveryFailure && continuationMode) {
@@ -4434,7 +4601,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // binding, чтобы следующий ЯВНЫЙ запрос пользователя начал чистую session без
       // автоповтора, а досье (stopped-brief) передаст туда выжимку сделанного.
       // Служебный слэш-ход под эту ловушку не попадает: молчание команды — штатно.
-      if (!slash && !plan && executor.sessionBinding && out?.emptyRun) {
+      if (!scheduledOwner && !slash && !plan && executor.sessionBinding && out?.emptyRun) {
         try {
           await invalidateProviderSession(chatKey!, target.provider, {
             expectedSessionId: out.sessionId || sessionId || '',
@@ -4616,6 +4783,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // effort — что реально ушло в запуск. По этой тройке в UI видно любой рассинхрон.
       return { ...out, model: model || null, effort: runEffort || null };
     } catch (errValue) {
+      if (scheduledOwner && !scheduleDispatchAttempted) {
+        return channel.settled();
+      }
+
       const err = errValue as ChatFailure;
       let seedReset = false;
 

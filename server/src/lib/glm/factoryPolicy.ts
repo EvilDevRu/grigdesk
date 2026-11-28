@@ -3,8 +3,8 @@ import { BROWSER_DESCRIPTOR } from '../../../../shared/browser/browserTool.ts';
 import { lstatSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
-import { decideGlmBaseTool, glmMcpToolName } from './policy.ts';
-import type { GlmToolDecision } from './policy.ts';
+import { decideGlmBaseTool, decideGlmTool, glmMcpToolName, glmProjectMcpNameAllowed, parseGlmToolPolicy } from './policy.ts';
+import type { GlmToolDecision, GlmToolPolicy } from './policy.ts';
 
 export type GlmFactoryFilesystem = 'state-only' | 'workspace-write';
 
@@ -14,11 +14,19 @@ export interface GlmFactoryToolPolicy {
   filesystem: GlmFactoryFilesystem;
   stateDir?: string;
   browser?: true;
+  interaction?: true;
+  projectMcp?: string;
   rawTools: string[];
+  native?: GlmToolPolicy;
 }
 
 // Имя host-owned статусного MCP фабрики и его точный inventory в именах DSH.
 export const GLM_FACTORY_STATUS_SERVER = 'factory-status';
+
+export function glmFactoryProjectMcpNameAllowed(name: unknown): name is string {
+  return typeof name === 'string' && glmProjectMcpNameAllowed(name)
+    && name.toLowerCase() !== GLM_FACTORY_STATUS_SERVER;
+}
 
 export const GLM_FACTORY_STATUS_TOOLS: readonly string[] = Object.freeze(['stage_progress', 'stage_result']
   .map((name) => glmMcpToolName(GLM_FACTORY_STATUS_SERVER, name)));
@@ -38,7 +46,7 @@ export function glmFactoryToolInventory(browser = false): readonly string[] {
 
 /**
  * Движок передаёт только доказанные файловые режимы узла.
- * Вопросы в отвязанном этапе завершаются отказом, а не ожиданием человека.
+ * У интерактивного этапа тот же запрет расширения песочницы.
  */
 export function glmFactoryPolicy(value: string) {
   if (value !== 'state-only' && value !== 'workspace-write') {
@@ -62,6 +70,9 @@ export function glmFactoryToolPolicy(
   filesystem: GlmFactoryFilesystem,
   stateDir?: string,
   browser = false,
+  native?: GlmToolPolicy,
+  interaction = false,
+  projectMcp?: string,
 ): GlmFactoryToolPolicy {
   glmFactoryPolicy(filesystem);
 
@@ -72,6 +83,9 @@ export function glmFactoryToolPolicy(
     ...(filesystem === 'state-only' ? { stateDir } : {}),
     ...(browser ? { browser: true } : {}),
     rawTools: [...glmFactoryToolInventory(browser)],
+    ...(native ? { native } : {}),
+    ...(interaction ? { interaction: true } : {}),
+    ...(projectMcp ? { projectMcp } : {}),
   });
 }
 
@@ -86,6 +100,9 @@ export function parseGlmFactoryToolPolicy(value: unknown): GlmFactoryToolPolicy 
   const keys = ['consumer', 'filesystem', 'format', 'rawTools',
     ...(policy?.filesystem === 'state-only' ? ['stateDir'] : []),
     ...(browser ? ['browser'] : []),
+    ...(policy?.interaction === true ? ['interaction'] : []),
+    ...(policy?.projectMcp !== undefined ? ['projectMcp'] : []),
+    ...(policy?.native ? ['native'] : []),
   ].sort().join(',');
 
   if (!policy || typeof policy !== 'object' || Array.isArray(policy)
@@ -101,6 +118,22 @@ export function parseGlmFactoryToolPolicy(value: unknown): GlmFactoryToolPolicy 
     });
   }
 
+  const native = policy.native ? parseGlmToolPolicy(policy.native) : undefined;
+
+  if (policy.interaction && !native) {
+    throw new TypeError('Решения человека на этапе требуют native gate');
+  }
+
+  if (policy.projectMcp !== undefined && (!glmFactoryProjectMcpNameAllowed(policy.projectMcp)
+    || !policy.interaction || native?.delegation !== 'native-v2' || policy.filesystem !== 'workspace-write')) {
+    throw new TypeError('Проектный MCP этапа требует разрешения хоста и канала решений');
+  }
+
+  if (native && (native.workTools.length || native.projectMcp || native.db !== native.strictDb
+    || policy.filesystem === 'state-only' && (!native.ssh || !native.db))) {
+    throw new TypeError('Расширенный профиль этапа не соответствует файловой политике и инвентарю MCP');
+  }
+
   return {
     format: 1,
     consumer: 'factory',
@@ -108,6 +141,9 @@ export function parseGlmFactoryToolPolicy(value: unknown): GlmFactoryToolPolicy 
     ...(policy.filesystem === 'state-only' ? { stateDir: policy.stateDir! } : {}),
     ...(browser ? { browser: true as const } : {}),
     rawTools: [...policy.rawTools],
+    ...(native ? { native } : {}),
+    ...(policy.interaction ? { interaction: true as const } : {}),
+    ...(policy.projectMcp ? { projectMcp: policy.projectMcp } : {}),
   };
 }
 
@@ -163,7 +199,7 @@ function stateFileAllowed(input: unknown, stateDir: string | undefined): boolean
 }
 
 /**
- * Статус разрешён по точному имени, интерактивные вопросы не имеют получателя.
+ * Статус разрешён по точному имени. Вопрос требует отдельного канала решений.
  * Native команды проходят прежнюю SSH/БД-политику и файловую песочницу DSH.
  */
 export function decideGlmFactoryTool(
@@ -171,21 +207,26 @@ export function decideGlmFactoryTool(
   input: unknown,
   policy: GlmFactoryToolPolicy,
 ): GlmToolDecision {
+  if (name === 'bash' && (input as { sandbox_permissions?: unknown } | null)?.sandbox_permissions !== undefined) {
+    return { allow: false, kind: 'execute', reason: 'Песочница этапа задаётся хостом' };
+  }
+
   if (name.startsWith('mcp__')) {
-    const allow = policy.rawTools.includes(name);
+    const allow = policy.rawTools.includes(name)
+      || Boolean(policy.projectMcp && name.startsWith(`mcp__${policy.projectMcp}__`));
 
     return {
       allow,
       kind: 'mcp',
-      reason: allow ? '' : 'MCP не входит в Factory inventory',
+      reason: allow ? '' : 'MCP не выдан этому этапу',
     };
   }
 
   if (name === 'ask_user_question') {
     return {
-      allow: false,
+      allow: policy.interaction === true,
       kind: 'question',
-      reason: 'Вопрос недоступен в отвязанном этапе',
+      reason: policy.interaction ? '' : 'Хост не выдал этапу право запрашивать решение человека',
     };
   }
 
@@ -199,7 +240,7 @@ export function decideGlmFactoryTool(
     };
   }
 
-  return decideGlmBaseTool(name, input, {
+  return policy.native ? decideGlmTool(name, input, policy.native) : decideGlmBaseTool(name, input, {
     workTools: [],
     ssh: true,
     db: true,

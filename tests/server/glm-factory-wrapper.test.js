@@ -168,6 +168,62 @@ test('SB11: wrapper отдаёт runTurn пару zai, режим ФС, prepared
   }
 });
 
+test('Хост выдаёт папки по ключу узла и исключает служебные каталоги', async (t) => {
+  if (process.platform !== 'linux') return t.skip('Запись в дополнительные папки этапа использует Linux');
+
+  const f = await wrapperFixture(t, { mode: 'workspace-write' });
+  const extra = path.join(f.root, 'extra');
+  const alias = path.join(f.root, 'alias');
+  await fs.mkdir(extra);
+  await fs.symlink(extra, alias);
+  const env = { ...f.env, GRIGDESK_GLM_FACTORY_NATIVE_TOOLS: '1' };
+  let context;
+  const deps = {
+    emit() {},
+    async runTurn(options) {
+      context = options.factoryContext;
+      return { reply: 'stage-done', steps: [] };
+    },
+  };
+
+  await runGlmFactory(f.argv, { ...env, GRIGDESK_GLM_FACTORY_WRITE_DIRS: JSON.stringify({
+    BUILD: [extra, alias], OTHER: [f.root],
+  }) }, deps);
+  assert.deepEqual(context.writableRoots, [await fs.realpath(extra)]);
+  await runGlmFactory(f.argv, { ...env, GRIGDESK_GLM_FACTORY_WRITE_DIRS: JSON.stringify({ OTHER: [extra] }) }, deps);
+  assert.equal(context.writableRoots, undefined);
+  await assert.rejects(runGlmFactory(f.argv, {
+    ...env, GRIGDESK_GLM_FACTORY_WRITE_DIRS: JSON.stringify({ BUILD: [f.root] }),
+  }, deps), { code: 'glm_factory_context_invalid' });
+});
+
+test('Расписание выдаётся только назначенному узлу расширенного профиля GLM', async (t) => {
+  const fixture = await wrapperFixture(t);
+  const scenarios = [
+    { native: '1', stage: 'BUILD', expected: true },
+    { native: '1', stage: 'OTHER', expected: undefined },
+    { native: '', stage: 'BUILD', expected: undefined },
+  ];
+
+  for (const scenario of scenarios) {
+    let granted;
+
+    await runGlmFactory(fixture.argv, {
+      ...fixture.env,
+      GRIGDESK_GLM_FACTORY_NATIVE_TOOLS: scenario.native,
+      GRIGDESK_GLM_FACTORY_SCHEDULE_STAGE: scenario.stage,
+    }, {
+      emit() {},
+      async runTurn(options) {
+        granted = options.factoryContext.schedule;
+
+        return { reply: 'stage-done', steps: [] };
+      },
+    });
+    assert.equal(granted, scenario.expected);
+  }
+});
+
 test('SB11: SIGTERM не публикует ложный успешный result', async (t) => {
   const f = await wrapperFixture(t);
   const events = [];
