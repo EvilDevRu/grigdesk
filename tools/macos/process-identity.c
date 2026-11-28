@@ -379,21 +379,44 @@ static struct census_row *collect_census(size_t *result_count)
     return live;
 }
 
-/* Только launchd запускает эти системные службы в сессии PID 1. */
-static bool independent_system_service(const struct census_row *row)
+/* XNU PROC_PIDUNIQIDENTIFIERINFO, см. bsd/sys/proc_info_private.h. */
+struct process_generation {
+    uint8_t executable_uuid[16];
+    uint64_t id;
+    uint64_t parent_id;
+    int32_t version;
+    int32_t original_parent_version;
+    uint64_t reserved[2];
+};
+
+static bool read_generation(pid_t pid, struct process_generation *generation)
 {
-    if (row->sid != 1 || row->info.pbi_ppid != 1) {
+    const int unique_identifier_info = 17;
+    _Static_assert(sizeof(*generation) == 56, "process generation ABI");
+
+    return proc_pidinfo(pid, unique_identifier_info, 0, generation, sizeof(*generation))
+        == (int)sizeof(*generation) && generation->id != 0;
+}
+
+/* Версия исходного родителя отличает службу launchd от усыновлённого потомка. */
+static bool independent_system_service(const struct census_row *row, const struct process_generation *launchd)
+{
+    if (row->info.pbi_ppid != 1) {
         return false;
     }
 
     const pid_t pid = (pid_t)row->info.pbi_pid;
     char executable[PROC_PIDPATHINFO_MAXSIZE];
     struct proc_bsdinfo confirmed;
+    struct process_generation generation;
 
     return proc_pidpath(pid, executable, sizeof(executable)) > 0
-        && strncmp(executable, "/System/Library/", sizeof("/System/Library/") - 1) == 0
+        && (strncmp(executable, "/System/Library/", sizeof("/System/Library/") - 1) == 0
+            || strncmp(executable, "/usr/libexec/", sizeof("/usr/libexec/") - 1) == 0)
+        && read_generation(pid, &generation) && generation.parent_id == launchd->id
+        && generation.original_parent_version == launchd->version
         && read_effective_uid_process(pid, &confirmed) == PROBE_OK
-        && same_start(&row->info, &confirmed) && confirmed.pbi_ppid == 1 && getsid(pid) == 1;
+        && same_start(&row->info, &confirmed) && confirmed.pbi_ppid == 1 && getsid(pid) == row->sid;
 }
 
 /*
@@ -407,6 +430,9 @@ static enum probe_status print_census(void)
         return PROBE_UNKNOWN;
     }
 
+    struct process_generation launchd;
+    const bool launchd_known = read_generation(1, &launchd);
+
     putchar('[');
 
     for (size_t index = 0; index < length; index++) {
@@ -415,7 +441,8 @@ static enum probe_status print_census(void)
         printf("%s{\"pid\":%u,\"ppid\":%u,\"pgid\":%u,\"sid\":%d,\"starttime\":\"%" PRIu64 "%06" PRIu64 "\"%s}",
             index == 0 ? "" : ",", info->pbi_pid, info->pbi_ppid, info->pbi_pgid, live[index].sid,
             info->pbi_start_tvsec, info->pbi_start_tvusec,
-            independent_system_service(&live[index]) ? ",\"systemService\":true" : "");
+            launchd_known && independent_system_service(&live[index], &launchd)
+                ? ",\"systemService\":true" : "");
     }
 
     free(live);

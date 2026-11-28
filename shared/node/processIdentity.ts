@@ -573,7 +573,7 @@ export async function readDarwinProcessCensus(signal: AbortSignal): Promise<Darw
   for (const row of rows) {
     const keys = row && Object.keys(row).sort().join(',');
     const markedSystemService = keys === `${censusKeys},systemService`
-      && row.systemService === true && row.ppid === 1 && row.sid === 1;
+      && row.systemService === true && row.ppid === 1;
 
     if (!row || (keys !== censusKeys && !markedSystemService)
       || ![row.pid, row.pgid, row.sid].every((id) => Number.isSafeInteger(id) && id > 0)
