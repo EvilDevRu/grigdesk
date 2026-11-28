@@ -16,8 +16,7 @@ import (
 // commitDecisionRuntime передаёт анонимный FD выбранному writer до изменения попытки.
 func commitDecisionRuntime(ctx context.Context, input engine.DecisionRequest, diagnostic io.Writer) (int, error) {
 	var descriptor syscall.Stat_t
-	if err := syscall.Fstat(3, &descriptor); err != nil ||
-		(descriptor.Mode&syscall.S_IFMT != syscall.S_IFIFO && descriptor.Mode&syscall.S_IFMT != syscall.S_IFSOCK) {
+	if err := syscall.Fstat(3, &descriptor); err != nil || descriptor.Mode&syscall.S_IFMT != syscall.S_IFSOCK {
 		fmt.Fprintln(diagnostic, "FACTORY_ERROR=factory_runtime_context_missing")
 		return 78, nil
 	}
@@ -30,7 +29,7 @@ func commitDecisionRuntime(ctx context.Context, input engine.DecisionRequest, di
 	result := host.RunProcess(ctx, host.Process{
 		Path: input.Runtime.Node,
 		Args: []string{input.Runtime.Helper, "commit-legacy", input.Task, input.Attempt, input.Profile, input.Store.ControlDir},
-		Env:  input.Environment, Files: []*os.File{channel}, Timeout: 35 * time.Second,
+		Env:  input.Environment, Files: []*os.File{channel}, Timeout: 35 * time.Second, Owned: true,
 		StderrSink: diagnostic,
 	})
 	return result.RC, result.Err

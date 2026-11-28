@@ -169,7 +169,10 @@ test('MAC-SEA-SERVER: server metadata доступна без Node в PATH', asy
 
   const root = path.resolve(import.meta.dirname, '../..');
   const cache = path.join(work, 'cache');
-  const out = path.join(work, 'out');
+  const home = path.join(work, 'home');
+  const out = path.join(work, 'install/bin');
+
+  await fs.mkdir(home, { mode: 0o700 });
 
   await execute(process.execPath, ['server/scripts/ctlBuild.mts', 'prepare-runtime', cache], { cwd: root });
   await execute(process.execPath, [
@@ -179,7 +182,11 @@ test('MAC-SEA-SERVER: server metadata доступна без Node в PATH', asy
   const binary = path.join(out, 'grigdesk-server');
   const options = {
     cwd: work,
-    env: { HOME: work, PATH: '/usr/bin:/bin' },
+    env: {
+      HOME: home,
+      GRIGDESK_HOME: path.join(work, 'data'),
+      PATH: '/usr/bin:/bin',
+    },
     timeout: 30_000,
   };
   const { stdout: description } = await execute('/usr/bin/file', ['-b', binary], options);
@@ -432,7 +439,7 @@ test('MAC-RUN-FD-BROKER: операции получают только назн
       'const identity = (stat) => `${stat.dev}:${stat.ino}`;',
       'const inputs = process.argv.slice(1).map((file) => identity(fs.statSync(file, { bigint: true })));',
       'const known = [];',
-      'for (let fd = 3; fd < 10; fd++) { try {',
+      'for (let fd = 3; fd < 64; fd++) { try {',
       '  if (inputs.includes(identity(fs.fstatSync(fd, { bigint: true })))) known.push(fd);',
       '} catch {} }',
       'console.log(JSON.stringify({ known, cwd: process.cwd() }));',

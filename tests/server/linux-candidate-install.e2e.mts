@@ -7,8 +7,8 @@ import { syncDirectory } from '../../shared/node/files.ts';
 import { updateProcessAlive } from '../../shared/node/installedServer.ts';
 import { readUpdateProcess } from '../../shared/node/updateProcessOwner.ts';
 import {
-  acceptanceInputs, awaitAcceptance, evaluateWindow, platformFixture, verifyAcceptanceModes,
-  verifyAcceptanceVersions, writePlatformAcceptance,
+  acceptanceInputs, awaitAcceptance, evaluateWindow, platformFixture, requestCandidateWindowClose,
+  verifyAcceptanceModes, verifyAcceptanceVersions, writePlatformAcceptance,
 } from '../helpers/platformReleaseAcceptance.mts';
 
 /**
@@ -167,14 +167,7 @@ test('Проверка готового Linux кандидата', { timeout: 3_
     await awaitAcceptance(async () => (await evaluateWindow(endpoint,
       "fetch('/__shell/state').then(r => r.json()).then(s => s.applicationUpdate?.job?.stage)") === 'ready')
       || null, 'linux_candidate_ready_missing');
-    await evaluateWindow(endpoint, `(() => {
-      void fetch('/__shell/updates/apply', {
-        method: 'POST',
-        headers: {'Content-Type':'application/json'},
-        body: '{"confirmed":true}',
-      });
-      return true;
-    })()`);
+    await requestCandidateWindowClose(endpoint);
 
     await awaitAcceptance(async () => {
       const result = await box.state('update/job.json');
@@ -183,7 +176,11 @@ test('Проверка готового Linux кандидата', { timeout: 3_
         throw new Error(result.error?.code ?? result.stage);
       }
 
-      return result.stage === 'completed' ? result : null;
+      if (result.stage !== 'completed') {
+        throw new Error(`Стадия офлайн-обновления ${result.stage}`);
+      }
+
+      return result;
     }, 'linux_candidate_apply_timeout', 260_000);
 
     const proof = await box.state('update/desktop-boot.json');

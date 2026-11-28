@@ -60,7 +60,9 @@ test('RELEASE-MAC-WINDOW: оконный сборщик возвращает ZIP
       } else if (file.endsWith('/plutil')) {
         await fs.copyFile(args[4]!, args[3]!);
       } else if (file.endsWith('/ditto')) {
-        assert.deepEqual(args.slice(0, 4), ['-c', '-k', '--sequesterRsrc', '--keepParent']);
+        assert.deepEqual(args.slice(0, -2), [
+          '-c', '-k', '--keepParent', '--norsrc', '--noextattr', '--noacl', '--noqtn',
+        ]);
         assert.equal(args.at(-2), app);
         await writeStoredMacZip(args.at(-1), [{
           name: 'grigdesk.app/Contents/Info.plist',

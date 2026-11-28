@@ -6,6 +6,7 @@ import test from 'node:test';
 
 import {
   acceptanceInputs, awaitAcceptance, evaluateWindow, execute, freeAcceptancePort, platformFixture,
+  requestCandidateWindowClose,
   verifyAcceptanceModes,
   verifyAcceptanceVersions, writePlatformAcceptance,
 } from '../helpers/platformReleaseAcceptance.mts';
@@ -41,21 +42,13 @@ type Box = Awaited<ReturnType<typeof platformFixture>>;
 type DesktopOwner = Awaited<ReturnType<typeof readUpdateProcess>>;
 
 /**
- * Использует обычное действие окна после того, как renderer заметил ready.
- * Ответ не держит CDP открытым во время выхода старого приложения.
+ * Закрывает окно после того, как renderer заметил готовое обновление.
  */
 async function applyFromWindow(endpoint: string) {
   await awaitAcceptance(async () => (await evaluateWindow(endpoint,
     "fetch('/__shell/state').then(r => r.json()).then(s => s.applicationUpdate?.job?.stage)") === 'ready')
     || null, 'mac_candidate_ready_missing');
-  await evaluateWindow(endpoint, `(() => {
-    void fetch('/__shell/updates/apply', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: '{"confirmed":true}',
-    });
-    return true;
-  })()`);
+  await requestCandidateWindowClose(endpoint);
 }
 
 /**
@@ -796,14 +789,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
 
     const paired = await remote.windowEndpoint();
 
-    await evaluateWindow(paired, `(() => {
-      void fetch('/__shell/updates/apply', {
-        method: 'POST',
-        headers: {'Content-Type':'application/json'},
-        body: '{"confirmed":true}',
-      });
-      return true;
-    })()`);
+    await applyFromWindow(paired);
     await awaitAcceptance(async () => (await remote.state('update/job.json')).stage === 'completed' || null,
       'mac_candidate_remote_apply_timeout', 260_000);
 

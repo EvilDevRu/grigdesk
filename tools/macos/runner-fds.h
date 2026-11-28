@@ -351,15 +351,16 @@ static enum probe_status runner_replace(char operation, int *fds, char **command
     }
 
     for (size_t index = 0; index < runner_fd_count(operation); index++) {
-        const int isolated = fcntl(fds[index], F_DUPFD_CLOEXEC, 10);
+        /* XNU drops FD_CLOEXEC descriptors before SETEXEC file actions. */
+        const int isolated = fcntl(fds[index], F_DUPFD, 10);
 
-        if (isolated < 0 || posix_spawn_file_actions_adddup2(&actions, isolated, destinations[index]) != 0) {
+        if (isolated < 0 || posix_spawn_file_actions_adddup2(&actions, isolated, destinations[index]) != 0
+            || posix_spawn_file_actions_addclose(&actions, isolated) != 0) {
             return PROBE_UNKNOWN;
         }
     }
 
-    const int result = posix_spawn(NULL, command[0], &actions, &attributes, command, environ);
-    fprintf(stderr, "runner posix_spawn error=%d: %s\n", result, strerror(result));
+    posix_spawn(NULL, command[0], &actions, &attributes, command, environ);
     return PROBE_UNKNOWN;
 }
 
@@ -378,7 +379,6 @@ static enum probe_status exec_runner_fds(char **args)
 
     unsigned char request[1 + RUN_NONCE_LENGTH] = { (unsigned char)operation };
     if (!runner_read_exact(RUN_GRANT_FD, request + 1, RUN_NONCE_LENGTH)) {
-        fprintf(stderr, "runner read nonce errno=%d\n", errno);
         return PROBE_UNKNOWN;
     }
 
@@ -387,7 +387,6 @@ static enum probe_status exec_runner_fds(char **args)
     const int peer = socket(AF_UNIX, SOCK_STREAM, 0);
     if (work_dir < 0 || socket_dir < 0 || !private_run_directory(socket_dir) || peer < 0
         || fcntl(peer, F_SETFL, O_NONBLOCK) != 0 || fchdir(socket_dir) != 0) {
-        fprintf(stderr, "runner open socket errno=%d\n", errno);
         return PROBE_UNKNOWN;
     }
 
@@ -399,7 +398,6 @@ static enum probe_status exec_runner_fds(char **args)
 
         if (errno != EINPROGRESS || poll(&ready, 1, RUN_SOCKET_MS) <= 0
             || getsockopt(peer, SOL_SOCKET, SO_ERROR, &error, &length) != 0 || error != 0) {
-        fprintf(stderr, "runner connect errno=%d\n", errno);
             return PROBE_UNKNOWN;
         }
     }
@@ -408,7 +406,6 @@ static enum probe_status exec_runner_fds(char **args)
     if (fchdir(work_dir) != 0 || fcntl(peer, F_SETFL, 0) != 0 || !runner_socket_peer(peer)
         || send(peer, request, sizeof(request), 0) != (ssize_t)sizeof(request)
         || !runner_rights(peer, fds, runner_fd_count(operation), false)) {
-        fprintf(stderr, "runner retrieve rights errno=%d\n", errno);
         return PROBE_UNKNOWN;
     }
 

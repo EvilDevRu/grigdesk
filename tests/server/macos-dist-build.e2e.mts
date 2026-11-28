@@ -6,6 +6,7 @@ import test from 'node:test';
 import { promisify } from 'node:util';
 
 import { sha256File } from '../../shared/node/hash.ts';
+import { resolveReleaseGoDirectory } from '../../tools/releaseEnvironment.mts';
 import { createSandbox } from '../cli/helpers/sandbox.mts';
 
 const execute = promisify(execFile);
@@ -94,6 +95,7 @@ test('DIST-MAC-BUILD-FAIL-GATE: отказ mac-check закрывает упак
     'commit', '-qm', 'fixture'], { cwd: box.root });
 
   const result = await box.run(['dist', 'build'], {
+    PATH: `${box.env.PATH}:${await resolveReleaseGoDirectory()}`,
     GRIGDESK_ARTIFACTS_DIR: artifacts,
     GRIGDESK_DIST_RUN_DIR: runs,
     GRIGDESK_DIST_NODE_CACHE: cache,

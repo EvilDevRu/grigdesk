@@ -178,7 +178,7 @@ export async function buildDesktopRelease(input: BundleBuildInput & {
   const { tree } = await buildMacDesktopTree(path.dirname(app), path.join(outDir, MAC_APP_TREE));
 
   await ports.run('/usr/bin/ditto',
-    ['-c', '-k', '--sequesterRsrc', '--keepParent', ...MAC_ARCHIVE_OPTIONS, app, output], input);
+    ['-c', '-k', '--keepParent', ...MAC_ARCHIVE_OPTIONS, app, output], input);
   await verifyMacDesktopZip(output, tree);
 
   return output;

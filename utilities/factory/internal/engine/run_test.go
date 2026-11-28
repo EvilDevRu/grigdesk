@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -164,6 +165,8 @@ func (f routeFixture) publishRoute(t *testing.T, expected, title, mode, transact
 	script := `
 import { pathToFileURL } from 'node:url';
 const [repo, routes, expected, title, mode, transaction] = process.argv.slice(1);
+const { configureDarwinBuildProcessHelper } = await import(pathToFileURL(repo + '/shared/node/processIdentity.ts'));
+await configureDarwinBuildProcessHelper();
 const { RoutesStore } = await import(pathToFileURL(repo + '/server/src/modules/routes/store.ts'));
 const base = await import(pathToFileURL(repo + '/tests/engine/fixtures/routes-catalog-definitions.mjs'));
 const definitions = base.ROUTE_DEFINITIONS.command.route.nodes;
@@ -233,6 +236,7 @@ func (f routeFixture) runFixture(t *testing.T, path string, args ...string) stri
 		"PATH=" + os.Getenv("PATH"), "LC_ALL=C", "HOME=" + f.dir, "GOTOOLCHAIN=local", "GOWORK=off",
 		"GOCACHE=" + filepath.Join(f.dir, "tool-cache"),
 	}
+	cmd.Env = append(cmd.Env, darwinFixtureEnvironment()...)
 	if cache := os.Getenv("GOCACHE"); cache != "" && path == "go" {
 		cmd.Env = append(cmd.Env, "GOCACHE="+cache)
 	}
@@ -288,11 +292,26 @@ func (f routeFixture) factoryCommand(ctx context.Context, mode string, options .
 }
 
 func (f routeFixture) launchEnvironment() []string {
-	return []string{
+	return append([]string{
 		"PATH=" + os.Getenv("PATH"), "LC_ALL=C", "HOME=" + f.dir, "FACTORY_TESTING=1",
 		"FACTORY_FORBID_LIVE=0", "FACTORY_PROFILES_DIR=" + filepath.Dir(f.profile),
 		"FACTORY_RUNNERS_DIR=" + filepath.Join(f.dir, "absent-runners"),
 		"FIXTURE_ROOT=" + f.dir, "FIXTURE_CHECKOUT=" + f.checkout,
+	}, darwinFixtureEnvironment()...)
+}
+
+// Darwin fixtures run real children with the probe prepared by the release recipe.
+func darwinFixtureEnvironment() []string {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	helper := os.Getenv("GRIGDESK_BUILD_PROCESS_HELPER")
+	digest := os.Getenv("GRIGDESK_BUILD_PROCESS_HELPER_SHA256")
+	return []string{
+		"GRIGDESK_BUILD_PROCESS_HELPER=" + helper,
+		"GRIGDESK_BUILD_PROCESS_HELPER_SHA256=" + digest,
+		"FACTORY_DARWIN_PROCESS_HELPER=" + helper,
+		"FACTORY_DARWIN_PROCESS_HELPER_SHA256=" + digest,
 	}
 }
 
