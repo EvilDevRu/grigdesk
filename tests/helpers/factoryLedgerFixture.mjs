@@ -14,18 +14,19 @@ let binary;
 export function writeFactoryLedger(root, operation, input) {
   if (!binary) {
     const directory = mkdtempSync(path.join(os.tmpdir(), 'factory-ledger-tool-'));
+    const output = path.join(directory, 'ledger-fixture');
 
     process.once('exit', () => rmSync(directory, { recursive: true, force: true }));
-    binary = path.join(directory, 'ledger-fixture');
-    execFileSync('go', ['-C', 'utilities/factory', 'build', '-o', binary, './testdata/ledger-fixture'], {
+    execFileSync('go', ['-C', 'utilities/factory', 'build', '-o', output, './testdata/ledger-fixture'], {
       cwd: repo,
       env: {
         ...process.env,
         GOTOOLCHAIN: 'local',
         GOWORK: 'off',
       },
-      timeout: 60_000,
+      timeout: 120_000,
     });
+    binary = output;
   }
 
   return JSON.parse(execFileSync(binary, [], {

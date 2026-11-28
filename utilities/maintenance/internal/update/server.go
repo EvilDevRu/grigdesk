@@ -464,7 +464,7 @@ func verifyServerRegistration(layout *installation.Layout) error {
 	if err != nil || !closed(data, &record, "format", "uid", "installationId", "label", "plist", "sha256") ||
 		record.Format != 1 || record.UID != layout.Receipt.UID || record.InstallationID != layout.Receipt.InstallationID ||
 		record.Label != label || !filepath.IsAbs(record.Plist) || filepath.Base(record.Plist) != label+".plist" ||
-		!sha.MatchString(record.SHA) || installation.CheckParents(record.Plist) != nil {
+		!sha.MatchString(record.SHA) || installation.CheckParents(filepath.Dir(record.Plist)) != nil {
 		return errors.New(invalid)
 	}
 	file, err := installation.ProveFile(record.Plist)
