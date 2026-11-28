@@ -34,7 +34,7 @@
 | `grigdesk-ctl` | Меню в терминале, иначе справка |
 | `grigdesk-ctl open [--force]` | Окно; без `runtime.json` — ещё запрос запуска службы |
 | `grigdesk-ctl status [--json]` | Сервер, окно и связи посредников |
-| `grigdesk-ctl server start [--wait]` | `start --no-block`; работающий сервер сохраняется |
+| `grigdesk-ctl server start [--wait] [--json]` | `start --no-block`; работающий сервер сохраняется. В зарегистрированной установке `--json` ждёт готовности и возвращает статус сервера |
 | `grigdesk-ctl server stop [--force]` | Остановка с ожиданием systemd |
 | `grigdesk-ctl server restart [--wait] [--force]` | Перезапуск с ожиданием systemd |
 | `grigdesk-ctl server status [--json]` | Только сервер |
@@ -52,7 +52,8 @@
 | `grigdesk-ctl --version` | Версия собственной копии из VERSION |
 
 `--lines N` заменяет `-n N`, `--follow` заменяет `-f`; число строк — целое 1…10000,
-по умолчанию 100. Форма `--lines=N` не принимается. `--json` допускается для status и device add/list.
+по умолчанию 100. Форма `--lines=N` не принимается. `--json` допускается для status,
+device add/list и запуска сервера в зарегистрированной установке.
 Цвет включается только в TTY, при пустом `NO_COLOR` и `TERM`, отличном от `dumb`.
 
 ## Состояния

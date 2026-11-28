@@ -125,7 +125,12 @@ func dispatch(ctx context.Context, args arguments, settings service.Settings, tt
 		return server
 	case "server":
 		switch args.action.Name {
-		case "start", "stop", "restart", "logs":
+		case "start":
+			if args.json {
+				return terminal.Fail("Флаг --json для запуска сервера доступен в зарегистрированной установке.", 2)
+			}
+			return service.Server(ctx, settings, args.action, terminal)
+		case "stop", "restart", "logs":
 			return service.Server(ctx, settings, args.action, terminal)
 		}
 	case "relay":

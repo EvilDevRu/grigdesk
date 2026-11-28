@@ -4,7 +4,8 @@ grigdesk-ctl                     Меню в терминале, иначе сп
 grigdesk-ctl open [--force]       Открыть окно GrigDesk; сервер поднимает само окно
                                 (без runtime.json — через службу)
 grigdesk-ctl status [--json]
-grigdesk-ctl server start [--wait]
+grigdesk-ctl server start [--wait] [--json]
+                                --json в зарегистрированной установке возвращает статус после запуска
 grigdesk-ctl server stop [--force]
 grigdesk-ctl server restart [--wait] [--force]
 grigdesk-ctl server status [--json]
