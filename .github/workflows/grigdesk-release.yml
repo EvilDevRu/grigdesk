@@ -45,11 +45,23 @@ jobs:
           node tools/ci/mac-candidate-bootstrap.mts compile "$RUNNER_TEMP/candidate-work/native"
       - name: Проба снимка UID
         run: |
-          if "$GRIGDESK_BUILD_PROCESS_HELPER" uid-census >/dev/null; then
-            echo 'UID census returned a complete snapshot'
-          else
-            echo "UID census exit: $?"
-          fi
+          "$GRIGDESK_BUILD_PROCESS_HELPER" uid-census > "$RUNNER_TEMP/census.json"
+          "$GRIGDESK_BUILD_PROCESS_HELPER" installed-desktop-census /nonexistent/grigdesk-diagnostic
+          /bin/ps -axo pid=,ruid=,uid= > "$RUNNER_TEMP/uid-table"
+          node --input-type=module - "$RUNNER_TEMP/census.json" "$RUNNER_TEMP/uid-table" <<'JS'
+          import assert from 'node:assert/strict';
+          import { execFileSync } from 'node:child_process';
+          import { readFileSync } from 'node:fs';
+          const [snapshot, table] = process.argv.slice(2);
+          const observed = new Set(JSON.parse(readFileSync(snapshot, 'utf8')).map(({ pid }) => pid));
+          const foreign = readFileSync(table, 'utf8').split('\n').map((line) => line.trim().split(/ +/).map(Number))
+            .find(([pid, real, effective]) => pid > 1 && real !== process.getuid()
+              && effective === process.getuid() && observed.has(pid));
+          assert.ok(foreign, 'Sнимок содержит проверенный процесс с другим real UID');
+          assert.throws(() => execFileSync(process.env.GRIGDESK_BUILD_PROCESS_HELPER,
+            ['identity', String(foreign[0])], { stdio: 'ignore' }), { status: 74 });
+          console.log('UID census and targeted ownership checks passed');
+          JS
       - name: Сборка предыдущего кандидата
         run: |
           scope="$RUNNER_TEMP/candidate-work/previous"
