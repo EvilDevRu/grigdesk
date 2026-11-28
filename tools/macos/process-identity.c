@@ -398,6 +398,20 @@ static bool read_generation(pid_t pid, struct process_generation *generation)
         == (int)sizeof(*generation) && generation->id != 0;
 }
 
+/* Читающая операция XNU CS_OPS_STATUS, недоступная в заголовках SDK. */
+extern int csops(pid_t pid, unsigned int operation, void *data, size_t size);
+
+static bool apple_platform_binary(pid_t pid)
+{
+    const unsigned int cs_ops_status = 0;
+    const uint32_t cs_valid = 0x00000001;
+    const uint32_t cs_platform_binary = 0x04000000;
+    const uint32_t required = cs_valid | cs_platform_binary;
+    uint32_t status = 0;
+
+    return csops(pid, cs_ops_status, &status, sizeof(status)) == 0 && (status & required) == required;
+}
+
 /* Версия исходного родителя отличает службу launchd от усыновлённого потомка. */
 static bool independent_system_service(const struct census_row *row, const struct process_generation *launchd)
 {
@@ -406,21 +420,19 @@ static bool independent_system_service(const struct census_row *row, const struc
     }
 
     const pid_t pid = (pid_t)row->info.pbi_pid;
-    char executable[PROC_PIDPATHINFO_MAXSIZE];
     struct proc_bsdinfo confirmed;
-    struct process_generation generation;
+    struct process_generation before, after;
 
-    return proc_pidpath(pid, executable, sizeof(executable)) > 0
-        && (strncmp(executable, "/System/Library/", sizeof("/System/Library/") - 1) == 0
-            || strncmp(executable, "/usr/libexec/", sizeof("/usr/libexec/") - 1) == 0)
-        && read_generation(pid, &generation) && generation.parent_id == launchd->id
-        && generation.original_parent_version == launchd->version
+    return read_generation(pid, &before) && before.parent_id == launchd->id
+        && before.original_parent_version == launchd->version && apple_platform_binary(pid)
+        && read_generation(pid, &after) && after.id == before.id
+        && memcmp(after.executable_uuid, before.executable_uuid, sizeof(after.executable_uuid)) == 0
         && read_effective_uid_process(pid, &confirmed) == PROBE_OK
         && same_start(&row->info, &confirmed) && confirmed.pbi_ppid == 1 && getsid(pid) == row->sid;
 }
 
 /*
- * Отдаёт только полный census. Путь системной службы используется внутри helper.
+ * Отдаёт только полный census. Свойства подписи и поколения остаются внутри helper.
  */
 static enum probe_status print_census(void)
 {
