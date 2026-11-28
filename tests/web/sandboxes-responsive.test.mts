@@ -335,9 +335,11 @@ test('песочницы: геометрия списка и формы на д�
             };
         });
 
-        assert.deepEqual(form.heights, touch ? [44, 44] : [32, 32]);
+        const formControlHeight = touch || width! <= 600 ? 44 : 32;
+
+        assert.deepEqual(form.heights, [formControlHeight, formControlHeight], `поля формы ${width}`);
         assert.equal(form.aligned, true, `ось формы ${width}`);
-        assert.equal(form.buttonHeight, touch ? 44 : 32);
+        assert.equal(form.buttonHeight, formControlHeight, `кнопка формы ${width}`);
 
         const formBesideList = await page.locator('.sandboxes').evaluate((root) => {
             if (root.getBoundingClientRect().width <= 1000) {

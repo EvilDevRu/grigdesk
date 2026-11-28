@@ -1,5 +1,5 @@
 <template>
-  <form class="sandbox-raise" @submit.prevent="submit">
+  <form class="sandbox-raise" data-ui-workspace-form @submit.prevent="submit">
     <div class="sandbox-raise__row">
       <UiField :label="t('core.sandboxProfil2')" :error="profileError"
                :help="t('core.sandboxRaiseFormTheProfileDefinesTheProjectAnd')">

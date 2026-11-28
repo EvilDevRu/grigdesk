@@ -195,6 +195,15 @@ html:root[data-ui-android] {
   --chat-list-filter-h: 32px;
 }
 
+/* Кнопка рабочей формы вырастает вместе с полями в узком окне. */
+[data-ui-workspace-form] {
+  --control-height: max(var(--workspace-control-h), var(--field-height));
+}
+
+[data-ui-touch] [data-ui-workspace-form] {
+  --field-height: var(--workspace-control-h);
+}
+
 /* Телефонные поля оставляют место данным, а не внешним рамкам страницы.
    Размер 16 px в полях также сохраняет масштаб страницы при фокусе в iOS. */
 @media (max-width: 600px) {
