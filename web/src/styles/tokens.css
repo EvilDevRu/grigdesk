@@ -54,7 +54,7 @@
   --chat-list-row-h: 56px;
   --chat-avatar-size: 32px;
   --page-gutter: 16px;
-  --chat-gutter: 18px;
+  --chat-gutter: var(--page-gutter);
   --chat-flow-inset: 12px;
   --chat-flow-gap: 14px;
 
@@ -200,7 +200,7 @@ html:root[data-ui-android] {
 @media (max-width: 600px) {
   html:root {
     --field-height: 44px;
-    --page-gutter: 10px;
+    --page-gutter: 12px;
     --workspace-title-size: 16px;
     --workspace-entity-title-size: 15px;
     --workspace-text-size: 15px;
@@ -210,7 +210,6 @@ html:root[data-ui-android] {
     --panel-header-title-color: var(--ink-mid);
     --panel-header-inset-top: 1px;
     --panel-header-inset-bottom: 2px;
-    --chat-gutter: 12px;
     --chat-flow-inset: 8px;
     --chat-list-row-h: 72px;
     --chat-avatar-size: 40px;

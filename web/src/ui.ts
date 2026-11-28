@@ -56,7 +56,7 @@ export { vTooltip } from './services/tooltipDirective.ts';
 
 export { useUiLayer } from './composables/useUiLayer';
 export {
-  closeTopLayer, getUiLayerDiagnostics, subscribeUiLayerDiagnostics,
+  closeTopLayer, getUiLayerDiagnostics, setEscapeFallback, subscribeUiLayerDiagnostics,
 } from './services/layers/stack';
 export { setUiDownloadAdapter } from './services/downloads.ts';
 export { alertDialog, confirmDialog, promptDialog } from './services/dialogs';

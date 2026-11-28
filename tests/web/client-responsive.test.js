@@ -105,6 +105,110 @@ async function checkChatHeaders(t, contextOptions, widths) {
   }
 }
 
+test('Android-телефон: проект, поиск и новый чат в одной строке', { timeout: 90000 }, async (t) => {
+  const project = {
+    id: 'phone-project',
+    title: 'Проект для проверки',
+    archivedAt: null,
+    repos: [],
+    tags: [],
+    defaultRepoKey: null,
+    revision: 1,
+    updatedAt: null,
+    profile: { present: false, pathsSource: 'passport' },
+    importStatus: 'none',
+    routes: [],
+    warnings: [],
+  };
+  const { browser, origin, artifacts } = await clientBrowser(t, {
+    chatStore: {
+      sessions: [],
+      filtersProtocol: 1,
+      projectFiltersProtocol: 1,
+    },
+    responses: { '/api/projects': { projects: [project] } },
+  });
+  const context = await browser.newContext({
+    viewport: { width: 393, height: 852 },
+    userAgent: 'Mozilla/5.0 (Linux; Android 16) AppleWebKit/537.36 Chrome/146.0.0.0 Mobile Safari/537.36',
+    hasTouch: true,
+    reducedMotion: 'reduce',
+    locale: 'ru-RU',
+  });
+
+  t.after(() => context.close());
+
+  const page = await context.newPage();
+  const compact = page.locator('[data-chat-project-picker="compact"]');
+  const picker = compact.getByRole('combobox');
+  const tools = page.locator('.cl .tools');
+  const search = tools.getByRole('searchbox');
+  const newChat = tools.getByRole('button', { name: 'Новый чат' });
+  const menu = page.locator('.ui-select-popup');
+
+  await page.goto(origin + '#/chats');
+  await picker.waitFor();
+
+  for (const width of [320, 393, 600]) {
+    await page.setViewportSize({ width, height: 852 });
+
+    const [projectBox, searchBox, newChatBox, rowBox] = await Promise.all([picker, search, newChat, tools]
+      .map((control) => control.boundingBox()));
+    const center = ({ y, height }) => y + height / 2;
+    const right = ({ x, width }) => x + width;
+
+    assert.deepEqual([projectBox.width, projectBox.height, searchBox.height], [44, 44, 44]);
+    assert.deepEqual([newChatBox.width, newChatBox.height], [44, 44]);
+    assert.equal(center(projectBox), center(searchBox));
+    assert.equal(center(projectBox), center(newChatBox));
+    assert.equal(projectBox.x, rowBox.x);
+    assert.equal(right(newChatBox), right(rowBox));
+    assert.ok(searchBox.x > right(projectBox));
+    assert.equal(searchBox.x - right(projectBox), newChatBox.x - right(searchBox));
+    assert.ok(searchBox.width > rowBox.width / 2);
+    assert.equal(await picker.textContent(), '');
+    assert.equal(await compact.locator('[data-chat-project-create]').count(), 0);
+  }
+
+  await page.setViewportSize({ width: 393, height: 852 });
+  await picker.tap();
+  await menu.waitFor();
+
+  const option = menu.getByRole('option', { name: project.title });
+  const menuSearch = menu.getByPlaceholder('Поиск');
+  const create = menu.getByRole('button', { name: 'Новый проект' });
+
+  assert.equal(await option.locator('[data-project-initial]').textContent(), 'П');
+  assert.equal((await menuSearch.boundingBox()).height, 44);
+  await menuSearch.fill('для проверки');
+  assert.equal(await menu.getByRole('option').count(), 1);
+  assert.ok(await create.isVisible());
+  await option.tap();
+  await menu.waitFor({ state: 'hidden' });
+
+  assert.equal(await picker.getAttribute('aria-label'), `Проект чатов: ${project.title}`);
+  assert.equal(await picker.locator('[data-project-initial]').textContent(), 'П');
+  await tools.screenshot({ path: path.join(artifacts, 'android-phone-chat-toolbar.png') });
+  await picker.tap();
+  await menu.screenshot({ path: path.join(artifacts, 'android-phone-project-menu.png') });
+  await create.tap();
+
+  const dialog = page.locator('[data-role="project-create"]');
+
+  await menu.waitFor({ state: 'hidden' });
+  await dialog.waitFor();
+  await dialog.getByRole('button', { name: 'Отмена' }).tap();
+  await dialog.waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => document.activeElement?.matches('.project-compact .ui-select'));
+
+  await page.setViewportSize({ width: 601, height: 852 });
+  await compact.locator('[data-chat-project-create]').waitFor();
+
+  assert.equal(await picker.textContent(), project.title);
+  assert.ok((await picker.boundingBox()).y < (await search.boundingBox()).y);
+  assert.equal((await newChat.boundingBox()).height, 32);
+});
+
 test('Android: клавиатура не сдвигает иконки, док остаётся под шапкой', { timeout: 90000 }, async (t) => {
   const projects = Array.from({ length: 8 }, (_, index) => ({
     id: `project-${index}`,
@@ -255,7 +359,34 @@ test('Android: клавиатура не сдвигает иконки, док �
 });
 
 test('coarse: общие кнопки, узкий topbar и visualViewport', { timeout: 120000 }, async (t) => {
-  const { browser, origin, artifacts } = await clientBrowser(t);
+  const model = {
+    id: 'fixture-glm',
+    name: 'GLM Fixture',
+    efforts: [],
+  };
+  const provider = {
+    id: 'glm',
+    name: 'GLM',
+    available: true,
+    capabilities: { chatAccess: true },
+    models: [model],
+  };
+  const chat = {
+    ...chatSession,
+    model: model.id,
+    modelRef: {
+      provider: provider.id,
+      model: model.id,
+    },
+  };
+  const { browser, origin, artifacts } = await clientBrowser(t, {
+    chatStore: {
+      sessions: [chat],
+      archived: [],
+      activeId: chat.id,
+    },
+    responses: { '/api/providers': { providers: [provider], models: [] } },
+  });
   const sizes = [[390, 844], [800, 1280], [1280, 800], [1280, 860]];
 
   for (const [width, height] of sizes) {
@@ -297,6 +428,7 @@ test('coarse: общие кнопки, узкий topbar и visualViewport', { t
             || document.querySelector('button[aria-label*="Тестовая машина"]');
           const primaryActions = [
             '.topbar button',
+            '[data-context="chat-access"]',
             '[data-role="chat-attachment"]',
             '[data-context="chat-send"]',
             '[data-context="chat-stop"]',
@@ -307,6 +439,13 @@ test('coarse: общие кнопки, узкий topbar и visualViewport', { t
 
             return rect.width > 0 && rect.height > 0;
           });
+          const accessButton = document.querySelector('[data-context="chat-access"]');
+          const clipPicker = document.querySelector('[data-role="chat-attachment"]');
+          const access = accessButton.getBoundingClientRect();
+          const clip = clipPicker.getBoundingClientRect();
+          const accessIcon = accessButton.querySelector('svg').getBoundingClientRect();
+          const clipIcon = clipPicker.querySelector('svg').getBoundingClientRect();
+          const textarea = document.querySelector('[data-role="chat-composer"]').getBoundingClientRect();
 
           return {
             coarse: matchMedia('(pointer: coarse)').matches,
@@ -315,6 +454,9 @@ test('coarse: общие кнопки, узкий topbar и visualViewport', { t
             connection: button ? button.getBoundingClientRect().width : 0,
             primaryActions: buttons.length,
             minimum: Math.min(...buttons.map((item) => item.getBoundingClientRect().height)),
+            composerToolsAligned: innerWidth <= 600
+              ? textarea.bottom <= access.top && accessIcon.top === clipIcon.top && access.right <= clip.left
+              : textarea.top <= access.top && access.bottom <= clip.top && accessIcon.left === clipIcon.left,
           };
         });
 
@@ -324,6 +466,7 @@ test('coarse: общие кнопки, узкий topbar и visualViewport', { t
         assert.ok(result.connection >= 40, `${width}/${zoom}: пропала связь ${result.connection}`);
         assert.ok(result.primaryActions >= 5, `${width}/${zoom}: не найдены основные действия`);
         assert.ok(result.minimum >= 40, `${width}/${zoom}: малая кнопка ${result.minimum}`);
+        assert.equal(result.composerToolsAligned, true, `${width}/${zoom}: положение доступа и скрепки`);
         await page.evaluate(() => {
           window.__geometryViewport.height = 440;
           window.__geometryViewport.dispatchEvent(new Event('resize'));

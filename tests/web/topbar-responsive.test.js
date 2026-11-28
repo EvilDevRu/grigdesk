@@ -18,6 +18,44 @@ const providers = Array.from({ length: 10 }, (_, index) => ({
   credentials: [],
 }));
 
+/**
+ * Логотип расположен у края оболочки на всех ширинах.
+ * Остальные отступы считаются от рабочей области с учётом реек и кнопок окна.
+ */
+async function assertGutters(page, width) {
+  await page.locator('.cl .top-controls').waitFor();
+
+  const gutters = await page.evaluate((phone) => {
+    const content = document.querySelector('main.content').getBoundingClientRect();
+    const list = document.querySelector('.cl-body').getBoundingClientRect();
+    const chat = document.querySelector('.cl .top-controls').getBoundingClientRect();
+    const logo = document.querySelector('.app-mark .logo').getBoundingClientRect();
+    const topbar = document.querySelector('.topbar').getBoundingClientRect();
+    const actions = document.querySelector('.topbar-actions').getBoundingClientRect();
+    const controls = document.querySelector('[data-role="desktop-window-controls"]')?.getBoundingClientRect();
+    const end = Math.min(content.right, controls?.left ?? content.right);
+    const offsets = [
+      logo.left - topbar.left,
+      end - actions.right,
+      chat.left - list.left,
+      list.right - chat.right,
+    ];
+
+    if (phone) {
+      const metrics = document.querySelector('#phone-status-metrics').getBoundingClientRect();
+      const providers = document.querySelector('#phone-status-providers').getBoundingClientRect();
+
+      offsets.push(metrics.left - content.left, content.right - providers.right);
+    }
+
+    return offsets;
+  }, width <= 600);
+
+  const expected = width <= 600 ? [12, 12, 12, 12, 12, 12] : [8, 16, 16, 16];
+
+  assert.deepEqual(gutters, expected, `${width}: боковые отступы шапок`);
+}
+
 test('узкая шапка сохраняет действия и полную сводку без прокрутки рейки по горизонтали', {
   timeout: 180000,
 }, async (t) => {
@@ -49,7 +87,7 @@ test('узкая шапка сохраняет действия и полную 
 
   const page = await context.newPage();
 
-  for (const width of [320, 390, 600, 800, 1100, 1280]) {
+  for (const width of [320, 390, 600, 601, 800, 900, 1100, 1101, 1280]) {
     await page.bringToFront();
     await page.setViewportSize({ width, height: 900 });
     await page.goto(origin + '#/chats');
@@ -94,6 +132,7 @@ test('узкая шапка сохраняет действия и полную 
     assert.equal(geometry.documentOverflow, false, `${width}: документ шире экрана`);
     assert.equal(Boolean(geometry.railOverflow), false, `${width}: горизонтальная прокрутка рейки`);
     assert.equal(geometry.buttonsFit, true, `${width}: действие шапки обрезано или мало`);
+    await assertGutters(page, width);
 
     const metric = page.locator('[data-context="phone-status-metrics"], [data-context="topbar-metrics"]');
 
@@ -163,6 +202,15 @@ test('узкая шапка сохраняет действия и полную 
     const settingsDialog = page.locator('[data-role="settings-modal"]');
 
     await settingsDialog.waitFor();
+
+    // На телефоне дерево разделов скрыто за кнопкой «Разделы»: первый Escape возвращает
+    // к списку разделов и оставляет настройки открытыми, второй закрывает их.
+    if (width <= 600) {
+      await page.keyboard.press('Escape');
+      await settingsDialog.locator('.settings-sidebar').waitFor({ state: 'visible' });
+      assert.equal(await settingsDialog.isVisible(), true);
+    }
+
     await page.keyboard.press('Escape');
     await settingsDialog.waitFor({ state: 'hidden' });
   }
@@ -178,4 +226,35 @@ test('узкая шапка сохраняет действия и полную 
   await resources.getByRole('button', { name: 'Закрыть', exact: true }).click();
   await page.locator('.topbar [data-context="provider-status"]').first().waitFor();
   assert.equal(await page.locator('.shell-status-panel').count(), 0);
+
+  const android = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    userAgent: 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36',
+  });
+
+  await android.goto(origin + '#/chats');
+  await android.locator('html[data-ui-android]').waitFor();
+  await waitForShellActions(android, true);
+  await android.locator('#phone-status-providers [data-context="provider-status"]').first().waitFor();
+  await assertGutters(android, 390);
+
+  const desktop = await browser.newPage({
+    viewport: { width: 1280, height: 900 },
+    userAgent: 'Synthetic GrigDeskSettings/1 GrigDeskWindow/main',
+  });
+
+  await desktop.route(/\/__shell\/state$/u, async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+
+    await route.fulfill({ response, json: { ...snapshot, windowControls: { maximized: false } } });
+  });
+  await desktop.goto(origin + '#/chats');
+  await desktop.locator('[data-role="desktop-window-controls"]').waitFor();
+
+  for (const width of [1280, 900, 600]) {
+    await desktop.setViewportSize({ width, height: 900 });
+    await assertGutters(desktop, width);
+  }
 });

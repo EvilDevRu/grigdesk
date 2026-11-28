@@ -738,34 +738,38 @@
         </div>
         <div v-if="interimSpeech" class="speech-interim" data-testid="speech-interim">{{ t('core.chatSlyshu') }} {{ interimSpeech }}</div>
         <div class="composer">
-          <ChatKeyboardLayout @visibility-change="keyboardLayoutVisible = $event" />
-          <UiIconButton v-if="current.provider?.capabilities?.chatAccess" role="peer"
-                        data-context="chat-access" :label="t('core.chatAccessTitle')"
-                        v-tooltip="t('core.chatAccessTitle')" @click="accessOpen = true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-              <circle cx="12" cy="12" r="9" />
-              <path d="M12 11v6m0-10v2" />
-            </svg>
-          </UiIconButton>
-          <UiFilePicker
-            data-role="chat-attachment"
-            density="compact"
-            multiple
-            :disabled="!messagesReady"
-            :busy="attachBusy"
-            :show-summary="false"
-            :show-reset="false"
-            :label="t('core.chatPrilozhitFayl')"
-            :loading-label="t('core.chatPrikladyvayuFayl')"
-            v-tooltip="t('core.chatPrilozhitFaylIliPeretaschi')"
-            @change="onPick"
-          >
-            <template #leading>
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+          <div ref="composerTools" class="composer-tools">
+            <ChatKeyboardLayout @visibility-change="keyboardLayoutVisible = $event" />
+            <UiIconButton v-if="current.provider?.capabilities?.chatAccess" role="peer"
+                          data-context="chat-access" :label="t('core.chatAccessTitle')"
+                          v-tooltip="t('core.chatAccessTitle')" @click="accessOpen = true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 11v6m0-10v2" />
               </svg>
-            </template>
-          </UiFilePicker>
+            </UiIconButton>
+            <UiFilePicker
+              data-role="chat-attachment"
+              density="compact"
+              multiple
+              :disabled="!messagesReady"
+              :busy="attachBusy"
+              :show-summary="false"
+              :show-reset="false"
+              :label="t('core.chatPrilozhitFayl')"
+              :loading-label="t('core.chatPrikladyvayuFayl')"
+              v-tooltip="t('core.chatPrilozhitFaylIliPeretaschi')"
+              @change="onPick"
+            >
+              <template #leading>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                     stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84
+                           l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
+                </svg>
+              </template>
+            </UiFilePicker>
+          </div>
           <UiTextarea
             :disabled="!messagesReady"
             ref="taEl"
@@ -2062,13 +2066,36 @@ function scrollDown() {
 // Настройка устройства (localStorage, как ширина дока и списка чатов). Пусто =
 // высоту решает CSS, как раньше.
 const taEl = ref<InstanceType<typeof UiTextarea> | null>(null);
+const composerTools = ref<HTMLElement | null>(null);
 
 const composerH = ref<number | null>(storedComposerHeight());
 const keyboardLayoutVisible = ref(false);
-const composerMin = computed(() => keyboardLayoutVisible.value ? COMPOSER_KEYBOARD_MIN : COMPOSER_MIN);
-const composerStyle = computed(() => (
-  composerH.value == null ? null : { '--composer-h': `${composerH.value}px` }
+const composerToolsHeight = ref(0);
+const composerMin = computed(() => phoneLayout.value ? COMPOSER_MIN : Math.max(
+  composerToolsHeight.value,
+  keyboardLayoutVisible.value ? COMPOSER_KEYBOARD_MIN : COMPOSER_MIN,
 ));
+const composerStyle = computed(() => ({
+  '--composer-min': `${composerMin.value}px`,
+  '--composer-h': composerH.value == null ? undefined : `${composerH.value}px`,
+}));
+
+// Колонка меняет высоту при смене исполнителя, раскладки или сенсорного размера.
+// Её фактическая высота задаёт общий минимум для textarea и разделителя.
+watch(composerTools, (element, _previous, onCleanup) => {
+  const measure = () => {
+    composerToolsHeight.value = element?.offsetHeight ?? 0;
+  };
+
+  measure();
+
+  if (element && typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(measure);
+
+    observer.observe(element, { box: 'border-box' });
+    onCleanup(() => observer.disconnect());
+  }
+}, { flush: 'post' });
 
 function composerMax() {
   const view = typeof window === 'undefined' ? 0 : window.innerHeight;
@@ -3491,6 +3518,18 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
   padding: 0;
 }
 
+.composer-tools {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Индикатор остаётся у первой строки текста. Колонка резервирует место
+   для его рамки и верхнего отступа, когда поле сжимается до минимума. */
+.composer-tools:has([data-role='chat-keyboard-layout']) { padding-block-start: 28px; }
+
 /* Разделитель высоты поля ввода — на верхней кромке блока, поверх его линии
    (как разделитель дока): собственного места не занимает, включение ресайза
    ничего не сдвинуло. */
@@ -3576,7 +3615,7 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
     flex: 1 0 100%;
     order: -1;
   }
-  .composer > :deep([data-role='chat-attachment']) { margin-right: auto; }
+  .composer-tools { flex-direction: row; margin-inline-end: auto; }
   .cs { --chat-reply-size: .9375rem; --chat-reply-heading-size: 1rem; }
   .conversation-group.turn { padding-left: 6px; gap: 4px; }
   .agent-reply { gap: 4px; padding-left: 0; }

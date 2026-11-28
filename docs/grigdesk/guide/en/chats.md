@@ -87,6 +87,9 @@ ordinary renaming or another window's answer does not require closing windows.
 Actual write failures show a reason and preserve a local copy.
 
 Opening a card loads the last 40 messages. The list highlights the open conversation.
+On desktops and tablets, the GRIG logo sits near the left edge of the top bar.
+On phones, the logo, the CPU/RAM row, and chat search share the same left alignment.
+On Android phones, the project picker and the New chat button sit at opposite ends of the search row.
 After launching the app or going back to the list on a phone, open a card to see its transcript.
 On a phone, the system Back button in an open conversation returns to the chat list,
 not to whichever section you visited before. The next press follows the section history;

@@ -224,6 +224,13 @@ button.ui-select {
   cursor: pointer;
 }
 
+button.ui-select--icon-only {
+  width: var(--field-height);
+  justify-content: center;
+  padding: 0;
+  background-image: none;
+}
+
 .ui-select__label {
   min-width: 0;
   overflow: hidden;
@@ -989,6 +996,12 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
   color: var(--ink);
 }
 
+/* Скрытая подпись остаётся в доступном имени, а её обёртка без зазора
+   не сдвигает скрепку относительно центра кнопки. */
+.ui-file-picker[data-role='chat-attachment'] .ui-button__content {
+  gap: 0;
+}
+
 .ui-file-picker[data-role='chat-attachment'] .ui-file-picker__copy {
   position: absolute;
   width: 1px;
@@ -1014,7 +1027,7 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
   min-width: 0;
   field-sizing: content;
   height: var(--composer-h, auto);
-  min-height: 36px;
+  min-height: var(--composer-min, 36px);
   max-height: 46vh;
   padding: 6px 0;
   resize: none;
@@ -1033,12 +1046,6 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
 .ui-textarea[data-role='chat-composer']:focus-visible {
   outline: none;
   box-shadow: none;
-}
-
-/* Раскладка занимает верх скрепочной колонки; две иконки не перекрываются даже
-   у пустого поля. Минимальная высота применяется только при видимом индикаторе. */
-.composer:has([data-role='chat-keyboard-layout']) > .ui-textarea[data-role='chat-composer'] {
-  min-height: 64px;
 }
 
 @media (max-width: 600px) {

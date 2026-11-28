@@ -14,15 +14,6 @@
     <div class="cl-body">
     <div class="top">
       <div class="top-controls">
-        <ChatProjectPicker
-          v-if="projectAvailable"
-          :items="projectItems"
-          :model-value="selectedProject"
-          :disabled="!projectsReady"
-          compact
-          @select="selectProject"
-          @create="createOpen = true"
-        />
         <UiInlineMessage v-if="projectAvailable && projects.error" data-chat-project-error tone="danger">
           {{ projects.error }}
         </UiInlineMessage>
@@ -37,6 +28,15 @@
           {{ t('core.chatProjectRetry') }}
         </UiButton>
         <div class="tools">
+          <ChatProjectPicker
+            v-if="projectAvailable"
+            :items="projectItems"
+            :model-value="selectedProject"
+            :disabled="!projectsReady"
+            compact
+            @select="selectProject"
+            @create="createOpen = true"
+          />
           <div class="search">
             <UiSearchInput
               v-model="q"
@@ -45,7 +45,7 @@
             />
           </div>
           <UiCreateButton
-            class="new"
+            data-chat-create
             :label="t('core.chatNovyyChat')"
             :disabled="!canCreateChat"
             @click="newChat"
@@ -1121,7 +1121,7 @@ async function del(r: ListRow) {
 .top {
   --chat-list-header-inset: var(--chat-head-block-padding, 8px);
   flex: none;
-  padding: var(--chat-list-header-inset) 10px;
+  padding: var(--chat-list-header-inset) var(--page-gutter);
   border-bottom: 1px solid var(--line);
 }
 /* Поиск и переключатель центрируются на высоте общей шапки без панели и чипов.
@@ -1130,7 +1130,7 @@ async function del(r: ListRow) {
   min-height: calc(var(--chat-head-h) - 2 * var(--chat-list-header-inset) - 1px);
   justify-content: center;
 }
-.tools { display: flex; align-items: center; gap: 7px; }
+.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
 .top-controls > :is(.tools, .list-controls) { min-height: var(--chat-head-row-h, auto); }
 .search { flex: 1; min-width: 0; }
 /* Строка под поиском — единый левый кластер: лёгкий pill-переключатель области
@@ -1208,9 +1208,14 @@ async function del(r: ListRow) {
   border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2);
   font-size: 11.5px; color: var(--ink-mid); }
 .filter-empty { margin: 0 0 8px; }
-.new { flex: none; }
 
-.rows { flex: 1; overflow-y: auto; overflow-anchor: none; padding: 5px; }
+.rows {
+  --chat-list-row-inset: 5px;
+  flex: 1;
+  overflow-y: auto;
+  overflow-anchor: none;
+  padding: 5px var(--chat-list-row-inset);
+}
 .none { padding: 12px; font-size: 12.5px; text-align: center; }
 
 .list-pending {
@@ -1270,7 +1275,6 @@ async function del(r: ListRow) {
   margin-top: 3px;
 }
 .list-skeleton {
-  padding: 0 8px;
   pointer-events: none;
   mask-image: linear-gradient(to bottom, #000 15%, transparent 100%);
 }
@@ -1279,7 +1283,7 @@ async function del(r: ListRow) {
   align-items: center;
   gap: 10px;
   min-height: var(--chat-list-row-h);
-  padding: 8px 6px;
+  padding: 8px calc(var(--page-gutter) - var(--chat-list-row-inset));
 }
 .skeleton-avatar {
   width: var(--chat-avatar-size);
@@ -1311,7 +1315,8 @@ async function del(r: ListRow) {
 }
 /* Фон строки — непрозрачный `--row-bg` поверх фона списка (`--surface`): тем же цветом
    кнопки действий закрывают конец названия и время, не отличаясь от самой строки. */
-.row { position: relative; display: flex; align-items: center; gap: 9px; padding: 4px 8px;
+.row { position: relative; display: flex; align-items: center; gap: 9px;
+  padding: 4px calc(var(--page-gutter) - var(--chat-list-row-inset));
   min-height: var(--chat-list-row-h); border-radius: 10px; --row-bg: var(--surface); background: var(--row-bg); }
 .row-hit { display: flex; flex: 1; align-items: center; gap: 9px; width: 100%; min-width: 0; text-align: left; }
 
@@ -1410,17 +1415,18 @@ async function del(r: ListRow) {
 /* Узкий экран: список занимает всю колонку (чат показывается вместо него — см. ChatsView) */
 @media (max-width: 899px) {
   .cl { width: 100%; border-right: none; }
-  .rows { padding: 5px 5px calc(6px + env(safe-area-inset-bottom, 0px)); }
+  .rows { padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); }
 }
 
 @media (max-width: 600px) {
-  .top {
-    --chat-list-header-inset: 6px;
-    padding-inline: 12px;
-  }
+  .top { --chat-list-header-inset: 6px; }
   .top-controls { min-height: 0; }
-  .rows { padding: 4px 6px; }
-  .row { gap: 8px; padding: 8px 6px; }
+  :root[data-ui-android] .tools { flex-wrap: nowrap; }
+  .rows {
+    --chat-list-row-inset: 6px;
+    padding-block: 4px;
+  }
+  .row { gap: 8px; padding-block: 8px; }
   .name { font-size: 15px; }
   .t2 { font-size: 13px; margin-top: 4px; }
   .mdl { max-width: 72px; }

@@ -16,13 +16,16 @@ immediately after the tabs.
 ## Project
 
 Choose a project in the rail on the left. A coloured background highlights its icon,
-and its name appears in the tooltip. On narrow screens, the "Chat project" selector above search shows the
-selected project's name. Use the top list icon or "All chats" in the selector to return
+and its name appears in the tooltip. On Android phones, tap the project icon to the left
+of search and the new chat button to see project icons and names. Other compact layouts
+show the project name in the "Chat project" selector above search.
+Use the top list icon or "All chats" in the selector to return
 to the full list. "No project" shows chats without a project. The search field, open
 conversation and its working folder stay in place.
 
-The plus at the bottom of the rail or next to the "Chat project" selector opens the
-"New project" dialog. Enter a name to generate the ID automatically. On phones,
+On Android phones, tap "New project" at the bottom of the menu. In other layouts,
+use the plus at the bottom of the rail or next to the text selector. In the dialog,
+enter a name to generate the ID automatically. On phones,
 the dialog fills the screen. "Cancel" and "Create project" are in the footer.
 Cancel and Close ask for confirmation if you have edited the draft. Once created,
 the project appears in the project picker.

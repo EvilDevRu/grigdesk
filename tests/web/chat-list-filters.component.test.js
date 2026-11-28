@@ -584,7 +584,7 @@ test('FILTER-UI-NEW-CHAT: создание чата сбрасывает фил�
 
   await drain();
 
-  await wrapper.find('.new').trigger('click');
+  await wrapper.find('[data-chat-create]').trigger('click');
 
   await drain();
 
@@ -1104,7 +1104,7 @@ test('PROJECT-UI-CREATE: новый чат получает явный прое�
   await wrapper.find('[data-chat-project="alpha"]').trigger('click');
   await wrapper.find('[data-chat-filter-toggle]').trigger('click');
   await wrapper.find('button[data-chat-filter="unread"]').trigger('click');
-  await wrapper.find('.new').trigger('click');
+  await wrapper.find('[data-chat-create]').trigger('click');
   await drain();
 
   assert.deepEqual(calls.created.at(-1), {
@@ -1123,7 +1123,7 @@ test('PROJECT-UI-CREATE-NONE: без проекта не наследует пр
   const { wrapper, calls } = await fixture(t);
 
   await wrapper.find('[data-chat-project="@none"]').trigger('click');
-  await wrapper.find('.new').trigger('click');
+  await wrapper.find('[data-chat-create]').trigger('click');
 
   assert.deepEqual(calls.created.at(-1), { workdir: { kind: 'grigdesk' } });
 });

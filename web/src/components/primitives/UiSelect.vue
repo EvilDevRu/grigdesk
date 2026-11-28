@@ -40,7 +40,7 @@
           type="button"
           role="combobox"
           class="ui-select"
-          :class="{ 'ui-select--compact': compact }"
+          :class="{ 'ui-select--compact': compact, 'ui-select--icon-only': iconOnly }"
           :disabled="disabled"
           :aria-disabled="ariaDisabled ? 'true' : undefined"
           :aria-required="fieldState.required.value ? 'true' : undefined"
@@ -53,7 +53,7 @@
           <span v-if="$slots['value-leading']" class="ui-select__leading" aria-hidden="true">
             <slot name="value-leading" :option="selectedOption" :value="model" />
           </span>
-          <span class="ui-select__label">
+          <span v-if="!iconOnly" class="ui-select__label">
             <slot name="value" :option="selectedOption" :value="model">{{ selectedLabel }}</slot>
           </span>
         </button>
@@ -247,6 +247,7 @@ const props = withDefaults(defineProps<{
   invalid?: boolean;
   required?: boolean;
   compact?: boolean;
+  iconOnly?: boolean;
   searchable?: boolean | 'auto';
   groupNavigation?: boolean;
   optionFilters?: readonly UiSelectGroupSnapshot[];
@@ -261,6 +262,7 @@ const props = withDefaults(defineProps<{
   invalid: false,
   required: false,
   compact: false,
+  iconOnly: false,
   searchable: 'auto',
   groupNavigation: false,
   optionFilters: () => [],

@@ -245,7 +245,8 @@ test('PHONE-PANELS: общий каркас не зависит от рабоч�
     assert.equal(page.element.children[1].className, 'ui-workspace-page__body');
     assert.equal(page.find('.ui-pane-header .ui-workspace-intro').exists(), false);
     assert.equal(css(page, '.ui-workspace-page__body').overflow, 'auto');
-    assert.equal(css(page, '.ui-workspace-page__body').paddingLeft, '10px');
+    assert.equal(css(page, '.ui-workspace-page__body').paddingLeft, '12px');
+    assert.equal(css(page, '.ui-pane-header__layout').paddingLeft, '12px');
     assert.equal(css(page, 'h1').fontSize, '12px');
     assert.equal(css(page, '.ui-button:not(.ui-icon-button)').minHeight, '32px');
     assert.equal(css(page, '.ui-action-link').minHeight, '32px');
@@ -287,6 +288,8 @@ for (const touch of [false, true]) {
     assert.equal(css('.ui-icon-button').height, touch ? '44px' : '28px');
     assert.equal(css('h1').fontSize, '13px');
     assert.equal(css('.ui-pane-header__layout').paddingTop, touch ? '1px' : '3px');
+    assert.equal(css('.ui-pane-header__layout').paddingLeft, '16px');
+    assert.equal(css('.ui-workspace-page__body').paddingLeft, '16px');
   });
 }
 

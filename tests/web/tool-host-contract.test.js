@@ -90,7 +90,7 @@ test('Узкий route полки объявлен как tool и не созд�
   });
 });
 
-test('планшет 760–899 остаётся route-only, док и третья колонка начинаются с 900', async () => {
+test('планшет 760–899 остаётся route-only, док и правая рейка появляются с 900', async () => {
   const [viewport, shell, host] = await Promise.all([
     source('web/src/shared/tools/viewport.ts'),
     source('web/src/shared/layout/AppShell.vue'),
@@ -98,10 +98,9 @@ test('планшет 760–899 остаётся route-only, док и треть
   ]);
 
   assert.match(viewport, /DOCK_BREAKPOINT = 900/);
-  assert.match(shell, /@media \(max-width: 899px\)/);
-  assert.match(shell, /grid-template-columns: var\(--app-rail-w\) minmax\(0, 1fr\);/);
+  assert.match(shell, /@media \(max-width: 899px\)\s*\{\s*\.shell \{ --shell-rail-end: 0px; \}/);
   assert.match(shell, /\.dock-route-nav \{ display: flex; \}/);
-  assert.match(shell, /grid-template-columns: var\(--app-rail-w\) minmax\(0, 1fr\) var\(--app-rail-w\);/);
+  assert.match(shell, /--shell-rail-end: var\(--app-rail-w\);/);
   assert.match(host, /@media \(max-width: 899px\) \{ \.tool-rail \{ display: none; \} \}/);
 });
 
@@ -138,10 +137,15 @@ test('док использует строку инструмента, а раз
       width: 400,
       minWidth: 200,
       maxWidth: 800,
+      detachable: true,
     },
   });
 
   t.after(() => wrapper.unmount());
+  const detach = wrapper.get('[data-context="tool-dock-detach"]');
+  assert.equal(detach.find('svg').exists(), true);
+  await detach.trigger('click');
+  assert.equal(wrapper.emitted('detach')?.length, 1);
   assert.equal(wrapper.get('[data-context="tool-dock-expand"]').attributes('aria-label'), 'Во весь экран');
   await wrapper.setProps({ expanded: true });
   assert.equal(wrapper.get('[data-context="tool-dock-expand"]').attributes('aria-label'),
@@ -151,7 +155,7 @@ test('док использует строку инструмента, а раз
   assert.match(dockView, /emit\('toggle-expanded'\)/);
   assert.doesNotMatch(dockView, /--tool-dock-action-size:\s*30px;/);
   assert.match(dockView, /var\(--tool-dock-action-size/);
-  assert.match(dockView, /--tool-dock-action-top:\s*4px;/);
+  assert.match(dockView, /--tool-dock-action-top: calc\(var\(--panel-header-inset-top\)/);
   assert.match(host, /function toggleDockExpanded\(\)\s*{\s*dock\.toggleExpanded\(\);\s*}/);
   assert.match(host, /:expanded="expandedOf\(item\.id\)" :expanded-width="contentWidth"/);
   assert.match(host, /@toggle-expanded="toggleDockExpanded"/);
@@ -217,10 +221,13 @@ test('Code держит рейку разделов и навигатор сле
   assert.match(code, /Math\.floor\(width \* 0\.42\)/);
   assert.match(code, /:aria-valuemax="Math\.round\(navigatorMaxWidth\)"/);
   assert.match(code, /--code-nav-width/);
-  assert.match(code, /class="navigator-toggle"[\s\S]*?data-context="workspace-toolbar"/);
+  assert.match(code, /class="navigator-toggle"[\s\S]*?data-context="tool-dock-navigator"/);
   assert.match(
     actions,
-    /data-context='tool-dock-navigator'\] \{[\s\S]*height:\s*var\(--tool-dock-action-size, 30px\);[\s\S]*min-height:\s*var\(--tool-dock-action-size, 30px\);/,
+    new RegExp(
+      String.raw`data-context\^='tool-dock-'\] \{[^}]*height: var\(--tool-dock-action-size\);` +
+      String.raw`[^}]*min-height: var\(--tool-dock-action-size\);`,
+    ),
   );
   assert.match(code,
     /<UiPaneHeader class="code-pane-heading" :data-ui-host-actions="compact \? '' : undefined"/);

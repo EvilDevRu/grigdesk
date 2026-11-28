@@ -78,7 +78,7 @@ onUnmounted(() => {
 .chat-keyboard-layout {
   position: absolute;
   top: 6px;
-  left: 0;
+  inset-inline-start: calc((var(--control-height) - 28px) / 2);
   width: 28px;
   height: 22px;
   color: var(--ink-mid);

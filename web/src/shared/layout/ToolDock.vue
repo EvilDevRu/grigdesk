@@ -11,13 +11,18 @@
          @pointerup.prevent="finish" @pointercancel.prevent="cancel" @keydown="onKey">
       <span aria-hidden="true"></span>
     </div>
-    <div v-if="mode === 'dock'" class="dock-actions" :aria-label="t('core.panelControls')">
-      <UiIconButton v-if="detachable" :label="t('core.detachTool')"
-                    data-context="tool-dock-detach" @click="emit('detach')">↗</UiIconButton>
+    <div v-if="mode === 'dock'" class="dock-actions" role="group" :aria-label="t('core.panelControls')">
+      <UiIconButton v-if="detachable" role="embedded" data-context="tool-dock-detach"
+                    :label="t('core.detachTool')" v-tooltip.bottom="t('core.detachTool')" @click="emit('detach')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6 18 18 6 M9 6h9v9" />
+        </svg>
+      </UiIconButton>
       <UiIconButton ref="expandButton" class="expand-action" role="embedded"
                     data-context="tool-dock-expand"
                     :label="expanded ? t('core.restorePanelWidth') : t('core.fullScreen')"
-                    v-tooltip="expanded ? t('core.restorePanelWidth') : t('core.fullScreen')"
+                    v-tooltip.bottom="expanded ? t('core.restorePanelWidth') : t('core.fullScreen')"
                     :pressed="expanded" @click="emit('toggle-expanded')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -25,10 +30,9 @@
           <path v-else d="M9 3v6H3 M15 3v6h6 M9 21v-6H3 M15 21v-6h6" />
         </svg>
       </UiIconButton>
-      <UiIconButton class="hide-action" role="embedded" tone="danger"
-                    data-context="tool-dock-hide"
-                    :label="t('core.hidePanel')" v-tooltip="t('core.hidePanel')" @click="emit('hide')">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"
+      <UiIconButton class="hide-action" role="embedded" data-context="tool-dock-hide"
+                    :label="t('core.hidePanel')" v-tooltip.bottom="t('core.hidePanel')" @click="emit('hide')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" aria-hidden="true">
           <path d="M6 6l12 12 M18 6 6 18" />
         </svg>
@@ -68,7 +72,10 @@ const style = computed(() => {
 
   const width = props.expanded && props.expandedWidth > 0 ? props.expandedWidth : props.width;
 
-  return { width: `${width}px`, '--tool-dock-actions-space': props.detachable ? '116px' : '80px' };
+  return {
+    width: `${width}px`,
+    '--tool-dock-action-count': props.detachable ? 3 : 2,
+  };
 });
 
 // Край поверхности уже учитывает рейку, плотность и текущий viewport.
@@ -171,8 +178,13 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
 .tool-surface.is-page { grid-row: 2; grid-column: 2; z-index: 20; padding: var(--page-gutter); }
 .tool-surface.is-dock {
   position: fixed; z-index: 80; top: var(--app-topbar-h); right: var(--app-rail-w); bottom: 0;
-  --tool-dock-actions-space: 82px;
-  --tool-dock-action-top: 4px;
+  --tool-dock-action-end: 7px;
+  --tool-dock-action-gap: 4px;
+  --tool-dock-header-control-size: max(var(--toolbar-control-h), var(--tool-dock-action-size));
+  --tool-dock-action-top: calc(var(--panel-header-inset-top)
+    + (var(--tool-dock-header-control-size) - var(--tool-dock-action-size)) / 2);
+  --tool-dock-actions-space: calc(var(--tool-dock-action-end)
+    + var(--tool-dock-action-count) * (var(--tool-dock-action-size) + var(--tool-dock-action-gap)));
   display: grid; grid-template-rows: minmax(0, 1fr);
   border-left: 1px solid var(--line-2); box-shadow: -18px 0 42px #0009;
   transition: width .18s ease-out, box-shadow .18s ease-out;
@@ -191,8 +203,8 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
 .tool-surface.is-dock.is-resizing { transition: none; }
 .tool-body { height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
 .dock-actions {
-  position: absolute; z-index: 4; top: var(--tool-dock-action-top); right: 7px;
-  display: flex; gap: 4px;
+  position: absolute; z-index: 4; top: var(--tool-dock-action-top); right: var(--tool-dock-action-end);
+  display: flex; gap: var(--tool-dock-action-gap);
 }
 .dock-resizer { position: absolute; z-index: 2; left: -5px; top: 0; bottom: 0; width: 10px;
   display: grid; place-items: center; cursor: col-resize; touch-action: none; outline: none; }
@@ -206,22 +218,22 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
   container: code-loading / inline-size;
 }
 :deep(.code-loading-head) {
-  min-width: 0; min-height: 36px; display: flex; align-items: center; gap: 10px;
-  padding: 0 4px 8px; color: var(--ink);
+  min-width: 0;
+  min-height: calc(var(--tool-dock-header-control-size, var(--tool-dock-action-size))
+    + var(--panel-header-inset-top) + var(--panel-header-inset-bottom) + 1px);
+  display: flex; align-items: center; gap: 10px;
+  padding: var(--panel-header-inset-top) var(--tool-dock-actions-space, var(--page-gutter))
+    var(--panel-header-inset-bottom) var(--page-gutter);
+  border-bottom: 1px solid var(--line); background: var(--topbar); color: var(--ink);
 }
 :deep(.code-loading-head strong) { flex: none; font-size: 13px; font-weight: 650; }
 :deep(.code-loading-grow) { flex: 1; }
 :deep(.code-loading-navigator) {
-  width: var(--tool-dock-action-size, 30px); height: var(--tool-dock-action-size, 30px);
+  width: var(--tool-dock-action-size); height: var(--tool-dock-action-size);
   display: inline-flex; align-items: center; justify-content: center; line-height: 1;
-  border: 1px solid var(--line); border-radius: 7px; background: var(--surface-2); color: var(--ink-mid);
+  color: var(--ink-mid);
 }
 :deep(.code-loading-navigator svg) { width: 16px; height: 16px; }
-:deep(.code-panel-loading.compact .code-loading-head) {
-  min-height: 40px;
-  padding: var(--tool-dock-action-top, 4px) var(--tool-dock-actions-space, 4px) 5px 11px;
-  border-bottom: 1px solid var(--line); background: var(--topbar);
-}
 :deep(.code-panel-loading.compact .code-loading-head strong) { font-size: 12.5px; letter-spacing: .01em; }
 :deep(.code-loading-layout) {
   flex: 1; min-width: 0; min-height: 0; display: grid;

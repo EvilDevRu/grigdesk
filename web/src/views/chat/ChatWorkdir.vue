@@ -102,8 +102,8 @@
                     <span class="workdir-choice-heading">
                       <span class="workdir-choice-title">{{ option.title }}</span>
                       <span v-if="option.additional || (showAccess && option.selected)" class="workdir-caption">
-                        {{ t(showAccess
-                          ? (option.selected ? 'core.chatAccessReadWrite' : 'core.chatAccessReadOnly')
+                        {{ t(showAccess && option.selected
+                          ? 'core.chatAccessReadWrite'
                           : 'core.workdirExtraRepo') }}
                       </span>
                     </span>
@@ -162,7 +162,6 @@
               <ProjectIcon class="workdir-icon" name="folder" />
               <span class="workdir-choice-copy">
                 <span class="workdir-choice-title">{{ copy.key }}</span>
-                <span v-if="showAccess" class="workdir-caption">{{ t('core.chatAccessReadOnly') }}</span>
                 <code class="workdir-path">{{ copy.path }}</code>
               </span>
             </li>

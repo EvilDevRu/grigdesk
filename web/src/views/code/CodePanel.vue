@@ -6,25 +6,26 @@
         <template #title><h2>{{ t('core.code') }}</h2></template>
         <template #actions>
           <UiIconButton v-if="tab === 'files' && !fileHistoryActive" role="embedded"
-                        data-context="workspace-toolbar" data-action="quick-open-launch"
+                        data-context="tool-dock-quick-open" data-action="quick-open-launch"
                         :disabled="!canQuickOpen" :label="t('core.codeBystroeOtkrytie')"
-                        v-tooltip="t('core.codeBystroeOtkrytie')" @click="setQuickOpen(true)">
-            <span class="codicon codicon-go-to-file" aria-hidden="true"></span>
+                        v-tooltip.bottom="t('core.codeBystroeOtkrytie')" @click="setQuickOpen(true)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 20H5V4h9l5 5v3 M14 4v5h5 M20 20l2 2" />
+              <circle cx="17.5" cy="17.5" r="3.5" />
+            </svg>
           </UiIconButton>
-
-      <!-- Переключатель навигатора — иконка без подписи, того же роста, что кнопки дока
-           справа. Подпись с именем вкладки читалась второй вкладкой «Коммиты». -->
-      <UiIconButton v-if="!codePanelNarrow" class="navigator-toggle" role="embedded"
-                    data-context="workspace-toolbar"
-                    :pressed="!navigatorCollapsed" :aria-expanded="!navigatorCollapsed"
-                    :label="navigatorToggleLabel" v-tooltip="navigatorToggleLabel"
-                    @click="navigatorCollapsed = !navigatorCollapsed">
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
-             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="2.5" y="3" width="15" height="14" rx="2" />
-          <path d="M7 3v14" />
-        </svg>
-      </UiIconButton>
+          <UiIconButton v-if="!codePanelNarrow" class="navigator-toggle" role="embedded"
+                        data-context="tool-dock-navigator"
+                        :pressed="!navigatorCollapsed" :aria-expanded="!navigatorCollapsed"
+                        :label="navigatorToggleLabel" v-tooltip.bottom="navigatorToggleLabel"
+                        @click="navigatorCollapsed = !navigatorCollapsed">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.5" y="3" width="15" height="14" rx="2" />
+              <path d="M7 3v14" />
+            </svg>
+          </UiIconButton>
         </template>
       </UiPaneHeader>
       <!-- Выбор рабочей копии живёт в шапке, а не отдельным блоком панели: там он
@@ -7707,7 +7708,6 @@ onBeforeUnmount(() => {
   container: code-head / inline-size;
 }
 .code-head:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 2px; }
-.navigator-toggle { flex: none; }
 /* Шапка — не форма: у контролов нет своих коробок, только подпись-метка, значение
    и шеврон. Тот же приём, что в строке состояния чата. */
 .head-ctx {

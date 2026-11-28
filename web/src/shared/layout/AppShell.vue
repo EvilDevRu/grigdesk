@@ -1200,13 +1200,16 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 
 <style scoped>
 .shell {
+  --shell-rail-start: var(--app-rail-w);
+  --shell-rail-end: var(--app-rail-w);
   display: grid; height: 100%; min-width: 0; overflow: hidden;
-  grid-template-columns: var(--app-rail-w) minmax(0, 1fr) var(--app-rail-w);
+  grid-template-columns: var(--shell-rail-start) minmax(0, 1fr) var(--shell-rail-end);
   grid-template-rows: var(--app-topbar-h) minmax(0, 1fr);
 }
 
 .shell.without-machine {
-  grid-template-columns: 0 minmax(0, 1fr) 0;
+  --shell-rail-start: 0px;
+  --shell-rail-end: 0px;
 }
 
 /* ── Сайдбар ── */
@@ -1232,7 +1235,8 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 .topbar {
   grid-row: 1; grid-column: 1 / -1;
   display: flex; align-items: center; justify-content: flex-start; gap: var(--app-topbar-gap);
-  padding: 0;
+  padding-inline: 8px
+    calc(max(var(--shell-rail-end), var(--topbar-window-controls-width, 0px)) + var(--page-gutter));
   /* Нижняя линия не участвует в высоте: ось содержимого совпадает с серединой
      топбара и системных кнопок окна, а не поднимается на половину её толщины. */
   box-shadow: inset 0 -1px 0 var(--line);
@@ -1247,7 +1251,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   user-select: none;
 }
 .window-titlebar--controls {
-  padding-right: calc(3 * var(--app-topbar-h));
+  --topbar-window-controls-width: calc(3 * var(--app-topbar-h));
 }
 .window-titlebar :is(.tb-slot, .system-resources-trigger, .status, .topbar-actions) {
   -webkit-app-region: no-drag;
@@ -1257,7 +1261,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   display: grid;
   place-items: center;
   flex: none;
-  width: calc(var(--app-wordmark-width) + 16px);
+  width: var(--app-wordmark-width);
   height: 100%;
 }
 .app-update-wordmark { position: relative; display: grid; }
@@ -1279,6 +1283,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   white-space: nowrap;
 }
 .topbar-actions { display: flex; align-items: center; flex: none; gap: 0; }
+.without-machine .topbar-actions { margin-inline-start: auto; }
 .status-label { display: none; }
 .stale-note { color: var(--warn); border-top: 0; padding-top: 4px; }
 /* Разделитель не зависит от шрифта: центр и отступы задаёт та же flex-строка.
@@ -1382,7 +1387,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   }
 }
 @media (max-width: 899px) {
-  .shell { grid-template-columns: var(--app-rail-w) minmax(0, 1fr); }
+  .shell { --shell-rail-end: 0px; }
   .dock-route-nav { display: flex; }
 }
 
@@ -1391,7 +1396,6 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 @media (max-width: 1100px) {
   .tb-slot { flex: 1; }
   .topbar :deep([data-shell-status-trigger]) { margin-left: 0; }
-  .without-machine .topbar-actions { margin-left: auto; }
   .shell-status-panel .status {
     display: flex;
     flex-direction: column;
@@ -1424,7 +1428,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
    сетки, поэтому не перекрывает поле чата и действия постоянного ToolHost. */
 @media (max-width: 600px) {
   .shell, .shell.without-machine {
-    grid-template-columns: 0 minmax(0, 1fr) 0;
+    --shell-rail-start: 0px;
     grid-template-rows: calc(var(--app-topbar-h) + var(--app-phone-status-h)) minmax(0, 1fr) 60px;
   }
   .shell.without-machine {
@@ -1447,6 +1451,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   .topbar {
     align-self: start;
     height: var(--app-topbar-h);
+    padding-inline-start: var(--page-gutter);
     gap: 4px;
     justify-content: space-between;
   }

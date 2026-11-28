@@ -93,8 +93,8 @@ const listStyle = computed(() => props.routeName === 'chats' && width != null
     max(220px, min(max(560px, 40cqw), calc(100cqw - 420px)))); flex: none;
   border-right: 1px solid var(--line); }
 .list-header { display: grid; align-content: center; gap: 5px; min-height: var(--chat-head-h);
-  padding: 0 10px; border-bottom: 1px solid var(--line); }
-.list-rows { padding: 24px 18px; }
+  padding: 0 var(--page-gutter); border-bottom: 1px solid var(--line); }
+.list-rows { padding: 24px var(--page-gutter); }
 .conversation { display: flex; flex: 1; min-width: 0; }
 .board { container: board-page / inline-size; display: flex; flex-direction: column; gap: 16px; }
 .board-heading { margin: calc(var(--page-gutter) * -1) calc(var(--page-gutter) * -1) 0; }
