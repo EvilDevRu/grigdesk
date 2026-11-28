@@ -5,14 +5,16 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current]
+        options: [previous, current, linux]
         default: previous
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   macos:
+    if: ${{ inputs.part != 'linux' }}
     name: Диагностика сборки Apple Silicon
     runs-on: macos-15
     timeout-minutes: 45
@@ -125,3 +127,44 @@ jobs:
             ${{ runner.temp }}/candidate-work/${{ inputs.part }}/staging/build.log
             ${{ runner.temp }}/candidate-work/${{ inputs.part }}/staging/receipts/pipeline-*.json
             ${{ runner.temp }}/candidate-work/${{ inputs.part }}/staging/unsigned/build/s22-*.log
+
+  linux:
+    if: ${{ inputs.part == 'linux' }}
+    name: Диагностика установки Linux x64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.21.0'
+      - name: Системные зависимости проверки
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libfuse2t64 ffmpeg ripgrep iproute2 strace
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: '15278915381'
+          path: ${{ runner.temp }}/candidate-plan
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: '46180383736'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: '15279209757'
+          path: ${{ runner.temp }}/candidate-input
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: '46180383736'
+      - name: Переиспользование подписанной пары из №85 для диагностики приёмки
+        run: |
+          sudo /usr/bin/unshare --net /bin/bash -euc '
+            /usr/sbin/ip link set lo up
+            uid=$1 gid=$2 runner_path=$3 runner_home=$4
+            shift 4
+            exec /usr/bin/setpriv --reuid "$uid" --regid "$gid" --init-groups \
+              /usr/bin/env PATH="$runner_path" HOME="$runner_home" GRIGDESK_ACCEPTANCE_NETNS=1 "$@"
+          ' bash "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$(command -v node)" \
+            tools/ci/diagnose-linux-candidate.mts "$RUNNER_TEMP"

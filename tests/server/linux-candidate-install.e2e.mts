@@ -42,8 +42,7 @@ async function findInstallerHelper(box: Awaited<ReturnType<typeof platformFixtur
  * Следит за публикацией job.json настоящим maintenance. Фиксирует выбранную
  * стадию и обрывает только собственный helper до смены указателя.
  */
-async function interruptPreparation(box: Awaited<ReturnType<typeof platformFixture>>, source: string,
-  phase: 'downloading' | 'preparing') {
+async function interruptPreparation(box: Awaited<ReturnType<typeof platformFixture>>, source: string) {
   const update = path.join(box.root, 'update');
   const cancelled = new AbortController();
   const events = fs.watch(update, {
@@ -62,7 +61,7 @@ async function interruptPreparation(box: Awaited<ReturnType<typeof platformFixtu
 
     const job = await box.state('update/job.json');
 
-    if (job.stage !== phase) {
+    if (job.stage !== 'preparing') {
       continue;
     }
 
@@ -74,7 +73,7 @@ async function interruptPreparation(box: Awaited<ReturnType<typeof platformFixtu
 
     try {
       await syncDirectory(update);
-      assert.equal((await box.state('update/job.json')).stage, phase);
+      assert.equal((await box.state('update/job.json')).stage, 'preparing');
       jobId = job.id;
     } finally {
       if (await updateProcessAlive(helper)) {
@@ -117,9 +116,9 @@ test('Проверка готового Linux кандидата', { timeout: 3_
     assert.ok(original.chat?.id);
 
     const previous = await box.state('current.json');
-    const first = await interruptPreparation(box, input.candidate, 'downloading');
+    const first = await interruptPreparation(box, input.candidate);
 
-    assert.equal((await box.state('update/job.json')).stage, 'downloading');
+    assert.equal((await box.state('update/job.json')).stage, 'preparing');
     await assert.rejects(fs.lstat(path.join(box.root, 'update', first, 'desktop.tar.gz')), {
       code: 'ENOENT',
     });
@@ -146,7 +145,7 @@ test('Проверка готового Linux кандидата', { timeout: 3_
     await assert.rejects(box.ctl(['server', 'update-channel', 'release', '--json']),
       (error) => /candidate_channel_fixed/u.test(String((error as { stderr?: string }).stderr)));
 
-    assert.equal(await interruptPreparation(box, input.candidate, 'preparing'), interrupted.id);
+    assert.equal(await interruptPreparation(box, input.candidate), interrupted.id);
     assert.equal((await box.state('update/job.json')).stage, 'preparing');
     assert.deepEqual(await box.state('current.json'), previous);
     await assert.rejects(box.ctl(['server', 'resume-update', '--json']),

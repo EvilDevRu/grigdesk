@@ -493,15 +493,38 @@ export async function verifyInstallation(directory: string, expectedCommit: stri
     if (pointer.desktop) {
       const platform = verified.envelope.payload.platform.os;
       const desktopBinary = path.join(root, pointer.desktop, installedExecutableSuffix('desktop', platform));
+      let executable = desktopBinary;
+      let probeEnv: NodeJS.ProcessEnv = env;
+
+      if (platform === 'linux' && process.env.APPIMAGE_EXTRACT_AND_RUN === '1') {
+        await command(desktopBinary, ['--appimage-extract'], {
+          cwd: env.TMPDIR,
+          env,
+          timeout: 180_000,
+          maxBuffer: 16 * 1024 * 1024,
+        });
+
+        const appDir = path.join(env.TMPDIR, 'squashfs-root');
+
+        executable = path.join(appDir, 'AppRun');
+        assert.equal(await fs.realpath(appDir), appDir);
+        assert.ok((await fs.realpath(executable)).startsWith(appDir + path.sep));
+        probeEnv = {
+          ...env,
+          APPIMAGE: desktopBinary,
+          APPDIR: appDir,
+        };
+      }
+
       const xvfbAvailable = platform === 'linux' && await command('bash', ['-c', 'command -v xvfb-run'], {})
         .then(() => true, () => false);
       const useXvfb = options.xvfb !== false && xvfbAvailable;
       const argv = useXvfb
-        ? ['xvfb-run', '-a', desktopBinary, '--grigdesk-release-probe']
-        : [desktopBinary, '--grigdesk-release-probe'];
+        ? ['xvfb-run', '-a', executable, '--grigdesk-release-probe']
+        : [executable, '--grigdesk-release-probe'];
       const probe = await command(argv[0]!, argv.slice(1),
         {
-          env,
+          env: probeEnv,
           timeout: 180_000,
           maxBuffer: 1024 * 1024
         });
