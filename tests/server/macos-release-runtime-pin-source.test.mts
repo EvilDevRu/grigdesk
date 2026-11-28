@@ -125,7 +125,9 @@ async function sourceWriterFaultFixture(testCase: TestContext, failure: 'registr
   const traceFile = path.join(directory, 'writer-trace.json');
 
   await fs.mkdir(scripts, { recursive: true, mode: 0o700 });
+  await fs.mkdir(path.join(runtime, 'bin'), { mode: 0o700 });
   await fs.cp(path.join(checkout, 'engine'), path.join(runtime, 'engine'), { recursive: true });
+  await fs.copyFile(path.join(checkout, 'bin/factory'), path.join(runtime, 'bin/factory'));
   await fs.writeFile(holdFile, failure, { mode: 0o600 });
   await fs.writeFile(path.join(scripts, 'factoryRuntimePin.mts'), `
     import { readFile, writeFile } from 'node:fs/promises';

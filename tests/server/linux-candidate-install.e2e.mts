@@ -143,15 +143,15 @@ test('Проверка готового Linux кандидата', { timeout: 3_
     assert.equal(interrupted.id, first);
     assert.equal(interrupted.stage, 'failed');
     await assert.rejects(box.ctl(['server', 'resume-update', '--json']),
+      (error) => /pair_update_required/u.test(String((error as { stderr?: string }).stderr)));
+    await assert.rejects(box.ctl(['server', 'update-channel', 'release']),
       (error) => /candidate_source_required/u.test(String((error as { stderr?: string }).stderr)));
-    await assert.rejects(box.ctl(['server', 'update-channel', 'release', '--json']),
-      (error) => /candidate_channel_fixed/u.test(String((error as { stderr?: string }).stderr)));
 
     assert.equal(await interruptPreparation(box, input.candidate), interrupted.id);
     assert.equal((await box.state('update/job.json')).stage, 'preparing');
     assert.deepEqual(await box.state('current.json'), previous);
     await assert.rejects(box.ctl(['server', 'resume-update', '--json']),
-      (error) => /candidate_source_required/u.test(String((error as { stderr?: string }).stderr)));
+      (error) => /pair_update_required/u.test(String((error as { stderr?: string }).stderr)));
 
     const endpoint = await box.openWindow();
 

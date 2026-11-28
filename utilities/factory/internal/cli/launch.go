@@ -60,6 +60,11 @@ func runRouteDecision(r request, out, diagnostic io.Writer) int {
 		ExpectedStage: r.value("--expected-stage"), CommitOnly: r.has("--commit-only"), Output: out,
 		Visit: r.value("--visit"), StopHash: r.value("--stop-hash"), AnswerFile: r.value("--answer-file"),
 	}
+	if r.has("--require-host-runtime-context") {
+		input.CommitRuntime = func(ctx context.Context) (int, error) {
+			return commitDecisionRuntime(ctx, input, diagnostic)
+		}
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer cancel()
 	rc, err := engine.Decide(ctx, input)
