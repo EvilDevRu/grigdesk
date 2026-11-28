@@ -529,8 +529,13 @@ export async function verifyInstallation(directory: string, expectedCommit: stri
           maxBuffer: 1024 * 1024
         });
 
-      assert.equal(JSON.parse(probe.stdout).releaseId, verified.envelope.payload.releaseId);
-      assert.equal(JSON.parse(probe.stdout).version, verified.envelope.payload.version);
+      const records = probe.stdout.split('\n').filter((line) => line.startsWith('{"version":'));
+
+      assert.equal(records.length, 1, 'Окно должно вывести одну JSON-запись о версии');
+      assert.deepEqual(JSON.parse(records[0]!), {
+        version: verified.envelope.payload.version,
+        releaseId: verified.envelope.payload.releaseId,
+      });
       probes.desktop = useXvfb ? 'xvfb' : 'direct';
     }
 

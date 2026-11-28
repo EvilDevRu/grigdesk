@@ -181,7 +181,12 @@ test('Проверка готового Linux кандидата', { timeout: 3_
       }
 
       return result;
-    }, 'linux_candidate_apply_timeout', 260_000);
+    }, 'linux_candidate_apply_timeout', 260_000).catch(async (error) => {
+      const log = await fs.readFile(path.join(box.homeRoot, 'window.log'), 'utf8').catch(() => '');
+      const failure = /installed-quit-apply-failed\s+([a-z][a-z0-9_]{0,100})/u.exec(log)?.[1];
+
+      throw failure ? new Error(failure, { cause: error }) : error;
+    });
 
     const proof = await box.state('update/desktop-boot.json');
 

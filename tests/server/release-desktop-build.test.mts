@@ -50,7 +50,7 @@ test('RELEASE-MAC-WINDOW: оконный сборщик возвращает ZIP
         sample.writeUInt32LE(0xfeedfacf, 0);
         sample.writeUInt32LE(0x0100000c, 4);
         sample.writeUInt32LE(2, 12);
-        await fs.mkdir(path.dirname(binary), { recursive: true });
+        await fs.mkdir(path.dirname(binary), { recursive: true, mode: 0o755 });
         await fs.writeFile(binary, sample, { mode: 0o755 });
         await fs.writeFile(path.join(app, 'Contents/Info.plist'), [
           '<key>CFBundleExecutable</key><string>grigdesk</string>',

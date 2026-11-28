@@ -51,8 +51,9 @@ Signature, integrity and binary startup checks still run; you decide whether to 
 
 After confirmed restart, a separate process continues the update. Closing the old window then does not
 require reinstalling. If process state cannot be read, resolve that error and resume the existing job.
-On Linux, the AppImage window must belong to the installed release before the update can replace the pair.
-The update completes after both the new window and server start.
+On Linux, the updater confirms that the AppImage window belongs to the installed release,
+including when the AppImage runs by extracting without FUSE. The update completes after
+both the new window and server start.
 
 On macOS, GrigDesk can hold window close or Cmd+Q when it cannot confirm the state of the local server.
 GrigDesk waits for a server it started to exit. A separately started server of the same installation

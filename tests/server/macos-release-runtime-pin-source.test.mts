@@ -121,6 +121,7 @@ async function sourceWriterFaultFixture(testCase: TestContext, failure: 'registr
   const checkout = await fs.realpath(path.resolve(import.meta.dirname, '../..'));
   const runtime = path.join(directory, 'runtime');
   const scripts = path.join(runtime, 'server/scripts');
+  const browser = 'server/src/lib/browser/factoryBrowserCli.ts';
   const holdFile = path.join(directory, 'hold-writer');
   const traceFile = path.join(directory, 'writer-trace.json');
 
@@ -131,6 +132,8 @@ async function sourceWriterFaultFixture(testCase: TestContext, failure: 'registr
   await fs.copyFile(path.join(checkout, 'bin/factory'), path.join(runtime, 'bin/factory'));
   await fs.copyFile(path.join(checkout, 'server/build/helpers.json'),
     path.join(runtime, 'server/build/helpers.json'));
+  await fs.mkdir(path.join(runtime, path.dirname(browser)), { recursive: true, mode: 0o700 });
+  await fs.copyFile(path.join(checkout, browser), path.join(runtime, browser));
   await fs.writeFile(holdFile, failure, { mode: 0o600 });
   await fs.writeFile(path.join(scripts, 'factoryRuntimePin.mts'), `
     import { readFile, writeFile } from 'node:fs/promises';
