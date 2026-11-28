@@ -16,7 +16,7 @@ for (const [key, value] of Object.entries({
   Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
 }
 
-const { activeLayerId, registerUiLayer, getUiLayerDiagnostics } = await compileModule(
+const { activeLayerId, registerUiLayer, getUiLayerDiagnostics, setEscapeFallback } = await compileModule(
   webFile('src/services/layers/stack.ts'),
 );
 
@@ -106,4 +106,45 @@ test('TIP-LAYER-02: журнал окна не получает наведени
   t.after(() => dialog.unregister());
   t.after(() => tip.unregister());
   assert.deepEqual(getUiLayerDiagnostics().map((layer) => layer.kind), ['dialog']);
+});
+
+test('Escape без слоёв уходит внутренним шагам страниц; слой забирает клавишу раньше', (t) => {
+  const seen = [];
+  const remove = setEscapeFallback((event) => {
+    seen.push(event.key);
+
+    return true;
+  });
+
+  t.after(remove);
+
+  escape();
+  assert.deepEqual(seen, ['Escape']);
+
+  const closed = [];
+  const layer = registerUiLayer('fallback-dialog', { name: 'dialog', close: () => closed.push('dialog') });
+
+  t.after(() => layer.unregister());
+  escape();
+  assert.deepEqual(closed, ['dialog']);
+  assert.deepEqual(seen, ['Escape']);
+});
+
+test('Снятие fallback удаляет только свой обработчик', (t) => {
+  const seen = [];
+  const first = setEscapeFallback(() => {
+    seen.push('first');
+
+    return true;
+  });
+  const second = setEscapeFallback(() => {
+    seen.push('second');
+
+    return true;
+  });
+
+  t.after(second);
+  first();
+  escape();
+  assert.deepEqual(seen, ['second']);
 });

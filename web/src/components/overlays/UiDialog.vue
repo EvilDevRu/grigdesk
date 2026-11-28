@@ -144,6 +144,7 @@ interface Props {
   mobileSheet?: boolean;
   fadeOnly?: boolean;
   bodyInset?: boolean;
+  escapeGuard?: () => boolean;
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -247,6 +248,12 @@ const { isTopLayer, layerProps } = useUiLayer(layerName, {
   onEscape: () => {
     // Persistent верхний слой всё равно владеет Escape и не пропускает его вниз.
     if (!canDismiss.value || !modalIsTop.value) {
+      return true;
+    }
+
+    // Диалог с собственной навигацией (Настройки на телефоне) сначала закрывает
+    // внутренний экран и остаётся открытым; наружу Escape не выпускает.
+    if (props.escapeGuard?.()) {
       return true;
     }
 

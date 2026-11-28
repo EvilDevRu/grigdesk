@@ -315,6 +315,7 @@ import { pluginSettingsTarget } from '../features/settings/pluginPages.ts';
 import { usePluginsStore } from '../stores/plugins.ts';
 import type { PluginListItem } from '../../../shared/plugins/pluginsContracts.ts';
 import { useSse } from '../composables/useSse.ts';
+import { useBackStep } from '../composables/useBackSteps.ts';
 
 // Inbox показывает только public projection общего API. Provider identity,
 // accountRef и native payload в браузере не нужны и здесь не ожидаются.
@@ -516,6 +517,19 @@ async function showQueue(): Promise<void> {
   await nextTick();
   catalog.value?.querySelector<HTMLElement>('[aria-current="page"]')?.focus();
 }
+
+/**
+ * Признак одной колонки: каталог скрыт CSS-контейнером, а не состоянием панели.
+ * На широком экране обе панели видны и внутреннего шага назад нет.
+ */
+function catalogHidden(): boolean {
+  return catalog.value !== null && getComputedStyle(catalog.value).display === 'none';
+}
+
+// Системный Назад на узком экране возвращает от переписки к очереди — как кнопка «← К очереди».
+useBackStep(() => panel.value === 'detail' && catalogHidden(), () => {
+  void showQueue();
+});
 
 function resetFilters(): void {
   search.value = '';

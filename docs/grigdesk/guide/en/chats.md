@@ -88,6 +88,10 @@ Actual write failures show a reason and preserve a local copy.
 
 Opening a card loads the last 40 messages. The list highlights the open conversation.
 After launching the app or going back to the list on a phone, open a card to see its transcript.
+On a phone, the system Back button in an open conversation returns to the chat list,
+not to whichever section you visited before. The next press follows the section history;
+at the start of the history the app is minimised. Inbox (message → queue) and Settings
+(section → section list → close) work the same way.
 Scroll up or click “Earlier messages” between
 the divider lines at the top of the transcript; the current line stays in place.
 The button shows a spinner while loading.

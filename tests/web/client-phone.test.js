@@ -302,3 +302,56 @@ test('телефон: клавиатура сокращает карточку �
   assert.ok(footer.y + footer.height <= 441);
   await page.screenshot({ path: path.join(artifacts, 'task-keyboard-390.png') });
 });
+
+/**
+ * Системный Назад на телефоне возвращает к списку текущего раздела, а не туда, где
+ * человек был раньше: адрес страницы при этом не меняется. Клавиша Escape в узком окне
+ * браузера идёт тем же внутренним шагам, поэтому проверяется вместе с window.grigdeskBack.
+ */
+test('телефон: Назад возвращает от чата к списку и от раздела настроек к разделам', {
+  timeout: 120000,
+}, async (t) => {
+  const { browser, origin, artifacts } = await clientBrowser(t);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const hash = () => new URL(page.url()).hash;
+
+  try {
+    await page.goto(origin + '#/chats');
+    await page.locator('.cl .row-hit').first().click();
+    await page.locator('.cs-input').waitFor();
+    assert.equal(await page.locator('.cl').isVisible(), false);
+
+    assert.equal(await page.evaluate(() => window.grigdeskBack()), true);
+    await page.locator('.cl').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('.cs-input').count(), 0);
+    assert.equal(hash(), '#/chats');
+    assert.equal(await page.evaluate(() => window.grigdeskBack()), false);
+
+    await page.locator('.cl .row-hit').first().click();
+    await page.locator('.cs-input').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('.cl').waitFor({ state: 'visible' });
+    assert.equal(hash(), '#/chats');
+
+    await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+
+    const modal = page.locator('[data-role="settings-modal"]');
+    const sidebar = modal.locator('.settings-sidebar');
+
+    await modal.waitFor();
+    assert.equal(await sidebar.isVisible(), false);
+    assert.equal(await modal.locator('.settings-sections').isVisible(), true);
+
+    assert.equal(await page.evaluate(() => window.grigdeskBack()), true);
+    await sidebar.waitFor({ state: 'visible' });
+    assert.equal(await modal.isVisible(), true);
+    assert.equal(hash(), '#/chats');
+    await page.screenshot({ path: path.join(artifacts, 'back-settings-sections-390.png') });
+
+    assert.equal(await page.evaluate(() => window.grigdeskBack()), true);
+    await modal.waitFor({ state: 'hidden' });
+    assert.equal(hash(), '#/chats');
+  } finally {
+    await page.close();
+  }
+});

@@ -21,6 +21,7 @@ const layers = new Map<symbol, LayerEntry>();
 const listeners = new Set<() => void>();
 let sequence = 0;
 let listeningDocument: Document | null = null;
+let escapeFallback: ((event: KeyboardEvent) => boolean) | null = null;
 
 function enabledLayers(): LayerEntry[] {
   return [...layers.values()].filter((layer) => {
@@ -50,14 +51,42 @@ function targetOwnsEscape(target: EventTarget | null): boolean {
 
 /**
  * Передаём Escape верхнему активному слою по его политике.
- * Глобальный обработчик не забирает клавишу у вложенного элемента.
+ * Когда слоёв нет, клавиша уходит внутренним шагам страниц — тому же владельцу,
+ * что и системный Назад. Глобальный обработчик не забирает клавишу у вложенного элемента.
  */
 function onKeydown(event: KeyboardEvent): void {
   if (event.key !== 'Escape' || event.defaultPrevented || targetOwnsEscape(event.target)) {
     return;
   }
 
-  closeTopLayer(event);
+  if (!closeTopLayer(event)) {
+    escapeFallback?.(event);
+  }
+}
+
+/**
+ * Политика после отказа всех слоёв: внутренние шаги страниц (общий «Назад»).
+ * Один обработчик на документ; возвращённая функция снимает только его самого.
+ * Обработчик держит клавиатурного слушателя даже без слоёв: страница без диалогов
+ * тоже обязана возвращать Escape внутреннему экрану.
+ */
+export function setEscapeFallback(
+  handler: ((event: KeyboardEvent) => boolean) | null,
+): () => void {
+  escapeFallback = handler;
+
+  if (handler) {
+    ensureListener();
+  } else {
+    removeListenerWhenIdle();
+  }
+
+  return () => {
+    if (escapeFallback === handler) {
+      escapeFallback = null;
+      removeListenerWhenIdle();
+    }
+  };
 }
 
 /**
@@ -112,7 +141,7 @@ function ensureListener(): void {
 }
 
 function removeListenerWhenIdle(): void {
-  if (layers.size > 0 || !listeningDocument) {
+  if (layers.size > 0 || escapeFallback !== null || !listeningDocument) {
     return;
   }
 
@@ -223,10 +252,15 @@ export function registerUiLayer(id: string, options: UiLayerRegistrationOptions)
   return handle;
 }
 
-/** Только для изолированных component-тестов, не входит в public facade. */
+/**
+ * Только для изолированных component-тестов, не входит в public facade.
+ * Очищает регистрации, подписки, счётчик и fallback Escape, чтобы прежний сценарий
+ * не отвечал на клавишу в следующем.
+ */
 export function resetLayerStackForTests(): void {
   layers.clear();
   listeners.clear();
   sequence = 0;
+  escapeFallback = null;
   removeListenerWhenIdle();
 }

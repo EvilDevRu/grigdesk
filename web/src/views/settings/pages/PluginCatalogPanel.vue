@@ -198,6 +198,7 @@ import { usePluginCatalogStore } from '../../../stores/pluginCatalog.ts';
 import { usePluginsStore } from '../../../stores/plugins.ts';
 import { usePluginInstallStore } from '../../../stores/pluginInstall.ts';
 import { usePluginMarketplaceState } from '../../../features/settings/pluginMarketplace.ts';
+import { useBackStep } from '../../../composables/useBackSteps.ts';
 import { localizePluginCategory } from '../../../features/settings/metadataLocale.ts';
 import { PLUGIN_CATEGORIES, type PluginListItem } from '../../../../../shared/plugins/pluginsContracts.ts';
 import type { MessageKey } from '../../../../../shared/i18n/catalogs.ts';
@@ -337,6 +338,26 @@ async function back(): Promise<void> {
   await nextTick();
   panel.value?.querySelector<HTMLElement>(`[data-catalog-id="${state.detailId}"]`)?.focus();
 }
+
+/**
+ * Признак одной колонки: в узком контейнере список скрыт за карточкой.
+ * На широком экране список и карточка видны вместе и внутреннего шага назад нет.
+ */
+function listHidden(): boolean {
+  const list = panel.value?.querySelector<HTMLElement>('.catalog-list');
+
+  if (!list) {
+    return false;
+  }
+
+  return getComputedStyle(list).display === 'none';
+}
+
+// Системный Назад на телефоне возвращает от карточки плагина к списку каталога — как
+// кнопка «Назад». Шаг принадлежит диалогу настроек, поэтому сам диалог остаётся открытым.
+useBackStep(() => state.showDetail && listHidden(), () => {
+  void back();
+});
 
 /**
  * Явный refresh повторно получает индекс и только потом карточку текущего выбора.

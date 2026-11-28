@@ -31,6 +31,7 @@ import { useRouter } from 'vue-router';
 import { storeToRefs } from 'pinia';
 import { useChatStore } from '../stores/chat.ts';
 import { useUiContextSource } from '../composables/useUiContextSource.ts';
+import { useBackStep } from '../composables/useBackSteps.ts';
 import { useDockViewport } from '../shared/tools/viewport.ts';
 import ChatList from './chat/ChatList.vue';
 import ChatLoadingPreview from './chat/ChatLoadingPreview.vue';
@@ -75,6 +76,13 @@ const visibleChatId = computed(() => {
 
   return dockCapable.value || pane.value === 'chat' ? id : null;
 });
+
+// Системный Назад на телефоне возвращает от чата к списку — как кнопка «←» в шапке.
+// На широком экране обе колонки видны, шаг неактивен, и Назад идёт по истории маршрута.
+useBackStep(() => !dockCapable.value && pane.value === 'chat', () => {
+  pane.value = 'list';
+});
+
 const chatsContext = useUiContextSource('chats', { layer: 'page', active: false });
 const pageSurface = chat.registerSurface('chats-page', { chatId: null, visible: false });
 

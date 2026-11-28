@@ -1,4 +1,6 @@
-import { closeTopLayer } from '../ui.ts';
+import { closeTopLayer, setEscapeFallback } from '../ui.ts';
+
+import { rootBackSteps } from './backSteps.ts';
 
 interface BackRouter {
   options: { history: { state: { back?: unknown } } };
@@ -13,7 +15,10 @@ declare global {
 
 /**
  * Системная кнопка сначала использует политику верхнего слоя, как Escape.
- * Переход по истории допустим лишь при наличии предыдущего маршрута приложения.
+ * Затем закрываются внутренние экраны страниц (чат к списку на телефоне): их адрес
+ * не меняется, и история маршрута о них ничего не знает. Переход по истории допустим
+ * лишь при наличии предыдущего маршрута приложения. Escape без слоёв идёт тем же
+ * внутренним шагам, чтобы клавиатура и системная кнопка не расходились.
  */
 export function installBackAction(router: BackRouter, dismissConnections = () => false): () => void {
   const previous = window.grigdeskBack;
@@ -27,6 +32,10 @@ export function installBackAction(router: BackRouter, dismissConnections = () =>
       return true;
     }
 
+    if (rootBackSteps.run()) {
+      return true;
+    }
+
     if (!router.options.history.state.back) {
       return false;
     }
@@ -36,7 +45,10 @@ export function installBackAction(router: BackRouter, dismissConnections = () =>
     return true;
   };
 
+  const removeFallback = setEscapeFallback(() => rootBackSteps.run());
+
   return () => {
     window.grigdeskBack = previous;
+    removeFallback();
   };
 }

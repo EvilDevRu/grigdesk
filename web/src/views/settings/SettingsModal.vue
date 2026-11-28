@@ -8,6 +8,7 @@
     :close-label="t('settings.closeSettings')"
     :footer-status="footerStatus"
     :footer-pending="footerPending"
+    :escape-guard="backSteps.run"
     data-role="settings-modal"
     data-ui-workspace
     @close="settings.requestClose"
@@ -67,11 +68,16 @@ import { UiButton, UiDialog, t } from '../../ui.ts';
 import { useSettingsStore } from '../../stores/settings.ts';
 import type { FieldAddress } from '../../features/settings/contracts.ts';
 import { useUiContextSource } from '../../composables/useUiContextSource.ts';
+import { provideBackSteps } from '../../composables/useBackSteps.ts';
 import SettingsWorkspace from './SettingsWorkspace.vue';
 import SettingsCloseDialog from './SettingsCloseDialog.vue';
 import SettingsIcon from './SettingsIcon.vue';
 
 const settings = useSettingsStore();
+// На телефоне Настройки — отдельная навигация «раздел → список разделов». Её шаги
+// принадлежат диалогу: Escape и системный Назад закрывают внутренний экран и оставляют
+// диалог открытым, не трогая страницу под ним и историю маршрута.
+const backSteps = provideBackSteps();
 const busy = computed(() => settings.snapshot.applying || settings.actionRunning);
 const footerPending = computed(() => Boolean(settings.snapshot.dirtyCount));
 const footerStatus = computed(() => settings.snapshot.statusMessage || (settings.snapshot.dirtyCount

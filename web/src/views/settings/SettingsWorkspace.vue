@@ -5,7 +5,7 @@
     :data-navigation="navigationVisible"
     :data-page="settings.pageId"
   >
-    <aside class="settings-sidebar" :aria-label="t('settings.settingsNavigation')">
+    <aside ref="sidebar" class="settings-sidebar" :aria-label="t('settings.settingsNavigation')">
       <UiSearchInput
         v-model="settings.query"
         :aria-label="t('settings.searchSettings')"
@@ -87,6 +87,7 @@ import {
   UiLoadingState,
 } from '../../ui.ts';
 import { useSettingsStore } from '../../stores/settings.ts';
+import { useBackStep } from '../../composables/useBackSteps.ts';
 import { getSettingsGroups, getSettingsPages } from '../../features/settings/catalog.ts';
 import { searchSettings, type SettingsSearchResult } from '../../features/settings/search.ts';
 import { SETTINGS_PAGE_COMPONENTS } from './pageComponents.ts';
@@ -95,6 +96,7 @@ import SettingsIcon from './SettingsIcon.vue';
 
 const settings = useSettingsStore();
 const navigationVisible = ref(false);
+const sidebar = ref<HTMLElement | null>(null);
 const component = computed(() => SETTINGS_PAGE_COMPONENTS[settings.pageId]);
 const page = computed(() => getSettingsPages(uiLocale.value).find((item) => item.id === settings.pageId));
 const group = computed(() => getSettingsGroups(uiLocale.value)
@@ -105,6 +107,20 @@ function openResult(result: SettingsSearchResult): void {
   settings.openSearchResult(result);
   navigationVisible.value = false;
 }
+
+/**
+ * Признак одной колонки: дерево скрыто CSS, а показан раздел с кнопкой «Разделы».
+ * На широком экране дерево всегда видно и внутреннего шага назад нет.
+ */
+function sidebarHidden(): boolean {
+  return sidebar.value !== null && getComputedStyle(sidebar.value).display === 'none';
+}
+
+// Системный Назад и Escape на телефоне возвращают от раздела к списку разделов — как
+// кнопка «‹ Разделы». Сам диалог настроек остаётся открытым и закрывается следующим нажатием.
+useBackStep(() => !navigationVisible.value && sidebarHidden(), () => {
+  navigationVisible.value = true;
+});
 </script>
 
 <style scoped>
