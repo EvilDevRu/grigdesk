@@ -29,7 +29,7 @@ Folders are created on demand: a missing folder means the feature has not been u
 | `telegram/`, `github/` | Inbox archives and account settings; tokens live in `state/` |
 | `mobile/` | Phone access: TLS keys, devices, relays |
 | `3d/` | Library of the 3D section |
-| `browser/`, `provider-cli-leases/` | Browser relay socket and external CLI executor leases |
+| `browser/`, `provider-cli-leases/` | Browser relay socket and external CLI executor leases. With a long data folder path, the socket uses a private temporary folder |
 
 Each chat is a separate file `chats/YYYY-MM/<id>.json`, where `YYYY-MM` is the chat's creation month.
 To find a chat by the ID in the interface address, look for `<id>.json` in the month folders.

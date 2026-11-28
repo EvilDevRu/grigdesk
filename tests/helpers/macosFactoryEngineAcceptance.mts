@@ -10,6 +10,7 @@ import { inspectDarwinSession } from '../../server/src/lib/factoryDarwinSessions
 import { readDarwinProcessIdentity, type DarwinProcessIdentity } from '../../shared/node/processIdentity.ts';
 import { decodeStageRunnerOptions } from '../../shared/pipeline/stageRunnerSettings.ts';
 import { awaitAcceptance, type platformFixture } from './platformReleaseAcceptance.mts';
+import { writeFactoryLedger } from './factoryLedgerFixture.mjs';
 import { installLaunchFsyncFault } from './macosFactoryLaunchFault.mts';
 import { withRuntimePinFault, type macosRuntimePinFixture } from './macosRuntimePinFixture.mts';
 
@@ -129,43 +130,56 @@ async function verifyDetachedToolRefusal(box: Installed, fixture: Fixture,
  * тот же FD, проверяют полномочия запуска и отклоняют позднюю запись.
  */
 export async function verifyPackagedEngineStatusChannel(fixture: Fixture) {
-  const { task, stateRoot } = fixture.identity;
+  const { task, attempt, stateRoot } = fixture.identity;
   const stage = 'INSTRUMENT';
+  const run = 'release-native';
   const token = path.join(path.dirname(fixture.workspace), 'engine-status-token');
   const projection = path.join(stateRoot, `t${task}.pipeline`);
-
-  await fs.writeFile(token, 'acceptance-status\n', { flag: 'wx', mode: 0o600 });
-
-  const { stdout } = await execute(fixture.env.FACTORY_DARWIN_BASH!, ['-euc', `
-    source "$FACTORY_HOME/lib/run-state.sh"
-    task=$1 stage=$2
-    IFS= read -r capability <"$3"
-    run_state_begin "$task" "$stage" release-native 1 "$capability"
-    unset capability
-    export FACTORY_STATUS_FD=7
-    exec 7<"$3"
-    args=(--task "$task" --stage "$stage" --run-id release-native --epoch 1)
-    progress="$FACTORY_HOME/lib/stage-progress.sh"
-    result="$FACTORY_HOME/lib/stage-result.sh"
-
-    "$BASH" "$progress" "\${args[@]}" SIZE M 7</dev/null && exit 10
-    [[ $? == 74 ]]
-    "$BASH" "$progress" "\${args[@]}" SIZE M
-    [[ "$(pipeline_store_get "$task" SIZE)" == M ]]
-    "$BASH" "$result" "\${args[@]}" done 'packaged status FD'
-    [[ "$(pipeline_store_get "$task" "$stage")" == done ]]
-    "$BASH" "$progress" "\${args[@]}" SIZE L && exit 11
-    [[ $? == 75 ]]
-    IFS= read -r untouched <&7
-    [[ "$untouched" == acceptance-status ]]
-    printf '%s\\n' 'native-status-complete'
-  `, '--', task, stage, token], {
-    cwd: fixture.workspace,
-    env: fixture.env,
-    timeout: 30_000,
+  const capability = writeFactoryLedger(fixture.env.HOME!, 'begin-run', {
+    task,
+    attempt,
+    stage,
+    run,
   });
 
-  assert.equal(stdout.trim().split('\n').at(-1), 'native-status-complete');
+  assert.equal(typeof capability, 'string');
+  await fs.writeFile(token, capability + '\n', { flag: 'wx', mode: 0o600 });
+
+  const fd = await fs.open(token, 'r');
+  const identity = ['--task', task, '--stage', stage, '--run-id', run, '--epoch', '1'];
+  const env = {
+    ...fixture.env,
+    FACTORY_RUN_TASK: task,
+    FACTORY_RUN_STAGE: stage,
+    FACTORY_RUN_ID: run,
+    FACTORY_RUN_EPOCH: '1',
+    FACTORY_RUN_ATTEMPT: attempt,
+    FACTORY_STATUS_FD: '3',
+  };
+  const call = (verb: string, descriptor: number | 'ignore', ...args: string[]) =>
+    spawnSync(fixture.runtime.engineBin, [verb, ...identity, ...args], {
+      cwd: fixture.workspace,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe', descriptor],
+      timeout: 30_000,
+    });
+
+  try {
+    const missing = call('stage-progress', 'ignore', 'SIZE', 'M');
+    const progress = call('stage-progress', fd.fd, 'SIZE', 'M');
+    const result = call('stage-result', fd.fd, 'done', 'packaged status FD');
+    const late = call('stage-progress', fd.fd, 'SIZE', 'L');
+
+    assert.equal(missing.status, 74, missing.stderr);
+    assert.equal(progress.status, 0, progress.stderr);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(late.status, 75, late.stderr);
+    assert.equal(await fd.readFile('utf8'), capability + '\n');
+  } finally {
+    await fd.close();
+  }
+
   assert.match(await fs.readFile(projection, 'utf8'), /^INSTRUMENT=done$/mu);
   assert.match(await fs.readFile(projection, 'utf8'), /^SIZE=M$/mu);
 }
@@ -173,13 +187,12 @@ export async function verifyPackagedEngineStatusChannel(fixture: Fixture) {
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /**
- * Bundled engine запускает абсолютный fixture CLI под штатным helper reader.
- * Подмена executable отпечатывается в descriptor и не запускает новую копию.
+ * Bundled reader запускает абсолютный fixture CLI с теми же аргументами, что Go runner.
+ * Смена executable отклоняется до запуска новой копии.
  */
 export async function verifyPackagedEngineExternalLease(fixture: Fixture) {
   const directory = path.dirname(fixture.workspace);
   const executable = path.join(directory, 'fixture tool');
-  const descriptor = path.join(directory, 'external-cli.json');
   const leaseDirectory = path.join(directory, 'leases');
   const providerId = 'codex';
   const records = path.join(leaseDirectory, sha256(providerId), 'records.json');
@@ -196,28 +209,13 @@ export async function verifyPackagedEngineExternalLease(fixture: Fixture) {
     'printf "%s\\n" "fixture-external-complete"',
     '',
   ].join('\n'), { flag: 'wx', mode: 0o700 });
-  await fs.writeFile(descriptor, JSON.stringify({
-    schemaVersion: 1,
-    unavailable: {},
-    providers: {
-      [providerId]: {
-        bin: executable,
-        identity: await executableIdentity(executable),
-        providerId,
-        resourceKey: sha256(executable),
-        leaseDirectory,
-        leaseCommand: [fixture.runtime.node, helper],
-        env: { PATH: '/usr/bin:/bin' },
-      },
-    },
-  }), { flag: 'wx', mode: 0o600 });
 
-  const run = () => execute(fixture.env.FACTORY_DARWIN_BASH!, ['-euc', `
-    source "$FACTORY_HOME/lib/executor.sh"
-    factory_external_exec codex /dev/null "$1" "$2"
-  `, '--', marker, release], {
+  const identity = await executableIdentity(executable);
+  const argv = [helper, '--identity', identity, '--lease-dir', leaseDirectory,
+    '--provider', providerId, '--resource', sha256(executable), '--', executable, marker, release];
+  const run = () => execute(fixture.runtime.node, argv, {
     cwd: fixture.workspace,
-    env: { ...fixture.env, FACTORY_EXTERNAL_CLI_DESCRIPTOR: descriptor },
+    env: fixture.env,
     timeout: 55_000,
   });
   const execution = run().then((result) => ({ result }), (error: unknown) => ({ error }));

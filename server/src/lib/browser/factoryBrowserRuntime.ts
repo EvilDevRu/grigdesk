@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import type { FactoryRuntimeSelection } from '../factoryRuntimePins.ts';
@@ -27,7 +27,7 @@ export function browserRelaySocket(dataHome: string): string {
   const key = createHash('sha256').update(dataHome).digest('hex').slice(0, 24);
   const uid = process.getuid?.() ?? process.pid;
 
-  return path.join('/tmp', `grigdesk-browser-${uid}-${key}`, 'relay.sock');
+  return path.join(realpathSync('/tmp'), `grigdesk-browser-${uid}-${key}`, 'relay.sock');
 }
 
 /**

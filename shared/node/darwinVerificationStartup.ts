@@ -6,7 +6,7 @@ import { acquireInstallLock } from './binaryInstall.ts';
 import { darwinServerPaths, liveDarwinServerLease } from './darwinInstalledOwner.ts';
 import type { DarwinServiceReceipt } from './darwinServiceRegistration.ts';
 import { inspectInstalledServer, serverSettings, stopInstalledServerFromCli } from './installedServer.ts';
-import type { InstalledServerOwner } from './installedServer.ts';
+import type { InstalledServerOwner, UpdateProcess } from './installedServer.ts';
 import type { InstallationReceipt } from './installedLayout.ts';
 import { darwinInstalledService, stopDarwinInstalledService } from './launchdInstalledService.ts';
 import type { DarwinServiceState } from './launchdInstalledService.ts';
@@ -19,6 +19,13 @@ export interface DarwinVerificationBinding {
   installationId: string;
   port: number;
   registration: DarwinServiceReceipt;
+}
+
+/** Сверяет общие для native ctl и libproc поля инкарнации. */
+function sameProcess(actual: UpdateProcess | null | undefined,
+  expected: UpdateProcess | null | undefined): boolean {
+  return Boolean(actual && expected && actual.pid === expected.pid
+    && actual.starttime === expected.starttime && actual.executable === expected.executable);
 }
 
 /**
@@ -60,7 +67,9 @@ export async function stopDarwinVerificationServer(receipt: InstallationReceipt,
       throw error;
     });
 
-    if (expected !== null && (expected.running !== true || canonicalJson(live) !== canonicalJson(expected))
+    if (expected !== null && (!live?.running || !expected.running || live.kind !== expected.kind
+      || live.instanceId !== expected.instanceId || !sameProcess(live.process, expected.process)
+      || !sameProcess(live.launcher, expected.launcher))
       || live?.running && (live.kind !== 'service' && live.kind !== 'manual')) {
       throw new Error('dist_verification_startup_owner_unknown');
     }
@@ -76,8 +85,11 @@ export async function stopDarwinVerificationServer(receipt: InstallationReceipt,
     }
 
     const remaining = await darwinInstalledService(receipt);
-    const matches = await Promise.all([binary, worker, maintenance].map(findDarwinDesktopProcesses));
-    const processes = matches.flat();
+    const processes: number[] = [];
+
+    for (const executable of [binary, worker, maintenance]) {
+      processes.push(...await findDarwinDesktopProcesses(executable));
+    }
 
     if (remaining.state === 'loaded' || processes.some((pid) => pid !== process.pid)
       || (await inspectInstalledServer(receipt, ports.publicKeyPem)).running) {

@@ -14,6 +14,7 @@ import (
 type request struct {
 	Root, Operation, Task, Profile, Route, Attempt, Node, Outcome string
 	FailureOwner, Reason, Actor, Head                             string
+	Stage, Run                                                    string
 	Sequence                                                      int64
 	Verdict                                                       map[string]any
 	SkipStage                                                     bool
@@ -58,6 +59,14 @@ func execute(store state.Store, input request) (any, error) {
 		return attempt.ID, err
 	case "init":
 		return store.InitStage(input.Task, input.Attempt)
+	case "begin-run":
+		token, code, err := store.BeginRun(state.RunIdentity{
+			Task: input.Task, Attempt: input.Attempt, Stage: input.Stage, ID: input.Run, Epoch: 1,
+		})
+		if err == nil && code != 0 {
+			err = fmt.Errorf("begin-run fixture: код %d", code)
+		}
+		return token, err
 	case "pause":
 		expected, err := store.ReadStage(input.Task, input.Attempt)
 		if err != nil {
