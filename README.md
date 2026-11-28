@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://app.grigdesk.com">
+  <a href="https://grigdesk.com">
     <picture>
       <source media="(max-width: 640px)" srcset="docs/images/readme/hero-mobile.svg">
       <img src="docs/images/readme/hero.svg" width="1280" alt="GrigDesk — Your agents. One workspace. Plan, build, review, test.">
@@ -20,7 +20,7 @@
   <strong><a href="#install">Install</a></strong> &nbsp; / &nbsp;
   <a href="#documentation">Docs</a> &nbsp; / &nbsp;
   <a href="#plugins">Plugins</a> &nbsp; / &nbsp;
-  <a href="https://app.grigdesk.com">Website</a>
+  <a href="https://grigdesk.com">Website</a>
 </p>
 
 <p align="center">
