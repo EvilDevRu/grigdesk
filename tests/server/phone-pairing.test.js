@@ -51,6 +51,18 @@ test('PHONE-07: один QR/один client code на все пути', async (t
 
   assert.equal(stranger.status, 401);
 });
+
+test('ответ с QR и кодом привязки телефона сохраняет обычный JSON при включённом сжатии', async (t) => {
+  const f = await ready(t);
+  const headers = { cookie: f.cookie, 'accept-encoding': 'gzip' };
+  const response = await phoneAdmin(f, 'POST', '/api/devices/phone-pairing', {}, headers);
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(response.headers['content-encoding'], undefined);
+  assert.ok(response.rawPayload.length > 1024);
+  assert.match(response.json().text, /^GRIGDESK:PHONE:2:/u);
+});
+
 test('PHONE-08: connected только после authenticated hello', async (t) => {
   const f = await ready(t);
   const issued = await issuePhone(f);

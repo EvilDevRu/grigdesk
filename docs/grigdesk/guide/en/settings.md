@@ -91,6 +91,15 @@ Apply saves; OK saves and closes; Cancel discards unapplied changes.
 Changes take effect after server restart. The page shows active values and warns when saved configuration differs.
 Restart is above in the same section.
 
+## Configure response compression
+
+System → Network holds the “Compress server responses” switch. It is enabled by default.
+The server picks a format for large JSON and text responses based on what the client supports.
+Resumable downloads, event streams, the terminal and device pairing QR codes keep their usual format.
+Turn the switch off when inspecting traffic through a proxy or debugging a response byte by byte.
+
+Click Apply. The change takes effect immediately and applies to the save response itself.
+
 ## View computer resources
 
 Click CPU/RAM in the header, or second bar on phones.

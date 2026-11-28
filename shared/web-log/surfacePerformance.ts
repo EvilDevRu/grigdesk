@@ -12,7 +12,7 @@ export const SURFACE_TARGETS = [
   'automation.shelf', 'automation.inbox', 'speech.dictation', 'speech.videoTasks',
   'connections.devices', 'connections.mobile', 'connections.ssh', 'connections.db', 'connections.telegram',
   'connections.github', 'tools.code', 'tools.docker', 'tools.studio3d', 'tools.showcase',
-  'tools.browser', 'plugins.installed', 'system.startup', 'system.updates',
+  'tools.browser', 'plugins.installed', 'system.startup', 'system.network', 'system.updates',
   'system.diagnostics', 'system.processes',
 ] as const;
 

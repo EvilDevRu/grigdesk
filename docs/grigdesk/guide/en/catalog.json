@@ -333,7 +333,9 @@
       "preferences",
       "apply",
       "language",
-      "english"
+      "english",
+      "compression",
+      "network"
     ]
   },
   {

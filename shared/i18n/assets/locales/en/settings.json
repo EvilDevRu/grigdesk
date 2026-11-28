@@ -2098,5 +2098,9 @@
   "vpnGateOn": "on",
   "vpnGateOff": "off",
   "providerUsageAutoRefresh": "Refresh quotas automatically",
-  "providerUsageAutoRefreshHint": "For all executors on this server. When disabled, quotas are checked only with the ↻ button."
+  "providerUsageAutoRefreshHint": "For all executors on this server. When disabled, quotas are checked only with the ↻ button.",
+  "network": "Network",
+  "serverResponseCompressionForAllClients": "Server response compression for all clients.",
+  "compressServerResponses": "Compress server responses",
+  "zstdBrotliOrGzipDependingOnTheClient": "zstd, brotli or gzip depending on the client. Applies immediately, without restarting the server."
 }

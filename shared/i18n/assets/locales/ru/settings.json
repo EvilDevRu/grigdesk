@@ -2098,5 +2098,9 @@
   "vpnGateOn": "включены",
   "vpnGateOff": "выключены",
   "providerUsageAutoRefresh": "Автообновление квот",
-  "providerUsageAutoRefreshHint": "Для всех исполнителей на этом сервере. Если выключено, квоты проверяются только кнопкой ↻."
+  "providerUsageAutoRefreshHint": "Для всех исполнителей на этом сервере. Если выключено, квоты проверяются только кнопкой ↻.",
+  "network": "Сеть",
+  "serverResponseCompressionForAllClients": "Сжатие ответов сервера для всех клиентов.",
+  "compressServerResponses": "Сжимать ответы сервера",
+  "zstdBrotliOrGzipDependingOnTheClient": "zstd, brotli или gzip — что понимает клиент. Применяется сразу, без перезапуска сервера."
 }

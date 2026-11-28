@@ -20,7 +20,7 @@ const EXPECTED_PAGES = [
   ['connections', ['devices', 'ssh', 'db', 'telegram', 'github']],
   ['tools', ['code', 'docker', 'showcase', 'browser']],
   ['plugins', ['installed']],
-  ['system', ['startup', 'updates', 'diagnostics', 'processes']],
+  ['system', ['startup', 'network', 'updates', 'diagnostics', 'processes']],
 ];
 
 /**

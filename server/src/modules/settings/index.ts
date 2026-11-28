@@ -194,6 +194,13 @@ async function settingsModule(
       });
     }
 
+    if ('httpCompression' in body && typeof body.httpCompression !== 'boolean') {
+      return reply.code(400).send({
+        error: 'bad_preference',
+        message: 'Сжатие ответов должно быть включено или выключено.',
+      });
+    }
+
     try {
       const next = prefs.write(body);
 
@@ -202,6 +209,11 @@ async function settingsModule(
           next.providerUsageAutoRefresh === true,
           Number(next.providerUsagePolicyRevision),
         );
+      }
+
+      // Тумблер сжатия обновляется до отправки: onSend применяет его уже к этому ответу.
+      if ('httpCompression' in body) {
+        fastify.httpCompression?.setEnabled(next.httpCompression !== false);
       }
 
       return publicPrefsView(next);

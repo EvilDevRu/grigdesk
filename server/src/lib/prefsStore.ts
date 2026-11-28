@@ -51,6 +51,10 @@ const DEFAULTS = {
   // Порог должен пропускать долгую сборку, но срабатывать раньше таймаута зависшего MCP.
   // 0 — не оповещать.
   runSilenceWindow: 900,
+  // Сжимать текстовые HTTP-ответы и JSON основного сервера по Accept-Encoding
+  // клиента: zstd → brotli → gzip → deflate. Тумблер действует сразу, без перезапуска:
+  // плагин сжатия всегда зарегистрирован, а настройку ему передаёт модуль settings.
+  httpCompression: true,
   // Плагины: вкл/выкл по id (отсутствие ключа = дефолт: системный вкл, пользовательский выкл)
   // и значения их настроек. Схемы настроек — в lib/plugins-registry.js и манифестах.
   plugins: {},
@@ -184,6 +188,9 @@ export class PrefsStore {
       providerUsagePolicyRevision: Number.isSafeInteger(loaded.providerUsagePolicyRevision)
         && Number(loaded.providerUsagePolicyRevision) >= 0
         ? Number(loaded.providerUsagePolicyRevision) : 0,
+      // Включённая по умолчанию настройка выключается только явным false: случайное
+      // значение в файле (правка руками, старый формат) не должно гасить сжатие.
+      httpCompression: loaded.httpCompression !== false,
       // Общий store мержит верхний уровень. Speech доклеиваем отдельно, иначе старый
       // частичный объект затрёт новые поля defaults целиком.
       speech: normalizeSpeechSettings(loaded.speech),

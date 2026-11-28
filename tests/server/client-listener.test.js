@@ -9,6 +9,7 @@ import path from 'node:path';
 import test from 'node:test';
 import tls from 'node:tls';
 import { setTimeout as delay } from 'node:timers/promises';
+import { gunzipSync } from 'node:zlib';
 
 import { AuthStore } from '../../server/src/lib/authStore.ts';
 import { startClientListener } from '../../server/src/lib/clientAccess/listener.ts';
@@ -16,6 +17,7 @@ import { ensureBrainIdentity } from '../../server/src/lib/mobile/identity.ts';
 import { DeviceStore } from '../../server/src/lib/mobile/store.ts';
 import apiVersionPlugin from '../../server/src/plugins/apiVersion.ts';
 import authPlugin from '../../server/src/plugins/auth.ts';
+import httpCompressionPlugin from '../../server/src/plugins/httpCompression.ts';
 import ssePlugin from '../../server/src/plugins/sse.ts';
 import { makeCert, temporary } from '../relay/helpers.js';
 import { freePort } from './helpers/pluginBootFixture.js';
@@ -24,6 +26,7 @@ const requireFromServer = createRequire(new URL('../../server/package.json', imp
 const Fastify = requireFromServer('fastify');
 const websocket = requireFromServer('@fastify/websocket');
 const WebSocket = requireFromServer('ws');
+const TRANSFER_TEXT = 'строка ответа через TLS\n'.repeat(1024);
 
 /**
  * Клиентский вход использует настоящие identity, DeviceStore и общий гард основного API.
@@ -116,15 +119,22 @@ function request(fixture, url = '/api/private', options = {}, body) {
 
       incoming.on('data', (chunk) => chunks.push(chunk));
       incoming.on('end', () => {
-        const text = Buffer.concat(chunks).toString('utf8');
+        try {
+          const wire = Buffer.concat(chunks);
+          const data = incoming.headers['content-encoding'] === 'gzip' ? gunzipSync(wire) : wire;
+          const text = data.toString('utf8');
 
-        resolve({
-          status: incoming.statusCode,
-          headers: incoming.headers,
-          body: text ? JSON.parse(text) : null,
-          reused,
-          peer,
-        });
+          resolve({
+            status: incoming.statusCode,
+            headers: incoming.headers,
+            body: text ? JSON.parse(text) : null,
+            wireBytes: wire.length,
+            reused,
+            peer,
+          });
+        } catch (error) {
+          reject(error);
+        }
       });
     });
 
@@ -147,6 +157,7 @@ function openStream(fixture) {
       key: fixture.client.keyPem,
       cert: fixture.client.certPem,
       rejectUnauthorized: false,
+      headers: { 'accept-encoding': 'zstd, br, gzip' },
       agent: false,
     }, resolve);
 
@@ -176,12 +187,14 @@ async function openWebSocket(t, fixture) {
  * Upload возвращает измеренную длину тела, а не размер, сообщённый клиентом в заголовке.
  */
 async function registerTransportRoutes(app, directory) {
+  await app.register(httpCompressionPlugin, { enabled: true });
   await app.register(ssePlugin, { stateDir: directory });
   await app.register(websocket);
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer' }, (_request, body, done) => {
     done(null, body);
   });
   app.post('/api/upload', async (request) => ({ size: request.body.length }));
+  app.get('/api/large', async () => ({ text: TRANSFER_TEXT }));
   app.get('/api/ws', { websocket: true }, (socket) => {
     socket.on('message', (data, isBinary) => socket.send(data, { binary: isBinary }));
   });
@@ -262,11 +275,19 @@ test('клиентский вход: неизвестный сертификат
 
 test('клиентский вход: настоящий SSE частями, загрузка 5 МиБ и бинарный WebSocket 70 КиБ', async (t) => {
   const fixture = await listenerFixture(t, { registerRoutes: registerTransportRoutes });
+  const result = await request(fixture, '/api/large', { headers: { 'accept-encoding': 'gzip' } });
+
+  assert.equal(result.status, 200);
+  assert.equal(result.headers['content-encoding'], 'gzip');
+  assert.equal(result.body.text, TRANSFER_TEXT);
+  assert.ok(result.wireBytes < Buffer.byteLength(TRANSFER_TEXT));
+
   const incoming = await openStream(fixture);
 
   t.after(() => incoming.destroy());
   assert.equal(incoming.statusCode, 200);
   assert.equal(incoming.headers['x-grigdesk-api'], '0.1');
+  assert.equal(incoming.headers['content-encoding'], undefined);
 
   const events = incoming[Symbol.asyncIterator]();
   const first = await events.next();

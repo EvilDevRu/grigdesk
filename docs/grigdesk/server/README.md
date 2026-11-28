@@ -19,6 +19,7 @@
 - [Изоляция исходящих интеграций: буферизованный HTTP, DNS для потоков и восстановление](isolated-statistics-fetch.md)
 - [Предел попыток happy-eyeballs: переключение между IPv4 и IPv6 в сервере и Harness](network-family-attempt-timeout.md)
 - [Ротация stdout/stderr, gzip-архивы и чтение всех частей журнала окна](log-rotation.md)
+- [Сжатие HTTP-ответов: выбор кодека, исключения для файлов и привязок, тумблер без перезапуска](http-compression.md)
 - [Времена HTTP, ожидания, цикл событий, CPU и GC](runtime-performance.md)
 - [Единый режим допуска GLM при установке сервера и DeepSeek](server-install-glm-mode.md)
 - [Условная правка .env: сверка прежнего значения под очередью писателя](env-file-expected-value.md)

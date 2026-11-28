@@ -11,7 +11,10 @@ const BOOLEANS = [
   'showAllModels',
   'chatLiveSessions',
   'chatAutoContinue',
+  'httpCompression',
 ];
+// Включены по умолчанию: отсутствие значения в ответе сервера означает «вкл».
+const DEFAULT_ON = new Set(['chatLiveSessions', 'chatAutoContinue', 'pipelineAutoStart', 'httpCompression']);
 const NUMBERS = ['chatAutoCompactWindow', 'stageAutoCompactWindow', 'runSilenceWindow'];
 const ARBITER_KEYS = ['arbiterAuto', 'arbiterModelRef', 'arbiterEffort'];
 
@@ -35,8 +38,7 @@ export function preferencesValues(payload: unknown, defaults = false,
     if (typeof payload[key] === 'boolean') {
       values[key] = payload[key];
     } else if (defaults) {
-      values[key] = key === 'chatLiveSessions' || key === 'chatAutoContinue'
-        || key === 'pipelineAutoStart';
+      values[key] = DEFAULT_ON.has(key);
     }
   }
 

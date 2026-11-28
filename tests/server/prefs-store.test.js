@@ -151,3 +151,16 @@ test('P1: автообновление квот по умолчанию выкл
   assert.equal(prefs.read().providerUsagePolicyRevision, 2);
   assert.equal(prefs.read().showAllModels, true);
 });
+
+test('Сжатие ответов включено по умолчанию и выключается только явным false', async (t) => {
+  const { prefs, prefsPath } = await withPrefs(t);
+
+  assert.equal(prefs.read().httpCompression, true);
+
+  prefs.write({ httpCompression: false });
+  assert.equal(prefs.read().httpCompression, false);
+  assert.equal(new PrefsStore({ prefsPath }).read().httpCompression, false, 'выбор переживает перезапуск');
+
+  await writeFile(prefsPath, JSON.stringify({ httpCompression: 'off' }));
+  assert.equal(prefs.read().httpCompression, true, 'нечётное значение в файле не гасит настройку');
+});

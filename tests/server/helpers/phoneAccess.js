@@ -13,6 +13,7 @@ import { MobileService } from '../../../server/src/lib/mobile/service.ts';
 import devicesModule from '../../../server/src/modules/devices/index.ts';
 import authPlugin from '../../../server/src/plugins/auth.ts';
 import apiVersionPlugin from '../../../server/src/plugins/apiVersion.ts';
+import httpCompressionPlugin from '../../../server/src/plugins/httpCompression.ts';
 import { makeCert } from '../../relay/helpers.js';
 
 const requireFromServer = createRequire(new URL('../../../server/package.json', import.meta.url));
@@ -84,6 +85,7 @@ export async function phoneFixture(t, options = {}) {
     }
   });
   await app.register(apiVersionPlugin);
+  await app.register(httpCompressionPlugin, { enabled: true });
   await app.register(authPlugin, {
     authStore,
     cliToken: 'phone-cli',

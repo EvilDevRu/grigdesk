@@ -127,6 +127,7 @@ import { resolveInboxTriageTarget } from './lib/inbox/triage.ts';
 import apiVersionPlugin from './plugins/apiVersion.ts';
 import authPlugin from './plugins/auth.ts';
 import ssePlugin from './plugins/sse.ts';
+import httpCompressionPlugin from './plugins/httpCompression.ts';
 import webLogModule from './modules/web-log/index.ts';
 import { createApiRouteRegistry } from './lib/webLog/apiRoutes.ts';
 import staticPlugin from './plugins/static.ts';
@@ -273,6 +274,12 @@ async function build(desktopParent: DesktopParent | null) {
   }
 
   await fastify.register(apiVersionPlugin);
+
+  // Сжатие ответов — до любых маршрутов и @fastify/static: плагин раскладывает хуки
+  // по маршрутам при их создании. Тумблер настроек переключает его без перезапуска.
+  await fastify.register(httpCompressionPlugin, {
+    enabled: prefs.read().httpCompression !== false,
+  });
 
   const httpDiagnostics = installHttpDiagnostics(fastify);
   const runtimeDiagnostics = createRuntimeDiagnostics((data) => {

@@ -83,7 +83,10 @@ export default async function devicesModule(app: FastifyInstance, options: Devic
       revokedAt: device.revokedAt,
     })),
   }));
-  app.post<{ Body: { name?: unknown; address?: unknown } }>('/api/devices/pairing', async (request) => {
+  // Ответ объединяет секрет привязки и адрес, выбранный из запроса.
+  app.post<{ Body: { name?: unknown; address?: unknown } }>('/api/devices/pairing', {
+    compress: false,
+  }, async (request) => {
     const state = options.listener()?.state();
 
     if (state?.state !== 'online') {

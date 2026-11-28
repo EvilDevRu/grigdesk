@@ -11,7 +11,7 @@ import type { DevicesOptions } from './index.ts';
 
 /**
  * Все телефонные операции наследуют session-only guard модуля устройств.
- * Единственный секретный ответ выдачи помечен no-store тем же общим hook.
+ * Ответ с кодом и токеном отключает сжатие, а no-store наследует от общего hook.
  */
 export function registerPhoneAccess(app: FastifyInstance, options: DevicesOptions) {
   if (!options.access) {
@@ -38,7 +38,7 @@ export function registerPhoneAccess(app: FastifyInstance, options: DevicesOption
     return { device: { id: device.id, name: device.name } };
   });
   app.post<{ Body: { direct?: PhoneAddress[]; relayId?: string } }>(
-    '/api/devices/phone-pairing', async (request) => {
+    '/api/devices/phone-pairing', { compress: false }, async (request) => {
       const direct = await owner.candidates(request.body?.direct);
       const mobile = options.access!.mobile;
       const status = await mobile.status();

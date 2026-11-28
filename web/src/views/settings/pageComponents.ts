@@ -35,6 +35,7 @@ export const SETTINGS_PAGE_COMPONENTS: Record<string, Component> = {
   'connections.devices': asyncView(() => import('./pages/DevicesPage.vue'), loading('connections.devices')),
   'connections.mobile': asyncView(() => import('./pages/DevicesPage.vue'), loading('connections.mobile')),
   'system.startup': asyncView(() => import('./pages/SystemPage.vue'), loading('system.startup')),
+  'system.network': asyncView(() => import('./pages/PreferencesPage.vue'), loading('system.network')),
   'system.updates': asyncView(() => import('./pages/SystemPage.vue'), loading('system.updates')),
   'system.processes': asyncView(() => import('./pages/ProcessesPage.vue'), loading('system.processes')),
   'plugins.installed': asyncView(

@@ -40,7 +40,7 @@ npm — [provider-install-npm](../chat/provider-install-npm.md). Ручки на
 
 `tests/server/network-family.test.js`: предел в текущем процессе и в сетевом ребёнке
 (операция воркера возвращает его дефолт). Регрессия транспортов —
-`tests/server/isolated-fetch.test.js`. `tests/deepseek/worker.test.mts` проверяет предел
+`tests/server/isolated-fetch.test.js`. `tests/worker.test.mts` репозитория grigdesk-dsh проверяет предел
 в реальном дочернем процессе, запущенном launcher. На проблемном маршруте встроенный Node
 с 250 мс трижды получил `ETIMEDOUT`, а с 2000 мс трижды получил HTTP 401 от шлюза Z.ai
 на запрос без ключа. Этот замер проверяет соединение до шлюза.

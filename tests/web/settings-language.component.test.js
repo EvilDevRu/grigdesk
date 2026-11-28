@@ -28,7 +28,7 @@ const pages = [
   'tools.docker',
   'tools.showcase',
   'tools.browser',
-  'connections.mobile', 'system.startup', 'system.updates', 'system.processes',
+  'connections.mobile', 'system.startup', 'system.network', 'system.updates', 'system.processes',
   'plugins.installed', 'agents.providers', 'speech.dictation',
   'system.diagnostics',
 ];

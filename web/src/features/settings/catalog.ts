@@ -115,6 +115,13 @@ const PREFERENCE_DEFINITIONS = [
     translator.t('ru', 'settings.showAllModels'),
     translator.t('ru', 'settings.includeHiddenModelsAndOlderVersions'),
   ],
+  [
+    'system.network',
+    'httpCompression',
+    'switch',
+    translator.t('ru', 'settings.compressServerResponses'),
+    translator.t('ru', 'settings.zstdBrotliOrGzipDependingOnTheClient'),
+  ],
 ] as const;
 
 export const SETTINGS_FIELDS: StaticSettingsField[] = PREFERENCE_DEFINITIONS.map(
@@ -565,6 +572,12 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
     description: translator.t('ru', 'settings.autostartShortcutAndServerProcessStatus'),
   },
   {
+    id: 'system.network',
+    groupId: 'system',
+    label: translator.t('ru', 'settings.network'),
+    description: translator.t('ru', 'settings.serverResponseCompressionForAllClients'),
+  },
+  {
     id: 'system.updates',
     groupId: 'system',
     label: translator.t('ru', 'settings.updates'),
@@ -850,6 +863,10 @@ const PAGE_MESSAGES: Record<string, Record<string, string>> = {
     "label": "settings.systemStartup",
     "description": "settings.autostartShortcutAndServerProcessStatus"
   },
+  "system.network": {
+    "label": "settings.network",
+    "description": "settings.serverResponseCompressionForAllClients"
+  },
   "system.updates": {
     "label": "settings.updates",
     "description": "settings.versionsApplyingUpdatesAndRebuildingTheInterface"
@@ -943,6 +960,11 @@ const FIELD_MESSAGES: Record<string, Record<string, string>> = {
   "prefs:showAllModels": {
     "label": "settings.showAllModels",
     "description": "settings.includeHiddenModelsAndOlderVersions",
+    "scope": "settings.allDevices"
+  },
+  "prefs:httpCompression": {
+    "label": "settings.compressServerResponses",
+    "description": "settings.zstdBrotliOrGzipDependingOnTheClient",
     "scope": "settings.allDevices"
   },
   "wakeLock:enabled": {

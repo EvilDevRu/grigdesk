@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import { decodePairing } from '../../shared/client/pairingPayload.ts';
 import devicesModule from '../../server/src/modules/devices/index.ts';
+import httpCompressionPlugin from '../../server/src/plugins/httpCompression.ts';
 import { clientFixture, clientRequest } from './helpers/clientAccess.js';
 
 /**
@@ -12,6 +13,7 @@ import { clientFixture, clientRequest } from './helpers/clientAccess.js';
 async function fixture(t, options = {}) {
   return clientFixture(t, {
     register: async ({ app, devices, pairing, identity, listener }) => {
+      await app.register(httpCompressionPlugin, { enabled: true });
       await app.register(devicesModule, {
         devices,
         pairing,
@@ -52,11 +54,13 @@ test('устройства: выдача строки выбирает body, н�
     const response = await f.app.inject({
       method: 'POST',
       url: '/api/devices/pairing',
-      headers: { cookie: f.cookie },
+      headers: { cookie: f.cookie, 'accept-encoding': 'gzip' },
       payload: input,
     });
 
     assert.equal(response.statusCode, 200);
+    assert.equal(response.headers['content-encoding'], undefined);
+    assert.ok(response.rawPayload.length > 1024);
 
     const body = response.json();
     const payload = decodePairing(body.text);

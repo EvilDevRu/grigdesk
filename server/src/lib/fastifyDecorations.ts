@@ -22,6 +22,7 @@ import type { ShutdownCoordinator } from './shutdown.ts';
 import type { ProjectsService } from '../modules/projects/service.ts';
 import type { PluginDocsEntry } from './pluginDocs.ts';
 import type { ConversationAck } from './arbiterConversationService.ts';
+import type { HttpCompressionControl } from '../plugins/httpCompression.ts';
 
 // Чем именно подтверждён запрос. Различать обязательно: внутренний токен процесса и
 // сессия человека дают разные права, а CLI-токен не должен открывать чужие ручки.
@@ -64,6 +65,8 @@ declare module 'fastify' {
     refreshProvidersUsage?(): Promise<void>;
     // Синхронно применяет сохранённую политику квот до HTTP ACK общих настроек.
     syncProvidersUsagePolicy?(enabled: boolean, revision: number): void;
+    // Живой тумблер сжатия HTTP-ответов: модуль настроек применяет его до HTTP ACK.
+    httpCompression?: HttpCompressionControl;
     // Обработчик живёт вместе с процессом и принимает только поколение своего аккаунта.
     providerUsageSink?(providerId: string): (patch: ProviderUsagePatch) => boolean;
     recordProviderTurnTokens?(providerId: string, tokens: ProviderTurnTokens): void;
