@@ -300,10 +300,12 @@ test('одна кнопка и Enter отправляют в активный х
   assert.equal(calls.stop, 1);
 });
 
-test('после подтверждения лента показывает отправленное уточнение среди новых действий', async (t) => {
+test('на телефоне подтверждённое уточнение показывается в ленте, кнопки перехода нет', async (t) => {
   const confirmation = Promise.withResolvers();
   const { browser, wrapper, session, run, flushPromises } = await mountChat(t, {
     accept: () => confirmation.promise,
+    touch: true,
+    width: 320,
   });
   const body = wrapper.get('.cs-body').element;
   const messageId = 'sent-clarification';
@@ -360,15 +362,11 @@ test('после подтверждения лента показывает от
   await flushPromises();
   assert.equal(message.getBoundingClientRect().top, 0);
 
-  const navigation = '[data-role="chat-clarification-nav"]';
-
-  assert.equal(wrapper.get(navigation).text(), 'К концу ленты');
-  await wrapper.get(navigation).trigger('click');
-  await flushPromises();
+  body.scrollTop = 1600;
+  await wrapper.get('.cs-body').trigger('scroll');
   assert.ok(message.getBoundingClientRect().bottom < 0);
-  assert.equal(wrapper.get(navigation).text(), 'К уточнению');
-  await wrapper.get(navigation).trigger('click');
-  assert.equal(message.getBoundingClientRect().top, 0);
+  assert.equal(wrapper.find('[data-role="chat-clarification-nav"], [data-context="chat-clarification-nav"]')
+    .exists(), false);
 });
 
 test('прогресс не разбирает Markdown старых ответов, изменение текста разбирает один', async (t) => {
