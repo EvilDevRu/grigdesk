@@ -26,7 +26,8 @@ export interface DarwinVerificationBinding {
  * Живой API требует штатный Stop и прежнюю инкарнацию, если её уже подтвердил Start.
  */
 export async function stopDarwinVerificationServer(receipt: InstallationReceipt,
-  binding: DarwinVerificationBinding, expected: InstalledServerOwner | null): Promise<void> {
+  binding: DarwinVerificationBinding, expected: InstalledServerOwner | null,
+  ports: { stop?: typeof stopInstalledServerFromCli; publicKeyPem?: string } = {}): Promise<void> {
   const { root, installationId } = receipt;
 
   if (process.platform !== 'darwin' || receipt.mode === 'remote' || !binding
@@ -44,14 +45,14 @@ export async function stopDarwinVerificationServer(receipt: InstallationReceipt,
   });
 
   try {
-    const { binary, worker } = await darwinServerPaths(receipt);
+    const { binary, worker } = await darwinServerPaths(receipt, ports.publicKeyPem);
     const service = await darwinInstalledService(receipt);
 
     if (canonicalJson(service.registration.receipt) !== canonicalJson(binding.registration)) {
       throw new Error('dist_verification_service_scope_invalid');
     }
 
-    const live = await inspectInstalledServer(receipt).catch((error: Error) => {
+    const live = await inspectInstalledServer(receipt, ports.publicKeyPem).catch((error: Error) => {
       if (expected === null && error.message === 'release_server_starting') {
         return null;
       }
@@ -65,7 +66,7 @@ export async function stopDarwinVerificationServer(receipt: InstallationReceipt,
     }
 
     if (live?.running) {
-      await stopInstalledServerFromCli(receipt, live);
+      await (ports.stop ?? stopInstalledServerFromCli)(receipt, live);
     } else {
       await stopBeforeApi(receipt, service, {
         binary,
@@ -79,7 +80,7 @@ export async function stopDarwinVerificationServer(receipt: InstallationReceipt,
     const processes = matches.flat();
 
     if (remaining.state === 'loaded' || processes.some((pid) => pid !== process.pid)
-      || (await inspectInstalledServer(receipt)).running) {
+      || (await inspectInstalledServer(receipt, ports.publicKeyPem)).running) {
       throw new Error('dist_verification_startup_owner_unknown');
     }
   } finally {

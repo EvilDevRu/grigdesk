@@ -91,20 +91,26 @@ async function brewToolsDirectory(formula: string, subdirectory: string,
   let tool = commands[0]!;
 
   try {
-    const result = await execute(`${homebrewRoot}/bin/brew`, ['--prefix', formula], {
-      timeout: 5000,
-      maxBuffer: 4096,
-      env: {
-        HOME: process.env.HOME,
-        PATH: systemPath,
-        HOMEBREW_NO_AUTO_UPDATE: '1',
-      },
-    });
-    const prefix = result.stdout.trim();
-    const alias = formula === 'python' && /^\/opt\/homebrew\/opt\/python@\d+\.\d+$/u.test(prefix);
+    const installed = `${homebrewRoot}/opt/${formula}`;
+    let prefix = installed;
 
-    if (prefix !== `${homebrewRoot}/opt/${formula}` && !alias) {
-      throw new Error('factory_brew_prefix_invalid');
+    if (formula === 'python') {
+      const result = await execute(`${homebrewRoot}/bin/brew`, ['--prefix', formula], {
+        cwd: homebrewRoot,
+        timeout: 10000,
+        maxBuffer: 4096,
+        env: {
+          HOME: process.env.HOME,
+          PATH: systemPath,
+          HOMEBREW_NO_AUTO_UPDATE: '1',
+        },
+      });
+
+      prefix = result.stdout.trim();
+
+      if (prefix !== installed && !/^\/opt\/homebrew\/opt\/python@\d+\.\d+$/u.test(prefix)) {
+        throw new Error('factory_brew_prefix_invalid');
+      }
     }
 
     const directory = path.join(prefix, subdirectory);

@@ -33,7 +33,7 @@ const probe = (receipt: InstallationReceipt, pid: number) =>
  * Подтверждает бинарник из текущего подписанного выпуска и его worker.
  * Каталог worker с обычным Node выводится из D и signed packageId.
  */
-export async function darwinServerPaths(receipt: InstallationReceipt) {
+export async function darwinServerPaths(receipt: InstallationReceipt, publicKeyPem?: string) {
   const pointer = await readInstalledPointer(receipt);
 
   if (!pointer.server) {
@@ -45,7 +45,7 @@ export async function darwinServerPaths(receipt: InstallationReceipt) {
   const packageId = envelope.payload.artifacts.server.packageId;
   const version = pointer.server.split('/')[1];
 
-  verifyReleaseEnvelope(envelope);
+  verifyReleaseEnvelope(envelope, publicKeyPem);
 
   if (envelope.payload.platform.os !== 'darwin' || envelope.payload.version !== version
     || !packageId || !packageIdPattern.test(packageId)) {

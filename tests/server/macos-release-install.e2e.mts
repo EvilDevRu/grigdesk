@@ -31,7 +31,8 @@ import { decodePairing } from '../../shared/client/pairingPayload.ts';
 import { MAC_APP_EXECUTABLE } from '../../shared/node/bundleLayout.ts';
 import { updateProcessAlive } from '../../shared/node/installedServer.ts';
 import { readUpdateProcess } from '../../shared/node/updateProcessOwner.ts';
-import { configureDarwinBuildProcessHelper } from '../../shared/node/processIdentity.ts';
+import { configureDarwinBuildProcessHelper, findDarwinDesktopProcesses }
+  from '../../shared/node/processIdentity.ts';
 import { removePrivateTree } from '../../shared/node/files.ts';
 import { sha256File } from '../../shared/node/hash.ts';
 
@@ -52,23 +53,23 @@ async function applyFromWindow(endpoint: string) {
 }
 
 /**
- * Новый executable подтверждается exact PID и стартом из штатной записи запуска.
- * Дочерний maintenance до execve и старое окно из другого поколения не подходят.
+ * Ищет единственное окно установленного поколения через нативный снимок.
+ * Затем связывает его executable с наблюдаемой инкарнацией PID.
  */
 async function waitForUpdatedDesktop(box: Box, relative: string): Promise<DesktopOwner> {
   const executable = path.join(box.root, relative, MAC_APP_EXECUTABLE);
   const maintenance = path.join(box.root, 'update/maintenance');
 
   return awaitAcceptance(async () => {
-    const started = await box.state('update/desktop-launch-process.json');
+    const matches = await findDarwinDesktopProcesses(executable);
 
-    if (started.intent.relative !== relative) {
+    if (matches.length !== 1) {
       return null;
     }
 
-    const owner = await readUpdateProcess(started.process.pid, maintenance);
+    const owner = await readUpdateProcess(matches[0]!, maintenance);
 
-    return owner.executable === executable && owner.starttime === started.process.starttime ? owner : null;
+    return owner.executable === executable ? owner : null;
   }, 'mac_candidate_desktop_exec_missing', 120_000);
 }
 
@@ -134,6 +135,8 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     for (const name of files) {
       await fs.copyFile(path.join(input.candidate, name), path.join(directory, name));
     }
+
+    await fs.chmod(path.join(directory, 'server.tar.gz'), 0o600);
 
     const changed = await fs.open(path.join(directory, 'server.tar.gz'), 'r+');
 
@@ -250,7 +253,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.candidate);
-    runtime.launchdBeforeKickstart = await verifyInactiveLaunchAgent(box);
+    runtime.launchdBeforeKickstart = await verifyInactiveLaunchAgent(box, input.trust.publicKeyPem);
 
     const stopped = await box.ctl(['server', 'status', '--json']);
     const injected = path.join(box.home, 'dirty-launcher.cjs');
@@ -376,7 +379,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-EXIT');
   });
 
-  await t.test('MAC-VERIFY-ROLLBACK-SERVER', async (testCase) => {
+  await t.test('MAC-VERIFY-RECOVERY-SERVER', async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -387,16 +390,30 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     assert.ok(data.chat?.id);
     await box.ctl(['server', 'stop']);
     await box.install(input.candidate);
-    assert.equal((await box.state('update/job.json')).stage, 'ready');
+
+    const staged = await box.state('update/job.json');
+
+    assert.equal(staged.stage, 'ready');
     await box.ctl(['server', 'resume-update', '--restart', '--json']);
     assert.equal((await box.state('update/job.json')).stage, 'applied_not_started');
     assert.equal(JSON.parse((await box.ctl(['server', 'status', '--json'])).stdout).running, false);
-    await box.ctl(['server', 'resume-update', '--rollback', '--json']);
-    assert.equal((await box.state('update/job.json')).stage, 'rolled_back');
+
+    const recovered = JSON.parse((await box.ctl(['recover-update', '--job', staged.id, '--json'])).stdout);
+
+    assert.equal(recovered.id, staged.id);
+    assert.equal(recovered.stage, 'applied_not_started');
+    assert.deepEqual(await box.state('current.json'), staged.target);
     await box.ctl(['server', 'start', '--wait']);
-    assert.equal((await box.api('/api/system/runtime-identity')).body.productVersion, versions!.previous);
+
+    const proof = await box.state('update/server-boot.json');
+    const ready = (await box.api('/api/system/runtime-identity')).body;
+
+    assert.equal((await box.state('update/job.json')).stage, 'completed');
+    assert.equal(proof.version, versions!.current);
+    assert.equal(proof.instanceId, ready.instanceId);
+    assert.equal(ready.productVersion, versions!.current);
     assert.equal((await box.api('/api/chat/store/chat/' + data.chat.id)).status, 200);
-    passed.push('MAC-VERIFY-ROLLBACK-SERVER');
+    passed.push('MAC-VERIFY-RECOVERY-SERVER');
   });
 
   await t.test('MAC-VERIFY-UPDATE-LOCAL', async (testCase) => {
@@ -423,115 +440,63 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     runtime.localUpdate = true;
   });
 
-  for (const id of ['MAC-VERIFY-ROLLBACK-PAIR', 'MAC-VERIFY-RECOVERY-PAIR'] as const) {
-    await t.test(id, async (testCase) => {
-      const box = await platformFixture(testCase, 'local');
+  await t.test('MAC-VERIFY-RECOVERY-PAIR', async (testCase) => {
+    const box = await platformFixture(testCase, 'local');
 
-      await box.install(input.previous);
-      await box.ctl(['server', 'start', '--wait']);
+    await box.install(input.previous);
+    await box.ctl(['server', 'start', '--wait']);
 
-      const endpoint = await box.openWindow();
-      const { body: data } = await box.api('/api/chat/store/ensure', { purpose: 'companion' });
-      const previous = await box.state('current.json');
-      const serverA = (await box.api('/api/system/runtime-identity')).body;
+    const endpoint = await box.openWindow();
+    const { body: data } = await box.api('/api/chat/store/ensure', { purpose: 'companion' });
+    const serverA = (await box.api('/api/system/runtime-identity')).body;
 
-      assert.ok(data.chat?.id);
-      await box.install(input.candidate);
+    assert.ok(data.chat?.id);
+    await box.install(input.candidate);
 
-      const staged = await box.state('update/job.json');
-      const proof = path.join(box.root, 'update/desktop-boot.json');
-      const ownerRecord = path.join(box.root, 'update/desktop-launch-process.json');
-      const hiddenOwner = path.join(box.homeRoot, 'temporarily-unknown-desktop.json');
-      let desktopB: DesktopOwner | undefined;
-      let proofBlocked = false;
-      let ownerHidden = false;
+    const staged = await box.state('update/job.json');
+    const proofFile = path.join(box.root, 'update/desktop-boot.json');
 
-      assert.equal(staged.stage, 'ready');
+    assert.equal(staged.stage, 'ready');
+    await fs.mkdir(proofFile, { mode: 0o700 });
 
-      try {
-        await fs.mkdir(proof, { mode: 0o700 });
-        proofBlocked = true;
-        await applyFromWindow(endpoint);
-        await awaitAcceptance(async () => {
-          const current = await box.state('current.json');
+    try {
+      await applyFromWindow(endpoint);
+      await awaitAcceptance(async () => {
+        const current = await box.state('current.json');
 
-          return current.desktop === staged.target.desktop && current.server === staged.target.server || null;
-        }, 'mac_candidate_pair_switch_missing', 180_000);
-        desktopB = await waitForUpdatedDesktop(box, staged.target.desktop);
-        assert.equal((await fs.lstat(proof)).isDirectory(), true);
-        await awaitAcceptance(async () => {
-          const identity = (await box.api('/api/system/runtime-identity')).body;
-          const sameInstallation = identity.installationId === serverA.installationId;
+        return current.desktop === staged.target.desktop && current.server === staged.target.server || null;
+      }, 'mac_candidate_pair_switch_missing', 180_000);
 
-          return identity.productVersion === versions!.current && sameInstallation || null;
-        }, 'mac_candidate_pair_target_api_missing', 30_000);
+      const windowB = await waitForUpdatedDesktop(box, staged.target.desktop);
 
-        if (id === 'MAC-VERIFY-RECOVERY-PAIR') {
-          await fs.rename(ownerRecord, hiddenOwner);
-          ownerHidden = true;
-          await awaitAcceptance(async () => {
-            const { stage } = await box.state('update/job.json');
+      await waitForApplyWorkerExit(box);
+      assert.equal((await fs.lstat(proofFile)).isDirectory(), true);
+      assert.equal((await box.state('update/job.json')).stage, 'applied_not_started');
+      assert.equal((await box.api('/api/system/runtime-identity')).body.productVersion, versions!.current);
+      await closeFixtureDesktop(windowB);
+    } finally {
+      await fs.rmdir(proofFile);
+    }
 
-            return stage === 'manual_recovery_required' || null;
-          }, 'mac_candidate_pair_manual_recovery_missing', 170_000);
-          await waitForApplyWorkerExit(box);
-          assert.equal((await box.state('update/job.json')).error.code, 'release_desktop_boot_proof_missing');
-          assert.equal(await updateProcessAlive(desktopB), true);
-          await assert.rejects(box.ctl(['server', 'resume-update', '--rollback', '--json']));
-          await waitForApplyWorkerExit(box);
-          assert.equal((await box.state('update/rollback-result.json')).state, 'failed');
-          assert.equal((await box.state('update/job.json')).stage, 'manual_recovery_required');
-          assert.equal(await updateProcessAlive(desktopB), true);
-          assert.equal((await box.state('current.json')).desktop, staged.target.desktop);
-          assert.equal((await box.state('current.json')).server, staged.target.server);
-          await fs.rename(hiddenOwner, ownerRecord);
-          ownerHidden = false;
-          await closeFixtureDesktop(desktopB);
-          await fs.rmdir(proof);
-          proofBlocked = false;
-          await box.ctl(['server', 'resume-update', '--rollback', '--json']);
-        } else {
-          const owner = desktopB;
+    const recovered = JSON.parse((await box.ctl(['recover-update', '--job', staged.id, '--json'])).stdout);
 
-          await awaitAcceptance(async () => !await updateProcessAlive(owner) || null,
-            'mac_candidate_pair_failed_window_exit_missing', 170_000);
-          await fs.rmdir(proof);
-          proofBlocked = false;
-          await awaitAcceptance(async () => {
-            const { stage } = await box.state('update/job.json');
+    assert.equal(recovered.id, staged.id);
+    assert.equal(recovered.stage, 'applied_not_started');
+    assert.deepEqual(await box.state('current.json'), staged.target);
+    await box.openWindow();
+    await awaitAcceptance(async () => (await box.state('update/job.json')).stage === 'completed' || null,
+      'mac_candidate_pair_recovery_missing', 90_000);
 
-            return stage === 'rolled_back' || null;
-          }, 'mac_candidate_pair_rollback_missing', 170_000);
-          assert.equal((await box.state('update/job.json')).error.code, 'release_desktop_boot_proof_missing');
-        }
+    const desktop = await box.state('update/desktop-boot.json');
+    const server = (await box.api('/api/system/runtime-identity')).body;
 
-        assert.equal((await box.state('update/job.json')).stage, 'rolled_back');
-        assert.deepEqual(await box.state('current.json'), previous);
-
-        const desktop = await box.state('update/desktop-boot.json');
-        const server = (await box.api('/api/system/runtime-identity')).body;
-
-        assert.equal(desktop.version, versions!.previous);
-        assert.equal(await updateProcessAlive(desktop.process), true);
-        assert.equal(server.productVersion, versions!.previous);
-        assert.equal(server.installationId, serverA.installationId);
-        assert.equal((await box.api('/api/chat/store/chat/' + data.chat.id)).status, 200);
-        passed.push(id);
-      } finally {
-        if (ownerHidden) {
-          await fs.rename(hiddenOwner, ownerRecord);
-        }
-
-        if (desktopB) {
-          await closeFixtureDesktop(desktopB);
-        }
-
-        if (proofBlocked) {
-          await fs.rmdir(proof);
-        }
-      }
-    });
-  }
+    assert.equal(desktop.version, versions!.current);
+    assert.equal(await updateProcessAlive(desktop.process), true);
+    assert.equal(server.productVersion, versions!.current);
+    assert.equal(server.installationId, serverA.installationId);
+    assert.equal((await box.api('/api/chat/store/chat/' + data.chat.id)).status, 200);
+    passed.push('MAC-VERIFY-RECOVERY-PAIR');
+  });
 
   await t.test('MAC-VERIFY-UPDATE-SERVER-LIVE', async (testCase) => {
     const box = await platformFixture(testCase, 'server');
@@ -559,7 +524,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     runtime.serverUpdate = true;
   });
 
-  await t.test('macOS · потеря квитанции после Stop сохраняет явный откат', async (testCase) => {
+  await t.test('macOS · потеря квитанции после Stop блокирует смену поколения', async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -592,11 +557,12 @@ test('Проверка готового macOS кандидата', { timeout: 4_
       await fs.rmdir(blockedProof);
     }
 
-    await box.ctl(['server', 'resume-update', '--rollback', '--json']);
+    await assert.rejects(box.ctl(['recover-update', '--job', staged.id, '--json']));
+    await box.ctl(['server', 'start', '--wait']);
 
     const restored = (await box.api('/api/system/runtime-identity')).body;
 
-    assert.equal((await box.state('update/job.json')).stage, 'rolled_back');
+    assert.equal((await box.state('update/job.json')).stage, 'manual_recovery_required');
     assert.deepEqual(await box.state('current.json'), pointer);
     assert.equal(restored.productVersion, before.productVersion);
     assert.notEqual(restored.instanceId, before.instanceId);

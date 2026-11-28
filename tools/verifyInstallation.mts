@@ -15,10 +15,11 @@ import { installedExecutableSuffix } from '../shared/node/bundleLayout.ts';
 import { dataPath } from '../shared/runtime/dataHome.ts';
 import { runDarwinBuildProcess } from '../cli/darwinBuildProcesses.ts';
 import { configureDarwinBuildProcessHelper } from '../shared/node/processIdentity.ts';
-import { readInstallation } from '../shared/node/installedLayout.ts';
+import { readInstallation, readInstalledPointer } from '../shared/node/installedLayout.ts';
 import { readDarwinServiceRegistration } from '../shared/node/launchdInstalledService.ts';
 import type { InstalledServerOwner } from '../shared/node/installedServer.ts';
-import type { DarwinVerificationBinding } from '../shared/node/darwinVerificationStartup.ts';
+import { stopDarwinVerificationServer, type DarwinVerificationBinding }
+  from '../shared/node/darwinVerificationStartup.ts';
 import { readDarwinBuildSetsid } from './darwinBuildTools.mts';
 
 const execute = promisify(execFile);
@@ -206,6 +207,7 @@ async function verifyDarwinService(input: NativeServerScope, command: Command,
   options: VerifyInstallationOptions): Promise<'real-service' | 'manual-only'> {
   const { ctl, maintenance, env, port, owner, root } = input;
   const receipt = await readInstallation(root);
+  const installed = await readInstalledPointer(receipt);
   const registration = await readDarwinServiceRegistration(receipt);
   const binding: DarwinVerificationBinding = {
     installationId: owner,
@@ -235,7 +237,14 @@ async function verifyDarwinService(input: NativeServerScope, command: Command,
 
   await command(ctl, ['server', 'start', '--wait', '--json'], { env, timeout: 150_000 }, async (report) => {
     try {
-      const live = report === null ? null : JSON.parse(report) as InstalledServerOwner;
+      const observed = report === null ? null : JSON.parse(report) as InstalledServerOwner;
+      const live = observed && {
+        kind: observed.kind,
+        running: observed.running,
+        instanceId: observed.instanceId,
+        process: observed.process,
+        launcher: observed.launcher,
+      } satisfies InstalledServerOwner | null;
 
       if (report !== null) {
         assert.ok(live?.running && live.process && live.launcher && live.instanceId);
@@ -246,8 +255,17 @@ async function verifyDarwinService(input: NativeServerScope, command: Command,
         [outcome.probe] = await Promise.allSettled([probeDarwinService(input, live, options.signal)]);
       }
 
-      await execute(maintenance, ['verify-stop-server', JSON.stringify(binding), JSON.stringify(live)],
-        { env, timeout: 95_000 });
+      if (installed.format === 2) {
+        await stopDarwinVerificationServer(receipt, binding, live, {
+          publicKeyPem: options.trust.publicKeyPem,
+          async stop() {
+            await execute(ctl, ['server', 'stop'], { env, timeout: 95_000 });
+          },
+        });
+      } else {
+        await execute(maintenance, ['verify-stop-server', JSON.stringify(binding), JSON.stringify(observed)],
+          { env, timeout: 95_000 });
+      }
 
       const refused = await fetch(`http://127.0.0.1:${port}/api/health`, {
         signal: AbortSignal.timeout(2000),

@@ -23,10 +23,10 @@ commits and tags alone do not publish. Finished binaries undergo separate accept
 For a downloaded development candidate, run the next candidate's installer with
 `--source-dir "$PWD"` and the same installation mode and paths. It prepares the update
 from local files. If preparation is interrupted, run the installer again from that
-candidate. Apply the ready pair separately in the window. On Apple Silicon,
-`grigdesk-ctl server resume-update --rollback` can restore the previous generation after
-an interrupted apply even with the window closed. Use a separate installation folder for
-each local test build.
+candidate. Apply the ready pair separately in the window. After an interrupted launch
+in a Go installation, resume the saved job with `recover-update` and open the window
+for the selected generation. On a standalone server, run `grigdesk-ctl server start --wait`.
+Use a separate installation folder for each local test build.
 If the owner explicitly skipped the full CI suite, the update description says so.
 Signature, integrity and binary startup checks still run; you decide whether to apply that release.
 

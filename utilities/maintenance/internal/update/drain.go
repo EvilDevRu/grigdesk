@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"time"
 
@@ -27,6 +29,27 @@ func drainServer(ctx context.Context, layout *installation.Layout, job *Job, sav
 	if *current != *saved.Server || saved.Activity == nil {
 		return errors.New("release_server_owner_changed")
 	}
+	var claim *factoryAdmission
+	dispatched := false
+	if runtime.GOOS == "darwin" {
+		pid := os.Getpid()
+		start, dead := processidentity.Start(pid)
+		if job.Intent == nil || start == "" || dead {
+			return errors.New("release_activity_unknown")
+		}
+		claim, err = acquireFactoryAdmission(ctx, layout, "/api/system/factory-drain-admission", map[string]any{
+			"jobId": job.ID, "nonce": job.Intent.Nonce, "installationId": job.InstallationID,
+			"instanceId": current.InstanceID, "manifestDigest": job.Digest, "workerPid": pid, "workerStart": start,
+		})
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if !dispatched {
+				_ = claim.action(context.Background(), "release")
+			}
+		}()
+	}
 	now, err := activity(ctx, layout)
 	if err != nil {
 		return err
@@ -38,15 +61,22 @@ func drainServer(ctx context.Context, layout *installation.Layout, job *Job, sav
 	if err := stopPipelines(ctx, layout, now.Tasks); err != nil {
 		return err
 	}
+	request := map[string]string{
+		"jobId": job.ID, "installationId": job.InstallationID, "manifestDigest": job.Digest,
+	}
+	if claim != nil {
+		if err := claim.action(ctx, "confirm"); err != nil {
+			return err
+		}
+		request["factoryAdmissionId"] = claim.id
+	}
+	dispatched = true
 	switch current.Owner {
 	case "service":
 		if err := stopPlatformService(ctx, layout); err != nil {
 			return err
 		}
 	case "manual", "desktop":
-		request := map[string]string{
-			"jobId": job.ID, "installationId": job.InstallationID, "manifestDigest": job.Digest,
-		}
 		var response map[string]json.RawMessage
 		if err := serverRequest(ctx, layout, http.MethodPost, "/api/system/update-drain",
 			request, http.StatusAccepted, &response); err != nil || len(response) != 1 || string(response["ok"]) != "true" {
@@ -72,6 +102,44 @@ func drainServer(ctx context.Context, layout *installation.Layout, job *Job, sav
 	owner, err := inspectServer(ctx, layout, job.Previous.Server)
 	if err != nil || owner != nil {
 		return errors.New("release_server_still_running")
+	}
+	return nil
+}
+
+// factoryAdmission связывает идентификатор допуска с исходным владельцем и запросом.
+type factoryAdmission struct {
+	layout *installation.Layout
+	route  string
+	body   map[string]any
+	id     string
+}
+
+func acquireFactoryAdmission(ctx context.Context, layout *installation.Layout, route string,
+	body map[string]any) (*factoryAdmission, error) {
+	body["action"] = "acquire"
+	var result struct {
+		ID string `json:"admissionId"`
+	}
+	if err := serverRequest(ctx, layout, http.MethodPost, route, body, http.StatusOK, &result); err != nil {
+		return nil, err
+	}
+	if !uuid.MatchString(result.ID) {
+		return nil, errors.New("release_activity_unknown")
+	}
+	body["admissionId"] = result.ID
+	return &factoryAdmission{layout: layout, route: route, body: body, id: result.ID}, nil
+}
+
+func (claim *factoryAdmission) action(ctx context.Context, action string) error {
+	claim.body["action"] = action
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	if err := serverRequest(ctx, claim.layout, http.MethodPost, claim.route, claim.body, http.StatusOK, &result); err != nil {
+		return err
+	}
+	if !result.OK {
+		return errors.New("release_activity_unknown")
 	}
 	return nil
 }

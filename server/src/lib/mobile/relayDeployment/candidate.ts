@@ -2,6 +2,7 @@ import net from 'node:net';
 import tls from 'node:tls';
 import https from 'node:https';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { setTimeout as pause } from 'node:timers/promises';
 
 import { isolatedLookup } from '../../isolatedDns.ts';
 import { RelayLink, normalizeRelayIp } from '../relayLink.ts';
@@ -90,11 +91,7 @@ export async function verifyCandidate(
  * Подписанные поля связывают ответ с этим запросом и проверенным архивом.
  */
 async function probeDeployment(relay: Relay, address: string, proof: DeploymentProof): Promise<void> {
-  const socket = await dialRelay({
-    ip: address,
-    port: relay.port,
-    fp: relay.fp,
-  });
+  const socket = await dialNewDeployment(relay, address);
   const challenge = randomBytes(32).toString('base64url');
   const sign = (value: string) => createHmac('sha256', Buffer.from(proof.secret, 'base64url'))
     .update(value).digest();
@@ -133,6 +130,31 @@ async function probeDeployment(relay: Relay, address: string, proof: DeploymentP
     }
   } finally {
     socket.destroy();
+  }
+}
+
+/**
+ * Служба Type=simple может стать active чуть раньше, чем начнёт слушать порт.
+ * Повтор допускается только для отказа TCP на том же адресе и с тем же TLS pin.
+ */
+async function dialNewDeployment(relay: Relay, address: string): Promise<tls.TLSSocket> {
+  const deadline = Date.now() + 4000;
+  const input = {
+    ip: address,
+    port: relay.port,
+    fp: relay.fp,
+  };
+
+  while (true) {
+    try {
+      return await dialRelay(input);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ECONNREFUSED' || Date.now() >= deadline) {
+        throw error;
+      }
+
+      await pause(100);
+    }
   }
 }
 

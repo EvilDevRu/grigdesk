@@ -37,33 +37,9 @@ func InspectDarwin(ctx context.Context, pid int) (DarwinIdentity, int) {
 	if _, dead := Start(pid); dead {
 		return DarwinIdentity{}, 3
 	}
-	if len(darwinHelper) < 32 || len(darwinHelper) > 8<<20 ||
-		binary.LittleEndian.Uint32(darwinHelper) != macho.Magic64 ||
-		binary.LittleEndian.Uint32(darwinHelper[4:]) != uint32(macho.CpuArm64) ||
-		binary.LittleEndian.Uint32(darwinHelper[12:]) != uint32(macho.TypeExec) {
-		return DarwinIdentity{}, 74
-	}
-	dir, err := os.MkdirTemp("", "grigdesk-process-")
-	if err != nil {
-		return DarwinIdentity{}, 74
-	}
-	defer os.RemoveAll(dir)
-	file := filepath.Join(dir, "process-identity")
-	if err := os.WriteFile(file, darwinHelper, 0o500); err != nil {
-		return DarwinIdentity{}, 74
-	}
-	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	command := exec.CommandContext(bounded, file, "identity", strconv.Itoa(pid))
-	command.Env = []string{}
-	command.Dir = "/"
-	content, err := command.Output()
-	if err != nil {
-		var status *exec.ExitError
-		if errors.As(err, &status) && status.ExitCode() == 3 {
-			return DarwinIdentity{}, 3
-		}
-		return DarwinIdentity{}, 74
+	content, code := runDarwinHelper(ctx, "identity", strconv.Itoa(pid))
+	if code != 0 {
+		return DarwinIdentity{}, code
 	}
 	var result DarwinIdentity
 	if len(content) > 8192 || json.Unmarshal(content, &result) != nil || result.PID != pid ||
@@ -71,6 +47,55 @@ func InspectDarwin(ctx context.Context, pid int) (DarwinIdentity, int) {
 		return DarwinIdentity{}, 74
 	}
 	return result, 0
+}
+
+// TerminateDarwin проверяет инкарнацию и группу непосредственно перед SIGTERM.
+func TerminateDarwin(ctx context.Context, owner DarwinIdentity) int {
+	_, code := runDarwinHelper(ctx, "signal-stage-member", strconv.Itoa(owner.PID), owner.Starttime,
+		strconv.Itoa(owner.SID), strconv.Itoa(owner.PGID), "TERM")
+	return code
+}
+
+// DarwinPIDsWithPrefix подтверждает процессы в физическом каталоге поколения одним снимком.
+func DarwinPIDsWithPrefix(ctx context.Context, directory string) ([]int, error) {
+	content, code := runDarwinHelper(ctx, "installed-release-census", directory)
+	var pids []int
+	if code != 0 || len(content) > 1<<20 || json.Unmarshal(content, &pids) != nil || pids == nil {
+		return nil, errors.New("release_process_owner_invalid")
+	}
+	return pids, nil
+}
+
+func runDarwinHelper(ctx context.Context, argv ...string) ([]byte, int) {
+	if len(darwinHelper) < 32 || len(darwinHelper) > 8<<20 ||
+		binary.LittleEndian.Uint32(darwinHelper) != macho.Magic64 ||
+		binary.LittleEndian.Uint32(darwinHelper[4:]) != uint32(macho.CpuArm64) ||
+		binary.LittleEndian.Uint32(darwinHelper[12:]) != uint32(macho.TypeExec) {
+		return nil, 74
+	}
+	dir, err := os.MkdirTemp("", "grigdesk-process-")
+	if err != nil {
+		return nil, 74
+	}
+	defer os.RemoveAll(dir)
+	file := filepath.Join(dir, "process-identity")
+	if err := os.WriteFile(file, darwinHelper, 0o500); err != nil {
+		return nil, 74
+	}
+	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	command := exec.CommandContext(bounded, file, argv...)
+	command.Env = []string{}
+	command.Dir = "/"
+	content, err := command.Output()
+	if err != nil {
+		var status *exec.ExitError
+		if errors.As(err, &status) && status.ExitCode() == 3 {
+			return nil, 3
+		}
+		return nil, 74
+	}
+	return content, 0
 }
 
 func DarwinUIDPIDs() ([]int, error) {
