@@ -76,8 +76,11 @@ export async function stopDarwinVerificationServer(receipt: InstallationReceipt,
     }
 
     const remaining = await darwinInstalledService(receipt);
-    const matches = await Promise.all([binary, worker, maintenance].map(findDarwinDesktopProcesses));
-    const processes = matches.flat();
+    const processes: number[] = [];
+
+    for (const executable of [binary, worker, maintenance]) {
+      processes.push(...await findDarwinDesktopProcesses(executable));
+    }
 
     if (remaining.state === 'loaded' || processes.some((pid) => pid !== process.pid)
       || (await inspectInstalledServer(receipt, ports.publicKeyPem)).running) {

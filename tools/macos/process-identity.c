@@ -329,7 +329,7 @@ static enum probe_status census_identity(const struct kinfo_proc *row, struct ce
  * Любая неполная запись отменяет весь census. Себя сверяем с буфером ядра,
  * но исключаем из результата, потому что следующий helper получит свой PID.
  */
-static struct census_row *collect_census(size_t *result_count)
+static struct census_row *collect_census_once(size_t *result_count)
 {
     size_t count = 0;
     struct kinfo_proc *rows = read_census(&count);
@@ -377,6 +377,25 @@ static struct census_row *collect_census(size_t *result_count)
 
     *result_count = length;
     return live;
+}
+
+/* Смена процессов может прервать снимок. Каждый повтор начинает новый обход. */
+static struct census_row *collect_census(size_t *result_count)
+{
+    const struct timespec wait = { .tv_nsec = 25000000 };
+
+    for (int attempt = 0; attempt < 4; attempt++) {
+        struct census_row *rows = collect_census_once(result_count);
+        if (rows != NULL) {
+            return rows;
+        }
+
+        if (attempt < 3) {
+            nanosleep(&wait, NULL);
+        }
+    }
+
+    return NULL;
 }
 
 /* XNU PROC_PIDUNIQIDENTIFIERINFO, см. bsd/sys/proc_info_private.h. */
@@ -1200,7 +1219,7 @@ static enum probe_status move_lock_directory(int fd, const char *source, const c
  * Ищет собственные инкарнации по executable или каталогу поколения. При
  * невозможности прочитать живого участника не выдаётся пустой результат.
  */
-static enum probe_status installed_process_census(const char *expected, bool directory)
+static enum probe_status installed_process_census_once(const char *expected, bool directory)
 {
     const size_t length = strlen(expected);
     if (expected[0] != '/' || length >= PROC_PIDPATHINFO_MAXSIZE
@@ -1209,7 +1228,7 @@ static enum probe_status installed_process_census(const char *expected, bool dir
     }
 
     size_t count = 0;
-    struct census_row *rows = collect_census(&count);
+    struct census_row *rows = collect_census_once(&count);
     if (rows == NULL) {
         return PROBE_UNKNOWN;
     }
@@ -1257,6 +1276,23 @@ static enum probe_status installed_process_census(const char *expected, bool dir
     free(matches);
     free(rows);
     return result;
+}
+
+/* Проверка путей тоже повторяется целиком, без частичного ответа. */
+static enum probe_status installed_process_census(const char *expected, bool directory)
+{
+    const struct timespec wait = { .tv_nsec = 25000000 };
+
+    for (int attempt = 0; attempt < 4; attempt++) {
+        const enum probe_status result = installed_process_census_once(expected, directory);
+        if (result != PROBE_UNKNOWN || attempt == 3) {
+            return result;
+        }
+
+        nanosleep(&wait, NULL);
+    }
+
+    return PROBE_UNKNOWN;
 }
 
 /*
