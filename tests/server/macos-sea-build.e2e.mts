@@ -290,7 +290,6 @@ test('MAC-CONTAINED: отказ происходит до preflight или за�
 });
 
 test('MAC-STATUS-FD: повторное чтение capability сохраняет смещение FD', async (t) => {
-  const root = path.resolve(import.meta.dirname, '../..');
   const helper = process.env.GRIGDESK_BUILD_PROCESS_HELPER;
   const temporary = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-status-fd-'));
 
@@ -302,27 +301,25 @@ test('MAC-STATUS-FD: повторное чтение capability сохраняе
   await fs.writeFile(tokenFile, 'fixture-token\n', { mode: 0o600 });
 
   const script = [
-    'source "$1"',
     'exec 7<"$2"',
-    'read_status_token 7 || exit',
-    'read_status_token 7 || exit',
+    '"$1" status-token 7 || exit',
+    '"$1" status-token 7 || exit',
     'IFS= read -r token <&7 || exit',
     'printf "%s\\n" "$token"',
     'exec 7<&-',
-    'read_status_token 7',
-    '[[ $? == 1 ]] || exit 10',
+    '"$1" status-token 7',
+    '[[ $? == 3 ]] || exit 10',
     'exec 7</dev/null',
-    'read_status_token 7',
+    '"$1" status-token 7',
     '[[ $? == 74 ]]',
   ].join('\n');
   const { stdout } = await execute('/bin/bash', [
-    '-c', script, 'fixture', path.join(root, 'engine/lib/status-request.sh'), tokenFile,
+    '-c', script, 'fixture', helper, tokenFile,
   ], {
     cwd: temporary,
     env: {
       PATH: '/usr/bin:/bin',
       HOME: temporary,
-      FACTORY_DARWIN_PROCESS_HELPER: helper,
     },
     timeout: 10_000,
   });
@@ -556,83 +553,6 @@ test('MAC-OWNERSHIP-ROOTS: пустые каталоги закрепляютс�
   assert.equal((await readDarwinTaskOwnership(paths, known, snapshot, verified)).complete, false);
 });
 
-test('MAC-PROFILE-CHANNEL: готовность привязана к каналу и закрытие повторяемо',
-  { timeout: 45000 }, async (t) => {
-    const helper = process.env.GRIGDESK_BUILD_PROCESS_HELPER;
-    const setsid = process.env.GRIGDESK_TEST_SETSID_BIN;
-
-    assert.ok(helper && setsid);
-
-    const root = await fs.mkdtemp('/private/tmp/gd-profile-test-');
-    const profile = path.join(root, 'profile.sh');
-    const broker = path.join(root, 'broker.mjs');
-    const close = path.join(root, 'close.mjs');
-    const task = '123';
-    const attempt = `a_${'2'.repeat(32)}`;
-    const visit = `nv_${'3'.repeat(32)}`;
-    const port = path.resolve(import.meta.dirname, '../../engine/lib/darwin-profile-channel.py');
-    const args = [root, task, attempt, profile, helper];
-    const closeChannel = () => execute('python3', [port, 'close', ...args, '143'], { timeout: 8000 });
-
-    t.after(async () => {
-      await closeChannel().catch(() => {});
-      await fs.rm(root, { recursive: true, force: true });
-    });
-    await fs.writeFile(profile, '# fixture\n', { mode: 0o600 });
-    await fs.writeFile(broker, [
-      `#!${process.execPath}`,
-      'import fs from "node:fs";',
-      'const context = JSON.parse(fs.readFileSync(Number(process.env.GRIGDESK_PROFILE_CONTEXT_FD), "utf8"));',
-      'const ready = Number(process.env.GRIGDESK_PROFILE_READY_FD);',
-      'const channelId = process.argv[2] === "foreign" ? "c_" + "d".repeat(32) : context.channel;',
-      'setTimeout(() => fs.writeSync(ready, JSON.stringify({ version: 1, channelId }) + "\\n"), 100);',
-      'setInterval(() => {}, 1000);',
-    ].join('\n') + '\n', { mode: 0o700 });
-    await fs.writeFile(close, [
-      `#!${process.execPath}`,
-      'import fs from "node:fs";',
-      'import { execFileSync } from "node:child_process";',
-      'import { setTimeout as pause } from "node:timers/promises";',
-      'const scope = JSON.parse(fs.readFileSync(Number(process.env.GRIGDESK_PROFILE_CONTEXT_FD), "utf8"));',
-      'if (!scope.broker) process.exit(0);',
-      'const { pid, sid, pgid, starttime } = scope.broker;',
-      'const signalArgs = ["signal-stage-member", String(pid), starttime,',
-      '  String(sid), String(pgid), "TERM"];',
-      'execFileSync(process.argv[2], signalArgs);',
-      'for (let step = 0; step < 50; step++) {',
-      '  const census = JSON.parse(execFileSync(process.argv[2], ["uid-census"], { encoding: "utf8" }));',
-      '  if (census.every((row) => row.sid !== sid)) process.exit(0);',
-      '  await pause(50);',
-      '}',
-      'process.exit(1);',
-    ].join('\n') + '\n', { mode: 0o700 });
-
-    const openChannel = (mode: 'correct' | 'foreign') => spawnSync('python3', [port, 'open', ...args,
-      'SCOUT', visit, '', String(process.pid), setsid], {
-      encoding: 'utf8',
-      input: JSON.stringify({
-        version: 1,
-        brokerArgv: [broker, mode],
-        closeArgv: [close, helper],
-      }),
-      timeout: 15000,
-    });
-    const failed = openChannel('foreign');
-
-    assert.equal(failed.status, 78);
-    assert.match(failed.stderr, /release_task_cleanup_required/u);
-    await closeChannel();
-
-    const opened = openChannel('correct');
-    const dir = opened.stdout.trim();
-
-    assert.equal(opened.status, 0, opened.stderr);
-    assert.equal((await fs.stat(dir)).isDirectory(), true);
-    await closeChannel();
-    await closeChannel();
-    await assert.rejects(fs.lstat(dir), { code: 'ENOENT' });
-  });
-
 test('MAC-TX-FSYNC: синхронизация и CAS указателя используют удержанный каталог', async (t) => {
   const root = await fs.mkdtemp('/private/tmp/gd-tx-sync-');
   const helper = process.env.GRIGDESK_BUILD_PROCESS_HELPER;
@@ -670,107 +590,6 @@ test('MAC-TX-FSYNC: синхронизация и CAS указателя исп�
   assert.equal(run('sync-restored-object', 'symlink', 'state.env'), 0);
   assert.equal(run('sync-restored-object', 'missing', 'state.env'), 74);
 });
-
-test('MAC-GIT-SNAPSHOT: свежий scratch сохраняет режим split index и реальный inode', async (t) => {
-  const root = await fs.mkdtemp('/private/tmp/gd-git-');
-  const repo = path.join(root, 'repo');
-  const scratch = path.join(root, 'proof');
-  const script = path.resolve(import.meta.dirname, '../../engine/lib/workspace-guard-darwin.py');
-  const index = path.join(repo, '.git/index');
-  const worktreeFile = path.join(repo, 'tracked.txt');
-
-  t.after(() => fs.rm(root, { recursive: true, force: true }));
-  await fs.mkdir(repo);
-  await fs.mkdir(scratch, { mode: 0o700 });
-
-  const git = (...args: string[]) => execute('git', ['-C', repo, ...args], { timeout: 10000 });
-  const proof = (action: string, ...args: string[]) => execute('python3',
-    [script, action, scratch, ...args], { timeout: 10000 });
-
-  await git('init', '--quiet', '--template=');
-  await fs.writeFile(worktreeFile, 'same bytes\n');
-  await git('add', 'tracked.txt');
-  await git('-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid',
-    'commit', '--quiet', '-m', 'initial');
-  await git('config', 'diff.autoRefreshIndex', 'true');
-  await git('update-index', '--split-index');
-
-  const before = await fs.stat(index, { bigint: true });
-  const bytes = await fs.readFile(index);
-  const replacement = path.join(repo, '.tracked-new');
-
-  await fs.writeFile(replacement, 'same bytes\n');
-  await fs.rename(replacement, worktreeFile);
-  await proof('prepare', repo);
-  assert.equal((await proof('probe', 'diff', '--name-only', 'HEAD', '--')).stdout, '');
-  await fs.writeFile(worktreeFile, 'diff bytes\n');
-  assert.equal((await proof('probe', 'diff', '--name-only', 'HEAD', '--')).stdout, 'tracked.txt\n');
-  await proof('verify');
-
-  const after = await fs.stat(index, { bigint: true });
-
-  assert.equal(after.ino, before.ino);
-  assert.equal(after.mtimeNs, before.mtimeNs);
-  assert.deepEqual(await fs.readFile(index), bytes);
-});
-
-test('MAC-GIT-RESTORE: checkpoint отвергает чужой флаг, Git lock удерживается до release',
-  { timeout: 30000 }, async (t) => {
-    const home = await fs.mkdtemp('/private/tmp/gd-restore-');
-    const repo = path.join(home, 'repo');
-    const transaction = path.join(home, 'tx');
-    const index = path.join(repo, '.git/index');
-    const lock = index + '.lock';
-    const guard = path.resolve(import.meta.dirname, '../../engine/lib/workspace-guard-darwin.py');
-    const locks = path.resolve(import.meta.dirname, '../../engine/lib/workspace-index-locks.py');
-
-    t.after(() => fs.rm(home, { recursive: true, force: true }));
-    await fs.mkdir(repo);
-    await fs.mkdir(transaction, { mode: 0o700 });
-    await fs.writeFile(path.join(transaction, 'roots.list'), repo + '\n');
-    await fs.writeFile(path.join(transaction, 'scope.list'), path.join(repo, 'scope.txt') + '\n');
-    await fs.writeFile(path.join(repo, 'scope.txt'), 'base\n');
-    await fs.writeFile(path.join(repo, 'unrelated.txt'), 'stays\n');
-
-    const git = (...args: string[]) => execute('git', ['-C', repo, ...args], { timeout: 8000 });
-    const proof = (operation: string, ...args: string[]) => execute('python3',
-      [guard, operation, transaction, ...args], { timeout: 8000 });
-    const own = (operation: string, ...args: string[]) => execute('python3',
-      [locks, operation, transaction, String(process.pid), ...args], { timeout: 8000 });
-
-    await git('init', '--quiet', '--template=');
-    await git('add', 'scope.txt', 'unrelated.txt');
-    await git('-c', 'user.name=Smoke', '-c', 'user.email=smoke@example.invalid',
-      'commit', '--quiet', '-m', 'initial');
-    await proof('backup-indexes');
-
-    const baseline = await fs.readFile(index);
-    const time = (await fs.stat(index, { bigint: true })).mtimeNs;
-    const candidate = path.join(transaction, 'checkpoint-source.tsv');
-
-    await fs.writeFile(path.join(repo, 'scope.txt'), 'provider\n');
-    await git('add', 'scope.txt');
-    await fs.writeFile(candidate, 'test snapshot\n', { mode: 0o600 });
-    await git('update-index', '--assume-unchanged', 'unrelated.txt');
-    await assert.rejects(proof('verify-checkpoint-indexes', '1', candidate), { code: 78 });
-    await assert.rejects(fs.stat(path.join(transaction, 'indexes-expected-1.json')), { code: 'ENOENT' });
-    await git('update-index', '--no-assume-unchanged', 'unrelated.txt');
-    await proof('verify-checkpoint-indexes', '1', candidate);
-
-    await fs.writeFile(lock, 'foreign');
-    await assert.rejects(own('acquire'), { code: 75 });
-    assert.equal(await fs.readFile(lock, 'utf8'), 'foreign');
-    await fs.unlink(lock);
-
-    await own('acquire');
-    await own('verify', '1');
-    await own('restore', '1');
-    assert.deepEqual(await fs.readFile(index), baseline);
-    assert.equal((await fs.stat(index, { bigint: true })).mtimeNs, time);
-    assert.equal((await fs.stat(lock)).isFile(), true);
-    await own('release');
-    await assert.rejects(fs.stat(lock), { code: 'ENOENT' });
-  });
 
 test('MAC-BOUND-RUNNER: подменённая запись не позволяет остановить сессию',
   { timeout: 25000 }, async (t) => {

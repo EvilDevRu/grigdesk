@@ -606,6 +606,7 @@ export function stageAutoCompactEnv(
  * Код и человеческая причина одинаковы у синхронной и transient веток запуска.
  */
 export function runtimeLaunchFailure(error: unknown): RouteFailure {
+  console.error('native route error', error);
   const tool = macEngineDependency(error);
 
   if (tool) {

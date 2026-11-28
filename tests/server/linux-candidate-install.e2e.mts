@@ -128,13 +128,15 @@ test('Проверка готового Linux кандидата', { timeout: 3_
 
     await fs.mkdir(incomplete);
 
-    for (const file of ['grigdesk-install', 'grigdesk-maintenance.gz', 'dev.json']) {
-      await fs.copyFile(path.join(input.candidate, file), path.join(incomplete, file));
+    for (const file of await fs.readdir(input.candidate)) {
+      if (file !== 'desktop.tar.gz') {
+        await fs.copyFile(path.join(input.candidate, file), path.join(incomplete, file));
+      }
     }
 
     await fs.writeFile(path.join(incomplete, 'desktop.tar.gz'), Buffer.from([0x1f, 0x8b]));
     await assert.rejects(box.install(incomplete), (error) =>
-      /install_online_source_invalid/u.test(String((error as { stderr?: string }).stderr)));
+      /\brelease_artifact_size_mismatch\b/u.test(String((error as { stderr?: string }).stderr)));
 
     const interrupted = await box.state('update/job.json');
 

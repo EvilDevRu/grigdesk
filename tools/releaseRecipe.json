@@ -373,9 +373,7 @@
     {
       "id": "mac-go-factory",
       "group": "mac-prepare",
-      "needs": [
-        "mac-env"
-      ],
+      "needs": ["mac-env"],
       "argv": [
         "bash",
         "-c",
@@ -490,6 +488,19 @@
         "heapMb": 1024,
         "concurrency": 1
       }
+    },
+    {
+      "id": "mac-go-engine-tests",
+      "group": "mac-check",
+      "needs": ["mac-prepare"],
+      "argv": [
+        "go",
+        "test",
+        "./utilities/factory/internal/cli",
+        "./utilities/factory/internal/engine",
+        "./utilities/factory/internal/hooks"
+      ],
+      "timeoutMs": 1800000
     },
     {
       "id": "mac-dist-contract",

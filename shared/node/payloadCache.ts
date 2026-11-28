@@ -121,7 +121,13 @@ export function createPayloadCache(
 
     for (const entry of options.payload.entries) {
       if (entry.type === 'link') {
-        await fsp.symlink(entry.target, path.join(directory, entry.path));
+        const link = path.join(directory, entry.path);
+
+        await fsp.symlink(entry.target, link);
+
+        if (process.platform === 'darwin') {
+          await fsp.lchmod(link, entry.mode);
+        }
       }
     }
 
@@ -178,8 +184,6 @@ export function createPayloadCache(
         const stat = fs.lstatSync(file, { bigint: true });
 
         if (!selected || (stat.mode & 0o777n) !== BigInt(selected.entry.mode)) {
-          console.error('payload mode diagnosis', item,
-            (stat.mode & 0o777n).toString(8), selected?.entry.mode?.toString(8), selected?.entry.type);
           invalidPayload();
         }
 
