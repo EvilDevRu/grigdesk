@@ -377,9 +377,10 @@ export async function updateProcessAlive(expected: UpdateProcess): Promise<boole
  * Живой ответ привязывается к uid, boot instance и бинарнику current этой установки.
  * Manual-процесс допускается только с lease канонического launcher, desktop — с явным owner.
  */
-export async function inspectInstalledServer(receipt: InstallationReceipt): Promise<InstalledServerOwner> {
+export async function inspectInstalledServer(receipt: InstallationReceipt,
+  publicKeyPem?: string): Promise<InstalledServerOwner> {
   if (process.platform === 'darwin') {
-    return inspectDarwinServer(receipt);
+    return inspectDarwinServer(receipt, publicKeyPem);
   }
 
   const unit = await installedServerUnit(receipt);
@@ -475,7 +476,8 @@ export async function inspectInstalledServer(receipt: InstallationReceipt): Prom
  * Связывает health и authenticated HTTP identity с конкретным нативным
  * процессом. Отсутствие порта при ещё живом запуске означает starting.
  */
-async function inspectDarwinServer(receipt: InstallationReceipt): Promise<InstalledServerOwner> {
+async function inspectDarwinServer(receipt: InstallationReceipt,
+  publicKeyPem?: string): Promise<InstalledServerOwner> {
   const stopped = {
     kind: 'stopped' as const,
     running: false,
@@ -487,7 +489,7 @@ async function inspectDarwinServer(receipt: InstallationReceipt): Promise<Instal
     return stopped;
   }
 
-  const paths = await darwinServerPaths(receipt);
+  const paths = await darwinServerPaths(receipt, publicKeyPem);
   const unit = await darwinInstalledService(receipt);
   const lease = await liveDarwinServerLease(receipt, paths.binary);
   const { origin } = await serverSettings(receipt);

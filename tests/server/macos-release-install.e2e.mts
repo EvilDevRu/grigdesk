@@ -252,7 +252,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.candidate);
-    runtime.launchdBeforeKickstart = await verifyInactiveLaunchAgent(box);
+    runtime.launchdBeforeKickstart = await verifyInactiveLaunchAgent(box, input.trust.publicKeyPem);
 
     const stopped = await box.ctl(['server', 'status', '--json']);
     const injected = path.join(box.home, 'dirty-launcher.cjs');

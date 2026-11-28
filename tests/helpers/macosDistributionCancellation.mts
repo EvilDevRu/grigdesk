@@ -9,7 +9,8 @@ import { updateProcessAlive, type InstalledServerOwner } from '../../shared/node
 import { readInstallation } from '../../shared/node/installedLayout.ts';
 import { darwinInstalledService, stopDarwinInstalledService }
   from '../../shared/node/launchdInstalledService.ts';
-import type { DarwinVerificationBinding } from '../../shared/node/darwinVerificationStartup.ts';
+import { stopDarwinVerificationServer, type DarwinVerificationBinding }
+  from '../../shared/node/darwinVerificationStartup.ts';
 import { awaitAcceptance, execute } from './platformReleaseAcceptance.mts';
 import type { platformFixture } from './platformReleaseAcceptance.mts';
 
@@ -90,7 +91,8 @@ async function refused(port: number): Promise<boolean> {
  * Воспроизводит точную границу после bootstrap до kickstart в своей установке.
  * Ошибочная привязка оставляет запись launchd, штатная очистка снимает её без PID.
  */
-export async function verifyInactiveLaunchAgent(box: Awaited<ReturnType<typeof platformFixture>>) {
+export async function verifyInactiveLaunchAgent(box: Awaited<ReturnType<typeof platformFixture>>,
+  publicKeyPem: string) {
   const receipt = await readInstallation(box.root);
   const before = await darwinInstalledService(receipt);
 
@@ -111,7 +113,6 @@ export async function verifyInactiveLaunchAgent(box: Awaited<ReturnType<typeof p
     ...binding,
     registration: { ...binding.registration, sha256: '0'.repeat(64) },
   };
-  const maintenance = path.join(box.root, 'update/maintenance');
   const lease = path.join(box.root, 'update/server-process.json');
   const log = path.join(box.root, 'update/server.log');
   const previousLog = await fs.readFile(log);
@@ -127,11 +128,10 @@ export async function verifyInactiveLaunchAgent(box: Awaited<ReturnType<typeof p
     assert.equal(loaded.state, 'loaded');
     assert.equal(loaded.pid, null);
     assert.equal(loaded.startScheduled, false);
-    await assert.rejects(execute(maintenance, ['verify-stop-server', JSON.stringify(wrong), 'null'],
-      { env: box.env, timeout: 20_000 }), /dist_verification_service_scope_invalid/u);
+    await assert.rejects(stopDarwinVerificationServer(receipt, wrong, null, { publicKeyPem }),
+      /dist_verification_service_scope_invalid/u);
     assert.deepEqual(await darwinInstalledService(receipt), loaded);
-    await execute(maintenance, ['verify-stop-server', JSON.stringify(binding), 'null'],
-      { env: box.env, timeout: 65_000 });
+    await stopDarwinVerificationServer(receipt, binding, null, { publicKeyPem });
     assert.equal((await darwinInstalledService(receipt)).state, 'unloaded');
     assert.equal(await refused(port), true);
     await assert.rejects(fs.lstat(lease), { code: 'ENOENT' });

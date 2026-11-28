@@ -1197,12 +1197,14 @@ static enum probe_status move_lock_directory(int fd, const char *source, const c
 }
 
 /*
- * Ищет только собственные инкарнации с точно указанным executable. При
+ * Ищет собственные инкарнации по executable или каталогу поколения. При
  * невозможности прочитать живого участника не выдаётся пустой результат.
  */
-static enum probe_status installed_desktop_census(const char *expected)
+static enum probe_status installed_process_census(const char *expected, bool directory)
 {
-    if (expected[0] != '/' || strlen(expected) >= PROC_PIDPATHINFO_MAXSIZE) {
+    const size_t length = strlen(expected);
+    if (expected[0] != '/' || length >= PROC_PIDPATHINFO_MAXSIZE
+        || (directory && expected[length - 1] == '/')) {
         return PROBE_USAGE;
     }
 
@@ -1233,7 +1235,10 @@ static enum probe_status installed_desktop_census(const char *expected)
             result = PROBE_UNKNOWN;
             break;
         }
-        if (strcmp(executable, expected) == 0) {
+        const bool matches_path = directory
+            ? strncmp(executable, expected, length) == 0 && executable[length] == '/'
+            : strcmp(executable, expected) == 0;
+        if (matches_path) {
             if (confirmed.pbi_ruid != getuid()) {
                 result = PROBE_UNKNOWN;
                 break;
@@ -1273,7 +1278,11 @@ int main(int argc, char **argv)
     }
 
     if (argc == 3 && strcmp(argv[1], "installed-desktop-census") == 0) {
-        return installed_desktop_census(argv[2]);
+        return installed_process_census(argv[2], false);
+    }
+
+    if (argc == 3 && strcmp(argv[1], "installed-release-census") == 0) {
+        return installed_process_census(argv[2], true);
     }
 
     if (argc == 9 && strcmp(argv[1], "runner-fd-hold") == 0) {

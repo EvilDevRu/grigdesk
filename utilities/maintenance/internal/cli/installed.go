@@ -97,7 +97,20 @@ func runInstalledControl(ctx context.Context, layout *installation.Layout, point
 		}
 		switch args[1] {
 		case "start":
-			return update.StartServer(ctx, layout, pointer, len(args) == 3 && args[2] == "--wait")
+			for _, arg := range args[2:] {
+				if arg != "--wait" && arg != "--json" {
+					return update.InvalidRequest()
+				}
+			}
+			jsonOutput := slices.Contains(args[2:], "--json")
+			if err := update.StartServer(ctx, layout, pointer, jsonOutput || slices.Contains(args[2:], "--wait")); err != nil || !jsonOutput {
+				return err
+			}
+			status, err := update.ServerStatus(ctx, layout, pointer)
+			if err != nil {
+				return err
+			}
+			return json.NewEncoder(stdout).Encode(status)
 		case "stop":
 			return update.StopServer(ctx, layout, pointer)
 		case "restart":

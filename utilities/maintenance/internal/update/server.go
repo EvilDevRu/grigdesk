@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"syscall"
 	"time"
@@ -152,16 +153,34 @@ func verifyServerProcess(layout *installation.Layout, server serverOwner, proces
 	if process.Executable == binary {
 		return true
 	}
-	var marker struct {
-		Process Process `json:"process"`
-	}
-	data, err := layout.ReadPrivate("update/server-process.json")
-	if err != nil || json.Unmarshal(data, &marker) != nil || marker.Process.Executable != binary {
+	launcher, err := readServerLauncher(layout)
+	if err != nil || launcher.Executable != binary {
 		return false
 	}
-	birth, dead := processidentity.Start(marker.Process.PID)
-	return !dead && birth == marker.Process.Starttime &&
-		processParent(server.PID) == marker.Process.PID
+	birth, dead := processidentity.Start(launcher.PID)
+	return !dead && birth == launcher.Starttime && processParent(server.PID) == launcher.PID
+}
+
+func readServerLauncher(layout *installation.Layout) (Process, error) {
+	var marker struct {
+		Process
+		Legacy         Process `json:"process"`
+		Format         int     `json:"format"`
+		InstallationID string  `json:"installationId"`
+		Kind           string  `json:"kind"`
+	}
+	data, err := layout.ReadPrivate("update/server-process.json")
+	if err != nil || json.Unmarshal(data, &marker) != nil {
+		return Process{}, errors.New("release_server_owner_invalid")
+	}
+	if marker.Format == 1 && marker.InstallationID == layout.Receipt.InstallationID &&
+		(marker.Kind == "manual" || marker.Kind == "service") {
+		return marker.Process, nil
+	}
+	if marker.Format == 0 && marker.Legacy.PID > 1 {
+		return marker.Legacy, nil
+	}
+	return Process{}, errors.New("release_server_owner_invalid")
 }
 
 func activity(ctx context.Context, layout *installation.Layout) (serverActivity, error) {
@@ -211,6 +230,9 @@ func startServer(ctx context.Context, layout *installation.Layout, selected *str
 		return errors.New("release_server_start_busy")
 	}
 	defer unlock()
+	if err := verifyServerRegistration(layout); err != nil {
+		return err
+	}
 	current, err := inspectServer(ctx, layout, selected)
 	if err != nil || current != nil {
 		return err
@@ -276,7 +298,16 @@ func RegisterServerLaunch(layout *installation.Layout, executable string) error 
 		return errors.New("release_server_owner_invalid")
 	}
 	identity := Process{PID: pid, Starttime: start, Executable: executable}
-	content, err := installation.JSONBytes(map[string]any{"process": identity})
+	var marker any = map[string]any{"process": identity}
+	if runtime.GOOS == "darwin" {
+		marker = struct {
+			Process
+			Format         int    `json:"format"`
+			InstallationID string `json:"installationId"`
+			Kind           string `json:"kind"`
+		}{identity, 1, layout.Receipt.InstallationID, "manual"}
+	}
+	content, err := installation.JSONBytes(marker)
 	if err != nil {
 		return err
 	}
@@ -290,6 +321,9 @@ func StartServer(ctx context.Context, layout *installation.Layout, pointer insta
 
 // StopServer завершает подтверждённого владельца текущей регистрации.
 func StopServer(ctx context.Context, layout *installation.Layout, pointer installation.Pointer) error {
+	if err := verifyServerRegistration(layout); err != nil {
+		return err
+	}
 	owner, err := inspectServer(ctx, layout, pointer.Server)
 	if err != nil || owner == nil {
 		return err
@@ -300,7 +334,7 @@ func StopServer(ctx context.Context, layout *installation.Layout, pointer instal
 			return err
 		}
 	case "manual", "desktop":
-		if err := stopManualProcess(ctx, owner.Process); err != nil {
+		if err := stopVerifiedManualServer(ctx, layout, owner); err != nil {
 			return err
 		}
 	default:
@@ -323,17 +357,86 @@ func StopServer(ctx context.Context, layout *installation.Layout, pointer instal
 	}
 }
 
+func stopVerifiedManualServer(ctx context.Context, layout *installation.Layout, owner *serverOwner) error {
+	if runtime.GOOS != "darwin" {
+		return stopManualProcess(ctx, owner.Process)
+	}
+	claim, err := acquireFactoryAdmission(ctx, layout, "/api/system/factory-quit-admission", map[string]any{
+		"pid": os.Getpid(), "installationId": layout.Receipt.InstallationID,
+		"instanceId": owner.InstanceID, "purpose": "server-stop",
+	})
+	if err != nil {
+		return err
+	}
+	dispatched := false
+	defer func() {
+		if !dispatched {
+			_ = claim.action(context.Background(), "release")
+		}
+	}()
+	now, err := activity(ctx, layout)
+	if err != nil {
+		return err
+	}
+	if err := stopPipelines(ctx, layout, now.Tasks); err != nil {
+		return err
+	}
+	if err := claim.action(ctx, "confirm"); err != nil {
+		return err
+	}
+	if err := stopManualProcess(ctx, owner.Process); err != nil {
+		return err
+	}
+	dispatched = true
+	return nil
+}
+
 // ServerStatus показывает только подтверждённую инкарнацию службы текущего корня.
 func ServerStatus(ctx context.Context, layout *installation.Layout, pointer installation.Pointer) (any, error) {
 	owner, err := inspectServer(ctx, layout, pointer.Server)
 	if err != nil {
 		return nil, err
 	}
-	state := "stopped"
-	if owner != nil {
-		state = "ready"
+	if owner == nil {
+		return map[string]any{"state": "stopped", "kind": "stopped", "running": false, "instance": nil,
+			"instanceId": nil, "process": nil}, nil
 	}
-	return map[string]any{"state": state, "running": owner != nil, "instance": owner}, nil
+	status := map[string]any{"state": "ready", "kind": owner.Owner, "running": true, "instance": owner,
+		"instanceId": owner.InstanceID, "process": owner.Process}
+	if launcher, err := readServerLauncher(layout); err == nil && launcher.Executable == owner.Binary {
+		if current, err := observeProcess(ctx, launcher.PID); err == nil && current == launcher {
+			status["launcher"] = current
+		}
+	}
+	return status, nil
+}
+
+func verifyServerRegistration(layout *installation.Layout) error {
+	if runtime.GOOS != "darwin" || layout.Receipt.Mode == "remote" {
+		return nil
+	}
+	const invalid = "release_foreign_service"
+	var record struct {
+		Format         int    `json:"format"`
+		UID            int    `json:"uid"`
+		InstallationID string `json:"installationId"`
+		Label          string `json:"label"`
+		Plist          string `json:"plist"`
+		SHA            string `json:"sha256"`
+	}
+	data, err := layout.ReadPrivate("service.json")
+	label := "com.grigdesk.server." + layout.Receipt.InstallationID
+	if err != nil || !closed(data, &record, "format", "uid", "installationId", "label", "plist", "sha256") ||
+		record.Format != 1 || record.UID != layout.Receipt.UID || record.InstallationID != layout.Receipt.InstallationID ||
+		record.Label != label || !filepath.IsAbs(record.Plist) || filepath.Base(record.Plist) != label+".plist" ||
+		!sha.MatchString(record.SHA) || installation.CheckParents(record.Plist) != nil {
+		return errors.New(invalid)
+	}
+	file, err := installation.ProveFile(record.Plist)
+	if err != nil || file.Size > 64<<10 || file.Mode != 0600 || file.SHA256 != record.SHA {
+		return errors.New(invalid)
+	}
+	return nil
 }
 
 // ServerLogs выбирает журнал проверенной пользовательской службы или файл этой установки.
