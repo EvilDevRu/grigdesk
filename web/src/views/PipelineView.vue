@@ -2178,9 +2178,23 @@ async function pollStageGlmDecision(opened: Stage) {
     const { question, approval } = response;
 
     if (isRecord(question) && typeof question.pid === 'string' && Array.isArray(question.questions)) {
-      stageGlmDecision.value = { kind: 'question', request: question as unknown as GlmQuestion };
+      stageGlmDecision.value = {
+        kind: 'question',
+        request: {
+          ...question,
+          pid: question.pid,
+          questions: question.questions,
+        },
+      };
     } else if (isRecord(approval) && typeof approval.pid === 'string' && typeof approval.tool === 'string') {
-      stageGlmDecision.value = { kind: 'approval', request: approval as unknown as GlmApproval };
+      stageGlmDecision.value = {
+        kind: 'approval',
+        request: {
+          ...approval,
+          pid: approval.pid,
+          tool: approval.tool,
+        },
+      };
     } else {
       stageGlmDecision.value = null;
     }

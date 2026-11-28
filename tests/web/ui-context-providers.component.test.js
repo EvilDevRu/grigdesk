@@ -39,8 +39,18 @@ async function browserHarness() {
 async function compilePipelinePublisher() {
   return compilePipelineView('__uiContextPipeline');
 }
+
 async function compileTaskModalPublisher() {
-  return compileTaskModal('__uiContext', { stubDialog: true });
+  return compileTaskModal('__uiContext', {
+    stubDialog: true,
+    compilerStubs: {
+      '../stores/trackers.ts': `
+        export const useTrackersStore = () => ({
+          catalog: null, capabilities: {}, async load() {}, readFailure() { return null; },
+        });
+      `,
+    },
+  });
 }
 async function compileToolHostPublisher() {
   return compileVue(webFile('src/shared/layout/ToolHost.vue'), {
@@ -212,6 +222,7 @@ test('COMP-PROV-11: реальные Pipeline stage и TaskModal сохраня�
   });
   globalThis.__uiContextTasksStore = defineStore('ui-context-runtime-tasks', {
     actions: {
+      invalidate() {},
       async load(id) { return { id, title: `Задача ${id}`, description: '' }; },
       title(id) { return `Задача ${id}`; },
       async launchQueue() {

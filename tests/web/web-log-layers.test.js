@@ -9,7 +9,9 @@ import { registerUiLayer, resetLayerStackForTests }
 
 test('диагностическая подписка видит open/close без сырого id', async () => {
   const facade = await readFile(new URL('../../web/src/ui.ts', import.meta.url), 'utf8');
-  assert.match(facade, /getUiLayerDiagnostics, subscribeUiLayerDiagnostics/u);
+
+  assert.match(facade, /export\s*\{[^}]*\bgetUiLayerDiagnostics\b[^}]*\}\s*from/u);
+  assert.match(facade, /export\s*\{[^}]*\bsubscribeUiLayerDiagnostics\b[^}]*\}\s*from/u);
   resetLayerStackForTests();
   let changes = 0;
   const off = subscribeUiLayerDiagnostics(() => { changes += 1; });

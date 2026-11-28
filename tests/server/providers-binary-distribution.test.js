@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -164,7 +165,7 @@ test('кнопка GLM запускает общую установку при �
           binary: candidate,
           target: config.deepseekManagedBin,
           releasesDir: path.join(root, 'releases'),
-          hostContract: path.resolve('server/deepseek-host-contract.json'),
+          hostContract: fileURLToPath(new URL('../../server/deepseek-host-contract.json', import.meta.url)),
           activateOverride: binary,
           signal,
         });

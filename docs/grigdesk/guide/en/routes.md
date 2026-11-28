@@ -80,7 +80,7 @@ The live CLI workflow after restarting the server still needs manual acceptance.
 
 ## Graph routes
 
-The "Graph routes" button next to draft creation opens a separate catalog: a new route,
+The "Graph routes" icon button next to draft creation opens a separate catalog: a new route,
 templates ("Document review", "Meeting review") and your own routes. The catalog is
 available without a Git project. Opening a template loads a copy: "Save" always creates
 a new document and never overwrites the built-in templates.

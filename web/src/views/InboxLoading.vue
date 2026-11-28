@@ -8,7 +8,7 @@
               <UiSkeleton width="48%" height="28px" />
               <UiSkeleton width="48%" height="28px" />
             </div>
-            <UiSkeleton shape="block" height="32px" />
+            <UiSkeleton shape="block" height="var(--control-height)" />
           </div>
           <div class="rows">
             <div v-for="index in 5" :key="index" class="row" data-loading-region="card">

@@ -15,7 +15,13 @@
           <UiCreateButton v-if="profile" data-test="create-draft" :disabled="!pageReady"
                           :label="currentHash ? t('core.routeSozdatChernovikIzCurrent') : t('core.routeSozdatChernovik')"
                           @click="createEditorDraft" />
-          <UiButton data-open-graph-editor variant="ghost" @click="openGraphEditor">{{ t('core.workflowOpenEditor') }}</UiButton>
+          <UiIconButton data-open-graph-editor data-context="workspace-toolbar"
+                        :label="t('core.workflowOpenEditor')" v-tooltip="t('core.workflowOpenEditor')"
+                        @click="openGraphEditor">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+              <path :d="NAV_ICONS.pipeline" />
+            </svg>
+          </UiIconButton>
         </template>
       </UiPaneHeader>
       <UiDialog v-model:open="graphDialogOpen" size="workspace" :title="t('core.workflowEditorTitle')">
@@ -379,6 +385,7 @@ import { publishSummary } from '../../../shared/pipeline/routesContracts.ts';
 import type { ProjectSummary } from '../../../shared/runtime/projectsContracts.ts';
 import { failureText } from '../shared/apiClient.ts';
 import { projectsApi } from '../shared/projectsApi.ts';
+import { NAV_ICONS } from '../shared/navIcons.ts';
 import { routesApi } from '../shared/routesApi.ts';
 import type { DraftCreateRequest } from '../shared/routesApi.ts';
 import {

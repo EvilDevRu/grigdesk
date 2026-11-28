@@ -1,7 +1,7 @@
 <template>
   <div class="workspace-loading">
     <div class="connection" role="status" aria-live="polite">{{ label }}</div>
-    <div v-if="routeName === 'chats'" class="chats">
+    <div v-if="routeName === 'chats'" class="chats" data-ui-chat-layout>
       <div class="list" data-loading-region="list" :style="listStyle">
         <div class="list-header"><UiSkeleton height="32px" /><UiSkeleton width="48%" /></div>
         <div class="list-rows"><UiSkeletonLayout :header="false" :rows="6" /></div>

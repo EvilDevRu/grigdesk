@@ -252,7 +252,7 @@ test('поповер получает срок отказа источника �
   assert.match(source, /:stale-notice="boardStaleNotice"/u);
   assert.match(
     source,
-    /<BoardTimerPopover\s+v-if="topbarTimerTasks\.length \|\| boardStaleNotice \|\| timerActionError"/u,
+    /<BoardTimerPopover\s+:tasks="topbarTimerTasks"\s+:has-snapshot="!!boardStore\.data"/u,
   );
   assert.match(source, /return t\('core\.boardTrackerUnavailable'\);/u);
   assert.match(source, /const since = boardStore\.staleSinceMs;/u);

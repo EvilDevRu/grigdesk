@@ -200,15 +200,17 @@ export const useGraphWorkflowsStore = defineStore('graphWorkflows', () => {
    */
   async function loadRuns(cursor?: string | null): Promise<void> {
     const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
-    const value = await api.get(`${PREFIX}/runs${query}`) as {
-      runs: WorkflowRunHeader[];
-      nextCursor: string | null;
-      admissionPausedUntil?: number;
-    };
+    const value: unknown = await api.get(`${PREFIX}/runs${query}`);
+
+    if (!isRecord(value) || !Array.isArray(value.runs)
+      || (value.nextCursor !== null && typeof value.nextCursor !== 'string')) {
+      throw new ApiError(t('core.workflowBadResponse'), 0, null);
+    }
 
     runs.value = cursor ? mergeById(runs.value, value.runs) : value.runs;
     runsCursor.value = value.nextCursor;
-    admissionPausedUntil.value = value.admissionPausedUntil ?? null;
+    admissionPausedUntil.value = typeof value.admissionPausedUntil === 'number'
+      ? value.admissionPausedUntil : null;
   }
 
   /**

@@ -144,7 +144,7 @@ test('узкая шапка сохраняет действия и полную 
     assert.equal(await resources.locator('.ui-popover').count(), 0);
     await resources.getByRole('button', { name: 'Закрыть', exact: true }).click();
 
-    if (width > 1100) {
+    if (width > 1200) {
       await page.locator('.topbar [data-context="provider-status"]').first().waitFor();
       assert.equal(await page.locator('.topbar [data-context="provider-status"]').count(), 10);
       assert.equal(await page.locator('[data-shell-status-trigger]').count(), 0);

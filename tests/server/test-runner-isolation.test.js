@@ -11,7 +11,7 @@ import { shellQuote } from '../../shared/lib/shellQuote.ts';
 const execute = promisify(execFile);
 const repository = path.resolve(import.meta.dirname, '../..');
 const runner = path.join(repository, 'tests/run-node-tests-safe.sh');
-const upstream = path.join(repository, 'tests/server/deepseek-upstream-update.test.js');
+const rollback = path.join(repository, 'tests/server/deepseek-runtime-rollback.test.js');
 const benchmark = path.join(repository, 'tests/server/chat-list-benchmark.test.mjs');
 
 /**
@@ -61,14 +61,14 @@ process.exitCode = args.includes(process.env.RUNNER_FIXTURE_FAILURE) ? 9 : 0;
   };
 }
 
-test('сторож разделяет source-sync и обычные файлы, сохраняя оба результата', async (t) => {
+test('сторож отделяет rollback Harness от обычных файлов и сохраняет оба результата', async (t) => {
   const f = await fixture(t);
 
-  for (const failure of ['', f.regular, upstream]) {
+  for (const failure of ['', f.regular, rollback]) {
     await rm(f.trace, { force: true });
 
     const result = await execute('bash', [runner, '--test', '--test-concurrency=2',
-      f.regular, upstream], {
+      f.regular, rollback], {
       env: {
         ...process.env,
         PATH: f.bin + path.delimiter + process.env.PATH,
@@ -83,17 +83,17 @@ test('сторож разделяет source-sync и обычные файлы, 
     assert.equal(result, failure ? 9 : 0);
     assert.deepEqual(calls.map((call) => call.args), [
       ['--test', '--test-concurrency=2', f.regular],
-      ['--test', '--test-concurrency=2', upstream],
+      ['--test', '--test-concurrency=2', rollback],
     ]);
     assert.deepEqual(calls.map((call) => call.heap), ['1024', '1024']);
   }
 });
 
-test('benchmark сохраняет отдельный heap и не пересекается с source-sync', async (t) => {
+test('benchmark сохраняет отдельный heap и не пересекается с rollback Harness', async (t) => {
   const f = await fixture(t);
 
   await execute('bash', [runner, '--test', '--test-concurrency=2',
-    f.regular, upstream, benchmark], {
+    f.regular, rollback, benchmark], {
     env: {
       ...process.env,
       PATH: f.bin + path.delimiter + process.env.PATH,
@@ -106,6 +106,6 @@ test('benchmark сохраняет отдельный heap и не пересе�
 
   const calls = (await readFile(f.trace, 'utf8')).trim().split('\n').map(JSON.parse);
 
-  assert.deepEqual(calls.map((call) => call.args.at(-1)), [f.regular, upstream, benchmark]);
+  assert.deepEqual(calls.map((call) => call.args.at(-1)), [f.regular, rollback, benchmark]);
   assert.deepEqual(calls.map((call) => call.heap), ['1024', '1024', '2048']);
 });

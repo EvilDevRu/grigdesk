@@ -346,7 +346,8 @@
     "web/src/stores/ui.ts": {
       "id": "ui",
       "state": {
-        "taskId": null
+        "taskId": null,
+        "taskWindowMoving": false
       }
     }
   },

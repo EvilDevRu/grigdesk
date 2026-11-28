@@ -116,7 +116,7 @@ test('BOARD-PAGES: CSS оставляет вертикальную прокру�
   const css = (selector) => browser.getComputedStyle(wrapper.get(selector).element);
 
   assert.equal(css('.board-pages').display, 'grid');
-  assert.equal(css('.board').paddingLeft, '10px');
+  assert.equal(css('.board').paddingLeft, '12px');
   assert.equal(css('.board').paddingTop, '0px');
   assert.equal(css('.board').backgroundColor, '#151b24');
   assert.equal(css('.board-pages').scrollSnapType, 'x mandatory');

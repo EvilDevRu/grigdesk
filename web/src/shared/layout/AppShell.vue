@@ -1393,7 +1393,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 
 /* На узком экране сводка открывается целиком: имя исполнителя и каждая панель
    доступны без горизонтальной прокрутки и обрезанных сенсорных кнопок. */
-@media (max-width: 1100px) {
+@media (max-width: 1100px), (max-width: 1200px) and (pointer: coarse) {
   .tb-slot { flex: 1; }
   .topbar :deep([data-shell-status-trigger]) { margin-left: 0; }
   .shell-status-panel .status {

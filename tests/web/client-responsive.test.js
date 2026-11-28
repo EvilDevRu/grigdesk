@@ -344,7 +344,7 @@ test('Android: клавиатура не сдвигает иконки, док �
     assert.equal(frame.dockTopOffset, 0);
     assert.equal(frame.dockRightOffset, 0);
     assert.equal(frame.dockBottomOffset, 0);
-    assert.equal(frame.actionHeight, 36);
+    assert.equal(frame.actionHeight, 44);
     assert.ok(frame.rails.every((rail) => rail.scrollbar === 'none' && rail.gutter === 0));
   }
 

@@ -278,7 +278,7 @@ test('типы исполнителей в настоящих настройка
       const lastTurn = '[data-testid="provider-last-turn-tokens"]';
 
       assert.ok(browser.document.querySelector('[data-context="topbar-popover-refresh"]'));
-      assert.equal(browser.document.querySelector(lastTurn), null);
+      assert.ok(browser.document.querySelector(lastTurn) === null);
       assert.doesNotMatch(browser.document.body.textContent, /Прежняя ошибка npm/u);
 
       globalThis.__typesShellSse('providers-usage', {

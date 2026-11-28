@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { compilePipelineView } from './helpers/pipeline-view.js';
+import { trackerMetadata } from './helpers/trackerCard.js';
 
 process.env.NODE_ENV = 'test';
 
@@ -163,6 +164,19 @@ async function mountScenario(t, {
 
       if (url === '/api/tasks?sources=1') {
         return { tasks };
+      }
+
+      if (url === '/api/graph-workflows/runs') {
+        return { runs: [], nextCursor: null };
+      }
+
+      if (url === '/api/trackers') {
+        return external ? trackerMetadata('fixture-a') : {
+          drivers: [],
+          activeIds: [],
+          externalId: null,
+          revision: 0,
+        };
       }
 
       const graphMatch = url.match(/^\/api\/tasks\/(\d+)\/graph$/u);
@@ -398,9 +412,11 @@ test('карточки конвейера различают три состоя
     boardLoads: 1,
     getCalls: [
       '/api/tasks?sources=1',
+      '/api/graph-workflows/runs',
       '/api/tasks/101/graph',
       '/api/tasks/202/graph',
       '/api/tasks/303/graph',
+      '/api/trackers',
     ],
   });
 });

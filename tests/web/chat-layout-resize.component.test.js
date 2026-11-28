@@ -396,7 +396,7 @@ test('раскладка чата: JS и CSS считают одни и те ж�
   // После удаления floating panel у полноразмерного composer остались один минимум и
   // один device-key; legacy key здесь даже не читается.
   assert.match(layout, /const COMPOSER_MIN = 36;/);
-  assert.match(fields, /data-role='chat-composer'\][^{]*\{[^}]*min-height: 36px;/);
+  assert.match(fields, /data-role='chat-composer'\][^{]*\{[^}]*min-height: var\(--composer-min, 36px\);/);
   assert.match(
     fields,
     /data-role='chat-composer'\]:focus-visible\s*\{[^}]*box-shadow:\s*none;/,

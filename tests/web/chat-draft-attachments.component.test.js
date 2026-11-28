@@ -247,7 +247,7 @@ test('в истории картинка заменяет скелетон на 
   await thumbnail.get('img').trigger('load');
 
   assert.equal(wrapper.findAll('.m-atts [data-ui-skeleton]').length, 1);
-  assert.equal(wrapper.get('.attachment-thumbnail').element, frame);
+  assert.ok(wrapper.get('.attachment-thumbnail').element === frame);
   assert.equal(thumbnail.get('img').classes('is-ready'), true);
   assert.equal(thumbnail.attributes('aria-description'), undefined);
 

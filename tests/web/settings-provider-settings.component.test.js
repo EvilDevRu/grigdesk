@@ -154,7 +154,7 @@ test('карточка Qwen предлагает обновить и удали�
   assert.deepEqual(request?.body, { action: 'uninstall' });
   assert.match(h.wrapper.text(), /Harness удалён из GrigDesk/u);
   assert.ok(button('Установить'));
-  assert.equal(button('Удалить программу'), undefined);
+  assert.ok(!button('Удалить программу'));
 });
 
 test('карточка GLM объясняет выбор внешнего Harness и отказ установки по допуску', async (t) => {

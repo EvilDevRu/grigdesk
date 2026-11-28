@@ -230,6 +230,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ github.sha }}
+          fetch-depth: 0
       - name: Версия Node из manifest
         id: node_runtime
         run: |

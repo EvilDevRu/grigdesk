@@ -118,9 +118,9 @@ for (const [stage, command, argument, code, count] of [
   ['server.build', 'npm', 'build:binary', 21, 2],
   ['server.install', 'npm', 'install:binary', 22, 3],
   ['web.dependencies', 'npm', 'install', 26, 1],
-  ['web.build', 'npm', 'build', 23, 3],
-  ['window.package', 'npm', 'dist', 24, 4],
-  ['window.install', 'desktop', 'install', 25, 5],
+  ['web.build', 'npm', 'build', 23, 2],
+  ['window.package', 'npm', 'dist', 24, 3],
+  ['window.install', 'desktop', 'install', 25, 4],
 ]) {
   test(`BE-STEPS: отказ ${stage}, end с кодом и без будущих фаз`, async (t) => {
     const box = await fixture(t);

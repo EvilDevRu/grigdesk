@@ -340,6 +340,8 @@ test('LIST-MEMO-01: копия строк сохраняет DOM, видимые
   assert.equal(wrapper.find('.mdl').classes('brand'), false);
   assert.equal(wrapper.find('.row').element.style.getPropertyValue('--prov').trim(), '');
   await wrapper.find('.row-hit').trigger('click');
+  assert.equal(f.state.activeId, row.id);
+  await wrapper.setProps({ selectedId: f.state.activeId });
   await settle();
   assert.equal(wrapper.find('.row').classes().includes('cur'), true);
   await wrapper.find('.row-hit').trigger('dblclick');

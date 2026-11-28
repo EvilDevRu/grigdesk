@@ -137,7 +137,7 @@ test('ключ, режим, права и cwd меняют binding, а identity 
     deepseekBin: path.join(f.root, 'generation-b', 'deepseek'),
   }, {}), security, 'identity сборки не входит в профиль прав');
   assert.notEqual(await binding.securityProfile(f.config, { blockDirectSsh: false }), security, 'SSH');
-  assert.notEqual(await binding.securityProfile(f.config, { blockDirectDb: true }), security, 'БД');
+  assert.notEqual(await binding.securityProfile(f.config, { allowDirectDb: true }), security, 'БД');
 
   const legacyFingerprint = createHash('sha256').update(JSON.stringify({
     profile: 'grigdesk-glm-profile-v3',
@@ -297,9 +297,9 @@ test('capability binding GLM видна чату', async (t) => {
   const binding = await chat.bindings.read('glm-chat');
 
   assert.equal(response.statusCode, 200, response.body);
-  assert.deepEqual(f.adapter.workdir, { switch: 'reseed', roots: 'single' });
+  assert.deepEqual(f.adapter.workdir, { switch: 'reseed', roots: 'multi' });
   assert.ok(binding.sessionId);
   assert.match(binding.authProfileId, /^glm-env-key:[a-f0-9]{16}$/u);
-  assert.match(binding.securityProfile, /^grigdesk-glm-profile-v3:[a-f0-9]{64}$/u);
+  assert.match(binding.securityProfile, /^grigdesk-glm-profile-v4:[a-f0-9]{64}$/u);
   assert.equal(binding.cwdRealpath, await fs.realpath(f.root));
 });

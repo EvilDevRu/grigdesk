@@ -369,7 +369,7 @@ test('Мастер QwenCloud предлагает действия со ссыл
   assert.ok(select);
   assert.equal(select.value, 'saved-key');
   assert.match(select.textContent, /sk-sp-…6789/u);
-  assert.equal(dialog.querySelector('form input[type="password"]'), null);
+  assert.ok(dialog.querySelector('form input[type="password"]') === null);
 
   const connect = findButton('Подключить');
 
@@ -392,7 +392,7 @@ test('Мастер QwenCloud предлагает действия со ссыл
   assert.match(dialog.querySelector('form [role="alert"]').textContent, /API-ключ одной строкой/u);
 
   await enterKey(newKey);
-  assert.equal(dialog.querySelector('form [role="alert"]'), null);
+  assert.ok(dialog.querySelector('form [role="alert"]') === null);
   connect.click();
   await h.flushPromises();
 

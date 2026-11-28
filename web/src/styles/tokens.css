@@ -222,6 +222,19 @@ html:root[data-ui-android] {
   }
 }
 
+/* Подключение и готовый экран используют одинаковую высоту двух рядов чата. */
+@media (width > 1024px), (min-width: 900px) and (height > 600px) {
+  [data-ui-chat-layout] {
+    --chat-head-row-h: max(36px, var(--toolbar-control-h));
+    --chat-head-block-padding: 4px;
+    --chat-head-h: calc(2 * var(--chat-head-row-h) + 13px);
+  }
+
+  :root[data-ui-touch]:not([data-ui-android]) [data-ui-chat-layout] {
+    --chat-head-row-h: calc(var(--toolbar-control-h) + 4px);
+  }
+}
+
 /* Узкое окно настроек использует те же площадки, что и сенсорный интерфейс. */
 @media (max-width: 600px) {
   [data-role='settings-modal'] {

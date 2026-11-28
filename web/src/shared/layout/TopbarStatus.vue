@@ -48,7 +48,7 @@ watch(compact, () => {
 });
 
 onMounted(() => {
-  media = window.matchMedia('(max-width: 1100px)');
+  media = window.matchMedia('(max-width: 1100px), (max-width: 1200px) and (pointer: coarse)');
   media.addEventListener('change', update);
   update();
 });

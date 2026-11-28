@@ -443,7 +443,7 @@ async function copyPath(value: string) {
   display: grid;
   gap: 8px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 10px var(--page-gutter);
 }
 
 .sandbox-card__body > * {
