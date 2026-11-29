@@ -111,7 +111,9 @@ if (part === 'web-env') {
     if (stage.id === 'mac-web-tests') {
       stage.group = 'mac-check';
       stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1',
-        '--test-name-pattern=MD-MERGE', 'tests/web/board-multi-source.test.js'];
+        'tests/web/board-multi-source.test.js', 'tests/web/board-timer-hold.test.js',
+        'tests/web/tracker-multi-personal.test.js', 'tests/web/tracker-multi-target.test.js',
+        'tests/server/plugin-install-service-recovery.test.js'];
     }
   }
 }
