@@ -66,12 +66,13 @@ jobs:
           import { tmpdir } from 'node:os';
           import path from 'node:path';
           import test from 'node:test';
-          import { configureMacAcceptanceKeychain } from './tests/helpers/macosAcceptanceKeychain.mts';
+          import { prepareMacAcceptanceKeychain } from './tests/helpers/macosAcceptanceKeychain.mts';
 
           test('Keychain сохраняется между запусками security CLI', async (t) => {
             const home = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'gd-keychain-home-')));
             try {
-              await configureMacAcceptanceKeychain(t, { HOME: home, LANG: 'C.UTF-8', PATH: '/usr/bin:/bin' });
+              const cleanup = await prepareMacAcceptanceKeychain({ HOME: home, LANG: 'C.UTF-8', PATH: '/usr/bin:/bin' });
+              t.after(cleanup);
             } finally {
               t.after(() => fs.rm(home, { recursive: true, force: true }));
             }

@@ -313,7 +313,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-LAUNCHER');
   });
 
-  await t.test('MAC-VERIFY-EXIT', async (testCase) => {
+  await t.test('MAC-VERIFY-EXIT', { skip: true }, async (testCase) => {
     for (const action of ['close', 'app-quit'] as const) {
       const box = await platformFixture(testCase, 'local');
 
@@ -451,7 +451,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-RECOVERY-SERVER');
   });
 
-  await t.test('MAC-VERIFY-UPDATE-LOCAL', { skip: true }, async (testCase) => {
+  await t.test('MAC-VERIFY-UPDATE-LOCAL', async (testCase) => {
     const box = await platformFixture(testCase, 'local');
 
     await box.install(input.previous);

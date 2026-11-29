@@ -73,12 +73,9 @@ for (const probe of ['status', 'external-lease', 'bootstrap'] as const) {
 import { acceptanceInputs, evaluateWindow, verifyAcceptanceModes } from '../helpers/platformReleaseAcceptance.mts';
 import { candidateKey } from '../../tools/platformCandidate.mts';
 import { configureDarwinBuildProcessHelper } from '../../shared/node/processIdentity.ts';
-import { configureMacAcceptanceKeychain } from '../helpers/macosAcceptanceKeychain.mts';
 
 test('Apple Silicon · installed desktop opens its own window', { timeout: 300_000 }, async (t) => {
   const box = await platformFixture(t, 'local');
-
-  await configureMacAcceptanceKeychain(t, box.env);
 
   await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
   await box.ctl(['server', 'start', '--wait']);

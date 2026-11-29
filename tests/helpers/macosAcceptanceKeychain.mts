@@ -1,18 +1,21 @@
+import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import type { TestContext } from 'node:test';
+import { promisify } from 'node:util';
 
-import { execute } from './platformReleaseAcceptance.mts';
+const execute = promisify(execFile);
 
 /**
  * Даёт двум ad-hoc поколениям один синтетический ключ Keychain на одноразовом runner.
  * Список и default восстанавливаются после завершения всех установленных окон.
  */
-export async function configureMacAcceptanceKeychain(t: TestContext, env = process.env): Promise<void> {
-  if (process.platform !== 'darwin' || process.env.GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC !== '1') {
-    return;
+export async function prepareMacAcceptanceKeychain(env: NodeJS.ProcessEnv): Promise<() => Promise<void>> {
+  const home = env.HOME;
+
+  if (process.platform !== 'darwin' || process.env.GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC !== '1'
+    || !home || home === process.env.HOME || await fs.realpath(home) !== home) {
+    throw new Error('candidate_keychain_private_home_required');
   }
 
   /**
@@ -30,15 +33,13 @@ export async function configureMacAcceptanceKeychain(t: TestContext, env = proce
         return '';
       }
 
-      if (args[0] === 'default-keychain' && !args.includes('-s')) {
-        console.error('Диагностика чтения default keychain', failure.code, failure.stderr?.trim());
-      }
-
       throw new Error(`candidate_keychain_${args[0]}_failed`);
     }
   };
-  await fs.mkdir(path.join(env.HOME!, 'Library', 'Keychains'), { recursive: true, mode: 0o700 });
-  await fs.mkdir(path.join(env.HOME!, 'Library', 'Preferences'), { recursive: true, mode: 0o700 });
+  const keychains = path.join(home, 'Library', 'Keychains');
+
+  await fs.mkdir(keychains, { recursive: true, mode: 0o700 });
+  await fs.mkdir(path.join(home, 'Library', 'Preferences'), { recursive: true, mode: 0o700 });
   const listed = await security(['list-keychains', '-d', 'user']);
   const current = await security(['default-keychain', '-d', 'user'], true);
   const searchList = Array.from(listed.matchAll(/^\s*"([^"\n]+)"\s*$/gmu), (match) => match[1]!);
@@ -48,12 +49,12 @@ export async function configureMacAcceptanceKeychain(t: TestContext, env = proce
     throw new Error('candidate_keychain_restore_state_invalid');
   }
 
-  const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'gd-keychain-')));
+  const directory = await fs.mkdtemp(path.join(keychains, 'candidate-'));
   const file = path.join(directory, 'candidate.keychain-db');
   const password = randomBytes(24).toString('hex');
   let created = false;
 
-  t.after(async () => {
+  const cleanup = async () => {
     try {
       if (created) {
         await security(['default-keychain', '-d', 'user', '-s', ...(defaultKeychain ? [defaultKeychain] : [])]);
@@ -63,27 +64,32 @@ export async function configureMacAcceptanceKeychain(t: TestContext, env = proce
     } finally {
       await fs.rm(directory, { recursive: true, force: true });
     }
-  });
+  };
 
-  await security(['create-keychain', '-p', password, file]);
-  created = true;
-  await security(['unlock-keychain', '-p', password, file]);
-  await security(['set-keychain-settings', file]);
-  await security(['list-keychains', '-d', 'user', '-s', file]);
-  await security(['default-keychain', '-d', 'user', '-s', file]);
+  try {
+    await security(['create-keychain', '-p', password, file]);
+    created = true;
+    await security(['unlock-keychain', '-p', password, file]);
+    await security(['set-keychain-settings', file]);
+    await security(['list-keychains', '-d', 'user', '-s', file]);
+    await security(['default-keychain', '-d', 'user', '-s', file]);
 
-  if ((await security(['default-keychain', '-d', 'user'])).trim() !== JSON.stringify(file)) {
-    throw new Error('candidate_keychain_wrong_fixture_home');
-  }
-
-  // Открытый ACL действует лишь для сгенерированных данных теста на одноразовой ВМ.
-  const token = randomBytes(32).toString('base64');
-
-  for (const name of ['GrigDesk', 'grigdesk-desktop', 'Chromium', 'Electron']) {
-    for (const account of [name, name + ' Key']) {
-      await security([
-        'add-generic-password', '-a', account, '-s', name + ' Safe Storage', '-w', token, '-A', file,
-      ]);
+    if ((await security(['default-keychain', '-d', 'user'])).trim() !== JSON.stringify(file)) {
+      throw new Error('candidate_keychain_wrong_fixture_home');
     }
+
+    // Открытый ACL действует лишь для сгенерированных данных теста на одноразовой ВМ.
+    const token = randomBytes(32).toString('base64');
+
+    for (const [service, account] of [['GrigDesk Safe Storage', 'GrigDesk'], ['Chromium Safe Storage', 'Chromium']]) {
+      await security(['add-generic-password', '-a', account!, '-s', service!, '-w', token, '-A', file]);
+    }
+
+    return cleanup;
+  } catch (error) {
+    await cleanup().catch((cleanupError: unknown) => {
+      throw new AggregateError([error, cleanupError], 'candidate_keychain_setup_cleanup_failed');
+    });
+    throw error;
   }
 }

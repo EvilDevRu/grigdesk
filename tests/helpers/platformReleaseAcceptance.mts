@@ -17,6 +17,7 @@ import { updateProcessAlive } from '../../shared/node/installedServer.ts';
 import { configureDarwinBuildProcessHelper } from '../../shared/node/processIdentity.ts';
 import { readUpdateProcess } from '../../shared/node/updateProcessOwner.ts';
 import { removePrivateTree } from '../../shared/node/files.ts';
+import { prepareMacAcceptanceKeychain } from './macosAcceptanceKeychain.mts';
 
 export const execute = promisify(execFile);
 
@@ -181,6 +182,7 @@ export async function platformFixture(t: TestContext, mode: Mode) {
     env: overrides ? { ...env, ...overrides } : env,
   });
   let windowProcess: ReturnType<typeof spawn> | null = null;
+  let cleanupKeychain: (() => Promise<void>) | undefined;
 
   t.after(async () => {
     if (process.platform === 'darwin') {
@@ -218,7 +220,11 @@ export async function platformFixture(t: TestContext, mode: Mode) {
       await ctl(['server', 'stop']);
     }
 
-    await removePrivateTree(homeRoot);
+    try {
+      await cleanupKeychain?.();
+    } finally {
+      await removePrivateTree(homeRoot);
+    }
   });
 
   /**
@@ -256,11 +262,15 @@ export async function platformFixture(t: TestContext, mode: Mode) {
    * Вызовы через renderer идут по тому же origin, что кнопка обновления.
    */
   async function openWindow() {
+    if (process.platform === 'darwin' && process.env.GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC === '1') {
+      cleanupKeychain ??= await prepareMacAcceptanceKeychain(env);
+    }
+
     const logFile = path.join(homeRoot, 'window.log');
     const log = await fs.open(logFile, 'a', 0o600);
     const args = ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${debugPort}`];
 
-    if (process.platform === 'darwin' && process.env.GRIGDESK_DIAG_REAL_KEYCHAIN !== '1') {
+    if (process.platform === 'darwin' && !cleanupKeychain) {
       // An ad-hoc signed test app can wait for an interactive Keychain grant.
       args.push('--use-mock-keychain');
     }
