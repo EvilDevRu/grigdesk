@@ -90,15 +90,18 @@ function commonName(text: string): Buffer {
 }
 
 /**
- * Самоподписанный сертификат устройства: EC P-256, ECDSA-SHA256, CN — имя устройства.
- * Мобильный вход узнаёт устройство по отпечатку, поэтому цепочка и расширения не нужны.
+ * Выпускает самоподписанный сертификат P-256 с именованной кривой и ECDSA-SHA256.
+ * Прямой вход проверяет отпечаток полного сертификата сервера или устройства.
  */
 export function selfSignedCertificate(
   name: string,
   now = new Date(),
   days = 3650,
 ): DeviceCertificate {
-  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const { privateKey, publicKey } = generateKeyPairSync('ec', {
+    namedCurve: 'prime256v1',
+    paramEncoding: 'named',
+  });
   const serial = randomBytes(16);
   const algorithm = sequence(objectId('1.2.840.10045.4.3.2'));
 

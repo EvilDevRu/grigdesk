@@ -4,7 +4,7 @@ import { createPrivateKey, randomBytes, X509Certificate } from 'node:crypto';
 import path from 'node:path';
 
 import type { DeviceIdentity, IdentityStore } from '../../shared/desktop/deviceIdentity.ts';
-import { selfSignedCertificate } from './selfSignedCert.ts';
+import { selfSignedCertificate } from '../../shared/node/selfSignedCert.ts';
 
 export type SafeStorageLike = {
   isEncryptionAvailable(): boolean;

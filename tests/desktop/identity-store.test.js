@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { electronSealer, sealedIdentity } from '../../desktop/src/identity.ts';
-import { selfSignedCertificate } from '../../desktop/src/selfSignedCert.ts';
+import { selfSignedCertificate } from '../../shared/node/selfSignedCert.ts';
 
 const storage = {
   isEncryptionAvailable: () => true,

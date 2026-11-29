@@ -4,7 +4,7 @@ import tls from 'node:tls';
 import { once } from 'node:events';
 import test from 'node:test';
 
-import { selfSignedCertificate } from '../../desktop/src/selfSignedCert.ts';
+import { selfSignedCertificate } from '../../shared/node/selfSignedCert.ts';
 
 test('DC-01: сертификат подписан своим ключом, CN и P-256 сохранены', () => {
   const pair = selfSignedCertificate('Компьютер тест');

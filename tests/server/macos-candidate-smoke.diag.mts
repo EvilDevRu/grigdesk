@@ -192,13 +192,8 @@ test('Apple Silicon · installed desktop pairs to a remote server over TLS', { t
   const remote = await platformFixture(t, 'remote');
   const server = await platformFixture(t, 'server');
   const address = '127.0.0.1:' + await freeAcceptancePort();
-  const { selfSignedCertificate } = await import('../../desktop/src/selfSignedCert.ts');
-  const mobile = path.join(server.dataHome, 'mobile');
-  const serverIdentity = selfSignedCertificate('GrigDesk diagnostic server');
+  const { selfSignedCertificate } = await import('../../shared/node/selfSignedCert.ts');
 
-  await fs.mkdir(mobile, { mode: 0o700 });
-  await fs.writeFile(path.join(mobile, 'brain-key.pem'), serverIdentity.key, { mode: 0o600 });
-  await fs.writeFile(path.join(mobile, 'brain-cert.pem'), serverIdentity.cert, { mode: 0o600 });
   await fs.appendFile(path.join(server.dataHome, '.env'),
     `GRIGDESK_CLIENT_LISTEN=${address}\nGRIGDESK_CLIENT_ADDRESS=${address}\n`);
   await server.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);

@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { selfSignedCertificate } from '../../../../shared/node/selfSignedCert.ts';
 import { MobileInputError } from './errors.ts';
 import { privateWrite, serialized } from './files.ts';
 
@@ -144,7 +145,13 @@ export function ensureBrainIdentity(directory: string) {
       return existing;
     }
 
-    const identity = await generate(directory, 'grigdesk-brain');
+    const pair = selfSignedCertificate('grigdesk-brain');
+    const identity = {
+      keyPem: pair.key,
+      certPem: pair.cert,
+      privateKey: createPrivateKey(pair.key),
+      fp: fingerprintOf(pair.cert),
+    };
 
     await privateWrite(keyFile, identity.keyPem);
     await privateWrite(certFile, identity.certPem);
