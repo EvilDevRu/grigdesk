@@ -97,5 +97,5 @@ if [ "$target" = linux-x64 ]; then
             CANDIDATE_PUBLIC_KEY_B64="$public_key" "$@"
     ' bash "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$CANDIDATE_PUBLIC_KEY_B64" "${verify[@]}" < "$scratch/verify.js"
 else
-    "${verify[@]}" < "$scratch/verify.js"
+    /opt/homebrew/opt/coreutils/bin/gtimeout 24m "${verify[@]}" < "$scratch/verify.js"
 fi
