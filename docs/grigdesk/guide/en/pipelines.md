@@ -72,6 +72,7 @@ unavailability keeps the existing runtime pin.
 
 On macOS, pending cleanup after Stop blocks gate decisions, stage changes, and
 closing the attempt. Finish cleaning up the worktree first.
+Stop waits for confirmation that both the orchestrator and the stage executor have exited.
 
 The toggle affects only the manual launch from the task card: Telegram rule
 auto-launches and bulk start work as before. The enabled toggle (default) keeps the

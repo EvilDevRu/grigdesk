@@ -89,6 +89,7 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 	if err := run.checkPhysical(call); err != nil {
 		return host.ProcessResult{}, adapterError(4, err.Error())
 	}
+	wrapped := run.External != nil && call.path == run.External.Bin
 	call.path, call.args = run.External.command(call.path, call.args)
 	logs, err := run.openLogs(provider)
 	if err != nil {
@@ -105,6 +106,10 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 		files = []*os.File{nil, nil, nil, nil, token}
 	}
 	env = append(run.External.withEnvironment(env), call.env...)
+	if runtime.GOOS == "darwin" && wrapped && call.deferred {
+		// The trusted lease helper reads ownership before launching the CLI.
+		env = append(env, "FACTORY_CONTROL_ROOT="+run.Store.ControlDir)
+	}
 	ctx := run.context
 	if ctx == nil {
 		ctx = context.Background()
@@ -170,11 +175,6 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 		}
 		return confirmRestart()
 	}
-	defer func() {
-		if unregister != nil {
-			_ = unregister()
-		}
-	}()
 	var destination io.Writer = logs.events
 	var wire *kimiWire
 	if call.wireHome != "" {
@@ -191,6 +191,10 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 		Timeout: run.Timeout, Limit: 128 * 1024, Owned: true, RecordOwner: recordOwner, BeforePermit: beforePermit,
 	})
 	stopProgress()
+	// На Darwin запись нужна серверу для владения сессией после сбоя оркестратора.
+	if unregister != nil && (runtime.GOOS != "darwin" || result.OwnedTreeClosed) {
+		defer func() { _ = unregister() }()
+	}
 	if wire != nil {
 		wire.close()
 	}

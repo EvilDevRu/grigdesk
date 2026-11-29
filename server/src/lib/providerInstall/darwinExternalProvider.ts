@@ -8,7 +8,9 @@ import {
   signalDarwinBuildMember, type DarwinProcessIdentity,
 } from '../../../../shared/node/processIdentity.ts';
 import { privateRuntimeDirectory, syncRuntimeDirectory, writeRuntimeJson } from '../../binary/leases.ts';
-import { readDarwinControlText, readDarwinRunnerBinding, type DarwinRunnerBinding } from '../factoryDarwinRunnerState.ts';
+import {
+  readDarwinControlText, readDarwinGoRunnerBinding, readDarwinRunnerBinding, type DarwinRunnerBinding,
+} from '../factoryDarwinRunnerState.ts';
 import { inspectDarwinSession } from '../factoryDarwinSessions.ts';
 
 export interface DarwinProviderIdentity {
@@ -142,6 +144,21 @@ export async function reserveDarwinExternalProvider(owner: DarwinProcessIdentity
 
   if (!path.isAbsolute(control) || !/^[1-9][0-9]{0,18}$/u.test(task)) {
     throw new Error('darwin_external_provider_scope_invalid');
+  }
+
+  // Go уже выдал этому helper собственную сессию. Его CLI остаётся в ней
+  // и проверяется вместе с ней. Отдельная запись нужна при новой сессии CLI.
+  if (owner.pid === owner.sid) {
+    const binding = await readDarwinGoRunnerBinding(control, task);
+
+    if (!binding || binding.stage !== stage || binding.runId !== run || binding.epoch !== epoch
+      || binding.attempt !== process.env.FACTORY_RUN_ATTEMPT || binding.pid !== owner.pid
+      || binding.pgid !== owner.pgid || binding.parent !== owner.ppid || binding.starttime !== owner.starttime
+      || binding.bootId !== await readDarwinBootId()) {
+      throw new Error('darwin_external_provider_scope_invalid');
+    }
+
+    return null;
   }
 
   const runner = await readDarwinRunnerBinding(control, task);

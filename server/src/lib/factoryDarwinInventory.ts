@@ -4,7 +4,9 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 
 import { canonicalJson } from '../../../shared/lib/canonicalJson.ts';
-import { readDarwinBootId, readDarwinFactoryOwnerState } from '../../../shared/node/processIdentity.ts';
+import {
+  readDarwinBootId, readDarwinFactoryOwnerState, readDarwinProcessIdentity,
+} from '../../../shared/node/processIdentity.ts';
 import {
   FACTORY_TASK_ID, type FactoryCleanupAction, type FactoryOwnershipRow, type FactoryOwnershipSnapshot,
 } from '../../../shared/runtime/factoryOwnership.ts';
@@ -12,8 +14,10 @@ import {
 import { readDarwinLaunchRecords, type DarwinLaunchRecord } from './factoryDarwinLaunch.ts';
 import { hasPendingDarwinProfileChannel } from './factoryDarwinChannelState.ts';
 import { verifyDarwinOwnershipRoots, type OwnershipPaths } from './factoryDarwinOwnershipRoots.ts';
-import { readDarwinRunnerBinding, readDarwinControlText, hasDarwinRunnerMarker, matchesDarwinRunnerScope }
-  from './factoryDarwinRunnerState.ts';
+import {
+  readDarwinRunnerBinding, readDarwinGoRunnerBinding, readDarwinControlText,
+  hasDarwinRunnerMarker, matchesDarwinRunnerScope,
+} from './factoryDarwinRunnerState.ts';
 import type { DarwinRunnerBinding } from './factoryDarwinRunnerState.ts';
 import { inspectDarwinSession } from './factoryDarwinSessions.ts';
 import { parsePipeline } from './pipelineParse.ts';
@@ -38,7 +42,7 @@ interface TaskInventory {
 
 const taskNames = {
   registry: /^t([1-9][0-9]{0,18})\.pipeline$/u,
-  runner: /^t([1-9][0-9]{0,18})\.active(?:\.(?:pending|scope))?$/u,
+  runner: /^t([1-9][0-9]{0,18})\.(?:active(?:\.(?:pending|scope))?|go\.json)$/u,
   finalization: /^t([1-9][0-9]{0,18})\.json$/u,
   transaction: /^t([1-9][0-9]{0,18})$/u,
   channel: /^t([1-9][0-9]{0,18})$/u,
@@ -161,8 +165,12 @@ async function activeTransaction(control: string, task: string, attempt: string)
   if (active !== null) {
     const id = transactionPointer.exec(active)?.[1];
 
-    if (!id || `a_${id.slice(3, 35)}` !== attempt
-      || await readProjection(path.join(directory, `${id}.begin-intent.json`), 16384) === null) {
+    if (!id || `a_${id.slice(3, 35)}` !== attempt) {
+      throw new Error('factory_transaction_pointer_invalid');
+    }
+
+    if (await readProjection(path.join(directory, `${id}.begin-intent.json`), 16384) === null
+      && await pendingGoTransaction(path.join(directory, id)) === null) {
       throw new Error('factory_transaction_pointer_invalid');
     }
 
@@ -170,6 +178,30 @@ async function activeTransaction(control: string, task: string, attempt: string)
   }
 
   return hasPendingBegin(directory, task);
+}
+
+/** Прежний Darwin-порт добавляет hash checkpoint в state.env. Go хранит снимки отдельно. */
+async function pendingGoTransaction(directory: string): Promise<boolean | null> {
+  const state = await readProjection(path.join(directory, 'state.env'), 16384);
+  const record = /^SCHEMA=1\nISOLATION=exclusive-worktree-v1\nSTATE=(active|cleaning|completed|stalled)\nCHECKPOINT=(?:0|[1-9][0-9]{0,17})\n(?:REASON=[^\r\n]+\n)?$/u;
+  const phase = state === null ? undefined : record.exec(state)?.[1];
+
+  if (phase === undefined) return null;
+
+  // roots.list создаёт Go вместе с точным scope и baseline до публикации каталога.
+  await hashTransactionInput(directory, 'roots.list');
+
+  if (phase !== 'completed') return true;
+
+  const [baseline, restored] = await Promise.all([
+    hashTransactionInput(directory, 'baseline.tsv'), hashTransactionInput(directory, 'cleanup-final.tsv'),
+  ]);
+
+  if (baseline !== restored || await readDarwinControlText(path.join(directory, 'state.env')) !== state) {
+    throw new Error('factory_transaction_restore_unverified');
+  }
+
+  return false;
 }
 
 export interface DarwinTaskRuntime extends FactoryOwnershipRow {
@@ -213,7 +245,10 @@ async function hasPendingBegin(directory: string, task: string): Promise<boolean
     const txid = proof?.[1] ?? name;
 
     if (name.startsWith('v2-') && !entries.has(`${txid}.begin-intent.json`)) {
-      throw new Error('factory_transaction_orphaned_proof');
+      const pending = !proof && txidPattern.test(txid) ? await pendingGoTransaction(path.join(directory, txid)) : null;
+
+      if (pending === null) throw new Error('factory_transaction_orphaned_proof');
+      if (pending) return true;
     }
   }
 
@@ -490,12 +525,28 @@ async function inspectOrchestrator(records: DarwinLaunchRecord[], projectedPid: 
 
   const record = records[0]!;
 
-  if (record.phase !== 'registered' || !record.process
-    || projectedPid && projectedPid !== String(record.process.pid)) {
+  if (record.phase !== 'registered' || !record.process) {
     return 'unknown';
   }
 
-  const { state } = await inspectDarwinSession(record.process);
+  const { state, members } = await inspectDarwinSession(record.process);
+  const childPid = projectedPid && projectedPid !== String(record.process.pid) ? Number(projectedPid) : null;
+
+  if (childPid !== null) {
+    const child = members.find((row) => row.pid === childPid && row.ppid === record.process!.pid
+      && row.pgid === record.process!.pgid);
+
+    if (state !== 'alive' || !child || String(child.pid) !== projectedPid
+      || readDarwinFactoryOwnerState(child.pid, record.task) !== 'alive') {
+      return 'unknown';
+    }
+
+    const actual = await readDarwinProcessIdentity(child.pid);
+
+    return actual.state === 'alive' && actual.identity.starttime === child.starttime
+      && actual.identity.ppid === child.ppid && actual.identity.pgid === child.pgid
+      && actual.identity.sid === record.process.sid ? 'alive' : 'unknown';
+  }
 
   if (state === 'alive') {
     return readDarwinFactoryOwnerState(record.process.pid, record.task) === 'alive' ? 'alive' : 'unknown';
@@ -546,6 +597,7 @@ export async function inspectDarwinTaskRuntime(paths: OwnershipPaths, task: stri
       : await inspectOrchestrator(current, trusted ? registry?.ORCH_PID ?? '' : null);
     const beforeFork = await hasDarwinRunnerMarker(paths.factoryControlDir, task, 'pending');
     const binding = await readDarwinRunnerBinding(paths.factoryControlDir, task);
+    const go = await readDarwinGoRunnerBinding(paths.factoryControlDir, task);
     const scoped = binding && trusted && !conflicting && launch?.phase === 'registered'
       && await matchesDarwinRunnerScope(paths.factoryControlDir, task, binding, launch);
     const boundRunner = scoped ? binding : null;
@@ -553,6 +605,21 @@ export async function inspectDarwinTaskRuntime(paths: OwnershipPaths, task: stri
     let runner = beforeFork ? 'unknown'
       : binding ? (await inspectDarwinSession(binding, undefined, [], boundRunner !== null)).state
       : trusted && orchestrator !== 'unknown' && !orphanScope ? 'dead' : 'unknown';
+
+    if (go) {
+      const exact = trusted && !conflicting && go.attempt === proof?.attempt && go.profile === proof.profile
+        && go.bootId === bootId && launch?.phase === 'registered'
+        && (!binding || binding.pid === go.pid && binding.starttime === go.starttime
+          && binding.runId === go.runId && binding.epoch === go.epoch && binding.stage === go.stage);
+      const session = exact ? await inspectDarwinSession(go, undefined, [], true) : null;
+
+      if (!session || session.state === 'unknown' || beforeFork || orphanScope
+        || session.state === 'alive' && (orchestrator !== 'alive' || String(go.parent) !== registry?.ORCH_PID)) {
+        runner = 'unknown';
+      } else {
+        runner = session.state;
+      }
+    }
     const providers = await readDarwinExternalProviders(paths.factoryControlDir, task, boundRunner);
 
     for (const { row } of providers) {
