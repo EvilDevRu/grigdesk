@@ -56,7 +56,7 @@ jobs:
         if: ${{ inputs.part == 'engine-go' }}
         run: |
           export PATH="/opt/homebrew/opt/bash/bin:$PATH"
-          go -C utilities/factory test -v -count=1 -p=2 -run 'Test(CheckPinnedAttemptDarwin|GateCompetingDecisions|DecisionBusyDarwin|DecisionPendingRuntimeMigration|DecisionStale)$' ./internal/engine
+          go -C utilities/factory test -v -count=1 -p=2 -run 'Test(CheckPinnedAttemptDarwin|GateCompetingDecisions|DecisionBusyDarwin|DecisionPendingRuntimeMigration|DecisionPendingLegacyCleanupDarwin|DecisionStale)$' ./internal/engine
       - name: Проба постоянства Keychain в отдельном HOME
         if: ${{ inputs.part == 'keychain' }}
         run: |

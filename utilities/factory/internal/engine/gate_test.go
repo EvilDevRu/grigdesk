@@ -152,6 +152,48 @@ func TestDecisionPendingRuntimeMigration(t *testing.T) {
 	f.assertGateCommit(t, attempt, before, "approved")
 }
 
+func TestDecisionPendingLegacyCleanupDarwin(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("квитанцию остановки прежнего рантайма читает Darwin")
+	}
+	f := newRouteFixture(t, false)
+	f.expectStart(t, false)
+	attempt := f.attempt(t)
+	before, err := f.store.ReadStage(testTask, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	directory := filepath.Join(f.store.ControlDir, "transaction-finalization")
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		t.Fatal(err)
+	}
+	receipt := filepath.Join(directory, "t"+testTask+".json")
+	digest := strings.Repeat("a", 64)
+	exact := fmt.Sprintf("%d:%s", before.Sequence, before.HeadEventHash)
+	args := gateOptions(attempt, exact, "approved")
+	for _, phase := range []string{"pending", "restored", "synced"} {
+		f.write(t, receipt, fmt.Sprintf(`{"format":1,"task":%q,"attempt":%q,"txid":%q,"baseline":%q,"scope":%q,"phase":%q}`,
+			testTask, attempt, "v2-"+strings.TrimPrefix(attempt, "a_")+"-s1", digest, digest, phase))
+		if err := os.Chmod(receipt, 0600); err != nil {
+			t.Fatal(err)
+		}
+		rc, text := f.run(t, "gate", args...)
+		if phase == "synced" {
+			if rc != 0 {
+				t.Fatalf("закрытая очистка удержала gate: rc=%d %s", rc, text)
+			}
+			break
+		}
+		if rc != 75 || !strings.Contains(text, "FACTORY_ERROR=release_task_cleanup_required\n") {
+			t.Fatalf("очистка %s: rc=%d %s", phase, rc, text)
+		}
+		if after, err := f.store.ReadStage(testTask, attempt); err != nil || after != before {
+			t.Fatalf("отказ изменил cursor: %+v %v", after, err)
+		}
+	}
+	f.assertGateCommit(t, attempt, before, "approved")
+}
+
 func TestDecisionBusyDarwin(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("короткая мутация Darwin использует код занятости сервера")

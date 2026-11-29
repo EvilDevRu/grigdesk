@@ -237,14 +237,20 @@ export async function platformFixture(t: TestContext, mode: Mode) {
    * Сетевые инструменты fixture намеренно не передаются в alias.
    * Installer получает абсолютный source-dir и независимый HOME.
    */
-  async function install(directory: string, options: { dataHome?: string; root?: string } = {}) {
-    const result = await execute('/bin/sh', [path.join(directory, 'grigdesk-install'),
+  function install(directory: string, options: { dataHome?: string; root?: string } = {}) {
+    const operation = execute('/bin/sh', [path.join(directory, 'grigdesk-install'),
       '--yes', '--mode', mode, '--root', options.root ?? root,
       '--data-home', options.dataHome ?? dataHome, '--user-data', profile,
       '--bin-dir', bin, '--applications-dir', appDirectory, '--unit-dir', units,
       '--source-dir', directory], execOptions);
 
-    if (keychain && (!options.root || options.root === root)) {
+    const activeKeychain = keychain;
+
+    if (!activeKeychain || options.root && options.root !== root) {
+      return operation;
+    }
+
+    const authorized = operation.then(async (result) => {
       const job = await state('update/job.json').catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return null;
         throw error;
@@ -256,11 +262,13 @@ export async function platformFixture(t: TestContext, mode: Mode) {
           if (error.code !== 'ENOENT') throw error;
           return macDesktop(job.target.desktop);
         });
-        await keychain.authorize(executable);
+        await activeKeychain.authorize(executable);
       }
-    }
 
-    return result;
+      return result;
+    });
+
+    return Object.assign(authorized, { child: operation.child });
   }
 
   /**
@@ -300,12 +308,8 @@ export async function platformFixture(t: TestContext, mode: Mode) {
     const log = await fs.open(logFile, 'a', 0o600);
     const args = ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${debugPort}`];
 
-    if (process.platform === 'darwin' && process.env.DIAGNOSTIC_PART === 'window') {
-      args.push('--enable-logging=stderr', '--vmodule=*keychain*=2,*os_crypt*=2');
-    }
-
     if (process.platform === 'darwin' && !keychain) {
-      // An ad-hoc signed test app can wait for an interactive Keychain grant.
+      // Локальный тест сохраняет тестовую связку Chromium без диалога доступа.
       args.push('--use-mock-keychain');
     }
 
@@ -325,14 +329,6 @@ export async function platformFixture(t: TestContext, mode: Mode) {
     } catch (error) {
       const logTail = (await fs.readFile(logFile, 'utf8')).slice(-16_384);
 
-      if (process.platform === 'darwin' && process.env.DIAGNOSTIC_PART === 'window') {
-        const result = await execute('/usr/bin/log', ['show', '--last', '3m', '--style', 'compact',
-          '--predicate', 'process == "GrigDesk" AND eventMessage CONTAINS[c] "keychain"'], {
-          timeout: 10_000, maxBuffer: 1_048_576,
-        }).catch(() => null);
-        if (result) console.log(result.stdout.slice(-7000));
-      }
-
       throw new Error(`Не запустилось проверочное окно.\n${logTail}`, { cause: error });
     }
   }
@@ -342,29 +338,44 @@ export async function platformFixture(t: TestContext, mode: Mode) {
    * A different renderer process must expose the same private shell API.
    */
   async function windowEndpoint() {
-    return awaitAcceptance(async () => {
-      const endpoint = 'http://127.0.0.1:' + debugPort + '/json/list';
-      const targets = await (await fetch(endpoint, { signal: AbortSignal.timeout(1000) })).json() as {
-        type: string;
-        url: string;
-        webSocketDebuggerUrl: string;
-      }[];
+    let lastTargets: string[] = [];
+    let lastStatus: number | null = null;
 
-      for (const target of targets) {
-        if (target.type !== 'page' || !/^http:\/\/127\.0\.0\.1:\d+\//u.test(target.url)) {
-          continue;
+    try {
+      return await awaitAcceptance(async () => {
+        const endpoint = 'http://127.0.0.1:' + debugPort + '/json/list';
+        const targets = await (await fetch(endpoint, { signal: AbortSignal.timeout(1000) })).json() as {
+          type: string;
+          url: string;
+          webSocketDebuggerUrl: string;
+        }[];
+
+        lastTargets = targets.map(({ type, url }) => `${type} ${url.split(/[?#]/u)[0]}`);
+
+        for (const target of targets) {
+          if (target.type !== 'page' || !/^http:\/\/127\.0\.0\.1:\d+\//u.test(target.url)) {
+            continue;
+          }
+
+          const probe = await evaluateWindow(target.webSocketDebuggerUrl, `(async () => {
+            const response = await fetch('/__shell/state');
+            const ready = response.ok && Boolean((await response.json()).applicationUpdate);
+            return { status: response.status, ready };
+          })()`).catch(() => null) as { status: number; ready: boolean } | null;
+
+          lastStatus = probe?.status ?? lastStatus;
+
+          if (probe?.ready === true) {
+            return target.webSocketDebuggerUrl;
+          }
         }
 
-        const read = await evaluateWindow(target.webSocketDebuggerUrl,
-          "fetch('/__shell/state').then(r => r.json()).then(s => Boolean(s.applicationUpdate))");
-
-        if (read === true) {
-          return target.webSocketDebuggerUrl;
-        }
-      }
-
-      return null;
-    }, 'candidate_window_start_timeout');
+        return null;
+      }, 'candidate_window_start_timeout');
+    } catch (error) {
+      throw new Error(`candidate_window_start_timeout (${JSON.stringify({ lastTargets, lastStatus })})`,
+        { cause: error });
+    }
   }
 
   /**

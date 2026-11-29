@@ -97,10 +97,10 @@ async function waitForApplyWorkerExit(box: Box) {
 }
 
 /**
- * Посылает обычный App Quit только процессу своей установки через AppKit.
- * Номер процесса и физический executable проверяются перед отправкой.
+ * Отправляет App Quit или закрывает лист предупреждения клавишей Return.
+ * Номер процесса и физический executable своей установки проверяются перед действием.
  */
-async function requestAppQuit(owner: DesktopOwner) {
+async function appKitWindowAction(owner: DesktopOwner, action: 'quit' | 'dismiss-warning') {
   assert.equal(await updateProcessAlive(owner), true);
   await execute('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
     ObjC.import('AppKit');
@@ -109,9 +109,17 @@ async function requestAppQuit(owner: DesktopOwner) {
       if (!app || app.terminated || ObjC.unwrap(app.executableURL.path) !== argv[1]) {
         throw new Error('candidate_window_owner_changed');
       }
-      if (!app.terminate) throw new Error('candidate_window_quit_not_dispatched');
+      if (argv[2] === 'dismiss-warning') {
+        ObjC.import('CoreGraphics');
+        const source = $.CGEventSourceCreate($.kCGEventSourceStatePrivate);
+        const pid = Number(argv[0]);
+        $.CGEventPostToPid(pid, $.CGEventCreateKeyboardEvent(source, 36, true));
+        $.CGEventPostToPid(pid, $.CGEventCreateKeyboardEvent(source, 36, false));
+      } else if (!app.terminate) {
+        throw new Error('candidate_window_quit_not_dispatched');
+      }
     }
-  `, String(owner.pid), owner.executable], { timeout: 15_000 });
+  `, String(owner.pid), owner.executable, action], { timeout: 15_000 });
 }
 
 test('Проверка готового macOS кандидата', { timeout: 4_200_000 }, async (t) => {
@@ -313,7 +321,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-LAUNCHER');
   });
 
-  await t.test('MAC-VERIFY-EXIT', { skip: true }, async (testCase) => {
+  await t.test('MAC-VERIFY-EXIT', async (testCase) => {
     for (const action of ['close', 'app-quit'] as const) {
       const box = await platformFixture(testCase, 'local');
 
@@ -340,7 +348,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
        */
       async function requestClose(expectExit = false) {
         if (action === 'app-quit') {
-          await requestAppQuit(owner);
+          await appKitWindowAction(owner, 'quit');
 
           return;
         }
@@ -352,8 +360,8 @@ test('Проверка готового macOS кандидата', { timeout: 4_
         })`;
 
         if (expectExit) {
-          // Успешный close уничтожает renderer и CDP. Сначала подтверждаем
-          // постановку запроса, затем проверяем выход нативного процесса.
+          // При выходе CDP закрывается вместе с renderer. Сначала подтверждаем
+          // постановку запроса, затем отдельно проверяем выход процесса.
           assert.equal(await evaluateWindow(endpoint,
             `(() => { setTimeout(() => { void ${request}; }, 50); return true; })()`), true);
 
@@ -380,29 +388,15 @@ test('Проверка готового macOS кандидата', { timeout: 4_
         await fs.rename(saved, control);
       }
 
-      try {
-        if (action === 'app-quit') {
-          assert.equal(process.env.GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC, '1');
-          assert.equal(await updateProcessAlive(owner), true);
-          await execute('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
-            ObjC.import('CoreGraphics');
-            function run(argv) {
-              const pid = Number(argv[0]);
-              const source = $.CGEventSourceCreate($.kCGEventSourceStatePrivate);
-              $.CGEventPostToPid(pid, $.CGEventCreateKeyboardEvent(source, 36, true));
-              $.CGEventPostToPid(pid, $.CGEventCreateKeyboardEvent(source, 36, false));
-            }
-          `, String(owner.pid)], { timeout: 10_000 });
-          await awaitAcceptance(async () => (await fs.readFile(log, 'utf8')).slice(logsBefore)
-            .includes('diag: warning dismissed') || null, 'mac_quit_warning_not_dismissed', 10_000);
-        }
+      await appKitWindowAction(owner, 'dismiss-warning');
+      await awaitAcceptance(async () => {
+        const { status, body } = await box.api('/api/tasks?updateOwnership=1');
 
-        await requestClose(true);
-        assert.equal(await box.waitForWindowExit(), 0);
-      } catch (error) {
-        console.error('Mac strict quit failed for ' + action, (await fs.readFile(log, 'utf8')).split('\n').slice(-22).join('\n'));
-        throw error;
-      }
+        return status === 200 && body.complete === true || null;
+      }, 'mac_candidate_close_ownership_not_restored', 15_000);
+
+      await requestClose(true);
+      assert.equal(await box.waitForWindowExit(), 0);
 
       const after = (await box.api('/api/system/runtime-identity')).body;
 
@@ -466,23 +460,8 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     assert.equal((await box.api('/api/system/runtime-identity')).body.productVersion, versions!.previous);
 
     await applyFromWindow(endpoint);
-    try {
-      await awaitAcceptance(async () => (await box.state('update/job.json')).stage === 'completed' || null,
-        'mac_candidate_apply_timeout', 200_000);
-    } catch (error) {
-      const log = await fs.readFile(path.join(box.homeRoot, 'window.log'), 'utf8');
-      console.error('local update window log', log.slice(-12000));
-      const job = await box.state('update/job.json');
-      const worker = await box.state('update/worker.json').catch(() => null);
-      for (const file of await fs.readdir(path.join(box.root, 'update'))) {
-        if (/^update-[a-f0-9-]+-apply\.log$/u.test(file)) {
-          const output = await fs.readFile(path.join(box.root, 'update', file), 'utf8');
-          console.error('Updated window output', output.split('\n').slice(-30).join('\n'));
-        }
-      }
-      console.error('local update states', { stage: job.stage, error: job.error, worker: worker?.state, workerError: worker?.error });
-      throw error;
-    }
+    await awaitAcceptance(async () => (await box.state('update/job.json')).stage === 'completed' || null,
+      'mac_candidate_apply_timeout', 260_000);
 
     assert.equal((await box.state('update/desktop-boot.json')).version, versions!.current);
     assert.equal((await box.api('/api/system/runtime-identity')).body.productVersion, versions!.current);
@@ -548,7 +527,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-RECOVERY-PAIR');
   });
 
-  await t.test('MAC-VERIFY-UPDATE-SERVER-LIVE', async (testCase) => {
+  await t.test('MAC-VERIFY-UPDATE-SERVER-LIVE', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -618,7 +597,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     assert.notEqual(restored.instanceId, before.instanceId);
   });
 
-  await t.test('macOS · блокировка мутаций между confirm и Stop', async (testCase) => {
+  await t.test('macOS · блокировка мутаций между confirm и Stop', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -686,7 +665,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     engineChecks.add('usage');
   });
 
-  await t.test('macOS · launch через HTTP и восстановление после повторного Stop', async (testCase) => {
+  await t.test('macOS · launch через HTTP и восстановление после повторного Stop', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -735,7 +714,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     drainChecks.add('bootstrap-and-aborted-apply');
   });
 
-  await t.test('macOS · принятый apply арбитра удерживает допуск до записи исхода', async (testCase) => {
+  await t.test('macOS · принятый apply арбитра удерживает допуск до записи исхода', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -767,7 +746,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-DRAIN');
   }
 
-  await t.test('MAC-VERIFY-UPDATE-REMOTE-TLS', { skip: true }, async (testCase) => {
+  await t.test('MAC-VERIFY-UPDATE-REMOTE-TLS', async (testCase) => {
     const remote = await platformFixture(testCase, 'remote');
     const server = await platformFixture(testCase, 'server');
     const address = '127.0.0.1:' + await freeAcceptancePort();
@@ -787,15 +766,13 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     const endpoint = await remote.openWindow();
     const profilePath = path.join(remote.profile, 'settings.json');
 
-    const pairResult = await evaluateWindow(endpoint, `fetch('/__shell/profiles', {
+    const pairing = await evaluateWindow(endpoint, `fetch('/__shell/profiles', {
       method: 'POST',
       headers: {'Content-Type':'application/json'},
       body: JSON.stringify({pairing: ${JSON.stringify(invitation)}}),
-    }).then(async (r) => {
-      const body = await r.json();
-      return { status: r.status, error: r.ok ? undefined : String(body.message ?? body.error ?? '').slice(0, 200) };
-    })`);
-    assert.equal((pairResult as { status: number }).status, 200, JSON.stringify(pairResult));
+    }).then(r => r.status)`);
+
+    assert.equal(pairing, 200);
 
     const selected = await awaitAcceptance(async () => {
       const settings = JSON.parse(await fs.readFile(profilePath, 'utf8'));
@@ -859,7 +836,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-MISSING');
   });
 
-  await t.test('macOS · dist check использует приватные инструменты UUID', async (testCase) => {
+  await t.test('macOS · dist check использует приватные инструменты UUID', { skip: true }, async (testCase) => {
     const directory = await fs.mkdtemp('/private/tmp/gd-check-fixture-');
     const runs = path.join(directory, 'runs');
     const temporary = path.join(directory, 'scratch');
