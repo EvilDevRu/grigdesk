@@ -361,7 +361,14 @@ jobs:
           npm --prefix desktop ci --ignore-scripts
           node desktop/node_modules/esbuild/install.js
       - name: Общий прогон web-проверок
-        run: node tools/releasePipeline.mts tools/releaseRecipe.json --groups prepare-web,prepare-build,web
+        run: |
+          mkdir -p -m 700 "$GRIGDESK_PIPELINE_RECEIPTS"
+          console_log="$GRIGDESK_PIPELINE_RECEIPTS/web-console.log"
+          code=0
+          node tools/releasePipeline.mts tools/releaseRecipe.json --groups prepare-web,prepare-build,web \
+            > "$console_log" 2>&1 || code=$?
+          tail -c 16384 "$console_log"
+          exit "$code"
         env:
           GRIGDESK_PIPELINE_LOG: ${{ runner.temp }}/pipeline-receipts/web.log
           GRIGDESK_PIPELINE_RECEIPTS: ${{ runner.temp }}/pipeline-receipts
