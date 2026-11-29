@@ -40,7 +40,7 @@ fi
 
 parts=(previous current)
 if [ "$target" = darwin-arm64 ] && [ "${DIAGNOSTIC_PART:-}" = smoke ]; then
-    parts=(current)
+    parts=(previous)
 fi
 
 for part in "${parts[@]}"; do
@@ -56,9 +56,9 @@ done
 
 rm -f "$key"
 if [ "$target" = darwin-arm64 ] && [ "${DIAGNOSTIC_PART:-}" = smoke ]; then
-    export GRIGDESK_DIAG_CANDIDATE_DIR="$scratch/current/sealed"
+    export GRIGDESK_DIAG_CANDIDATE_DIR="$scratch/previous/sealed"
     export NODE_TEST_MAX_RSS_MB=4096
-    exec /opt/homebrew/opt/coreutils/bin/gtimeout 12m /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap '--test-name-pattern=installed desktop|CLI pairing' tests/server/macos-candidate-smoke.diag.mts
+    exec /opt/homebrew/opt/coreutils/bin/gtimeout 12m /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap '--test-name-pattern=installed desktop|CLI pairing|invalid install paths' tests/server/macos-candidate-smoke.diag.mts
 fi
 
 cat > "$scratch/verify.js" <<'JS'

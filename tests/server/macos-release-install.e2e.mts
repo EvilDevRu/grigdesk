@@ -189,7 +189,8 @@ test('Проверка готового macOS кандидата', { timeout: 4_
       [alias, path.join(program, 'nested')],
     ] as const) {
       await assert.rejects(box.install(input.candidate, { dataHome: data, root }),
-        (error) => /absolut|абсолютн|папка данных|Invalid argument|вложен/iu.test(errorText(error)));
+        (error) => /installation_input_invalid|absolut|абсолютн|папка данных|Invalid argument|вложен/iu
+          .test(errorText(error)), `Пути должны быть отвергнуты ${data} и ${root}`);
       await assert.rejects(fs.lstat(root + '.installing.json'), { code: 'ENOENT' });
       await assert.rejects(fs.lstat(path.join(root, 'current.json')), { code: 'ENOENT' });
       await assert.rejects(fs.lstat(path.join(box.bin, 'grigdesk')), { code: 'ENOENT' });
@@ -337,18 +338,29 @@ test('Проверка готового macOS кандидата', { timeout: 4_
        * Обычный оконный close и событие системного приложения сходятся через
        * main/renderer bridge. Для второго входа используется AppKit без SIGTERM.
        */
-      async function requestClose() {
+      async function requestClose(expectExit = false) {
         if (action === 'app-quit') {
           await requestAppQuit(owner);
 
           return;
         }
 
-        const status = await evaluateWindow(endpoint, `fetch('/__shell/window', {
+        const request = `fetch('/__shell/window', {
           method: 'POST',
           headers: {'Content-Type':'application/json'},
           body: '{"action":"close"}',
-        }).then(r => r.status)`);
+        })`;
+
+        if (expectExit) {
+          // Успешный close уничтожает renderer и CDP. Сначала подтверждаем
+          // постановку запроса, затем проверяем выход нативного процесса.
+          assert.equal(await evaluateWindow(endpoint,
+            `(() => { setTimeout(() => { void ${request}; }, 50); return true; })()`), true);
+
+          return;
+        }
+
+        const status = await evaluateWindow(endpoint, `${request}.then(r => r.status)`);
 
         assert.equal(status, 200);
       }
@@ -368,7 +380,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
         await fs.rename(saved, control);
       }
 
-      await requestClose();
+      await requestClose(true);
       assert.equal(await box.waitForWindowExit(), 0);
 
       const after = (await box.api('/api/system/runtime-identity')).body;
@@ -700,6 +712,10 @@ test('Проверка готового macOS кандидата', { timeout: 4_
 
     await seedRuntimePinGate(fixture, 'human');
     await configureDecisionApi(box, fixture);
+
+    const committed = await fixture.commit();
+
+    assert.equal(committed.code, 0, committed.stderr);
     await fs.appendFile(path.join(box.dataHome, '.env'),
       `GRIGDESK_CODEX_BIN=${path.join(directory, 'absent-provider')}\n`);
     await box.ctl(['server', 'start', '--wait']);

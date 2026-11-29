@@ -139,3 +139,24 @@ test('Apple Silicon · CLI pairing uses the local window key', { timeout: 300_00
   assert.equal(typeof paired.text, 'string');
   assert.ok(paired.qr.rows.length > 0);
 });
+
+test('Apple Silicon · invalid install paths are rejected before any publication', async (t) => {
+  const box = await platformFixture(t, 'remote');
+  const directory = process.env.GRIGDESK_DIAG_CANDIDATE_DIR!;
+  const program = path.join(box.homeRoot, 'Program');
+  const alias = path.join(box.homeRoot, 'program');
+
+  for (const [dataHome, root] of [
+    [path.join(box.homeRoot, 'data space'), program],
+    [box.home, program],
+    [alias, program],
+    [path.join(alias, 'data'), program],
+    [alias, path.join(program, 'nested')],
+  ] as const) {
+    await assert.rejects(box.install(directory, { dataHome, root }),
+      (error: unknown) => /installation_input_invalid|absolut|абсолютн|Invalid argument/iu
+        .test(String((error as { stderr?: string })?.stderr ?? error)));
+    await assert.rejects(fs.lstat(root + '.installing.json'), { code: 'ENOENT' });
+    await assert.rejects(fs.lstat(path.join(root, 'current.json')), { code: 'ENOENT' });
+  }
+});

@@ -246,7 +246,8 @@ export async function platformFixture(t: TestContext, mode: Mode) {
    * Вызовы через renderer идут по тому же origin, что кнопка обновления.
    */
   async function openWindow() {
-    const log = await fs.open(path.join(homeRoot, 'window.log'), 'a', 0o600);
+    const logFile = path.join(homeRoot, 'window.log');
+    const log = await fs.open(logFile, 'a', 0o600);
     const args = ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${debugPort}`];
 
     if (process.platform === 'darwin') {
@@ -265,7 +266,13 @@ export async function platformFixture(t: TestContext, mode: Mode) {
       await log.close();
     }
 
-    return windowEndpoint();
+    try {
+      return await windowEndpoint();
+    } catch (error) {
+      const logTail = (await fs.readFile(logFile, 'utf8')).slice(-16_384);
+
+      throw new Error(`Не запустилось проверочное окно.\n${logTail}`, { cause: error });
+    }
   }
 
   /**
