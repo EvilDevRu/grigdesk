@@ -2,6 +2,15 @@
   "schema": 1,
   "points": [
     {
+      "file": "shared/node/processIdentity.ts",
+      "construct": "dynamic-import",
+      "target": "./installedControl.ts",
+      "count": 1,
+      "owner": "task-19",
+      "fate": "server-bundle",
+      "detail": "После раннего старта проверяет приватную привязку установленного Go maintenance."
+    },
+    {
       "file": "server/src/lib/graphWorkflowModelHelper.ts",
       "construct": "exec-path",
       "target": "",

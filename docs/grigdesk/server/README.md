@@ -26,7 +26,7 @@
 - [Исходный PATH/prefix и приватная проверка Bash для внешних CLI](user-cli-parent-environment.md)
 - [Подтверждение TLS-привязки, готовность relay и диагностика отказов](phone-pairing-confirmation.md)
 - [Управляемый direct-вход, PHONE:2 и общий client relay](phone-access.md)
-- [Первый импорт папки данных, синхронный граф и отдельный поиск CLI/AppImage](early-data-home-imports.md)
+- [Первый импорт папки данных, синхронный граф и ленивый Go maintenance](early-data-home-imports.md)
 - [Shell-установщик, офлайн-ZIP и .deb для Linux x64, пути установки Apple Silicon и доверие dist](lightweight-installer.md)
 - [Локальная сборка Windows x64 из Linux, офлайн-установка Windows x64 и ARM64 и приёмка](windows-offline-installation.md)
 - [Darwin: нативный снимок процессов, проверка Go maintenance и допуск обновления](darwin-process-identity.md)

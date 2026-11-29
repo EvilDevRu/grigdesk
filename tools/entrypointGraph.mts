@@ -119,13 +119,15 @@ export function entrypointsWithTypeScript(root: string = REPO_ROOT): string[] {
     return found.sort();
 }
 
-/** Относительные ссылки одного файла: импорты, динамический import и new URL. */
-// Тот же разбор использует проверка раннего старта: граф не должен захватить config.
-// Относительные импорты и файловые URL разрешает вызывающий относительно исходника.
-export function referencesOf(source: string): string[] {
+/**
+ * Возвращает относительные ссылки файла. В обычном режиме включает ленивые
+ * импорты и файловые URL, а для раннего старта выделяет статическую цепочку.
+ */
+export function referencesOf(source: string, { staticOnly = false } = {}): string[] {
     const specs: string[] = [];
+    const patterns = staticOnly ? [SPEC_RE, BARE_IMPORT_RE] : [SPEC_RE, BARE_IMPORT_RE, DYNAMIC_RE, URL_RE];
 
-    for (const pattern of [SPEC_RE, BARE_IMPORT_RE, DYNAMIC_RE, URL_RE]) {
+    for (const pattern of patterns) {
         for (const match of source.matchAll(pattern)) {
             const spec = match[2];
 
