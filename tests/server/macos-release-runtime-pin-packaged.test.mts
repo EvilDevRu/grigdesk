@@ -9,7 +9,7 @@ import {
   acceptanceInputs, awaitAcceptance, execute, platformFixture, verifyAcceptanceVersions,
 } from '../helpers/platformReleaseAcceptance.mts';
 import {
-  configureDecisionApi, holdRuntimePinTaskLock, macosRuntimePinFixture, openRuntimePinProfileChannel,
+  configureDecisionApi, holdRuntimePinTaskLock, macosRuntimePinFixture, seedRuntimePinProfileChannel,
   prepareRuntime, seedRuntimePinGate,
   seedRuntimePinOpenTx, seedRuntimePinStopRecord,
   verifyRuntimePinFd, withRuntimePinFault, writeMacRuntimePinWitness,
@@ -202,7 +202,7 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     });
 
     const { fixture, request } = await prepareBootstrapApi(installed, { runtimeRoot, packageId });
-    const channel = await openRuntimePinProfileChannel(testCase, fixture);
+    const channel = await seedRuntimePinProfileChannel(fixture);
     const { controlRoot, task, attempt } = fixture.identity;
     const scope = factoryRuntimeScope(fixture.identity);
     const tx = path.join(controlRoot, 'transactions', `t${task}`);

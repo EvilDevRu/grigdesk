@@ -101,8 +101,11 @@ func readDecisionAttempt(input DecisionRequest) (state.Attempt, int, error) {
 		(input.Mode != "recover" && attempt.Terminal != "") {
 		return attempt, 75, fmt.Errorf("решение адресовано другой попытке")
 	}
-	if runtime.GOOS == "darwin" && (input.Mode == "gate" || input.Mode == "goto" || input.Mode == "abandon") {
-		pending, err := input.Store.PendingLegacyCleanup(attempt)
+	if runtime.GOOS == "darwin" && input.Mode != "recover" {
+		pending, err := input.Store.PendingLegacyProfileChannel(attempt)
+		if err == nil && !pending && input.Mode != "bootstrap-answer" {
+			pending, err = input.Store.PendingLegacyCleanup(attempt)
+		}
 		if err != nil {
 			return attempt, 78, err
 		}

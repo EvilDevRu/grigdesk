@@ -7,7 +7,7 @@ import { readDarwinControlText } from './factoryDarwinRunnerState.ts';
 
 const channelName = /^c_[a-f0-9]{32}$/u;
 const attemptName = /^a_[a-f0-9]{32}$/u;
-const visitName = /^(?:b|nv)_[a-f0-9]{32}$/u;
+const visitName = /^(?:b|nv)_[a-f0-9]{32,64}$/u;
 
 /**
  * Отсутствие файла допустимо в физической директории канала. Ошибки доступа,

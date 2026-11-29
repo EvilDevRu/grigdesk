@@ -73,6 +73,7 @@ unavailability keeps the existing runtime pin.
 On macOS, pending cleanup after Stop blocks gate decisions, stage changes, and
 closing the attempt. Finish cleaning up the worktree first.
 Stop waits for confirmation that both the orchestrator and the stage executor have exited.
+If scouting has an open channel left by a previous runtime, finish cleanup before saving the SCOUT answer.
 
 The toggle affects only the manual launch from the task card: Telegram rule
 auto-launches and bulk start work as before. The enabled toggle (default) keeps the
