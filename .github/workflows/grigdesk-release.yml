@@ -5,7 +5,7 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env, engine-go, keychain, window, pin, server, graph-server, web-full]
+        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env, engine-go, keychain, window, pin, server, graph-server, web-full, web-exact]
         default: previous
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   macos_verify:
-    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' && inputs.part != 'server' && inputs.part != 'graph-server' && inputs.part != 'web-full' }}
+    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' && inputs.part != 'server' && inputs.part != 'graph-server' && inputs.part != 'web-full' && inputs.part != 'web-exact' }}
     name: Диагностика сборки Apple Silicon
     runs-on: macos-15
     timeout-minutes: 90
@@ -380,7 +380,7 @@ jobs:
 
   web_diagnostic:
     name: Диагностика общего веб-этапа
-    if: ${{ inputs.part == 'web-full' }}
+    if: ${{ inputs.part == 'web-full' || inputs.part == 'web-exact' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -393,7 +393,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.part == 'web-exact' && '36690c5c3707129ba7b849b84539cc24c75d2dca' || github.sha }}
       - name: Версия Node из manifest
         id: node_runtime
         run: |
@@ -403,7 +403,9 @@ jobs:
         with:
           node-version: ${{ steps.node_runtime.outputs.version }}
       - name: Идентичность кандидата
-        run: CANDIDATE_VERSION="$(tr -d '\n' < VERSION)-dev.${GITHUB_RUN_NUMBER}" node tools/platformCandidate.mts identity
+        run: CANDIDATE_VERSION="$(tr -d '\n' < VERSION)-dev.${CANDIDATE_RUN_NUMBER}" node tools/platformCandidate.mts identity
+        env:
+          CANDIDATE_RUN_NUMBER: ${{ inputs.part == 'web-exact' && 502 || github.run_number }}
       - name: Go для утилит GrigDesk
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
@@ -420,6 +422,7 @@ jobs:
           npm --prefix desktop ci --ignore-scripts
           node desktop/node_modules/esbuild/install.js
       - name: Общий прогон web-проверок
+        if: ${{ inputs.part == 'web-full' }}
         run: |
           git fetch --no-tags origin dev
           git show FETCH_HEAD:.github/workflows/grigdesk-release.yml > .github/workflows/grigdesk-release.yml
@@ -436,6 +439,29 @@ jobs:
         env:
           GRIGDESK_PIPELINE_LOG: ${{ runner.temp }}/pipeline-receipts/web.log
           GRIGDESK_PIPELINE_RECEIPTS: ${{ runner.temp }}/pipeline-receipts
+      - name: Повтор веб-этапа на исходниках dev с журналом процессов
+        if: ${{ inputs.part == 'web-exact' }}
+        run: |
+          mkdir -p "$GRIGDESK_PIPELINE_RECEIPTS"
+          (
+            while :; do
+              date --iso-8601=seconds
+              if [[ -f "$GRIGDESK_PIPELINE_LOG" ]]; then
+                wc -c < "$GRIGDESK_PIPELINE_LOG"
+                awk '/^\[[a-z0-9-]+\] \{/{stage=$1} END{print stage}' "$GRIGDESK_PIPELINE_LOG"
+              fi
+              ps -eo pid,ppid,pgid,sid,etimes,stat,wchan:24,comm --forest
+              sleep 60
+            done
+          ) </dev/null >> "$GRIGDESK_PIPELINE_RECEIPTS/web-processes.log" 2>&1 &
+          observer=$!
+          trap 'kill "$observer" 2>/dev/null || true; wait "$observer" 2>/dev/null || true' EXIT
+          node tools/releasePipeline.mts tools/releaseRecipe.json --groups prepare-web,prepare-build,web
+          printf '%s\n' 'Release pipeline exited successfully'
+        env:
+          GRIGDESK_PIPELINE_LOG: ${{ runner.temp }}/pipeline-receipts/web.log
+          GRIGDESK_PIPELINE_RECEIPTS: ${{ runner.temp }}/pipeline-receipts
+          GRIGDESK_RELEASE_SOURCE_DIGEST: 5476fa96a7cc10956b0ecd39505a91c5647e26f0df76310df5a64820e55c3266
       - name: Выгрузка receipts прогона
         id: suite_receipt
         if: ${{ always() }}
