@@ -78,6 +78,8 @@ for (const directory of [home, cache, env.XDG_DATA_HOME!, env.XDG_CONFIG_HOME!, 
 }
 
 if (darwin) {
+  env.GOMODCACHE = path.join(cache, 'go-modules');
+
   const engine = await prepareDarwinFactoryEnvironment({
     root,
     packaged: false,

@@ -261,6 +261,7 @@ async function buildDistribution(root: string, channel: string, runsDir: string,
       if (darwinTools) {
         const { prepareDarwinFactoryEnvironment } = await import('../server/src/lib/factoryDarwinRuntime.ts');
 
+        env.GOMODCACHE = path.join(env.XDG_CACHE_HOME!, 'go-modules');
         env.GRIGDESK_BUILD_PROCESS_HELPER = darwinTools.processIdentity.path;
         env.GRIGDESK_BUILD_PROCESS_HELPER_SHA256 = darwinTools.processIdentity.sha256;
         env.GRIGDESK_TEST_SETSID_BIN = darwinTools.setsid.path;
