@@ -151,7 +151,11 @@ function supervise() {
       budget = message.workspaceBudget ?? null;
       child = fork(new URL(import.meta.url), ['--leader'], {
         detached: true,
-        env: { PATH: '/usr/bin:/bin' },
+        env: {
+          PATH: '/usr/bin:/bin',
+          GRIGDESK_BUILD_PROCESS_HELPER: process.env.GRIGDESK_BUILD_PROCESS_HELPER,
+          GRIGDESK_BUILD_PROCESS_HELPER_SHA256: process.env.GRIGDESK_BUILD_PROCESS_HELPER_SHA256,
+        },
         execArgv: [],
         stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
       });

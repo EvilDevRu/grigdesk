@@ -110,10 +110,13 @@ if (part === 'web-env') {
     }
     if (stage.id === 'mac-web-tests') {
       stage.group = 'mac-check';
-      stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1',
+      stage.timeoutMs = 300_000;
+      stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=2',
         'tests/web/board-multi-source.test.js', 'tests/web/board-timer-hold.test.js',
         'tests/web/tracker-multi-personal.test.js', 'tests/web/tracker-multi-target.test.js',
-        'tests/server/plugin-install-service-recovery.test.js'];
+        'tests/server/plugin-install-service-recovery.test.js',
+        'tests/server/plugin-install-run-command.test.js',
+        'tests/server/plugin-install-supervisor.test.js'];
     }
   }
 }

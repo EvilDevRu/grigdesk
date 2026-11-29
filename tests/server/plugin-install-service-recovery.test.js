@@ -113,7 +113,12 @@ test('M23-crash: native worker после SIGKILL owner завершён до st
   let held;
 
   try {
-    [held] = await once(child, 'message');
+    [held] = await Promise.race([
+      once(child, 'message'),
+      exit.then(([code, signal]) => {
+        throw new Error(`Установщик завершился до регистрации worker (${code}, ${signal}).`);
+      }),
+    ]);
     assert.equal(held.type, 'held');
     assert.equal(Object.keys(held.workers).length, 1);
     child.kill('SIGKILL');
