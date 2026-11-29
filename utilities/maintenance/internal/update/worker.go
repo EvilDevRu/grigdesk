@@ -231,6 +231,7 @@ func launchUpdatedWindow(layout *installation.Layout) error {
 	defer helper.Close()
 	file := filepath.Join(root, "update", "maintenance")
 	command := exec.Command(file, "launch", "desktop")
+	command.Stdout, command.Stderr = os.Stdout, os.Stderr
 	command.Dir = root
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := command.Start(); err != nil {
