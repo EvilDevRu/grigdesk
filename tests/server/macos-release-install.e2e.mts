@@ -156,7 +156,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-BYTES');
   });
 
-  await t.test('MAC-VERIFY-MODES', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('MAC-VERIFY-MODES', { skip: true }, async (testCase) => {
     const reports = await verifyAcceptanceModes(testCase, input);
 
     for (const proof of reports) {
@@ -199,7 +199,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-MODES');
   });
 
-  await t.test('MAC-VERIFY-PROBES', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('MAC-VERIFY-PROBES', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'local');
 
     await box.install(input.candidate);
@@ -252,7 +252,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-PROBES');
   });
 
-  await t.test('MAC-VERIFY-LAUNCHER', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('MAC-VERIFY-LAUNCHER', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.candidate);
@@ -414,7 +414,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-EXIT');
   });
 
-  await t.test('MAC-VERIFY-RECOVERY-SERVER', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('MAC-VERIFY-RECOVERY-SERVER', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -574,7 +574,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     runtime.serverUpdate = true;
   });
 
-  await t.test('macOS · потеря квитанции после Stop блокирует смену поколения', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('macOS · потеря квитанции после Stop блокирует смену поколения', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -640,7 +640,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     drainChecks.add('closed-admission');
   });
 
-  await t.test('macOS · progress и result используют один capability FD из комплекта', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('macOS · progress и result используют один capability FD из комплекта', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.candidate);
@@ -656,7 +656,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     engineChecks.add('status');
   });
 
-  await t.test('macOS · проверка внешней CLI и её reader lease', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('macOS · проверка внешней CLI и её reader lease', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.candidate);
@@ -671,7 +671,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     engineChecks.add('external-lease');
   });
 
-  await t.test('macOS · usage из удержанных FD и конфликт подменённого имени', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('macOS · usage из удержанных FD и конфликт подменённого имени', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.candidate);
@@ -717,7 +717,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-ENGINE');
   }
 
-  await t.test('macOS · fsync до permit и видимость живого bootstrap после рестарта', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('macOS · fsync до permit и видимость живого bootstrap после рестарта', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.candidate);
@@ -839,7 +839,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-UPDATE');
   }
 
-  await t.test('MAC-VERIFY-MISSING', { skip: true }, { skip: true }, async (testCase) => {
+  await t.test('MAC-VERIFY-MISSING', { skip: true }, async (testCase) => {
     const directory = await fs.mkdtemp(path.join(await fs.realpath(os.tmpdir()), 'gd-missing-'));
 
     testCase.after(() => fs.rm(directory, { recursive: true, force: true }));
