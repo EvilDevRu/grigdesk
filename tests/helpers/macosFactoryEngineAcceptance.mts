@@ -458,7 +458,11 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       ...(binary === codex ? [
         `if [[ "\${1:-}" == app-server ]]; then exec '${fixture.runtime.node}' '${modelProbe}'; fi`,
         'if [[ "\${1:-}" == features && "\${2:-}" == list ]]; then exit 0; fi',
-      ] : []),
+      ] : [
+        '# {id:"claude-opus-4-6",family:"opus",display_name:"Fixture Opus",context:{window:200000},'
+          + 'max_output_tokens:{default:64000,upper:128000},capabilities:["effort"]}',
+        'if [[ "${1:-}" == --help ]]; then printf "%s\\n" "  --effort <level> Effort (low, medium)"; exit 0; fi',
+      ]),
       `[[ "\${1:-}" == '${invocation}' ]] || exit 4`,
       ...(binary === codex ? ['/bin/cat >/dev/null'] : []),
       'args=(--task "$FACTORY_RUN_TASK" --stage "$FACTORY_RUN_STAGE"',

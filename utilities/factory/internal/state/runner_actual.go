@@ -84,6 +84,14 @@ func (s Store) PublishStageRunnerProcess(
 	if err := publishFile(handle.root, file, raw, ownerMode, true); err != nil {
 		return nil, err
 	}
+	// Граф и прежний API switch читают последний назначенный runner из витрины.
+	// CAS настроек по-прежнему требует живого процесса и точную запись выше.
+	fields := []ProjectionField{
+		{"RUNNER_ACTUAL_" + id.Stage, provider}, {"MODEL_ACTUAL_" + id.Stage, model},
+	}
+	if err := handle.project.write(fields); err != nil {
+		return nil, errors.Join(err, handle.root.Remove(file), host.SyncDirectory(handle.root, directory))
+	}
 	return func() error { return s.clearRunnerProcess(id.Task, file, raw) }, nil
 }
 
