@@ -41,6 +41,7 @@ export async function pinnedJson(options: {
             const value = JSON.parse(text) as Record<string, unknown>;
 
             if (failure || response.statusCode !== 200) {
+              console.error('[night tls] response', { route: pathname, status: response.statusCode, api: response.headers['x-grigdesk-api'], code: failure || value.error });
               reject(new Error(clientFailureText(failure || value.error, desktopLocale())));
             } else {
               resolve(value);
@@ -53,10 +54,13 @@ export async function pinnedJson(options: {
       });
 
       request.setTimeout(3000, () => request.destroy(new Error(desktopText('desktop.pairingTimeout'))));
-      request.on('error', (error) => reject(new Error(clientFailureText(
+      request.on('error', (error) => {
+        console.error('[night tls] request', { route: pathname, name: error.name, code: (error as NodeJS.ErrnoException).code, reason: (error as { reason?: string }).reason });
+        reject(new Error(clientFailureText(
         error.message === 'identityMismatch' ? error.message : (error as NodeJS.ErrnoException).code,
         desktopLocale(),
-      ))));
+      )));
+      });
       request.end(body === undefined ? undefined : JSON.stringify(body));
     });
   } finally {

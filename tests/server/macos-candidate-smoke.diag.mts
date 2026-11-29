@@ -209,5 +209,9 @@ test('Apple Silicon · installed desktop pairs to a remote server over TLS', { t
     return { status: response.status, message: String(body.message ?? '').slice(0, 200) };
   })`);
 
+  if ((result as { status?: number } | undefined)?.status !== 200) {
+    const log = await fs.readFile(path.join(remote.homeRoot, 'window.log'), 'utf8');
+    console.error(log.split('\n').filter((line) => line.includes('[night tls]')).join('\n'));
+  }
   assert.deepEqual(result, { status: 200, message: '' });
 });
