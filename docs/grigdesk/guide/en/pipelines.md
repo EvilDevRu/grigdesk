@@ -122,7 +122,8 @@ saved settings from startup failure. While the selected executor catalog is unav
 are blocked; the saved local model, effort and speed remain visible without another executor's models being substituted.
 An unavailable project default does not block opening a confirmed override using another executor.
 The editor opens when the pinned engine supports saving settings and restarting from the card.
-The Go factory in the Linux x64 package supports both actions. Settings saved
+The Go factory in the Linux x64 and macOS Apple Silicon packages supports both actions.
+Go stage speed settings are available on Linux x64. Settings saved
 during a launch take effect the next time that stage runs.
 History remains available when the editor is unavailable.
 

@@ -6,13 +6,14 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { executableIdentity } from '../../server/src/lib/providerInstall/executableIdentity.ts';
+import { readDarwinGoRunnerBinding } from '../../server/src/lib/factoryDarwinRunnerState.ts';
 import { inspectDarwinSession } from '../../server/src/lib/factoryDarwinSessions.ts';
 import { readDarwinProcessIdentity, type DarwinProcessIdentity } from '../../shared/node/processIdentity.ts';
 import { decodeStageRunnerOptions } from '../../shared/pipeline/stageRunnerSettings.ts';
 import { awaitAcceptance, type platformFixture } from './platformReleaseAcceptance.mts';
 import { writeFactoryLedger } from './factoryLedgerFixture.mjs';
-import { installLaunchFsyncFault } from './macosFactoryLaunchFault.mts';
-import { withRuntimePinFault, type macosRuntimePinFixture } from './macosRuntimePinFixture.mts';
+import { installLaunchCheckBarrier, installLaunchFsyncFault } from './macosFactoryLaunchFault.mts';
+import type { macosRuntimePinFixture } from './macosRuntimePinFixture.mts';
 
 const execute = promisify(execFile);
 
@@ -78,51 +79,36 @@ function assertFlockRefusal(result: { status: number; body: Record<string, unkno
  * пропадает между его ответом и подготовкой первого detached запуска той же задачи.
  */
 async function verifyDetachedToolRefusal(box: Installed, fixture: Fixture,
-  launchUrl: string, input: Record<string, unknown>) {
+  launchUrl: string, input: Record<string, unknown>, catalogHash: string) {
   const directory = path.dirname(fixture.workspace);
   const reached = path.join(directory, 'launch-check-complete');
   const release = path.join(directory, 'launch-check-release');
-  const boundary = '  printf \'\\n\'\n  exit 0\nfi\n\nif [[ "$MODE" == start';
+  const args = [fixture.runtime.engineBin, 'check', '--profile', fixture.identity.profile,
+    '--route', 'debug', '--expected-catalog-hash', catalogHash, '--routes-dir', fixture.routes];
 
-  assert.match(directory, /^\/[\w./-]+$/u);
+  await installLaunchCheckBarrier(box, fixture.runtime.node, args, reached, release);
 
-  await withRuntimePinFault(fixture.runtime.engineBin, (source) => {
-    assert.ok(source.includes(boundary));
+  const operation = box.api(launchUrl, input, 60_000)
+    .then((result) => ({ result }), (error: unknown) => ({ error }));
 
-    const beforeReturn = [
-      '  if [[ -z "$TASK$EXPECTED_ATTEMPT" && "$ROUTE" == debug ]]; then',
-      `    : > '${reached}' || exit 78`,
-      `    while [[ ! -e '${release}' ]] && (( SECONDS < 20 )); do /bin/sleep 0.1; done`,
-      `    [[ -e '${release}' ]] || exit 78`,
-      '  fi',
-      '',
-    ].join('\n');
+  try {
+    await awaitAcceptance(() => fs.lstat(reached), 'mac_engine_short_check_barrier_missing', 15_000);
 
-    return source.replace(boundary, () => beforeReturn + boundary);
-  }, async () => {
-    const operation = box.api(launchUrl, input, 60_000)
-      .then((result) => ({ result }), (error: unknown) => ({ error }));
+    await withMissingFlock(async () => {
+      await fs.writeFile(release, '', { flag: 'wx', mode: 0o600 });
 
-    try {
-      await awaitAcceptance(async () => Boolean(await fs.lstat(reached)) || null,
-        'mac_engine_short_check_barrier_missing', 15_000);
+      const observed = await operation;
 
-      await withMissingFlock(async () => {
-        await fs.writeFile(release, '', { flag: 'wx', mode: 0o600 });
+      if ('error' in observed) {
+        throw observed.error;
+      }
 
-        const observed = await operation;
-
-        if ('error' in observed) {
-          throw observed.error;
-        }
-
-        assertFlockRefusal(observed.result, 500);
-      });
-    } finally {
-      await fs.writeFile(release, '', { mode: 0o600 });
-      await operation;
-    }
-  });
+      assertFlockRefusal(observed.result, 500);
+    });
+  } finally {
+    await fs.writeFile(release, '', { mode: 0o600 });
+    await operation;
+  }
 }
 
 /**
@@ -389,11 +375,15 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
   const status = path.join(fixture.identity.stateRoot, `t${task}.pipeline`);
   const fixtureRoot = path.dirname(workspace);
   const configRoot = path.join(fixtureRoot, 'config');
-  const codex = path.join(fixtureRoot, 'codex');
-  const claude = path.join(fixtureRoot, 'claude');
+  const prefix = path.join(fixtureRoot, 'cli');
+  const binDir = path.join(prefix, 'bin');
+  const packages = path.join(prefix, 'lib/node_modules');
+  const codex = path.join(packages, '@openai/codex/bin/codex');
+  const claude = path.join(packages, '@anthropic-ai/claude-code/bin/claude');
+  const modelProbe = path.join(fixtureRoot, 'codex-model-list.mjs');
+  const model = 'gpt-5.4-sol';
   const finish = path.join(fixtureRoot, 'finish-stage');
   const stand = path.join(fixtureRoot, 'stand-ready');
-  const modelHome = path.join(box.env.HOME!, '.codex');
 
   assert.match(fixtureRoot, /^\/[\w./-]+$/u);
   assert.match(file, /^\/[\w./-]+$/u);
@@ -421,14 +411,20 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     'SOURCE_BRANCH=fixture', 'REPO_COUNT=1', 'REPO_0_NAME=fixture', `REPO_0_SOURCE=${repository}`,
     `REPO_0_WT=${workspace}`, 'REPO_0_BRANCH=fixture', '',
   ].join('\n'), { flag: 'wx', mode: 0o600 });
-  await fs.mkdir(modelHome, { recursive: true, mode: 0o700 });
-  await fs.writeFile(path.join(modelHome, 'models_cache.json'), JSON.stringify({
-    models: [{
-      slug: 'gpt-5.4-sol',
-      visibility: 'list',
-      priority: 1,
-    }],
-  }), { flag: 'wx', mode: 0o600 });
+  await fs.writeFile(modelProbe, [
+    "import { createInterface } from 'node:readline';",
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const { id, method } = JSON.parse(line);',
+    "  if (method === 'initialized') continue;",
+    "  if (method === 'initialize') console.log(JSON.stringify({ id, result: {} }));",
+    "  else if (method === 'model/list') console.log(JSON.stringify({ id, result: { data: [{",
+    `    id: '${model}', model: '${model}', displayName: 'Fixture Sol', isDefault: true,`,
+    "    defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],",
+    '  }], nextCursor: null } }));',
+    '  else process.exit(4);',
+    '}',
+    '',
+  ].join('\n'), { flag: 'wx', mode: 0o600 });
 
   const profile = path.join(fixture.identity.profileRoot, fixture.identity.profile);
 
@@ -441,18 +437,40 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     '',
   ].join('\n'));
 
-  for (const binary of [codex, claude]) {
-    const version = binary === codex ? 'codex-cli 0.166.0' : '2.1.80 (Claude Code)';
+  await fs.mkdir(binDir, { recursive: true, mode: 0o700 });
+
+  for (const [binary, name, version, output] of [
+    [codex, '@openai/codex', '0.166.0', 'codex-cli 0.166.0'],
+    [claude, '@anthropic-ai/claude-code', '2.1.80', '2.1.80 (Claude Code)'],
+  ] as const) {
     const invocation = binary === codex ? 'exec' : '-p';
+    const command = path.basename(binary);
+
+    await fs.mkdir(path.dirname(binary), { recursive: true, mode: 0o700 });
+    await fs.writeFile(path.join(packages, name, 'package.json'), JSON.stringify({
+      name, version, bin: { [command]: `bin/${command}` },
+    }), { flag: 'wx', mode: 0o600 });
 
     await fs.writeFile(binary, [
       '#!/bin/bash',
       'set -eu',
-      `if [[ "\${1:-}" == --version ]]; then printf '%s\\n' '${version}'; exit 0; fi`,
-      `[[ "\${1:-}" == '${invocation}' && "\${FACTORY_RUN_STAGE:-}" == INSTRUMENT ]] || exit 4`,
+      `if [[ "\${1:-}" == --version ]]; then printf '%s\\n' '${output}'; exit 0; fi`,
+      ...(binary === codex ? [
+        `if [[ "\${1:-}" == app-server ]]; then exec '${fixture.runtime.node}' '${modelProbe}'; fi`,
+        'if [[ "\${1:-}" == features && "\${2:-}" == list ]]; then exit 0; fi',
+      ] : [
+        '# {id:"claude-opus-4-6",family:"opus",display_name:"Fixture Opus",context:{window:200000},'
+          + 'max_output_tokens:{default:64000,upper:128000},capabilities:["effort"]}',
+        'if [[ "${1:-}" == --help ]]; then printf "%s\\n" "  --effort <level> Effort (low, medium)"; exit 0; fi',
+      ]),
+      `[[ "\${1:-}" == '${invocation}' ]] || exit 4`,
       ...(binary === codex ? ['/bin/cat >/dev/null'] : []),
       'args=(--task "$FACTORY_RUN_TASK" --stage "$FACTORY_RUN_STAGE"',
       '      --run-id "$FACTORY_RUN_ID" --epoch "$FACTORY_RUN_EPOCH")',
+      'if [[ "$FACTORY_RUN_STAGE" == SCOUT ]]; then',
+      '  exec "$FACTORY_STATUS_BIN" stage-result "${args[@]}" done "fixture scout"',
+      'fi',
+      '[[ "$FACTORY_RUN_STAGE" == INSTRUMENT ]] || exit 4',
       '"$FACTORY_STATUS_BIN" stage-progress "${args[@]}" SIZE M',
       `printf 'write from fixture tool\\n' > '${file}'`,
       `printf '%s\\n' "$$" > '${binary}.started'`,
@@ -462,11 +480,21 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       '"$FACTORY_STATUS_BIN" stage-result "${args[@]}" done "fixture result"',
       '',
     ].join('\n'), { flag: 'wx', mode: 0o700 });
+    await fs.symlink(binary, path.join(binDir, command));
+  }
+
+  // macOS path_helper наполняет PATH при login. Обе формы Bash должны видеть
+  // одну копию тестовых CLI и одну копию Node.
+  const shellEnvironment = `export PATH="${binDir}:${path.dirname(fixture.runtime.node)}:/usr/bin:/bin"\n`;
+
+  for (const rc of ['.bashrc', '.bash_profile']) {
+    await fs.writeFile(path.join(box.env.HOME!, rc), shellEnvironment, { flag: 'wx', mode: 0o600 });
   }
 
   await fs.mkdir(configRoot, { mode: 0o700 });
   await fs.appendFile(path.join(box.dataHome, '.env'), [
     '',
+    'SHELL=/bin/bash',
     `GRIGDESK_CODEX_BIN=${codex}`,
     `GRIGDESK_CLAUDE_BIN=${claude}`,
     `FACTORY_CONFIG_ROOT=${configRoot}`,
@@ -501,8 +529,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
   let attempt = '';
 
   /**
-   * Считывает PID после записи точным executable. Проверка SID исключает
-   * дочернюю команду старого запуска и применяется до проверки reader lease.
+   * Сверяет PID внешней CLI и её ведущий процесс с Go-привязкой текущей эпохи.
    */
   async function currentProvider(binary = codex) {
     const marker = await fs.readFile(`${binary}.started`, 'utf8').catch((error) => {
@@ -518,9 +545,19 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       return null;
     }
 
-    const observed = await readDarwinProcessIdentity(pid);
+    const [observed, binding] = await Promise.all([
+      readDarwinProcessIdentity(pid), readDarwinGoRunnerBinding(fixture.identity.controlRoot, task),
+    ]);
 
-    return observed.state === 'alive' && observed.identity.sid === pid ? observed.identity : null;
+    if (observed.state !== 'alive' || !binding || observed.identity.sid !== binding.sid
+      || observed.identity.pgid !== binding.pgid || observed.identity.ppid !== binding.pid) {
+      return null;
+    }
+
+    const leader = await readDarwinProcessIdentity(binding.pid);
+
+    return leader.state === 'alive' && leader.identity.starttime === binding.starttime
+      ? { tool: observed.identity, leader: leader.identity } : null;
   }
 
   try {
@@ -542,28 +579,18 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       await assert.rejects(fs.lstat(`${codex}.started`), { code: 'ENOENT' });
     });
 
-    await verifyDetachedToolRefusal(box, fixture, launchUrl, input);
+    await verifyDetachedToolRefusal(box, fixture, launchUrl, input, catalogHash);
     await assert.rejects(fs.lstat(status), { code: 'ENOENT' });
     await assert.rejects(fs.lstat(`${codex}.started`), { code: 'ENOENT' });
 
     const witness = path.join(fixtureRoot, 'launch-fsync.json');
-    const engineStarted = path.join(fixtureRoot, 'launch-engine-started');
-    const anchor = 'set -uo pipefail\n';
+    await installLaunchFsyncFault(box, fixture.identity.controlRoot, fixture.runtime.node, task, witness);
 
-    await withRuntimePinFault(fixture.runtime.engineBin, (source) => {
-      assert.ok(source.includes(anchor));
+    const denied = await box.api(launchUrl, input, 60_000);
 
-      return source.replace(anchor, () => anchor
-        + `if [[ "\${1:-}" == '${task}' && "\${2:-}" == start ]]; then : > '${engineStarted}'; fi\n`);
-    }, async () => {
-      await installLaunchFsyncFault(box, fixture.identity.controlRoot, fixture.runtime.node, task, witness);
-
-      const denied = await box.api(launchUrl, input, 60_000);
-
-      assert.equal(denied.status, 500, JSON.stringify(denied.body));
-      assert.equal(denied.body.outcome, 'invalid');
-      assert.match(denied.body.message, /до выдачи разрешения/u);
-    });
+    assert.equal(denied.status, 500, JSON.stringify(denied.body));
+    assert.equal(denied.body.outcome, 'invalid');
+    assert.match(denied.body.message, /до выдачи разрешения/u);
 
     const failed = JSON.parse(await fs.readFile(witness, 'utf8'));
 
@@ -572,7 +599,8 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     assert.equal(failed.owner.pid, owner.pid);
     assert.match(failed.launchId, /^[a-f0-9-]{36}$/u);
     assert.equal((await inspectDarwinSession(failed.process, undefined, [], true)).state, 'dead');
-    await assert.rejects(fs.lstat(engineStarted), { code: 'ENOENT' });
+    await assert.rejects(fs.lstat(stand), { code: 'ENOENT' });
+    await assert.rejects(fs.lstat(`${codex}.started`), { code: 'ENOENT' });
     await assert.rejects(fs.lstat(status), { code: 'ENOENT' });
     await assert.rejects(fs.lstat(path.join(fixture.identity.controlRoot,
       'launch-processes', `t${task}.${failed.launchId}.json`)), { code: 'ENOENT' });
@@ -587,11 +615,14 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
 
     const first = await awaitAcceptance(currentProvider, 'mac_engine_http_provider_not_started', 35_000);
     const fileName = path.join(box.dataHome, 'provider-cli-leases', sha256('codex'), 'records.json');
-    const readers: ReaderEntry[] = JSON.parse(await fs.readFile(fileName, 'utf8'));
 
-    provider = first;
-    assert.ok(readers.some(({ mode, child, sessionId }) => mode === 'reader'
-      && child?.pid === first.pid && sessionId === first.sid));
+    provider = first.leader;
+    await awaitAcceptance(async () => {
+      const readers: ReaderEntry[] = JSON.parse(await fs.readFile(fileName, 'utf8'));
+
+      return readers.some(({ mode, child, sessionId }) => mode === 'reader'
+        && child?.pid === first.tool.pid && sessionId === first.leader.sid) || null;
+    }, 'mac_engine_http_reader_lease_missing', 10_000);
     assert.equal(await fs.readFile(file, 'utf8'), 'write from fixture tool\n');
     await awaitAcceptance(async () => /^SIZE=M$/mu.test(await fs.readFile(status, 'utf8')) || null,
       'mac_engine_http_progress_missing', 10_000);
@@ -612,6 +643,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
 
     assert.ok(options.actual);
     assert.equal(options.actual.provider, 'codex');
+    assert.ok(options.models.some((entry) => entry.id === model), JSON.stringify(options.models));
 
     const expectedRun = options.actual.run;
     const request = {
@@ -630,7 +662,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     const restarted = await awaitAcceptance(async () => {
       const child = await currentProvider();
 
-      if (!child || child.pid === first.pid) {
+      if (!child || child.leader.starttime === first.leader.starttime && child.leader.pid === first.leader.pid) {
         return null;
       }
 
@@ -645,9 +677,9 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       return active.actual && active.actual.run.epoch > expectedRun.epoch ? { active, child } : null;
     }, 'mac_engine_restart_run_not_confirmed', 35_000);
 
-    provider = restarted.child;
+    provider = restarted.child.leader;
     assert.notEqual(restarted.active.actual?.run.id, expectedRun.id);
-    assert.equal((await inspectDarwinSession(first, undefined, [], true)).state, 'dead');
+    assert.equal((await inspectDarwinSession(first.leader, undefined, [], true)).state, 'dead');
 
     const stale = await box.api(settings, {
       ...request,
@@ -657,7 +689,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     }, 20_000);
 
     assert.equal(stale.status, 409, JSON.stringify(stale.body));
-    assert.equal((await currentProvider())?.starttime, provider.starttime);
+    assert.equal((await currentProvider())?.leader.starttime, provider.starttime);
 
     const switchUrl = `/api/tasks/${task}/runner/switch`;
     const selection = {
@@ -667,7 +699,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
 
     await withMissingFlock(async () => {
       assertFlockRefusal(await box.api(switchUrl, selection, 30_000));
-      assert.equal((await currentProvider())?.starttime, restarted.child.starttime);
+      assert.equal((await currentProvider())?.leader.starttime, restarted.child.leader.starttime);
       await assert.rejects(fs.lstat(`${claude}.started`), { code: 'ENOENT' });
     });
 
@@ -678,8 +710,8 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     const switchedProvider = await awaitAcceptance(() => currentProvider(claude),
       'mac_engine_switch_provider_not_started', 35_000);
 
-    assert.equal((await inspectDarwinSession(restarted.child, undefined, [], true)).state, 'dead');
-    provider = switchedProvider;
+    assert.equal((await inspectDarwinSession(restarted.child.leader, undefined, [], true)).state, 'dead');
+    provider = switchedProvider.leader;
 
     const afterSwitch = await box.api(optionsUrl, undefined, 30_000);
 
@@ -753,7 +785,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     await fs.writeFile(finish, '', { flag: 'wx', mode: 0o600 });
     await awaitAcceptance(async () => {
       const projection = await fs.readFile(status, 'utf8');
-      const session = await inspectDarwinSession(child, undefined, [], true);
+      const session = await inspectDarwinSession(child.leader, undefined, [], true);
 
       return /^INSTRUMENT=done$/mu.test(projection) && /^SIZE=L$/mu.test(projection)
         && session.state === 'dead' || null;

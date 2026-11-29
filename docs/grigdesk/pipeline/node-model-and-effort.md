@@ -87,6 +87,7 @@ Inherited — живая базовая пара выбранного испол
 Сервер проверяет `stage-runner-settings-v1` именно в закреплённом движке. Полный формат
 скорости согласуется через `Accept: application/json; grigdesk-stage-speed=1` при
 `stage-runner-speed-v1` у того же пина. Для прежнего клиента выдаётся прежняя форма.
+Go-комплект Apple Silicon объявляет capability настроек этапа и перезапуска.
 В POST присутствующий speed требует новой capability. Пропуск сохраняет локальный
 режим при том же `parametersFor`. Явный `null` снимает его без лишнего поля в sidecar.
 Смена исполнителя начинает с наследования. Ключи speed, speedModes, speedIssue и

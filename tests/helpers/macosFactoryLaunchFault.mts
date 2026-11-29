@@ -45,12 +45,8 @@ async function evaluate(url: string, expression: string) {
   }
 }
 
-/**
- * Открывает штатный Node inspector только у установленного тестового worker на
- * одноразовом раннере. Ставит одноразовый отказ fsync и сразу закрывает порт.
- */
-export async function installLaunchFsyncFault(box: Installed, root: string, node: string,
-  task: string, witness: string) {
+/** Устанавливает одноразовую проверку на точном тестовом worker и закрывает порт. */
+async function installLaunchFault(box: Installed, node: string, script: string) {
   assert.equal(process.env.GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC, '1');
 
   const { stdout } = await box.ctl(['server', 'status', '--json']);
@@ -94,6 +90,69 @@ export async function installLaunchFsyncFault(box: Installed, root: string, node
   const applied = await evaluate(url, `(() => {
     if (process.pid !== ${current.identity.pid} || process.execPath !== ${JSON.stringify(node)}) return false;
     setTimeout(() => process.getBuiltinModule('node:inspector').close(), 300).unref();
+    ${script}
+    return true;
+  })()`);
+
+  assert.equal(applied, true);
+  await awaitAcceptance(async () => {
+    try {
+      await fetch(endpoint, { signal: AbortSignal.timeout(500), redirect: 'error' });
+
+      return null;
+    } catch (error) {
+      if ((error as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED') {
+        return true;
+      }
+
+      throw error;
+    }
+  }, 'mac_factory_worker_inspector_still_open', 5000);
+}
+
+/** Задерживает ответ успешно завершившегося check, сохраняя установленный движок. */
+export async function installLaunchCheckBarrier(box: Installed, node: string, args: string[],
+  reached: string, release: string) {
+  await installLaunchFault(box, node, `
+    const fs = process.getBuiltinModule('node:fs/promises');
+    const { ChildProcess } = process.getBuiltinModule('node:child_process');
+    const prototype = ChildProcess.prototype;
+    const original = prototype.emit;
+    const expected = ${JSON.stringify(args)};
+    const restore = () => {
+      if (prototype.emit === intercept) prototype.emit = original;
+    };
+    function intercept(event, ...values) {
+      if (event !== 'close' || values[0] !== 0 || this.spawnargs?.length !== expected.length
+          || !expected.every((arg, i) => this.spawnargs[i] === arg)) {
+        return original.call(this, event, ...values);
+      }
+      restore();
+      const child = this;
+      (async () => {
+        await fs.writeFile(${JSON.stringify(reached)}, '', {flag:'wx', mode:0o600});
+        const deadline = Date.now() + 20000;
+        while (Date.now() < deadline) {
+          try {
+            await fs.access(${JSON.stringify(release)});
+            return;
+          } catch (error) {
+            if (error.code !== 'ENOENT') throw error;
+          }
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      })().catch(console.error).finally(() => original.call(child, event, ...values));
+      return true;
+    }
+    prototype.emit = intercept;
+    setTimeout(restore, 45000).unref();
+  `);
+}
+
+/** Ставит одноразовый отказ fsync до выдачи permit. */
+export async function installLaunchFsyncFault(box: Installed, root: string, node: string,
+  task: string, witness: string) {
+  await installLaunchFault(box, node, `
     const fs = process.getBuiltinModule('node:fs/promises');
     const path = process.getBuiltinModule('node:path');
     const directory = ${JSON.stringify(path.join(root, 'launch-processes'))};
@@ -124,21 +183,5 @@ export async function installLaunchFsyncFault(box: Installed, root: string, node
       return handle;
     };
     setTimeout(restore, 75000).unref();
-    return true;
-  })()`);
-
-  assert.equal(applied, true);
-  await awaitAcceptance(async () => {
-    try {
-      await fetch(endpoint, { signal: AbortSignal.timeout(500), redirect: 'error' });
-
-      return null;
-    } catch (error) {
-      if ((error as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED') {
-        return true;
-      }
-
-      throw error;
-    }
-  }, 'mac_factory_worker_inspector_still_open', 5000);
+  `);
 }

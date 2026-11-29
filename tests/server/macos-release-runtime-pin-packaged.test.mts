@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
 import {
   acceptanceInputs, awaitAcceptance, execute, platformFixture, verifyAcceptanceVersions,
@@ -121,14 +121,22 @@ async function prepareReadBarrier(directory: string, evidence: 'catalog' | 'pend
 test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
   const input = acceptanceInputs('darwin');
   const versions = await verifyAcceptanceVersions(input);
-  const installed = await platformFixture(t, 'server');
 
   await configureDarwinBuildProcessHelper();
-  await installed.install(input.previous);
 
-  const current = await installed.state('current.json');
-  const binary = path.join(installed.root, current.server, 'bin/grigdesk-server');
-  const { runtimeRoot, packageId } = await prepareRuntime(installed, binary);
+  // Один D закрепляет физические state/control. Для смены корней нужна
+  // новая установка с собственной квитанцией владения.
+  async function installPrevious(testCase: TestContext) {
+    const installed = await platformFixture(testCase, 'server');
+
+    await installed.install(input.previous);
+    const current = await installed.state('current.json');
+    const binary = path.join(installed.root, current.server, 'bin/grigdesk-server');
+
+    return { installed, binary, ...await prepareRuntime(installed, binary) };
+  }
+
+  const { installed, binary, runtimeRoot, packageId } = await installPrevious(t);
 
   for (const barrier of ['FD-VALID', 'FD-MISSING', 'FD-EOF', 'FD-INVALID'] as const) {
     const id = 'MAC-VERIFY-PIN-' + barrier;
@@ -175,11 +183,8 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
   }
 
   await t.test('MAC-VERIFY-PIN-BOOTSTRAP-ANSWER', async (testCase) => {
-    testCase.after(async () => {
-      await installed.ctl(['server', 'stop']);
-    });
-
-    const { fixture, answer, request } = await prepareBootstrapApi(installed, { runtimeRoot, packageId });
+    const current = await installPrevious(testCase);
+    const { fixture, answer, request } = await prepareBootstrapApi(current.installed, current);
     const before = (await fs.readdir(fixture.journal)).length;
     const result = await request();
 
@@ -197,11 +202,8 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
   });
 
   await t.test('MAC-VERIFY-PIN-BOOTSTRAP-PENDING-CHANNEL', async (testCase) => {
-    testCase.after(async () => {
-      await installed.ctl(['server', 'stop']);
-    });
-
-    const { fixture, request } = await prepareBootstrapApi(installed, { runtimeRoot, packageId });
+    const current = await installPrevious(testCase);
+    const { fixture, request } = await prepareBootstrapApi(current.installed, current);
     const channel = await seedRuntimePinProfileChannel(fixture);
     const { controlRoot, task, attempt } = fixture.identity;
     const scope = factoryRuntimeScope(fixture.identity);
@@ -238,7 +240,7 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
 
     assert.equal(retry.status, 200, JSON.stringify(retry.body));
     assert.equal((await fs.readdir(fixture.journal)).length, visitFiles.length + 1);
-    assert.equal((await readExistingFactoryRuntimePin(fixture.identity))?.packageId, packageId);
+    assert.equal((await readExistingFactoryRuntimePin(fixture.identity))?.packageId, current.packageId);
     await writeMacRuntimePinWitness('MAC-VERIFY-PIN-BOOTSTRAP-PENDING-CHANNEL', 'BOOTSTRAP-PENDING-CHANNEL');
   });
 
@@ -315,10 +317,7 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
   }
 
   await t.test('MAC-VERIFY-PIN-GATE-BUSY', async (testCase) => {
-    testCase.after(async () => {
-      await installed.ctl(['server', 'stop']);
-    });
-
+    const { installed, runtimeRoot, packageId } = await installPrevious(testCase);
     const directory = await fs.mkdtemp(path.join(installed.homeRoot, 'gate-busy-'));
     const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
     const { pipeline, stage, expectedMobile } = await seedRuntimePinGate(fixture);
@@ -364,24 +363,26 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     const id = 'MAC-VERIFY-PIN-' + barrier;
 
     await t.test(id, async (testCase) => {
+      let receipt: Awaited<ReturnType<typeof seedRuntimePinStopRecord>> | undefined;
+
+      testCase.after(async () => {
+        if (!receipt) return;
+
+        await fs.rm(receipt.file, { force: true });
+        if (receipt.state) {
+          await fs.rm(path.dirname(receipt.state), { recursive: true, force: true });
+        }
+      });
+
+      const { installed, runtimeRoot, packageId } = await installPrevious(testCase);
       const directory = await fs.mkdtemp(path.join(installed.homeRoot, 'pending-stop-'));
       const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
       const { pipeline, stage, expectedMobile } = await seedRuntimePinGate(fixture);
       const abandoning = action === 'ABANDON';
-      const receipt = await seedRuntimePinStopRecord(fixture, abandoning);
+      receipt = await seedRuntimePinStopRecord(fixture, abandoning);
       const { task, attempt, profile, controlRoot } = fixture.identity;
       const tx = path.join(controlRoot, 'transactions', `t${task}`);
       const intent = path.join(controlRoot, 'runtime-migration-intents', `t${task}`, `${attempt}.json`);
-
-      testCase.after(async () => {
-        await fs.rm(receipt.file, { force: true });
-
-        if (receipt.state) {
-          await fs.rm(path.dirname(receipt.state), { recursive: true, force: true });
-        }
-
-        await installed.ctl(['server', 'stop']);
-      });
 
       if (!abandoning) {
         await assert.rejects(fs.lstat(tx), { code: 'ENOENT' });
@@ -439,15 +440,20 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     const id = 'MAC-VERIFY-PIN-' + barrier;
 
     await t.test(id, async (testCase) => {
+      let cleanup: string | undefined;
+
       testCase.after(async () => {
-        await installed.ctl(['server', 'stop']);
+        if (cleanup) await fs.rm(cleanup, { recursive: true, force: true });
       });
 
+      const { installed, runtimeRoot, packageId } = await installPrevious(testCase);
       const directory = await fs.mkdtemp(path.join(installed.homeRoot, 'healthy-decision-'));
       const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
       const { stage, expectedMobile } = await seedRuntimePinGate(fixture);
       const { task, attempt, profile } = fixture.identity;
       const activeTx = action === 'GATE' ? await seedRuntimePinOpenTx(fixture) : null;
+
+      if (activeTx) cleanup = path.join(fixture.identity.controlRoot, 'transactions', `t${task}`);
       const readEvents = async () => (await fs.readdir(stage))
         .filter((name) => /^event\./u.test(name)).sort();
 
@@ -687,10 +693,7 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
       const id = 'MAC-VERIFY-PIN-' + barrier;
 
       await t.test(id, async (testCase) => {
-        testCase.after(async () => {
-          await installed.ctl(['server', 'stop']);
-        });
-
+        const { installed, runtimeRoot, packageId } = await installPrevious(testCase);
         const directory = await fs.mkdtemp(path.join(installed.homeRoot, 'reclaim-'));
         const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
         const { stage, pipeline, expectedMobile } = await seedRuntimePinGate(fixture);
@@ -748,10 +751,7 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
   }
 
   await t.test('MAC-VERIFY-PIN-WRITER-TIMEOUT', async (testCase) => {
-    testCase.after(async () => {
-      await installed.ctl(['server', 'stop']);
-    });
-
+    const { installed, runtimeRoot, packageId } = await installPrevious(testCase);
     const directory = await fs.mkdtemp(path.join(installed.homeRoot, 'writer-timeout-'));
     const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
     const { stage, pipeline, expectedMobile } = await seedRuntimePinGate(fixture);
@@ -857,6 +857,13 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     const id = 'MAC-VERIFY-PIN-' + barrier;
 
     await t.test(id, async (testCase) => {
+      let receiptFile: string | undefined;
+
+      testCase.after(async () => {
+        if (receiptFile) await fs.rm(receiptFile, { force: true });
+      });
+
+      const { installed, runtimeRoot, packageId } = await installPrevious(testCase);
       const pendingRead = barrier === 'GATE-PENDING-READ-TIMEOUT';
       const foreground = barrier === 'GATE-FOREGROUND-INT';
       const directory = await fs.mkdtemp(path.join(installed.homeRoot, 'read-boundary-'));
@@ -867,13 +874,7 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
       const scope = factoryRuntimeScope(identity);
       const receipt = pendingRead ? await seedRuntimePinStopRecord(fixture, false) : null;
 
-      testCase.after(async () => {
-        if (receipt) {
-          await fs.rm(receipt.file, { force: true });
-        }
-
-        await installed.ctl(['server', 'stop']);
-      });
+      receiptFile = receipt?.file;
 
       const fault = await prepareReadBarrier(directory, pendingRead ? 'pending' : 'catalog');
       const relative = pendingRead ? 'lib/darwin-decision-read.sh' : 'bin/factory-route';
