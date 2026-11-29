@@ -78,7 +78,7 @@ import { configureMacAcceptanceKeychain } from '../helpers/macosAcceptanceKeycha
 test('Apple Silicon · installed desktop opens its own window', { timeout: 300_000 }, async (t) => {
   const box = await platformFixture(t, 'local');
 
-  await configureMacAcceptanceKeychain(t, { ...process.env, HOME: box.env.HOME });
+  await configureMacAcceptanceKeychain(t, box.env);
 
   await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
   await box.ctl(['server', 'start', '--wait']);
