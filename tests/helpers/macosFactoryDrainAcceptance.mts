@@ -7,6 +7,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import type { TestContext } from 'node:test';
 
 import { ArbiterConversationStore } from '../../server/src/lib/arbiterConversationStore.ts';
 import { inspectDarwinSession } from '../../server/src/lib/factoryDarwinSessions.ts';
@@ -14,7 +15,7 @@ import { decodeCompleteFactoryOwnership } from '../../shared/runtime/factoryOwne
 import { updateProcessAlive } from '../../shared/node/installedServer.ts';
 import { readDarwinProcessIdentity, signalDarwinBuildMember } from '../../shared/node/processIdentity.ts';
 import { awaitAcceptance, execute } from './platformReleaseAcceptance.mts';
-import { withRuntimePinFault } from './macosRuntimePinFixture.mts';
+import { holdRuntimePinTaskLock } from './macosRuntimePinFixture.mts';
 import type { platformFixture } from './platformReleaseAcceptance.mts';
 import type { macosRuntimePinFixture, seedRuntimePinGate } from './macosRuntimePinFixture.mts';
 
@@ -259,8 +260,8 @@ export async function verifyFactoryConfirmAdmission(box: Installed, fixture: Fix
  * Удерживает принятый HTTP job перед штатным Goto. Обновляющий worker должен
  * дождаться terminal записи, а повтор исходного запроса получить сохранённый ACK.
  */
-export async function verifyArbiterDrainAdmission(box: Installed, fixture: Fixture) {
-  const { task } = fixture.identity;
+export async function verifyArbiterDrainAdmission(t: TestContext, box: Installed, fixture: Fixture) {
+  const { attempt, controlRoot, task } = fixture.identity;
   const prefix = `/api/tasks/${task}/arbiter-conversations`;
   const current = await box.api(`${prefix}/current`);
 
@@ -284,76 +285,56 @@ export async function verifyArbiterDrainAdmission(box: Installed, fixture: Fixtu
   };
   const pointer = await box.state('current.json');
   const owner = (await box.api('/api/system/runtime-identity')).body;
-  const audit = path.join(path.dirname(fixture.workspace), 'arbiter-callback');
-  const release = `${audit}.release`;
-  const hook = 'set -uo pipefail\n';
-
-  assert.match(audit, /^\/[\w./-]+$/u);
-
-  // Временный барьер сохраняет настоящий Goto. Перед Resume создаём обычный
-  // отказ проверки, чтобы фикстура гарантированно не запустила внешнюю модель.
-  const barrier = [
-    `if [[ "\${1:-}" == '${task}' ]]; then`,
-    '  case "${2:-}" in',
-    `    goto) printf 'goto\\n' >> '${audit}' || exit 78`,
-    `          while [[ ! -e '${release}' ]] && (( SECONDS < 90 )); do /bin/sleep 0.1; done`,
-    `          [[ -e '${release}' ]] || exit 78 ;;`,
-    `    check) printf 'check\\n' >> '${audit}'; exit 78 ;;`,
-    '  esac',
-    'fi',
-    '',
-  ].join('\n');
+  const taskRoot = path.join(controlRoot, 'protocol-v2/tasks', `t${task}`);
+  const stage = path.join(taskRoot, 'attempts', attempt, 'stage-results');
+  const previousEvents = (await fs.readdir(stage)).sort();
+  // Go Goto берёт этот же каталог на запись. Чтение остановки остаётся доступно.
+  const release = await holdRuntimePinTaskLock(t, fixture, taskRoot, 'shared');
   let operationId = '';
 
-  const completed = await withRuntimePinFault(fixture.runtime.engineBin, (source) => {
-    assert.ok(source.includes(hook));
+  try {
+    const refused = await observeAdmission(box, 'acquire', async () => {
+      const accepted = await box.api(route, request, 3500);
 
-    return source.replace(hook, () => hook + barrier);
-  }, async () => {
-    try {
-      const refused = await observeAdmission(box, 'acquire', async () => {
-        const accepted = await box.api(route, request, 3500);
+      assert.equal(accepted.status, 202);
+      assert.equal(accepted.body.conversationId, doc.id);
+      assert.ok(accepted.body.operationId);
+      operationId = accepted.body.operationId;
+      await awaitAcceptance(async () => {
+        const saved = await store.read(task, doc.id);
 
-        assert.equal(accepted.status, 202);
-        assert.equal(accepted.body.conversationId, doc.id);
-        assert.ok(accepted.body.operationId);
-        operationId = accepted.body.operationId;
-      });
+        return saved?.operations.find(({ id }) => id === operationId)?.outcome === 'running' || null;
+      }, 'mac_arbiter_goto_barrier_missing', 15_000);
+    });
 
-      assert.equal(refused.command?.ok, false);
-      assert.deepEqual(refused.response, { status: 409, body: { error: 'release_activity_unknown' } });
-      await awaitAcceptance(async () => await fs.readFile(audit, 'utf8').catch((error) => {
-        if (error.code === 'ENOENT') {
-          return null;
-        }
+    assert.equal(refused.command?.ok, false);
+    assert.deepEqual(refused.response, { status: 409, body: { error: 'release_activity_unknown' } });
+    assert.deepEqual((await fs.readdir(stage)).sort(), previousEvents);
+    assert.equal((await box.state('update/job.json')).stage, 'ready');
+    assert.deepEqual(await box.state('current.json'), pointer);
+    assert.equal((await box.api('/api/system/runtime-identity')).body.instanceId, owner.instanceId);
+  } finally {
+    await release();
+  }
 
-        throw error;
-      }), 'mac_arbiter_goto_barrier_missing', 15_000);
-      assert.equal(await fs.readFile(audit, 'utf8'), 'goto\n');
-      assert.equal((await box.state('update/job.json')).stage, 'ready');
-      assert.deepEqual(await box.state('current.json'), pointer);
-      assert.equal((await box.api('/api/system/runtime-identity')).body.instanceId, owner.instanceId);
-    } finally {
-      await fs.writeFile(release, '', { flag: 'wx', mode: 0o600 });
-    }
+  const completed = await awaitAcceptance(async () => {
+    const saved = await store.read(task, doc.id);
+    const operation = saved?.operations.find(({ id }) => id === operationId);
 
-    const durable = await awaitAcceptance(async () => {
-      const saved = await store.read(task, doc.id);
-      const operation = saved?.operations.find(({ id }) => id === operationId);
+    return operation?.outcome === 'resume_failed' && operation.receipt ? saved : null;
+  }, 'mac_arbiter_completion_missing', 30_000);
 
-      return operation?.outcome === 'resume_failed' && operation.receipt ? saved : null;
-    }, 'mac_arbiter_completion_missing', 30_000);
+  assert.equal(completed.operations.length, 1);
+  const [operation] = completed.operations;
 
-    assert.equal(await fs.readFile(audit, 'utf8'), 'goto\ncheck\n');
-    assert.equal(durable.operations.length, 1);
-    const [operation] = durable.operations;
+  assert.ok(operation);
+  assert.equal(operation.receipt?.stage.sequence, doc.identity.stageSequence + 1);
+  assert.equal(operation.receipt?.targetNode, 'instrument');
 
-    assert.ok(operation);
-    assert.equal(operation.receipt?.stage.sequence, doc.identity.stageSequence + 1);
-    assert.equal(operation.receipt?.targetNode, 'instrument');
+  const durableEvents = (await fs.readdir(stage)).sort();
 
-    return durable;
-  });
+  assert.equal(durableEvents.length, previousEvents.length + 1);
+  assert.ok(previousEvents.every((file) => durableEvents.includes(file)));
 
   const applied = await observeAdmission(box, 'confirm', async () => {
     const changed = { ...request, customAction: { ...request.customAction, instruction: 'Другое решение.' } };
@@ -370,7 +351,7 @@ export async function verifyArbiterDrainAdmission(box: Installed, fixture: Fixtu
     assert.equal(fresh.status, 409);
     assert.equal(fresh.body.error, 'release_drain_busy');
     assert.deepEqual(await store.read(task, doc.id), completed);
-    assert.equal(await fs.readFile(audit, 'utf8'), 'goto\ncheck\n');
+    assert.deepEqual((await fs.readdir(stage)).sort(), durableEvents);
   });
 
   assert.equal(applied.command?.ok, true, String(applied.command?.error ?? ''));

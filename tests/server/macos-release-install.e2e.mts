@@ -700,11 +700,13 @@ test('Проверка готового macOS кандидата', { timeout: 4_
 
     await seedRuntimePinGate(fixture, 'human');
     await configureDecisionApi(box, fixture);
+    await fs.appendFile(path.join(box.dataHome, '.env'),
+      `GRIGDESK_CODEX_BIN=${path.join(directory, 'absent-provider')}\n`);
     await box.ctl(['server', 'start', '--wait']);
     await box.install(input.candidate);
     assert.equal((await box.state('update/job.json')).stage, 'ready');
 
-    await verifyArbiterDrainAdmission(box, fixture);
+    await verifyArbiterDrainAdmission(testCase, box, fixture);
     assert.equal((await box.api('/api/system/runtime-identity')).body.productVersion, versions!.current);
     drainChecks.add('accepted-apply-and-idempotency');
   });
