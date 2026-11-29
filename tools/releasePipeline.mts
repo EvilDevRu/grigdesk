@@ -627,7 +627,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
   const groups = groupsIndex >= 0 && process.argv[groupsIndex + 1]
     ? process.argv[groupsIndex + 1]!.split(',') : undefined;
 
-  process.exit((await runStages({
+  const result = await runStages({
     recipe,
     cwd: process.cwd(),
     env: process.env,
@@ -645,5 +645,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
     sourceDigest: process.env.GRIGDESK_RELEASE_SOURCE_DIGEST,
     logFile: process.env.GRIGDESK_PIPELINE_LOG ?? 'pipeline.log',
     receiptDir: process.env.GRIGDESK_PIPELINE_RECEIPTS ?? '.'
-  })).code);
+  });
+
+  process.exitCode = result.code;
 }

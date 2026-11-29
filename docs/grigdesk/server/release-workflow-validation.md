@@ -31,8 +31,9 @@ Darwin-ветка runner получает проверенные инструм�
 
 Каждый запуск сохраняет отдельный журнал и pipeline receipt. При failure Actions выгружает
 их через always. Ubuntu web job пишет полный stdout и stderr в `web-console.log` в том же
-артефакте, чтобы большой TAP-поток не задерживал завершение шага. В журнал Actions попадают
-последние 16 KiB, код выхода остаётся кодом runner. RecipeDigest покрывает canonical recipe,
+артефакте. В журнал Actions попадают последние 16 KiB. CLI передаёт код квитанции через
+`process.exitCode` и даёт Node завершить цикл событий и дописать отложенный вывод.
+RecipeDigest покрывает canonical recipe,
 runner, environment, provisioning и общий код управления процессами. Full verify требует
 успешных исходов всех обязательных server/web стадий с этим digest: одного receipt сборки
 недостаточно.

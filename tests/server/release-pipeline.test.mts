@@ -6,6 +6,7 @@ import test from 'node:test';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import type { TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import { collectBuildProcesses } from '../../cli/buildProcesses.ts';
 import {
@@ -289,6 +290,46 @@ test('PIPELINE-RECEIPTS: повтор пишет новый runId и не пер
     path.join(box.receiptDir, `pipeline-${failed.runId}.json`), 'utf8'));
 
   assert.equal(failedSaved.code, 1);
+});
+
+test('PIPELINE-CLI-EXIT: CLI завершает цикл Node с кодом квитанции', { timeout: 10_000 }, async (t) => {
+  const box = await pipelineFixture(t);
+  const entry = fileURLToPath(new URL('../../tools/releasePipeline.mts', import.meta.url));
+  const recipeFile = path.join(box.workDir, 'recipe.json');
+  const preload = 'data:text/javascript,' + encodeURIComponent(
+    'process.once("beforeExit", () => process.stdout.write("pipeline drained\\n"));');
+
+  await fs.writeFile(recipeFile, JSON.stringify({ format: 1, stages: [
+    box.step('tests-a', 'tests', 'process.exit(7)'),
+  ] }));
+
+  const child = spawn(process.execPath, ['--import', preload, entry, recipeFile], {
+    cwd: box.workDir,
+    env: {
+      ...process.env,
+      GRIGDESK_PIPELINE_LOG: path.join(box.workDir, 'cli.log'),
+      GRIGDESK_PIPELINE_RECEIPTS: box.receiptDir,
+    },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  let stdout = '';
+
+  t.after(() => {
+    child.kill();
+  });
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    stdout += chunk;
+  });
+
+  const [code, signal] = await once(child, 'close');
+  const [receipt] = await fs.readdir(box.receiptDir);
+  const result = JSON.parse(await fs.readFile(path.join(box.receiptDir, receipt!), 'utf8'));
+
+  assert.equal(signal, null);
+  assert.equal(code, 1);
+  assert.equal(result.code, code);
+  assert.equal(result.outcomes['tests-a'].exitCode, 7);
+  assert.equal(stdout, 'pipeline drained\n');
 });
 
 test('PIPELINE-RECIPE-DIGEST: изменение рецепта меняет digest', async () => {
