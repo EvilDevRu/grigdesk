@@ -66,6 +66,21 @@ type workerStatus struct {
 	Error string `json:"error,omitempty"`
 }
 
+func failedHandoffWorker(layout *installation.Layout, saved *Handoff) (bool, error) {
+	data, err := layout.ReadPrivate("update/worker.json")
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var status workerStatus
+	if err := json.Unmarshal(data, &status); err != nil {
+		return false, errors.New("release_handoff_invalid")
+	}
+	return status.Job == saved.JobID && status.Nonce == saved.Nonce && status.State == "failed", nil
+}
+
 // Worker принимает сохранённый handoff, публикует связанный ACK и ждёт точный выход окна.
 func (service Service) Worker(ctx context.Context, action, id string) error {
 	if !uuid.MatchString(id) {

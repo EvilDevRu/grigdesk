@@ -291,6 +291,7 @@ export async function verifyArbiterDrainAdmission(t: TestContext, box: Installed
   // Go Goto берёт этот же каталог на запись. Чтение остановки остаётся доступно.
   const release = await holdRuntimePinTaskLock(t, fixture, taskRoot, 'shared');
   let operationId = '';
+  let refusedNonce = '';
 
   try {
     const refused = await observeAdmission(box, 'acquire', async () => {
@@ -310,7 +311,12 @@ export async function verifyArbiterDrainAdmission(t: TestContext, box: Installed
     assert.equal(refused.command?.ok, false);
     assert.deepEqual(refused.response, { status: 409, body: { error: 'release_activity_unknown' } });
     assert.deepEqual((await fs.readdir(stage)).sort(), previousEvents);
-    assert.equal((await box.state('update/job.json')).stage, 'ready');
+
+    const refusedJob = await box.state('update/job.json');
+
+    assert.equal(refusedJob.stage, 'ready');
+    assert.match(refusedJob.intent.nonce, /^[a-f0-9-]{36}$/u);
+    refusedNonce = refusedJob.intent.nonce;
     assert.deepEqual(await box.state('current.json'), pointer);
     assert.equal((await box.api('/api/system/runtime-identity')).body.instanceId, owner.instanceId);
   } finally {
@@ -355,7 +361,11 @@ export async function verifyArbiterDrainAdmission(t: TestContext, box: Installed
   });
 
   assert.equal(applied.command?.ok, true, String(applied.command?.error ?? ''));
-  assert.equal((await box.state('update/job.json')).stage, 'completed');
+
+  const appliedJob = await box.state('update/job.json');
+
+  assert.equal(appliedJob.stage, 'completed');
+  assert.notEqual(appliedJob.intent.nonce, refusedNonce);
   assert.notDeepEqual(await box.state('current.json'), pointer);
 }
 

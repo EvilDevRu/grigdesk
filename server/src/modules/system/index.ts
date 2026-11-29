@@ -520,10 +520,12 @@ async function systemModule(
         const current = (await releases.getStatus()).running;
         const job = await readInstalledUpdate(registeredInstallation);
 
+        // До первого Stop worker с подтверждённым handoff держит задание в ready.
+        // Право на допуск по-прежнему подтверждается по точной личности worker ниже.
         if (!job?.intent || job.id !== body.jobId || job.intent.nonce !== body.nonce
           || job.installationId !== body.installationId || job.manifestDigest !== body.manifestDigest
           || current.instanceId !== body.instanceId || !current.instanceId
-          || !['stopping', 'applying', 'starting'].includes(job.stage)) {
+          || !['ready', 'stopping', 'applying', 'starting'].includes(job.stage)) {
           return denied();
         }
 
