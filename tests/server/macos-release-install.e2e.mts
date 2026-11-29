@@ -388,9 +388,12 @@ test('Проверка готового macOS кандидата', { timeout: 4_
         await fs.rename(saved, control);
       }
 
-      if (action === 'app-quit') {
-        await appKitWindowAction(owner, 'dismiss-warning');
-      }
+      await appKitWindowAction(owner, 'dismiss-warning');
+      await awaitAcceptance(async () => {
+        const { status, body } = await box.api('/api/tasks?updateOwnership=1');
+
+        return status === 200 && body.complete === true || null;
+      }, 'mac_candidate_close_ownership_not_restored', 15_000);
 
       await requestClose(true);
       assert.equal(await box.waitForWindowExit(), 0);
@@ -763,14 +766,13 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     const endpoint = await remote.openWindow();
     const profilePath = path.join(remote.profile, 'settings.json');
 
-    await evaluateWindow(endpoint, `(() => {
-      void fetch('/__shell/profiles', {
-        method: 'POST',
-        headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({pairing: ${JSON.stringify(invitation)}}),
-      });
-      return true;
-    })()`);
+    const pairing = await evaluateWindow(endpoint, `fetch('/__shell/profiles', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({pairing: ${JSON.stringify(invitation)}}),
+    }).then(r => r.status)`);
+
+    assert.equal(pairing, 200);
 
     const selected = await awaitAcceptance(async () => {
       const settings = JSON.parse(await fs.readFile(profilePath, 'utf8'));

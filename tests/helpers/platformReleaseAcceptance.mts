@@ -324,13 +324,7 @@ export async function platformFixture(t: TestContext, mode: Mode) {
       await log.close();
     }
 
-    try {
-      return await windowEndpoint();
-    } catch (error) {
-      const logTail = (await fs.readFile(logFile, 'utf8')).slice(-16_384);
-
-      throw new Error(`Не запустилось проверочное окно.\n${logTail}`, { cause: error });
-    }
+    return windowEndpoint();
   }
 
   /**
@@ -338,29 +332,51 @@ export async function platformFixture(t: TestContext, mode: Mode) {
    * A different renderer process must expose the same private shell API.
    */
   async function windowEndpoint() {
-    return awaitAcceptance(async () => {
-      const endpoint = 'http://127.0.0.1:' + debugPort + '/json/list';
-      const targets = await (await fetch(endpoint, { signal: AbortSignal.timeout(1000) })).json() as {
-        type: string;
-        url: string;
-        webSocketDebuggerUrl: string;
-      }[];
+    let lastTargets: string[] = [];
+    let lastStatus: number | null = null;
 
-      for (const target of targets) {
-        if (target.type !== 'page' || !/^http:\/\/127\.0\.0\.1:\d+\//u.test(target.url)) {
-          continue;
+    try {
+      return await awaitAcceptance(async () => {
+        const endpoint = 'http://127.0.0.1:' + debugPort + '/json/list';
+        const targets = await (await fetch(endpoint, { signal: AbortSignal.timeout(1000) })).json() as {
+          type: string;
+          url: string;
+          webSocketDebuggerUrl: string;
+        }[];
+
+        lastTargets = targets.map(({ type, url }) => `${type} ${url.split(/[?#]/u)[0]}`);
+
+        for (const target of targets) {
+          if (target.type !== 'page' || !/^http:\/\/127\.0\.0\.1:\d+\//u.test(target.url)) {
+            continue;
+          }
+
+          const probe = await evaluateWindow(target.webSocketDebuggerUrl, `(async () => {
+            const response = await fetch('/__shell/state');
+            const ready = response.ok && Boolean((await response.json()).applicationUpdate);
+            return { status: response.status, ready };
+          })()`).catch(() => null) as { status: number; ready: boolean } | null;
+
+          lastStatus = probe?.status ?? lastStatus;
+
+          if (probe?.ready === true) {
+            return target.webSocketDebuggerUrl;
+          }
         }
 
-        const read = await evaluateWindow(target.webSocketDebuggerUrl,
-          "fetch('/__shell/state').then(r => r.json()).then(s => Boolean(s.applicationUpdate))");
+        return null;
+      }, 'candidate_window_start_timeout');
+    } catch (error) {
+      const cause = (error as Error).cause as { cause?: { code?: string } } | undefined;
+      const windowLog = await fs.readFile(path.join(homeRoot, 'window.log'), 'utf8').catch(() => '');
+      const diagnostic = {
+        lastTargets, lastStatus, code: cause?.cause?.code,
+        exitCode: windowProcess?.exitCode, signal: windowProcess?.signalCode,
+      };
 
-        if (read === true) {
-          return target.webSocketDebuggerUrl;
-        }
-      }
-
-      return null;
-    }, 'candidate_window_start_timeout');
+      throw new Error(`candidate_window_start_timeout (${JSON.stringify(diagnostic)})\n${windowLog.slice(-4096)}`,
+        { cause: error });
+    }
   }
 
   /**
