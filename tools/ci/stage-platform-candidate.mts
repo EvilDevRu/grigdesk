@@ -111,7 +111,7 @@ if (part === 'web-env') {
     if (stage.id === 'mac-web-tests') {
       stage.group = 'mac-check';
       stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=2',
-        '--test-reporter=tap', 'tests/web/board-multi-source.test.js', 'tests/web/board-timer-hold.test.js',
+        'tests/web/board-multi-source.test.js', 'tests/web/board-timer-hold.test.js',
         'tests/web/tracker-multi-personal.test.js', 'tests/web/tracker-multi-target.test.js',
         'tests/web/phone-access.browser.test.js', 'tests/web/relay-deployment.browser.test.js',
         'tests/web/brand-assets.test.mts', 'tests/web/routes-responsive.test.js'];
