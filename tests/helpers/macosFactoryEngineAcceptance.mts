@@ -375,8 +375,11 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
   const status = path.join(fixture.identity.stateRoot, `t${task}.pipeline`);
   const fixtureRoot = path.dirname(workspace);
   const configRoot = path.join(fixtureRoot, 'config');
-  const codex = path.join(fixtureRoot, 'codex');
-  const claude = path.join(fixtureRoot, 'claude');
+  const prefix = path.join(fixtureRoot, 'cli');
+  const binDir = path.join(prefix, 'bin');
+  const packages = path.join(prefix, 'lib/node_modules');
+  const codex = path.join(packages, '@openai/codex/bin/codex');
+  const claude = path.join(packages, '@anthropic-ai/claude-code/bin/claude');
   const finish = path.join(fixtureRoot, 'finish-stage');
   const stand = path.join(fixtureRoot, 'stand-ready');
   const modelHome = path.join(box.env.HOME!, '.codex');
@@ -427,14 +430,24 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     '',
   ].join('\n'));
 
-  for (const binary of [codex, claude]) {
-    const version = binary === codex ? 'codex-cli 0.166.0' : '2.1.80 (Claude Code)';
+  await fs.mkdir(binDir, { recursive: true, mode: 0o700 });
+
+  for (const [binary, name, version, output] of [
+    [codex, '@openai/codex', '0.166.0', 'codex-cli 0.166.0'],
+    [claude, '@anthropic-ai/claude-code', '2.1.80', '2.1.80 (Claude Code)'],
+  ] as const) {
     const invocation = binary === codex ? 'exec' : '-p';
+    const command = path.basename(binary);
+
+    await fs.mkdir(path.dirname(binary), { recursive: true, mode: 0o700 });
+    await fs.writeFile(path.join(packages, name, 'package.json'), JSON.stringify({
+      name, version, bin: { [command]: `bin/${command}` },
+    }), { flag: 'wx', mode: 0o600 });
 
     await fs.writeFile(binary, [
       '#!/bin/bash',
       'set -eu',
-      `if [[ "\${1:-}" == --version ]]; then printf '%s\\n' '${version}'; exit 0; fi`,
+      `if [[ "\${1:-}" == --version ]]; then printf '%s\\n' '${output}'; exit 0; fi`,
       `[[ "\${1:-}" == '${invocation}' && "\${FACTORY_RUN_STAGE:-}" == INSTRUMENT ]] || exit 4`,
       ...(binary === codex ? ['/bin/cat >/dev/null'] : []),
       'args=(--task "$FACTORY_RUN_TASK" --stage "$FACTORY_RUN_STAGE"',
@@ -448,11 +461,12 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       '"$FACTORY_STATUS_BIN" stage-result "${args[@]}" done "fixture result"',
       '',
     ].join('\n'), { flag: 'wx', mode: 0o700 });
+    await fs.symlink(binary, path.join(binDir, command));
   }
 
   // macOS path_helper наполняет PATH при login. Обе формы Bash должны видеть
   // одну копию тестовых CLI и одну копию Node.
-  const shellEnvironment = `export PATH="${fixtureRoot}:${path.dirname(fixture.runtime.node)}:/usr/bin:/bin"\n`;
+  const shellEnvironment = `export PATH="${binDir}:${path.dirname(fixture.runtime.node)}:/usr/bin:/bin"\n`;
 
   for (const rc of ['.bashrc', '.bash_profile']) {
     await fs.writeFile(path.join(box.env.HOME!, rc), shellEnvironment, { flag: 'wx', mode: 0o600 });
