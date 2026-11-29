@@ -417,15 +417,16 @@ export async function verifyFactoryLaunchRecovery(box: Installed, fixture: Fixtu
   const directory = path.dirname(controlRoot);
   const sentinel = path.join(directory, 'started-engine');
   const release = path.join(directory, 'release-engine');
-  const bootstrap = path.join(directory, 'bootstrap-fixture.sh');
+  const bootstrap = path.join(directory, 'bootstrap-fixture/bin/factory');
   const projection = path.join(stateRoot, `t${task}.pipeline`);
   const original = await box.api('/api/system/runtime-identity');
 
   assert.equal(original.status, 200);
+  await fs.mkdir(path.dirname(bootstrap), { recursive: true, mode: 0o700 });
   await fs.writeFile(bootstrap, [
     'set -eu',
-    'printf \'%s\' "$$" > "$1"',
-    'while [[ ! -e "$2" ]] && (( SECONDS < 90 )); do /bin/sleep 0.1; done',
+    'printf \'%s\' "$$" > "$2"',
+    'while [[ ! -e "$3" ]] && (( SECONDS < 90 )); do /bin/sleep 0.1; done',
     '',
   ].join('\n'), { flag: 'wx', mode: 0o600 });
 
@@ -439,7 +440,7 @@ export async function verifyFactoryLaunchRecovery(box: Installed, fixture: Fixtu
       dispatch: null,
       controlRoot,
       command: fixture.env.FACTORY_DARWIN_BASH,
-      args: [bootstrap, sentinel, release],
+      args: [bootstrap, task, sentinel, release],
       env: fixture.env,
       logFile: path.join(directory, 'launch.log'),
     },
