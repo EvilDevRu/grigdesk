@@ -18,6 +18,8 @@ type transactionView struct {
 	allowed   []transactionPath
 }
 
+const transactionCleanupTimeout = 90 * time.Second
+
 // runTransactionAgent создаёт допуск перед каждой попыткой провайдера.
 // Проигранный instrument восстанавливается до начала повтора с новым ID.
 func (e execution) runTransactionAgent(
@@ -56,13 +58,17 @@ func (e execution) runTransactionAgent(
 		if result.RC == 75 {
 			return fmt.Errorf("владение завершившимся деревом провайдера не подтверждено")
 		}
-		if err := e.checkpointTransaction(ctx, tx); err != nil {
+		// Статус runner уже видим. Stop не прерывает checkpoint и восстановление
+		// посередине, пока новое поколение ещё не допущено.
+		finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), transactionCleanupTimeout)
+		defer cancel()
+		if err := e.checkpointTransaction(finish, tx); err != nil {
 			return err
 		}
-		if cursor.CurrentNode == "instrument" && result.Terminal.Result == "done" {
+		if cursor.CurrentNode == "instrument" && result.Terminal.Result == "done" && e.findNode("proof") != nil {
 			return nil
 		}
-		err := e.finishTransaction(ctx, tx)
+		err := e.finishTransaction(finish, tx)
 		closeTransaction()
 		return err
 	}
@@ -88,7 +94,9 @@ func (e execution) runTransactionAgent(
 	if err != nil {
 		return cursor, 75, err
 	}
-	return e.commitAgent(ctx, cursor, key, result, visit)
+	commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), transactionCleanupTimeout)
+	defer cancel()
+	return e.commitAgent(commit, cursor, key, result, visit)
 }
 
 // recoverStoppedTransaction восстанавливает scope после подтверждённой гибели процесса.
@@ -96,10 +104,13 @@ func (e execution) runTransactionAgent(
 func (e execution) recoverStoppedTransaction(
 	ctx context.Context, tx *routeTransaction, cursor state.StageSnapshot, result runner.DispatchResult,
 ) error {
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), transactionCleanupTimeout)
 	defer cancel()
-	confirmedStop := result.Run.Valid() && result.RC == 130
+	confirmedStop := result.Run.Valid()
 	if confirmedStop {
+		if !result.OwnedTreeClosed {
+			return fmt.Errorf("выход исполнителя при Stop не подтверждён")
+		}
 		if err := e.checkpointTransaction(cleanup, tx); err != nil {
 			return err
 		}
@@ -123,7 +134,7 @@ func (e execution) cleanupStoppedZone(ctx context.Context, cursor state.StageSna
 	if !e.supportsInstrumentation() || !e.inTransactionZone(cursor.CurrentNode) {
 		return nil
 	}
-	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), transactionCleanupTimeout)
 	defer cancel()
 	tx, err := e.transaction(cleanup, cursor, false)
 	if errors.Is(err, os.ErrNotExist) {

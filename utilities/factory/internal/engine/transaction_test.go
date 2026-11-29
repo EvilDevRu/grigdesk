@@ -97,6 +97,24 @@ func TestInterruptedTransactionCleanup(t *testing.T) {
 	}
 }
 
+func TestShortTransactionFinishesBeforeGate(t *testing.T) {
+	f := transactionFixture(t, ":")
+	f.catalog = f.publishRoute(t, f.catalog, "Инструментация без стадии PROOF", "skip", "short")
+	if rc, out := f.startTransaction(t); rc != 0 {
+		t.Fatalf("короткая инструментация rc=%d: %s", rc, out)
+	}
+	f.expectCount(t, "runner", "INSTRUMENT\n")
+	f.readEqual(t, filepath.Join(f.checkout, "scope.txt"), "baseline\n")
+	active := filepath.Join(f.store.ControlDir, "transactions", "t"+testTask, "active.env")
+	if _, err := os.Lstat(active); !os.IsNotExist(err) {
+		t.Fatalf("транзакция пережила переход к воротам: %v", err)
+	}
+	cursor, err := f.store.ReadStage(testTask, f.attempt(t))
+	if err != nil || cursor.CurrentNode != "gate_accept" || cursor.State != "paused" {
+		t.Fatalf("ворота короткой инструментации: %+v, %v", cursor, err)
+	}
+}
+
 func TestTransactionNoResultRetry(t *testing.T) {
 	f := transactionFixture(t, `
 id=$(sed -n 's/^ *"transactionId": "\([^"]*\)".*/\1/p' <<<"$prompt")

@@ -203,7 +203,11 @@ if (transaction === 'read-agent') {
   route.entry = 'instrument';
   route.nodes = [instrument, proof, gate];
   route.sequence.main = ['instrument', 'proof', 'gate_accept'];
-  if (transaction === 'zone') {
+  if (transaction === 'short') {
+    instrument.on.done = {next:'gate_accept'};
+    route.nodes = [instrument, gate];
+    route.sequence.main = ['instrument', 'gate_accept'];
+  } else if (transaction === 'zone') {
     instrument.on.done = {next:'verify'};
     verify.on.done = {next:'proof'};
     route.nodes.splice(1, 0, verify);
