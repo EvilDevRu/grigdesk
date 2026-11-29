@@ -51,17 +51,9 @@ func (s Store) ReadParentUsage(task, id, filename string, cite UsageCitation) (m
 // checkedUsage проверяет метаданные и точный reusable checkpoint.
 // Неполные документы доступны диагностике, но не этому пути возобновления.
 func checkedUsage(raw []byte, cite UsageCitation) (record, error) {
-	value, err := decodeRecord(raw)
+	value, err := decodeUsage(raw)
 	if err != nil {
 		return nil, err
-	}
-	encoded, err := compactRecord(value)
-	if err != nil || !bytes.Equal(raw, encoded) {
-		return nil, fmt.Errorf("usage: документ не является каноническим JSON")
-	}
-	schema, err := loadUsageContract()
-	if err != nil || !schema.matches(value, schema.schema) {
-		return nil, fmt.Errorf("usage: документ не соответствует схеме")
 	}
 	checkpoint := objectField(value, "terminalCounterCheckpoint")
 	if value["runId"] != cite.RunID || value["provider"] != cite.Provider ||
@@ -80,13 +72,12 @@ func (s Store) PublishUsage(task, id, filename string, raw []byte) error {
 	if filename == "" || filename == "." || filepath.Base(filename) != filename || len(raw) > metadataBytes {
 		return fmt.Errorf("usage: неверное имя или размер")
 	}
-	value, err := decodeRecord(raw)
+	value, err := decodeUsage(raw)
 	if err != nil {
 		return err
 	}
-	schema, err := loadUsageContract()
-	if err != nil || !schema.matches(value, schema.schema) {
-		return fmt.Errorf("usage: документ не соответствует схеме")
+	if value["taskId"] != "t"+task || value["attemptId"] != id {
+		return fmt.Errorf("usage: документ принадлежит другой попытке")
 	}
 	dir, err := s.openLifecycle(task, id, true, false)
 	if err != nil {
@@ -96,12 +87,23 @@ func (s Store) PublishUsage(task, id, filename string, raw []byte) error {
 	if err := ensurePrivateDirectory(dir.root, "usage", false); err != nil {
 		return err
 	}
-	if value["taskId"] != "t"+task || value["attemptId"] != id {
-		return fmt.Errorf("usage: документ принадлежит другой попытке")
-	}
-	encoded, err := compactRecord(value)
-	if err != nil || !bytes.Equal(raw, encoded) {
-		return fmt.Errorf("usage: документ не является каноническим JSON")
-	}
 	return publishLifecycleBytes(dir.root, filepath.Join("usage", filename), raw, ownerMode)
+}
+
+// decodeUsage сверяет байты общего analytics codec, включая буквальный Unicode
+// и заключительный LF. Stage checksum использует другое представление строк.
+func decodeUsage(raw []byte) (record, error) {
+	value, err := parseLifecycleRecord(raw, metadataBytes)
+	if err != nil {
+		return nil, err
+	}
+	encoded, err := lifecycleBytes(value, metadataBytes-1)
+	if err != nil || !bytes.Equal(raw, append(encoded, '\n')) {
+		return nil, fmt.Errorf("usage: документ не является каноническим JSON")
+	}
+	schema, err := loadUsageContract()
+	if err != nil || !schema.matches(value, schema.schema) {
+		return nil, fmt.Errorf("usage: документ не соответствует схеме")
+	}
+	return value, nil
 }

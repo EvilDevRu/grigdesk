@@ -27,6 +27,7 @@
 - [Закрепление доступа, подтверждение быстрого запуска Go, паузы и рестарт](access-profile-pins.md)
 
 - [Достоверность приёмки: поздние блокеры, обязательные доказательства и автоматические цепочки](acceptance-evidence.md)
+- [Документ потребления исполнителя и общая канонизация Go и Node](../../engine/ENGINE.md#retained-fd-usage-и-diagnostic-meta-mirror)
 - [Адресный preflight и триаж, подтверждённый источник и ограничение одного номера](task-source-index.md)
 - [Codex: отсутствие terminal status, noResult, stage-result и пояснение skipped](codex-no-result-contract.md)
 - [Codex: права общего стенда, Linux-песочница Go и допуск к сдаче](codex-delivery-permissions.md)
