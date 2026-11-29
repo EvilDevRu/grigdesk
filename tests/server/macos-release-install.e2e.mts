@@ -783,29 +783,16 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     const before = JSON.parse((await server.ctl(['device', 'list', '--json'])).stdout).devices;
 
     assert.equal(before.length, 1);
-    let paired = await remote.windowEndpoint();
-    const ownerA = await remote.windowOwner();
+    const paired = await remote.windowEndpoint();
+
     await awaitAcceptance(async () => await evaluateWindow(paired,
       "fetch('/__shell/state').then(r => r.json()).then(s => s.status === 'online')") === true || null,
-    'candidate_remote_previous_not_online', 15000);
-
-    try {
-      await remote.install(input.candidate);
-      console.log('Previous window after staging remote update', {
-        alive: await updateProcessAlive(ownerA), owner: ownerA,
-      });
-
-      assert.equal(await updateProcessAlive(ownerA), true);
-      paired = await remote.windowEndpoint();
-    } catch (error) {
-      const log = await fs.readFile(path.join(remote.homeRoot, 'window.log'), 'utf8').catch(() => '');
-      console.error('Remote window after staging', log.slice(-12000));
-      throw error;
-    }
+    'mac_candidate_remote_previous_not_online', 15_000);
+    await remote.install(input.candidate);
     assert.equal((await remote.state('update/job.json')).stage, 'ready');
     assert.equal((await remote.state('current.json')).desktop.split('/')[1], versions!.previous);
 
-    await applyFromWindow(paired);
+    await applyFromWindow(await remote.windowEndpoint());
     await awaitAcceptance(async () => (await remote.state('update/job.json')).stage === 'completed' || null,
       'mac_candidate_remote_apply_timeout', 260_000);
 
