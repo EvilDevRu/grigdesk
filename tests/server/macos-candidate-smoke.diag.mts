@@ -85,7 +85,25 @@ test('Apple Silicon · installed desktop opens its own window', { timeout: 300_0
     const state = await evaluateWindow(endpoint, "fetch('/__shell/state').then(r => r.json()).then(x => ({ mode: x.profile?.kind, updates: Boolean(x.applicationUpdate) }))");
 
     assert.equal((state as { updates?: boolean }).updates, true);
-    console.log('Desktop renderer is ready', state);
+    const ownership = await evaluateWindow(endpoint, `fetch('/api/tasks?updateOwnership=1')
+      .then(async (response) => {
+        const snapshot = await response.json();
+        return { status: response.status, complete: snapshot.complete, version: snapshot.daemonOwnershipVersion };
+      })`);
+    assert.deepEqual(ownership, { status: 200, complete: true, version: 1 });
+    console.log('Desktop renderer is ready and ownership is verified', state);
+
+    const windowKey = (await fs.readFile(path.join(box.dataHome, 'state/window-auth',
+      'window-key-' + new URL(box.origin).port), 'utf8')).trim();
+    const login = await fetch(box.origin + '/api/auth/window-session', {
+      method: 'POST', headers: { 'x-grigdesk-window-key': windowKey },
+    });
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie')!.split(';', 1)[0]!;
+    const forwarded = await fetch(box.origin + '/api/tasks?updateOwnership=1', {
+      headers: { cookie, forwarded: 'for=192.0.2.42' },
+    });
+    assert.equal(forwarded.status, 403);
   } catch (error) {
     const file = path.join(box.homeRoot, 'window.log');
     const log = await fs.readFile(file, 'utf8').catch(() => '');
