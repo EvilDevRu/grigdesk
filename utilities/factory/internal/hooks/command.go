@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -61,6 +62,12 @@ func RunCommand(ctx context.Context, invocation Invocation, input CommandInput) 
 	}
 	result := runBridge(ctx, invocation, "command",
 		input.Task, input.Route, input.Node, input.RunKey, input.CommandID, input.ContextFile)
+	if errors.Is(ctx.Err(), context.Canceled) {
+		fmt.Fprintf(os.Stderr, "diag: command stopped: rc=%d closed=%t err=%v\n", result.RC, result.OwnedTreeClosed, result.Err)
+		if result.OwnedTreeClosed {
+			return CommandVerdict{}, 130, ctx.Err()
+		}
+	}
 	if err := hookFailure("command", result); err != nil {
 		return CommandVerdict{}, result.RC, err
 	}
