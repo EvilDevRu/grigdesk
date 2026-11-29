@@ -324,7 +324,7 @@ function showStrictExitWarning(): void {
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     focusMainWindow();
-    void dialog.showMessageBox(mainWindow, options).catch(() => {});
+    void dialog.showMessageBox(mainWindow, options).then(() => writeLog('diag: warning dismissed')).catch(() => {});
   } else {
     void dialog.showMessageBox(options).catch(() => {});
   }
@@ -1844,6 +1844,7 @@ if (process.argv.includes('--grigdesk-release-probe')) {
     }
   });
   app.on('before-quit', (event) => {
+    writeLog('diag: before-quit');
     if (!exiting && !quit.stopping && applicationUpdates?.strictLocalQuit?.()) {
       if (!desktopExit.close(event)) {
         event.preventDefault();

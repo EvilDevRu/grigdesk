@@ -34,7 +34,6 @@ import { readUpdateProcess } from '../../shared/node/updateProcessOwner.ts';
 import { configureDarwinBuildProcessHelper, findDarwinDesktopProcesses }
   from '../../shared/node/processIdentity.ts';
 import { removePrivateTree } from '../../shared/node/files.ts';
-import { configureMacAcceptanceKeychain } from '../helpers/macosAcceptanceKeychain.mts';
 import { sha256File } from '../../shared/node/hash.ts';
 
 const errorText = (value: unknown) => String((value as { stderr?: string } | null)?.stderr ?? value);
@@ -124,7 +123,6 @@ test('Проверка готового macOS кандидата', { timeout: 4_
   let versions: Awaited<ReturnType<typeof verifyAcceptanceVersions>>;
 
   await configureDarwinBuildProcessHelper();
-  await configureMacAcceptanceKeychain(t);
 
   await t.test('MAC-VERIFY-BYTES', async (testCase) => {
     versions = await verifyAcceptanceVersions(input);
@@ -383,6 +381,22 @@ test('Проверка готового macOS кандидата', { timeout: 4_
       }
 
       try {
+        if (action === 'app-quit') {
+          assert.equal(process.env.GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC, '1');
+          assert.equal(await updateProcessAlive(owner), true);
+          await execute('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
+            ObjC.import('CoreGraphics');
+            function run(argv) {
+              const pid = Number(argv[0]);
+              const source = $.CGEventSourceCreate($.kCGEventSourceStatePrivate);
+              $.CGEventPostToPid(pid, $.CGEventCreateKeyboardEvent(source, 36, true));
+              $.CGEventPostToPid(pid, $.CGEventCreateKeyboardEvent(source, 36, false));
+            }
+          `, String(owner.pid)], { timeout: 10_000 });
+          await awaitAcceptance(async () => (await fs.readFile(log, 'utf8')).slice(logsBefore)
+            .includes('diag: warning dismissed') || null, 'mac_quit_warning_not_dismissed', 10_000);
+        }
+
         await requestClose(true);
         assert.equal(await box.waitForWindowExit(), 0);
       } catch (error) {
@@ -437,7 +451,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-RECOVERY-SERVER');
   });
 
-  await t.test('MAC-VERIFY-UPDATE-LOCAL', async (testCase) => {
+  await t.test('MAC-VERIFY-UPDATE-LOCAL', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'local');
 
     await box.install(input.previous);

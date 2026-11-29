@@ -58,6 +58,7 @@ rm -f "$key"
 if [ "$target" = darwin-arm64 ] && [ "${DIAGNOSTIC_PART:-}" = smoke ]; then
     export GRIGDESK_DIAG_CANDIDATE_DIR="$scratch/previous/sealed"
     export GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC=1
+    export GRIGDESK_DIAG_REAL_KEYCHAIN=1
     export NODE_TEST_MAX_RSS_MB=4096
     exec /opt/homebrew/opt/coreutils/bin/gtimeout 12m /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap '--test-name-pattern=installed desktop opens its own window' tests/server/macos-candidate-smoke.diag.mts
 fi
