@@ -63,7 +63,7 @@
 - [Лишний `__pycache__` в поколении ломает prepare и установку окна; источник — юниты конвейера](stray-pycache-in-package.md)
 - [Контракт metadata и CLI автономного сервера](server-binary-contract.md)
 - [Внешний DeepSeek: опись SEA, обычный Node Factory и граница исходников](sea-deepseek-boundary.md)
-- [Привязка полного приложения: строка, QR, срок и повтор потерянного ответа](device-pairing.md)
+- [Привязка полного приложения: TLS-сертификат, строка, QR и повтор потерянного ответа](device-pairing.md)
 - [Версия API: заголовок, актуальный отпечаток 0.2.0 и независимый сторож](api-version.md)
 - [Отпечаток контрактов, переменные хоста, опись helpers и VERSION source-entry](source-metadata-checks.md)
 - [Субъект устройства: реестр TLS-сокетов, приоритет авторизации и отзыв](client-device-principal.md)

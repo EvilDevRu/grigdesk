@@ -4,6 +4,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { selfSignedCertificate } from '../../../../shared/node/selfSignedCert.ts';
 import { MobileInputError } from './errors.ts';
 import { privateWrite, serialized } from './files.ts';
 
@@ -144,7 +145,20 @@ export function ensureBrainIdentity(directory: string) {
       return existing;
     }
 
-    const identity = await generate(directory, 'grigdesk-brain');
+    let identity;
+
+    try {
+      const { key: keyPem, cert: certPem } = selfSignedCertificate('grigdesk-brain');
+
+      identity = { keyPem, certPem, privateKey: createPrivateKey(keyPem), fp: fingerprintOf(certPem) };
+    } catch {
+      throw new MobileInputError(
+        'mobile_identity_error',
+        'Не удалось выпустить сертификат мобильного доступа.',
+        503,
+      );
+    }
+
 
     await privateWrite(keyFile, identity.keyPem);
     await privateWrite(certFile, identity.certPem);
