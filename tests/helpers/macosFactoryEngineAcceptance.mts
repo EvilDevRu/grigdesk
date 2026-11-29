@@ -245,7 +245,7 @@ export async function verifyPackagedEngineExternalLease(fixture: Fixture) {
   assert.deepEqual(JSON.parse(await fs.readFile(records, 'utf8')), []);
   await fs.unlink(marker);
   await fs.appendFile(executable, '# identity changed\n');
-  await assert.rejects(run(), /GrigDesk: installation_changed/u);
+  await assert.rejects(run(), { code: 1, stderr: /^\s*code: 'installation_changed'$/mu });
   await assert.rejects(fs.lstat(marker), { code: 'ENOENT' });
   assert.deepEqual(JSON.parse(await fs.readFile(records, 'utf8')), []);
 }
