@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -38,14 +39,17 @@ func localWindowKey(settings Settings) string {
 	if _, explicit := settings.Env["GRIGDESK_WINDOW_KEY_PATH"]; explicit {
 		return ""
 	}
-	runtime, explicit := settings.Env["XDG_RUNTIME_DIR"]
-	if explicit && (!filepath.IsAbs(runtime) || strings.ContainsRune(runtime, 0)) {
+	runtimeDir, explicit := settings.Env["XDG_RUNTIME_DIR"]
+	if explicit && (!filepath.IsAbs(runtimeDir) || strings.ContainsRune(runtimeDir, 0)) {
 		return ""
 	}
 	if !explicit {
-		runtime = "/run/user/" + strconv.Itoa(os.Getuid())
+		if runtime.GOOS == "darwin" {
+			return filepath.Join(settings.DataHome, "state", "window-auth", "window-key-"+settings.Port)
+		}
+		runtimeDir = "/run/user/" + strconv.Itoa(os.Getuid())
 	}
-	return filepath.Join(runtime, "grigdesk", "window-key-"+settings.Port)
+	return filepath.Join(runtimeDir, "grigdesk", "window-key-"+settings.Port)
 }
 
 // SignIn меняет локальный ключ окна на короткую cookie без CLI bearer.

@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import test from 'node:test';
 
-import { platformFixture } from '../helpers/platformReleaseAcceptance.mts';
+import { awaitAcceptance, freeAcceptancePort, platformFixture } from '../helpers/platformReleaseAcceptance.mts';
 
 test('Apple Silicon · signed server start, runtime identity and stop', async (t) => {
   const previous = process.env.TMPDIR;
@@ -122,4 +122,20 @@ test('Apple Silicon · installed candidate verification modes', { timeout: 300_0
     console.error('Modes diagnostic', error);
     throw error;
   }
+});
+
+test('Apple Silicon · CLI pairing uses the local window key', { timeout: 300_000 }, async (t) => {
+  const box = await platformFixture(t, 'server');
+  const serverPort = await freeAcceptancePort();
+  const address = '127.0.0.1:' + serverPort;
+
+  await fs.appendFile(path.join(box.dataHome, '.env'),
+    `GRIGDESK_CLIENT_LISTEN=${address}\nGRIGDESK_CLIENT_ADDRESS=${address}\n`);
+  await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
+  await box.ctl(['server', 'start', '--wait']);
+  await awaitAcceptance(async () => (await box.api('/api/auth/state')).body.configured || null,
+    'window key was not published');
+  const paired = JSON.parse((await box.ctl(['device', 'add', 'Anonymous fixture', '--json'])).stdout);
+  assert.equal(typeof paired.text, 'string');
+  assert.ok(paired.qr.rows.length > 0);
 });

@@ -2,6 +2,7 @@ export interface WindowKeyPathInput {
   env: Record<string, string | undefined>;
   uid: number | undefined;
   port: number;
+  darwinDataHome?: string;
 }
 
 /**
@@ -30,7 +31,7 @@ function normalizedPath(value: string): string {
  * Общий путь связывает сервер и окно без чтения окружения внутри resolver.
  * Некорректное явное значение закрывает вход по ключу без перехода к default.
  */
-export function windowKeyPath({ env, uid, port }: WindowKeyPathInput): string | null {
+export function windowKeyPath({ env, uid, port, darwinDataHome }: WindowKeyPathInput): string | null {
   if (typeof uid !== 'number' || !Number.isInteger(uid) || uid < 0
     || !Number.isInteger(port) || port < 1 || port > 65535) {
     return null;
@@ -49,6 +50,14 @@ export function windowKeyPath({ env, uid, port }: WindowKeyPathInput): string | 
 
   if (runtime !== undefined && (!runtime.startsWith('/') || runtime.includes('\0'))) {
     return null;
+  }
+
+  if (runtime === undefined && darwinDataHome !== undefined) {
+    if (!darwinDataHome.startsWith('/') || darwinDataHome.includes('\0')) {
+      return null;
+    }
+
+    return normalizedPath(`${darwinDataHome}/state/window-auth/window-key-${port}`);
   }
 
   return normalizedPath(`${runtime ?? `/run/user/${uid}`}/grigdesk/window-key-${port}`);
