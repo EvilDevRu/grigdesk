@@ -59,7 +59,7 @@ func (s Store) UpdateProjection(task, id string, fields []ProjectionField) error
 // writeProjection сохраняет порядок живых полей файла и правила archive lookup.
 // Состояние файла используется только для сохранения прочих полей, не для CAS попытки.
 func (s Store) writeProjection(task string, fields []ProjectionField) error {
-	writer, err := s.lockProjection(task)
+	writer, err := s.lockProjection(task, false)
 	if err != nil {
 		return err
 	}
@@ -69,7 +69,7 @@ func (s Store) writeProjection(task string, fields []ProjectionField) error {
 
 // lockProjection занимает тот же lock, что Bash writers статуса.
 // Его удерживают до публикации control record и производной проекции.
-func (s Store) lockProjection(task string) (*projectionWriter, error) {
+func (s Store) lockProjection(task string, nonblocking bool) (*projectionWriter, error) {
 	root, err := openControl(s.StateDir, false)
 	if err != nil {
 		return nil, err
@@ -87,7 +87,11 @@ func (s Store) lockProjection(task string) (*projectionWriter, error) {
 		writer.close()
 		return nil, fmt.Errorf("projection: недопустимая блокировка")
 	}
-	if err := flock(lock, lockExclusive); err != nil {
+	operation := lockExclusive
+	if nonblocking {
+		operation |= lockNonblocking
+	}
+	if err := flock(lock, operation); err != nil {
 		writer.close()
 		return nil, err
 	}

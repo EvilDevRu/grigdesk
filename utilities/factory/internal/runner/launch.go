@@ -181,11 +181,16 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 		wire = startKimiWire(destination, call.wireHome)
 		destination = wire
 	}
+	stopProgress := func() {}
+	if call.deferred {
+		stopProgress = run.watchStatusProgress(processCtx)
+	}
 	result := host.RunProcess(processCtx, host.Process{
 		Path: call.path, Args: call.args, Dir: call.cwd, Env: env, Files: files,
 		Stdin: stdin, StdoutSink: destination, StderrSink: logs.stderr,
 		Timeout: run.Timeout, Limit: 128 * 1024, Owned: true, RecordOwner: recordOwner, BeforePermit: beforePermit,
 	})
+	stopProgress()
 	if wire != nil {
 		wire.close()
 	}
@@ -229,6 +234,31 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 		}
 	}
 	return result, nil
+}
+
+// watchStatusProgress применяет промежуточные заявки, пока действует та же эпоха.
+// Join отделяет единственного читателя промежуточных заявок от финального прохода.
+func (run Run) watchStatusProgress(ctx context.Context) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(300 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				// Занятый lock или уже закрытая эпоха не останавливают владельца.
+				_, _ = run.Store.ConsumeStatusProgress(run.Identity, run.Capability)
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 func (run Run) checkPhysical(call invocation) error {

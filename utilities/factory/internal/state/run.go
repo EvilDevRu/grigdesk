@@ -54,13 +54,17 @@ type runHandle struct {
 // openRun проверяет физическую активную попытку, независимо от state-проекции.
 // Порядок lock для writers совпадает с обновлением проекции попытки.
 func (s Store) openRun(id RunIdentity, write bool) (*runHandle, int, error) {
+	return s.lockRun(id, write, false)
+}
+
+func (s Store) lockRun(id RunIdentity, write, nonblocking bool) (*runHandle, int, error) {
 	if !id.Valid() {
 		return nil, 2, fmt.Errorf("неверная identity запуска")
 	}
 	if rootsOverlap(s.ControlDir, s.StateDir) {
 		return nil, 78, fmt.Errorf("корни control и state пересекаются")
 	}
-	task, err := s.openTask(id.Task, write)
+	task, err := s.lockTask(id.Task, write, nonblocking)
 	if err != nil {
 		return nil, 78, err
 	}
@@ -71,7 +75,7 @@ func (s Store) openRun(id RunIdentity, write bool) (*runHandle, int, error) {
 	}
 	handle := &runHandle{task: task, name: filepath.Join("runs", "t"+id.Task, id.Stage+".active")}
 	if write {
-		handle.project, err = s.lockProjection(id.Task)
+		handle.project, err = s.lockProjection(id.Task, nonblocking)
 		if err != nil {
 			handle.close()
 			return nil, 78, err

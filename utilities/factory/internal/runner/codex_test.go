@@ -270,6 +270,26 @@ func TestCodexAdapterOffline(t *testing.T) {
 			t.Fatalf("usage: %+v", out.Usage)
 		}
 	})
+	t.Run("progress-before-exit", func(t *testing.T) {
+		run := adapterFixture(t)
+		progress := `"$FACTORY_STATUS_BIN" stage-progress --task "$FACTORY_RUN_TASK" \
+--stage "$FACTORY_RUN_STAGE" --run-id "$FACTORY_RUN_ID" --epoch "$FACTORY_RUN_EPOCH" SIZE M || exit 81`
+		body := progress + "\n" + submitFixtureResult + ` || exit 82
+projection="$FACTORY_STATE/t${FACTORY_RUN_TASK}.pipeline"
+for ((poll = 0; poll < 80; ++poll)); do
+  if grep -qx 'SIZE=M' "$projection"; then
+    grep -qx 'BUILD=running' "$projection" || exit 83
+    exit 0
+  fi
+  sleep 0.05
+done
+exit 84`
+		binary := fakeRunnerCLI(t, run.Worktree, "codex", body)
+		out, err := runCodexAdapter(run, binary, "Проверка прогресса", policy)
+		if err != nil || out.Terminal.Result != "done" {
+			t.Fatalf("прогресс или terminal не подтверждены: %+v %v", out, err)
+		}
+	})
 	t.Run("no-result", func(t *testing.T) {
 		run := adapterFixture(t)
 		binary := fakeRunnerCLI(t, run.Worktree, "codex", "")

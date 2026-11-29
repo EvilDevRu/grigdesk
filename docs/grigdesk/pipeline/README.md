@@ -138,7 +138,7 @@
 - [Codex на SHIP: защищённый Git, штатный запрос Auto-review и резервная доставка](codex-delivery-permissions.md) —
   файловый отказ до запроса reviewer, подтверждённая PR-публикация и возврат закреплённой попытки.
 - [«Продолжить» после failed: остановка ждёт goto без побочных эффектов](failed-resume.md)
-- [Подключение раннера: неявный effort, статус, fanout и host-диагностика](runner-extension-boundaries.md)
+- [Подключение раннера: неявный effort, живой статус Go, fanout и host-диагностика](runner-extension-boundaries.md)
 - [Не все исполнители видны в узле: допуск редактора, прежняя цепочка аварийного переключения и граница GLM](runner-selection-boundaries.md)
 - [«Агент пишет» над намертво вставшим агентом = свежесть журнала считали по mtime](agent-activity-freshness.md)
 - [«Блокирующее замечание» проверяющего узла бывает просто отказом прав](reviewer-permission-denials.md)
