@@ -187,6 +187,21 @@ export async function platformFixture(t: TestContext, mode: Mode) {
       await configureDarwinBuildProcessHelper();
     }
 
+    if (windowProcess?.pid && windowProcess.exitCode === null && windowProcess.signalCode === null) {
+      const child = windowProcess;
+      const exited = once(child, 'exit', { signal: AbortSignal.timeout(20_000) });
+      // Сценарий уже завершил свои проверки. Таймер убирает только запущенное
+      // этой фикстурой окно, если оно осталось открытым после сбоя проверки.
+      const cleanup = setTimeout(() => child.kill('SIGKILL'), 15_000);
+
+      try {
+        child.kill('SIGTERM');
+        await exited;
+      } finally {
+        clearTimeout(cleanup);
+      }
+    }
+
     const marker = await state('update/desktop-boot.json').catch(() => null);
     const ownedDesktop = marker?.process;
 
@@ -197,11 +212,6 @@ export async function platformFixture(t: TestContext, mode: Mode) {
         await awaitAcceptance(async () => !await updateProcessAlive(ownedDesktop) || null,
           'candidate_desktop_cleanup_unconfirmed', 15_000);
       }
-    }
-
-    if (windowProcess?.pid && windowProcess.exitCode === null && windowProcess.signalCode === null) {
-      windowProcess.kill('SIGTERM');
-      await once(windowProcess, 'exit', { signal: AbortSignal.timeout(15_000) });
     }
 
     if (mode !== 'remote' && await fs.lstat(path.join(root, 'current.json')).catch(() => null)) {
@@ -246,7 +256,8 @@ export async function platformFixture(t: TestContext, mode: Mode) {
    * Вызовы через renderer идут по тому же origin, что кнопка обновления.
    */
   async function openWindow() {
-    const log = await fs.open(path.join(homeRoot, 'window.log'), 'a', 0o600);
+    const logFile = path.join(homeRoot, 'window.log');
+    const log = await fs.open(logFile, 'a', 0o600);
     const args = ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${debugPort}`];
 
     if (process.platform === 'darwin') {
@@ -265,7 +276,13 @@ export async function platformFixture(t: TestContext, mode: Mode) {
       await log.close();
     }
 
-    return windowEndpoint();
+    try {
+      return await windowEndpoint();
+    } catch (error) {
+      const logTail = (await fs.readFile(logFile, 'utf8')).slice(-16_384);
+
+      throw new Error(`Не запустилось проверочное окно.\n${logTail}`, { cause: error });
+    }
   }
 
   /**
