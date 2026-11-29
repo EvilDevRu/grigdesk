@@ -266,6 +266,7 @@ test('Apple Silicon · installed desktop pairs to a remote server over TLS', { t
 });
 
 test('Apple Silicon · installed pipeline HTTP lifecycle in Go', { timeout: 360_000 }, async (t) => {
+  await configureDarwinBuildProcessHelper();
   const box = await platformFixture(t, 'server');
   await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
   const pointer = await box.state('current.json');
