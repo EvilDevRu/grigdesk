@@ -3,6 +3,7 @@ import { fstatSync, fsyncSync, lstatSync, readSync, realpathSync } from 'node:fs
 import type { BigIntStats } from 'node:fs';
 import path from 'node:path';
 
+import { isPlainRecord } from '../../shared/lib/objects.ts';
 import { canonicalJson } from '../src/lib/analytics/canonical.ts';
 import { normalizeProviderUsage, parseJsonLines } from '../src/lib/analytics/normalizers.ts';
 import { buildUsageDocument, encodeUsageDocument } from '../src/lib/analytics/usageDocument.ts';
@@ -96,8 +97,9 @@ try {
     run: { ...identity, resolvedModel: model, startedAt, finishedAt, processComplete,
       lifecycleEventHash: startedEventHash, providerScopeUnique: true, providerSessionMode: 'fresh' },
   });
-  let observedProviderScope = normalization.terminalCounterCheckpoint?.counterScope
-    ?? normalization.lastObservedCounter?.counterScope ?? null;
+  const { terminalCounterCheckpoint, lastObservedCounter } = normalization;
+  let observedProviderScope = (isPlainRecord(terminalCounterCheckpoint) ? terminalCounterCheckpoint.counterScope : null)
+    ?? (isPlainRecord(lastObservedCounter) ? lastObservedCounter.counterScope : null) ?? null;
 
   if (provider === 'claude' && (normalization.completeness === 'complete' || normalization.completeness === 'partial')) {
     const first = parseJsonLines(rawText, provider).rows.find(({ value }) =>

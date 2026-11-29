@@ -111,14 +111,18 @@ if (platform === 'darwin-arm64' && process.env.DIAGNOSTIC_PART === 'pair') {
   const reports = path.join(temp, 'pin');
   await chmod(temp, 0o700);
   await mkdir(reports, { mode: 0o700 });
-  execFileSync(process.execPath, ['tools/ci/run-macos-runtime-pin-tests.mts', 'packaged'], {
+  const barriers = ['GOTO-PENDING-STOP', 'GATE-PENDING-READ-NONBLOCK', 'AUTO-UNPIN'];
+  const select = '^MAC-VERIFY-PIN-(?!(' + barriers.join('|') + ')$)';
+  execFileSync('/bin/bash', ['tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1',
+    '--test-reporter=tap', '--test-skip-pattern=' + select, 'tests/server/macos-release-runtime-pin-packaged.test.mts'], {
     stdio: 'inherit',
     env: {
       ...process.env,
       TMPDIR: temp,
       GRIGDESK_ARTIFACTS_DIR: temp,
       GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC: '1',
-      GRIGDESK_RUNTIME_PIN_REPORT_DIR: reports,
+      GRIGDESK_RUNTIME_PIN_WITNESS_DIR: reports,
+      NODE_TEST_MAX_RSS_MB: '4096',
       MACOS_PREVIOUS_DIR: previous,
       MACOS_CANDIDATE_DIR: current,
       MACOS_COMMIT: plan.plan.candidate.commit,
@@ -128,7 +132,11 @@ if (platform === 'darwin-arm64' && process.env.DIAGNOSTIC_PART === 'pair') {
       MACOS_PREVIOUS_MANIFEST_DIGEST: a.manifestDigest,
     },
   });
-  console.log(await readFile(path.join(reports, 'runtime-pin-outcomes.json'), 'utf8'));
+  for (const barrier of barriers) {
+    const record = await readFile(path.join(reports, 'MAC-VERIFY-PIN-' + barrier + '.json'), 'utf8');
+    if (JSON.parse(record).barrier !== barrier) throw new Error('incorrect barrier ' + barrier);
+    console.log(record);
+  }
 } else {
   const result = await runPlatformAcceptance(
     platform, current, previous, plan, await trust(current), await trust(previous),

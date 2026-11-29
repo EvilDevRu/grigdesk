@@ -402,13 +402,21 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
 
       const snapshot = () => Promise.all(stable.map((file) => fs.readFile(file)));
       const before = await snapshot();
-      const leases = await engineLeaseSnapshot(installed, [packageId]);
       const endpoint = {
         GATE: 'gate/GATE_PLAN/approve',
         GOTO: 'stage/INSTRUMENT/running',
         ABANDON: 'close',
       }[action];
       const reason = 'Проверка незавершённой очистки';
+
+      if (action === 'GOTO') {
+        const graph = await installed.api(`/api/tasks/${task}/graph`);
+
+        assert.equal(graph.status, 200, JSON.stringify(graph.body));
+        assert.equal(await readExistingFactoryRuntimePin(fixture.identity), null);
+      }
+
+      const leases = await engineLeaseSnapshot(installed, [packageId]);
       const refused = await installed.api(`/api/tasks/${task}/${endpoint}`, {
         attempt,
         profile,
@@ -860,6 +868,12 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     const id = 'MAC-VERIFY-PIN-' + barrier;
 
     await t.test(id, async (testCase) => {
+      let receiptFile: string | undefined;
+
+      testCase.after(async () => {
+        if (receiptFile) await fs.rm(receiptFile, { force: true });
+      });
+
       const { installed, runtimeRoot, packageId } = await installPrevious(testCase);
       const directory = await fs.mkdtemp(path.join(installed.homeRoot, 'read-boundary-'));
       const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
@@ -873,6 +887,8 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
       }, 95_000);
       const receipt = barrier === 'GATE-PENDING-READ-NONBLOCK'
         ? await seedRuntimePinStopRecord(fixture, false) : null;
+
+      receiptFile = receipt?.file;
 
       await configureDecisionApi(installed, fixture);
       await installed.ctl(['server', 'start', '--wait']);
@@ -990,6 +1006,12 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
   }
 
   await t.test('MAC-VERIFY-PIN-AUTO-UNPIN', async (testCase) => {
+    let pendingPath: string | undefined;
+
+    testCase.after(async () => {
+      if (pendingPath) await fs.rm(pendingPath, { force: true });
+    });
+
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.candidate);
@@ -1009,6 +1031,7 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     const index = path.join(cacheDir, 'attempt-pins', scope, `${attempt}.json`);
     const intent = path.join(controlRoot, 'runtime-migration-intents', `t${task}`, `${attempt}.json`);
 
+    pendingPath = intent;
     assert.notEqual(runtimeA.packageId, runtimeB.packageId);
     await fs.writeFile(path.join(profileRoot, profile, 'runners.env'), [
       'RUNNERS_SCHEMA=1', 'CONFIG_REVISION=1', 'RUNNERS_COVERAGE=required', 'PROJECT_RUNNER_PRIMARY=glm', '',
@@ -1035,7 +1058,7 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
       import fs from 'node:fs/promises';
       import path from 'node:path';
       if (process.argv.slice(2).join(' ') !== '--runtime-info --json') process.exit(97);
-      const args = execFileSync('/bin/ps', ['-p', String(process.ppid), '-o', 'command='],
+      const args = execFileSync('/bin/ps', ['-ww', '-p', String(process.ppid), '-o', 'command='],
         { encoding: 'utf8' });
       if (args.includes('/glm-runtime-info.mjs --probe ')) {
         const helper = ${JSON.stringify(fixture.env.FACTORY_DARWIN_PROCESS_HELPER)};
@@ -1068,7 +1091,8 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     await fs.writeFile(inject, '', { mode: 0o600 });
     await configureDecisionApi(box, fixture);
     await fs.appendFile(path.join(box.dataHome, '.env'), [
-      `GRIGDESK_DEEPSEEK_BIN=${binaryFixture}`, 'GRIGDESK_GLM_API_MODE=api', '',
+      `GRIGDESK_DEEPSEEK_BIN=${binaryFixture}`, 'GRIGDESK_GLM_API_MODE=api',
+      'ZAI_API_KEY=synthetic-native-runtime-pin-only', '',
     ].join('\n'));
     await box.ctl(['server', 'start', '--wait']);
 
