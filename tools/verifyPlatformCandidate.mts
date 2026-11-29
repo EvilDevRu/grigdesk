@@ -152,7 +152,7 @@ export async function runPlatformAcceptance(
   let completed = false;
 
   try {
-    const args = ['tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1', 'tests/server/' + file];
+    const args = ['tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1', '--test-reporter=tap', 'tests/server/' + file];
 
     if (darwin) {
       await run('/bin/bash', args, env);

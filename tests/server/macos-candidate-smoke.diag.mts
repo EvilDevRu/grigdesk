@@ -69,3 +69,57 @@ for (const probe of ['status', 'external-lease', 'bootstrap'] as const) {
     }
   });
 }
+
+import { acceptanceInputs, evaluateWindow, verifyAcceptanceModes } from '../helpers/platformReleaseAcceptance.mts';
+import { candidateKey } from '../../tools/platformCandidate.mts';
+import { configureDarwinBuildProcessHelper } from '../../shared/node/processIdentity.ts';
+
+test('Apple Silicon · installed desktop opens its own window', { timeout: 300_000 }, async (t) => {
+  const box = await platformFixture(t, 'local');
+
+  await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
+  await box.ctl(['server', 'start', '--wait']);
+
+  try {
+    const endpoint = await box.openWindow();
+    const state = await evaluateWindow(endpoint, "fetch('/__shell/state').then(r => r.json()).then(x => ({ mode: x.profile?.kind, updates: Boolean(x.applicationUpdate) }))");
+
+    assert.equal((state as { updates?: boolean }).updates, true);
+    console.log('Desktop renderer is ready', state);
+  } catch (error) {
+    const file = path.join(box.homeRoot, 'window.log');
+    const log = await fs.readFile(file, 'utf8').catch(() => '');
+
+    console.error('Desktop diagnostic', log.split('\n').slice(-25).join('\n'));
+    console.error(error);
+    throw error;
+  }
+});
+
+test('Apple Silicon · installed candidate verification modes', { timeout: 300_000 }, async (t) => {
+  const directory = process.env.GRIGDESK_DIAG_CANDIDATE_DIR!;
+  const publicKey = process.env.CANDIDATE_PUBLIC_KEY_B64!;
+  const { fingerprint } = candidateKey(publicKey);
+  const receipt = JSON.parse(await fs.readFile(path.join(directory, 'release-acceptance.json'), 'utf8'));
+
+  Object.assign(process.env, {
+    MACOS_CANDIDATE_DIR: directory,
+    MACOS_PREVIOUS_DIR: directory,
+    MACOS_COMMIT: process.env.GITHUB_SHA,
+    MACOS_CANDIDATE_PUBLIC_KEY_B64: publicKey,
+    MACOS_CANDIDATE_PUBLIC_KEY_FINGERPRINT: fingerprint,
+    MACOS_EXPECTED_MANIFEST_DIGEST: receipt.manifestDigest,
+    MACOS_PREVIOUS_MANIFEST_DIGEST: receipt.manifestDigest,
+  });
+
+  await configureDarwinBuildProcessHelper();
+
+  try {
+    const results = await verifyAcceptanceModes(t, acceptanceInputs('darwin'));
+
+    assert.deepEqual(results.map(({ mode }) => mode), ['local', 'remote', 'server']);
+  } catch (error) {
+    console.error('Modes diagnostic', error);
+    throw error;
+  }
+});
