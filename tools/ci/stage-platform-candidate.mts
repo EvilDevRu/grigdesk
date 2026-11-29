@@ -107,14 +107,14 @@ if (part === 'gates') {
 }
 if (part === 'web-env') {
   for (const stage of recipe.stages) {
-    if (stage.group === 'mac-check' && stage.id !== 'mac-sea-native') {
+    if (stage.group === 'mac-check' && stage.id !== 'mac-web-tests') {
       stage.group = 'diagnostic-not-selected';
     }
-    if (stage.id === 'mac-sea-native') {
+    if (stage.id === 'mac-web-tests') {
       stage.group = 'mac-check';
-      stage.timeoutMs = 600_000;
-      stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1',
-        '--test-name-pattern=^MAC-CLI:', 'tests/server/macos-sea-build.e2e.mts'];
+      stage.timeoutMs = 840_000;
+      stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=2',
+        'tests/web/provider-install.browser.test.js'];
     }
   }
 }
