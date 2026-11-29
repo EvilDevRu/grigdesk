@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -38,6 +39,9 @@ func Preflight(ctx context.Context, input DispatchRequest, stages []StageAdmissi
 			}
 			if _, seen := ready[id]; !seen {
 				candidate, err := prepareCandidate(input, id)
+				if id == "glm" {
+					fmt.Fprintf(os.Stderr, "AGENT-DBG[1] Подготовка GLM: bin=%q node=%q candidate=%v\n", candidate.Binary, candidate.Node, err)
+				}
 				if err == nil {
 					err = probeProvider(ctx, candidate)
 				}
@@ -104,6 +108,10 @@ func probeProvider(ctx context.Context, candidate Candidate) error {
 	result := host.RunProcess(ctx, host.Process{Path: path, Args: args,
 		Env:     candidate.Run.External.withEnvironment(env),
 		Timeout: 8 * time.Second, Limit: 64 * 1024})
+	if candidate.Provider == "glm" {
+		fmt.Fprintf(os.Stderr, "AGENT-DBG[2] Результат helper GLM: rc=%d stderr=%q overflow=%t\n", result.RC, result.Stderr, result.OutputOverflow)
+	}
+
 	if candidate.Provider == "glm" && result.RC == 1 &&
 		!result.OutputOverflow && incompatibleGLM(result.Stderr) {
 		return &AdapterError{Code: 4, Marker: "RUNNER_SUPPLY_INCOMPATIBLE=glm"}

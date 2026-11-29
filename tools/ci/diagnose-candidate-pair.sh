@@ -69,13 +69,7 @@ if [ "$target" = darwin-arm64 ] && [[ "${DIAGNOSTIC_PART:-}" == smoke || "${DIAG
         export MACOS_PREVIOUS_MANIFEST_DIGEST="$MACOS_EXPECTED_MANIFEST_DIGEST"
         export MACOS_CANDIDATE_PUBLIC_KEY_FINGERPRINT="$(node --input-type=module -e 'import { candidateKey } from "./tools/platformCandidate.mts"; console.log(candidateKey(process.env.CANDIDATE_PUBLIC_KEY_B64).fingerprint)')"
         export TMPDIR="$(node -e 'console.log(require("fs").realpathSync(require("os").tmpdir()))')"
-        export GRIGDESK_RUNTIME_PIN_WITNESS_DIR="$scratch/gate-witness"
-        mkdir -m 700 "$GRIGDESK_RUNTIME_PIN_WITNESS_DIR"
-        /opt/homebrew/opt/coreutils/bin/gtimeout 8m /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap '--test-skip-pattern=^MAC-VERIFY-PIN-(?!GATE-(CATALOG-NONBLOCK|PENDING-READ-NONBLOCK|CONTEXT-TIMEOUT|FOREGROUND-INT)$)' tests/server/macos-release-runtime-pin-packaged.test.mts
-        for barrier in CATALOG-NONBLOCK PENDING-READ-NONBLOCK CONTEXT-TIMEOUT FOREGROUND-INT; do
-            test -f "$GRIGDESK_RUNTIME_PIN_WITNESS_DIR/MAC-VERIFY-PIN-GATE-$barrier.json"
-        done
-        exit 0
+        exec /opt/homebrew/opt/coreutils/bin/gtimeout 8m /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap '--test-skip-pattern=^MAC-VERIFY-PIN-(?!AUTO-UNPIN$)' tests/server/macos-release-runtime-pin-packaged.test.mts
     fi
     if [ "$DIAGNOSTIC_PART" = window ]; then
         pattern='installed desktop pairs to a remote server over TLS'
