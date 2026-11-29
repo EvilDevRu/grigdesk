@@ -55,6 +55,8 @@ test('AP23_reconcile_secret: направления кода, ожидание, 
   await f.page.getByRole('textbox', { name: /Имя профиля/u }).fill('CLI подключение');
   await f.page.getByLabel('API-ключ', { exact: true }).fill(PRIVATE_INPUT);
   await f.page.getByRole('button', { name: /Сохранить/u, exact: true }).click();
+  // Сначала сервер фикстуры должен принять ключ и опубликовать новый revision.
+  await f.page.getByText(WARNING, { exact: true }).waitFor();
 
   for (const step of [
     {
