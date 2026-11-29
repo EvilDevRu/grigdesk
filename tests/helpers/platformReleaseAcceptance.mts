@@ -187,6 +187,21 @@ export async function platformFixture(t: TestContext, mode: Mode) {
       await configureDarwinBuildProcessHelper();
     }
 
+    if (windowProcess?.pid && windowProcess.exitCode === null && windowProcess.signalCode === null) {
+      const child = windowProcess;
+      const exited = once(child, 'exit', { signal: AbortSignal.timeout(20_000) });
+      // Сценарий уже завершил свои проверки. Таймер убирает только запущенное
+      // этой фикстурой окно, если оно осталось открытым после сбоя проверки.
+      const cleanup = setTimeout(() => child.kill('SIGKILL'), 15_000);
+
+      try {
+        child.kill('SIGTERM');
+        await exited;
+      } finally {
+        clearTimeout(cleanup);
+      }
+    }
+
     const marker = await state('update/desktop-boot.json').catch(() => null);
     const ownedDesktop = marker?.process;
 
@@ -197,11 +212,6 @@ export async function platformFixture(t: TestContext, mode: Mode) {
         await awaitAcceptance(async () => !await updateProcessAlive(ownedDesktop) || null,
           'candidate_desktop_cleanup_unconfirmed', 15_000);
       }
-    }
-
-    if (windowProcess?.pid && windowProcess.exitCode === null && windowProcess.signalCode === null) {
-      windowProcess.kill('SIGTERM');
-      await once(windowProcess, 'exit', { signal: AbortSignal.timeout(15_000) });
     }
 
     if (mode !== 'remote' && await fs.lstat(path.join(root, 'current.json')).catch(() => null)) {
