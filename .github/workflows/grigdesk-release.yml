@@ -56,7 +56,7 @@ jobs:
         if: ${{ inputs.part == 'engine-go' }}
         run: |
           export PATH="/opt/homebrew/opt/bash/bin:$PATH"
-          go -C utilities/factory test -v -count=1 -p=2 -run 'Test(RouteTransaction|InterruptedTransactionCleanup|TransactionNoResultRetry|StopSharedTransaction|TransactionKeepsPreparedScopeOnRunnerSettingsConflict)$' ./internal/engine
+          go -C utilities/factory test -v -count=1 -p=2 -run 'Test(RouteTransaction|InterruptedTransactionCleanup|TransactionNoResultRetry|StopIsolatedTransaction|TransactionKeepsPreparedScopeOnRunnerSettingsConflict)$' ./internal/engine
       - name: Проба снимка UID
         run: |
           "$GRIGDESK_BUILD_PROCESS_HELPER" uid-census > "$RUNNER_TEMP/census.json"
