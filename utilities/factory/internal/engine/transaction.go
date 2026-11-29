@@ -30,7 +30,7 @@ type routeTransaction struct {
 func (e execution) transaction(
 	ctx context.Context, cursor state.StageSnapshot, begin bool,
 ) (*routeTransaction, error) {
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return nil, fmt.Errorf("инструментация требует нативного подтверждения этой платформы")
 	}
 	j, err := e.request.Store.LockInstrumentation(e.attempt, begin)

@@ -24,7 +24,7 @@ type transactionView struct {
 func (e execution) runTransactionAgent(
 	ctx context.Context, cursor state.StageSnapshot, node map[string]any, key string,
 ) (state.StageSnapshot, int, error) {
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return cursor, 75, fmt.Errorf("инструментация требует нативного подтверждения этой платформы")
 	}
 	request, err := e.runnerRequest(cursor, node, key, "")
@@ -121,7 +121,7 @@ func (e execution) recoverStoppedTransaction(
 // cleanupStoppedZone обрабатывает остановку между открытием транзакции и PROOF.
 // После обычного узла допустим только прежний checkpoint, включая байты Git index.
 func (e execution) cleanupStoppedZone(ctx context.Context, cursor state.StageSnapshot) error {
-	if runtime.GOOS != "linux" || !e.inTransactionZone(cursor.CurrentNode) {
+	if (runtime.GOOS != "linux" && runtime.GOOS != "darwin") || !e.inTransactionZone(cursor.CurrentNode) {
 		return nil
 	}
 	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 90*time.Second)
@@ -217,7 +217,7 @@ func (e execution) transactionPrompt(
 // Active и stalled сохраняют прежние границы допуска визита.
 func (e execution) resumeTransaction(ctx context.Context) error {
 	_, mode := e.bundle.LaunchTopology()
-	if mode == "disabled" || runtime.GOOS != "linux" {
+	if mode == "disabled" || (runtime.GOOS != "linux" && runtime.GOOS != "darwin") {
 		rc, err := e.checkNoActiveTransaction()
 		if rc != 0 {
 			return err

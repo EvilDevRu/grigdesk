@@ -289,7 +289,7 @@ func (f routeFixture) stopTransaction(t *testing.T) {
 // Тестовый агент оставляет следы только в собственном временном каталоге.
 func transactionFixture(t *testing.T, extra string, proof ...string) routeFixture {
 	t.Helper()
-	if runtime.GOOS != "linux" {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("проверка Linux-контракта транзакции")
 	}
 	f := scoutFixture(t, "result=done")

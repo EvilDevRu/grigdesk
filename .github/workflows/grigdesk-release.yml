@@ -5,7 +5,7 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env]
+        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env, engine-go]
         default: previous
 
 permissions:
@@ -52,6 +52,11 @@ jobs:
         run: |
           mkdir -m 700 "$RUNNER_TEMP/candidate-work"
           node tools/ci/mac-candidate-bootstrap.mts compile "$RUNNER_TEMP/candidate-work/native"
+      - name: Изолированная диагностика транзакций Go на Darwin
+        if: ${{ inputs.part == 'engine-go' }}
+        run: |
+          export PATH="/opt/homebrew/opt/bash/bin:$PATH"
+          go -C utilities/factory test -v -count=1 -p=2 -run 'Test(RouteTransaction|InterruptedTransactionCleanup|TransactionNoResultRetry|StopSharedTransaction|TransactionKeepsPreparedScopeOnRunnerSettingsConflict)$' ./internal/engine
       - name: Проба снимка UID
         run: |
           "$GRIGDESK_BUILD_PROCESS_HELPER" uid-census > "$RUNNER_TEMP/census.json"
@@ -98,7 +103,7 @@ jobs:
           }
           JS
       - name: Сборка диагностического кандидата
-        if: ${{ inputs.part != 'pair' && inputs.part != 'smoke' && inputs.part != 'web-env' }}
+        if: ${{ inputs.part != 'pair' && inputs.part != 'smoke' && inputs.part != 'web-env' && inputs.part != 'engine-go' }}
         run: |
           scope="$RUNNER_TEMP/candidate-work/$DIAGNOSTIC_PART"
           mkdir -m 700 "$scope"
