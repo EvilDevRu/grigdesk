@@ -199,8 +199,10 @@ test('Apple Silicon · installed desktop pairs to a remote server over TLS', { t
   await server.ctl(['server', 'start', '--wait']);
   const invitation = JSON.parse((await server.ctl(['device', 'add', 'Smoke fixture', '--json'])).stdout).text;
   const { connect } = await import('node:tls');
+  const { selfSignedCertificate } = await import('../../desktop/src/selfSignedCert.ts');
+  const identity = selfSignedCertificate('Synthetic Node TLS control');
   await new Promise<void>((resolve, reject) => {
-    const tls = connect({ host: '127.0.0.1', port: Number(address.split(':')[1]), rejectUnauthorized: false,
+    const tls = connect({ host: '127.0.0.1', port: Number(address.split(':')[1]), rejectUnauthorized: false, ...identity,
       minVersion: 'TLSv1.3', maxVersion: 'TLSv1.3' });
     tls.once('secureConnect', () => { tls.destroy(); resolve(); });
     tls.once('error', reject);

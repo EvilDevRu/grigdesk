@@ -55,7 +55,7 @@ export async function pinnedJson(options: {
 
       request.setTimeout(3000, () => request.destroy(new Error(desktopText('desktop.pairingTimeout'))));
       request.on('error', (error) => {
-        console.error('[night tls] request ' + JSON.stringify({ route: pathname, name: error.name, code: (error as NodeJS.ErrnoException).code, reason: (error as { reason?: string }).reason, type: error.constructor.name }));
+        console.error('[night tls] request ' + JSON.stringify({ route: pathname, name: error.name, code: (error as NodeJS.ErrnoException).code, reason: (error as { reason?: string }).reason, message: error.message.slice(0, 400), type: error.constructor.name }));
         reject(new Error(clientFailureText(
         error.message === 'identityMismatch' ? error.message : (error as NodeJS.ErrnoException).code,
         desktopLocale(),
