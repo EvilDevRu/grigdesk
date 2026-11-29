@@ -328,8 +328,8 @@ export async function platformFixture(t: TestContext, mode: Mode) {
   }
 
   /**
-   * Probes the current main target after an app start or profile navigation.
-   * A different renderer process must expose the same private shell API.
+   * Дожидается закрытия заставки. До показа главного окна старт ещё может
+   * перезагрузить его документ и прервать выбор профиля из теста.
    */
   async function windowEndpoint() {
     let lastTargets: string[] = [];
@@ -345,6 +345,10 @@ export async function platformFixture(t: TestContext, mode: Mode) {
         }[];
 
         lastTargets = targets.map(({ type, url }) => `${type} ${url.split(/[?#]/u)[0]}`);
+
+        if (targets.some(({ url }) => url.startsWith('file:') && /\/splash\/index\.html(?:[?#]|$)/u.test(url))) {
+          return null;
+        }
 
         for (const target of targets) {
           if (target.type !== 'page' || !/^http:\/\/127\.0\.0\.1:\d+\//u.test(target.url)) {

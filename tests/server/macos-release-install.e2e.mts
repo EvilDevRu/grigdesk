@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import fs from 'node:fs/promises';
+import { connect, createServer, type Socket } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -749,10 +751,36 @@ test('Проверка готового macOS кандидата', { timeout: 4_
   await t.test('MAC-VERIFY-UPDATE-REMOTE-TLS', async (testCase) => {
     const remote = await platformFixture(testCase, 'remote');
     const server = await platformFixture(testCase, 'server');
-    const address = '127.0.0.1:' + await freeAcceptancePort();
+    let listenerPort = 0;
+    const sockets = new Set<Socket>();
+    // Прокси пересылает зашифрованные байты. Только сервер принимает mTLS.
+    const proxy = createServer((client) => {
+      const upstream = connect(listenerPort, '127.0.0.1');
+
+      sockets.add(client);
+      client.on('error', () => upstream.destroy());
+      upstream.on('error', () => client.destroy());
+      client.once('close', () => {
+        upstream.destroy();
+        sockets.delete(client);
+      });
+      upstream.once('close', () => client.destroy());
+      client.pipe(upstream).pipe(client);
+    });
+
+    proxy.listen(0, '127.0.0.1');
+    await once(proxy, 'listening');
+    const proxyAddress = proxy.address();
+
+    assert.ok(proxyAddress && typeof proxyAddress !== 'string');
+    testCase.after(async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => proxy.close(() => resolve()));
+    });
+    listenerPort = await freeAcceptancePort();
 
     await fs.appendFile(path.join(server.dataHome, '.env'),
-      `GRIGDESK_CLIENT_LISTEN=${address}\nGRIGDESK_CLIENT_ADDRESS=${address}\n`);
+      `GRIGDESK_CLIENT_LISTEN=127.0.0.1:${listenerPort}\nGRIGDESK_CLIENT_ADDRESS=127.0.0.1:${proxyAddress.port}\n`);
     await server.install(input.previous);
     await server.ctl(['server', 'start', '--wait']);
 
@@ -783,32 +811,54 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     const before = JSON.parse((await server.ctl(['device', 'list', '--json'])).stdout).devices;
 
     assert.equal(before.length, 1);
+    const paired = await remote.windowEndpoint();
+
+    await awaitAcceptance(async () => await evaluateWindow(paired,
+      "fetch('/__shell/state').then(r => r.json()).then(s => s.status === 'online')") === true || null,
+    'mac_candidate_remote_previous_not_online', 15_000);
     await remote.install(input.candidate);
     assert.equal((await remote.state('update/job.json')).stage, 'ready');
     assert.equal((await remote.state('current.json')).desktop.split('/')[1], versions!.previous);
 
-    const paired = await remote.windowEndpoint();
+    const previous = await waitForUpdatedDesktop(remote, (await remote.state('current.json')).desktop);
 
-    await applyFromWindow(paired);
+    await applyFromWindow(await remote.windowEndpoint());
     await awaitAcceptance(async () => (await remote.state('update/job.json')).stage === 'completed' || null,
       'mac_candidate_remote_apply_timeout', 260_000);
 
-    const updateEndedAt = Date.now();
+    const updatedAt = Date.now();
     const settings = JSON.parse(await fs.readFile(profilePath, 'utf8'));
     const pointer = await remote.state('current.json');
+    const updated = await waitForUpdatedDesktop(remote, pointer.desktop);
+    const boot = await remote.state('update/desktop-boot.json');
 
-    assert.equal((await remote.state('update/desktop-boot.json')).version, versions!.current);
+    assert.equal(boot.version, versions!.current);
+    assert.deepEqual(boot.process, updated);
+    assert.equal(await updateProcessAlive(previous), false);
     assert.equal(pointer.server, null);
     assert.equal(settings.selected, selected.id);
     assert.equal(settings.profiles.find((profile: { id: string }) => profile.id === selected.id)?.fp,
       pinned.fp);
     assert.equal((await server.api('/api/system/runtime-identity')).body.instanceId, beforeServer.instanceId);
+    let reconnectedAt = 0;
     await awaitAcceptance(async () => {
       const { devices } = JSON.parse((await server.ctl(['device', 'list', '--json'])).stdout);
+      const [device] = devices;
 
-      return devices.length === 1 && devices[0].id === before[0].id
-        && devices[0].lastSeenAt >= updateEndedAt || null;
-    }, 'mac_candidate_updated_mtls_device_not_seen', 100_000);
+      assert.equal(devices.length, 1);
+      assert.equal(device.id, before[0].id);
+      if (device.lastSeenAt >= updatedAt) return true;
+      // lastSeen ограничен минутой и обновляется только при новом handshake.
+      // После выхода A закрываем сокеты этой fixture, чтобы B открыл новый.
+      if (Date.now() - Math.max(reconnectedAt, device.lastSeenAt) >= 60_000) {
+        reconnectedAt = Date.now();
+
+        for (const socket of sockets) socket.destroy();
+      }
+
+      return null;
+    }, 'mac_candidate_updated_mtls_device_not_seen', 105_000);
+    assert.equal(await updateProcessAlive(updated), true);
     runtime.remoteUpdate = true;
   });
 
