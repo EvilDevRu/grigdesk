@@ -64,13 +64,15 @@ func decideWithOrchestrator(ctx context.Context, input DecisionRequest) (int, er
 
 func lockDecisionOrchestrator(input DecisionRequest) (*os.File, int, error) {
 	lock, rc, err := input.Store.LockOrchestrator(input.Task)
-	if runtime.GOOS == "darwin" && err != nil && rc == 73 {
-		markDecisionBusy(input.Log)
-		return nil, 75, err
-	}
-	if err != nil && input.Mode == "gate" && rc == 73 {
-		writeRouteLog(input.LaunchRequest, "gate CAS не принят (код 75)")
-		return nil, 75, fmt.Errorf("%w: gate CAS не принят (код 75)", err)
+	if err != nil && rc == 73 {
+		if input.Mode == "gate" {
+			writeRouteLog(input.LaunchRequest, "gate CAS не принят (код 75)")
+			rc, err = 75, fmt.Errorf("%w: gate CAS не принят (код 75)", err)
+		}
+		if runtime.GOOS == "darwin" {
+			markDecisionBusy(input.Log)
+			rc = 75
+		}
 	}
 	return lock, rc, err
 }
