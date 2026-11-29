@@ -2891,6 +2891,9 @@ async function factoryModule(
    * Metadata discovery можно повторить, поэтому недоступность явно получает 503.
    */
   function stageSettingsError(error: unknown, reply: FastifyReply) {
+    if (error instanceof StageRunnerCommandError && error.failure?.tool) {
+      return reply.code(409).send(error.failure);
+    }
     const input = error instanceof StageRunnerSettingsInputError || error instanceof RunnerControlInputError;
     const unavailable = error instanceof StageRunnerCommandError && error.code === 69;
     const status = input ? 400 : unavailable ? 503 : 409;
@@ -3110,9 +3113,9 @@ async function factoryModule(
         identity, target, 'restart', speed.status === 'supported',
       );
     } catch (err) {
-      const failure = runtimeLaunchFailure(err);
+      const failure = err instanceof StageRunnerCommandError ? err.failure : runtimeLaunchFailure(err);
 
-      if (failure.tool) {
+      if (failure?.tool) {
         return reply.code(409).send(failure);
       }
       if (err instanceof RunnerControlInputError) {
@@ -3194,9 +3197,9 @@ async function factoryModule(
         identity, primary || null, 'next', speed.status === 'supported',
       );
     } catch (err) {
-      const failure = runtimeLaunchFailure(err);
+      const failure = err instanceof StageRunnerCommandError ? err.failure : runtimeLaunchFailure(err);
 
-      if (failure.tool) {
+      if (failure?.tool) {
         return reply.code(409).send(failure);
       }
       if (err instanceof RunnerControlInputError) {

@@ -16,7 +16,8 @@ import {
 } from '../../server/src/lib/factoryTicket.ts';
 import {
   parseRouteWorkTime, routeAbandonArgs, routeCheckArgs, routeGateArgs, routeGotoArgs,
-  routeFailure, routeMessage, routeResumeArgs, routeStartArgs, routeWorkTimeArgs, startRegistryIdentity,
+  routeFailure, routeMessage, routeResumeArgs, routeStartArgs, routeWorkTimeArgs, runtimeLaunchFailure,
+  startRegistryIdentity,
 } from '../../server/src/lib/factoryRouteCli.ts';
 
 const CONFIG = {
@@ -25,6 +26,13 @@ const CONFIG = {
   stateDir: '/home/u/.factory/state',
   factoryControlDir: '/home/u/.factory/control',
 };
+
+test('Typed factory errors preserve missing macOS tools and tolerate numeric process exit codes', () => {
+  assert.equal(runtimeLaunchFailure({ code: 78 }).error, 'factory_runtime_pin_invalid');
+  assert.deepEqual(runtimeLaunchFailure({ code: 'macos_engine_dependency_missing', tool: 'flock' }), {
+    error: 'macos_engine_dependency_missing', tool: 'flock', message: 'Для конвейера macOS требуется «flock».',
+  });
+});
 
 const BASE = {
   task: '8200',

@@ -616,7 +616,7 @@ export function runtimeLaunchFailure(error: unknown): RouteFailure {
     };
   }
 
-  const code = (error as NodeJS.ErrnoException | null)?.code ?? 'factory_runtime_pin_invalid';
+  const code = (error as { code?: unknown } | null)?.code;
 
   if (code === 'factory_runtime_pin_migration_pending') {
     return {
@@ -633,7 +633,7 @@ export function runtimeLaunchFailure(error: unknown): RouteFailure {
   }
 
   return {
-    error: code.startsWith('factory_runtime_') ? code : 'factory_runtime_pin_invalid',
+    error: typeof code === 'string' && code.startsWith('factory_runtime_') ? code : 'factory_runtime_pin_invalid',
     message: 'Закреплённый runtime попытки недоступен или несовместим',
   };
 }
