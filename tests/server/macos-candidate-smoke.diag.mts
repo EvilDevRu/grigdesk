@@ -47,6 +47,7 @@ import {
 import { verifyFactoryLaunchRecovery } from '../helpers/macosFactoryDrainAcceptance.mts';
 
 test('Apple Silicon · installed server reads the seeded factory gate identity', async (t) => {
+  await configureDarwinBuildProcessHelper();
   const box = await platformFixture(t, 'server');
   await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
   const pointer = await box.state('current.json');
