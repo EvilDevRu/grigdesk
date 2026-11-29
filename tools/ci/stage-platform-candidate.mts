@@ -16,7 +16,7 @@ const execute = promisify(execFile);
 const [root, output, part] = process.argv.slice(2);
 
 if (!root || !output || !path.isAbsolute(root) || !path.isAbsolute(output)
-  || !['current', 'previous', 'gates'].includes(part ?? '')) {
+  || !['current', 'previous', 'gates', 'web-env'].includes(part ?? '')) {
   throw new Error('candidate_stage_arguments_invalid');
 }
 
@@ -93,7 +93,7 @@ const npmVersion = (await execute('npm', ['--version'], { env, timeout: 8000 }))
 const recipeFile = path.join(root, 'tools/releaseRecipe.json');
 const recipe = decodeRecipe(JSON.parse(await fs.readFile(recipeFile, 'utf8')));
 const groups = darwin ? ['mac-prepare', ...(part !== 'previous' ? ['mac-check'] : []),
-  ...(part === 'gates' ? [] : ['mac-build'])]
+  ...(['gates', 'web-env'].includes(part) ? [] : ['mac-build'])]
   : ['prepare-build', 'build', 'candidate-build'];
 
 if (part === 'gates') {
@@ -103,6 +103,22 @@ if (part === 'gates') {
     }
   }
 }
+if (part === 'web-env') {
+  for (const stage of recipe.stages) {
+    if (stage.group === 'mac-check' && !['mac-dist-contract', 'mac-web-tests'].includes(stage.id)) {
+      stage.group = 'diagnostic-not-selected';
+    }
+    if (stage.id === 'mac-web-tests') {
+      stage.group = 'mac-check';
+      stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=2',
+        '--test-reporter=tap', 'tests/web/board-multi-source.test.js', 'tests/web/board-timer-hold.test.js',
+        'tests/web/tracker-multi-personal.test.js', 'tests/web/tracker-multi-target.test.js',
+        'tests/web/phone-access.browser.test.js', 'tests/web/relay-deployment.browser.test.js',
+        'tests/web/brand-assets.test.mts', 'tests/web/routes-responsive.test.js'];
+    }
+  }
+}
+
 let cleanupConfirmed = false;
 
 try {

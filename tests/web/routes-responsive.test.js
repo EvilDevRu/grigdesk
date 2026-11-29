@@ -505,7 +505,7 @@ for (const [width, height] of [[1440, 900], [1280, 800], [390, 844]]) {
     // Клик по тексту передаёт фокус рабочему вводу Monaco при включённом EditContext.
     // Служебный textarea предназначен для IME и не меняет модель обычным insertText.
     await editor.click({ position: { x: 80, y: 12 } });
-    await page.keyboard.press('Control+End');
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
     await page.keyboard.insertText('Дополнение к инструкции.\n');
     await response;
     assert.equal(client.writes.length, 1);

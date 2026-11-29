@@ -88,6 +88,14 @@ test('DIST-MAC-BUILD-FAIL-GATE: отказ mac-check закрывает упак
   };
 
   await fs.writeFile(path.join(box.root, 'tools/releaseRecipe.json'), JSON.stringify(recipe));
+
+  // Dist получает снимок обычного checkout. Candidate stage наследует offline policy своего scope.
+  const policy = path.join(box.root, 'shared/runtime/releaseChannelContracts.ts');
+  const source = await fs.readFile(policy, 'utf8');
+  const candidate = "RELEASE_DISTRIBUTION_SOURCE: ReleaseDistributionSource = 'candidate-file';";
+  const checkout = "RELEASE_DISTRIBUTION_SOURCE: ReleaseDistributionSource = 'channel';";
+
+  await fs.writeFile(policy, source.replace(candidate, checkout));
   await execute(process.execPath, ['tools/api-version.mjs', '--bump', 'major'], { cwd: box.root });
   await execute('git', ['init', '-q'], { cwd: box.root });
   await execute('git', ['add', '.'], { cwd: box.root });

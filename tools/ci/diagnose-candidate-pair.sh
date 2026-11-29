@@ -32,6 +32,12 @@ console.log(Buffer.from(publicKey.export({ type: 'spki', format: 'pem' })).toStr
 JS
 )"
 
+if [ "$target" = darwin-arm64 ] && [ "$DIAGNOSTIC_PART" = web-env ]; then
+    node tools/platformCandidate.mts scope "$scratch/source"
+    rm -f "$key"
+    exec node tools/ci/stage-platform-candidate.mts "$scratch/source" "$scratch/staging" web-env
+fi
+
 parts=(previous current)
 if [ "$target" = darwin-arm64 ] && [ "${DIAGNOSTIC_PART:-}" = smoke ]; then
     parts=(current)
