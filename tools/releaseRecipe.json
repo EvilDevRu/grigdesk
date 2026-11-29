@@ -371,9 +371,22 @@
       "timeoutMs": 120000
     },
     {
-      "id": "mac-go-factory",
+      "id": "mac-go-modules",
       "group": "mac-prepare",
       "needs": ["mac-env"],
+      "argv": ["go", "mod", "download", "all"],
+      "env": {
+        "GOENV": "off",
+        "GOFLAGS": "-modcacherw",
+        "GOTOOLCHAIN": "local",
+        "GOWORK": "off"
+      },
+      "timeoutMs": 300000
+    },
+    {
+      "id": "mac-go-factory",
+      "group": "mac-prepare",
+      "needs": ["mac-go-modules"],
       "argv": [
         "bash",
         "-c",
@@ -482,6 +495,9 @@
         "--test-concurrency=1",
         "tests/server/macos-sea-build.e2e.mts"
       ],
+      "env": {
+        "GOPROXY": "off"
+      },
       "timeoutMs": 3600000,
       "memory": {
         "rssMb": 4096,

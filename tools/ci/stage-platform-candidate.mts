@@ -78,6 +78,8 @@ for (const directory of [home, cache, env.XDG_DATA_HOME!, env.XDG_CONFIG_HOME!, 
 }
 
 if (darwin) {
+  env.GOMODCACHE = path.join(cache, 'go-modules');
+
   const engine = await prepareDarwinFactoryEnvironment({
     root,
     packaged: false,
@@ -105,14 +107,14 @@ if (part === 'gates') {
 }
 if (part === 'web-env') {
   for (const stage of recipe.stages) {
-    if (stage.group === 'mac-check' && stage.id !== 'mac-web-tests') {
+    if (stage.group === 'mac-check' && stage.id !== 'mac-sea-native') {
       stage.group = 'diagnostic-not-selected';
     }
-    if (stage.id === 'mac-web-tests') {
+    if (stage.id === 'mac-sea-native') {
       stage.group = 'mac-check';
       stage.timeoutMs = 600_000;
-      stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=2',
-        'tests/web/relay-deployment.browser.test.js', 'tests/web/relay-deployment.component.test.js'];
+      stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1',
+        '--test-name-pattern=^MAC-CLI:', 'tests/server/macos-sea-build.e2e.mts'];
     }
   }
 }
