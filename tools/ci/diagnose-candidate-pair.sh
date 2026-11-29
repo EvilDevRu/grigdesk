@@ -84,7 +84,9 @@ if [ "$target" = darwin-arm64 ] && [[ "${DIAGNOSTIC_PART:-}" == smoke || "${DIAG
 fi
 
 cat > "$scratch/verify.js" <<'JS'
-import { readFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { candidateKey } from './tools/platformCandidate.mts';
 import { runPlatformAcceptance } from './tools/verifyPlatformCandidate.mts';
@@ -102,10 +104,37 @@ async function trust(directory) {
   return { publicKeyBase64, signerFingerprint, manifestDigest };
 }
 
-const result = await runPlatformAcceptance(
-  platform, current, previous, plan, await trust(current), await trust(previous),
-);
-console.log(result);
+if (platform === 'darwin-arm64' && process.env.DIAGNOSTIC_PART === 'pair') {
+  const a = await trust(previous);
+  const b = await trust(current);
+  const temp = await mkdtemp(path.join(await realpath(tmpdir()), 'gd-pin-diag-'));
+  const reports = path.join(temp, 'pin');
+  await chmod(temp, 0o700);
+  await mkdir(reports, { mode: 0o700 });
+  execFileSync(process.execPath, ['tools/ci/run-macos-runtime-pin-tests.mts', 'packaged'], {
+    stdio: 'inherit',
+    env: {
+      ...process.env,
+      TMPDIR: temp,
+      GRIGDESK_ARTIFACTS_DIR: temp,
+      GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC: '1',
+      GRIGDESK_RUNTIME_PIN_REPORT_DIR: reports,
+      MACOS_PREVIOUS_DIR: previous,
+      MACOS_CANDIDATE_DIR: current,
+      MACOS_COMMIT: plan.plan.candidate.commit,
+      MACOS_CANDIDATE_PUBLIC_KEY_B64: publicKeyBase64,
+      MACOS_CANDIDATE_PUBLIC_KEY_FINGERPRINT: b.signerFingerprint,
+      MACOS_EXPECTED_MANIFEST_DIGEST: b.manifestDigest,
+      MACOS_PREVIOUS_MANIFEST_DIGEST: a.manifestDigest,
+    },
+  });
+  console.log(await readFile(path.join(reports, 'runtime-pin-outcomes.json'), 'utf8'));
+} else {
+  const result = await runPlatformAcceptance(
+    platform, current, previous, plan, await trust(current), await trust(previous),
+  );
+  console.log(result);
+}
 JS
 
 verify=( "$(command -v node)" --input-type=module - "$scratch" "$plan" "$target" )

@@ -15,6 +15,7 @@ import {
   seedRuntimePinOpenTx, seedRuntimePinStopRecord,
   verifyRuntimePinFd, withRuntimePinFault, writeMacRuntimePinWitness,
 } from '../helpers/macosRuntimePinFixture.mts';
+import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
 import { holdDecisionContext } from '../helpers/macosFactoryLaunchFault.mts';
 import { dataPath } from '../../shared/runtime/dataHome.ts';
 import { directoryLockState } from '../../shared/node/directoryLock.ts';
@@ -1001,43 +1002,17 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     const { stage } = await seedRuntimePinGate(fixture);
     const { profileRoot, task, attempt, profile, cacheDir, controlRoot } = fixture.identity;
     const scope = factoryRuntimeScope(fixture.identity);
-    const runners = path.join(directory, 'runners');
-    const profileFile = path.join(profileRoot, profile, 'profile.sh');
+    const binaryFixture = path.join(directory, 'incompatible-deepseek.mjs');
     const probes = path.join(directory, 'probe-processes');
     const inject = path.join(directory, 'inject-intent');
-    const creator = path.join(directory, 'publish-intent.mjs');
     const authority = path.join(controlRoot, 'server-runtimes', scope, `${attempt}.json`);
     const index = path.join(cacheDir, 'attempt-pins', scope, `${attempt}.json`);
     const intent = path.join(controlRoot, 'runtime-migration-intents', `t${task}`, `${attempt}.json`);
 
     assert.notEqual(runtimeA.packageId, runtimeB.packageId);
-    await fs.mkdir(runners, { mode: 0o700 });
-
-    for (const file of [runners, probes, inject, creator]) {
-      assert.match(file, /^\/[\w./-]+$/u);
-    }
-
-    await fs.appendFile(profileFile, `export FACTORY_RUNNERS_DIR='${runners}'\n`);
     await fs.writeFile(path.join(profileRoot, profile, 'runners.env'), [
-      'RUNNERS_SCHEMA=1', 'CONFIG_REVISION=1', 'RUNNERS_COVERAGE=required', 'PROJECT_RUNNER_PRIMARY=alpha',
-      'MODEL_DEFAULT_ALPHA_EXACT=alpha-model', 'MODEL_DEFAULT_ALPHA_EFFORT=high', '',
+      'RUNNERS_SCHEMA=1', 'CONFIG_REVISION=1', 'RUNNERS_COVERAGE=required', 'PROJECT_RUNNER_PRIMARY=glm', '',
     ].join('\n'), { mode: 0o600 });
-
-    const alpha = path.join(runners, 'alpha.sh');
-    const source = new URL('../engine/fakes/runners/alpha.sh', import.meta.url);
-
-    await fs.copyFile(source, alpha);
-    await fs.appendFile(alpha, `
-runner_alpha_probe() {
-  printf '%s\\n' "$NODE_BIN" >> '${probes}' || return 78
-  if [[ -f '${inject}' ]]; then
-    "$NODE_BIN" '${creator}' || return 78
-  fi
-  printf '%s\\n' 'RUNNER_SUPPLY_INCOMPATIBLE=alpha' >&2
-  return 4
-}
-runner_alpha_run() { return 78; }
-`);
 
     const committed = await fixture.commit();
 
@@ -1052,28 +1027,49 @@ runner_alpha_run() { return 78; }
     });
 
     assert.equal(old?.packageId, runtimeA.packageId);
-    await fs.writeFile(creator, `
+    // Даём настоящему helper GLM валидную metadata несовместимой платформы.
+    // Точный probe фиксирует Node выбранного пакета и может записать pending intent.
+    assert.match(fixture.runtime.node, /^\/[\w./-]+$/u);
+    await fs.writeFile(binaryFixture, `#!${fixture.runtime.node}
+      import { execFileSync } from 'node:child_process';
       import fs from 'node:fs/promises';
       import path from 'node:path';
-      const file = ${JSON.stringify(intent)};
-      const directory = path.dirname(file);
-      await fs.mkdir(directory, { mode: 0o700, recursive: true });
-      const record = await fs.open(file, 'wx', 0o600);
-      try {
-        await record.writeFile(${JSON.stringify(pendingRecord)});
-        await record.sync();
-      } finally {
-        await record.close();
+      if (process.argv.slice(2).join(' ') !== '--runtime-info --json') process.exit(97);
+      const args = execFileSync('/bin/ps', ['-p', String(process.ppid), '-o', 'command='],
+        { encoding: 'utf8' });
+      if (args.includes('/glm-runtime-info.mjs --probe ')) {
+        const helper = ${JSON.stringify(fixture.env.FACTORY_DARWIN_PROCESS_HELPER)};
+        const owner = JSON.parse(execFileSync(helper, ['identity', String(process.ppid)], { encoding: 'utf8' }));
+        await fs.appendFile(${JSON.stringify(probes)}, owner.executable + '\\n', { mode: 0o600 });
+        if (await fs.lstat(${JSON.stringify(inject)}).catch(error => {
+          if (error.code !== 'ENOENT') throw error;
+          return null;
+        })) {
+          const file = ${JSON.stringify(intent)};
+          const directory = path.dirname(file);
+          await fs.mkdir(directory, { mode: 0o700, recursive: true });
+          const record = await fs.open(file, 'wx', 0o600);
+          try {
+            await record.writeFile(${JSON.stringify(pendingRecord)});
+            await record.sync();
+          } finally {
+            await record.close();
+          }
+          const parent = await fs.open(directory, 'r');
+          try {
+            await parent.sync();
+          } finally {
+            await parent.close();
+          }
+        }
       }
-      const parent = await fs.open(directory, 'r');
-      try {
-        await parent.sync();
-      } finally {
-        await parent.close();
-      }
-    `, { mode: 0o600 });
+      process.stdout.write(${JSON.stringify(JSON.stringify(runtimeInfoFixture()))});
+    `, { mode: 0o700 });
     await fs.writeFile(inject, '', { mode: 0o600 });
     await configureDecisionApi(box, fixture);
+    await fs.appendFile(path.join(box.dataHome, '.env'), [
+      `GRIGDESK_DEEPSEEK_BIN=${binaryFixture}`, 'GRIGDESK_GLM_API_MODE=api', '',
+    ].join('\n'));
     await box.ctl(['server', 'start', '--wait']);
 
     const snapshot = () => Promise.all([authority, index, path.join(cacheDir, 'state/control-roots.json')]
