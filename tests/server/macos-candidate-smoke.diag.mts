@@ -53,6 +53,18 @@ test('Apple Silicon · installed server reads the seeded factory gate identity',
   const pointer = await box.state('current.json');
   const binary = path.join(box.root, pointer.server, 'bin/grigdesk-server');
   const { runtimeRoot, packageId } = await prepareRuntime(box, binary);
+  const primedRoot = await fs.mkdtemp(path.join(box.homeRoot, 'gate-previous-instance-'));
+  const primed = await macosRuntimePinFixture(primedRoot, runtimeRoot, packageId);
+  await configureDecisionApi(box, primed);
+  await box.ctl(['server', 'start', '--wait']);
+  const firstInstance = (await box.api('/api/system/runtime-identity')).body.instanceId;
+  const primedAnswer = await fs.readFile(primed.answer, 'utf8');
+  const primedWrite = await box.api('/api/tasks/' + primed.identity.task + '/bootstrap-answer', {
+    phase: 'bootstrap', node: 'scout', attempt: primed.identity.attempt, profile: primed.identity.profile,
+    visitId: primed.visitId, stopHash: primed.stopHash, answer: primedAnswer,
+  });
+  assert.equal(primedWrite.status, 200, JSON.stringify(primedWrite.body));
+  await box.ctl(['server', 'stop']);
   const directory = await fs.mkdtemp(path.join(box.homeRoot, 'gate-identity-'));
   const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
   const { expectedMobile } = await seedRuntimePinGate(fixture);
@@ -60,6 +72,7 @@ test('Apple Silicon · installed server reads the seeded factory gate identity',
   await box.ctl(['server', 'start', '--wait']);
 
   const { task, attempt, profile, controlRoot } = fixture.identity;
+  assert.notEqual((await box.api('/api/system/runtime-identity')).body.instanceId, firstInstance);
   const state = await box.api('/api/tasks/' + task + '/mobile-state');
   assert.equal(state.status, 200, JSON.stringify(state.body));
   console.log('Fixture identity', JSON.stringify({ expectedMobile, observed: state.body.identity }));
