@@ -39,7 +39,7 @@ if [ "$target" = darwin-arm64 ] && [ "$DIAGNOSTIC_PART" = web-env ]; then
 fi
 
 parts=(previous current)
-if [ "$target" = darwin-arm64 ] && [ "${DIAGNOSTIC_PART:-}" = smoke ]; then
+if [ "$target" = darwin-arm64 ] && [[ "${DIAGNOSTIC_PART:-}" == smoke || "${DIAGNOSTIC_PART:-}" == window ]]; then
     parts=(previous)
 fi
 
@@ -55,11 +55,15 @@ for part in "${parts[@]}"; do
 done
 
 rm -f "$key"
-if [ "$target" = darwin-arm64 ] && [ "${DIAGNOSTIC_PART:-}" = smoke ]; then
+if [ "$target" = darwin-arm64 ] && [[ "${DIAGNOSTIC_PART:-}" == smoke || "${DIAGNOSTIC_PART:-}" == window ]]; then
     export GRIGDESK_DIAG_CANDIDATE_DIR="$scratch/previous/sealed"
     export GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC=1
     export NODE_TEST_MAX_RSS_MB=4096
-    exec /opt/homebrew/opt/coreutils/bin/gtimeout 12m /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap '--test-name-pattern=installed server reads the seeded factory gate identity' tests/server/macos-candidate-smoke.diag.mts
+    pattern='installed server reads the seeded factory gate identity'
+    if [ "$DIAGNOSTIC_PART" = window ]; then
+        pattern='installed desktop opens its own window'
+    fi
+    exec /opt/homebrew/opt/coreutils/bin/gtimeout 12m /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap "--test-name-pattern=$pattern" tests/server/macos-candidate-smoke.diag.mts
 fi
 
 cat > "$scratch/verify.js" <<'JS'

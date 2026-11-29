@@ -270,6 +270,10 @@ export async function platformFixture(t: TestContext, mode: Mode) {
     const log = await fs.open(logFile, 'a', 0o600);
     const args = ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${debugPort}`];
 
+    if (process.platform === 'darwin' && process.env.DIAGNOSTIC_PART === 'window') {
+      args.push('--enable-logging=stderr', '--vmodule=*keychain*=2,*os_crypt*=2');
+    }
+
     if (process.platform === 'darwin' && !cleanupKeychain) {
       // An ad-hoc signed test app can wait for an interactive Keychain grant.
       args.push('--use-mock-keychain');
@@ -290,6 +294,14 @@ export async function platformFixture(t: TestContext, mode: Mode) {
       return await windowEndpoint();
     } catch (error) {
       const logTail = (await fs.readFile(logFile, 'utf8')).slice(-16_384);
+
+      if (process.platform === 'darwin' && process.env.DIAGNOSTIC_PART === 'window') {
+        const result = await execute('/usr/bin/log', ['show', '--last', '3m', '--style', 'compact',
+          '--predicate', 'process == "GrigDesk" AND eventMessage CONTAINS[c] "keychain"'], {
+          timeout: 10_000, maxBuffer: 1_048_576,
+        }).catch(() => null);
+        if (result) console.log(result.stdout.slice(-7000));
+      }
 
       throw new Error(`Не запустилось проверочное окно.\n${logTail}`, { cause: error });
     }

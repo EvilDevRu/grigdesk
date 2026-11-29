@@ -81,8 +81,10 @@ export async function prepareMacAcceptanceKeychain(env: NodeJS.ProcessEnv): Prom
     // Открытый ACL действует лишь для сгенерированных данных теста на одноразовой ВМ.
     const token = randomBytes(32).toString('base64');
 
-    for (const [service, account] of [['GrigDesk Safe Storage', 'GrigDesk'], ['Chromium Safe Storage', 'Chromium']]) {
-      await security(['add-generic-password', '-a', account!, '-s', service!, '-w', token, '-A', file]);
+    for (const name of ['GrigDesk', 'grigdesk-desktop', 'Electron', 'Chromium']) {
+      for (const account of [name, name + ' Key']) {
+        await security(['add-generic-password', '-a', account, '-s', name + ' Safe Storage', '-w', token, '-A', file]);
+      }
     }
 
     return cleanup;
