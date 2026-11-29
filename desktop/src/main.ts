@@ -865,8 +865,11 @@ async function createMainWindow(origin: string, stored: DesktopSettings): Promis
   const grigDeskSession = session.fromPartition(LOCAL_PARTITION);
 
   localSession = grigDeskSession;
+  console.error('[night desktop] before cookie clear');
   await clearLegacyCookies(grigDeskSession.cookies);
+  console.error('[night desktop] before configure session');
   await configureSession(grigDeskSession, pipeOrigins);
+  console.error('[night desktop] before cookie set');
   await grigDeskSession.cookies.set({
     url: 'http://127.0.0.1',
     name: 'grigdesk_pipe',
@@ -994,6 +997,7 @@ async function createMainWindow(origin: string, stored: DesktopSettings): Promis
  * Supervisor запускается в фоне после выбора местного профиля и не задерживает создание документа.
  */
 async function prepare(signal: AbortSignal): Promise<void> {
+  console.error('[night desktop] prepare begin');
   const stored = settings!;
   const loaded = await loadServerRuntime({
     purpose: 'inspect',
@@ -1003,6 +1007,7 @@ async function prepare(signal: AbortSignal): Promise<void> {
     appDir: packageDir,
     bundledUi: true,
   });
+  console.error('[night desktop] runtime inspected');
   let runtime = 'inspection' in loaded ? loaded.inspection : null;
   const argument = originFromArgs(process.argv);
 
@@ -1114,6 +1119,7 @@ async function prepare(signal: AbortSignal): Promise<void> {
 
   const discovered = await portable.discover();
 
+  console.error('[night desktop] portable discovery complete');
   portableWindow = discovered.windowPath;
 
   const uiDir = clientUiDirectory({
@@ -1246,6 +1252,7 @@ async function prepare(signal: AbortSignal): Promise<void> {
     hide: (request) => browserApi!.hide(request),
   });
 
+  console.error('[night desktop] create installed application');
   applicationUpdates = await createInstalledApplication({
     executable: process.env.APPIMAGE ?? process.execPath,
     identity: desktopBuildIdentity,
@@ -1286,6 +1293,7 @@ async function prepare(signal: AbortSignal): Promise<void> {
     },
   });
 
+  console.error('[night desktop] installed application ready');
   client = createClientRuntime({
     applicationUpdates: applicationUpdates?.port,
     keyboardLayout: createKeyboardLayoutReader({
@@ -1522,9 +1530,11 @@ async function prepare(signal: AbortSignal): Promise<void> {
     await client.profiles.select(profile.id);
   }
 
+  console.error('[night desktop] start client pipe');
   const origin = await client.start();
 
   signal.throwIfAborted();
+  console.error('[night desktop] create window');
   await createMainWindow(origin, stored);
 }
 

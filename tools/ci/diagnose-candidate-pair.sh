@@ -58,7 +58,7 @@ rm -f "$key"
 if [ "$target" = darwin-arm64 ] && [ "${DIAGNOSTIC_PART:-}" = smoke ]; then
     export GRIGDESK_DIAG_CANDIDATE_DIR="$scratch/current/sealed"
     export NODE_TEST_MAX_RSS_MB=4096
-    exec /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap tests/server/macos-candidate-smoke.diag.mts
+    exec /opt/homebrew/opt/coreutils/bin/gtimeout 12m /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap tests/server/macos-candidate-smoke.diag.mts
 fi
 
 cat > "$scratch/verify.js" <<'JS'
