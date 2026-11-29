@@ -84,7 +84,7 @@ test('Apple Silicon · installed desktop opens its own window', { timeout: 300_0
     const endpoint = await box.openWindow();
     const state = await evaluateWindow(endpoint, "fetch('/__shell/state').then(r => r.json()).then(x => ({ mode: x.profile?.kind, updates: Boolean(x.applicationUpdate) }))");
 
-    assert.equal((state as { updates?: boolean }).updates, true);
+    assert.deepEqual(state, { mode: 'local', updates: true });
     const ownership = await evaluateWindow(endpoint, `fetch('/api/tasks?updateOwnership=1')
       .then(async (response) => {
         const snapshot = await response.json();

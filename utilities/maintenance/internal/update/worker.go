@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -151,10 +152,15 @@ func workerTransition(ctx context.Context, layout *installation.Layout, job *Job
 			return errors.New("release_desktop_owner_changed")
 		}
 	}
-	if err := saveStage(layout, job, "stopping", nil); err != nil {
-		return err
+	if runtime.GOOS != "darwin" {
+		if err := markUpdateStopping(layout, job); err != nil {
+			return err
+		}
 	}
 	if err := drainServer(ctx, layout, job, saved); err != nil {
+		return err
+	}
+	if err := markUpdateStopping(layout, job); err != nil {
 		return err
 	}
 	serverCheck := *job
@@ -184,6 +190,13 @@ func workerTransition(ctx context.Context, layout *installation.Layout, job *Job
 		case <-tick.C:
 		}
 	}
+}
+
+func markUpdateStopping(layout *installation.Layout, job *Job) error {
+	if job.Stage == "stopping" && job.Error == nil {
+		return nil
+	}
+	return saveStage(layout, job, "stopping", nil)
 }
 
 func writeWorkerStatus(root string, status workerStatus) error {

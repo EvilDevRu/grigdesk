@@ -1000,6 +1000,7 @@ async function createMainWindow(origin: string, stored: DesktopSettings): Promis
 async function prepare(signal: AbortSignal): Promise<void> {
   console.error('[night desktop] prepare begin');
   const stored = settings!;
+  const selected = stored.profiles.find((profile) => profile.id === stored.selected);
   const loaded = await loadServerRuntime({
     purpose: 'inspect',
     env: process.env,
@@ -1007,8 +1008,9 @@ async function prepare(signal: AbortSignal): Promise<void> {
     deps: runtimeDependencies,
     appDir: packageDir,
     bundledUi: true,
+    installedExecutable: app.isPackaged && !selected?.serverBinary ? process.execPath : undefined,
   });
-  console.error('[night desktop] runtime inspected');
+  console.error('[night desktop] runtime inspected', 'problem' in loaded ? loaded.problem : 'ready');
   let runtime = 'inspection' in loaded ? loaded.inspection : null;
   const argument = originFromArgs(process.argv);
 

@@ -58,6 +58,13 @@ func drainServer(ctx context.Context, layout *installation.Layout, job *Job, sav
 		slices.ContainsFunc(now.Tasks, func(task string) bool { return !slices.Contains(saved.Activity.Tasks, task) }) {
 		return errors.New("release_activity_changed_confirm_again")
 	}
+	// До допуска и повторной проверки ещё не начат ни один Stop. Если они
+	// отказали, ready остаётся доступным для штатного повтора.
+	if len(now.Tasks) > 0 {
+		if err := markUpdateStopping(layout, job); err != nil {
+			return err
+		}
+	}
 	if err := stopPipelines(ctx, layout, now.Tasks); err != nil {
 		return err
 	}
@@ -69,6 +76,9 @@ func drainServer(ctx context.Context, layout *installation.Layout, job *Job, sav
 			return err
 		}
 		request["factoryAdmissionId"] = claim.id
+	}
+	if err := markUpdateStopping(layout, job); err != nil {
+		return err
 	}
 	dispatched = true
 	switch current.Owner {

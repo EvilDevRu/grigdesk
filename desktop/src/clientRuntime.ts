@@ -237,7 +237,11 @@ export function createClientRuntime(options: RuntimeOptions) {
       } : null;
 
       for (let attempt = 0; attempt < 99; attempt += 1) {
-        const port = id ? await profiles.claimPort(id) : 47100;
+        let port = attempt === 0 ? 47100 : 0;
+
+        if (id !== null) {
+          port = await profiles.claimPort(id);
+        }
 
         try {
           const pipe = await startPipe({
@@ -258,7 +262,7 @@ export function createClientRuntime(options: RuntimeOptions) {
 
           return pipe.origin;
         } catch (error) {
-          if (!id || (error as NodeJS.ErrnoException).code !== 'EADDRINUSE') {
+          if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') {
             throw error;
           }
         }
