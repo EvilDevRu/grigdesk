@@ -7,6 +7,8 @@
 Общий `shared/node/payloadCache.ts` публикует приватный staging под package lock:
 сначала файлы, затем внутренние ссылки, полный SHA/size/mode/composition verify и marker,
 после этого atomic rename. Поколения имеют root 0700, файлы 0444/0555 и marker 0600.
+На macOS режим новой ссылки зависит от umask. Распаковщик применяет режим из описи
+к самой ссылке через `lchmod` перед проверкой состава.
 Данные сервера выбирают `D/runtimes/server`, API cache override отсутствует.
 
 Marker format 2 связывает packageId, payloadSha256 и bigint lstat fingerprints:
@@ -59,6 +61,8 @@ Engine, его `FACTORY_HOME`, helper Node и resources берутся из од
 Пути внешних CLI, profiles, control и provider state остаются общими. Настройки окружения и
 `extraEnv` не подменяют закреплённый runtime. Синхронный gate и отвязанный resume используют
 одну границу выбора; новая попытка резервирует текущую поставку.
+На macOS читающий `work-time` для графа пользуется тем же выбором без публикации pin.
+Если затем `goto` отклонён из-за незавершённой очистки, закрепление не появляется.
 
 Если закреплённый движок возвращает `runner_preflight_incompatible`, сервер один раз
 снимает pin и повторяет resume на текущей поставке. Основание — строгие маркеры

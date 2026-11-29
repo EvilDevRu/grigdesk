@@ -52,6 +52,7 @@ HTTP, TLS, сигналы и синтетический синтез через 
 - [Типы тестов установки: реестр без UI, Fastify, опись выпуска и TCP-адрес фикстуры](provider-install-type-boundaries.md)
 - [Изолированные HTTP-фикстуры чата: типы multipart и WebSocket без импорта приложения](http-fixture-fastify-types.md)
 - [Source-фикстуры с установленным ELF и trusted файлы legacy /gate](source-runtime-fixtures.md)
+- [Нативная приёмка Gate: неблокирующее чтение и отмена на FD контекста](../server/release-workflow-validation.md#доверие-по-jobs)
 - [Зависимости потребительских тестов YAML и плагины из проверенного payload](source-runtime-dependencies.md)
 - [Проверка допуска GLM на готовом ELF и отрицательные фикстуры](glm-release-admission-fixture.md)
 - [Фикстуры GLM: smoke, изолированный CLI, model-only, команды и frozen admission](glm-smoke-mode-fixtures.md)

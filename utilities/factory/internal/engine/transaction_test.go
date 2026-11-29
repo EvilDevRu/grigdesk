@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -94,6 +95,98 @@ func TestInterruptedTransactionCleanup(t *testing.T) {
 					sha256.Sum256(original), sha256.Sum256(backup), sha256.Sum256(restored))
 			}
 		})
+	}
+}
+
+func TestShortTransactionFinishesBeforeGate(t *testing.T) {
+	f := transactionFixture(t, ":")
+	f.catalog = f.publishRoute(t, f.catalog, "Инструментация без стадии PROOF", "skip", "short")
+	if rc, out := f.startTransaction(t); rc != 0 {
+		t.Fatalf("короткая инструментация rc=%d: %s", rc, out)
+	}
+	f.expectCount(t, "runner", "INSTRUMENT\n")
+	f.readEqual(t, filepath.Join(f.checkout, "scope.txt"), "baseline\n")
+	active := filepath.Join(f.store.ControlDir, "transactions", "t"+testTask, "active.env")
+	if _, err := os.Lstat(active); !os.IsNotExist(err) {
+		t.Fatalf("транзакция пережила переход к воротам: %v", err)
+	}
+	cursor, err := f.store.ReadStage(testTask, f.attempt(t))
+	if err != nil || cursor.CurrentNode != "gate_accept" || cursor.State != "paused" {
+		t.Fatalf("ворота короткой инструментации: %+v, %v", cursor, err)
+	}
+}
+
+func TestRunnerPublishesUsageFromRetainedOutput(t *testing.T) {
+	f := transactionFixture(t, `
+printf '%s\n' '{"type":"thread.started","thread_id":"fixture-thread"}' \
+  '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":60,"cache_write_input_tokens":0,"output_tokens":10,"reasoning_output_tokens":3}}'
+`)
+	f.catalog = f.publishRoute(t, f.catalog, "Расход инструментации", "skip", "short")
+	f.extraEnv = append(f.extraEnv, "FACTORY_HOME="+filepath.Join(f.repo, "engine"))
+	if rc, out := f.startTransaction(t); rc != 0 {
+		t.Fatalf("usage fixture rc=%d: %s", rc, out)
+	}
+	attempt := f.attempt(t)
+	events, err := f.store.ReadLifecycle(testTask, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var started, finished, recorded state.LifecycleEvent
+	for _, event := range events {
+		switch event.Data["kind"] {
+		case "runner_started":
+			started = event
+		case "runner_finished":
+			finished = event
+		case "runner_usage_recorded":
+			recorded = event
+		}
+	}
+	if started.Hash == "" || finished.Hash == "" || recorded.Hash == "" ||
+		finished.Data["spanId"] != started.Data["spanId"] || recorded.Data["previousEventHash"] != finished.Hash {
+		t.Fatalf("нет связанного use lifecycle: start=%+v finish=%+v usage=%+v", started.Data, finished.Data, recorded.Data)
+	}
+	runID, _ := recorded.Data["runId"].(string)
+	base := filepath.Join(f.store.ControlDir, "protocol-v2", "tasks", "t"+testTask, "attempts", attempt, "lifecycle")
+	raw, err := os.ReadFile(filepath.Join(base, "usage", runID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var usage struct {
+		RunID, Completeness string
+		TokenSummary        map[string]string
+	}
+	details, _ := recorded.Data["details"].(map[string]any)
+	if json.Unmarshal(raw, &usage) != nil || usage.RunID != runID || usage.Completeness != "complete" ||
+		usage.TokenSummary["uncachedInput"] != "40" || details["documentSha256"] != fmt.Sprintf("%x", sha256.Sum256(raw)) {
+		t.Fatalf("неверный документ и квитанция usage: %s %+v", raw, details)
+	}
+	// Оставляем на диске картину сбоя между publish документа и записью ссылки.
+	var throughFinish []byte
+	for _, event := range events {
+		throughFinish = append(throughFinish, event.Line...)
+		if event.Hash == finished.Hash {
+			break
+		}
+	}
+	segment := filepath.Join(base, "segments", "active-0000000000000001.ndjson")
+	if err := os.WriteFile(segment, throughFinish, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := f.store.ReconcileUsage(testTask, attempt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repaired, err := f.store.ReadLifecycle(testTask, attempt)
+	if err != nil || len(repaired) == 0 {
+		t.Fatalf("восстановленный lifecycle: %v", err)
+	}
+	last := repaired[len(repaired)-1]
+	receipt, _ := last.Data["details"].(map[string]any)
+	if last.Data["kind"] != "runner_usage_reconciled" || last.Data["previousEventHash"] != finished.Hash ||
+		receipt["runnerFinishedEventHash"] != finished.Hash || receipt["documentSha256"] != details["documentSha256"] {
+		t.Fatalf("неверная восстановленная квитанция: %+v", last.Data)
 	}
 }
 
