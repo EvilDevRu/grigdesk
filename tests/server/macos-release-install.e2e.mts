@@ -766,7 +766,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
       body: JSON.stringify({pairing: ${JSON.stringify(invitation)}}),
     }).then(async (r) => {
       const body = await r.json();
-      return { status: r.status, error: r.ok ? undefined : String(body.error ?? body.message ?? '') };
+      return { status: r.status, error: r.ok ? undefined : String(body.message ?? body.error ?? '').slice(0, 200) };
     })`);
     assert.equal((pairResult as { status: number }).status, 200, JSON.stringify(pairResult));
 

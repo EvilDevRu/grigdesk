@@ -4,7 +4,7 @@ import path from 'node:path';
 import os from 'node:os';
 import test from 'node:test';
 
-import { awaitAcceptance, freeAcceptancePort, platformFixture } from '../helpers/platformReleaseAcceptance.mts';
+import { awaitAcceptance, execute, freeAcceptancePort, platformFixture } from '../helpers/platformReleaseAcceptance.mts';
 
 test('Apple Silicon · signed server start, runtime identity and stop', async (t) => {
   const previous = process.env.TMPDIR;
@@ -79,6 +79,14 @@ test('Apple Silicon · installed desktop opens its own window', { timeout: 300_0
 
   await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
   await box.ctl(['server', 'start', '--wait']);
+
+  const probe = await execute(process.execPath, ['--input-type=module', '--eval', `
+    import { readDarwinProcessIdentity } from ${JSON.stringify(new URL('../../shared/node/processIdentity.ts', import.meta.url).href)};
+    const owner = await readDarwinProcessIdentity(process.pid, process.argv[1]);
+    console.log(owner.state);
+  `, path.join(box.root, 'update/maintenance')]);
+
+  assert.equal(probe.stdout.trim(), 'alive', 'Installed maintenance verifies an unconfigured client');
 
   try {
     const endpoint = await box.openWindow();
@@ -177,4 +185,29 @@ test('Apple Silicon · invalid install paths are rejected before any publication
     await assert.rejects(fs.lstat(root + '.installing.json'), { code: 'ENOENT' });
     await assert.rejects(fs.lstat(path.join(root, 'current.json')), { code: 'ENOENT' });
   }
+});
+
+
+test('Apple Silicon · installed desktop pairs to a remote server over TLS', { timeout: 300_000 }, async (t) => {
+  const remote = await platformFixture(t, 'remote');
+  const server = await platformFixture(t, 'server');
+  const address = '127.0.0.1:' + await freeAcceptancePort();
+
+  await fs.appendFile(path.join(server.dataHome, '.env'),
+    `GRIGDESK_CLIENT_LISTEN=${address}\nGRIGDESK_CLIENT_ADDRESS=${address}\n`);
+  await server.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
+  await server.ctl(['server', 'start', '--wait']);
+  const invitation = JSON.parse((await server.ctl(['device', 'add', 'Smoke fixture', '--json'])).stdout).text;
+
+  await remote.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
+  const endpoint = await remote.openWindow();
+  const result = await evaluateWindow(endpoint, `fetch('/__shell/profiles', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({pairing: ${JSON.stringify(invitation)}}),
+  }).then(async (response) => {
+    const body = await response.json();
+    return { status: response.status, message: String(body.message ?? '').slice(0, 200) };
+  })`);
+
+  assert.deepEqual(result, { status: 200, message: '' });
 });

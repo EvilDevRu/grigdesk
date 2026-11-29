@@ -381,10 +381,20 @@ async function materializeSeaHelper(): Promise<NativeHelper> {
  */
 async function assertDarwinMaintenance(file: string): Promise<void> {
   const stat = await fs.lstat(file);
+  const mode = stat.mode & 0o7777;
 
-  if (!stat.isFile() || stat.uid !== process.getuid!() || (stat.mode & 0o7777) !== 0o555
+  if (!stat.isFile() || stat.uid !== process.getuid!() || ![0o555, 0o700].includes(mode)
     || await fs.realpath(file) !== file) {
     throw new Error('installation_maintenance_invalid');
+  }
+
+  if (mode === 0o700) {
+    const root = path.dirname(path.dirname(file));
+    const { installedMaintenanceExecutable } = await import('./installedControl.ts');
+
+    if (file !== path.join(root, 'update/maintenance') || await installedMaintenanceExecutable(root) !== file) {
+      throw new Error('installation_maintenance_invalid');
+    }
   }
 }
 
