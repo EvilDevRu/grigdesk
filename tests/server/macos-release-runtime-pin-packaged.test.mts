@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import type { Writable } from 'node:stream';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { Writable } from 'node:stream';
 import test, { type TestContext } from 'node:test';
 
 import {
@@ -87,8 +87,6 @@ async function interruptPackagedWriter(fixture: PinFixture, phase: string, lock?
 
 /** Подтверждает живой Go-процесс и его bundled Node reader до подачи сигнала. */
 async function decisionContextReader(rootPid: number, fixture: PinFixture) {
-  const lookup = (pid: number) => readDarwinProcessIdentity(pid);
-
   return awaitAcceptance(async () => {
     const census = await readDarwinProcessCensus(AbortSignal.timeout(3000));
     const descendants = new Set([rootPid]);
@@ -102,13 +100,16 @@ async function decisionContextReader(rootPid: number, fixture: PinFixture) {
     } while (descendants.size > size);
 
     const rows = census.filter((row) => descendants.has(row.pid));
-    const identities = new Map(await Promise.all(rows.map(async (row) => [row.pid, await lookup(row.pid)] as const)));
+    const identities = new Map(await Promise.all(rows.map(async (row) => (
+      [row.pid, await readDarwinProcessIdentity(row.pid)] as const
+    ))));
 
     for (const row of rows) {
       const writer = identities.get(row.pid);
       const engine = identities.get(row.ppid);
 
       if (writer?.state === 'alive' && writer.identity.executable === fixture.runtime.node
+          && writer.identity.starttime === row.starttime && writer.identity.ppid === row.ppid
           && engine?.state === 'alive' && engine.identity.executable === fixture.runtime.engineBin) {
         return { engine: engine.identity, reader: writer.identity };
       }
@@ -907,6 +908,8 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
           const pid = await awaitAcceptance(async () => Number(await fs.readFile(witness, 'utf8')),
             'mac_runtime_pin_context_channel_missing', 12_000);
 
+          assert.ok(Number.isSafeInteger(pid) && pid > 1);
+
           return decisionContextReader(pid, fixture);
         })()]);
 
@@ -933,8 +936,9 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
         const channel = engine.stdio[3] as Writable;
 
         try {
-          const { reader } = await decisionContextReader(engine.pid!, fixture);
+          const { engine: owner, reader } = await decisionContextReader(engine.pid!, fixture);
 
+          assert.equal(owner.pid, engine.pid);
           assert.ok(engine.kill('SIGINT'));
           assert.deepEqual(await closed, [130, null]);
           const live = await readDarwinProcessIdentity(reader.pid);
