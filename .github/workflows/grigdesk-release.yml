@@ -61,18 +61,41 @@ jobs:
         if: ${{ inputs.part == 'keychain' }}
         run: |
           export GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC=1
+          cat > "$RUNNER_TEMP/grigdesk-keychain-query.swift" <<'SWIFT'
+          import Foundation
+          import Security
+          let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "GrigDesk Safe Storage",
+            kSecAttrAccount as String: "GrigDesk",
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecReturnData as String: true,
+            kSecReturnAttributes as String: true
+          ]
+          var result: CFTypeRef?
+          let status = SecItemCopyMatching(query as CFDictionary, &result)
+          print("SecItemCopyMatching:", status)
+          exit(status == errSecSuccess ? 0 : 1)
+          SWIFT
+          /usr/bin/xcrun swiftc "$RUNNER_TEMP/grigdesk-keychain-query.swift" -o "$RUNNER_TEMP/grigdesk-keychain-query"
           node --input-type=module - <<'JS'
+          import { execFile } from 'node:child_process';
           import fs from 'node:fs/promises';
           import { tmpdir } from 'node:os';
           import path from 'node:path';
           import test from 'node:test';
+          import { promisify } from 'node:util';
           import { prepareMacAcceptanceKeychain } from './tests/helpers/macosAcceptanceKeychain.mts';
 
           test('Keychain сохраняется между запусками security CLI', async (t) => {
             const home = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'gd-keychain-home-')));
             try {
-              const cleanup = await prepareMacAcceptanceKeychain({ HOME: home, LANG: 'C.UTF-8', PATH: '/usr/bin:/bin' });
+              const env = { HOME: home, LANG: 'C.UTF-8', PATH: '/usr/bin:/bin' };
+              const cleanup = await prepareMacAcceptanceKeychain(env);
               t.after(cleanup);
+              const query = path.join(process.env.RUNNER_TEMP, 'grigdesk-keychain-query');
+              const { stdout } = await promisify(execFile)(query, [], { env, timeout: 12000 });
+              console.log(stdout.trim());
             } finally {
               t.after(() => fs.rm(home, { recursive: true, force: true }));
             }
