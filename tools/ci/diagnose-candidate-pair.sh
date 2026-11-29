@@ -59,7 +59,7 @@ if [ "$target" = darwin-arm64 ] && [[ "${DIAGNOSTIC_PART:-}" == smoke || "${DIAG
     export GRIGDESK_DIAG_CANDIDATE_DIR="$scratch/previous/sealed"
     export GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC=1
     export NODE_TEST_MAX_RSS_MB=4096
-    pattern='installed server reads the seeded factory gate identity'
+    pattern='installed pipeline HTTP lifecycle in Go'
     if [ "$DIAGNOSTIC_PART" = window ]; then
         pattern='installed desktop pairs to a remote server over TLS'
     fi

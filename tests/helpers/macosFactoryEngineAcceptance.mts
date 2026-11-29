@@ -450,6 +450,14 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     ].join('\n'), { flag: 'wx', mode: 0o700 });
   }
 
+  // macOS path_helper наполняет PATH при login. Обе формы Bash должны видеть
+  // одну копию тестовых CLI и одну копию Node.
+  const shellEnvironment = `export PATH="${fixtureRoot}:${path.dirname(fixture.runtime.node)}:/usr/bin:/bin"\n`;
+
+  for (const rc of ['.bashrc', '.bash_profile']) {
+    await fs.writeFile(path.join(box.env.HOME!, rc), shellEnvironment, { flag: 'wx', mode: 0o600 });
+  }
+
   await fs.mkdir(configRoot, { mode: 0o700 });
   await fs.appendFile(path.join(box.dataHome, '.env'), [
     '',

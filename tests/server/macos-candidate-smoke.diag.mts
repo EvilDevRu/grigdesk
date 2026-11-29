@@ -42,7 +42,7 @@ import {
   configureDecisionApi, holdRuntimePinTaskLock, macosRuntimePinFixture, prepareRuntime, seedRuntimePinGate,
 } from '../helpers/macosRuntimePinFixture.mts';
 import {
-  verifyPackagedEngineExternalLease, verifyPackagedEngineStatusChannel,
+  verifyPackagedEngineExternalLease, verifyPackagedEngineStatusChannel, verifyPackagedHttpEngineStop,
 } from '../helpers/macosFactoryEngineAcceptance.mts';
 import { verifyFactoryLaunchRecovery } from '../helpers/macosFactoryDrainAcceptance.mts';
 
@@ -263,4 +263,25 @@ test('Apple Silicon · installed desktop pairs to a remote server over TLS', { t
   }, 'mac_remote_online_after_navigation_missing', 20000);
   console.log('Remote window retained after pairing', JSON.stringify(state));
 
+});
+
+test('Apple Silicon · installed pipeline HTTP lifecycle in Go', { timeout: 360_000 }, async (t) => {
+  const box = await platformFixture(t, 'server');
+  await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
+  const pointer = await box.state('current.json');
+  const binary = path.join(box.root, pointer.server, 'bin/grigdesk-server');
+  const { runtimeRoot, packageId } = await prepareRuntime(box, binary);
+  const directory = await fs.mkdtemp(path.join(box.homeRoot, 'engine-http-'));
+  const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
+  await seedRuntimePinGate(fixture);
+  await configureDecisionApi(box, fixture);
+  try {
+    await verifyPackagedHttpEngineStop(box, fixture);
+  } catch (error) {
+    const file = path.join(box.root, 'update/server.log');
+    console.error('Server log fixture', (await fs.readFile(file, 'utf8').catch(() => '')).slice(-14000));
+    const engineLog = path.join(fixture.identity.stateRoot, 't77.launch.log');
+    console.error('Engine log fixture', (await fs.readFile(engineLog, 'utf8').catch(() => '')).slice(-14000));
+    throw error;
+  }
 });
