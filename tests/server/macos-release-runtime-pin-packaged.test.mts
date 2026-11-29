@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { Writable } from 'node:stream';
 import test, { type TestContext } from 'node:test';
 
 import {
@@ -14,10 +15,11 @@ import {
   seedRuntimePinOpenTx, seedRuntimePinStopRecord,
   verifyRuntimePinFd, withRuntimePinFault, writeMacRuntimePinWitness,
 } from '../helpers/macosRuntimePinFixture.mts';
+import { holdDecisionContext } from '../helpers/macosFactoryLaunchFault.mts';
 import { dataPath } from '../../shared/runtime/dataHome.ts';
 import { directoryLockState } from '../../shared/node/directoryLock.ts';
 import {
-  configureDarwinBuildProcessHelper, readDarwinProcessIdentity,
+  configureDarwinBuildProcessHelper, readDarwinProcessCensus, readDarwinProcessIdentity,
 } from '../../shared/node/processIdentity.ts';
 import {
   factoryRuntimeScope, readExistingFactoryRuntimePin, readRuntimeRootRegistry,
@@ -83,39 +85,38 @@ async function interruptPackagedWriter(fixture: PinFixture, phase: string, lock?
   assert.equal(await fs.readFile(reached, 'utf8'), phase);
 }
 
-/**
- * Сигнализирует о достигнутом read barrier с exact identity участника сессии.
- * Процесс держится до TERM/KILL штатным scoped reader.
- */
-async function prepareReadBarrier(directory: string, evidence: 'catalog' | 'pending') {
-  const file = path.join(directory, 'hold-reader.mjs');
-  const trace = path.join(directory, 'reader-trace.json');
+/** Подтверждает живой Go-процесс и его bundled Node reader до подачи сигнала. */
+async function decisionContextReader(rootPid: number, fixture: PinFixture) {
+  return awaitAcceptance(async () => {
+    const census = await readDarwinProcessCensus(AbortSignal.timeout(3000));
+    const descendants = new Set([rootPid]);
+    let size: number;
 
-  await fs.writeFile(file, `
-    import { writeFile } from 'node:fs/promises';
-    import { spawnSync } from 'node:child_process';
-    const phase = JSON.parse(process.argv[2]);
-    if (phase !== 'catalog' && phase.phase !== 'pending') throw new Error('fixture_read_stage_missing');
-    const helper = process.env.FACTORY_DARWIN_PROCESS_HELPER;
-    const check = spawnSync(helper, ['identity', String(process.pid)], { encoding: 'utf8', timeout: 3000 });
-    if (check.status !== 0) throw new Error('fixture_read_owner_unknown');
-    await writeFile(${JSON.stringify(trace)}, JSON.stringify({
-      evidence: phase === 'catalog' ? phase : phase.phase,
-      owner: JSON.parse(check.stdout),
-    }), { mode: 0o600, flag: 'wx' });
-    setInterval(() => {}, 1000);
-  `, { mode: 0o600 });
+    do {
+      size = descendants.size;
+      for (const row of census) {
+        if (descendants.has(row.ppid)) descendants.add(row.pid);
+      }
+    } while (descendants.size > size);
 
-  const observed = async () => {
-    const record = await awaitAcceptance(async () => JSON.parse(await fs.readFile(trace, 'utf8')),
-      'mac_runtime_pin_read_barrier_missing', 30_000);
+    const rows = census.filter((row) => descendants.has(row.pid));
+    const identities = new Map(await Promise.all(rows.map(async (row) => (
+      [row.pid, await readDarwinProcessIdentity(row.pid)] as const
+    ))));
 
-    assert.equal(record.evidence, evidence);
+    for (const row of rows) {
+      const writer = identities.get(row.pid);
+      const engine = identities.get(row.ppid);
 
-    return record.owner;
-  };
+      if (writer?.state === 'alive' && writer.identity.executable === fixture.runtime.node
+          && writer.identity.starttime === row.starttime && writer.identity.ppid === row.ppid
+          && engine?.state === 'alive' && engine.identity.executable === fixture.runtime.engineBin) {
+        return { engine: engine.identity, reader: writer.identity };
+      }
+    }
 
-  return { file, observed };
+    return null;
+  }, 'mac_runtime_pin_context_reader_missing', 16_000);
 }
 
 test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
@@ -851,105 +852,110 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     await writeMacRuntimePinWitness('MAC-VERIFY-PIN-WRITER-TIMEOUT', 'WRITER-TIMEOUT');
   });
 
-  const readBarriers = ['GATE-CATALOG-TIMEOUT', 'GATE-PENDING-READ-TIMEOUT', 'GATE-FOREGROUND-INT'] as const;
+  const readBarriers = ['GATE-CATALOG-NONBLOCK', 'GATE-PENDING-READ-NONBLOCK',
+    'GATE-CONTEXT-TIMEOUT', 'GATE-FOREGROUND-INT'] as const;
 
   for (const barrier of readBarriers) {
     const id = 'MAC-VERIFY-PIN-' + barrier;
 
     await t.test(id, async (testCase) => {
-      let receiptFile: string | undefined;
-
-      testCase.after(async () => {
-        if (receiptFile) await fs.rm(receiptFile, { force: true });
-      });
-
       const { installed, runtimeRoot, packageId } = await installPrevious(testCase);
-      const pendingRead = barrier === 'GATE-PENDING-READ-TIMEOUT';
-      const foreground = barrier === 'GATE-FOREGROUND-INT';
       const directory = await fs.mkdtemp(path.join(installed.homeRoot, 'read-boundary-'));
       const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
       const { stage, pipeline, expectedMobile } = await seedRuntimePinGate(fixture);
       const { identity, runtime } = fixture;
       const { task, attempt, profile, stateRoot, controlRoot, cacheDir } = identity;
       const scope = factoryRuntimeScope(identity);
-      const receipt = pendingRead ? await seedRuntimePinStopRecord(fixture, false) : null;
-
-      receiptFile = receipt?.file;
-
-      const fault = await prepareReadBarrier(directory, pendingRead ? 'pending' : 'catalog');
-      const relative = pendingRead ? 'lib/darwin-decision-read.sh' : 'bin/factory-route';
-      const file = path.join(runtime.engineHome, relative);
-      const hook = '  record=$(_instrumentation_tx_finalization_read "$task" "$attempt")\n  rc=$?\n';
+      const flags = ['--node', 'gate_plan', '--decision', 'approved', '--commit-only'];
       const request = () => installed.api(`/api/tasks/${task}/gate/GATE_PLAN/approve`, {
-        attempt,
-        profile,
-        expectedMobile,
-      }, 120_000);
+        attempt, profile, expectedMobile,
+      }, 95_000);
+      const receipt = barrier === 'GATE-PENDING-READ-NONBLOCK'
+        ? await seedRuntimePinStopRecord(fixture, false) : null;
 
       await configureDecisionApi(installed, fixture);
       await installed.ctl(['server', 'start', '--wait']);
 
       const events = (await fs.readdir(stage)).sort();
       const stable = await fs.readFile(pipeline);
-      const input = await fs.readFile(file, 'utf8');
-
-      if (pendingRead) {
-        assert.ok(input.includes(hook));
-        assert.match(fault.file, /^\/[\w./-]+$/u);
-      }
-
       const started = performance.now();
-      const owner = await withRuntimePinFault(file, (original) => pendingRead
-        ? input.replace(hook, hook + `  "$NODE_BIN" '${fault.file}' "$record" || exit $?\n`)
-        : `#!${runtime.node}
-          const args = process.argv.slice(2);
-          if (args.includes('catalog') && args.includes(${JSON.stringify(fixture.routes)})) {
-            process.execve(process.execPath, [process.execPath, ${JSON.stringify(fault.file)}, '"catalog"'],
-              process.env);
-          } else {
-            process.execve(${JSON.stringify(original)}, [${JSON.stringify(original)}, ...args], process.env);
-          }
-        `, async () => {
-        if (!foreground) {
-          const [result, observed] = await Promise.all([request(), fault.observed()]);
 
-          assert.equal(result.status, 504, JSON.stringify(result.body));
-          assert.equal(result.body.error, 'engine_timeout');
+      if (barrier === 'GATE-CATALOG-NONBLOCK' || barrier === 'GATE-PENDING-READ-NONBLOCK') {
+        const catalog = path.join(fixture.routes, profile, 'catalog');
+        const { catalogHash } = JSON.parse(await fs.readFile(path.join(catalog, 'current.json'), 'utf8'));
+        const file = receipt?.file ?? path.join(catalog, 'revisions', catalogHash, 'catalog.json');
+        const original = file + '.acceptance-original';
 
-          return observed;
+        await fs.rename(file, original);
+        try {
+          await execute('/usr/bin/mkfifo', ['-m', '600', file]);
+          const result = await fixture.invokeFactory('gate', flags, fixture.context);
+
+          assert.equal(result.code, 78, result.stderr);
+          assert.match(result.stderr, receipt ? /transaction-finalization.*недоверенный/u
+            : /catalog\.json.*обычный файл/u);
+          assert.ok(performance.now() - started < 8000);
+        } finally {
+          await fs.rm(file, { force: true });
+          await fs.rename(original, file);
         }
+      } else if (barrier === 'GATE-CONTEXT-TIMEOUT') {
+        const witness = path.join(directory, 'context-child');
+        const workerNode = path.join(runtimeRoot, 'runtime/node/bin/node');
 
-        const raw = [runtime.engineBin, task, 'gate', '--profile', profile, '--attempt', attempt,
-          '--node', 'gate_plan', '--decision', 'approved', '--commit-only', '--routes-dir', fixture.routes,
-          '--state-dir', stateRoot, '--control-dir', controlRoot];
-        const engine = spawn(fixture.env.FACTORY_DARWIN_BASH!, raw, {
-          env: fixture.env,
-          stdio: 'ignore',
-          signal: AbortSignal.timeout(45_000),
+        await holdDecisionContext(installed, workerNode, controlRoot, witness);
+        const [refused, owners] = await Promise.all([request(), (async () => {
+          const pid = await awaitAcceptance(async () => Number(await fs.readFile(witness, 'utf8')),
+            'mac_runtime_pin_context_channel_missing', 12_000);
+
+          assert.ok(Number.isSafeInteger(pid) && pid > 1);
+
+          return decisionContextReader(pid, fixture);
+        })()]);
+
+        assert.equal(refused.status, 504, JSON.stringify(refused.body));
+        assert.equal(refused.body.error, 'engine_timeout');
+        for (const owner of Object.values(owners)) {
+          const live = await readDarwinProcessIdentity(owner.pid);
+
+          assert.ok(live.state === 'dead' || live.state === 'alive' && live.identity.starttime !== owner.starttime);
+        }
+        assert.ok(performance.now() - started < 75_000);
+      } else {
+        const engine = spawn(runtime.engineBin, [task, 'gate', ...flags, '--profile', profile,
+          '--attempt', attempt, '--routes-dir', fixture.routes, '--state-dir', stateRoot,
+          '--control-dir', controlRoot, '--require-host-runtime-context'], {
+          env: {
+            ...fixture.env,
+            GRIGDESK_SERVER_RUNTIME_NODE: runtime.node,
+            GRIGDESK_SERVER_RUNTIME_PIN_HELPER: path.join(runtimeRoot, 'server/runtime/helpers/factory-runtime-pin.mjs'),
+          },
+          stdio: ['ignore', 'ignore', 'inherit', 'pipe'],
         });
         const closed = once(engine, 'close');
+        const channel = engine.stdio[3] as Writable;
 
         try {
-          const observed = await fault.observed();
+          const { engine: owner, reader } = await decisionContextReader(engine.pid!, fixture);
 
+          assert.equal(owner.pid, engine.pid);
           assert.ok(engine.kill('SIGINT'));
           assert.deepEqual(await closed, [130, null]);
+          const live = await readDarwinProcessIdentity(reader.pid);
 
-          return observed;
+          assert.ok(live.state === 'dead' || live.state === 'alive' && live.identity.starttime !== reader.starttime);
         } finally {
+          channel.destroy();
+          if (engine.exitCode === null && engine.signalCode === null) engine.kill('SIGINT');
           await closed;
         }
-      });
+        assert.ok(performance.now() - started < 35_000);
+      }
 
-      assert.ok(performance.now() - started < (foreground ? 35_000 : 105_000));
-
-      const identityAfter = await readDarwinProcessIdentity(owner.pid);
       const lock = path.join(controlRoot, 'protocol-v2/orchestrators', `t${task}.lock`);
       const taskRoot = path.join(controlRoot, 'protocol-v2/tasks', `t${task}`);
       const intent = path.join(controlRoot, 'runtime-migration-intents', `t${task}`, `${attempt}.json`);
 
-      assert.ok(identityAfter.state === 'dead'
-        || identityAfter.state === 'alive' && identityAfter.identity.starttime !== owner.starttime);
       assert.deepEqual(await fs.readFile(pipeline), stable);
       assert.deepEqual((await fs.readdir(stage)).sort(), events);
       assert.equal(await readExistingFactoryRuntimePin(identity), null);

@@ -185,3 +185,35 @@ export async function installLaunchFsyncFault(box: Installed, root: string, node
     setTimeout(restore, 75000).unref();
   `);
 }
+
+/** Оставляет пустым открытый FD контекста только у выбранного решения Gate. */
+export async function holdDecisionContext(box: Installed, node: string, control: string, witness: string) {
+  await installLaunchFault(box, node, `
+    const fs = process.getBuiltinModule('node:fs/promises');
+    const prototype = process.getBuiltinModule('node:child_process').ChildProcess.prototype;
+    const original = prototype.spawn;
+    const restore = () => {
+      if (prototype.spawn === intercept) prototype.spawn = original;
+    };
+    function intercept(options) {
+      const result = original.call(this, options);
+      const args = options.args;
+      if (args.includes('gate') && args.includes('--commit-only')
+          && args.includes('--require-host-runtime-context') && args.includes(${JSON.stringify(control)})) {
+        restore();
+        const channel = this.stdio[3];
+        const end = channel.end;
+        const pid = this.pid;
+        channel.end = function () {
+          this.end = end;
+          void fs.writeFile(${JSON.stringify(witness)}, String(pid), {flag: 'wx', mode: 0o600})
+            .catch(console.error);
+          return this;
+        };
+      }
+      return result;
+    }
+    prototype.spawn = intercept;
+    setTimeout(restore, 45000).unref();
+  `);
+}
