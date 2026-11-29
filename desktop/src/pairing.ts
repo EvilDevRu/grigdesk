@@ -1,5 +1,7 @@
 import { desktopText, desktopLocale } from './locale.ts';
 import https from 'node:https';
+import { createSecureContext } from 'node:tls';
+import { createPrivateKey } from 'node:crypto';
 import { clientFailureText } from '../../shared/client/clientShell.ts';
 import { decodePairing } from '../../shared/client/pairingPayload.ts';
 import { API_VERSION } from '../../shared/client/apiVersion.ts';
@@ -17,6 +19,24 @@ export async function pinnedJson(options: {
   fp: string;
   identity: DeviceIdentity;
 }, pathname: string, body?: unknown): Promise<Record<string, unknown>> {
+  if (pathname === '/api/client/pair') {
+    for (const [label, input] of [['key', { key: options.identity.key }], ['cert', { cert: options.identity.cert }],
+      ['pair', { key: options.identity.key, cert: options.identity.cert }]] as const) {
+      try {
+        createSecureContext(input);
+        console.error('[night tls] secure context ' + label + ' passed');
+      } catch (error) {
+        console.error('[night tls] secure context ' + label + ' ' + String(error).slice(0, 300));
+      }
+    }
+    try {
+      const key = createPrivateKey(options.identity.key).export({ type: 'sec1', format: 'pem' });
+      createSecureContext({ key, cert: options.identity.cert });
+      console.error('[night tls] secure context SEC1 passed');
+    } catch (error) {
+      console.error('[night tls] secure context SEC1 ' + String(error).slice(0, 300));
+    }
+  }
   const agent = pinnedAgent(options);
 
   try {
