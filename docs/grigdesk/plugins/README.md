@@ -51,7 +51,7 @@ Tripo остаются в ядре; библиотека, заказы, прос
 - [Установка из git: версии, проверка пакета, обновление, откат и восстановление](user-plugin-install.md)
 - [Удаление пользовательского пакета: несовместимые пакеты, identity recovery и сохранение данных](user-plugin-removal.md)
 - [Установка v1: проверка модуля, доверие, обновление и единый каталог](plugin-module-install.md)
-- [Installer boot: пути, стабильный и dev VERSION, SYSTEM и recovery до import](plugin-install-boot.md)
+- [Installer boot: пути, VERSION, SYSTEM, owner lock и recovery до import](plugin-install-boot.md)
 - [Runtime lease, drain, объявленные входы v1, поколения модуля и строгий HTTP установки](plugin-install-runtime.md)
 - [Сервис подготовки: admission, owned reads, managed update и snapshot rollback](user-plugin-install-service.md)
 - [Замена папок: durable intent, identity resolver, cleanup и process-crash barriers](user-plugin-apply-recovery.md)

@@ -221,7 +221,7 @@ export class PluginInstallService {
       try {
         this.owner = await acquireKernelFileLock({
           lockPath: path.join(this.workDir, 'owner.lock'),
-          binary: '/usr/bin/flock',
+          binary: process.platform === 'darwin' ? undefined : '/usr/bin/flock',
           timeoutMs: 50,
           errorFactory: () => installError('recovery_required'),
         });
