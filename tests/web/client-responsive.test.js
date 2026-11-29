@@ -282,7 +282,7 @@ test('Android: клавиатура не сдвигает иконки, док �
     `,
   });
   const readyAt = Date.now();
-  await page.locator('.project-rail-scroll [data-chat-project]').last().waitFor({ timeout: 50_000 }).catch(async (error) => {
+  await page.locator('.project-rail-scroll [data-chat-project]').last().waitFor().catch(async (error) => {
     console.error('[night web] bootstrap', milestones, await page.evaluate(() => ({
       state: document.readyState,
       mounted: document.querySelector('#app')?.hasAttribute('data-v-app'),
