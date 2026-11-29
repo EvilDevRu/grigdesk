@@ -133,6 +133,18 @@ case "$operation" in
       printf 'absent\n'
     fi
     ;;
+  darwin-attempt-abi)
+    [[ $# -eq 0 ]] || exit 78
+    require_hook profile_workspace_mode
+    mode=$(profile_workspace_mode) || exit 78
+    channel=absent
+    if declare -F profile_agent_control_start >/dev/null ||
+       declare -F profile_agent_control_stop >/dev/null ||
+       declare -F profile_agent_control_darwin_v1 >/dev/null; then
+      channel=declared
+    fi
+    printf '%s\t%s\n' "$mode" "$channel"
+    ;;
   check-hooks)
     [[ $# -eq 0 ]] || exit 78
     printf '%s\n' "${PROFILE_SERVICE_HOST:-127.0.0.1}"

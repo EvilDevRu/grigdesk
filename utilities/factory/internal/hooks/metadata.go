@@ -132,6 +132,27 @@ func CheckProfileHooks(ctx context.Context, invocation Invocation) error {
 	return err
 }
 
+// DarwinAttemptABI читает объявление канала и режим рабочей копии.
+// Команды канала и подготовки при предпроверке не выполняются.
+func DarwinAttemptABI(ctx context.Context, invocation Invocation) (string, bool, error) {
+	result := runBridge(ctx, invocation, "darwin-attempt-abi")
+	if err := hookFailure("профиль Darwin", result); err != nil {
+		return "", false, err
+	}
+	switch string(result.Stdout) {
+	case "isolated\tabsent\n":
+		return "isolated", false, nil
+	case "shared\tabsent\n":
+		return "shared", false, nil
+	case "isolated\tdeclared\n":
+		return "isolated", true, nil
+	case "shared\tdeclared\n":
+		return "shared", true, nil
+	default:
+		return "", false, fmt.Errorf("неверное объявление workspace/channel профиля Darwin")
+	}
+}
+
 type SlotUse struct {
 	K   int    `json:"k"`
 	By  string `json:"by"`

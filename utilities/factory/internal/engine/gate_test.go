@@ -187,6 +187,36 @@ func TestDecisionBusyDarwin(t *testing.T) {
 	}
 }
 
+func TestCheckPinnedAttemptDarwin(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("предпроверку закреплённой попытки вызывает сервер Darwin")
+	}
+	f := newRouteFixture(t, false)
+	f.expectStart(t, false)
+	attempt := f.attempt(t)
+	before, err := f.store.ReadStage(testTask, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rc, text := f.run(t, "check", "--attempt", attempt); rc != 0 || !strings.Contains(text, "OK profile=demo-profile") {
+		t.Fatalf("check закреплённой попытки: rc=%d %s", rc, text)
+	}
+	profile := filepath.Join(f.profile, "profile.sh")
+	data, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, profile, string(data)+"\nprofile_agent_control_darwin_v1() { printf 'should not run\\n'; }\n")
+	if rc, text := f.run(t, "check", "--attempt", attempt); rc != 78 ||
+		!strings.Contains(text, "FACTORY_ERROR=unsupported_macos_profile HOOK=agent_control\n") ||
+		strings.Contains(text, "should not run") {
+		t.Fatalf("check вызвал канал профиля или принял неподдерживаемый ABI: rc=%d %s", rc, text)
+	}
+	if after, err := f.store.ReadStage(testTask, attempt); err != nil || after != before {
+		t.Fatalf("предпроверка изменила курсор: %+v %v", after, err)
+	}
+}
+
 func gateOptions(attempt, expected, decision string) []string {
 	return []string{"--attempt", attempt, "--node", "gate_accept", "--decision", decision,
 		"--comment", "Сохранилось решение " + decision, "--commit-only", "--expected-stage", expected}
