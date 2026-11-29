@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -11,7 +12,7 @@ import { prepareDarwinFactoryEnvironment } from '../../server/src/lib/factoryDar
 import { legacyRuntimeContext } from '../../server/src/lib/factoryLegacyRuntimeContext.ts';
 import { readExistingFactoryRuntimePin } from '../../server/src/lib/factoryRuntimePins.ts';
 import { factoryMobileIdentity } from '../../server/src/lib/mobile/factoryIdentity.ts';
-import { RUNTIME_TOKEN } from '../../server/src/binary/leases.ts';
+import { RUNTIME_TOKEN, writeRuntimeJson } from '../../server/src/binary/leases.ts';
 import { writeFactoryLedger } from './factoryLedgerFixture.mjs';
 import { dataPath } from '../../shared/runtime/dataHome.ts';
 import { assertRuntimePinDirectory } from '../../tools/ci/runtimePinEvidence.mts';
@@ -392,7 +393,7 @@ export async function holdRuntimePinTaskLock(t: TestContext, fixture: PinFixture
 }
 
 /**
- * Воспроизводит durable границу поздней финализации штатным writer.
+ * Сохраняет историческую квитанцию очистки для проверки уже установленной Go-фабрики.
  * Без stalled TX отказ даёт поздняя проверка записи. С TX проверяется обязательный Stop.
  */
 export async function seedRuntimePinStopRecord(fixture: PinFixture, stalled: boolean) {
@@ -405,20 +406,15 @@ export async function seedRuntimePinStopRecord(fixture: PinFixture, stalled: boo
 
   await fs.mkdir(receiptInput, { mode: 0o700, recursive: true });
   await fs.mkdir(finalization, { mode: 0o700, recursive: true });
-  await fs.writeFile(path.join(receiptInput, 'baseline.tsv'), 'Проверочная база\n', { mode: 0o600 });
-  await fs.writeFile(path.join(receiptInput, 'scope.list'), 'Проверочная область\n', { mode: 0o600 });
+  const baseline = await writeLegacyBaseline(receiptInput, stalled ? 'stalled' : null);
+  const scope = 'Проверочная область\n';
 
-  const write = (phase: 'pending' | 'restored' | 'synced') => execute(env.FACTORY_DARWIN_BASH!, ['-euc', `
-    source "$FACTORY_HOME/lib/runtime-analytics.sh"
-    source "$FACTORY_HOME/lib/instrumentation-transaction.sh"
-    if [[ "$5" == true && "$6" == pending ]]; then
-      FACTORY_INSTRUMENTATION_ISOLATION=exclusive-worktree-v1 \
-        _instrumentation_tx_write_state "$4" stalled 0 out_of_scope_change
-      _instrumentation_tx_sync_state "$4"
-    fi
-    _instrumentation_tx_finalization_write "$1" "$2" "$3" "$4" "$6"
-  `, '--', identity.task, identity.attempt, txid, receiptInput, String(stalled), phase],
-  { env, timeout: 20_000 });
+  await fs.writeFile(path.join(receiptInput, 'scope.list'), scope, { mode: 0o600 });
+
+  const write = (phase: 'pending' | 'restored' | 'synced') => writeRuntimeJson(file, {
+    format: 1, task: identity.task, attempt: identity.attempt, txid, baseline,
+    scope: createHash('sha256').update(scope).digest('hex'), phase,
+  });
 
   await write('pending');
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).phase, 'pending');
@@ -433,24 +429,35 @@ export async function seedRuntimePinStopRecord(fixture: PinFixture, stalled: boo
   };
 }
 
+/** Фикстура записывает прежнее состояние Darwin с SHA исходного снимка. */
+async function writeLegacyBaseline(directory: string, phase: 'active' | 'stalled' | null) {
+  const baseline = 'Проверочная база\n';
+  const digest = createHash('sha256').update(baseline).digest('hex');
+
+  await fs.writeFile(path.join(directory, 'baseline.tsv'), baseline, { mode: 0o600 });
+
+  if (phase) {
+    const reason = phase === 'stalled' ? 'REASON=out_of_scope_change\n' : '';
+
+    await fs.writeFile(path.join(directory, 'state.env'),
+      `SCHEMA=1\nISOLATION=exclusive-worktree-v1\nSTATE=${phase}\nCHECKPOINT=0\n${reason}INITIAL_EXPECTED_SHA256=${digest}\n`,
+      { mode: 0o600 });
+  }
+
+  return digest;
+}
+
 /**
  * Сохраняет активную транзакцию без stop record на границе решения Gate.
- * Проверяемый state.env публикуется обычным writer состояния транзакции.
  */
 export async function seedRuntimePinOpenTx(fixture: PinFixture) {
-  const { identity, env } = fixture;
+  const { identity } = fixture;
   const txid = `v2-${identity.attempt.slice(2)}-s1`;
   const root = path.join(identity.controlRoot, 'transactions', `t${identity.task}`);
   const directory = path.join(root, txid);
 
   await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-  await fs.writeFile(path.join(directory, 'baseline.tsv'), 'Проверочная база\n', { mode: 0o600 });
-  await execute(env.FACTORY_DARWIN_BASH!, ['-euc', `
-    source "$FACTORY_HOME/lib/runtime-analytics.sh"
-    source "$FACTORY_HOME/lib/instrumentation-transaction.sh"
-    FACTORY_INSTRUMENTATION_ISOLATION=exclusive-worktree-v1 _instrumentation_tx_write_state "$1" active 0
-    _instrumentation_tx_sync_state "$1"
-  `, '--', directory], { env, timeout: 20_000 });
+  await writeLegacyBaseline(directory, 'active');
   await fs.writeFile(path.join(root, 'active.env'), `SCHEMA=1\nTRANSACTION_ID=${txid}\n`, { mode: 0o600 });
 
   return path.join(directory, 'state.env');
