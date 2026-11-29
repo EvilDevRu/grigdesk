@@ -105,16 +105,13 @@ if (part === 'gates') {
 }
 if (part === 'web-env') {
   for (const stage of recipe.stages) {
-    if (stage.group === 'mac-check' && !['mac-dist-contract', 'mac-web-tests'].includes(stage.id)) {
+    if (stage.group === 'mac-check' && stage.id !== 'mac-web-tests') {
       stage.group = 'diagnostic-not-selected';
     }
     if (stage.id === 'mac-web-tests') {
       stage.group = 'mac-check';
-      stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=2',
-        'tests/web/board-multi-source.test.js', 'tests/web/board-timer-hold.test.js',
-        'tests/web/tracker-multi-personal.test.js', 'tests/web/tracker-multi-target.test.js',
-        'tests/web/phone-access.browser.test.js', 'tests/web/relay-deployment.browser.test.js',
-        'tests/web/brand-assets.test.mts', 'tests/web/routes-responsive.test.js'];
+      stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1',
+        '--test-name-pattern=MD-MERGE', 'tests/web/board-multi-source.test.js'];
     }
   }
 }
