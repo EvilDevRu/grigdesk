@@ -68,9 +68,7 @@ async function clockFixture(t: { after: (fn: () => Promise<void>) => void }) {
 }
 
 test('поздний успех после deadline становится interrupted без settle', async (t) => {
-  console.error('AGENT-DBG[1] Старт подготовки времени графа');
   const { config, setClock } = await clockFixture(t);
-  console.error('AGENT-DBG[2] Go-фикстура времени готова');
   const templates = await graphCommand(config, 'templates', {}) as {
     templates: { id: string; revision: string }[];
   };
@@ -123,9 +121,7 @@ test('поздний успех после deadline становится interru
   resolveLate?.({ rows: [{ key: 'late', title: 'Поздний', text: 'устарел' }] });
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(settleCalls, 0);
-  console.error('AGENT-DBG[3] Ожидаем завершение workers');
   await workers.close();
-  console.error('AGENT-DBG[4] Workers завершены');
 
   await setClock(job.expiresAt + 1);
   const after = await graphCommand(config, 'claim', {}) as ClaimFixture;
@@ -284,7 +280,6 @@ test('helper --probe отвечает видом сборки без чтени�
   assert.deepEqual(JSON.parse(source.stdout), { helper: 'graph-workflow-model', kind: 'source' });
 
   const helperDir = path.join(root, 'helpers');
-  console.error('AGENT-DBG[5] Сборка тестового helper');
   const helper = await buildHelper({
     root: repo,
     manifestPath: path.join(repo, 'server/build/helpers.json'),
@@ -345,7 +340,6 @@ test('SEA: упакованная выдача читает каталог и в
   const manifestPath = path.join(repo, 'server/build/helpers.json');
 
   for (const id of ['graph-workflow-model', 'external-cli-lease']) {
-    console.error('AGENT-DBG[6] Сборка helper', id);
     await buildHelper({ root: repo, id, manifestPath, outDir, workDir: path.join(root, 'build') });
   }
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
@@ -435,10 +429,8 @@ test('SEA: упакованная выдача читает каталог и в
   const helper = helperCommandFor({
     kind: 'packaged', root, node, helperDirectory: outDir,
   } as RuntimePaths, manifest, 'graph-workflow-model', []);
-  console.error('AGENT-DBG[7] Запуск собранного helper модели');
   const result = await runGraphModelJob(job, AbortSignal.timeout(30_000), config, {}, { catalog, helper });
 
-  console.error('AGENT-DBG[8] Получен итог helper модели');
   assert.ok('committed' in result, JSON.stringify(result));
   const savedRun = await graphCommand(config, 'result', { id }) as {
     rows: WorkflowRow[]; incomplete: boolean;
@@ -458,9 +450,7 @@ test('SEA: упакованная выдача читает каталог и в
 });
 
 test('потерянный ack settle доводится инвалидацией до принятого снимка', async (t) => {
-  console.error('AGENT-DBG[1] Старт подготовки времени графа');
   const { config, setClock } = await clockFixture(t);
-  console.error('AGENT-DBG[2] Go-фикстура времени готова');
 
   await setClock(Date.now());
   const document = {
@@ -514,9 +504,7 @@ test('потерянный ack settle доводится инвалидацие�
   for (let attempt = 0; attempt < 100 && !reads.some((graph) => graph.status === 'done'); attempt += 1) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  console.error('AGENT-DBG[3] Ожидаем завершение workers');
   await workers.close();
-  console.error('AGENT-DBG[4] Workers завершены');
   assert.ok(reads.some((graph) => graph.status === 'done'), 'принятый снимок виден без hello');
   assert.ok(unavailableCalls >= 1);
   void scopeRuns;
