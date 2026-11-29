@@ -402,13 +402,21 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
 
       const snapshot = () => Promise.all(stable.map((file) => fs.readFile(file)));
       const before = await snapshot();
-      const leases = await engineLeaseSnapshot(installed, [packageId]);
       const endpoint = {
         GATE: 'gate/GATE_PLAN/approve',
         GOTO: 'stage/INSTRUMENT/running',
         ABANDON: 'close',
       }[action];
       const reason = 'Проверка незавершённой очистки';
+
+      if (action === 'GOTO') {
+        const graph = await installed.api(`/api/tasks/${task}/graph`);
+
+        assert.equal(graph.status, 200, JSON.stringify(graph.body));
+        assert.equal(await readExistingFactoryRuntimePin(fixture.identity), null);
+      }
+
+      const leases = await engineLeaseSnapshot(installed, [packageId]);
       const refused = await installed.api(`/api/tasks/${task}/${endpoint}`, {
         attempt,
         profile,
@@ -1083,7 +1091,8 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
     await fs.writeFile(inject, '', { mode: 0o600 });
     await configureDecisionApi(box, fixture);
     await fs.appendFile(path.join(box.dataHome, '.env'), [
-      `GRIGDESK_DEEPSEEK_BIN=${binaryFixture}`, 'GRIGDESK_GLM_API_MODE=api', '',
+      `GRIGDESK_DEEPSEEK_BIN=${binaryFixture}`, 'GRIGDESK_GLM_API_MODE=api',
+      'ZAI_API_KEY=synthetic-native-runtime-pin-only', '',
     ].join('\n'));
     await box.ctl(['server', 'start', '--wait']);
 

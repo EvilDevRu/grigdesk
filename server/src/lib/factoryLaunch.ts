@@ -227,7 +227,7 @@ export async function prepareFactoryRouteLaunch<T extends FactoryRouteLaunchPath
   }
 
   const selectRuntime = process.platform === 'darwin'
-    && ['check', 'gate', 'goto', 'abandon', 'bootstrap-answer', 'stop-cleanup'].includes(action)
+    && ['check', 'work-time', 'gate', 'goto', 'abandon', 'bootstrap-answer', 'stop-cleanup'].includes(action)
     ? readFactoryDecisionRuntime : resolveFactoryRuntimePin;
   const selected = attempt ? await selectRuntime({
     ...roots,
