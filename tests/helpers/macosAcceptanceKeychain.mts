@@ -30,10 +30,15 @@ export async function configureMacAcceptanceKeychain(t: TestContext, env = proce
         return '';
       }
 
+      if (args[0] === 'default-keychain' && !args.includes('-s')) {
+        console.error('Диагностика чтения default keychain', failure.code, failure.stderr?.trim());
+      }
+
       throw new Error(`candidate_keychain_${args[0]}_failed`);
     }
   };
   await fs.mkdir(path.join(env.HOME!, 'Library', 'Keychains'), { recursive: true, mode: 0o700 });
+  await fs.mkdir(path.join(env.HOME!, 'Library', 'Preferences'), { recursive: true, mode: 0o700 });
   const listed = await security(['list-keychains', '-d', 'user']);
   const current = await security(['default-keychain', '-d', 'user'], true);
   const searchList = Array.from(listed.matchAll(/^\s*"([^"\n]+)"\s*$/gmu), (match) => match[1]!);
