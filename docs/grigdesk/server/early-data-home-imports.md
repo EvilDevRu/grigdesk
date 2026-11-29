@@ -16,6 +16,8 @@
 `shared/node/portableWindowPath.ts`; его вызывает desktop portable runtime, а ранний
 серверный граф этот модуль не импортирует.
 
-DB-07 в `tests/server/data-home-boot.test.mts` проверяет первый import и весь ранний граф
-без исключений.
+DB-07 в `tests/server/data-home-boot.test.mts` проверяет первый import и его ранние зависимости.
+Из `processIdentity.ts` и `hash.ts` bootstrap вызывает синхронные функции. Ленивый импорт
+`installedControl.ts` включается в опись SEA и вызывается при асинхронной проверке
+установленного Go maintenance.
 Порядок PATH, фильтрация и поиск nvm закреплены `server-binary-cli-path.test.js`.

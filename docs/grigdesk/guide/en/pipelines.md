@@ -70,6 +70,11 @@ When an executor supply incompatibility is confirmed, Resume rebinds once to the
 current GrigDesk runtime and preserves the attempt's progress. Ordinary executor
 unavailability keeps the existing runtime pin.
 
+On macOS, pending cleanup after Stop blocks gate decisions, stage changes, and
+closing the attempt. Finish cleaning up the worktree first.
+Stop waits for confirmation that both the orchestrator and the stage executor have exited.
+If scouting has an open channel left by a previous runtime, finish cleanup before saving the SCOUT answer.
+
 The toggle affects only the manual launch from the task card: Telegram rule
 auto-launches and bulk start work as before. The enabled toggle (default) keeps the
 ordinary immediate launch.
@@ -117,7 +122,8 @@ saved settings from startup failure. While the selected executor catalog is unav
 are blocked; the saved local model, effort and speed remain visible without another executor's models being substituted.
 An unavailable project default does not block opening a confirmed override using another executor.
 The editor opens when the pinned engine supports saving settings and restarting from the card.
-The Go factory in the Linux x64 package supports both actions. Settings saved
+The Go factory in the Linux x64 and macOS Apple Silicon packages supports both actions.
+Go stage speed settings are available on Linux x64. Settings saved
 during a launch take effect the next time that stage runs.
 History remains available when the editor is unavailable.
 
@@ -171,8 +177,8 @@ A shared environment also declares its recovery mode. The error identifies the
 missing interface or mode. If stop cleanup is still pending, resolve the reported
 issue and use Stop again on the same attempt.
 
-In a Linux Go test installation, Resume can finish restoring temporary files after an
-interruption. After a confirmed Stop and cleanup, Resume starts at INSTRUMENT. If the task
+On Linux and in an isolated worktree on Apple Silicon, Resume can finish restoring temporary files
+after an interruption. After a confirmed Stop and cleanup, Resume starts at INSTRUMENT. If the task
 reports a conflict, review the changes in the checkout. If an abrupt interruption leaves
 the stage outcome unconfirmed, use Go here on the INSTRUMENT stage.
 

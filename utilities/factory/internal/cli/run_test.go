@@ -11,11 +11,11 @@ func TestCapabilities(t *testing.T) {
 
 	rc := Run([]string{"capabilities", "--format", "json"}, &out, &diagnostic)
 	expected := `{"schema":1,"features":["goto-expected-stage-v1","native-subcommands"`
-	if runtime.GOOS == "linux" {
-		expected += `,"stage-runner-speed-v1"`
-	}
 	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 		expected += `,"stage-runner-settings-v1"`
+	}
+	if runtime.GOOS == "linux" {
+		expected += `,"stage-runner-speed-v1"`
 	}
 	expected += `]}` + "\n"
 	if rc != 0 || out.String() != expected || diagnostic.Len() != 0 {

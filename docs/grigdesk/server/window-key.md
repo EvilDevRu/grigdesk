@@ -8,8 +8,10 @@
 
 Общий resolver `shared/desktop/windowKeyPath.ts` получает env, uid и port явно и не зависит
 от Node или браузера. Абсолютный
-`GRIGDESK_WINDOW_KEY_PATH` важнее `XDG_RUNTIME_DIR`; иначе используется
-`/run/user/<uid>/grigdesk/window-key-<порт>`. Неверное явное значение запрещает
+`GRIGDESK_WINDOW_KEY_PATH` важнее `XDG_RUNTIME_DIR`. Без этих переменных на Linux
+используется `/run/user/<uid>/grigdesk/window-key-<порт>`, на macOS —
+`<папка данных>/state/window-auth/window-key-<порт>`. Сервер, окно и `grigdesk-ctl`
+используют этот же каталог установки. Неверное явное значение запрещает
 публикацию без перехода к default. UID должен быть известным неотрицательным целым,
 порт — 1…65535, включая 80.
 

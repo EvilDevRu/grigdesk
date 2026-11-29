@@ -28,7 +28,6 @@ const makeUnzip: PayloadZipFactory = (onFile) => {
  * DeepSeek adapter оставляет deepseek_payload_invalid и прежний текст ошибки.
  */
 export function invalidPayload(): never {
-  console.error(new Error('native payload diagnostic').stack);
   throw Object.assign(new Error('Индекс или архив серверной поставки повреждён'), {
     code: 'server_payload_invalid',
   });

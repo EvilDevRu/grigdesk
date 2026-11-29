@@ -211,8 +211,7 @@ export class TrackerRegistry {
           closed: false,
           pending: new Set(),
         });
-      } catch (error) {
-        console.error('[night tracker validate]', error);
+      } catch {
         this.unavailable(entry.name, 'Пакет драйвера не прошёл проверку');
       }
     }
@@ -251,8 +250,7 @@ export class TrackerRegistry {
 
           entry.tracker = tracker;
           entry.descriptor.capabilities = { ...NO_TRACKER_CAPABILITIES, ...tracker.capabilities };
-        } catch (error) {
-          console.error('[night tracker import]', error);
+        } catch {
           this.unavailable(id, 'Не удалось загрузить драйвер');
 
           throw new TrackerError('tracker_unavailable', 'Трекер не настроен или недоступен');

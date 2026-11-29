@@ -130,6 +130,8 @@ Codex) не скрывает cgroup, поэтому сторож видит хо
 важнее файла. Порт — `Number(GRIGDESK_PORT) || 8140`. `GRIGDESK_CLI_TOKEN_PATH` задаёт файл
 токена, default — `<папка данных>/state/cli-token`. Окно получает исходное окружение CLI и
 `GRIGDESK_WINDOW_KEY_PATH` из файла, если ключ не задан в env; прочие ключи файла не экспортируются.
+На macOS без явного пути и `XDG_RUNTIME_DIR` CLI читает
+`<папка данных>/state/window-auth/window-key-<порт>`.
 `GRIGDESK_DESKTOP_DATA_DIR` выбирает только абсолютный каталог профиля окна.
 
 Для тестов: `GRIGDESK_CLI_CGROUP_FILE` заменяет `/proc/self/cgroup`, `GRIGDESK_WAIT_SEC` меняет

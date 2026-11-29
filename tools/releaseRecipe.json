@@ -398,7 +398,7 @@
     },
     {
       "id": "mac-web-tests",
-      "group": "diagnostic-web",
+      "group": "mac-check",
       "needs": [
         "mac-prepare"
       ],

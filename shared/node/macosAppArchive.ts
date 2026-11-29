@@ -254,7 +254,7 @@ export async function verifyMacDesktopZip(archive: string, tree: AppTree): Promi
     const mode = zip.mode & 0o7777;
 
     if (!entry || visited.has(name) || directory !== (entry.type === 'directory')) {
-      throw new Error('release_mac_zip_path_invalid:' + JSON.stringify({ name, treeType: entry?.type, visited: visited.has(name), directory }));
+      throw new Error('release_mac_zip_path_invalid');
     }
 
     visited.add(name);

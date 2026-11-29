@@ -8,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -114,16 +113,13 @@ func extractFiles(ctx context.Context, source io.Reader, stage string, artifact 
 		if err == io.EOF {
 			break
 		}
-		if err != nil {
-			return fmt.Errorf("release_archive_entry_invalid: %w", err)
-		}
-		if header.Format != tar.FormatUSTAR || header.Typeflag != tar.TypeReg {
-			return fmt.Errorf("release_archive_entry_invalid: format=%s type=%d name=%q", header.Format, header.Typeflag, header.Name)
+		if err != nil || header.Format != tar.FormatUSTAR || header.Typeflag != tar.TypeReg {
+			return errors.New("release_archive_entry_invalid")
 		}
 		file, exists := expected[header.Name]
 		if !exists || header.Size != file.Size || header.Mode != int64(file.Mode) ||
 			header.Linkname != "" || !validRelative(header.Name) {
-			return fmt.Errorf("release_archive_entry_invalid: name=%q known=%t mode=%04o expected=%04o size=%d expected=%d", header.Name, exists, header.Mode, file.Mode, header.Size, file.Size)
+			return errors.New("release_archive_entry_invalid")
 		}
 		if err := extractFile(stage, file, reader); err != nil {
 			return err

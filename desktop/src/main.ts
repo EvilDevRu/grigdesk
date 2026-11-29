@@ -324,7 +324,7 @@ function showStrictExitWarning(): void {
 
   if (mainWindow && !mainWindow.isDestroyed()) {
     focusMainWindow();
-    void dialog.showMessageBox(mainWindow, options).then(() => writeLog('diag: warning dismissed')).catch(() => {});
+    void dialog.showMessageBox(mainWindow, options).catch(() => {});
   } else {
     void dialog.showMessageBox(options).catch(() => {});
   }
@@ -866,11 +866,8 @@ async function createMainWindow(origin: string, stored: DesktopSettings): Promis
   const grigDeskSession = session.fromPartition(LOCAL_PARTITION);
 
   localSession = grigDeskSession;
-  console.error('[night desktop] before cookie clear');
   await clearLegacyCookies(grigDeskSession.cookies);
-  console.error('[night desktop] before configure session');
   await configureSession(grigDeskSession, pipeOrigins);
-  console.error('[night desktop] before cookie set');
   await grigDeskSession.cookies.set({
     url: 'http://127.0.0.1',
     name: 'grigdesk_pipe',
@@ -998,7 +995,6 @@ async function createMainWindow(origin: string, stored: DesktopSettings): Promis
  * Supervisor запускается в фоне после выбора местного профиля и не задерживает создание документа.
  */
 async function prepare(signal: AbortSignal): Promise<void> {
-  console.error('[night desktop] prepare begin');
   const stored = settings!;
   const selected = stored.profiles.find((profile) => profile.id === stored.selected);
   const loaded = await loadServerRuntime({
@@ -1010,7 +1006,6 @@ async function prepare(signal: AbortSignal): Promise<void> {
     bundledUi: true,
     installedExecutable: app.isPackaged && !selected?.serverBinary ? process.execPath : undefined,
   });
-  console.error('[night desktop] runtime inspected', 'problem' in loaded ? loaded.problem : 'ready');
   let runtime = 'inspection' in loaded ? loaded.inspection : null;
   const argument = originFromArgs(process.argv);
 
@@ -1122,7 +1117,6 @@ async function prepare(signal: AbortSignal): Promise<void> {
 
   const discovered = await portable.discover();
 
-  console.error('[night desktop] portable discovery complete');
   portableWindow = discovered.windowPath;
 
   const uiDir = clientUiDirectory({
@@ -1255,7 +1249,6 @@ async function prepare(signal: AbortSignal): Promise<void> {
     hide: (request) => browserApi!.hide(request),
   });
 
-  console.error('[night desktop] create installed application');
   applicationUpdates = await createInstalledApplication({
     executable: process.env.APPIMAGE ?? process.execPath,
     identity: desktopBuildIdentity,
@@ -1296,7 +1289,6 @@ async function prepare(signal: AbortSignal): Promise<void> {
     },
   });
 
-  console.error('[night desktop] installed application ready');
   client = createClientRuntime({
     applicationUpdates: applicationUpdates?.port,
     keyboardLayout: createKeyboardLayoutReader({
@@ -1535,11 +1527,9 @@ async function prepare(signal: AbortSignal): Promise<void> {
     await client.profiles.select(profile.id);
   }
 
-  console.error('[night desktop] start client pipe');
   const origin = await client.start();
 
   signal.throwIfAborted();
-  console.error('[night desktop] create window');
   await createMainWindow(origin, stored);
 }
 
@@ -1844,7 +1834,6 @@ if (process.argv.includes('--grigdesk-release-probe')) {
     }
   });
   app.on('before-quit', (event) => {
-    writeLog('diag: before-quit');
     if (!exiting && !quit.stopping && applicationUpdates?.strictLocalQuit?.()) {
       if (!desktopExit.close(event)) {
         event.preventDefault();

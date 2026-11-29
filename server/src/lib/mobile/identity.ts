@@ -145,13 +145,20 @@ export function ensureBrainIdentity(directory: string) {
       return existing;
     }
 
-    const pair = selfSignedCertificate('grigdesk-brain');
-    const identity = {
-      keyPem: pair.key,
-      certPem: pair.cert,
-      privateKey: createPrivateKey(pair.key),
-      fp: fingerprintOf(pair.cert),
-    };
+    let identity;
+
+    try {
+      const { key: keyPem, cert: certPem } = selfSignedCertificate('grigdesk-brain');
+
+      identity = { keyPem, certPem, privateKey: createPrivateKey(keyPem), fp: fingerprintOf(certPem) };
+    } catch {
+      throw new MobileInputError(
+        'mobile_identity_error',
+        'Не удалось выпустить сертификат мобильного доступа.',
+        503,
+      );
+    }
+
 
     await privateWrite(keyFile, identity.keyPem);
     await privateWrite(certFile, identity.certPem);

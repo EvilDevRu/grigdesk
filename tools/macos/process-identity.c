@@ -1230,7 +1230,6 @@ static enum probe_status installed_process_census_once(const char *expected, boo
     size_t count = 0;
     struct census_row *rows = collect_census_once(&count);
     if (rows == NULL) {
-        fprintf(stderr, "fixture: census collection unknown\n");
         return PROBE_UNKNOWN;
     }
     pid_t *matches = calloc(count ? count : 1, sizeof(*matches));
@@ -1246,14 +1245,12 @@ static enum probe_status installed_process_census_once(const char *expected, boo
         char executable[PROC_PIDPATHINFO_MAXSIZE];
         struct proc_bsdinfo confirmed;
         const int bytes = proc_pidpath(pid, executable, sizeof(executable));
-        const int path_error = errno;
         const enum probe_status probe = read_effective_uid_process(pid, &confirmed);
         if (probe == PROBE_DEAD) {
             continue;
         }
         if (bytes <= 0 || probe != PROBE_OK || !same_start(&confirmed, &rows[index].info)
             || confirmed.pbi_ruid != rows[index].info.pbi_ruid) {
-            fprintf(stderr, "fixture: census pid=%d path_result=%d errno=%d probe=%d flags=%u\n", pid, bytes, path_error, probe, rows[index].info.pbi_flags);
             result = PROBE_UNKNOWN;
             break;
         }
@@ -1262,7 +1259,6 @@ static enum probe_status installed_process_census_once(const char *expected, boo
             : strcmp(executable, expected) == 0;
         if (matches_path) {
             if (confirmed.pbi_ruid != getuid()) {
-                fprintf(stderr, "fixture: census foreign real uid pid=%d\n", pid);
                 result = PROBE_UNKNOWN;
                 break;
             }

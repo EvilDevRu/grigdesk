@@ -90,9 +90,6 @@ func runDarwinHelper(ctx context.Context, argv ...string) ([]byte, int) {
 	content, err := command.Output()
 	if err != nil {
 		var status *exec.ExitError
-		if errors.As(err, &status) && len(status.Stderr) > 0 {
-			_, _ = os.Stderr.Write(status.Stderr)
-		}
 		if errors.As(err, &status) && status.ExitCode() == 3 {
 			return nil, 3
 		}

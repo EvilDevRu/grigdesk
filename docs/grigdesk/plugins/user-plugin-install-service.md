@@ -24,6 +24,8 @@ Install и update занимают один admission slot синхронно, �
 закрывает новый допуск, ждёт текущую apply/rollback и допущенные записи running,
 сливает выполняющиеся и ожидающие read-команды, callbacks и registry writes перед
 освобождением замка. Неустойчивый исход удерживает lock, даже если workers уже завершены. До двух source reads могут выполняться одновременно.
+На macOS supervisor и recovery проверяют PID, время старта и живые группы через
+проверенный нативный process helper. Неизвестная identity блокирует очистку.
 
 Один staging budget охватывает package, `.git`, npm cache и dependencies. Общий
 deadline подготовки — 20 минут; между npmDirs проверяются отмена, размер и свободное

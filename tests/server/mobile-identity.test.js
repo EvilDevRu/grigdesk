@@ -23,7 +23,11 @@ test('MB-01…MB-04: постоянная личность, приватные �
   assert.equal((await stat(path.join(directory, 'brain-cert.pem'))).mode & 0o777, 0o600);
   assert.equal(fingerprintOf(brain.certPem), brain.fp);
   assert.equal(brain.fp.length, 64);
-  assert.equal(new X509Certificate(brain.certPem).subject, 'CN=grigdesk-brain');
+  const certificate = new X509Certificate(brain.certPem);
+
+  assert.equal(certificate.subject, 'CN=grigdesk-brain');
+  assert.equal(certificate.publicKey.asymmetricKeyDetails?.namedCurve, 'prime256v1');
+  assert.equal(certificate.checkPrivateKey(brain.privateKey), true);
 
   const relay = await createRelayCredentials(directory, 'r12345678');
 

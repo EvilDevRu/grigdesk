@@ -309,6 +309,7 @@ test('DB-07 ранний импорт синхронен и не зависит 
 
   const seen = new Set<string>();
   const queue = [path.join(ROOT, 'server/src/startDataHome.ts')];
+  const syncOnlyConsumed = new Set(['processIdentity.ts', 'hash.ts']);
 
   while (queue.length) {
     const file = queue.pop()!;
@@ -325,13 +326,13 @@ test('DB-07 ранний импорт синхронен и не зависит 
     // Общие утилиты несут async-экспорты (Darwin-управление, sha256File), но ранний
     // bootstrap вызывает только их синхронные функции; определение async-функций не
     // исполняется при импорте. Остальные файлы цепочки обязаны быть синхронными.
-    const syncOnlyConsumed = new Set(['processIdentity.ts', 'hash.ts']);
+    const staticOnly = syncOnlyConsumed.has(path.basename(file));
 
-    if (!syncOnlyConsumed.has(path.basename(file))) {
-      assert.doesNotMatch(source, /\basync\b|\bawait\b/);
+    if (!staticOnly) {
+      assert.doesNotMatch(source, /\basync\b|\bawait\b|\bimport\s*\(/);
     }
 
-    for (const spec of referencesOf(source)) {
+    for (const spec of referencesOf(source, { staticOnly })) {
       const target = path.resolve(path.dirname(file), spec);
 
       if (fs.existsSync(target) && fs.statSync(target).isFile()) {

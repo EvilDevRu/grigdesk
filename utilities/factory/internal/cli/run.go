@@ -43,11 +43,11 @@ func Run(args []string, out, diagnostic io.Writer) int {
 			return fail(diagnostic, fmt.Errorf("capabilities требует --format json"))
 		}
 		features := baseCapabilities
-		if runtime.GOOS == "linux" {
-			features += `,"stage-runner-speed-v1"`
-		}
 		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
 			features += `,"stage-runner-settings-v1"`
+		}
+		if runtime.GOOS == "linux" {
+			features += `,"stage-runner-speed-v1"`
 		}
 		return printLine(out, `{"schema":1,"features":[`+features+`]}`)
 	}

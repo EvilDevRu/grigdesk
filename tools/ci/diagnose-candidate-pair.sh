@@ -84,9 +84,7 @@ if [ "$target" = darwin-arm64 ] && [[ "${DIAGNOSTIC_PART:-}" == smoke || "${DIAG
 fi
 
 cat > "$scratch/verify.js" <<'JS'
-import { chmod, mkdir, mkdtemp, readFile, realpath } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { candidateKey } from './tools/platformCandidate.mts';
 import { runPlatformAcceptance } from './tools/verifyPlatformCandidate.mts';
@@ -104,45 +102,10 @@ async function trust(directory) {
   return { publicKeyBase64, signerFingerprint, manifestDigest };
 }
 
-if (platform === 'darwin-arm64' && process.env.DIAGNOSTIC_PART === 'pair') {
-  const a = await trust(previous);
-  const b = await trust(current);
-  const temp = await mkdtemp(path.join(await realpath(tmpdir()), 'gd-pin-diag-'));
-  const reports = path.join(temp, 'pin');
-  await chmod(temp, 0o700);
-  await mkdir(reports, { mode: 0o700 });
-  const barriers = ['AUTO-UNPIN'];
-  const select = '^MAC-VERIFY-PIN-(?!(' + barriers.join('|') + ')$)';
-  execFileSync('/bin/bash', ['tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1',
-    '--test-reporter=tap', '--test-skip-pattern=' + select, 'tests/server/macos-release-runtime-pin-packaged.test.mts'], {
-    stdio: 'inherit',
-    env: {
-      ...process.env,
-      TMPDIR: temp,
-      GRIGDESK_ARTIFACTS_DIR: temp,
-      GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC: '1',
-      GRIGDESK_RUNTIME_PIN_WITNESS_DIR: reports,
-      NODE_TEST_MAX_RSS_MB: '4096',
-      MACOS_PREVIOUS_DIR: previous,
-      MACOS_CANDIDATE_DIR: current,
-      MACOS_COMMIT: plan.plan.candidate.commit,
-      MACOS_CANDIDATE_PUBLIC_KEY_B64: publicKeyBase64,
-      MACOS_CANDIDATE_PUBLIC_KEY_FINGERPRINT: b.signerFingerprint,
-      MACOS_EXPECTED_MANIFEST_DIGEST: b.manifestDigest,
-      MACOS_PREVIOUS_MANIFEST_DIGEST: a.manifestDigest,
-    },
-  });
-  for (const barrier of barriers) {
-    const record = await readFile(path.join(reports, 'MAC-VERIFY-PIN-' + barrier + '.json'), 'utf8');
-    if (JSON.parse(record).barrier !== barrier) throw new Error('incorrect barrier ' + barrier);
-    console.log(record);
-  }
-} else {
-  const result = await runPlatformAcceptance(
-    platform, current, previous, plan, await trust(current), await trust(previous),
-  );
-  console.log(result);
-}
+const result = await runPlatformAcceptance(
+  platform, current, previous, plan, await trust(current), await trust(previous),
+);
+console.log(result);
 JS
 
 verify=( "$(command -v node)" --input-type=module - "$scratch" "$plan" "$target" )
@@ -156,5 +119,5 @@ if [ "$target" = linux-x64 ]; then
             CANDIDATE_PUBLIC_KEY_B64="$public_key" "$@"
     ' bash "$(id -u)" "$(id -g)" "$PATH" "$HOME" "$CANDIDATE_PUBLIC_KEY_B64" "${verify[@]}" < "$scratch/verify.js"
 else
-    /opt/homebrew/opt/coreutils/bin/gtimeout 24m "${verify[@]}" < "$scratch/verify.js"
+    /opt/homebrew/opt/coreutils/bin/gtimeout 45m "${verify[@]}" < "$scratch/verify.js"
 fi

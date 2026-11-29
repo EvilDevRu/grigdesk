@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
+import { setTimeout as pause } from 'node:timers/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -69,10 +70,13 @@ async function answerPermission(t, { tool, input, answer }) {
     payload: { tool_name: tool, input, chatKey: 'c1' },
   });
   let ev;
-  for (let i = 0; i < 10 && !ev; i += 1) {
-    await new Promise((resolve) => setImmediate(resolve));
+  const deadline = Date.now() + 5_000;
+
+  while (!ev && Date.now() < deadline) {
+    await pause(10);
     ev = events.find((e) => e.name === 'chat-permission');
   }
+
   assert.ok(ev, 'запрос разрешения дошёл до окон');
   const ack = await app.inject({
     method: 'POST',

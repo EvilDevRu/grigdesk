@@ -126,9 +126,11 @@ for (const language of ['ru', 'en'] as const) {
     assert.equal(argv[argv.indexOf('--data-home') + 1], path.join(box.temporary, 'data'));
     assert.ok(!argv.includes('--yes'));
 
-    if (process.env.GRIGDESK_ARTIFACTS_DIR) {
-      await fs.writeFile(path.join(process.env.GRIGDESK_ARTIFACTS_DIR,
-        `installer-dialog-${language}.txt`), session.output());
+    const artifacts = process.env.GRIGDESK_ARTIFACTS_DIR;
+
+    if (artifacts) {
+      await fs.mkdir(artifacts, { recursive: true, mode: 0o700 });
+      await fs.writeFile(path.join(artifacts, `installer-dialog-${language}.txt`), session.output());
     }
   });
 }

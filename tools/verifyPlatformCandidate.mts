@@ -152,12 +152,12 @@ export async function runPlatformAcceptance(
   let completed = false;
 
   try {
-    const args = ['tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1', '--test-reporter=tap', 'tests/server/' + file];
+    const args = ['tests/run-node-tests-safe.sh', '--test', '--test-concurrency=1'];
 
     if (darwin) {
-      await run('/bin/bash', args, env);
+      await run('/bin/bash', [...args, '--test-reporter=tap', 'tests/server/' + file], env);
     } else {
-      await runLinuxOfflineAcceptance(args, env, temp);
+      await runLinuxOfflineAcceptance([...args, 'tests/server/' + file], env, temp);
     }
 
     const result = await readRuntimePinJson(report, true) as CandidateVerification;

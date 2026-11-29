@@ -143,6 +143,10 @@ func checkSettingsWhileAgentRuns(t *testing.T, f routeFixture) {
 	if err != nil || actual == nil {
 		t.Fatalf("нет живого PLAN: %+v %v", actual, err)
 	}
+	projection := f.projection(t)
+	if projection["RUNNER_ACTUAL_PLAN"] != actual.Provider || projection["MODEL_ACTUAL_PLAN"] != actual.Model {
+		t.Fatalf("фактический исполнитель отсутствует в графе: %+v", projection)
+	}
 	selection := state.StageRunnerSelection{Primary: "codex", ParametersFor: "codex"}
 	receipt := state.StageRunnerReceipt{
 		RequestID: "2ace21bb-166f-40dd-9192-59d378807fde", PayloadHash: strings.Repeat("a", 64), State: "saved",

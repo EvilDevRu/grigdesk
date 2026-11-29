@@ -18,6 +18,9 @@ OnClose ждёт весь installer lifetime и durable callbacks до выхо�
 ссылкам, отделение data/state от заменяемого дерева и корректность VERSION. Проверка
 не создаёт roots при invalid config. Модуль создаёт dataDir до server import.
 
+Для `owner.lock` macOS использует `flock` из проверенного Homebrew Cellar,
+а Linux — системный `/usr/bin/flock`.
+
 Второй owner или повреждённый installer state сохраняют встроенный API и безопасный
 recoveryError. Соответствующие user trees не импортируются; неизвестный global state
 не используется для сигналов или уборки. Корректная остановка во время native Git

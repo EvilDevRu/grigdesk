@@ -57,12 +57,15 @@ sh ./grigdesk-install --source-dir "$PWD"
 ```
 
 You can select the same three modes. Installation uses the downloaded files and macOS
-system tools. Use a separate data folder with an absolute path that contains no spaces.
+system tools. Use a dedicated data folder with an absolute path that contains no spaces.
+Keep the program and data folders outside each other. The home folder itself is reserved.
 If installation is interrupted, repeat the command with the same candidate, mode and paths.
 For server modes, run `grigdesk-ctl server start --wait` to start the service,
 `grigdesk-ctl server stop` to stop it, or `grigdesk-ctl server logs` to view its log.
 For automation, `grigdesk-ctl server start --json` waits for readiness and returns the server status as JSON.
 For window modes, run `grigdesk-ctl open` to open the application.
+On macOS, the local window and `grigdesk-ctl device` commands use the key stored
+in this installation's data folder.
 Native acceptance for the macOS candidate runs separately.
 
 ## Offline installation on Windows

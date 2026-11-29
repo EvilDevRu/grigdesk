@@ -52,11 +52,6 @@ test('видео: действие добавления задачи читае�
       });
       const page = await context.newPage();
 
-      page.on('pageerror', (error) => console.error('[night web] page error', error.message));
-      page.on('requestfailed', (request) => console.error('[night web] failed request', new URL(request.url()).pathname, request.failure()?.errorText));
-      page.on('response', (response) => {
-        if (response.status() >= 400) console.error('[night web] response', response.status(), new URL(response.url()).pathname);
-      });
       try {
         await page.goto(origin + '#/video');
         await page.locator('input[type="file"]').setInputFiles({
@@ -89,9 +84,6 @@ test('видео: действие добавления задачи читае�
         assert.equal(await page.getByPlaceholder('Заголовок задачи', { exact: true }).first()
           .inputValue(), 'Первый черновик');
         await page.screenshot({ path: path.join(artifacts, `video-tasks-${width}-${scale}.png`) });
-      } catch (error) {
-        console.error('[night web] app', width, height, scale, new URL(page.url()).hash, (await page.locator('body').innerText()).slice(0, 200));
-        throw error;
       } finally {
         await context.close();
       }

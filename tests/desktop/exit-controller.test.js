@@ -49,9 +49,9 @@ for (const mode of [
   { visible: false },
   { remote: true },
 ]) {
-  test(`EX01/barrier: прежний close вне собственного видимого main ${JSON.stringify(mode)}`, async (t) => {
+  test(`EX01/barrier: допуск к проверке локального закрытия ${JSON.stringify(mode)}`, async (t) => {
     const f = await exitMain(t, mode);
-    const inspectOwnership = process.platform === 'darwin' && 'ownership' in mode;
+    const inspectOwnership = 'ownership' in mode;
 
     assert.equal(f.window.close().defaultPrevented, inspectOwnership);
     await f.settle();

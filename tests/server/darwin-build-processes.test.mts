@@ -80,13 +80,24 @@ test('DARWIN-BUILD-CENSUS: неатрибутированный orphan не ст
     pgid: 41,
     starttime: '7000000',
   };
-  const snapshot = [departed, reusedSession, unrelated];
+  const systemService = {
+    ...unrelated,
+    pid: 42,
+    sid: 42,
+    systemService: true,
+  } as const;
+  const unverifiedService = {
+    ...unrelated,
+    pid: 43,
+    sid: 1,
+  };
+  const snapshot = [departed, reusedSession, unrelated, systemService, unverifiedService];
   const baseline = new Map<number, DarwinProcessCensusEntry>();
   const observed = new Map([[stage.pid, stage], [owned.pid, owned]]);
 
   assert.deepEqual(classifyDarwinBuildProcesses(snapshot, baseline, observed, stage), {
     owned: [departed],
-    unknown: [reusedSession, unrelated],
+    unknown: [reusedSession, unrelated, unverifiedService],
   });
 });
 

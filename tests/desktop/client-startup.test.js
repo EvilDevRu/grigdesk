@@ -131,6 +131,24 @@ test('старт: без локальной установки профиль н
   assert.deepEqual(fixture.prepared, []);
 });
 
+test('старт: экран без профиля открывается при занятом порте 47100', async (t) => {
+  const busy = createServer();
+
+  await new Promise((resolve, reject) => {
+    busy.once('error', reject);
+    busy.listen(47100, '127.0.0.1', resolve);
+  });
+  t.after(() => new Promise((resolve) => busy.close(resolve)));
+
+  const fixture = await startupFixture(t, { available: false });
+  const origin = new URL(await fixture.client.start());
+
+  assert.equal(origin.hostname, '127.0.0.1');
+  assert.notEqual(origin.port, '47100');
+  assert.equal(fixture.client.shell.state().profile, null);
+  assert.deepEqual(fixture.saved, []);
+});
+
 test('SB24-main-inspect: загрузка адреса для UI не вызывает prepareBinary', async () => {
   let calls = 0;
   const loaded = await loadServerRuntime({
