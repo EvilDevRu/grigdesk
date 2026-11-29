@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   macos_verify:
-    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' }}
+    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' && inputs.part != 'server' }}
     name: Диагностика сборки Apple Silicon
     runs-on: macos-15
     timeout-minutes: 90
