@@ -120,4 +120,4 @@
 
 - [История: Исторический embedded переход DeepSeek: публикация и восстановление](deepseek-release-transition.md)
 
-- [Установка и обновление](installed-release-updates.md) — Go maintenance, владелец AppImage и восстановление handoff
+- [Установка и обновление](installed-release-updates.md) — Go maintenance, владелец AppImage, повтор до Stop и восстановление handoff

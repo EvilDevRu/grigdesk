@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"time"
 
@@ -63,6 +64,21 @@ type workerStatus struct {
 	Nonce string `json:"nonce"`
 	State string `json:"state"`
 	Error string `json:"error,omitempty"`
+}
+
+func failedHandoffWorker(layout *installation.Layout, saved *Handoff) (bool, error) {
+	data, err := layout.ReadPrivate("update/worker.json")
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var status workerStatus
+	if err := json.Unmarshal(data, &status); err != nil {
+		return false, errors.New("release_handoff_invalid")
+	}
+	return status.Job == saved.JobID && status.Nonce == saved.Nonce && status.State == "failed", nil
 }
 
 // Worker принимает сохранённый handoff, публикует связанный ACK и ждёт точный выход окна.
@@ -151,10 +167,15 @@ func workerTransition(ctx context.Context, layout *installation.Layout, job *Job
 			return errors.New("release_desktop_owner_changed")
 		}
 	}
-	if err := saveStage(layout, job, "stopping", nil); err != nil {
-		return err
+	if runtime.GOOS != "darwin" {
+		if err := markUpdateStopping(layout, job); err != nil {
+			return err
+		}
 	}
 	if err := drainServer(ctx, layout, job, saved); err != nil {
+		return err
+	}
+	if err := markUpdateStopping(layout, job); err != nil {
 		return err
 	}
 	serverCheck := *job
@@ -184,6 +205,13 @@ func workerTransition(ctx context.Context, layout *installation.Layout, job *Job
 		case <-tick.C:
 		}
 	}
+}
+
+func markUpdateStopping(layout *installation.Layout, job *Job) error {
+	if job.Stage == "stopping" && job.Error == nil {
+		return nil
+	}
+	return saveStage(layout, job, "stopping", nil)
 }
 
 func writeWorkerStatus(root string, status workerStatus) error {

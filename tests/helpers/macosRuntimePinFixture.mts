@@ -359,13 +359,14 @@ export async function seedRuntimePinGate(fixture: PinFixture, stop: 'gate' | 'hu
  * Удерживает штатный flock с наблюдаемым барьером. Закрытие своего stdin
  * освобождает ровно один lock и подтверждает ненарушенный выход holder.
  */
-export async function holdRuntimePinTaskLock(t: TestContext, fixture: PinFixture, file: string) {
+export async function holdRuntimePinTaskLock(t: TestContext, fixture: PinFixture, file: string,
+  mode: 'shared' | 'exclusive' = 'exclusive') {
   const child = spawn(fixture.env.FACTORY_DARWIN_BASH!, ['-euc', `
     exec 9<"$1"
-    flock -n 9
+    flock "$2" -n 9
     printf 'held\\n'
     IFS= read -r value || true
-  `, '--', file], {
+  `, '--', file, mode === 'shared' ? '-s' : '-x'], {
     env: fixture.env,
     stdio: ['pipe', 'pipe', 'pipe'],
     signal: AbortSignal.timeout(50_000),

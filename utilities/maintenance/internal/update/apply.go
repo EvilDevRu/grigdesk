@@ -81,7 +81,19 @@ func (service Service) handoff(ctx context.Context, input []byte) (*Handoff, err
 		}
 	}
 	if job.Intent != nil {
-		return existingHandoff(layout, job)
+		saved, err := existingHandoff(layout, job)
+		if err != nil {
+			return nil, err
+		}
+		failed, err := failedHandoffWorker(layout, saved)
+		if err != nil {
+			return nil, err
+		}
+		if !failed {
+			return saved, nil
+		}
+		// Worker отказал до смены ready. Новое согласие получает новый nonce
+		// и свежий снимок владельца вместо ACK или ошибки предыдущего запуска.
 	}
 	var owner *serverOwner
 	var observed *serverActivity
