@@ -80,6 +80,7 @@ type invocation struct {
 	deferred         bool
 	wireHome         string
 	configureBrowser func(context.Context, *host.ProcessLaunch, *browserScope) error
+	captureLogs      func(*runtimeLogs) error
 }
 
 // invoke создаёт verified meta и направляет stderr CLI в run.Dir/stderr.log.
@@ -216,6 +217,11 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 				return result, &AdapterError{Code: 130, Detail: "запрошен перезапуск этапа", Restart: restart}
 			}
 		}
+		if call.captureLogs != nil {
+			if err := call.captureLogs(logs); err != nil {
+				return result, adapterError(74, err.Error())
+			}
+		}
 	}
 	if call.deferred && result.RC == 0 {
 		if rc, err := run.Store.ConsumeStatusRequests(run.Identity, run.Capability); err != nil {
@@ -267,7 +273,7 @@ func (run Run) openLogs(provider string) (*runtimeLogs, error) {
 		logs.close()
 		return nil, err
 	}
-	flags := os.O_WRONLY | os.O_APPEND | os.O_EXCL | os.O_CREATE
+	flags := os.O_RDWR | os.O_APPEND | os.O_EXCL | os.O_CREATE
 	logs.events, err = host.OpenAt(root, "events.jsonl", flags, 0600, 0)
 	if err == nil {
 		logs.stderr, err = host.OpenAt(root, "stderr.log", flags, 0600, 0)

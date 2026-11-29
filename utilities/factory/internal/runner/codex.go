@@ -27,8 +27,18 @@ func runCodexAdapter(run Run, binary, prompt string, policy routePolicy) (Outcom
 	if err != nil {
 		return Outcome{RC: err.Code}, err
 	}
+	var raw, diagnostic []byte
 	call := invocation{
 		path: binary, cwd: cwd, args: args, stdin: strings.NewReader(prompt + "\n"), deferred: true,
+		captureLogs: func(logs *runtimeLogs) error {
+			var err error
+			raw, err = logs.readRetained("events.jsonl", logs.events, 64*1024*1024)
+			if err != nil {
+				return err
+			}
+			diagnostic, _ = logs.readRetained("stderr.log", logs.stderr, 1024*1024)
+			return nil
+		},
 	}
 	if run.CodexShared != nil {
 		call.configureBrowser = func(ctx context.Context, launch *host.ProcessLaunch, browser *browserScope) error {
@@ -53,13 +63,11 @@ func runCodexAdapter(run Run, binary, prompt string, policy routePolicy) (Outcom
 	if err != nil {
 		return Outcome{RC: err.Code}, err
 	}
-	raw := readRunLog(run.Dir, "events.jsonl", 64*1024*1024)
 	class, tokens := classifyCodex(raw, result.RC)
 	out, failure := run.terminal(result, class)
 	out.Usage = tokens
 	if class == "limited" {
-		detail := readRunLog(run.Dir, "stderr.log", 1024*1024)
-		out.LimitUntil = codexLimitUntil(append(append(raw, '\n'), detail...))
+		out.LimitUntil = codexLimitUntil(append(append(raw, '\n'), diagnostic...))
 	}
 	return out, failure
 }
