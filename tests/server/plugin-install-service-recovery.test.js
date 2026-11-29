@@ -44,7 +44,7 @@ test('M23-ready: recovery делает ready interrupted и убирает то�
   const job = await fixture.service.currentJob();
   const unknown = path.join(fixture.service.workDir, 'jobs/unrelated-preserve');
 
-  assert.equal(job.status, 'ready');
+  assert.equal(job.status, 'ready', job.error?.message);
   await mkdir(unknown);
   await writeFile(path.join(unknown, 'marker'), 'preserve');
   await fixture.service.close();

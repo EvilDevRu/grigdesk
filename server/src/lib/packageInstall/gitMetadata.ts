@@ -64,7 +64,7 @@ function knownCloneConfig(text: string): boolean {
 
     if (section === 'core') {
       const valid = key === 'repositoryformatversion' && /^[01]$/u.test(value)
-        || key === 'filemode' && /^(true|false)$/u.test(value)
+        || ['filemode', 'ignorecase', 'precomposeunicode'].includes(key) && /^(true|false)$/u.test(value)
         || key === 'bare' && value === 'false'
         || key === 'logallrefupdates' && value === 'true';
 

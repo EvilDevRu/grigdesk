@@ -116,7 +116,8 @@ if (part === 'web-env') {
         'tests/web/tracker-multi-personal.test.js', 'tests/web/tracker-multi-target.test.js',
         'tests/server/plugin-install-service-recovery.test.js',
         'tests/server/plugin-install-run-command.test.js',
-        'tests/server/plugin-install-supervisor.test.js'];
+        'tests/server/plugin-install-supervisor.test.js',
+        'tests/server/plugin-install-git-policy.test.js'];
     }
   }
 }
