@@ -17,10 +17,13 @@ export class StageRunnerCommandError extends Error {
 
   readonly timedOut: boolean;
 
-  constructor(code: number, message: string, timedOut = false, readonly failure: RouteFailure | null = null) {
+  readonly failure: RouteFailure | null;
+
+  constructor(code: number, message: string, timedOut = false, failure: RouteFailure | null = null) {
     super(message);
     this.code = code;
     this.timedOut = timedOut;
+    this.failure = failure;
   }
 }
 

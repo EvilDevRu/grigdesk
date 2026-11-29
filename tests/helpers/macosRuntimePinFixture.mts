@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -509,77 +509,33 @@ export async function withRuntimePinFault<T>(file: string, script: (original: st
   }
 }
 
-/**
- * Открывает настоящий канал визита портом из выбранной поставки.
- * Обычный close завершает тот же сеанс и остаётся cleanup при падении теста.
- */
-export async function openRuntimePinProfileChannel(t: TestContext, fixture: PinFixture) {
-  const { identity, runtime, env } = fixture;
-  const root = path.join(identity.profileRoot, identity.profile);
-  const profile = path.join(root, 'profile.sh');
-  const broker = path.join(root, 'broker.mjs');
-  const close = path.join(root, 'close.mjs');
-  const helper = env.FACTORY_DARWIN_PROCESS_HELPER!;
-  const launcher = env.FACTORY_DARWIN_SETSID!;
-  const port = path.join(runtime.engineHome, 'lib/darwin-profile-channel.py');
-  const args = [identity.controlRoot, identity.task, identity.attempt, profile, helper];
-  const options = { env, timeout: 15_000 };
+/** Оставляет защищённые записи прерванного канала старого runtime до первого permit. */
+export async function seedRuntimePinProfileChannel(fixture: PinFixture) {
+  const { controlRoot, task, attempt } = fixture.identity;
+  const directory = path.join(controlRoot, 'profile-channels', `t${task}`);
+  const channel = 'c_' + randomUUID().replaceAll('-', '');
+  const generation = path.join(directory, channel);
+  const intent = path.join(generation, 'intent.json');
+  const pointer = path.join(directory, 'active.json');
 
-  await fs.mkdir(root, { mode: 0o700 });
-  await fs.writeFile(profile, '# Профиль проверки канала\n', { mode: 0o600 });
-  await fs.writeFile(broker, [
-    `#!${runtime.node}`,
-    'import fs from "node:fs";',
-    'const context = JSON.parse(fs.readFileSync(Number(process.env.GRIGDESK_PROFILE_CONTEXT_FD), "utf8"));',
-    'const ready = Number(process.env.GRIGDESK_PROFILE_READY_FD);',
-    'fs.writeSync(ready, JSON.stringify({ version: 1, channelId: context.channel }) + "\\n");',
-    'setInterval(() => {}, 1000);',
-    '',
-  ].join('\n'), { mode: 0o700 });
-  await fs.writeFile(close, [
-    `#!${runtime.node}`,
-    'import fs from "node:fs";',
-    'import { execFileSync } from "node:child_process";',
-    'import { setTimeout as pause } from "node:timers/promises";',
-    'const context = JSON.parse(fs.readFileSync(Number(process.env.GRIGDESK_PROFILE_CONTEXT_FD), "utf8"));',
-    'if (!context.broker) process.exit(0);',
-    'const { pid, sid, pgid, starttime } = context.broker;',
-    'const target = ["signal-stage-member", String(pid), starttime, String(sid), String(pgid), "TERM"];',
-    'execFileSync(process.argv[2], target);',
-    'for (let step = 0; step < 50; step++) {',
-    '  const census = JSON.parse(execFileSync(process.argv[2], ["uid-census"], { encoding: "utf8" }));',
-    '  if (census.every((row) => row.sid !== sid)) process.exit(0);',
-    '  await pause(50);',
-    '}',
-    'process.exit(1);',
-    '',
-  ].join('\n'), { mode: 0o700 });
+  await fs.mkdir(generation, { recursive: true, mode: 0o700 });
+  await writeRuntimeJson(intent, { format: 1, task, attempt, channel, stage: 'SCOUT',
+    visit: fixture.visitId, txid: null });
+  const intentSHA256 = createHash('sha256').update(await fs.readFile(intent)).digest('hex');
+  const proof = { format: 1, channel, intentSHA256 };
 
-  const closeChannel = () => execute('python3', [port, 'close', ...args, '143'], options);
+  await writeRuntimeJson(pointer, { ...proof, task, attempt });
+  const close = async () => {
+    const receipt = path.join(generation, 'closed.json');
 
-  t.after(async () => {
-    await closeChannel();
-  });
+    await writeRuntimeJson(receipt, { ...proof, phase: 'closed', closeRC: 0 });
+    const closedSHA256 = createHash('sha256').update(await fs.readFile(receipt)).digest('hex');
 
-  const child = execFile('python3', [port, 'open', ...args, 'SCOUT', fixture.visitId,
-    '', String(process.pid), launcher], options);
-  const errors: Buffer[] = [];
+    await writeRuntimeJson(path.join(generation, 'closed-confirmed.json'), { ...proof, closedSHA256 });
+    await fs.unlink(pointer);
+  };
 
-  child.stderr!.on('data', (chunk: Buffer) => errors.push(chunk));
-  child.stdin!.on('error', () => child.stdin!.destroy());
-  child.stdin!.end(JSON.stringify({
-    version: 1,
-    brokerArgv: [broker],
-    closeArgv: [close, helper],
-  }));
-
-  const [code] = await once(child, 'close');
-
-  assert.equal(code, 0, Buffer.concat(errors).toString());
-
-  const pointer = path.join(identity.controlRoot, 'profile-channels', `t${identity.task}`, 'active.json');
-
-  return { pointer, close: closeChannel };
+  return { pointer, close };
 }
 
 /**

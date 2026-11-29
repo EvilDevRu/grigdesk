@@ -61,7 +61,7 @@ if [ "$target" = darwin-arm64 ] && [[ "${DIAGNOSTIC_PART:-}" == smoke || "${DIAG
     export NODE_TEST_MAX_RSS_MB=4096
     pattern='installed pipeline HTTP lifecycle in Go'
     if [ "$DIAGNOSTIC_PART" = pin ]; then
-        pattern='installed server reads the seeded factory gate identity'
+        pattern='installed server reads the seeded factory gate identity|blocks response while earlier profile channel is pending'
     fi
     if [ "$DIAGNOSTIC_PART" = window ]; then
         pattern='installed desktop pairs to a remote server over TLS'

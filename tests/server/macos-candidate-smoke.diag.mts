@@ -39,7 +39,7 @@ test('Apple Silicon · signed server start, runtime identity and stop', async (t
 });
 
 import {
-  configureDecisionApi, holdRuntimePinTaskLock, macosRuntimePinFixture, prepareRuntime, seedRuntimePinGate,
+  configureDecisionApi, holdRuntimePinTaskLock, macosRuntimePinFixture, prepareRuntime, seedRuntimePinGate, seedRuntimePinProfileChannel,
 } from '../helpers/macosRuntimePinFixture.mts';
 import {
   verifyPackagedEngineExternalLease, verifyPackagedEngineStatusChannel, verifyPackagedHttpEngineStop,
@@ -286,4 +286,35 @@ test('Apple Silicon · installed pipeline HTTP lifecycle in Go', { timeout: 360_
     console.error('Engine log fixture', (await fs.readFile(engineLog, 'utf8').catch(() => '')).slice(-14000));
     throw error;
   }
+});
+
+test('Apple Silicon · installed Go factory blocks response while earlier profile channel is pending', async (t) => {
+  await configureDarwinBuildProcessHelper();
+  const box = await platformFixture(t, 'server');
+  await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
+  const pointer = await box.state('current.json');
+  const binary = path.join(box.root, pointer.server, 'bin/grigdesk-server');
+  const { runtimeRoot, packageId } = await prepareRuntime(box, binary);
+  const directory = await fs.mkdtemp(path.join(box.homeRoot, 'profile-channel-'));
+  const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId);
+  const channel = await seedRuntimePinProfileChannel(fixture);
+  const { task, attempt, profile } = fixture.identity;
+  await configureDecisionApi(box, fixture);
+  await box.ctl(['server', 'start', '--wait']);
+  const before = await fs.readFile(channel.pointer);
+  const journal = (await fs.readdir(fixture.journal)).sort();
+  const answer = await fs.readFile(fixture.answer, 'utf8');
+  const body = { phase: 'bootstrap', node: 'scout', task, attempt, profile, answer,
+    visitId: fixture.visitId, stopHash: fixture.stopHash };
+  const address = `/api/tasks/${task}/bootstrap-answer`;
+  const denied = await box.api(address, body, 30_000);
+  assert.equal(denied.status, 409, JSON.stringify(denied.body));
+  assert.equal(denied.body.error, 'release_task_cleanup_required');
+  assert.deepEqual(await fs.readFile(channel.pointer), before);
+  assert.deepEqual((await fs.readdir(fixture.journal)).sort(), journal);
+  await channel.close();
+  const accepted = await box.api(address, body, 30_000);
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  assert.equal(accepted.body.decision.answer, answer);
+  assert.equal((await fs.readdir(fixture.journal)).length, journal.length + 1);
 });
