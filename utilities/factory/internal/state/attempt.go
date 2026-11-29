@@ -48,10 +48,19 @@ type Attempt struct {
 // ReadAttempt открывает метаданные только по точной identity.
 // Проекция state не участвует в проверке, а терминал читается из закрытого журнала.
 func (s Store) ReadAttempt(task, expected string) (Attempt, error) {
+	return s.readAttempt(task, expected, false)
+}
+
+// TryReadDecisionAttempt выполняет ту же сверку без ожидания занятого журнала.
+func (s Store) TryReadDecisionAttempt(task, expected string) (Attempt, error) {
+	return s.readAttempt(task, expected, true)
+}
+
+func (s Store) readAttempt(task, expected string, decisionProbe bool) (Attempt, error) {
 	if !attemptPattern.MatchString(expected) {
 		return Attempt{}, fmt.Errorf("нужна точная попытка a_<32hex>")
 	}
-	owner, err := s.openTask(task, false)
+	owner, err := s.lockTask(task, false, decisionProbe)
 	if err != nil {
 		return Attempt{}, err
 	}
