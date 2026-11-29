@@ -807,7 +807,7 @@ export function routeFailure(output: string | null | undefined): RouteFailure | 
   if (/^FACTORY_ERROR=unsupported_macos_profile HOOK=agent_control\r?$/mu.test(text)) {
     return {
       error: 'unsupported_macos_profile',
-      message: 'Профилю с каналом управления требуется profile_agent_control_darwin_v1 на macOS.',
+      message: 'Текущий движок не поддерживает канал управления этого профиля на macOS.',
     };
   }
 

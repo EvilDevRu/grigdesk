@@ -89,8 +89,11 @@ func Run(args []string, out, diagnostic io.Writer) int {
 	if r.mode == "findings-export" {
 		return exportFindings(r, out, diagnostic)
 	}
-	if r.mode == "check" && r.task == "" {
-		return checkCurrent(r, out, diagnostic)
+	if r.mode == "check" {
+		if r.task == "" {
+			return checkCurrent(r, out, diagnostic)
+		}
+		return checkDarwinAttempt(r, out, diagnostic)
 	}
 	if r.mode == "start" || r.mode == "resume" {
 		return launchRoute(r, diagnostic)
