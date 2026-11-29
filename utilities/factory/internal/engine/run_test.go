@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"grigdesk.local/tools/utilities/factory/internal/state"
+	"grigdesk.local/tools/utilities/factory/internal/testfixture"
 )
 
 const testTask = "7101"
@@ -238,11 +239,10 @@ func (f routeFixture) runFixture(t *testing.T, path string, args ...string) stri
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"), "LC_ALL=C", "HOME=" + f.dir, "GOTOOLCHAIN=local", "GOWORK=off",
-		"GOCACHE=" + filepath.Join(f.dir, "tool-cache"),
 	}
 	cmd.Env = append(cmd.Env, darwinFixtureEnvironment()...)
-	if cache := os.Getenv("GOCACHE"); cache != "" && path == "go" {
-		cmd.Env = append(cmd.Env, "GOCACHE="+cache)
+	if path == "go" {
+		cmd.Env = append(cmd.Env, "GOCACHE="+testfixture.GoBuildCache(t))
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {

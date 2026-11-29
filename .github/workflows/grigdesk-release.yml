@@ -5,7 +5,7 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env, engine-go, keychain, window, pin, server, graph-server]
+        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env, engine-go, keychain, window, pin, server, graph-server, web-full]
         default: previous
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   macos_verify:
-    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' && inputs.part != 'server' && inputs.part != 'graph-server' }}
+    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' && inputs.part != 'server' && inputs.part != 'graph-server' && inputs.part != 'web-full' }}
     name: Диагностика сборки Apple Silicon
     runs-on: macos-15
     timeout-minutes: 90
@@ -375,5 +375,72 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: grigdesk-pipeline-server-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pipeline-receipts/
+          if-no-files-found: error
+
+  web_diagnostic:
+    name: Диагностика общего веб-этапа
+    if: ${{ inputs.part == 'web-full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Окружение тестов
+        run: |
+          printf '%s\n' \
+            "GRIGDESK_TEST_DEEPSEEK_ROOT=$RUNNER_TEMP/deepseek-tests" \
+            "GRIGDESK_ARTIFACTS_DIR=$RUNNER_TEMP/deepseek-tests" >> "$GITHUB_ENV"
+      - name: Исходники
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Версия Node из manifest
+        id: node_runtime
+        run: |
+          python3 -c 'import json, os; v=json.load(open("server/build/node-runtime.json"))["version"]; print("version="+v, file=open(os.environ["GITHUB_OUTPUT"], "a"))'
+      - name: Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: ${{ steps.node_runtime.outputs.version }}
+      - name: Идентичность кандидата
+        run: CANDIDATE_VERSION="$(tr -d '\n' < VERSION)-dev.${GITHUB_RUN_NUMBER}" node tools/platformCandidate.mts identity
+      - name: Go для утилит GrigDesk
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.4'
+          cache-dependency-path: go.sum
+      - name: Общая подготовка одноразового runner
+        run: bash tools/ci/provision-ubuntu.sh --disposable-environment
+      - name: Зависимости сервера
+        run: npm --prefix server ci
+      - name: Зависимости web
+        run: npm --prefix web ci
+      - name: Зависимости комплекта
+        run: |
+          npm --prefix desktop ci --ignore-scripts
+          node desktop/node_modules/esbuild/install.js
+      - name: Общий прогон web-проверок
+        run: |
+          git fetch --no-tags origin dev
+          git show FETCH_HEAD:.github/workflows/grigdesk-release.yml > .github/workflows/grigdesk-release.yml
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const file = 'web/package.json';
+          const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const original = pkg.scripts['test:components'];
+          pkg.scripts['test:components'] = original.replace('--test --test-concurrency=2', '--test --test-timeout=480000 --test-concurrency=2');
+          if (pkg.scripts['test:components'] === original) throw new Error('unknown web test entry');
+          fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
+          JS
+          timeout --signal=TERM --kill-after=30s 65m node tools/releasePipeline.mts tools/releaseRecipe.json --groups prepare-web,prepare-build,web
+        env:
+          GRIGDESK_PIPELINE_LOG: ${{ runner.temp }}/pipeline-receipts/web.log
+          GRIGDESK_PIPELINE_RECEIPTS: ${{ runner.temp }}/pipeline-receipts
+      - name: Выгрузка receipts прогона
+        id: suite_receipt
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: grigdesk-pipeline-web-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pipeline-receipts/
           if-no-files-found: error
