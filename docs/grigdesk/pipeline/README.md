@@ -133,7 +133,7 @@
 - [Арбитр: текст разбора сохранён, но ошибка формата итога убрала варианты решения](arbiter-result-format-failure.md)
 - [Арбитр требует отсутствующий plan: запуск использует режим «Авто»](arbiter-auto-mode.md)
 - [Составной modelRef GLM требует представления маршрут/модель в lifecycle](lifecycle-model-id.md)
-- [Повтор INSTRUMENT и восстановление журнала транзакций на Linux](instrumentation-retry.md)
+- [Повтор INSTRUMENT и восстановление журнала на Linux и Apple Silicon](instrumentation-retry.md)
 - [Codex на SHIP: защищённый Git, штатный запрос Auto-review и резервная доставка](codex-delivery-permissions.md) —
   файловый отказ до запроса reviewer, подтверждённая PR-публикация и возврат закреплённой попытки.
 - [«Продолжить» после failed: остановка ждёт goto без побочных эффектов](failed-resume.md)

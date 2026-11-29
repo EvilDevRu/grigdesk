@@ -102,7 +102,7 @@ func TestTransactionNoResultRetry(t *testing.T) {
 id=$(sed -n 's/^ *"transactionId": "\([^"]*\)".*/\1/p' <<<"$prompt")
 [[ -n "$id" ]]
 printf '%s\n' "$id" >>"$dir/transaction-ids"
-if [[ $(wc -l <"$dir/transaction-ids") == 1 ]]; then
+if [[ $(wc -l <"$dir/transaction-ids") -eq 1 ]]; then
   exit 0
 fi
 `)
@@ -115,38 +115,72 @@ fi
 	f.readEqual(t, filepath.Join(f.dir, "transaction-ids"), prefix+"0\n"+prefix+"1\n")
 }
 
-func TestStopSharedTransaction(t *testing.T) {
-	const pause = `
+const transactionStopBarrier = `
 if [[ ! -e "$dir/stop-ready" ]]; then
   touch "$dir/stop-ready"
   sleep 90
 fi
 `
+
+func TestStopIsolatedTransaction(t *testing.T) {
+	f := transactionFixture(t, ":")
+	f.installVerificationStop(t)
+	index := strings.TrimSpace(f.runFixture(t, "git", "-C", f.checkout, "rev-parse", "--git-path", "index"))
+	original, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.stopTransaction(t)
+	f.expectCount(t, "runner", "INSTRUMENT\n")
+	f.readEqual(t, filepath.Join(f.checkout, "scope.txt"), "baseline\n")
+	restored, err := os.ReadFile(index)
+	if err != nil || !bytes.Equal(restored, original) {
+		t.Fatalf("Git index не восстановлен после Stop: %v", err)
+	}
+	if f.projection(t)["STOPPED_SIGNAL"] != "1" {
+		t.Fatal("сигнал не зафиксирован")
+	}
+	if rc, out := f.run(t, "resume", "--attempt", f.attempt(t)); rc != 0 {
+		t.Fatalf("возобновление после Stop rc=%d: %s", rc, out)
+	}
+	f.expectCount(t, "runner", "INSTRUMENT\nINSTRUMENT\nPROOF\n")
+}
+
+func TestStopSharedTransaction(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("shared-профиль использует Linux-канал агента")
+	}
 	t.Run("instrument", func(t *testing.T) {
-		testStopSharedTransaction(t, transactionFixture(t, pause), "INSTRUMENT\n", "INSTRUMENT 130\n")
+		testStopSharedTransaction(t, transactionFixture(t, transactionStopBarrier), "INSTRUMENT\n", "INSTRUMENT 130\n")
 	})
 	t.Run("proof", func(t *testing.T) {
-		f := transactionFixture(t, ":", pause)
+		f := transactionFixture(t, ":", transactionStopBarrier)
 		testStopSharedTransaction(t, f, "INSTRUMENT\nPROOF\n", "INSTRUMENT 0\nPROOF 130\n")
 	})
 	t.Run("verification-between-nodes", func(t *testing.T) {
 		f := transactionFixture(t, ":")
-		f.catalog = f.publishRoute(t, f.catalog, "Инструментация с проверкой", "skip", "zone")
-		profile := filepath.Join(f.profile, "profile.sh")
-		raw, err := os.ReadFile(profile)
-		if err != nil {
-			t.Fatal(err)
-		}
-		f.write(t, profile, string(raw)+`
+		f.installVerificationStop(t)
+		testStopSharedTransaction(t, f, "INSTRUMENT\n", "INSTRUMENT 0\n")
+	})
+}
+
+// installVerificationStop ставит барьер после INSTRUMENT, пока транзакция всё ещё открыта.
+func (f *routeFixture) installVerificationStop(t *testing.T) {
+	t.Helper()
+	f.catalog = f.publishRoute(t, f.catalog, "Инструментация с проверкой", "skip", "zone")
+	profile := filepath.Join(f.profile, "profile.sh")
+	raw, err := os.ReadFile(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, profile, string(raw)+`
 profile_route_command() {
   [[ "$3:$4" == verify:VERIFY ]] || return 91
   local dir=$FIXTURE_ROOT
-  `+pause+`
+  `+transactionStopBarrier+`
   printf '%s\n' '{"schema":1,"outcome":"done","comment":"fixture","failureOwner":null,"findings":[]}'
 }
 `)
-		testStopSharedTransaction(t, f, "INSTRUMENT\n", "INSTRUMENT 0\n")
-	})
 }
 
 // testStopSharedTransaction проверяет один и тот же exact resume с двух этапов.
@@ -289,8 +323,8 @@ func (f routeFixture) stopTransaction(t *testing.T) {
 // Тестовый агент оставляет следы только в собственном временном каталоге.
 func transactionFixture(t *testing.T, extra string, proof ...string) routeFixture {
 	t.Helper()
-	if runtime.GOOS != "linux" {
-		t.Skip("проверка Linux-контракта транзакции")
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("нужен нативный журнал инструментации")
 	}
 	f := scoutFixture(t, "result=done")
 	source := filepath.Join(f.dir, "tx-source")

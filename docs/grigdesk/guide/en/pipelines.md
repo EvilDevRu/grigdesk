@@ -171,8 +171,8 @@ A shared environment also declares its recovery mode. The error identifies the
 missing interface or mode. If stop cleanup is still pending, resolve the reported
 issue and use Stop again on the same attempt.
 
-In a Linux Go test installation, Resume can finish restoring temporary files after an
-interruption. After a confirmed Stop and cleanup, Resume starts at INSTRUMENT. If the task
+On Linux and in an isolated worktree on Apple Silicon, Resume can finish restoring temporary files
+after an interruption. After a confirmed Stop and cleanup, Resume starts at INSTRUMENT. If the task
 reports a conflict, review the changes in the checkout. If an abrupt interruption leaves
 the stage outcome unconfirmed, use Go here on the INSTRUMENT stage.
 

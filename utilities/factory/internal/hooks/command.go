@@ -3,6 +3,7 @@ package hooks
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"regexp"
@@ -61,6 +62,11 @@ func RunCommand(ctx context.Context, invocation Invocation, input CommandInput) 
 	}
 	result := runBridge(ctx, invocation, "command",
 		input.Task, input.Route, input.Node, input.RunKey, input.CommandID, input.ContextFile)
+	// Хук может успеть обработать TERM и вернуть 0. После подтверждённого закрытия
+	// дерева отмена владельца всё равно ведёт к восстановлению транзакции.
+	if result.OwnedTreeClosed && errors.Is(ctx.Err(), context.Canceled) {
+		return CommandVerdict{}, 130, ctx.Err()
+	}
 	if err := hookFailure("command", result); err != nil {
 		return CommandVerdict{}, result.RC, err
 	}

@@ -25,12 +25,18 @@ type routeTransaction struct {
 	scopeFile string
 }
 
-// transaction открывает exact Linux-состояние либо создаёт его на открывающем узле.
+// supportsInstrumentation допускает нативное восстановление отдельного worktree на macOS.
+// Shared на macOS требует отдельного протокола канала профиля и синхронизации стенда.
+func (e execution) supportsInstrumentation() bool {
+	return runtime.GOOS == "linux" || (runtime.GOOS == "darwin" && e.workspace.Mode == "isolated")
+}
+
+// transaction открывает проверенный Go-журнал либо создаёт его на открывающем узле.
 // Проверка изоляции предшествует доступу к резервным копиям и запуску агента.
 func (e execution) transaction(
 	ctx context.Context, cursor state.StageSnapshot, begin bool,
 ) (*routeTransaction, error) {
-	if runtime.GOOS != "linux" {
+	if !e.supportsInstrumentation() {
 		return nil, fmt.Errorf("инструментация требует нативного подтверждения этой платформы")
 	}
 	j, err := e.request.Store.LockInstrumentation(e.attempt, begin)
@@ -180,7 +186,7 @@ func (e execution) derivedTransactionScope(ctx context.Context, root string) ([]
 	return scope, nil
 }
 
-// loadTransactionScope связывает прежний Linux-журнал с repos текущего профиля.
+// loadTransactionScope связывает закреплённый журнал с repos текущего профиля.
 // Explicit scope повторно проверяется по immutable артефакту попытки.
 func (e execution) loadTransactionScope(ctx context.Context, tx *routeTransaction, id string) error {
 	status, err := tx.journal.Status(id)
