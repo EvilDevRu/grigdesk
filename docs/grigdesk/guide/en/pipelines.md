@@ -70,6 +70,9 @@ When an executor supply incompatibility is confirmed, Resume rebinds once to the
 current GrigDesk runtime and preserves the attempt's progress. Ordinary executor
 unavailability keeps the existing runtime pin.
 
+On macOS, pending cleanup after Stop blocks gate decisions, stage changes, and
+closing the attempt. Finish cleaning up the worktree first.
+
 The toggle affects only the manual launch from the task card: Telegram rule
 auto-launches and bulk start work as before. The enabled toggle (default) keeps the
 ordinary immediate launch.

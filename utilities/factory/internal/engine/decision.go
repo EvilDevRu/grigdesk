@@ -101,6 +101,18 @@ func readDecisionAttempt(input DecisionRequest) (state.Attempt, int, error) {
 		(input.Mode != "recover" && attempt.Terminal != "") {
 		return attempt, 75, fmt.Errorf("решение адресовано другой попытке")
 	}
+	if runtime.GOOS == "darwin" && (input.Mode == "gate" || input.Mode == "goto" || input.Mode == "abandon") {
+		pending, err := input.Store.PendingLegacyCleanup(attempt)
+		if err != nil {
+			return attempt, 78, err
+		}
+		if pending {
+			if input.Log != nil {
+				fmt.Fprintln(input.Log, "FACTORY_ERROR=release_task_cleanup_required")
+			}
+			return attempt, 75, fmt.Errorf("очистка после Stop ещё не завершена")
+		}
+	}
 	return attempt, 0, nil
 }
 
