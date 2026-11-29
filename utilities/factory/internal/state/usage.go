@@ -3,10 +3,13 @@ package state
 import (
 	"bytes"
 	_ "embed"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 )
 
 //go:embed schema/usage-document.schema.json
@@ -19,6 +22,11 @@ var loadUsageContract = sync.OnceValues(func() (lifecycleContract, error) {
 type UsageCitation struct {
 	DocumentHash, RunID, CheckpointHash string
 	Provider, Dialect, Scope            string
+}
+
+// MirrorRunUsage обновляет только диагностическую витрину в удержанном каталоге.
+func MirrorRunUsage(run *os.Root, raw []byte) error {
+	return publishFile(run, "meta.env", raw, ownerMode, true)
 }
 
 // ReadParentUsage подтверждает полную метрику predecessor и её checkpoint.
@@ -76,7 +84,7 @@ func (s Store) PublishUsage(task, id, filename string, raw []byte) error {
 	if err != nil {
 		return err
 	}
-	if value["taskId"] != "t"+task || value["attemptId"] != id {
+	if value["taskId"] != "t"+task || value["attemptId"] != id || filename != stringField(value, "runId")+".json" {
 		return fmt.Errorf("usage: документ принадлежит другой попытке")
 	}
 	dir, err := s.openLifecycle(task, id, true, false)
@@ -88,6 +96,117 @@ func (s Store) PublishUsage(task, id, filename string, raw []byte) error {
 		return err
 	}
 	return publishLifecycleBytes(dir.root, filepath.Join("usage", filename), raw, ownerMode)
+}
+
+// ReconcileUsage связывает уже опубликованный документ с доказанным завершением
+// запуска. Вызывающий держит lock оркестратора этой попытки.
+func (s Store) ReconcileUsage(task, id string) error {
+	dir, err := s.openLifecycle(task, id, true, false)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.close()
+	ledger, err := loadLifecycle(dir.root, dir.identity)
+	if err != nil {
+		return err
+	}
+	if len(ledger.torn) != 0 {
+		return ErrLifecycleIncomplete
+	}
+	type group struct {
+		start, finish LifecycleEvent
+		conflict      bool
+	}
+	type runKey struct {
+		id    string
+		epoch any
+	}
+	groups := make(map[runKey]group)
+	for _, event := range ledger.events {
+		key := runKey{stringField(event.Data, "runId"), event.Data["epoch"]}
+		if key.id == "" {
+			continue
+		}
+		run := groups[key]
+		switch event.Data["kind"] {
+		case "runner_started":
+			run.conflict = run.conflict || run.start.Hash != ""
+			run.start = event
+		case "runner_finished":
+			run.conflict = run.conflict || run.finish.Hash != ""
+			run.finish = event
+		case "runner_abandoned", "runner_usage_recorded", "runner_usage_reconciled":
+			run.conflict = true
+		}
+		groups[key] = run
+	}
+	// Append в порядке закрытия, сохраняя исходную цепочку и порядок при retry.
+	for _, event := range ledger.events {
+		if event.Data["kind"] != "runner_finished" {
+			continue
+		}
+		key := runKey{stringField(event.Data, "runId"), event.Data["epoch"]}
+		run := groups[key]
+		if run.conflict || run.start.Hash == "" || run.start.Data["spanId"] != event.Data["spanId"] {
+			continue
+		}
+		if !runIDPattern.MatchString(key.id) || key.id == "." || key.id == ".." {
+			continue
+		}
+		raw, err := readTrusted(dir.root, filepath.Join("usage", key.id+".json"), metadataBytes, ownerMode)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		doc, err := decodeUsage(raw)
+		if err != nil || !usageMatchesRun(doc, run.start.Data, event.Data) {
+			continue
+		}
+		draft := reconciledUsageDraft(event, doc, raw)
+		if _, err := ledger.append(dir.root, draft, lifecycleDefaultTarget); err != nil {
+			return err
+		}
+		ledger, err = loadLifecycle(dir.root, dir.identity)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func usageMatchesRun(doc, started, finished record) bool {
+	for _, key := range []string{"taskId", "attemptId", "nodeVisitId", "nodeExecutionId", "dispatchId", "runId", "epoch"} {
+		if doc[key] != started[key] || doc[key] != finished[key] {
+			return false
+		}
+	}
+	start := objectField(started, "details")
+	end := objectField(finished, "details")
+	return doc["provider"] == start["provider"] && doc["providerSessionMode"] == start["providerSessionMode"] &&
+		end["processSessionQuiesced"] == true && doc["observedAt"] == end["quiescedAt"]
+}
+
+func reconciledUsageDraft(finished LifecycleEvent, doc record, raw []byte) record {
+	const utcMilliseconds = "2006-01-02T15:04:05.000Z"
+	draft := lifecycleDraft(finished.Data)
+	hash := digestOf(raw)
+	draft["eventId"] = "ev_" + digestOf([]byte("runner_usage_reconciled:" + finished.Hash + ":" + hash))[:32]
+	draft["kind"], draft["spanId"], draft["writerVersion"] = "runner_usage_reconciled", nil, "factory-go"
+	draft["at"] = time.Now().UTC().Format(utcMilliseconds)
+	draft["details"] = record{
+		"documentSha256": hash, "documentSizeBytes": wireNumber(int64(len(raw))),
+		"source": doc["source"], "completeness": doc["completeness"], "resumeEligible": doc["resumeEligible"],
+		"checkpointHash": objectField(doc, "terminalCounterCheckpoint")["checkpointHash"],
+		"coverage": record{"linkCoverage": "reconciled", "acceptedSegmentCount": wireNumber(int64(len(arrayField(doc, "usageSegments")))),
+			"rejectedSampleCount": wireNumber(0), "diagnosticCodes": doc["diagnostics"]},
+		"reasonCode": "crash_gap", "observedAt": doc["observedAt"], "runnerFinishedEventHash": finished.Hash,
+	}
+	return draft
 }
 
 // decodeUsage сверяет байты общего analytics codec, включая буквальный Unicode

@@ -158,13 +158,17 @@ func (e execution) lifeDraft(visit commandVisit, kind, span string, details map[
 }
 
 func (e execution) writeLifeDraft(event map[string]any) error {
+	_, err := e.appendLifeDraft(event)
+	return err
+}
+
+func (e execution) appendLifeDraft(event map[string]any) (string, error) {
 	a := e.attempt
 	raw, err := json.Marshal(event)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = e.request.Store.AppendLifecycle(a.Task, a.ID, raw, 0)
-	return err
+	return e.request.Store.AppendLifecycle(a.Task, a.ID, raw, 0)
 }
 
 func (visit commandVisit) origin() map[string]any {

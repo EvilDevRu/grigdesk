@@ -38,6 +38,7 @@ type DispatchRequest struct {
 	Ready                        map[string]bool
 	ReadSelection                func() (state.StageRunnerSelection, error)
 	RecordRestart                func(state.RunIdentity, state.StageRunnerRestart, bool) error
+	Usage                        *UsageAudit
 	BeforeInvoke                 func(string) (string, error)
 	AfterInvoke                  func(DispatchResult) error
 }
@@ -162,6 +163,13 @@ func Dispatch(ctx context.Context, input DispatchRequest) (DispatchResult, error
 			prepared = true
 		}
 		candidate.Run.context, candidate.Run.RecordRestart = ctx, input.RecordRestart
+		candidate.Run.Usage = input.Usage
+		candidate.Run.candidateOrdinal, candidate.Run.usageReason = position, "primary"
+		if replacement != nil {
+			candidate.Run.usageReason = "manual_switch"
+		} else if position > 0 {
+			candidate.Run.usageReason = "provider_failover"
+		}
 		started := false
 		if replacement != nil {
 			candidate.Run.ConfirmRestart = func(id state.RunIdentity) error {

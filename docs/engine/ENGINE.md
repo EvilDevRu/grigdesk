@@ -944,16 +944,10 @@ ID транзакции после такого подтверждения за�
 номер с SHA. При повторе Stop или переключении исполнителя проверяются
 хеши этого же поколения. Нативная проверка точек отказа ещё открыта.
 
-Внутренний launcher-only bridge `runtime-usage.mjs` имеет точные операции:
-
-```text
-prepare CONTEXT_JSON                         # retained events fds 7/8 и run dirfd 9
-invalidate PREPARED_JSON DIAGNOSTIC_CODE
-publish CONTEXT_JSON PREPARED_JSON           # run dirfd 9
-reconcile-plan CONTROL_ROOT TASK ATTEMPT LIFECYCLE_NDJSON [RUN_ID]
-meta CONTEXT_JSON initial                    # run dirfd 9
-meta CONTEXT_JSON final [PREPARED_JSON|-] [RESULT_CLASS]  # run dirfd 9
-```
+Go-раннер передаёт `factory-run-usage` удержанные FD журнала событий и каталога
+запуска после подтверждённого закрытия дерева процессов. Помощник только читает
+Codex JSONL и Claude stream-json, сверяет inode и метаданные до и после чтения
+и возвращает канонический документ. Запись в доверенный control делает Go.
 
 Нормализованный документ публикуется по адресу
 `lifecycle/usage/<RUN_ID>.json` настоящей операцией publish-if-absent: одинаковые
@@ -961,11 +955,12 @@ meta CONTEXT_JSON final [PREPARED_JSON|-] [RESULT_CLASS]  # run dirfd 9
 запрещена. Go-хранилище проверяет тот же порядок ключей, буквальные Unicode-строки
 и заключительный перевод строки, что и серверный кодек аналитики. Порядок коммита:
 `runner_scope_bound` → долговечный `runner_finished` → неизменяемый usage-документ →
-`runner_usage_recorded` (либо закрывающий разрыв после падения `runner_usage_reconciled`) →
-продвижение lineage → диагностическое зеркало. Документ сохраняет точную идентичность
-всей цепочки, запрошенную/разрешённую модель, отпечаток источника, полноту/происхождение,
-scope сессии провайдера, неизменяемый `parentUsageRef`, пригодность checkpoint/resume и
-отдельные usage-сегменты.
+`runner_usage_recorded` → диагностическое зеркало. При продолжении попытки Go
+может восстановить пропущенное `runner_usage_reconciled` по точному документу и
+связанным `runner_started` и `runner_finished`. Документ сохраняет идентичность
+цепочки, модель, отпечаток источника, полноту, происхождение, scope сессии,
+checkpoint и отдельные usage-сегменты. Формат также сохраняет `parentUsageRef`
+исторических запусков. Описанный Go-вход создаёт новую сессию провайдера.
 
 `meta.env` публикуется последним целиком через retained dirfd: unique 0600 temp, fsync,
 rename и directory fsync. Symlink/FIFO target не открывается и не изменяется. Его

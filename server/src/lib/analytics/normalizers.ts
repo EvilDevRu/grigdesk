@@ -228,7 +228,7 @@ export function parseProviderUsageRow({
   return { value: sanitized, sourceOrdinal, byteOffset, lineHash };
 }
 
-function parseJsonLines(rawText: unknown, provider: string): ParsedStream {
+export function parseJsonLines(rawText: unknown, provider: string): ParsedStream {
   if (typeof rawText !== 'string') fail('rawTypeInvalid', 'rawText обязан быть строкой.');
   if (Buffer.byteLength(rawText, 'utf8') > MAX_RAW_BYTES) {
     fail('rawOversize', `Provider raw превышает ${MAX_RAW_BYTES} bytes.`);
