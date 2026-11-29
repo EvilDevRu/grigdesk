@@ -51,6 +51,7 @@ func (f *routeFixture) installIncompatibleMetadata(t *testing.T) {
 	}
 	f.write(t, filepath.Join(scripts, "glmRunner.mts"), "process.exit(97)\n")
 	f.write(t, filepath.Join(scripts, "glmRuntimeInfo.mts"), `
+if (process.env.FACTORY_HOME) console.error('Fixture: лишнее окружение загрязняет JSON');
 console.error(JSON.stringify({ code: 'glm_runtime_incompatible', error: 'Fixture' }));
 process.exitCode = 1;
 `)

@@ -124,7 +124,8 @@ func incompatibleGLM(raw []byte) bool {
 		}, failure.Code)
 }
 
-// metadataEnvironment передаёт параметры выбранного CLI. Qwen использует
+// metadataEnvironment передаёт параметры выбранного CLI. Helper GLM получает
+// свой корень из поставки и оставляет stderr для машинного JSON. Qwen использует
 // объявленные ключи только для metadata API выбранного сервиса.
 func metadataEnvironment(provider string, environment []string) []string {
 	if provider == "qwen" {
@@ -133,6 +134,9 @@ func metadataEnvironment(provider string, environment []string) []string {
 	var result []string
 	for _, entry := range environment {
 		key, _, _ := strings.Cut(entry, "=")
+		if provider == "glm" && key == "FACTORY_HOME" {
+			continue
+		}
 		nativeHome := (provider == "codex" && key == "CODEX_HOME") ||
 			(provider == "claude" && key == "CLAUDE_CONFIG_DIR")
 		if systemRunnerEnv(key) || nativeHome || slices.Contains([]string{
