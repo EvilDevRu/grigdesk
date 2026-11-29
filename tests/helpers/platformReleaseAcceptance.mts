@@ -260,8 +260,8 @@ export async function platformFixture(t: TestContext, mode: Mode) {
     const log = await fs.open(logFile, 'a', 0o600);
     const args = ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${debugPort}`];
 
-    if (process.platform === 'darwin') {
-      // An ad-hoc signed test app can wait for an interactive Keychain grant.
+    if (process.platform === 'darwin' && process.env.GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC !== '1') {
+      // Вне одноразовой ВМ проба окна использует тестовую связку из Electron.
       args.push('--use-mock-keychain');
     }
 

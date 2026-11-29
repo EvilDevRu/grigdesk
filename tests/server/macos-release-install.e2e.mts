@@ -34,6 +34,7 @@ import { readUpdateProcess } from '../../shared/node/updateProcessOwner.ts';
 import { configureDarwinBuildProcessHelper, findDarwinDesktopProcesses }
   from '../../shared/node/processIdentity.ts';
 import { removePrivateTree } from '../../shared/node/files.ts';
+import { configureMacAcceptanceKeychain } from '../helpers/macosAcceptanceKeychain.mts';
 import { sha256File } from '../../shared/node/hash.ts';
 
 const errorText = (value: unknown) => String((value as { stderr?: string } | null)?.stderr ?? value);
@@ -123,6 +124,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
   let versions: Awaited<ReturnType<typeof verifyAcceptanceVersions>>;
 
   await configureDarwinBuildProcessHelper();
+  await configureMacAcceptanceKeychain(t);
 
   await t.test('MAC-VERIFY-BYTES', async (testCase) => {
     versions = await verifyAcceptanceVersions(input);
