@@ -10,7 +10,7 @@ import { execute } from './platformReleaseAcceptance.mts';
  * Даёт двум ad-hoc поколениям один синтетический ключ Keychain на одноразовом runner.
  * Список и default восстанавливаются после завершения всех установленных окон.
  */
-export async function configureMacAcceptanceKeychain(t: TestContext): Promise<void> {
+export async function configureMacAcceptanceKeychain(t: TestContext, env = process.env): Promise<void> {
   if (process.platform !== 'darwin' || process.env.GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC !== '1') {
     return;
   }
@@ -21,7 +21,7 @@ export async function configureMacAcceptanceKeychain(t: TestContext): Promise<vo
    */
   const security = async (args: string[]) => {
     try {
-      return (await execute('/usr/bin/security', args, { timeout: 15_000 })).stdout;
+      return (await execute('/usr/bin/security', args, { env, timeout: 15_000 })).stdout;
     } catch {
       throw new Error(`candidate_keychain_${args[0]}_failed`);
     }
@@ -62,9 +62,11 @@ export async function configureMacAcceptanceKeychain(t: TestContext): Promise<vo
   // Открытый ACL действует лишь для сгенерированных данных теста на одноразовой ВМ.
   const token = randomBytes(32).toString('base64');
 
-  for (const account of ['GrigDesk', 'GrigDesk Key']) {
-    await security([
-      'add-generic-password', '-a', account, '-s', 'GrigDesk Safe Storage', '-w', token, '-A', file,
-    ]);
+  for (const name of ['GrigDesk', 'grigdesk-desktop', 'Chromium', 'Electron']) {
+    for (const account of [name, name + ' Key']) {
+      await security([
+        'add-generic-password', '-a', account, '-s', name + ' Safe Storage', '-w', token, '-A', file,
+      ]);
+    }
   }
 }
