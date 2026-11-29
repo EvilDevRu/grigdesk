@@ -380,9 +380,10 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
   const packages = path.join(prefix, 'lib/node_modules');
   const codex = path.join(packages, '@openai/codex/bin/codex');
   const claude = path.join(packages, '@anthropic-ai/claude-code/bin/claude');
+  const modelProbe = path.join(fixtureRoot, 'codex-model-list.mjs');
+  const model = 'gpt-5.4-sol';
   const finish = path.join(fixtureRoot, 'finish-stage');
   const stand = path.join(fixtureRoot, 'stand-ready');
-  const modelHome = path.join(box.env.HOME!, '.codex');
 
   assert.match(fixtureRoot, /^\/[\w./-]+$/u);
   assert.match(file, /^\/[\w./-]+$/u);
@@ -410,14 +411,20 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     'SOURCE_BRANCH=fixture', 'REPO_COUNT=1', 'REPO_0_NAME=fixture', `REPO_0_SOURCE=${repository}`,
     `REPO_0_WT=${workspace}`, 'REPO_0_BRANCH=fixture', '',
   ].join('\n'), { flag: 'wx', mode: 0o600 });
-  await fs.mkdir(modelHome, { recursive: true, mode: 0o700 });
-  await fs.writeFile(path.join(modelHome, 'models_cache.json'), JSON.stringify({
-    models: [{
-      slug: 'gpt-5.4-sol',
-      visibility: 'list',
-      priority: 1,
-    }],
-  }), { flag: 'wx', mode: 0o600 });
+  await fs.writeFile(modelProbe, [
+    "import { createInterface } from 'node:readline';",
+    'for await (const line of createInterface({ input: process.stdin })) {',
+    '  const { id, method } = JSON.parse(line);',
+    "  if (method === 'initialized') continue;",
+    "  if (method === 'initialize') console.log(JSON.stringify({ id, result: {} }));",
+    "  else if (method === 'model/list') console.log(JSON.stringify({ id, result: { data: [{",
+    `    id: '${model}', model: '${model}', displayName: 'Fixture Sol', isDefault: true,`,
+    "    defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'medium' }],",
+    '  }], nextCursor: null } }));',
+    '  else process.exit(4);',
+    '}',
+    '',
+  ].join('\n'), { flag: 'wx', mode: 0o600 });
 
   const profile = path.join(fixture.identity.profileRoot, fixture.identity.profile);
 
@@ -448,6 +455,10 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       '#!/bin/bash',
       'set -eu',
       `if [[ "\${1:-}" == --version ]]; then printf '%s\\n' '${output}'; exit 0; fi`,
+      ...(binary === codex ? [
+        `if [[ "\${1:-}" == app-server ]]; then exec '${fixture.runtime.node}' '${modelProbe}'; fi`,
+        'if [[ "\${1:-}" == features && "\${2:-}" == list ]]; then exit 0; fi',
+      ] : []),
       `[[ "\${1:-}" == '${invocation}' ]] || exit 4`,
       ...(binary === codex ? ['/bin/cat >/dev/null'] : []),
       'args=(--task "$FACTORY_RUN_TASK" --stage "$FACTORY_RUN_STAGE"',
@@ -628,6 +639,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
 
     assert.ok(options.actual);
     assert.equal(options.actual.provider, 'codex');
+    assert.ok(options.models.some((entry) => entry.id === model), JSON.stringify(options.models));
 
     const expectedRun = options.actual.run;
     const request = {
