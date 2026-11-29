@@ -192,14 +192,19 @@ test('Apple Silicon · installed desktop pairs to a remote server over TLS', { t
   const remote = await platformFixture(t, 'remote');
   const server = await platformFixture(t, 'server');
   const address = '127.0.0.1:' + await freeAcceptancePort();
+  const { selfSignedCertificate } = await import('../../desktop/src/selfSignedCert.ts');
+  const mobile = path.join(server.dataHome, 'mobile');
+  const serverIdentity = selfSignedCertificate('GrigDesk diagnostic server');
 
+  await fs.mkdir(mobile, { mode: 0o700 });
+  await fs.writeFile(path.join(mobile, 'brain-key.pem'), serverIdentity.key, { mode: 0o600 });
+  await fs.writeFile(path.join(mobile, 'brain-cert.pem'), serverIdentity.cert, { mode: 0o600 });
   await fs.appendFile(path.join(server.dataHome, '.env'),
     `GRIGDESK_CLIENT_LISTEN=${address}\nGRIGDESK_CLIENT_ADDRESS=${address}\n`);
   await server.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
   await server.ctl(['server', 'start', '--wait']);
   const invitation = JSON.parse((await server.ctl(['device', 'add', 'Smoke fixture', '--json'])).stdout).text;
   const { connect } = await import('node:tls');
-  const { selfSignedCertificate } = await import('../../desktop/src/selfSignedCert.ts');
   const identity = selfSignedCertificate('Synthetic Node TLS control');
   await new Promise<void>((resolve, reject) => {
     const tls = connect({ host: '127.0.0.1', port: Number(address.split(':')[1]), rejectUnauthorized: false, ...identity,
