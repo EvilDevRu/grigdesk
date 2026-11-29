@@ -93,7 +93,7 @@ const npmVersion = (await execute('npm', ['--version'], { env, timeout: 8000 }))
 const recipeFile = path.join(root, 'tools/releaseRecipe.json');
 const recipe = decodeRecipe(JSON.parse(await fs.readFile(recipeFile, 'utf8')));
 const groups = darwin ? ['mac-prepare', ...(part !== 'previous' ? ['mac-check'] : []),
-  ...(['gates', 'web-env'].includes(part) ? [] : ['mac-build'])]
+  ...(['gates', 'web-env'].includes(part ?? '') ? [] : ['mac-build'])]
   : ['prepare-build', 'build', 'candidate-build'];
 
 if (part === 'gates') {

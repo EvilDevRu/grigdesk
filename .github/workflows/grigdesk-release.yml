@@ -343,6 +343,15 @@ jobs:
           df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
           free -m
           getconf _NPROCESSORS_ONLN
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const file = 'server/package.json';
+          const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+          const original = pkg.scripts.test;
+          pkg.scripts.test = original.replace('--test --test-concurrency=2', '--test --test-timeout=480000 --test-concurrency=2');
+          if (pkg.scripts.test === original) throw new Error('unknown server test entry');
+          fs.writeFileSync(file, JSON.stringify(pkg, null, 2) + '\n');
+          JS
           timeout --signal=TERM --kill-after=30s 65m node tools/releasePipeline.mts tools/releaseRecipe.json --groups prepare-server,prepare-build,server
         env:
           GRIGDESK_PIPELINE_LOG: ${{ runner.temp }}/pipeline-receipts/server.log
