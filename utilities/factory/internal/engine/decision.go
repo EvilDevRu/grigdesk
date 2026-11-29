@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -30,35 +31,33 @@ type DecisionRequest struct {
 // Decide открывает exact попытку и разделяет короткую мутацию и дальнейший запуск.
 // Gate --commit-only не запускает подготовку, разведку или исполнителя.
 func Decide(ctx context.Context, input DecisionRequest) (int, error) {
-	lock, rc, err := lockDecisionOrchestrator(input)
-	if err != nil {
-		return rc, err
-	}
-	if input.CommitRuntime != nil {
-		_, rc, err = readDecisionAttempt(input)
-		closeErr := lock.Close()
-		if err != nil {
-			return rc, err
-		}
-		if closeErr != nil {
-			return 78, closeErr
-		}
-		if rc, err = input.CommitRuntime(ctx); rc != 0 || err != nil {
-			return rc, err
-		}
-		lock, rc, err = lockDecisionOrchestrator(input)
-		if err != nil {
-			return rc, err
-		}
-	}
-	rc, err = decideLocked(ctx, input)
-	_ = lock.Close()
+	rc, err := decideWithOrchestrator(ctx, input)
 	if rc != 0 || err != nil || input.Mode != "gate" || input.CommitOnly {
 		return rc, err
 	}
 	next := input.LaunchRequest
 	next.Mode = "resume"
 	return Launch(ctx, next)
+}
+
+// decideWithOrchestrator удерживает один lock до завершения записи привязки и решения.
+// Writer runtime работает без task lock, полученного при проверке попытки.
+func decideWithOrchestrator(ctx context.Context, input DecisionRequest) (int, error) {
+	lock, rc, err := lockDecisionOrchestrator(input)
+	if err != nil {
+		return rc, err
+	}
+	defer lock.Close()
+	if input.CommitRuntime != nil {
+		_, rc, err = readDecisionAttempt(input)
+		if err != nil {
+			return rc, err
+		}
+		if rc, err = input.CommitRuntime(ctx); rc != 0 || err != nil {
+			return rc, err
+		}
+	}
+	return decideLocked(ctx, input)
 }
 
 func lockDecisionOrchestrator(input DecisionRequest) (*os.File, int, error) {
@@ -87,6 +86,21 @@ func decideLocked(ctx context.Context, input DecisionRequest) (int, error) {
 	attempt, rc, err := readDecisionAttempt(input)
 	if err != nil {
 		return rc, err
+	}
+	if runtime.GOOS == "darwin" && input.Mode != "recover" {
+		pending, err := input.Store.PendingRuntimeMigration(attempt)
+		if err != nil {
+			if input.Log != nil {
+				fmt.Fprintln(input.Log, "FACTORY_ERROR=factory_runtime_pin_invalid")
+			}
+			return 78, err
+		}
+		if pending {
+			if input.Log != nil {
+				fmt.Fprintln(input.Log, "FACTORY_ERROR=factory_runtime_pin_migration_pending")
+			}
+			return 75, fmt.Errorf("предыдущее закрепление поколения ещё не завершено")
+		}
 	}
 	if input.Mode == "bootstrap-answer" {
 		answer, err := readLaunchInput(input.AnswerFile, 256*1024)

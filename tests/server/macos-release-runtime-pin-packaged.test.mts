@@ -552,11 +552,11 @@ test('MAC-VERIFY-RUNTIME-PIN', { timeout: 1_800_000 }, async (t) => {
         }
 
         const leases = await engineLeaseSnapshot(box, [runtimeA.packageId]);
-        const raw = [fixture.runtime.engineBin, task, 'gate', '--profile', profile, '--attempt', attempt,
+        const raw = [task, 'gate', '--profile', profile, '--attempt', attempt,
           '--node', 'gate_plan', '--decision', 'approved', '--commit-only', '--routes-dir', fixture.routes,
           '--state-dir', stateRoot, '--control-dir', controlRoot];
 
-        await assert.rejects(execute(fixture.env.FACTORY_DARWIN_BASH!, raw, {
+        await assert.rejects(execute(fixture.runtime.engineBin, raw, {
           env: fixture.env,
           timeout: 20_000,
         }), (error: { code?: number; stderr?: string }) => error.code === 75

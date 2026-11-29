@@ -53,7 +53,7 @@
 - [Установка, private receipt и откат серверного ELF](server-binary-install.md)
 - [Независимая установка сервера и внешних исполнителей](server-executor-install-guard.md)
 - [PATH одиночного ELF: пользовательские CLI и nvm без ссылок](server-binary-path.md)
-- [Go-фабрика, перепривязка попыток, сборка и владение процессами Windows](server-binary-factory.md)
+- [Go-фабрика, сборка, сохранение привязки попыток и владение процессами](server-binary-factory.md)
 - [Factory helpers: metadata, внешние npm-зависимости, writer закреплённого запуска и редактор](server-binary-factory-helpers.md)
 - [Host hooks DeepSeek и GLM в payload](server-binary-hooks.md)
 - [Guard данных и внешние команды payload](server-binary-placement.md)

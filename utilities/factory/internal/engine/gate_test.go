@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -110,6 +111,44 @@ func TestDecisionStale(t *testing.T) {
 	if f.projection(t)["GATE_ACCEPT"] != "waiting" {
 		t.Fatal("устаревшее решение сняло ожидание")
 	}
+}
+
+// TestDecisionPendingRuntimeMigration проверяет тот же CLI, что использует пакет macOS.
+func TestDecisionPendingRuntimeMigration(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("перенос закрепления коротких решений используется на Darwin")
+	}
+	f := newRouteFixture(t, false)
+	f.expectStart(t, false)
+	attempt := f.attempt(t)
+	before, err := f.store.ReadStage(testTask, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(f.store.ControlDir, "runtime-migration-intents", "t"+testTask)
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(root, attempt+".json")
+	if err := os.WriteFile(file, []byte(`{"format":1}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	exact := fmt.Sprintf("%d:%s", before.Sequence, before.HeadEventHash)
+	args := gateOptions(attempt, exact, "approved")
+	if rc, text := f.run(t, "gate", args...); rc != 75 ||
+		!strings.Contains(text, "FACTORY_ERROR=factory_runtime_pin_migration_pending\n") {
+		t.Fatalf("gate изменил допуск с незавершённой привязкой: rc=%d %s", rc, text)
+	}
+	if after, err := f.store.ReadStage(testTask, attempt); err != nil || after != before {
+		t.Fatalf("отказ изменил cursor: %+v %v", after, err)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if rc, text := f.run(t, "gate", args...); rc != 0 {
+		t.Fatalf("gate после завершения закрепления: rc=%d %s", rc, text)
+	}
+	f.assertGateCommit(t, attempt, before, "approved")
 }
 
 func gateOptions(attempt, expected, decision string) []string {
