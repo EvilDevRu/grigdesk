@@ -8,6 +8,7 @@ import { clientBrowser, scaleClientText } from './helpers/client-browser.mjs';
 test('RD-BROWSER-01: настоящий AppShell RU/EN, compact/touch, preview и одна SSE', {
   timeout: 240000,
 }, async (t) => {
+  console.error('[AGENT-DBG] relay: starting browser fixture');
   const fp = 'a'.repeat(64);
   const { browser, origin, artifacts } = await clientBrowser(t, {
     artifacts: path.join(process.env.GRIGDESK_TEST_ARTIFACTS_DIR || tmpdir(), 'relay-deployment-browser'),
@@ -41,6 +42,9 @@ test('RD-BROWSER-01: настоящий AppShell RU/EN, compact/touch, preview �
     for (const width of [1280, 800, 390, 360]) {
       for (const scale of [1, 1.3]) {
         for (const touch of [false, true]) {
+          const scenario = [locale, width, scale, touch].join('/');
+          const started = performance.now();
+          console.error('[AGENT-DBG] relay: start', scenario);
           const context = await browser.newContext({
             viewport: { width, height: 900 },
             hasTouch: touch,
@@ -116,6 +120,7 @@ test('RD-BROWSER-01: настоящий AppShell RU/EN, compact/touch, preview �
           try {
             await page.goto(origin + '#/settings?page=connections.devices');
             await page.locator('.server-access').waitFor();
+            console.error('[AGENT-DBG] relay: ready', scenario, Math.round(performance.now() - started));
             await page.evaluate(async (language) => {
               const { setUiLocale } = await import('/src/services/locale.ts');
 
@@ -158,6 +163,7 @@ test('RD-BROWSER-01: настоящий AppShell RU/EN, compact/touch, preview �
             }).last().click();
             assert.equal(calls.some((call) => call.url.endsWith('/start')), false);
             await wizard.getByText('0.3.0 · ' + 'c'.repeat(64), { exact: true }).waitFor();
+            console.error('[AGENT-DBG] relay: preview', scenario, Math.round(performance.now() - started));
             assert.match(await wizard.innerText(), /служб|service/iu);
             await scaleClientText(page, scale, '[data-role=remote-access-wizard]');
             await page.keyboard.press('Tab');
@@ -206,6 +212,7 @@ test('RD-BROWSER-01: настоящий AppShell RU/EN, compact/touch, preview �
             assert.ok(geometry.minimum >= (touch ? 44 : 32), JSON.stringify(geometry));
           } finally {
             await context.close();
+            console.error('[AGENT-DBG] relay: close', scenario, Math.round(performance.now() - started));
           }
         }
       }

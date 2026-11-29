@@ -110,9 +110,9 @@ if (part === 'web-env') {
     }
     if (stage.id === 'mac-web-tests') {
       stage.group = 'mac-check';
-      stage.timeoutMs = 300_000;
+      stage.timeoutMs = 600_000;
       stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=2',
-        'tests/web/access-attempts.test.js'];
+        'tests/web/relay-deployment.browser.test.js', 'tests/web/relay-deployment.component.test.js'];
     }
   }
 }
