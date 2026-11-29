@@ -403,7 +403,9 @@ jobs:
         with:
           node-version: ${{ steps.node_runtime.outputs.version }}
       - name: Идентичность кандидата
-        run: CANDIDATE_VERSION="$(tr -d '\n' < VERSION)-dev.${CANDIDATE_RUN_NUMBER}" node tools/platformCandidate.mts identity
+        run: |
+          export GITHUB_SHA="$(git rev-parse HEAD)"
+          CANDIDATE_VERSION="$(tr -d '\n' < VERSION)-dev.${CANDIDATE_RUN_NUMBER}" node tools/platformCandidate.mts identity
         env:
           CANDIDATE_RUN_NUMBER: ${{ inputs.part == 'web-exact' && 502 || github.run_number }}
       - name: Go для утилит GrigDesk
