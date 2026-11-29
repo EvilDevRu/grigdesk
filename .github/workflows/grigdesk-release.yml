@@ -5,7 +5,7 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env, engine-go, keychain, window, pin, server, graph-server, web-full, web-exact]
+        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env, engine-go, keychain, window, pin, server, graph-server, web-full, web-exact, web-quiet]
         default: previous
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   macos_verify:
-    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' && inputs.part != 'server' && inputs.part != 'graph-server' && inputs.part != 'web-full' && inputs.part != 'web-exact' }}
+    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' && inputs.part != 'server' && inputs.part != 'graph-server' && inputs.part != 'web-full' && inputs.part != 'web-exact' && inputs.part != 'web-quiet' }}
     name: Диагностика сборки Apple Silicon
     runs-on: macos-15
     timeout-minutes: 90
@@ -380,7 +380,7 @@ jobs:
 
   web_diagnostic:
     name: Диагностика общего веб-этапа
-    if: ${{ inputs.part == 'web-full' || inputs.part == 'web-exact' }}
+    if: ${{ inputs.part == 'web-full' || inputs.part == 'web-exact' || inputs.part == 'web-quiet' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -393,7 +393,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: ${{ inputs.part == 'web-exact' && '36690c5c3707129ba7b849b84539cc24c75d2dca' || github.sha }}
+          ref: ${{ inputs.part != 'web-full' && '36690c5c3707129ba7b849b84539cc24c75d2dca' || github.sha }}
       - name: Версия Node из manifest
         id: node_runtime
         run: |
@@ -407,7 +407,7 @@ jobs:
           export GITHUB_SHA="$(git rev-parse HEAD)"
           CANDIDATE_VERSION="$(tr -d '\n' < VERSION)-dev.${CANDIDATE_RUN_NUMBER}" node tools/platformCandidate.mts identity
         env:
-          CANDIDATE_RUN_NUMBER: ${{ inputs.part == 'web-exact' && 502 || github.run_number }}
+          CANDIDATE_RUN_NUMBER: ${{ inputs.part != 'web-full' && 502 || github.run_number }}
       - name: Go для утилит GrigDesk
         uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
@@ -442,7 +442,7 @@ jobs:
           GRIGDESK_PIPELINE_LOG: ${{ runner.temp }}/pipeline-receipts/web.log
           GRIGDESK_PIPELINE_RECEIPTS: ${{ runner.temp }}/pipeline-receipts
       - name: Повтор веб-этапа на исходниках dev с журналом процессов
-        if: ${{ inputs.part == 'web-exact' }}
+        if: ${{ inputs.part != 'web-full' }}
         run: |
           mkdir -p "$GRIGDESK_PIPELINE_RECEIPTS"
           (
@@ -458,9 +458,16 @@ jobs:
           ) </dev/null >> "$GRIGDESK_PIPELINE_RECEIPTS/web-processes.log" 2>&1 &
           observer=$!
           trap 'kill "$observer" 2>/dev/null || true; wait "$observer" 2>/dev/null || true' EXIT
-          node tools/releasePipeline.mts tools/releaseRecipe.json --groups prepare-web,prepare-build,web
+          if [[ "$DIAGNOSTIC_PART" == web-quiet ]]; then
+            printf '%s\n' 'Release pipeline writes its complete output to the job artifact'
+            node tools/releasePipeline.mts tools/releaseRecipe.json --groups prepare-web,prepare-build,web \
+              > "$GRIGDESK_PIPELINE_RECEIPTS/web-console.log" 2>&1
+          else
+            node tools/releasePipeline.mts tools/releaseRecipe.json --groups prepare-web,prepare-build,web
+          fi
           printf '%s\n' 'Release pipeline exited successfully'
         env:
+          DIAGNOSTIC_PART: ${{ inputs.part }}
           GRIGDESK_PIPELINE_LOG: ${{ runner.temp }}/pipeline-receipts/web.log
           GRIGDESK_PIPELINE_RECEIPTS: ${{ runner.temp }}/pipeline-receipts
           GRIGDESK_RELEASE_SOURCE_DIGEST: 5476fa96a7cc10956b0ecd39505a91c5647e26f0df76310df5a64820e55c3266
