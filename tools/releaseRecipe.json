@@ -374,7 +374,7 @@
       "id": "mac-go-modules",
       "group": "mac-prepare",
       "needs": ["mac-env"],
-      "argv": ["go", "mod", "download", "all"],
+      "argv": ["go", "mod", "download"],
       "env": {
         "GOENV": "off",
         "GOFLAGS": "-modcacherw",
