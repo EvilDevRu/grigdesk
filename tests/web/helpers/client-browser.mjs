@@ -90,8 +90,15 @@ export async function clientBrowser(t, options = {}) {
           }
 
           if (url.pathname === '/__shell/state' && url.searchParams.has('rev')) {
+            // Штатный long-poll завершается и освобождает HTTP/1.1 соединение.
+            // В тесте короче интервал, чтобы холодная загрузка не ждала клиентский timeout.
+            const poll = setTimeout(() => res.end(JSON.stringify(options.shell || shell)), 2000);
+
             pending.add(res);
-            res.on('close', () => pending.delete(res));
+            res.on('close', () => {
+              clearTimeout(poll);
+              pending.delete(res);
+            });
 
             return;
           }

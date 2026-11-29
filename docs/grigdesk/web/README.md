@@ -330,7 +330,7 @@
 - [Сообщения Linux-окна: накопление слушателей, Mesa и Chromium atom cache](desktop-linux-diagnostics.md)
 - [Восстановление настроек после отказа чтения или загрузки](settings-recovery.md)
 - [«Связь теряется при отправках в несколько чатов» = POST держал соединение весь ход](../chat/concurrent-send-transport.md)
-- [«GrigDesk завис, все запросы (ожидает)» = съеден лимит соединений браузера](browser-connection-limit.md)
+- [Лимит HTTP/1.1 соединений, SSE и long-poll в браузерных тестах](browser-connection-limit.md)
 - [Колонка чата без min-width: 0 — длинная команда выталкивает кнопки за экран](chat-column-overflow.md)
 - [Scoped-стили настроек и общая раскладка страницы исполнителей и скелетона](settings-scoped-styles.md)
 - [Событие есть на сервере, ветка есть во фронте, а не работает — забыли EVENT_NAMES](sse-event-registration.md)
