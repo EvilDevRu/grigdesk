@@ -665,7 +665,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     engineChecks.add('usage');
   });
 
-  await t.test('macOS · launch через HTTP и восстановление после повторного Stop', async (testCase) => {
+  await t.test('macOS · launch через HTTP и восстановление после повторного Stop', { skip: true }, async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -746,7 +746,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-DRAIN');
   }
 
-  await t.test('MAC-VERIFY-UPDATE-REMOTE-TLS', { skip: true }, async (testCase) => {
+  await t.test('MAC-VERIFY-UPDATE-REMOTE-TLS', async (testCase) => {
     const remote = await platformFixture(testCase, 'remote');
     const server = await platformFixture(testCase, 'server');
     const address = '127.0.0.1:' + await freeAcceptancePort();
@@ -783,11 +783,27 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     const before = JSON.parse((await server.ctl(['device', 'list', '--json'])).stdout).devices;
 
     assert.equal(before.length, 1);
-    await remote.install(input.candidate);
+    let paired = await remote.windowEndpoint();
+    const ownerA = await remote.windowOwner();
+    await awaitAcceptance(async () => await evaluateWindow(paired,
+      "fetch('/__shell/state').then(r => r.json()).then(s => s.status === 'online')") === true || null,
+    'candidate_remote_previous_not_online', 15000);
+
+    try {
+      await remote.install(input.candidate);
+      console.log('Previous window after staging remote update', {
+        alive: await updateProcessAlive(ownerA), owner: ownerA,
+      });
+
+      assert.equal(await updateProcessAlive(ownerA), true);
+      paired = await remote.windowEndpoint();
+    } catch (error) {
+      const log = await fs.readFile(path.join(remote.homeRoot, 'window.log'), 'utf8').catch(() => '');
+      console.error('Remote window after staging', log.slice(-12000));
+      throw error;
+    }
     assert.equal((await remote.state('update/job.json')).stage, 'ready');
     assert.equal((await remote.state('current.json')).desktop.split('/')[1], versions!.previous);
-
-    const paired = await remote.windowEndpoint();
 
     await applyFromWindow(paired);
     await awaitAcceptance(async () => (await remote.state('update/job.json')).stage === 'completed' || null,

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 
 import { executableIdentity } from '../../server/src/lib/providerInstall/executableIdentity.ts';
+import { readDarwinGoRunnerBinding } from '../../server/src/lib/factoryDarwinRunnerState.ts';
 import { inspectDarwinSession } from '../../server/src/lib/factoryDarwinSessions.ts';
 import { readDarwinProcessIdentity, type DarwinProcessIdentity } from '../../shared/node/processIdentity.ts';
 import { decodeStageRunnerOptions } from '../../shared/pipeline/stageRunnerSettings.ts';
@@ -487,8 +488,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
   let attempt = '';
 
   /**
-   * Считывает PID после записи точным executable. Проверка SID исключает
-   * дочернюю команду старого запуска и применяется до проверки reader lease.
+   * Сверяет PID внешней CLI и её ведущий процесс с Go-привязкой текущей эпохи.
    */
   async function currentProvider(binary = codex) {
     const marker = await fs.readFile(`${binary}.started`, 'utf8').catch((error) => {
@@ -504,9 +504,19 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       return null;
     }
 
-    const observed = await readDarwinProcessIdentity(pid);
+    const [observed, binding] = await Promise.all([
+      readDarwinProcessIdentity(pid), readDarwinGoRunnerBinding(fixture.identity.controlRoot, task),
+    ]);
 
-    return observed.state === 'alive' && observed.identity.sid === pid ? observed.identity : null;
+    if (observed.state !== 'alive' || !binding || observed.identity.sid !== binding.sid
+      || observed.identity.pgid !== binding.pgid || observed.identity.ppid !== binding.pid) {
+      return null;
+    }
+
+    const leader = await readDarwinProcessIdentity(binding.pid);
+
+    return leader.state === 'alive' && leader.identity.starttime === binding.starttime
+      ? { tool: observed.identity, leader: leader.identity } : null;
   }
 
   try {
@@ -564,11 +574,14 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
 
     const first = await awaitAcceptance(currentProvider, 'mac_engine_http_provider_not_started', 35_000);
     const fileName = path.join(box.dataHome, 'provider-cli-leases', sha256('codex'), 'records.json');
-    const readers: ReaderEntry[] = JSON.parse(await fs.readFile(fileName, 'utf8'));
 
-    provider = first;
-    assert.ok(readers.some(({ mode, child, sessionId }) => mode === 'reader'
-      && child?.pid === first.pid && sessionId === first.sid));
+    provider = first.leader;
+    await awaitAcceptance(async () => {
+      const readers: ReaderEntry[] = JSON.parse(await fs.readFile(fileName, 'utf8'));
+
+      return readers.some(({ mode, child, sessionId }) => mode === 'reader'
+        && child?.pid === first.tool.pid && sessionId === first.leader.sid) || null;
+    }, 'mac_engine_http_reader_lease_missing', 10_000);
     assert.equal(await fs.readFile(file, 'utf8'), 'write from fixture tool\n');
     await awaitAcceptance(async () => /^SIZE=M$/mu.test(await fs.readFile(status, 'utf8')) || null,
       'mac_engine_http_progress_missing', 10_000);
@@ -607,7 +620,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     const restarted = await awaitAcceptance(async () => {
       const child = await currentProvider();
 
-      if (!child || child.pid === first.pid) {
+      if (!child || child.leader.starttime === first.leader.starttime && child.leader.pid === first.leader.pid) {
         return null;
       }
 
@@ -622,9 +635,9 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       return active.actual && active.actual.run.epoch > expectedRun.epoch ? { active, child } : null;
     }, 'mac_engine_restart_run_not_confirmed', 35_000);
 
-    provider = restarted.child;
+    provider = restarted.child.leader;
     assert.notEqual(restarted.active.actual?.run.id, expectedRun.id);
-    assert.equal((await inspectDarwinSession(first, undefined, [], true)).state, 'dead');
+    assert.equal((await inspectDarwinSession(first.leader, undefined, [], true)).state, 'dead');
 
     const stale = await box.api(settings, {
       ...request,
@@ -634,7 +647,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     }, 20_000);
 
     assert.equal(stale.status, 409, JSON.stringify(stale.body));
-    assert.equal((await currentProvider())?.starttime, provider.starttime);
+    assert.equal((await currentProvider())?.leader.starttime, provider.starttime);
 
     const switchUrl = `/api/tasks/${task}/runner/switch`;
     const selection = {
@@ -644,7 +657,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
 
     await withMissingFlock(async () => {
       assertFlockRefusal(await box.api(switchUrl, selection, 30_000));
-      assert.equal((await currentProvider())?.starttime, restarted.child.starttime);
+      assert.equal((await currentProvider())?.leader.starttime, restarted.child.leader.starttime);
       await assert.rejects(fs.lstat(`${claude}.started`), { code: 'ENOENT' });
     });
 
@@ -655,8 +668,8 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     const switchedProvider = await awaitAcceptance(() => currentProvider(claude),
       'mac_engine_switch_provider_not_started', 35_000);
 
-    assert.equal((await inspectDarwinSession(restarted.child, undefined, [], true)).state, 'dead');
-    provider = switchedProvider;
+    assert.equal((await inspectDarwinSession(restarted.child.leader, undefined, [], true)).state, 'dead');
+    provider = switchedProvider.leader;
 
     const afterSwitch = await box.api(optionsUrl, undefined, 30_000);
 
@@ -730,7 +743,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     await fs.writeFile(finish, '', { flag: 'wx', mode: 0o600 });
     await awaitAcceptance(async () => {
       const projection = await fs.readFile(status, 'utf8');
-      const session = await inspectDarwinSession(child, undefined, [], true);
+      const session = await inspectDarwinSession(child.leader, undefined, [], true);
 
       return /^INSTRUMENT=done$/mu.test(projection) && /^SIZE=L$/mu.test(projection)
         && session.state === 'dead' || null;
