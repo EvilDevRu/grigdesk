@@ -251,6 +251,19 @@ test('Android: клавиатура не сдвигает иконки, док �
   t.after(() => context.close());
 
   const page = await context.newPage();
+  const milestones = [];
+  const marked = new Set(['/src/main.ts', '/__shell/state', '/api/auth/state', '/api/projects']);
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (marked.has(url.pathname)) milestones.push(['request', url.pathname, url.search, Date.now()]);
+  });
+  page.on('response', (response) => {
+    const url = new URL(response.url());
+    if (marked.has(url.pathname)) milestones.push(['response', url.pathname, url.search, response.status(), Date.now()]);
+  });
+  page.on('console', (message) => {
+    if (message.type() === 'error') console.error('[night web] console', message.text().slice(0, 300));
+  });
   page.on('pageerror', (error) => console.error('[night web] page error', error.message));
   page.on('requestfailed', (request) => console.error('[night web] failed request', new URL(request.url()).pathname, request.failure()?.errorText));
   page.on('response', (response) => {
@@ -268,10 +281,18 @@ test('Android: клавиатура не сдвигает иконки, док �
       [data-context='tool-rail-item']::before { transition: none; }
     `,
   });
-  await page.locator('.project-rail-scroll [data-chat-project]').last().waitFor().catch(async (error) => {
-    console.error('[night web] app', new URL(page.url()).hash, (await page.locator('body').innerText()).slice(0, 200));
+  const readyAt = Date.now();
+  await page.locator('.project-rail-scroll [data-chat-project]').last().waitFor({ timeout: 50_000 }).catch(async (error) => {
+    console.error('[night web] bootstrap', milestones, await page.evaluate(() => ({
+      state: document.readyState,
+      mounted: document.querySelector('#app')?.hasAttribute('data-v-app'),
+      html: document.querySelector('#app')?.innerHTML.slice(0, 200),
+      window: [innerWidth, innerHeight],
+      resourceCount: performance.getEntriesByType('resource').length,
+    })));
     throw error;
   });
+  console.error('[night web] Android ready in ms', Date.now() - readyAt, milestones);
   await code.click();
   await dock.waitFor();
   await codeRail.first().waitFor();
