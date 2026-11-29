@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { darwinProcessHelperEnvironment } from '../../shared/node/processIdentity.ts';
 import { commandTree } from './helpers/pluginCommandTree.js';
 
 import { runCommand } from '../../server/src/lib/packageInstall/runCommand.ts';
@@ -22,7 +23,7 @@ const OWNER = new URL('./fixtures/plugin-command-owner.mjs', import.meta.url);
 
 test('RC6: исключение callback не роняет owner и завершает свою команду', async (t) => {
   const child = fork(OWNER, [], {
-    env: { PATH: '/usr/bin:/bin' },
+    env: { PATH: '/usr/bin:/bin', ...await darwinProcessHelperEnvironment() },
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
@@ -130,13 +131,13 @@ test('RC7: durable ACK обязателен до запуска target, отка
 });
 
 /**
- * Linux identity различает живого writer и уже завершённый zombie.
+ * Identity различает живого writer и уже завершённый zombie.
  * Проверяется только PID потомков, созданных текущей fixture.
  */
 async function alive(pid) {
-  const raw = await readFile(`/proc/${pid}/stat`, 'utf8').catch(() => null);
+  const identity = await readProcessIdentity(pid);
 
-  return Boolean(raw && raw.slice(raw.lastIndexOf(')') + 2).split(' ')[0] !== 'Z');
+  return Boolean(identity && identity.state !== 'Z' && identity.state !== 'X');
 }
 
 test('RC8: отмена завершает внука, игнорирующего SIGTERM и держащего pipe', async (t) => {
@@ -278,7 +279,7 @@ async function waitStopped(pids, timeoutMs = 4000) {
 test('RC10: crash владельца после ACK завершает supervisor и всю группу', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-command-owner-crash-'));
   const child = fork(new URL('./fixtures/plugin-command-crash-owner.mjs', import.meta.url), [root], {
-    env: { PATH: '/usr/bin:/bin' },
+    env: { PATH: '/usr/bin:/bin', ...await darwinProcessHelperEnvironment() },
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });
   let owned = null;
@@ -299,7 +300,12 @@ test('RC10: crash владельца после ACK завершает superviso
     await rm(root, { recursive: true, force: true });
   });
 
-  [owned] = await once(child, 'message');
+  [owned] = await Promise.race([
+    once(child, 'message'),
+    once(child, 'exit').then(([code, signal]) => {
+      throw new Error(`Владелец завершился до регистрации worker (${code}, ${signal}).`);
+    }),
+  ]);
 
   assert.equal(owned.type, 'ready');
   assert.deepEqual(JSON.parse(await readFile(path.join(root, 'workers.json'), 'utf8')), owned.worker);

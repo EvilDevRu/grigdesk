@@ -69,13 +69,13 @@ export async function readProcessIdentity(pid: number): Promise<ProcessIdentity 
  * Завершение leader не означает отсутствие writer: потомок может держать тот же PGID.
  * Zombie больше не исполняет код и не держит файловые дескрипторы, поэтому не задерживает слив.
  */
-export async function liveGroupMembers(pgid: number): Promise<ProcessIdentity[]> {
+export async function liveGroupMembers(pgid: number): Promise<Pick<ProcessIdentity, 'pid' | 'pgid' | 'startTime'>[]> {
   if (process.platform === 'darwin') {
     await darwinProcessHelperEnvironment();
     const census = await readDarwinProcessCensus(AbortSignal.timeout(2_500));
 
     return census.filter((entry) => entry.pgid === pgid).map(({ pid, starttime }) => ({
-      pid, pgid, startTime: starttime, state: 'R',
+      pid, pgid, startTime: starttime,
     }));
   }
 
