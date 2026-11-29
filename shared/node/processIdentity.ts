@@ -251,6 +251,28 @@ export async function configureDarwinBuildProcessHelper(env = process.env): Prom
   }
 }
 
+/** Проверенный probe передаётся из установленного или source runtime дочернему Node. */
+export async function darwinProcessHelperEnvironment(): Promise<Record<string, string>> {
+  if (process.platform !== 'darwin') {
+    return {};
+  }
+
+  if (!configuredHelper) {
+    await configureDarwinBuildProcessHelper();
+  }
+
+  const helper = configuredHelper;
+
+  if (!helper) {
+    throw new Error('darwin_process_helper_invalid');
+  }
+
+  return {
+    GRIGDESK_BUILD_PROCESS_HELPER: helper.file,
+    GRIGDESK_BUILD_PROCESS_HELPER_SHA256: helper.sha256,
+  };
+}
+
 /**
  * Берёт SHA инструмента из того же приватного каталога выбранного runtime.
  * Проверка и чтение используют один обычный дескриптор без перехода по ссылке.

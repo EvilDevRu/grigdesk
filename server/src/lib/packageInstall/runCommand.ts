@@ -2,6 +2,7 @@ import { fork } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 
+import { darwinProcessHelperEnvironment } from '../../../../shared/node/processIdentity.ts';
 import { helperCommand } from '../runtimePaths.ts';
 import { liveGroupMembers } from './workerIdentity.ts';
 
@@ -105,7 +106,22 @@ function emptyResult(): PluginCommandResult {
  * Команда запускается gated leader после устойчивой регистрации identity.
  * Ошибка callback или ownership останавливает свою группу и не бросает Promise наружу.
  */
-export const runCommand: PluginCommandRunner = (file, args, options) => new Promise((resolve) => {
+export const runCommand: PluginCommandRunner = async (file, args, options) => {
+  if (options.signal?.aborted) {
+    return emptyResult();
+  }
+
+  const probe = await darwinProcessHelperEnvironment().catch(() => null);
+
+  if (!probe) {
+    return { ...emptyResult(), code: 1, aborted: false, stderr: 'Identity процесса не читается' };
+  }
+
+  return runSupervisedCommand(file, args, options, { PATH: '/usr/bin:/bin', ...probe });
+};
+
+const runSupervisedCommand = (file: string, args: string[], options: PluginCommandOptions,
+  env: NodeJS.ProcessEnv): Promise<PluginCommandResult> => new Promise((resolve) => {
   if (options.signal?.aborted) {
     resolve(emptyResult());
 
@@ -115,7 +131,7 @@ export const runCommand: PluginCommandRunner = (file, args, options) => new Prom
   const supervisor = helperCommand('plugin-command-supervisor', []);
   const child = fork(supervisor.args[0]!, [], {
     execPath: supervisor.command,
-    env: { PATH: '/usr/bin:/bin' },
+    env,
     execArgv: [],
     stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
   });

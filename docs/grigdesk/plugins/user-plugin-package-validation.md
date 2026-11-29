@@ -3,6 +3,9 @@
 Installer проверяет lstat корня, предков и всего дерева до чтения manifest и npm JSON.
 Ссылки и спецфайлы, в том числе FIFO, отвергаются без чтения цели. Только реальная
 корневая .git с допустимой clone-конфигурацией исключается из payload и лимитов.
+Логические `core.ignoreCase` и `core.precomposeUnicode` принимаются как штатные
+настройки Git для файловой системы macOS.
+[Параметры Git](https://git-scm.com/docs/git-config#Documentation/git-config.txt-coreignoreCase).
 Дерево ограничено 5000 файлами и 50 МиБ, plugin.json — 64 КиБ, npm JSON — 2 МиБ.
 
 Manifest проверяется общим decoder scanner/installer по [контракту v1](manifest-v1.md).

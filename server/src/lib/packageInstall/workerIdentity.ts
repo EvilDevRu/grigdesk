@@ -1,6 +1,11 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
 
+import {
+  darwinProcessHelperEnvironment, readDarwinProcessCensus, readDarwinProcessIdentity,
+  signalDarwinBuildMember,
+} from '../../../../shared/node/processIdentity.ts';
+
 export interface ProcessIdentity {
   pid: number;
   pgid: number;
@@ -13,6 +18,22 @@ export interface ProcessIdentity {
  * Linux stat разбирается после имени в скобках, которое само может содержать пробелы.
  */
 export async function readProcessIdentity(pid: number): Promise<ProcessIdentity | null> {
+  if (process.platform === 'darwin') {
+    await darwinProcessHelperEnvironment();
+    const probe = await readDarwinProcessIdentity(pid);
+
+    if (probe.state === 'alive') {
+      const { pgid, starttime, state } = probe.identity;
+
+      return { pid, pgid, startTime: starttime, state };
+    }
+    if (probe.state === 'dead') {
+      return null;
+    }
+
+    throw new Error('Identity процесса не читается');
+  }
+
   let raw: string;
 
   try {
@@ -48,7 +69,16 @@ export async function readProcessIdentity(pid: number): Promise<ProcessIdentity 
  * Завершение leader не означает отсутствие writer: потомок может держать тот же PGID.
  * Zombie больше не исполняет код и не держит файловые дескрипторы, поэтому не задерживает слив.
  */
-export async function liveGroupMembers(pgid: number): Promise<ProcessIdentity[]> {
+export async function liveGroupMembers(pgid: number): Promise<Pick<ProcessIdentity, 'pid' | 'pgid' | 'startTime'>[]> {
+  if (process.platform === 'darwin') {
+    await darwinProcessHelperEnvironment();
+    const census = await readDarwinProcessCensus(AbortSignal.timeout(2_500));
+
+    return census.filter((entry) => entry.pgid === pgid).map(({ pid, starttime }) => ({
+      pid, pgid, startTime: starttime,
+    }));
+  }
+
   const members: ProcessIdentity[] = [];
 
   for (const entry of await readdir('/proc')) {
@@ -104,7 +134,18 @@ export async function terminateOwnedWorker(worker: {
     return false;
   }
 
-  process.kill(worker.supervisorPid, 'SIGTERM');
+  if (process.platform === 'darwin') {
+    const probe = await readDarwinProcessIdentity(worker.supervisorPid);
+
+    if (probe.state !== 'alive' || probe.identity.starttime !== worker.supervisorStartTime
+      || probe.identity.pgid !== supervisor.pgid) {
+      return false;
+    }
+
+    await signalDarwinBuildMember(probe.identity, 'TERM', AbortSignal.timeout(2_500));
+  } else {
+    process.kill(worker.supervisorPid, 'SIGTERM');
+  }
 
   const deadline = Date.now() + 5000;
 

@@ -22,6 +22,9 @@ Official and Community describe origin, rather than a security assessment.
 7. Delete a user package from Installed using the bin and confirmation, including old incompatible packages
    with installed dependencies. Separate plugin data and settings remain.
 
+If the server exits during preparation, it checks that the workers have stopped
+on the next startup before marking the job interrupted.
+
 ## Other working tools
 
 On Android tablets, an icon on the right rail opens the tool below the top bar.

@@ -44,7 +44,7 @@ test('M23-ready: recovery делает ready interrupted и убирает то�
   const job = await fixture.service.currentJob();
   const unknown = path.join(fixture.service.workDir, 'jobs/unrelated-preserve');
 
-  assert.equal(job.status, 'ready');
+  assert.equal(job.status, 'ready', job.error?.message);
   await mkdir(unknown);
   await writeFile(path.join(unknown, 'marker'), 'preserve');
   await fixture.service.close();
@@ -113,7 +113,12 @@ test('M23-crash: native worker после SIGKILL owner завершён до st
   let held;
 
   try {
-    [held] = await once(child, 'message');
+    [held] = await Promise.race([
+      once(child, 'message'),
+      exit.then(([code, signal]) => {
+        throw new Error(`Установщик завершился до регистрации worker (${code}, ${signal}).`);
+      }),
+    ]);
     assert.equal(held.type, 'held');
     assert.equal(Object.keys(held.workers).length, 1);
     child.kill('SIGKILL');

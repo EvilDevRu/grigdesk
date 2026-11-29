@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -10,6 +10,19 @@ import { runCommand } from '../../server/src/lib/packageInstall/runCommand.ts';
 
 import { safeGitConfigDigest } from '../../server/src/lib/packageInstall/gitMetadata.ts';
 import { createPluginRepo, git } from './helpers/pluginRepo.js';
+
+test('Конфигурация Git принимает штатные флаги файловой системы macOS', async (t) => {
+  const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'grigdesk-git-metadata-'));
+  const gitDir = path.join(root, '.git');
+  const config = path.join(gitDir, 'config');
+
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await mkdir(gitDir);
+  await writeFile(config, '[core]\nignorecase = true\nprecomposeunicode = true\n');
+  assert.match(await safeGitConfigDigest(root), /^[0-9a-f]{64}$/u);
+  await writeFile(config, '[core]\nignorecase = unexpected\nprecomposeunicode = true\n');
+  assert.equal(await safeGitConfigDigest(root), null);
+});
 
 /**
  * Положительный контроль имеет deadline и закрытый stdin вне filter протокола Git.
