@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -7,7 +7,7 @@ import path from 'node:path';
  * Архивный путь сохранён как вход старого runtime для доказательства RED удаления API.
  */
 export async function trackerEnvironment(t) {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'tracker-environment-'));
+  const root = await mkdtemp(path.join(await realpath(os.tmpdir()), 'tracker-environment-'));
   const config = {};
 
   t.after(() => rm(root, { recursive: true, force: true }));

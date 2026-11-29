@@ -249,11 +249,6 @@ export async function runEnvironmentReport(root: string, options: {
       mandatory(tool, output !== null, output?.split('\n')[0] ?? 'не найден');
     }
 
-    const pillow = await probeCommand(probes, 'python3',
-      ['-c', 'from PIL import Image; print(Image.__version__)']);
-
-    mandatory('pillow', pillow !== null, pillow ?? 'python3-pil не найден');
-
     const bwrap = await probeCommand(probes, 'bwrap', ['--ro-bind', '/', '/', '--dev', '/dev',
       '--unshare-pid', '--proc', '/proc', '--die-with-parent', '--', '/usr/bin/true']);
     const unshare = await probeCommand(probes, 'unshare', ['-Urnm', '/usr/bin/true']);
@@ -269,6 +264,11 @@ export async function runEnvironmentReport(root: string, options: {
     (options.requireUserManager ? mandatory : informational)('systemd-user', Boolean(userManager),
       userManager || 'пользовательский systemd недоступен для нативных тестов Qwen');
   }
+
+  const pillow = await probeCommand(probes, 'python3',
+    ['-c', 'from PIL import Image; print(Image.__version__)']);
+
+  mandatory('pillow', pillow !== null, pillow ?? 'Pillow для python3 не найден');
 
   const chromium = process.env.PLAYWRIGHT_BROWSERS_PATH
     ?? path.join(os.homedir(), darwin ? 'Library/Caches' : '.cache', 'ms-playwright');

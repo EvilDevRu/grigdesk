@@ -189,9 +189,10 @@ export async function multiFixture(t, { ids = IDS.slice(0, 2), personal = false,
   }
 
   const current = fixture.runtime.catalog().drivers.find((entry) => entry.id === ids.at(-1));
+  const reason = current?.reason ?? current?.status ?? 'драйвер отсутствует в каталоге';
 
   assert.equal(current?.configured, true,
-    'Синтетический default обязан работать до проверки нового поведения');
+    `Синтетический default обязан работать до проверки нового поведения (${reason})`);
 
   return { ...fixture, services };
 }

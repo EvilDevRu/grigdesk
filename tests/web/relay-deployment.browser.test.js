@@ -8,17 +8,6 @@ import { clientBrowser, scaleClientText } from './helpers/client-browser.mjs';
 test('RD-BROWSER-01: настоящий AppShell RU/EN, compact/touch, preview и одна SSE', {
   timeout: 240000,
 }, async (t) => {
-  const previousChrome = process.env.CHROME_BIN;
-
-  process.env.CHROME_BIN ||= '/usr/bin/google-chrome';
-  t.after(() => {
-    if (previousChrome === undefined) {
-      delete process.env.CHROME_BIN;
-    } else {
-      process.env.CHROME_BIN = previousChrome;
-    }
-  });
-
   const fp = 'a'.repeat(64);
   const { browser, origin, artifacts } = await clientBrowser(t, {
     artifacts: path.join(process.env.GRIGDESK_TEST_ARTIFACTS_DIR || tmpdir(), 'relay-deployment-browser'),
