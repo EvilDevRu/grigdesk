@@ -237,14 +237,20 @@ export async function platformFixture(t: TestContext, mode: Mode) {
    * Сетевые инструменты fixture намеренно не передаются в alias.
    * Installer получает абсолютный source-dir и независимый HOME.
    */
-  async function install(directory: string, options: { dataHome?: string; root?: string } = {}) {
-    const result = await execute('/bin/sh', [path.join(directory, 'grigdesk-install'),
+  function install(directory: string, options: { dataHome?: string; root?: string } = {}) {
+    const operation = execute('/bin/sh', [path.join(directory, 'grigdesk-install'),
       '--yes', '--mode', mode, '--root', options.root ?? root,
       '--data-home', options.dataHome ?? dataHome, '--user-data', profile,
       '--bin-dir', bin, '--applications-dir', appDirectory, '--unit-dir', units,
       '--source-dir', directory], execOptions);
 
-    if (keychain && (!options.root || options.root === root)) {
+    const activeKeychain = keychain;
+
+    if (!activeKeychain || options.root && options.root !== root) {
+      return operation;
+    }
+
+    const authorized = operation.then(async (result) => {
       const job = await state('update/job.json').catch((error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') return null;
         throw error;
@@ -256,11 +262,13 @@ export async function platformFixture(t: TestContext, mode: Mode) {
           if (error.code !== 'ENOENT') throw error;
           return macDesktop(job.target.desktop);
         });
-        await keychain.authorize(executable);
+        await activeKeychain.authorize(executable);
       }
-    }
 
-    return result;
+      return result;
+    });
+
+    return Object.assign(authorized, { child: operation.child });
   }
 
   /**
