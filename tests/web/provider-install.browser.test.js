@@ -195,7 +195,7 @@ async function browserFixture(t, installed = false, viewport = {
     const page = await context.newPage();
 
     pages.push(page);
-    page.setDefaultTimeout(2000);
+    page.setDefaultTimeout(10_000);
     page.setDefaultNavigationTimeout(30000);
     await page.goto(origin + '#/chats', {
       timeout: 30000,

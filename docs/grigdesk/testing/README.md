@@ -48,7 +48,7 @@ HTTP, TLS, сигналы и синтетический синтез через 
 
 - [Замер press включает остановку драйвера, если HTTP-приёмник делит его Node event loop](chat-performance-isolation.md)
 - [Унаследованный ELF меняет установку CLI-фикстуры после переноса helper-а](cli-helper-binary-environment.md)
-- [Сроки загрузки Vite, готовность форм после 401 и браузерная матрица реле](browser-navigation-timeout.md)
+- [Сроки загрузки Vite и действий Playwright, готовность форм после 401 и матрица реле](browser-navigation-timeout.md)
 - [Типы тестов установки: реестр без UI, Fastify, опись выпуска и TCP-адрес фикстуры](provider-install-type-boundaries.md)
 - [Изолированные HTTP-фикстуры чата: типы multipart и WebSocket без импорта приложения](http-fixture-fastify-types.md)
 - [Source-фикстуры с установленным ELF и trusted файлы legacy /gate](source-runtime-fixtures.md)
