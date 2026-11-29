@@ -105,7 +105,7 @@ jobs:
             try {
               const env = { HOME: home, LANG: 'C.UTF-8', PATH: '/usr/bin:/bin' };
               const query = path.join(process.env.RUNNER_TEMP, 'grigdesk-keychain-query');
-              const cleanup = await prepareMacAcceptanceKeychain(env, query);
+              const { cleanup } = await prepareMacAcceptanceKeychain(env, query);
               t.after(cleanup);
               const execute = promisify(execFile);
               const { stdout: selection } = await execute('/usr/bin/security', ['default-keychain', '-d', 'user'],
