@@ -2,9 +2,9 @@ import { spawn } from 'node:child_process';
 import { lstat } from 'node:fs/promises';
 import path from 'node:path';
 
-import { assertInstallationPath, readInstallation, readInstallationJson, readInstalledPointer }
+import { assertInstallationPath, readInstallation, readInstallationJson, readInstalledPointer,
+  verifyInstallPublication }
   from './installedLayout.ts';
-import { sha256File } from './hash.ts';
 import type { InstalledUpdateJob } from './installedUpdateState.ts';
 import type { ReleaseEnvelope } from '../runtime/installedUpdateContracts.ts';
 
@@ -35,12 +35,9 @@ export async function usesInstalledControl(root: string): Promise<boolean> {
 }
 
 /**
- * Перед каждым запросом сверяет приватную привязку стабильного helper и точные байты файла.
- * Закрытые DTO поступают из main и CLI, общий порт принимает только известные действия.
+ * Сверяет приватную привязку стабильного helper и точные байты открытого файла.
  */
-export async function installedControl<T>(
-  root: string, action: Action, input: Readonly<Record<string, unknown>> = {},
-): Promise<T> {
+export async function installedMaintenanceExecutable(root: string): Promise<string> {
   const receipt = await readInstallation(root);
   const helper = await assertInstallationPath(root, 'update/maintenance');
   const binding = await readInstallationJson(root, 'update/maintenance.json') as {
@@ -50,19 +47,30 @@ export async function installedControl<T>(
     sha256: string;
   };
 
-  if (Object.keys(binding).sort().join(',') !== 'installationId,schema,sha256,size'
+  if (!binding || typeof binding !== 'object' || Object.keys(binding).sort().join(',') !== 'installationId,schema,sha256,size'
     || binding.schema !== 1 || binding.installationId !== receipt.installationId
-    || !Number.isSafeInteger(binding.size) || !/^[a-f0-9]{64}$/u.test(binding.sha256)) {
+    || !Number.isSafeInteger(binding.size) || binding.size <= 0 || !/^[a-f0-9]{64}$/u.test(binding.sha256)) {
     throw new Error('maintenance_binding_invalid');
   }
 
   const stat = await lstat(helper);
 
   if (!stat.isFile() || stat.uid !== process.getuid!() || (stat.mode & 0o177) !== 0o100
-    || stat.size !== binding.size || await sha256File(helper) !== binding.sha256) {
+    || stat.size !== binding.size) {
     throw new Error('maintenance_executable_invalid');
   }
 
+  await verifyInstallPublication(helper, { mode: stat.mode & 0o7777, size: binding.size, sha256: binding.sha256 })
+    .catch(() => { throw new Error('maintenance_executable_invalid'); });
+
+  return helper;
+}
+
+/** Закрытые DTO поступают из main и CLI. Порт принимает только известные действия. */
+export async function installedControl<T>(
+  root: string, action: Action, input: Readonly<Record<string, unknown>> = {},
+): Promise<T> {
+  const helper = await installedMaintenanceExecutable(root);
   const env = { ...process.env };
 
   for (const variable of ['NODE_OPTIONS', 'NODE_PATH', 'ELECTRON_RUN_AS_NODE', 'APPIMAGE', 'APPDIR']) {
