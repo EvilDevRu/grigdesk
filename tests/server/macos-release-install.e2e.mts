@@ -338,18 +338,29 @@ test('Проверка готового macOS кандидата', { timeout: 4_
        * Обычный оконный close и событие системного приложения сходятся через
        * main/renderer bridge. Для второго входа используется AppKit без SIGTERM.
        */
-      async function requestClose() {
+      async function requestClose(expectExit = false) {
         if (action === 'app-quit') {
           await requestAppQuit(owner);
 
           return;
         }
 
-        const status = await evaluateWindow(endpoint, `fetch('/__shell/window', {
+        const request = `fetch('/__shell/window', {
           method: 'POST',
           headers: {'Content-Type':'application/json'},
           body: '{"action":"close"}',
-        }).then(r => r.status)`);
+        })`;
+
+        if (expectExit) {
+          // При выходе CDP закрывается вместе с renderer. Сначала подтверждаем
+          // постановку запроса, затем отдельно проверяем выход процесса.
+          assert.equal(await evaluateWindow(endpoint,
+            `(() => { setTimeout(() => { void ${request}; }, 50); return true; })()`), true);
+
+          return;
+        }
+
+        const status = await evaluateWindow(endpoint, `${request}.then(r => r.status)`);
 
         assert.equal(status, 200);
       }
@@ -369,7 +380,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
         await fs.rename(saved, control);
       }
 
-      await requestClose();
+      await requestClose(true);
       assert.equal(await box.waitForWindowExit(), 0);
 
       const after = (await box.api('/api/system/runtime-identity')).body;

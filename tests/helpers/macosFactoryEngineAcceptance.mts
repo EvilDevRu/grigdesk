@@ -453,13 +453,13 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       ...(binary === codex ? ['/bin/cat >/dev/null'] : []),
       'args=(--task "$FACTORY_RUN_TASK" --stage "$FACTORY_RUN_STAGE"',
       '      --run-id "$FACTORY_RUN_ID" --epoch "$FACTORY_RUN_EPOCH")',
-      '"$FACTORY_DARWIN_BASH" "$FACTORY_HOME/lib/stage-progress.sh" "${args[@]}" SIZE M',
+      '"$FACTORY_STATUS_BIN" stage-progress "${args[@]}" SIZE M',
       `printf 'write from fixture tool\\n' > '${file}'`,
       `printf '%s\\n' "$$" > '${binary}.started'`,
       `while [[ ! -f '${finish}' ]] && (( SECONDS < 120 )); do /bin/sleep 0.1; done`,
       `[[ -f '${finish}' ]] || exit 4`,
-      '"$FACTORY_DARWIN_BASH" "$FACTORY_HOME/lib/stage-progress.sh" "${args[@]}" SIZE L',
-      '"$FACTORY_DARWIN_BASH" "$FACTORY_HOME/lib/stage-result.sh" "${args[@]}" done "fixture result"',
+      '"$FACTORY_STATUS_BIN" stage-progress "${args[@]}" SIZE L',
+      '"$FACTORY_STATUS_BIN" stage-result "${args[@]}" done "fixture result"',
       '',
     ].join('\n'), { flag: 'wx', mode: 0o700 });
   }
@@ -690,6 +690,9 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     assert.equal(selected.actual?.provider, 'claude');
     assert.ok(selected.actual && restarted.active.actual
       && selected.actual.run.epoch > restarted.active.actual.run.epoch);
+  } catch (error) {
+    console.error('Первая ошибка сценария launch/restart/switch до очистки:', error);
+    throw error;
   } finally {
     const stop = await box.api(`/api/tasks/${task}/stop`, {}, 55_000);
 
