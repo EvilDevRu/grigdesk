@@ -220,6 +220,13 @@
       "description": "Метаданные моделей и уровней раннеров Factory без модельного вызова."
     },
     {
+      "id": "factory-run-usage",
+      "entry": "server/scripts/factoryRunUsage.mts",
+      "entryKind": "script",
+      "exports": [],
+      "description": "Нормализация удержанного потока аналитики Go-раннера."
+    },
+    {
       "id": "qwen-runner",
       "entry": "server/scripts/qwenRunner.mts",
       "entryKind": "main",

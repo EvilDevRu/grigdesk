@@ -69,6 +69,9 @@ type Run struct {
 	Capability                                        string
 	ConfirmRestart                                    func(state.RunIdentity) error
 	RecordRestart                                     func(state.RunIdentity, state.StageRunnerRestart, bool) error
+	Usage                                             *UsageAudit
+	candidateOrdinal                                  int
+	usageReason                                       string
 	context                                           context.Context
 }
 
@@ -120,6 +123,7 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 	}
 	processCtx, finishWatch := run.watchRestart(ctx)
 	defer finishWatch()
+	audit := run.runUsage(provider)
 	var unregister func() error
 	var browserErr, ownerErr error
 	var beforePermit func(*host.ProcessLaunch) error
@@ -169,6 +173,11 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 				return ownerErr
 			}
 		}
+		if audit != nil {
+			if ownerErr = audit.start(owner.Leader); ownerErr != nil {
+				return ownerErr
+			}
+		}
 		if browser != nil {
 			browserErr = browser.start(processCtx, owner)
 			return browserErr
@@ -207,6 +216,11 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 	logs.finishDebug(run.debugResolution(), result.RC)
 	if err := errors.Join(logs.events.Sync(), logs.stderr.Sync()); err != nil {
 		return result, adapterError(74, "не удалось сохранить потоки запуска")
+	}
+	if audit != nil {
+		if err := audit.finish(ctx, logs, result); err != nil {
+			_, _ = fmt.Fprintln(logs.stderr, "factory: журнал потребления:", err)
+		}
 	}
 	if result.OwnedTreeClosed {
 		restart, err := run.Store.PendingStageRunnerRestart(run.Identity)
@@ -284,6 +298,7 @@ type runtimeLogs struct {
 	events, stderr *os.File
 	trace          *os.File
 	debug          state.DebugResolution
+	meta           []byte
 }
 
 func (run Run) openLogs(provider string) (*runtimeLogs, error) {
@@ -295,14 +310,14 @@ func (run Run) openLogs(provider string) (*runtimeLogs, error) {
 		return nil, err
 	}
 	logs := &runtimeLogs{root: root, debug: run.debugResolution()}
-	durable := fmt.Appendf(nil, "SOURCE=runtime\nRUNNER=%s\nRUN_ID=%s\nEPOCH=%d\nDEBUG_LEVEL=%s\nDEBUG_SOURCE=%s\n",
+	logs.meta = fmt.Appendf(nil, "SOURCE=runtime\nRUNNER=%s\nRUN_ID=%s\nEPOCH=%d\nDEBUG_LEVEL=%s\nDEBUG_SOURCE=%s\n",
 		provider, run.Identity.ID, run.Identity.Epoch, logs.debug.Level, logs.debug.Source)
 	file, err := host.OpenAt(root, "meta.env", os.O_WRONLY|os.O_EXCL|os.O_CREATE, 0600, 0)
 	if err != nil {
 		logs.close()
 		return nil, err
 	}
-	_, writeErr := file.Write(durable)
+	_, writeErr := file.Write(logs.meta)
 	if err := errors.Join(writeErr, file.Sync(), file.Close()); err != nil {
 		logs.close()
 		return nil, err

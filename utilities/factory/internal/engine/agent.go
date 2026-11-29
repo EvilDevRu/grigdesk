@@ -49,7 +49,7 @@ func (e execution) runAgent(
 	if err != nil {
 		return cursor, rc, err
 	}
-	request.RecordRestart = e.restartLifecycle(visit)
+	e.traceRunner(visit, &request)
 	startedAt := time.Now()
 	result, err := e.dispatchAgent(ctx, request)
 	if canCloseSpeedRefusal(result, err) {

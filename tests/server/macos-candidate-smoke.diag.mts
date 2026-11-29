@@ -42,7 +42,7 @@ import {
   configureDecisionApi, holdRuntimePinTaskLock, macosRuntimePinFixture, prepareRuntime, seedRuntimePinGate, seedRuntimePinProfileChannel,
 } from '../helpers/macosRuntimePinFixture.mts';
 import {
-  verifyPackagedEngineExternalLease, verifyPackagedEngineStatusChannel, verifyPackagedHttpEngineStop,
+  verifyPackagedEngineExternalLease, verifyPackagedEngineStatusChannel, verifyPackagedEngineUsage, verifyPackagedHttpEngineStop,
 } from '../helpers/macosFactoryEngineAcceptance.mts';
 import { verifyFactoryLaunchRecovery } from '../helpers/macosFactoryDrainAcceptance.mts';
 
@@ -291,6 +291,7 @@ test('Apple Silicon · installed pipeline HTTP lifecycle in Go', { timeout: 360_
   await seedRuntimePinGate(fixture);
   await configureDecisionApi(box, fixture);
   try {
+    await verifyPackagedEngineUsage(fixture);
     await verifyPackagedHttpEngineStop(box, fixture);
   } catch (error) {
     const file = path.join(box.root, 'update/server.log');

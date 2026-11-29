@@ -236,130 +236,69 @@ export async function verifyPackagedEngineExternalLease(fixture: Fixture) {
   assert.deepEqual(JSON.parse(await fs.readFile(records, 'utf8')), []);
 }
 
-/**
- * Готовый runtime usage читает удержанные writer/reader и имя в dirfd.
- * Прежний inode остаётся открытым и после удаления или замены имени.
- */
+/** Проверяет собранный нормализатор Go-раннера с удержанным inode и каталогом. */
 export async function verifyPackagedEngineUsage(fixture: Fixture) {
   const directory = path.join(path.dirname(fixture.workspace), 'usage-run');
   const eventPath = path.join(directory, 'events.jsonl');
-  const output = path.join(directory, 'prepared.json');
-  const context = path.join(directory, 'context.json');
-  const usageDirectory = path.join(directory, 'usage');
-  const script = path.join(fixture.runtime.engineHome, 'lib/runtime-usage.mjs');
+  const script = path.join(fixture.runtime.runtimeRoot, 'server/runtime/helpers/factory-run-usage.mjs');
   const runId = 'fixture-run';
   const { task, attempt } = fixture.identity;
   const suffix = '0'.repeat(32);
-  const model = 'gpt-5.4-sol';
 
   await fs.mkdir(directory, { mode: 0o700 });
-  await fs.writeFile(eventPath, [
+  const raw = [
     '{"type":"thread.started","thread_id":"fixture-thread"}',
     '{"type":"turn.completed","usage":{"input_tokens":100,"cached_input_tokens":60,'
       + '"cache_write_input_tokens":0,"output_tokens":10,"reasoning_output_tokens":3}}',
     '',
-  ].join('\n'), { mode: 0o600 });
+  ].join('\n');
 
-  const writer = await fs.open(eventPath, 'r+');
-  const reader = await fs.open(eventPath, 'r');
+  await fs.writeFile(eventPath, raw, { flag: 'wx', mode: 0o600 });
+  const events = await fs.open(eventPath, 'r+');
   const dir = await fs.open(directory, 'r');
 
   try {
-    const fileStat = await reader.stat({ bigint: true });
-    const dirStat = await dir.stat({ bigint: true });
-    const retained = ({ dev, ino }: { dev: bigint; ino: bigint }) => ({ dev: String(dev), ino: String(ino) });
-    const current = await readDarwinProcessIdentity(process.pid);
-
-    assert.equal(current.state, 'alive');
-    await fs.writeFile(context, JSON.stringify({
+    const context = {
       identity: {
-        taskId: `t${task}`,
-        attemptId: attempt,
-        nodeVisitId: `nv_${suffix}`,
-        nodeExecutionId: `ne_${suffix}`,
-        dispatchId: `d_${suffix}`,
-        runId,
-        epoch: '1',
+        taskId: `t${task}`, attemptId: attempt, nodeVisitId: `nv_${suffix}`,
+        nodeExecutionId: `ne_${suffix}`, dispatchId: `d_${suffix}`, runId, epoch: 1,
       },
-      process: {
-        pid: current.identity.pid,
-        processGroupId: current.identity.pgid,
-        sessionId: current.identity.sid,
-        startTimeTicks: current.identity.starttime,
-      },
-      provider: 'codex',
-      dialect: 'codex-jsonl-v1',
-      resolvedModel: model,
-      requestedModel: model,
-      runKey: 'INSTRUMENT',
-      providerSessionMode: 'fresh',
-      requestedProviderScope: null,
-      parentUsageRef: null,
-      startedAt: '2026-08-19T10:00:00.000Z',
-      quiescedAt: '2026-08-19T10:05:00.000Z',
-      processComplete: true,
-      runnerStartedEventHash: 'a'.repeat(64),
-      usageDirectory,
-      runDirectoryPath: directory,
-      runDirectoryIdentity: retained(dirStat),
-      eventsIdentity: retained(fileStat),
-      statusMode: 'fd',
-      runReason: 'fixture',
-      runnerVersion: '0.166.0',
-      rc: 0,
-    }), { flag: 'wx', mode: 0o600 });
+      provider: 'codex', model: 'gpt-5.4-sol', directory,
+      startedAt: '2026-08-19T10:00:00.000Z', finishedAt: '2026-08-19T10:05:00.000Z',
+      processComplete: true, startedEventHash: 'a'.repeat(64),
+    };
+    const normalize = () => spawnSync(fixture.runtime.node, [script, JSON.stringify(context)], {
+      cwd: directory, env: fixture.env, encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe', events.fd, dir.fd], timeout: 20_000,
+    });
+    const first = normalize();
 
-    const run = (command: string, ...args: string[]) => spawnSync(fixture.runtime.node,
-      [script, command, context, ...args], {
-        cwd: directory,
-        env: fixture.env,
-        encoding: 'utf8',
-        stdio: [
-          'ignore', 'pipe', 'pipe', 'ignore', 'ignore', 'ignore', 'ignore', reader.fd, writer.fd, dir.fd,
-        ],
-        timeout: 20_000,
-      });
-    const initial = run('meta', 'initial');
+    assert.equal(first.status, 0, first.stderr);
+    const measured = JSON.parse(first.stdout);
 
-    assert.equal(initial.status, 0, initial.stderr);
-    assert.match(await fs.readFile(path.join(directory, 'meta.env'), 'utf8'), /^RUN_ID=fixture-run$/mu);
-
-    const prepared = run('prepare');
-
-    assert.equal(prepared.status, 0, prepared.stderr);
-    assert.equal(JSON.parse(prepared.stdout).normalization.completeness, 'complete');
-    await fs.writeFile(output, prepared.stdout, { flag: 'wx', mode: 0o600 });
-
-    const published = run('publish', output);
-
-    assert.equal(published.status, 0, published.stderr);
-    assert.equal(JSON.parse(published.stdout).tokenSummary.uncachedInput, '40');
-
-    const final = run('meta', 'final', output, 'ok');
-
-    assert.equal(final.status, 0, final.stderr);
-    assert.match(await fs.readFile(path.join(directory, 'meta.env'), 'utf8'), /^USAGE_COMPLETE=1$/mu);
-
-    const document = path.join(usageDirectory, `${runId}.json`);
-    const documentBytes = await fs.readFile(document);
-
+    assert.equal(measured.runId, runId);
+    assert.equal(measured.observedProviderScope, 'fixture-thread');
+    assert.equal(measured.completeness, 'complete');
+    assert.equal(measured.tokenSummary.uncachedInput, '40');
+    assert.equal(measured.sourceFingerprint.sha256, sha256(raw));
+    assert.equal(normalize().stdout, first.stdout);
     await fs.rename(eventPath, `${eventPath}.retained`);
 
-    const missing = run('prepare');
+    const missing = normalize();
 
     assert.equal(missing.status, 78);
-    assert.match(missing.stderr, /\[FACTORY_ERROR=eventsPathMissing\]/u);
+    assert.match(missing.stderr, /FACTORY_USAGE_ERROR=eventsPathMissing/u);
     await fs.writeFile(eventPath, 'replacement stays unchanged\n', { flag: 'wx', mode: 0o600 });
 
-    const replaced = run('prepare');
+    const replaced = normalize();
 
     assert.equal(replaced.status, 78);
-    assert.match(replaced.stderr, /\[FACTORY_ERROR=eventsIdentityMismatch\]/u);
+    assert.match(replaced.stderr, /FACTORY_USAGE_ERROR=eventsIdentityMismatch/u);
     assert.equal(replaced.stdout, '');
     assert.equal(await fs.readFile(eventPath, 'utf8'), 'replacement stays unchanged\n');
-    assert.deepEqual(await fs.readFile(document), documentBytes);
+    assert.equal(await fs.readFile(`${eventPath}.retained`, 'utf8'), raw);
   } finally {
-    await Promise.all([dir.close(), reader.close(), writer.close()]);
+    await Promise.all([dir.close(), events.close()]);
   }
 }
 
@@ -441,10 +380,21 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
 
   for (const [binary, name, version, output] of [
     [codex, '@openai/codex', '0.166.0', 'codex-cli 0.166.0'],
-    [claude, '@anthropic-ai/claude-code', '2.1.80', '2.1.80 (Claude Code)'],
+    [claude, '@anthropic-ai/claude-code', '2.1.220', '2.1.220 (Claude Code)'],
   ] as const) {
     const invocation = binary === codex ? 'exec' : '-p';
     const command = path.basename(binary);
+    const rows = binary === codex ? [
+      { type: 'thread.started', thread_id: 'fixture-codex' },
+      { type: 'turn.completed', usage: { input_tokens: 100, cached_input_tokens: 60, cache_write_input_tokens: 0,
+        output_tokens: 10, reasoning_output_tokens: 3 } },
+    ] : [
+      { type: 'system', subtype: 'init', session_id: 'fixture-claude', claude_code_version: '2.1.220' },
+      { type: 'result', subtype: 'success', session_id: 'fixture-claude', modelUsage: {
+        'claude-opus-4-6': { inputTokens: 40, outputTokens: 10, cacheReadInputTokens: 60,
+          cacheCreationInputTokens: 0, costUSD: 0, provider: 'firstParty' },
+      } },
+    ];
 
     await fs.mkdir(path.dirname(binary), { recursive: true, mode: 0o700 });
     await fs.writeFile(path.join(packages, name, 'package.json'), JSON.stringify({
@@ -476,6 +426,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       `printf '%s\\n' "$$" > '${binary}.started'`,
       `while [[ ! -f '${finish}' ]] && (( SECONDS < 120 )); do /bin/sleep 0.1; done`,
       `[[ -f '${finish}' ]] || exit 4`,
+      `printf '%s\\n' ${rows.map((row) => `'${JSON.stringify(row)}'`).join(' ')}`,
       '"$FACTORY_STATUS_BIN" stage-progress "${args[@]}" SIZE L',
       '"$FACTORY_STATUS_BIN" stage-result "${args[@]}" done "fixture result"',
       '',
@@ -557,7 +508,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     const leader = await readDarwinProcessIdentity(binding.pid);
 
     return leader.state === 'alive' && leader.identity.starttime === binding.starttime
-      ? { tool: observed.identity, leader: leader.identity } : null;
+      ? { tool: observed.identity, leader: leader.identity, runId: binding.runId, provider: binding.runner } : null;
   }
 
   try {
@@ -790,6 +741,26 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       return /^INSTRUMENT=done$/mu.test(projection) && /^SIZE=L$/mu.test(projection)
         && session.state === 'dead' || null;
     }, 'mac_engine_result_not_committed', 45_000);
+
+    const lifecycle = path.join(fixture.identity.controlRoot, 'protocol-v2/tasks', `t${task}`,
+      'attempts', attempt, 'lifecycle');
+    const bytes = await fs.readFile(path.join(lifecycle, 'usage', `${child.runId}.json`), 'utf8');
+    const document = JSON.parse(bytes);
+    const segments = path.join(lifecycle, 'segments');
+    const journal = await Promise.all((await fs.readdir(segments)).map((entry) =>
+      fs.readFile(path.join(segments, entry), 'utf8')));
+    const events = journal.flatMap((segment) => segment.trimEnd().split('\n').filter(Boolean)
+      .map((line) => JSON.parse(line)));
+    const receipt = events.findLast(({ kind, runId }) => kind === 'runner_usage_recorded' && runId === child.runId);
+    const meta = await fs.readFile(path.join(fixture.identity.stateRoot, 'logs/runs', `t${task}`,
+      'INSTRUMENT', child.runId, 'meta.env'), 'utf8');
+
+    assert.equal(document.runId, child.runId);
+    assert.equal(document.provider, child.provider);
+    assert.equal(document.completeness, 'complete');
+    assert.equal(document.tokenSummary.uncachedInput, '40');
+    assert.equal(receipt?.details.documentSha256, sha256(bytes));
+    assert.match(meta, /^USAGE_COMPLETE=1$/mu);
   } finally {
     const stopped = await box.api(`/api/tasks/${task}/stop`, {}, 55_000);
 
