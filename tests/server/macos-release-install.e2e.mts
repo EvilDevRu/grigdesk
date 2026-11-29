@@ -97,10 +97,10 @@ async function waitForApplyWorkerExit(box: Box) {
 }
 
 /**
- * Посылает обычный App Quit только процессу своей установки через AppKit.
- * Номер процесса и физический executable проверяются перед отправкой.
+ * Отправляет App Quit или закрывает лист предупреждения клавишей Return.
+ * Номер процесса и физический executable своей установки проверяются перед действием.
  */
-async function requestAppQuit(owner: DesktopOwner) {
+async function appKitWindowAction(owner: DesktopOwner, action: 'quit' | 'dismiss-warning') {
   assert.equal(await updateProcessAlive(owner), true);
   await execute('/usr/bin/osascript', ['-l', 'JavaScript', '-e', `
     ObjC.import('AppKit');
@@ -109,9 +109,17 @@ async function requestAppQuit(owner: DesktopOwner) {
       if (!app || app.terminated || ObjC.unwrap(app.executableURL.path) !== argv[1]) {
         throw new Error('candidate_window_owner_changed');
       }
-      if (!app.terminate) throw new Error('candidate_window_quit_not_dispatched');
+      if (argv[2] === 'dismiss-warning') {
+        ObjC.import('CoreGraphics');
+        const source = $.CGEventSourceCreate($.kCGEventSourceStatePrivate);
+        const pid = Number(argv[0]);
+        $.CGEventPostToPid(pid, $.CGEventCreateKeyboardEvent(source, 36, true));
+        $.CGEventPostToPid(pid, $.CGEventCreateKeyboardEvent(source, 36, false));
+      } else if (!app.terminate) {
+        throw new Error('candidate_window_quit_not_dispatched');
+      }
     }
-  `, String(owner.pid), owner.executable], { timeout: 15_000 });
+  `, String(owner.pid), owner.executable, action], { timeout: 15_000 });
 }
 
 test('Проверка готового macOS кандидата', { timeout: 4_200_000 }, async (t) => {
@@ -340,7 +348,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
        */
       async function requestClose(expectExit = false) {
         if (action === 'app-quit') {
-          await requestAppQuit(owner);
+          await appKitWindowAction(owner, 'quit');
 
           return;
         }
@@ -378,6 +386,10 @@ test('Проверка готового macOS кандидата', { timeout: 4_
         assert.equal((await box.api('/api/system/runtime-identity')).body.instanceId, before.instanceId);
       } finally {
         await fs.rename(saved, control);
+      }
+
+      if (action === 'app-quit') {
+        await appKitWindowAction(owner, 'dismiss-warning');
       }
 
       await requestClose(true);
