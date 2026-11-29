@@ -606,7 +606,6 @@ export function stageAutoCompactEnv(
  * Код и человеческая причина одинаковы у синхронной и transient веток запуска.
  */
 export function runtimeLaunchFailure(error: unknown): RouteFailure {
-  console.error('native route error', error);
   const tool = macEngineDependency(error);
 
   if (tool) {
@@ -617,7 +616,7 @@ export function runtimeLaunchFailure(error: unknown): RouteFailure {
     };
   }
 
-  const code = (error as NodeJS.ErrnoException | null)?.code ?? 'factory_runtime_pin_invalid';
+  const code = (error as { code?: unknown } | null)?.code;
 
   if (code === 'factory_runtime_pin_migration_pending') {
     return {
@@ -634,7 +633,7 @@ export function runtimeLaunchFailure(error: unknown): RouteFailure {
   }
 
   return {
-    error: code.startsWith('factory_runtime_') ? code : 'factory_runtime_pin_invalid',
+    error: typeof code === 'string' && code.startsWith('factory_runtime_') ? code : 'factory_runtime_pin_invalid',
     message: 'Закреплённый runtime попытки недоступен или несовместим',
   };
 }
@@ -808,7 +807,7 @@ export function routeFailure(output: string | null | undefined): RouteFailure | 
   if (/^FACTORY_ERROR=unsupported_macos_profile HOOK=agent_control\r?$/mu.test(text)) {
     return {
       error: 'unsupported_macos_profile',
-      message: 'Профилю с каналом управления требуется profile_agent_control_darwin_v1 на macOS.',
+      message: 'Текущий движок не поддерживает канал управления этого профиля на macOS.',
     };
   }
 

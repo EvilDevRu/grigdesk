@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { routePathArgs, runRouteEngine } from './factoryRouteCli.ts';
-import type { RouteConfig } from './factoryRouteCli.ts';
+import type { RouteConfig, RouteFailure } from './factoryRouteCli.ts';
 import {
   decodeStageRunnerApply, decodeStageRunnerIdentity, decodeStageRunnerOptions, stageRunnerSelectionError,
 } from '../../../shared/pipeline/stageRunnerSettings.ts';
@@ -17,7 +17,7 @@ export class StageRunnerCommandError extends Error {
 
   readonly timedOut: boolean;
 
-  constructor(code: number, message: string, timedOut = false) {
+  constructor(code: number, message: string, timedOut = false, readonly failure: RouteFailure | null = null) {
     super(message);
     this.code = code;
     this.timedOut = timedOut;
@@ -87,7 +87,7 @@ export class FactoryRunnerControl {
     const result = await runRouteEngine(this.routeConfig, args);
 
     if (!result.ok) {
-      throw new StageRunnerCommandError(result.code, result.stderr || result.message, result.timedOut);
+      throw new StageRunnerCommandError(result.code, result.stderr || result.message, result.timedOut, result.failure);
     }
 
     return decodeStageRunnerOptions(JSON.parse(result.stdout));
