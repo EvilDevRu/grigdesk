@@ -241,6 +241,13 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
 
     throw error;
   }) : null;
+  const childEnv = { ...process.env };
+
+  if (darwin && process.env.FACTORY_RUN_TASK && process.env.FACTORY_STATUS_MODE === 'request'
+    && process.env.FACTORY_STATUS_ENGINE_PROTOCOL === 'go-v1') {
+    delete childEnv.FACTORY_CONTROL_ROOT;
+  }
+
   const held = darwin && childOwnsSession;
 
   if (held && Array.isArray(stdio)) {
@@ -252,7 +259,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
 
   const child = spawn(held ? setsid : command, held ? ['--permit-fd', '9', '--', command, ...args] : args, {
     stdio,
-    env: process.env,
+    env: childEnv,
     detached: !darwin && childOwnsSession,
   });
   const closed = new Promise<number>((resolve) => {

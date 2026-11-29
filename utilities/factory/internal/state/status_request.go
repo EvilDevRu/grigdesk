@@ -86,6 +86,16 @@ func (s Store) QueueStatus(id RunIdentity, dir string, input StatusSubmission) (
 // ConsumeStatusRequests принимает валидные запросы с capability хоста.
 // Уже принятый terminal имеет совместимый код 75 и удаляется из очереди.
 func (s Store) ConsumeStatusRequests(id RunIdentity, token string) (int, error) {
+	return s.consumeStatusRequests(id, token, false)
+}
+
+// ConsumeStatusProgress публикует только прогресс уже допущенного запуска.
+// Terminal ждёт подтверждённого выхода дерева, занятый lock ждёт нового обхода.
+func (s Store) ConsumeStatusProgress(id RunIdentity, token string) (int, error) {
+	return s.consumeStatusRequests(id, token, true)
+}
+
+func (s Store) consumeStatusRequests(id RunIdentity, token string, progressOnly bool) (int, error) {
 	root, err := s.openStatusRequests(id)
 	if errors.Is(err, os.ErrNotExist) {
 		return 0, nil
@@ -98,6 +108,7 @@ func (s Store) ConsumeStatusRequests(id RunIdentity, token string) (int, error) 
 	if err != nil {
 		return 74, err
 	}
+	removed := false
 	for _, file := range files {
 		if !file.Type().IsRegular() || !strings.HasSuffix(file.Name(), ".request") {
 			continue
@@ -113,9 +124,12 @@ func (s Store) ConsumeStatusRequests(id RunIdentity, token string) (int, error) 
 		if err != nil {
 			return 74, err
 		}
+		if progressOnly && request.Result != "" {
+			break
+		}
 		var rc int
 		if request.Result == "" {
-			rc, err = s.ApplyRunProgress(id, token, request.Progress)
+			rc, err = s.applyRunProgress(id, token, request.Progress, progressOnly)
 		} else {
 			rc, err = s.ApplyRunResult(id, token, request.Result, request.Comment, request.Verdict)
 		}
@@ -125,9 +139,12 @@ func (s Store) ConsumeStatusRequests(id RunIdentity, token string) (int, error) 
 		if err := root.Remove(file.Name()); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return 74, err
 		}
+		removed = true
 	}
-	if err := host.SyncDirectory(root, "."); err != nil {
-		return 74, err
+	if !progressOnly || removed {
+		if err := host.SyncDirectory(root, "."); err != nil {
+			return 74, err
+		}
 	}
 	return 0, nil
 }

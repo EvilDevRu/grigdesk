@@ -80,6 +80,7 @@ type invocation struct {
 	deferred         bool
 	wireHome         string
 	configureBrowser func(context.Context, *host.ProcessLaunch, *browserScope) error
+	captureLogs      func(*runtimeLogs) error
 }
 
 // invoke создаёт verified meta и направляет stderr CLI в run.Dir/stderr.log.
@@ -88,6 +89,7 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 	if err := run.checkPhysical(call); err != nil {
 		return host.ProcessResult{}, adapterError(4, err.Error())
 	}
+	wrapped := run.External != nil && call.path == run.External.Bin
 	call.path, call.args = run.External.command(call.path, call.args)
 	logs, err := run.openLogs(provider)
 	if err != nil {
@@ -104,6 +106,10 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 		files = []*os.File{nil, nil, nil, nil, token}
 	}
 	env = append(run.External.withEnvironment(env), call.env...)
+	if runtime.GOOS == "darwin" && wrapped && call.deferred {
+		// The trusted lease helper reads ownership before launching the CLI.
+		env = append(env, "FACTORY_CONTROL_ROOT="+run.Store.ControlDir)
+	}
 	ctx := run.context
 	if ctx == nil {
 		ctx = context.Background()
@@ -169,22 +175,26 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 		}
 		return confirmRestart()
 	}
-	defer func() {
-		if unregister != nil {
-			_ = unregister()
-		}
-	}()
 	var destination io.Writer = logs.events
 	var wire *kimiWire
 	if call.wireHome != "" {
 		wire = startKimiWire(destination, call.wireHome)
 		destination = wire
 	}
+	stopProgress := func() {}
+	if call.deferred {
+		stopProgress = run.watchStatusProgress(processCtx)
+	}
 	result := host.RunProcess(processCtx, host.Process{
 		Path: call.path, Args: call.args, Dir: call.cwd, Env: env, Files: files,
 		Stdin: stdin, StdoutSink: destination, StderrSink: logs.stderr,
 		Timeout: run.Timeout, Limit: 128 * 1024, Owned: true, RecordOwner: recordOwner, BeforePermit: beforePermit,
 	})
+	stopProgress()
+	// На Darwin запись нужна серверу для владения сессией после сбоя оркестратора.
+	if unregister != nil && (runtime.GOOS != "darwin" || result.OwnedTreeClosed) {
+		defer func() { _ = unregister() }()
+	}
 	if wire != nil {
 		wire.close()
 	}
@@ -216,6 +226,11 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 				return result, &AdapterError{Code: 130, Detail: "запрошен перезапуск этапа", Restart: restart}
 			}
 		}
+		if call.captureLogs != nil {
+			if err := call.captureLogs(logs); err != nil {
+				return result, adapterError(74, err.Error())
+			}
+		}
 	}
 	if call.deferred && result.RC == 0 {
 		if rc, err := run.Store.ConsumeStatusRequests(run.Identity, run.Capability); err != nil {
@@ -223,6 +238,31 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 		}
 	}
 	return result, nil
+}
+
+// watchStatusProgress применяет промежуточные заявки, пока действует та же эпоха.
+// Join отделяет единственного читателя промежуточных заявок от финального прохода.
+func (run Run) watchStatusProgress(ctx context.Context) func() {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(300 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				// Занятый lock или уже закрытая эпоха не останавливают владельца.
+				_, _ = run.Store.ConsumeStatusProgress(run.Identity, run.Capability)
+			}
+		}
+	}()
+	return func() {
+		cancel()
+		<-done
+	}
 }
 
 func (run Run) checkPhysical(call invocation) error {
@@ -267,7 +307,7 @@ func (run Run) openLogs(provider string) (*runtimeLogs, error) {
 		logs.close()
 		return nil, err
 	}
-	flags := os.O_WRONLY | os.O_APPEND | os.O_EXCL | os.O_CREATE
+	flags := os.O_RDWR | os.O_APPEND | os.O_EXCL | os.O_CREATE
 	logs.events, err = host.OpenAt(root, "events.jsonl", flags, 0600, 0)
 	if err == nil {
 		logs.stderr, err = host.OpenAt(root, "stderr.log", flags, 0600, 0)

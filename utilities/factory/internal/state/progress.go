@@ -31,10 +31,14 @@ func ValidateRunProgress(stage string, updates []ProjectionField) error {
 // ApplyRunProgress меняет разрешённые поля проекции действующего запуска.
 // Право и terminal состояние берутся из control записи под lock.
 func (s Store) ApplyRunProgress(id RunIdentity, token string, updates []ProjectionField) (int, error) {
+	return s.applyRunProgress(id, token, updates, false)
+}
+
+func (s Store) applyRunProgress(id RunIdentity, token string, updates []ProjectionField, nonblocking bool) (int, error) {
 	if err := ValidateRunProgress(id.Stage, updates); err != nil {
 		return 2, err
 	}
-	handle, rc, err := s.openRun(id, true)
+	handle, rc, err := s.lockRun(id, true, nonblocking)
 	if err != nil {
 		return rc, err
 	}

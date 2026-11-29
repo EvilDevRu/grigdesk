@@ -452,6 +452,7 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
   await fs.mkdir(configRoot, { mode: 0o700 });
   await fs.appendFile(path.join(box.dataHome, '.env'), [
     '',
+    'SHELL=/bin/bash',
     `GRIGDESK_CODEX_BIN=${codex}`,
     `GRIGDESK_CLAUDE_BIN=${claude}`,
     `FACTORY_CONFIG_ROOT=${configRoot}`,

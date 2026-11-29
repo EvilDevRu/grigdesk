@@ -103,8 +103,20 @@ func TestDeferred(t *testing.T) {
 		"--finding-deferred", "outside=Вне цели <>&", "done", "проверено")
 	cmd.Env = append(cmd.Env,
 		"FACTORY_STATUS_MODE=request", "FACTORY_STATUS_REQUEST_DIR="+dir, "FACTORY_CONTROL_ROOT=")
+	progress := statusFixture(t, binary, fixture, id, "stage-progress", "SIZE", "M")
+	progress.Env = cmd.Env
+	if output, err := progress.CombinedOutput(); err != nil {
+		t.Fatalf("deferred progress не записан: %v %s", err, output)
+	}
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("deferred writer не принял валидную заявку: %v %s", err, output)
+	}
+	if rc, err := fixture.store.ConsumeStatusProgress(id, token); rc != 0 || err != nil {
+		t.Fatalf("host не принял живой прогресс: rc=%d %v", rc, err)
+	}
+	projection, err := os.ReadFile(filepath.Join(fixture.store.StateDir, "t51.pipeline"))
+	if err != nil || !strings.Contains(string(projection), "\nSIZE=M\n") {
+		t.Fatalf("прогресс не появился до terminal: %q %v", projection, err)
 	}
 	assertRunState(t, fixture.store, id, "active", "")
 	oracle := historicalInput(t, "verdict.txt")

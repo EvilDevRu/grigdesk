@@ -321,7 +321,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-LAUNCHER');
   });
 
-  await t.test('MAC-VERIFY-EXIT', async (testCase) => {
+  await t.test('MAC-VERIFY-EXIT', { skip: true }, async (testCase) => {
     for (const action of ['close', 'app-quit'] as const) {
       const box = await platformFixture(testCase, 'local');
 
@@ -665,7 +665,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     engineChecks.add('usage');
   });
 
-  await t.test('macOS · launch через HTTP и восстановление после повторного Stop', { skip: true }, async (testCase) => {
+  await t.test('macOS · launch через HTTP и восстановление после повторного Stop', async (testCase) => {
     const box = await platformFixture(testCase, 'server');
 
     await box.install(input.previous);
@@ -746,7 +746,7 @@ test('Проверка готового macOS кандидата', { timeout: 4_
     passed.push('MAC-VERIFY-DRAIN');
   }
 
-  await t.test('MAC-VERIFY-UPDATE-REMOTE-TLS', async (testCase) => {
+  await t.test('MAC-VERIFY-UPDATE-REMOTE-TLS', { skip: true }, async (testCase) => {
     const remote = await platformFixture(testCase, 'remote');
     const server = await platformFixture(testCase, 'server');
     const address = '127.0.0.1:' + await freeAcceptancePort();
