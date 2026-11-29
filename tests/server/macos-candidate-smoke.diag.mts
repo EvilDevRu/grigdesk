@@ -39,12 +39,43 @@ test('Apple Silicon · signed server start, runtime identity and stop', async (t
 });
 
 import {
-  configureDecisionApi, macosRuntimePinFixture, prepareRuntime, seedRuntimePinGate,
+  configureDecisionApi, holdRuntimePinTaskLock, macosRuntimePinFixture, prepareRuntime, seedRuntimePinGate,
 } from '../helpers/macosRuntimePinFixture.mts';
 import {
   verifyPackagedEngineExternalLease, verifyPackagedEngineStatusChannel,
 } from '../helpers/macosFactoryEngineAcceptance.mts';
 import { verifyFactoryLaunchRecovery } from '../helpers/macosFactoryDrainAcceptance.mts';
+
+test('Apple Silicon · installed server reads the seeded factory gate identity', async (t) => {
+  const box = await platformFixture(t, 'server');
+  await box.install(process.env.GRIGDESK_DIAG_CANDIDATE_DIR!);
+  const pointer = await box.state('current.json');
+  const binary = path.join(box.root, pointer.server, 'bin/grigdesk-server');
+  const { runtimeRoot, packageId } = await prepareRuntime(box, binary);
+  const directory = await fs.mkdtemp(path.join(box.homeRoot, 'gate-identity-'));
+  const fixture = await macosRuntimePinFixture(directory, runtimeRoot, packageId, 'gate');
+  const { expectedMobile } = await seedRuntimePinGate(fixture);
+  await configureDecisionApi(box, fixture);
+  await box.ctl(['server', 'start', '--wait']);
+
+  const { task, attempt, profile, controlRoot } = fixture.identity;
+  const state = await box.api('/api/tasks/' + task + '/mobile-state');
+  assert.equal(state.status, 200, JSON.stringify(state.body));
+  console.log('Fixture identity', JSON.stringify({ expectedMobile, observed: state.body.identity }));
+  assert.deepEqual(state.body.identity, expectedMobile);
+  const lock = path.join(controlRoot, 'protocol-v2/orchestrators', 't' + task + '.lock');
+  const release = await holdRuntimePinTaskLock(t, fixture, lock);
+
+  try {
+    const result = await box.api('/api/tasks/' + task + '/gate/GATE_PLAN/approve', {
+      attempt, profile, expectedMobile,
+    });
+    assert.equal(result.status, 409, JSON.stringify(result.body));
+    assert.equal(result.body.error, 'release_drain_busy', JSON.stringify(result.body));
+  } finally {
+    await release();
+  }
+});
 
 for (const probe of ['status', 'external-lease', 'bootstrap'] as const) {
   test('Apple Silicon · packaged factory ' + probe, async (t) => {
