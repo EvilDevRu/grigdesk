@@ -1,8 +1,10 @@
 import type { IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import os from 'node:os';
 import type { Plugin } from 'vite';
 
 import { windowKeyPath } from '../../shared/desktop/windowKeyPath.ts';
+import { dataHome } from '../../shared/runtime/dataHome.ts';
 import { readWindowKey } from '../../desktop/src/autoLogin.ts';
 import { createUpstream } from '../../desktop/src/pipe/upstream.ts';
 import { json } from '../../desktop/src/pipe/pipeServer.ts';
@@ -68,6 +70,8 @@ export default function localApiPlugin(options: {
         env: options.env,
         uid: process.getuid?.(),
         port: options.port,
+        darwinDataHome: process.platform === 'darwin'
+          ? dataHome({ env: options.env, home: os.homedir() }) : undefined,
       });
       const upstream = createUpstream({
         address: `http://127.0.0.1:${options.port}`,

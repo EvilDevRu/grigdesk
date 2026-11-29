@@ -65,10 +65,15 @@ test('DW-K1: путь явный либо runtime', () => {
     port: 65535,
   }), '/run/user/1234/grigdesk/window-key-65535');
 
+  const darwin = { ...input, darwinDataHome: '/Users/runner/.grigdesk' };
+
+  assert.equal(windowKeyPath(darwin), '/Users/runner/.grigdesk/state/window-auth/window-key-28140');
+  assert.equal(windowKeyPath({ ...darwin, darwinDataHome: 'relative' }), null);
+
   const runtime = { XDG_RUNTIME_DIR: '/tmp/own-runtime' };
 
   assert.equal(windowKeyPath({
-    ...input,
+    ...darwin,
     env: runtime,
   }), '/tmp/own-runtime/grigdesk/window-key-28140');
   assert.equal(windowKeyPath({

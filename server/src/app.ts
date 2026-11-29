@@ -1150,6 +1150,7 @@ async function build(desktopParent: DesktopParent | null) {
       env: process.env,
       uid: windowKeyOwnerUid(),
       port: config.port,
+      darwinDataHome: process.platform === 'darwin' ? config.dataHome : undefined,
     }));
   }
 

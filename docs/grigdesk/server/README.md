@@ -91,7 +91,7 @@
 - [Удалённый доступ через посредника и его wire-протокол](../mobile/relay-deploy.md#wire-протокол-посредника) —
   основной HTTP остаётся на loopback; клиентский TLS-вход включается отдельно.
 - [Авторизация и CLI-токен](authentication-and-cli-token.md)
-- [Ключ локального окна: публикация после listen, UID на Android и обмен на сессию](window-key.md)
+- [Ключ локального окна: пути Linux и macOS, UID на Android и обмен на сессию](window-key.md)
 - [Программная правка .env — только через общий писатель lib/envFile.ts](env-file-writer.md)
 - [Обслуживание общего Harness в карточках и переход с внешней копии](deepseek-binary-install.md)
 - [Каталог Harness: GitHub Release, SHA-256, допуск GLM, счётчик загрузки и тайм-аут](deepseek-distribution-source.md)

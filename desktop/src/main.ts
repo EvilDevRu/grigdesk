@@ -39,6 +39,7 @@ import path from 'node:path';
 import { delayWithAbort } from '../../shared/lib/delay.ts';
 
 import { probeGrigDesk } from '../../shared/runtime/grigDeskReadiness.ts';
+import { dataHome } from '../../shared/runtime/dataHome.ts';
 import { desktopUserAgent } from '../../shared/desktop/desktopWindowContract.ts';
 import { createSettingsRequest } from './settingsRequest.ts';
 import { createWindowControls } from './windowControls.ts';
@@ -1404,10 +1405,12 @@ async function prepare(signal: AbortSignal): Promise<void> {
         return current?.origin === profile.address && current.child.connected ? current.key : '';
       }
 
+      const env = runtime?.env ?? process.env;
       const file = windowKeyPath({
-        env: runtime?.env || process.env,
+        env,
         uid: process.getuid?.(),
         port: localPort(profile.address),
+        darwinDataHome: process.platform === 'darwin' ? dataHome({ env, home: os.homedir() }) : undefined,
       });
 
       return await readWindowKey(file) || '';
