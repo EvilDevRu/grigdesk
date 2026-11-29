@@ -80,16 +80,18 @@ export async function stopDarwinOrchestrator(controlRoot: string, task: string,
     while (!signal.aborted) {
       const after = await inspect();
 
-      if (after.orchestrator === 'unknown' || after.runner === 'unknown'
-        || after.finalization === 'unknown'
-        || after.launch && after.launch.launchId !== bound.launch.launchId) {
+      if (after.launch && after.launch.launchId !== bound.launch.launchId
+        || after.identity && bound.identity && (after.identity.attempt !== bound.identity.attempt
+          || after.identity.profile !== bound.identity.profile)) {
         return unknown;
       }
 
-      if (after.orchestrator === 'dead' && after.runner === 'dead') {
+      if (after.orchestrator === 'dead' && after.runner === 'dead' && after.finalization !== 'unknown') {
         return await finishStop(after, inspect, finalize, 'stopped');
       }
 
+      // После TERM дочерний Go может выйти до записи финализации pin helper.
+      // Следующий снимок нужен для ACK; повторный сигнал здесь не посылается.
       await pause(200, undefined, { signal });
     }
   } catch (error) {
