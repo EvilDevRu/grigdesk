@@ -27,7 +27,7 @@
 - [Подтверждение TLS-привязки, готовность relay и диагностика отказов](phone-pairing-confirmation.md)
 - [Управляемый direct-вход, PHONE:2 и общий client relay](phone-access.md)
 - [Первый импорт папки данных, синхронный граф и отдельный поиск CLI/AppImage](early-data-home-imports.md)
-- [Shell-установщик, офлайн-ZIP и .deb для Linux x64, кандидат Apple Silicon и доверие dist](lightweight-installer.md)
+- [Shell-установщик, офлайн-ZIP и .deb для Linux x64, пути установки Apple Silicon и доверие dist](lightweight-installer.md)
 - [Локальная сборка Windows x64 из Linux, офлайн-установка Windows x64 и ARM64 и приёмка](windows-offline-installation.md)
 - [Darwin: повтор полного снимка по эффективному UID, владение задачами и допуск обновления](darwin-process-identity.md)
 - [История автономного установщика: потоковый хвост архивов, ограничение postject и проверка ELF](installer-archive-tail.md)

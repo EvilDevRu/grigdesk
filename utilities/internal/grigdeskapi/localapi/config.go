@@ -43,7 +43,7 @@ func ResolveConnection(env map[string]string, io ConfigIO) (Connection, error) {
 	if home == "" {
 		home = io.GetHome()
 	}
-	root, err := dataHome(env["GRIGDESK_HOME"], home)
+	root, err := ResolveDataHome(env["GRIGDESK_HOME"], home)
 	if err != nil {
 		return Connection{}, err
 	}
@@ -110,9 +110,9 @@ func checkToken(token string) error {
 	return nil
 }
 
-// dataHome проверяет алфавит и сегменты исходного пути до нормализации.
+// ResolveDataHome проверяет алфавит и сегменты исходного пути до нормализации.
 // Иначе файловая система могла бы скрыть запрещённые сегменты . или ...
-func dataHome(override, home string) (string, error) {
+func ResolveDataHome(override, home string) (string, error) {
 	const message = "GRIGDESK_HOME должен быть абсолютным путём из латинских букв, цифр и символов " +
 		". _ + - / @ , = : — получено: "
 	root := override

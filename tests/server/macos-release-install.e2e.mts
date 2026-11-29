@@ -189,7 +189,8 @@ test('Проверка готового macOS кандидата', { timeout: 4_
       [alias, path.join(program, 'nested')],
     ] as const) {
       await assert.rejects(box.install(input.candidate, { dataHome: data, root }),
-        (error) => /absolut|абсолютн|папка данных|Invalid argument|вложен/iu.test(errorText(error)));
+        (error) => /installation_input_invalid|absolut|абсолютн|папка данных|Invalid argument|вложен/iu
+          .test(errorText(error)), `Пути должны быть отвергнуты ${data} и ${root}`);
       await assert.rejects(fs.lstat(root + '.installing.json'), { code: 'ENOENT' });
       await assert.rejects(fs.lstat(path.join(root, 'current.json')), { code: 'ENOENT' });
       await assert.rejects(fs.lstat(path.join(box.bin, 'grigdesk')), { code: 'ENOENT' });

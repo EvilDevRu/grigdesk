@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 
+	"grigdesk.local/tools/utilities/internal/grigdeskapi/localapi"
 	"grigdesk.local/tools/utilities/internal/installation"
 )
 
@@ -105,10 +106,16 @@ func ParseOptions(argv []string) (Options, error) {
 			return Options{}, errors.New("installation_input_invalid")
 		}
 	}
-	for _, separate := range []string{options.DataHome, options.UserData, options.BinDir, options.AppsDir, options.UnitDir} {
-		if separate == options.Root || strings.HasPrefix(separate, options.Root+"/") {
-			return Options{}, errors.New("installation_input_invalid")
+	if runtime.GOOS == "darwin" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return Options{}, err
 		}
+		if err := validateDarwinPaths(options, home); err != nil {
+			return Options{}, err
+		}
+	} else if err := validateSeparatePaths(options, false); err != nil {
+		return Options{}, err
 	}
 	if options.Mode == "local" {
 		data := os.Getenv("XDG_DATA_HOME")
@@ -125,6 +132,36 @@ func ParseOptions(argv []string) (Options, error) {
 		}
 	}
 	return options, nil
+}
+
+// validateDarwinPaths отклоняет пересечения до создания путей, в том числе при
+// разных вариантах регистра для ещё не существующих имён на APFS.
+func validateDarwinPaths(options Options, home string) error {
+	if _, err := localapi.ResolveDataHome(options.DataHome, home); err != nil {
+		return err
+	}
+	root := strings.ToLower(options.Root)
+	data := strings.ToLower(options.DataHome)
+	if strings.EqualFold(options.DataHome, filepath.Clean(home)) || strings.HasPrefix(root, data+"/") {
+		return errors.New("installation_input_invalid")
+	}
+	return validateSeparatePaths(options, true)
+}
+
+func validateSeparatePaths(options Options, ignoreCase bool) error {
+	root := options.Root
+	if ignoreCase {
+		root = strings.ToLower(root)
+	}
+	for _, separate := range []string{options.DataHome, options.UserData, options.BinDir, options.AppsDir, options.UnitDir} {
+		if ignoreCase {
+			separate = strings.ToLower(separate)
+		}
+		if separate == root || strings.HasPrefix(separate, root+"/") {
+			return errors.New("installation_input_invalid")
+		}
+	}
+	return nil
 }
 
 func validPath(path string) bool {
