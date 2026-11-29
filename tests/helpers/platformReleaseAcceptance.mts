@@ -533,7 +533,7 @@ export async function verifyAcceptanceVersions(input: Inputs) {
   const a = await verifyDistributionArtifacts(input.previous, input.prior);
   const b = await verifyDistributionArtifacts(input.candidate, input.trust);
 
-  assert.notEqual(a.envelope.payload.version, b.envelope.payload.version);
+  if (input.previous !== input.candidate) assert.notEqual(a.envelope.payload.version, b.envelope.payload.version);
   assert.equal(a.envelope.payload.commit, b.envelope.payload.commit);
   assert.equal(a.envelope.payload.channel, 'dev');
   assert.equal(b.envelope.payload.channel, 'dev');

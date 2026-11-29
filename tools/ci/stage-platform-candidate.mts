@@ -112,8 +112,7 @@ if (part === 'web-env') {
       stage.group = 'mac-check';
       stage.timeoutMs = 300_000;
       stage.argv = ['bash', 'tests/run-node-tests-safe.sh', '--test', '--test-concurrency=2',
-        '--test-name-pattern=Android: клавиатура|видео: действие добавления',
-        'tests/web/client-responsive.test.js', 'tests/web/video-responsive.test.js'];
+        'tests/web/access-attempts.test.js'];
     }
   }
 }

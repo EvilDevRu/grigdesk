@@ -61,7 +61,15 @@ if [ "$target" = darwin-arm64 ] && [[ "${DIAGNOSTIC_PART:-}" == smoke || "${DIAG
     export NODE_TEST_MAX_RSS_MB=4096
     pattern='installed pipeline HTTP lifecycle in Go'
     if [ "$DIAGNOSTIC_PART" = pin ]; then
-        pattern='installed server reads the seeded factory gate identity|blocks response while earlier profile channel is pending'
+        export MACOS_PREVIOUS_DIR="$GRIGDESK_DIAG_CANDIDATE_DIR"
+        export MACOS_CANDIDATE_DIR="$GRIGDESK_DIAG_CANDIDATE_DIR"
+        export MACOS_COMMIT="$GITHUB_SHA"
+        export MACOS_CANDIDATE_PUBLIC_KEY_B64="$CANDIDATE_PUBLIC_KEY_B64"
+        export MACOS_EXPECTED_MANIFEST_DIGEST="$(jq -r '.manifestDigest' "$MACOS_CANDIDATE_DIR/release-acceptance.json")"
+        export MACOS_PREVIOUS_MANIFEST_DIGEST="$MACOS_EXPECTED_MANIFEST_DIGEST"
+        export MACOS_CANDIDATE_PUBLIC_KEY_FINGERPRINT="$(node --input-type=module -e 'import { candidateKey } from "./tools/platformCandidate.mts"; console.log(candidateKey(process.env.CANDIDATE_PUBLIC_KEY_B64).fingerprint)')"
+        export TMPDIR="$(node -e 'console.log(require("fs").realpathSync(require("os").tmpdir()))')"
+        exec /opt/homebrew/opt/coreutils/bin/gtimeout 8m /bin/bash tests/run-node-tests-safe.sh --test --test-concurrency=1 --test-reporter=tap '--test-name-pattern=^MAC-VERIFY-RUNTIME-PIN$/^MAC-VERIFY-PIN-GATE-(CATALOG-NONBLOCK|PENDING-READ-NONBLOCK|CONTEXT-TIMEOUT|FOREGROUND-INT)$' tests/server/macos-release-runtime-pin-packaged.test.mts
     fi
     if [ "$DIAGNOSTIC_PART" = window ]; then
         pattern='installed desktop pairs to a remote server over TLS'
