@@ -251,6 +251,11 @@ test('Android: клавиатура не сдвигает иконки, док �
   t.after(() => context.close());
 
   const page = await context.newPage();
+  page.on('pageerror', (error) => console.error('[night web] page error', error.message));
+  page.on('requestfailed', (request) => console.error('[night web] failed request', new URL(request.url()).pathname, request.failure()?.errorText));
+  page.on('response', (response) => {
+    if (response.status() >= 400) console.error('[night web] response', response.status(), new URL(response.url()).pathname);
+  });
   const code = page.getByRole('button', { name: /^Код(?: ·|$)/ });
   const dock = page.locator('.tool-surface.is-dock');
   const codeRail = dock.locator('[data-context="code-rail-item"]');
@@ -263,7 +268,10 @@ test('Android: клавиатура не сдвигает иконки, док �
       [data-context='tool-rail-item']::before { transition: none; }
     `,
   });
-  await page.locator('.project-rail-scroll [data-chat-project]').last().waitFor();
+  await page.locator('.project-rail-scroll [data-chat-project]').last().waitFor().catch(async (error) => {
+    console.error('[night web] app', new URL(page.url()).hash, (await page.locator('body').innerText()).slice(0, 200));
+    throw error;
+  });
   await code.click();
   await dock.waitFor();
   await codeRail.first().waitFor();
