@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"grigdesk.local/tools/utilities/factory/internal/hooks"
@@ -62,6 +64,10 @@ func decideWithOrchestrator(ctx context.Context, input DecisionRequest) (int, er
 
 func lockDecisionOrchestrator(input DecisionRequest) (*os.File, int, error) {
 	lock, rc, err := input.Store.LockOrchestrator(input.Task)
+	if runtime.GOOS == "darwin" && err != nil && rc == 73 {
+		markDecisionBusy(input.Log)
+		return nil, 75, err
+	}
 	if err != nil && input.Mode == "gate" && rc == 73 {
 		writeRouteLog(input.LaunchRequest, "gate CAS не принят (код 75)")
 		return nil, 75, fmt.Errorf("%w: gate CAS не принят (код 75)", err)
@@ -69,9 +75,23 @@ func lockDecisionOrchestrator(input DecisionRequest) (*os.File, int, error) {
 	return lock, rc, err
 }
 
+func markDecisionBusy(log io.Writer) {
+	if log != nil {
+		fmt.Fprintln(log, "FACTORY_ERROR=release_drain_busy")
+	}
+}
+
 func readDecisionAttempt(input DecisionRequest) (state.Attempt, int, error) {
-	attempt, err := input.Store.ReadAttempt(input.Task, input.Attempt)
+	read := input.Store.ReadAttempt
+	if runtime.GOOS == "darwin" {
+		read = input.Store.TryReadDecisionAttempt
+	}
+	attempt, err := read(input.Task, input.Attempt)
 	if err != nil {
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			markDecisionBusy(input.Log)
+			return attempt, 75, err
+		}
 		rc, err := projectResult(err)
 		return attempt, rc, err
 	}

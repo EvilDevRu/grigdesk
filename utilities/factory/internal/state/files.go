@@ -22,6 +22,12 @@ var ErrConflict = errors.New("состояние попытки изменило
 // openTask открывает тот же физический inode, который блокирует старый движок.
 // При read-only пути не создаются, а режимы каталогов не изменяются.
 func (s Store) openTask(task string, write bool) (*taskState, error) {
+	return s.lockTask(task, write, false)
+}
+
+// lockTask допускает короткое решение только при свободном task lock.
+// Проба использует exclusive LOCK_NB, не меняя права и содержимое каталога.
+func (s Store) lockTask(task string, write, decisionProbe bool) (*taskState, error) {
 	if !taskPattern.MatchString(task) {
 		return nil, fmt.Errorf("недопустимый номер задачи")
 	}
@@ -51,6 +57,9 @@ func (s Store) openTask(task string, write bool) (*taskState, error) {
 	operation := lockShared
 	if write {
 		operation = lockExclusive
+	}
+	if decisionProbe {
+		operation = lockExclusive | lockNonblocking
 	}
 	if err := flock(lock, operation); err != nil {
 		lock.Close()

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"grigdesk.local/tools/utilities/factory/internal/cli"
+	"grigdesk.local/tools/utilities/factory/internal/host"
 	"grigdesk.local/tools/utilities/factory/internal/state"
 )
 
@@ -149,6 +150,41 @@ func TestDecisionPendingRuntimeMigration(t *testing.T) {
 		t.Fatalf("gate после завершения закрепления: rc=%d %s", rc, text)
 	}
 	f.assertGateCommit(t, attempt, before, "approved")
+}
+
+func TestDecisionBusyDarwin(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("короткая мутация Darwin использует код занятости сервера")
+	}
+	f := newRouteFixture(t, false)
+	f.expectStart(t, false)
+	attempt := f.attempt(t)
+	before, err := f.store.ReadStage(testTask, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(f.store.ControlDir, "protocol-v2")
+	for _, file := range []string{filepath.Join(root, "orchestrators", "t"+testTask+".lock"),
+		filepath.Join(root, "tasks", "t"+testTask)} {
+		t.Run(filepath.Base(file), func(t *testing.T) {
+			lock, err := os.Open(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer lock.Close()
+			if err := host.TryProcessLock(lock); err != nil {
+				t.Fatal(err)
+			}
+			exact := fmt.Sprintf("%d:%s", before.Sequence, before.HeadEventHash)
+			if rc, text := f.run(t, "gate", gateOptions(attempt, exact, "approved")...); rc != 75 ||
+				!strings.Contains(text, "FACTORY_ERROR=release_drain_busy\n") {
+				t.Fatalf("занятый lock: rc=%d %s", rc, text)
+			}
+		})
+		if after, err := f.store.ReadStage(testTask, attempt); err != nil || after != before {
+			t.Fatalf("занятый lock изменил cursor: %+v %v", after, err)
+		}
+	}
 }
 
 func gateOptions(attempt, expected, decision string) []string {
