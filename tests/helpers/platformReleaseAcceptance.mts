@@ -324,13 +324,7 @@ export async function platformFixture(t: TestContext, mode: Mode) {
       await log.close();
     }
 
-    try {
-      return await windowEndpoint();
-    } catch (error) {
-      const logTail = (await fs.readFile(logFile, 'utf8')).slice(-16_384);
-
-      throw new Error(`Не запустилось проверочное окно.\n${logTail}`, { cause: error });
-    }
+    return windowEndpoint();
   }
 
   /**
@@ -373,7 +367,14 @@ export async function platformFixture(t: TestContext, mode: Mode) {
         return null;
       }, 'candidate_window_start_timeout');
     } catch (error) {
-      throw new Error(`candidate_window_start_timeout (${JSON.stringify({ lastTargets, lastStatus })})`,
+      const cause = (error as Error).cause as { cause?: { code?: string } } | undefined;
+      const windowLog = await fs.readFile(path.join(homeRoot, 'window.log'), 'utf8').catch(() => '');
+      const diagnostic = {
+        lastTargets, lastStatus, code: cause?.cause?.code,
+        exitCode: windowProcess?.exitCode, signal: windowProcess?.signalCode,
+      };
+
+      throw new Error(`candidate_window_start_timeout (${JSON.stringify(diagnostic)})\n${windowLog.slice(-4096)}`,
         { cause: error });
     }
   }

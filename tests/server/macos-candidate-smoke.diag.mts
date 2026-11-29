@@ -255,4 +255,12 @@ test('Apple Silicon · installed desktop pairs to a remote server over TLS', { t
     console.error(log.split('\n').filter((line) => line.includes('[night tls]')).join('\n'));
   }
   assert.deepEqual(result, { status: 200, message: '' });
+  const paired = await remote.windowEndpoint();
+  const state = await awaitAcceptance(async () => {
+    const response = await evaluateWindow(paired,
+      "fetch('/__shell/state').then(r => r.json()).then(({status, serverApi}) => ({status, serverApi}))");
+    return (response as { status?: string })?.status === 'online' ? response : null;
+  }, 'mac_remote_online_after_navigation_missing', 20000);
+  console.log('Remote window retained after pairing', JSON.stringify(state));
+
 });
