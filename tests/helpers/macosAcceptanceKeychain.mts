@@ -10,7 +10,7 @@ const execute = promisify(execFile);
  * Даёт двум ad-hoc поколениям один синтетический ключ Keychain на одноразовом runner.
  * Список и default восстанавливаются после завершения всех установленных окон.
  */
-export async function prepareMacAcceptanceKeychain(env: NodeJS.ProcessEnv): Promise<() => Promise<void>> {
+export async function prepareMacAcceptanceKeychain(env: NodeJS.ProcessEnv, executable?: string): Promise<() => Promise<void>> {
   const home = env.HOME;
 
   if (process.platform !== 'darwin' || process.env.GRIGDESK_ACCEPTANCE_DISPOSABLE_MAC !== '1'
@@ -80,10 +80,23 @@ export async function prepareMacAcceptanceKeychain(env: NodeJS.ProcessEnv): Prom
 
     // Открытый ACL действует лишь для сгенерированных данных теста на одноразовой ВМ.
     const token = randomBytes(32).toString('base64');
+    let partition: string | undefined;
+
+    if (executable) {
+      const { stderr } = await execute('/usr/bin/codesign', ['-d', '--verbose=4', executable], { timeout: 15_000 });
+      const hash = stderr.match(/^CDHash=([a-f0-9]{40})$/mu)?.[1];
+      if (!hash) throw new Error('candidate_keychain_executable_hash_missing');
+      partition = 'cdhash:' + hash;
+    }
 
     for (const name of ['GrigDesk', 'grigdesk-desktop', 'Electron', 'Chromium']) {
       for (const account of [name, name + ' Key']) {
-        await security(['add-generic-password', '-a', account, '-s', name + ' Safe Storage', '-w', token, '-A', file]);
+        const service = name + ' Safe Storage';
+        await security(['add-generic-password', '-a', account, '-s', service, '-w', token, '-A', file]);
+        if (partition) {
+          await security(['set-generic-password-partition-list', '-a', account, '-s', service,
+            '-S', partition, '-k', password, file]);
+        }
       }
     }
 

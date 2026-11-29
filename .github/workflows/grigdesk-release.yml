@@ -83,6 +83,8 @@ jobs:
           let opened = CommandLine.arguments[1].withCString { SecKeychainOpen($0, &keychain) }
           print("Fixture keychain:", opened)
           if let keychain {
+            var status: SecKeychainStatus = 0
+            print("Fixture status:", SecKeychainGetStatus(keychain, &status), status)
             query[kSecMatchSearchList as String] = [keychain]
             result = nil
             print("Explicit fixture lookup:", SecItemCopyMatching(query as CFDictionary, &result))
@@ -102,9 +104,9 @@ jobs:
             const home = await fs.realpath(await fs.mkdtemp(path.join(tmpdir(), 'gd-keychain-home-')));
             try {
               const env = { HOME: home, LANG: 'C.UTF-8', PATH: '/usr/bin:/bin' };
-              const cleanup = await prepareMacAcceptanceKeychain(env);
-              t.after(cleanup);
               const query = path.join(process.env.RUNNER_TEMP, 'grigdesk-keychain-query');
+              const cleanup = await prepareMacAcceptanceKeychain(env, query);
+              t.after(cleanup);
               const execute = promisify(execFile);
               const { stdout: selection } = await execute('/usr/bin/security', ['default-keychain', '-d', 'user'],
                 { env, timeout: 2000 });
