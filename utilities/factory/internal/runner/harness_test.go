@@ -2,15 +2,16 @@ package runner
 
 import (
 	"crypto/sha256"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
 	"time"
 
 	"grigdesk.local/tools/utilities/factory/internal/host"
 	"grigdesk.local/tools/utilities/factory/internal/state"
-	"os"
-	"path/filepath"
-	"strings"
-	"testing"
+	"grigdesk.local/tools/utilities/factory/internal/testfixture"
 )
 
 // shellQuote экранирует путь для вставки в тестовый скрипт подмены.
@@ -102,7 +103,10 @@ func runFixtureCommand(t *testing.T, dir, path string, args ...string) {
 	t.Helper()
 	cmd := exec.CommandContext(t.Context(), path, args...)
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "LC_ALL=C",
-		"GOTOOLCHAIN=local", "GOWORK=off", "GOCACHE=" + os.Getenv("GOCACHE")}
+		"GOTOOLCHAIN=local", "GOWORK=off"}
+	if path == "go" {
+		cmd.Env = append(cmd.Env, "GOCACHE="+testfixture.GoBuildCache(t))
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("подготовка %s: %v %s", path, err, out)
 	}
