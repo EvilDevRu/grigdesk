@@ -56,6 +56,7 @@ including when the AppImage runs by extracting without FUSE. The update complete
 both the new window and server start.
 
 On macOS, GrigDesk can hold window close or Cmd+Q when it cannot confirm the state of the local server.
+The window checks the server through its current local session.
 GrigDesk waits for a server it started to exit. A separately started server of the same installation
 keeps running after the window closes. If the window stays open, try quitting again once the connection returns.
 

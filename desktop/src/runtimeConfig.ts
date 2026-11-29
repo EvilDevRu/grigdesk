@@ -1,4 +1,5 @@
-import { readInstallation, readInstalledPointer } from '../../shared/node/installedLayout.ts';
+import { readInstallation, readInstalledPointer, type InstallationReceipt } from '../../shared/node/installedLayout.ts';
+import { installationForExecutable } from '../../shared/node/updateProcessOwner.ts';
 import { desktopText } from './locale.ts';
 import { assertServerBinaryFile, recoverRuntimeSelection } from '../../server/src/lib/selectSeaServer.ts';
 import { applyBuiltServer } from '../../server/src/lib/builtServerSelection.ts';
@@ -76,6 +77,7 @@ interface RuntimeLoadInput {
   deps: RuntimeDependencies;
   appDir?: string | null;
   bundledUi?: boolean;
+  installedExecutable?: string;
   purpose?: 'inspect' | 'start';
 }
 
@@ -499,6 +501,48 @@ export function buildServerEnv(input: {
   return env;
 }
 
+/** Регистрация связывает сервер с текущим поколением установленного окна. */
+async function loadRegisteredRuntime(input: RuntimeLoadInput, receipt: InstallationReceipt): Promise<RuntimeLoadResult> {
+  const current = await readInstalledPointer(receipt);
+
+  if (receipt.mode !== 'local' || !current.server) {
+    throw new Error(desktopText('desktop.serverNotPrepared'));
+  }
+
+  const bin = path.join(receipt.root, current.server, 'bin');
+
+  return loadBinaryRuntime(input, {
+    version: 4,
+    kind: 'binary',
+    binary: path.join(bin, 'grigdesk-server'),
+    home: receipt.dataHome,
+    cliPaths: [bin],
+  });
+}
+
+/** Независимая регистрация остаётся читаемой, когда desktop не имеет source lock helper. */
+async function inspectRegisteredDarwinRuntime(input: RuntimeLoadInput, descriptorPath: string) {
+  if (process.platform !== 'darwin' || input.purpose !== 'inspect' || !input.installedExecutable) {
+    return null;
+  }
+
+  const [text, transaction, queued] = await Promise.all([
+    readTextOrNull(descriptorPath),
+    input.deps.readText(`${descriptorPath}.transaction`),
+    input.deps.readText(`${descriptorPath}.build-selection`),
+  ]);
+  const descriptor = text === null ? null : parseRuntimeDescriptor(text);
+
+  if (descriptor?.version !== 5 || transaction !== null || queued !== null) {
+    return null;
+  }
+
+  const receipt = await installationForExecutable(input.installedExecutable);
+
+  return receipt?.root === descriptor.root && receipt.installationId === descriptor.installationId
+    && receipt.dataHome === descriptor.home ? loadRegisteredRuntime(input, receipt) : null;
+}
+
 /**
  * Проверяет описание установки через явные порты файлов и версии Node.
  * Проблема установки запрещает только свой запуск, подключение к внешнему серверу остаётся возможным.
@@ -537,6 +581,12 @@ export async function loadServerRuntime(input: RuntimeLoadInput): Promise<Runtim
       return { problem: 'invalid', message: desktopText('desktop.serverSelectionIncomplete', { code }) };
     }
 
+    const registered = await inspectRegisteredDarwinRuntime(input, descriptorPath).catch(() => null);
+
+    if (registered) {
+      return registered;
+    }
+
     text = '';
   }
 
@@ -559,20 +609,12 @@ export async function loadServerRuntime(input: RuntimeLoadInput): Promise<Runtim
   if (descriptor.version === 5) {
     try {
       const receipt = await readInstallation(descriptor.root);
-      const current = await readInstalledPointer(receipt);
 
-      if (receipt.installationId !== descriptor.installationId || receipt.mode !== 'local'
-        || receipt.dataHome !== descriptor.home || !current.server) {
+      if (receipt.installationId !== descriptor.installationId || receipt.dataHome !== descriptor.home) {
         throw new Error(desktopText('desktop.serverNotPrepared'));
       }
 
-      return loadBinaryRuntime(input, {
-        version: 4,
-        kind: 'binary',
-        binary: path.join(receipt.root, current.server, 'bin/grigdesk-server'),
-        home: receipt.dataHome,
-        cliPaths: [path.join(receipt.root, current.server, 'bin')],
-      });
+      return await loadRegisteredRuntime(input, receipt);
     } catch {
       return { problem: 'invalid', message: desktopText('desktop.serverNotPrepared') };
     }

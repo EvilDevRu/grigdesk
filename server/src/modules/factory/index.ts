@@ -17,6 +17,7 @@ import { FactoryLaunchAdmissionError, type FactoryLaunchAdmission }
   from '../../lib/factoryLaunchAdmission.ts';
 import { FACTORY_TASK_ID } from '../../../../shared/runtime/factoryOwnership.ts';
 import { runtimeKind } from '../../lib/runtimePaths.ts';
+import { isLocalRequest } from '../../plugins/auth.ts';
 import { StageRunnerCommandError } from '../../lib/runnerControl.ts';
 import { FactoryTaskSources, factoryTicketHash } from '../../lib/factoryTaskSources.ts';
 import { resolveTaskTarget, taskSource } from '../../lib/trackers/taskTarget.ts';
@@ -703,7 +704,9 @@ async function factoryModule(
   // Список всех задач с картой статусов этапов.
   fastify.get<FactoryRoute>('/api/tasks', async (request, reply) => {
     if (darwinBundled && request.query.updateOwnership === '1') {
-      if (request.authKind !== 'cli') {
+      const localSession = request.authKind === 'session' && isLocalRequest(request);
+
+      if (request.authKind !== 'cli' && !localSession) {
         return reply.code(403).send({ error: 'cli_token_required' });
       }
 
