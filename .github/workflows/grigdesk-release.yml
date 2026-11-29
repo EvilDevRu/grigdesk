@@ -5,7 +5,7 @@ on:
     inputs:
       part:
         type: choice
-        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env, engine-go, keychain, window, pin, server]
+        options: [previous, current, linux, pair, linux-pair, gates, smoke, web-env, engine-go, keychain, window, pin, server, graph-server]
         default: previous
 
 permissions:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   macos_verify:
-    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' && inputs.part != 'server' }}
+    if: ${{ inputs.part != 'linux' && inputs.part != 'linux-pair' && inputs.part != 'server' && inputs.part != 'graph-server' }}
     name: Диагностика сборки Apple Silicon
     runs-on: macos-15
     timeout-minutes: 90
@@ -273,7 +273,7 @@ jobs:
 
   server_diagnostic:
     name: Диагностика общего серверного этапа
-    if: ${{ inputs.part == 'server' }}
+    if: ${{ inputs.part == 'server' || inputs.part == 'graph-server' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 82
     steps:
@@ -337,7 +337,20 @@ jobs:
         run: npm --prefix web ci
       - name: Зависимости комплекта
         run: npm --prefix desktop ci
+      - name: Повтор соседних серверных тестов графа
+        if: ${{ inputs.part == 'graph-server' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/pipeline-receipts"
+          export NODE_TEST_MAX_RSS_MB=4096
+          for attempt in 1 2 3; do
+            printf 'Повтор %s\n' "$attempt"
+            timeout --signal=TERM --kill-after=15s 8m bash tests/run-node-tests-safe.sh \
+              --test --test-timeout=120000 --test-concurrency=2 \
+              tests/server/graph-workflow-{executor,worker}.test.mts tests/server/graph-workflows-http.test.mts \
+              2>&1 | tee "$RUNNER_TEMP/pipeline-receipts/graph-$attempt.log"
+          done
       - name: Общий прогон серверных проверок
+        if: ${{ inputs.part == 'server' }}
         id: server_tests
         run: |
           df -h "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
