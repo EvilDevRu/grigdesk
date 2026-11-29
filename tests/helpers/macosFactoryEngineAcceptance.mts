@@ -11,8 +11,8 @@ import { readDarwinProcessIdentity, type DarwinProcessIdentity } from '../../sha
 import { decodeStageRunnerOptions } from '../../shared/pipeline/stageRunnerSettings.ts';
 import { awaitAcceptance, type platformFixture } from './platformReleaseAcceptance.mts';
 import { writeFactoryLedger } from './factoryLedgerFixture.mjs';
-import { installLaunchFsyncFault } from './macosFactoryLaunchFault.mts';
-import { withRuntimePinFault, type macosRuntimePinFixture } from './macosRuntimePinFixture.mts';
+import { installLaunchCheckBarrier, installLaunchFsyncFault } from './macosFactoryLaunchFault.mts';
+import type { macosRuntimePinFixture } from './macosRuntimePinFixture.mts';
 
 const execute = promisify(execFile);
 
@@ -78,51 +78,36 @@ function assertFlockRefusal(result: { status: number; body: Record<string, unkno
  * пропадает между его ответом и подготовкой первого detached запуска той же задачи.
  */
 async function verifyDetachedToolRefusal(box: Installed, fixture: Fixture,
-  launchUrl: string, input: Record<string, unknown>) {
+  launchUrl: string, input: Record<string, unknown>, catalogHash: string) {
   const directory = path.dirname(fixture.workspace);
   const reached = path.join(directory, 'launch-check-complete');
   const release = path.join(directory, 'launch-check-release');
-  const boundary = '  printf \'\\n\'\n  exit 0\nfi\n\nif [[ "$MODE" == start';
+  const args = [fixture.runtime.engineBin, 'check', '--profile', fixture.identity.profile,
+    '--route', 'debug', '--expected-catalog-hash', catalogHash, '--routes-dir', fixture.routes];
 
-  assert.match(directory, /^\/[\w./-]+$/u);
+  await installLaunchCheckBarrier(box, fixture.runtime.node, args, reached, release);
 
-  await withRuntimePinFault(fixture.runtime.engineBin, (source) => {
-    assert.ok(source.includes(boundary));
+  const operation = box.api(launchUrl, input, 60_000)
+    .then((result) => ({ result }), (error: unknown) => ({ error }));
 
-    const beforeReturn = [
-      '  if [[ -z "$TASK$EXPECTED_ATTEMPT" && "$ROUTE" == debug ]]; then',
-      `    : > '${reached}' || exit 78`,
-      `    while [[ ! -e '${release}' ]] && (( SECONDS < 20 )); do /bin/sleep 0.1; done`,
-      `    [[ -e '${release}' ]] || exit 78`,
-      '  fi',
-      '',
-    ].join('\n');
+  try {
+    await awaitAcceptance(() => fs.lstat(reached), 'mac_engine_short_check_barrier_missing', 15_000);
 
-    return source.replace(boundary, () => beforeReturn + boundary);
-  }, async () => {
-    const operation = box.api(launchUrl, input, 60_000)
-      .then((result) => ({ result }), (error: unknown) => ({ error }));
+    await withMissingFlock(async () => {
+      await fs.writeFile(release, '', { flag: 'wx', mode: 0o600 });
 
-    try {
-      await awaitAcceptance(async () => Boolean(await fs.lstat(reached)) || null,
-        'mac_engine_short_check_barrier_missing', 15_000);
+      const observed = await operation;
 
-      await withMissingFlock(async () => {
-        await fs.writeFile(release, '', { flag: 'wx', mode: 0o600 });
+      if ('error' in observed) {
+        throw observed.error;
+      }
 
-        const observed = await operation;
-
-        if ('error' in observed) {
-          throw observed.error;
-        }
-
-        assertFlockRefusal(observed.result, 500);
-      });
-    } finally {
-      await fs.writeFile(release, '', { mode: 0o600 });
-      await operation;
-    }
-  });
+      assertFlockRefusal(observed.result, 500);
+    });
+  } finally {
+    await fs.writeFile(release, '', { mode: 0o600 });
+    await operation;
+  }
 }
 
 /**
@@ -453,13 +438,13 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       ...(binary === codex ? ['/bin/cat >/dev/null'] : []),
       'args=(--task "$FACTORY_RUN_TASK" --stage "$FACTORY_RUN_STAGE"',
       '      --run-id "$FACTORY_RUN_ID" --epoch "$FACTORY_RUN_EPOCH")',
-      '"$FACTORY_DARWIN_BASH" "$FACTORY_HOME/lib/stage-progress.sh" "${args[@]}" SIZE M',
+      '"$FACTORY_STATUS_BIN" stage-progress "${args[@]}" SIZE M',
       `printf 'write from fixture tool\\n' > '${file}'`,
       `printf '%s\\n' "$$" > '${binary}.started'`,
       `while [[ ! -f '${finish}' ]] && (( SECONDS < 120 )); do /bin/sleep 0.1; done`,
       `[[ -f '${finish}' ]] || exit 4`,
-      '"$FACTORY_DARWIN_BASH" "$FACTORY_HOME/lib/stage-progress.sh" "${args[@]}" SIZE L',
-      '"$FACTORY_DARWIN_BASH" "$FACTORY_HOME/lib/stage-result.sh" "${args[@]}" done "fixture result"',
+      '"$FACTORY_STATUS_BIN" stage-progress "${args[@]}" SIZE L',
+      '"$FACTORY_STATUS_BIN" stage-result "${args[@]}" done "fixture result"',
       '',
     ].join('\n'), { flag: 'wx', mode: 0o700 });
   }
@@ -542,28 +527,18 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
       await assert.rejects(fs.lstat(`${codex}.started`), { code: 'ENOENT' });
     });
 
-    await verifyDetachedToolRefusal(box, fixture, launchUrl, input);
+    await verifyDetachedToolRefusal(box, fixture, launchUrl, input, catalogHash);
     await assert.rejects(fs.lstat(status), { code: 'ENOENT' });
     await assert.rejects(fs.lstat(`${codex}.started`), { code: 'ENOENT' });
 
     const witness = path.join(fixtureRoot, 'launch-fsync.json');
-    const engineStarted = path.join(fixtureRoot, 'launch-engine-started');
-    const anchor = 'set -uo pipefail\n';
+    await installLaunchFsyncFault(box, fixture.identity.controlRoot, fixture.runtime.node, task, witness);
 
-    await withRuntimePinFault(fixture.runtime.engineBin, (source) => {
-      assert.ok(source.includes(anchor));
+    const denied = await box.api(launchUrl, input, 60_000);
 
-      return source.replace(anchor, () => anchor
-        + `if [[ "\${1:-}" == '${task}' && "\${2:-}" == start ]]; then : > '${engineStarted}'; fi\n`);
-    }, async () => {
-      await installLaunchFsyncFault(box, fixture.identity.controlRoot, fixture.runtime.node, task, witness);
-
-      const denied = await box.api(launchUrl, input, 60_000);
-
-      assert.equal(denied.status, 500, JSON.stringify(denied.body));
-      assert.equal(denied.body.outcome, 'invalid');
-      assert.match(denied.body.message, /до выдачи разрешения/u);
-    });
+    assert.equal(denied.status, 500, JSON.stringify(denied.body));
+    assert.equal(denied.body.outcome, 'invalid');
+    assert.match(denied.body.message, /до выдачи разрешения/u);
 
     const failed = JSON.parse(await fs.readFile(witness, 'utf8'));
 
@@ -572,7 +547,8 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     assert.equal(failed.owner.pid, owner.pid);
     assert.match(failed.launchId, /^[a-f0-9-]{36}$/u);
     assert.equal((await inspectDarwinSession(failed.process, undefined, [], true)).state, 'dead');
-    await assert.rejects(fs.lstat(engineStarted), { code: 'ENOENT' });
+    await assert.rejects(fs.lstat(stand), { code: 'ENOENT' });
+    await assert.rejects(fs.lstat(`${codex}.started`), { code: 'ENOENT' });
     await assert.rejects(fs.lstat(status), { code: 'ENOENT' });
     await assert.rejects(fs.lstat(path.join(fixture.identity.controlRoot,
       'launch-processes', `t${task}.${failed.launchId}.json`)), { code: 'ENOENT' });
@@ -690,6 +666,9 @@ export async function verifyPackagedHttpEngineStop(box: Installed, fixture: Fixt
     assert.equal(selected.actual?.provider, 'claude');
     assert.ok(selected.actual && restarted.active.actual
       && selected.actual.run.epoch > restarted.active.actual.run.epoch);
+  } catch (error) {
+    console.error('Первая ошибка сценария launch/restart/switch до очистки:', error);
+    throw error;
   } finally {
     const stop = await box.api(`/api/tasks/${task}/stop`, {}, 55_000);
 
