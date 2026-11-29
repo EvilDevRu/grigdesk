@@ -84,20 +84,44 @@ export async function stopDarwinVerificationServer(receipt: InstallationReceipt,
       });
     }
 
-    const remaining = await darwinInstalledService(receipt);
-    const processes: number[] = [];
-
-    for (const executable of [binary, worker, maintenance]) {
-      processes.push(...await findDarwinDesktopProcesses(executable));
-    }
-
-    if (remaining.state === 'loaded' || processes.some((pid) => pid !== process.pid)
-      || (await inspectInstalledServer(receipt, ports.publicKeyPem)).running) {
-      throw new Error('dist_verification_startup_owner_unknown');
-    }
+    await verifyStoppedDarwinServer(receipt, [binary, worker, maintenance], ports.publicKeyPem);
   } finally {
     await launch.release();
   }
+}
+
+/**
+ * Ждёт выхода SEA launcher после штатного Stop.
+ * Подтверждение требует двух полных снимков подряд.
+ */
+async function verifyStoppedDarwinServer(receipt: InstallationReceipt, executables: string[],
+  publicKeyPem?: string): Promise<void> {
+  const signal = AbortSignal.timeout(6_000);
+  let clean = 0;
+
+  while (!signal.aborted) {
+    const remaining = await darwinInstalledService(receipt);
+    const processes: number[] = [];
+
+    for (const executable of executables) {
+      processes.push(...await findDarwinDesktopProcesses(executable));
+    }
+
+    if (remaining.state !== 'loaded' && processes.every((pid) => pid === process.pid)
+      && !(await inspectInstalledServer(receipt, publicKeyPem)).running) {
+      clean++;
+
+      if (clean === 2) {
+        return;
+      }
+    } else {
+      clean = 0;
+    }
+
+    await pause(100, undefined, { signal }).catch(() => {});
+  }
+
+  throw new Error('dist_verification_startup_owner_unknown');
 }
 
 /**

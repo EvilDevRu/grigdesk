@@ -247,11 +247,15 @@ export async function platformFixture(t: TestContext, mode: Mode) {
    */
   async function openWindow() {
     const log = await fs.open(path.join(homeRoot, 'window.log'), 'a', 0o600);
+    const args = ['--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${debugPort}`];
+
+    if (process.platform === 'darwin') {
+      // An ad-hoc signed test app can wait for an interactive Keychain grant.
+      args.push('--use-mock-keychain');
+    }
 
     try {
-      windowProcess = spawn(path.join(bin, 'grigdesk'), [
-        '--remote-debugging-address=127.0.0.1', `--remote-debugging-port=${debugPort}`,
-      ], {
+      windowProcess = spawn(path.join(bin, 'grigdesk'), args, {
         cwd: home,
         env,
         stdio: ['ignore', log.fd, log.fd],
