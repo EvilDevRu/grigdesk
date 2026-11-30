@@ -321,20 +321,11 @@
               v-if="!distributionLifecycle && selected.distribution?.canInstall && selected.distribution.installedVersion"
               :disabled="Boolean(distributionInstalling)
                 || !selected.distribution.availableVersion || !selected.distribution.availableTag"
-              @click="confirmDistribution(selected, 'update')"
+              @click="confirmDistributionUpdate(selected)"
             >
               {{ selected.distribution.availableVersion ? t('settings.providerDistributionUpdate', {
                 version: selected.distribution.availableVersion,
               }) : t('settings.updateCLI') }}
-            </UiButton>
-            <UiButton
-              v-if="selected.distribution?.canRollback && selected.distribution.rollbackVersion"
-              :disabled="Boolean(distributionInstalling) || installation.busy"
-              @click="confirmDistribution(selected, 'rollback')"
-            >
-              {{ t('settings.providerDistributionRollback', {
-                version: selected.distribution.rollbackVersion,
-              }) }}
             </UiButton>
             <UiButton
               v-if="(!selected.installed || distributionLifecycle) && selected.installation?.canInstall"
@@ -589,7 +580,6 @@ const distributionMemoryReset = ref(false);
 const distributionRemoved = ref('');
 const distributionConfirmation = ref<{
   id: string;
-  action: 'update' | 'rollback';
   version: string;
   tag: string;
 } | null>(null);
@@ -600,10 +590,7 @@ const distributionActionLabel = computed(() => {
     return '';
   }
 
-  const params = { version: confirmation.version };
-
-  return confirmation.action === 'update' ? t('settings.providerDistributionUpdate', params)
-    : t('settings.providerDistributionRollback', params);
+  return t('settings.providerDistributionUpdate', { version: confirmation.version });
 });
 const browserConnectionOpen = ref(false);
 const distributionFailure = ref<{ id: string; unadmitted: boolean } | null>(null);
@@ -800,20 +787,17 @@ async function confirmDistributionRemoval(id: string): Promise<void> {
 }
 
 /**
- * Сохраняет точный выпуск или резерв, который увидел человек.
+ * Сохраняет точный выпуск обновления, который увидел человек.
  * Подтверждение не переключается на другую строку при обновлении реестра.
  */
-function confirmDistribution(provider: ProviderEntry, action: 'update' | 'rollback'): void {
-  const delivery = provider.distribution;
-  const version = action === 'update' ? delivery?.availableVersion : delivery?.rollbackVersion;
-  const tag = action === 'update' ? delivery?.availableTag : delivery?.rollbackTag;
+function confirmDistributionUpdate(provider: ProviderEntry): void {
+  const { availableVersion, availableTag } = provider.distribution ?? {};
 
-  if (version && tag) {
+  if (availableVersion && availableTag) {
     distributionConfirmation.value = {
       id: provider.id,
-      action,
-      version,
-      tag,
+      version: availableVersion,
+      tag: availableTag,
     };
   }
 }
@@ -827,7 +811,7 @@ function submitDistribution(): void {
 
   if (request) {
     distributionConfirmation.value = null;
-    void installDistribution(request.id, { action: request.action, tag: request.tag });
+    void installDistribution(request.id, { action: 'update', tag: request.tag });
   }
 }
 

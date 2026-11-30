@@ -1647,7 +1647,6 @@
   "providerInstallationInstall": "Install",
   "providerDistributionInstalledVersion": "Harness version",
   "providerDistributionUpdate": "Update to {version}",
-  "providerDistributionRollback": "Roll back to {version}",
   "providerDistributionConfirm": "DeepSeek, GLM, and Qwen share one Harness. New turns will use version {version}.",
   "providerDistributionUninstallConfirm": "Remove the shared Harness for DeepSeek, GLM, and Qwen? Your sign-in, settings, and history will be kept.",
   "providerDistributionWorking": "Working on Harness…",

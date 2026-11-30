@@ -12,10 +12,10 @@ stock `dsh`, поиск в PATH и режимы `installed`/`external` не по
 
 ELF собирает и публикует [grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh).
 В GrigDesk откройте «Настройки → ИИ-исполнители → Исполнители → DeepSeek, GLM или Qwen → Обзор».
-Карточка показывает версию Harness и действия установки, обновления, удаления или отката.
+Карточка показывает версию Harness и действия установки, обновления, переустановки и удаления.
 Все три исполнителя используют один файл. После его удаления новые ходы требуют повторной установки.
-В рабочей копии также доступна команда `grigdesk-ctl deepseek install`. Обновление и
-откат используют атомарный [установщик потребителя](../server/deepseek-binary-install.md).
+В рабочей копии также доступна команда `grigdesk-ctl deepseek install`.
+Обновление использует атомарный [установщик потребителя](../server/deepseek-binary-install.md).
 [Выбор выпуска](../server/deepseek-distribution-source.md).
 
 Распакованные ресурсы находятся в приватном `runtimes/deepseek/packages/<packageId>` папки

@@ -1647,7 +1647,6 @@
   "providerInstallationInstall": "Установить",
   "providerDistributionInstalledVersion": "Версия Harness",
   "providerDistributionUpdate": "Обновить до {version}",
-  "providerDistributionRollback": "Откатить на {version}",
   "providerDistributionConfirm": "DeepSeek, GLM и Qwen используют один Harness. Следующие ходы получат версию {version}.",
   "providerDistributionUninstallConfirm": "Удалить общий Harness для DeepSeek, GLM и Qwen? Авторизация, настройки и история сохранятся.",
   "providerDistributionWorking": "Выполняется операция с Harness…",

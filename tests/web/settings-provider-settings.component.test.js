@@ -117,6 +117,9 @@ test('карточка Qwen предлагает обновить и удали�
           installedVersion: '1.0.0',
           availableVersion: '1.1.0',
           availableTag: 'v1.1.0',
+          canRollback: true,
+          rollbackVersion: '0.9.0',
+          rollbackTag: 'a'.repeat(64),
         },
       });
 
@@ -139,6 +142,7 @@ test('карточка Qwen предлагает обновить и удали�
   const remove = button('Удалить программу');
 
   assert.ok(button('Обновить до 1.1.0'));
+  assert.doesNotMatch(h.wrapper.text(), /Откатить на/u);
   assert.ok(remove);
   h.control.answer = false;
   await remove.trigger('click');

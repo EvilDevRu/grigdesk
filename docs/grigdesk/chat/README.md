@@ -252,7 +252,7 @@
 - [Замена DeepSeek сохраняет heartbeat живого WebSocket](deepseek-publication-event-loop.md)
 - [Приватный settings-мост DeepSeek: web, ACP и изоляция профиля alpha.2](deepseek-private-settings-bridge.md)
 - [Собранный DeepSeek: чат, поток, настройки и файловые границы](deepseek-compiled-chat-parity.md)
-- [Смена upstream Harness и возврат выпуска: совместимый откат журналов](deepseek-upstream-update-rollback.md)
+- [Смена upstream Harness и прежний серверный маршрут возврата выпуска](deepseek-upstream-update-rollback.md)
 - [Границы сборки каталога и переключения модели](model-selection-boundaries.md)
 - [Сохранение модели, эффорта и режима при переключении](model-switch-revert.md)
 - [Стабильный владелец runtime: общий raw-ключ для actions Pinia devtools](store-runtime-identity.md)

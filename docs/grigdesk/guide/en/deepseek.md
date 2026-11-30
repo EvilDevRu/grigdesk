@@ -29,7 +29,7 @@ Qwen uses the same Harness.
    If an external Harness is selected, GrigDesk switches new launches to its own copy after verification.
 3. Select **Check for updates** and then **Update CLI** when a new compatible release appears in npm.
    The dialog tells you if that release is already installed.
-   **Reinstall** installs the same version. **Roll back to …** selects a backup copy.
+   **Reinstall** installs the same version.
 4. To remove the CLI, select **Uninstall program** and confirm. GrigDesk keeps your sign-in,
    settings, and history. New turns in DeepSeek, GLM, and Qwen require installing Harness again.
 
@@ -41,7 +41,7 @@ from the matching GitHub release and checks its compatibility. `npm i -g @grigde
 Slow downloads continue while data is arriving. If the transfer stalls, the dialog
 explains what happened and offers **Retry**.
 If the two versions use incompatible session journals, the card warns that executor memory may start
-fresh. The conversation remains available. A rollback copy is saved when the installed release is replaced.
+fresh. The conversation remains available.
 
 From a checkout, `grigdesk-ctl deepseek install` also uses the npm version.
 Use `--tag <tag>` to select a particular release. Add `--yes` when running without a terminal.
@@ -90,7 +90,7 @@ Signing into an inactive profile does not activate it.
 Metadata checks make no paid model request and do not prove API-key acceptance.
 Prices and models change; this guide does not fix prices. Harness primarily restricts writes to the working folder;
 additional paths may require permission. Supported project MCP servers do not start in read-only mode.
-The distribution checks update/rollback compatibility. Operations with unknown outcomes are not repeated automatically.
+The distribution checks update compatibility. Operations with unknown outcomes are not repeated automatically.
 
 The model list may take a little longer to appear after you install or update Harness.
 On the first catalog refresh, GrigDesk extracts and verifies the new distribution.
