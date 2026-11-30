@@ -258,6 +258,17 @@ func TestCodexAdapterOffline(t *testing.T) {
 		}
 		log := filepath.Join(run.Worktree, "codex.calls")
 		argv := checkFixtureFile(t, log, "exec\n--json\n--skip-git-repo-check\n", "--approve-for-me\n")
+		if runtime.GOOS == "linux" {
+			requests := run.Store.StatusRequestDir(run.Identity)
+			if !strings.Contains(argv, "--add-dir\n"+requests+"\n") {
+				t.Fatal("BUILD не получил право записи в свою очередь stage-result")
+			}
+			for _, parent := range []string{run.Store.StateDir, run.Store.ControlDir, run.Dir} {
+				if strings.Contains(argv, "--add-dir\n"+parent+"\n") {
+					t.Fatalf("лишний корень записи Codex: %s", parent)
+				}
+			}
+		}
 		for _, forbidden := range []string{"--sandbox", "--yolo", "danger-full-access", "канарейка промпта"} {
 			if strings.Contains(argv, forbidden) {
 				t.Fatalf("лишний argv %q", forbidden)

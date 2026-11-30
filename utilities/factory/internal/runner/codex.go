@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,16 @@ func runCodexAdapter(run Run, binary, prompt string, policy routePolicy) (Outcom
 	args, cwd, err := codexArgs(run, policy)
 	if err != nil {
 		return Outcome{RC: err.Code}, err
+	}
+	if runtime.GOOS == "linux" && policy.filesystem == "workspace-write" && run.CodexShared == nil &&
+		(policy.sandbox == "" || policy.sandbox == "workspace-write") {
+		// Очередь создаёт statusEnvironment до старта процесса в проверенном каталоге запуска.
+		// Допуск ограничен заявками текущего этапа, которые хост принимает по его identity.
+		requests := run.Store.StatusRequestDir(run.Identity)
+		if filepath.Dir(requests) != run.Dir || runnerPathsOverlap(requests, run.Store.ControlDir) {
+			return Outcome{RC: 4}, adapterError(4, "недопустимый каталог сдачи результата Codex")
+		}
+		args = slices.Insert(args, len(args)-1, "--add-dir", requests)
 	}
 	var raw, diagnostic []byte
 	call := invocation{

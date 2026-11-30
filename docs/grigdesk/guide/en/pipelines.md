@@ -141,6 +141,8 @@ is set by the provider.
 
 Cards and documents show actual progress and verification. An agent finishing is not acceptance or delivery.
 In loop routes, a lead assigns work and independently checks results.
+On Linux, an isolated Codex stage with workspace write access submits its result through
+its own run queue.
 Isolated worktrees and environments are prepared at attempt start and retained between rounds.
 Human gate feedback returns to the lead; publication follows acceptance and route-defined delivery.
 Required final verification commands must succeed before acceptance.

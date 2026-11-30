@@ -28,7 +28,7 @@
 - [Достоверность приёмки: поздние блокеры, обязательные доказательства и автоматические цепочки](acceptance-evidence.md)
 - [Документ потребления исполнителя и общая канонизация Go и Node](../../engine/ENGINE.md#retained-fd-usage-и-diagnostic-meta-mirror)
 - [Адресный preflight и триаж, подтверждённый источник и ограничение одного номера](task-source-index.md)
-- [Codex: отсутствие terminal status, noResult, stage-result и пояснение skipped](codex-no-result-contract.md)
+- [Codex: очередь сдачи запуска, отсутствие результата и пояснение skipped](codex-no-result-contract.md)
 - [Codex: права общего стенда, Linux-песочница Go и допуск к сдаче](codex-delivery-permissions.md)
 - [Offline-граница DeepSeek: metadata как provider, код 126 и denylist](deepseek-offline-guard.md)
 - [Браузер этапа: pinned authority, CLI/MCP, Linux-приёмка и доступность транспорта на Windows](browser-transport.md)
