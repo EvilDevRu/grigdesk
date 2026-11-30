@@ -38,7 +38,8 @@ async function run(command: string, argv: string[], env: NodeJS.ProcessEnv) {
 
 /**
  * Loopback доступен в отдельном network namespace, внешних интерфейсов нет.
- * Строки strace остаются в private scratch. Ошибка сообщает только тип результата.
+ * Строки strace остаются в private scratch. Ошибка выводит сведения об адресате
+ * и результате системного вызова без содержимого пакета.
  */
 async function runLinuxOfflineAcceptance(args: string[], env: NodeJS.ProcessEnv, temp: string) {
   const interfaces = Object.entries(os.networkInterfaces());
@@ -75,7 +76,17 @@ async function runLinuxOfflineAcceptance(args: string[], env: NodeJS.ProcessEnv,
           : /inet_addr\("127\.(?:\d{1,3}\.){2}\d{1,3}"\)/u.test(address!);
 
         if (!loopback) {
-          throw new Error('candidate_linux_outbound_attempt');
+          throw new Error('candidate_linux_outbound_attempt', {
+            cause: {
+              trace: file,
+              syscall: /^(?:<\.\.\. )?([a-z][a-z0-9_]*)/u.exec(line)?.[1],
+              socket: /^\w+\(\d+<(UDPv6|UDP|TCPv6|TCP):/u.exec(line)?.[1],
+              family: ipv6 ? 'AF_INET6' : 'AF_INET',
+              address: /(?:inet_pton\(AF_INET6,\s*|inet_addr\()"([\da-f:.]+)"/iu.exec(address!)?.[1],
+              port: /sin6?_port=htons\((\d+)\)/u.exec(address!)?.[1],
+              result: / = (-?\d+(?: [A-Z][A-Z0-9_]+)?)/u.exec(line)?.[1],
+            },
+          });
         }
 
         loopbackSeen = true;
