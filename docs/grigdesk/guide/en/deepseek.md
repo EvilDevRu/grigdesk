@@ -27,23 +27,24 @@ Qwen uses the same Harness.
 2. Choose **Install** above the program details and confirm the version. The maintenance
    dialog shows how much of the file has downloaded, followed by the version check.
    If an external Harness is selected, GrigDesk switches new launches to its own copy after verification.
-3. Select **Check for updates** and then **Update CLI** when a new release is available.
-   The dialog tells you if the latest compatible release is already installed.
+3. Select **Check for updates** and then **Update CLI** when a new compatible release appears in npm.
+   The dialog tells you if that release is already installed.
    **Reinstall** installs the same version. **Roll back to …** selects a backup copy.
 4. To remove the CLI, select **Uninstall program** and confirm. GrigDesk keeps your sign-in,
    settings, and history. New turns in DeepSeek, GLM, and Qwen require installing Harness again.
 
 All three cards manage the same Harness. New turns use the new version.
 If the installed release has not been approved for the selected GLM mode, its card
-shows the Harness version and explains why chat is unavailable. GrigDesk downloads
-the same platform file from the GitHub release that npm uses for terminal installation.
+shows the Harness version and explains why chat is unavailable. GrigDesk gets the version from
+`@grigdesk/dsh@latest` for new installations and update checks. It downloads the server's platform file
+from the matching GitHub release and checks its compatibility. `npm i -g @grigdesk/dsh` uses the same file.
 Slow downloads continue while data is arriving. If the transfer stalls, the dialog
 explains what happened and offers **Retry**.
 If the two versions use incompatible session journals, the card warns that executor memory may start
 fresh. The conversation remains available. A rollback copy is saved when the installed release is replaced.
 
-From a checkout, `grigdesk-ctl deepseek install` installs the pinned release. Use `--tag latest`
-to select a stable release. Add `--yes` when running without a terminal.
+From a checkout, `grigdesk-ctl deepseek install` also uses the npm version.
+Use `--tag <tag>` to select a particular release. Add `--yes` when running without a terminal.
 The `dsh-…` files for manual installation are on the [Harness downloads page](https://grigdesk.com/harness/).
 
 ### GLM chat access

@@ -13,7 +13,6 @@ import {
   assertDeepSeekReleaseMinServerVersion,
   createSha256Counter,
   decodeDeepSeekReleaseManifest,
-  decodeHarnessCatalogIndex,
   DEEPSEEK_RELEASE_API_BASE,
   DEEPSEEK_RELEASE_DOWNLOAD_ORIGIN,
   DEEPSEEK_RELEASE_MANIFEST_FILE,
@@ -29,26 +28,31 @@ import { compareProductVersions } from '../../../../shared/runtime/productReleas
 export const LATEST_RELEASE = 'latest';
 const SMALL_BODY_LIMIT = 1024 * 1024;
 const API_TIMEOUT_MS = 30_000;
-const CATALOG_TIMEOUT_MS = 5_000;
+const NPM_TIMEOUT_MS = 10_000;
+const NPM_PACKAGE = '@grigdesk/dsh';
+const NPM_REGISTRY = 'https://registry.npmjs.org';
+const STABLE_VERSION = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
 const DOWNLOAD_IDLE_TIMEOUT_MS = 90_000;
 const DOWNLOAD_PROGRESS_INTERVAL_MS = 1000;
 
 export interface DeepSeekReleaseResolveOptions {
   /** По умолчанию — EvilDevRu/grigdesk-dsh. */
   repository?: string;
-  /** Тег релиза; без него — последний stable Release (releases/latest). */
+  /** Явный тег GitHub; без него выбирается версия пакета с npm dist-tag latest. */
   tag?: string;
+  /** Подтверждённый в карточке тег должен совпасть с текущим npm latest. */
+  expectedTag?: string;
   platform?: string;
   arch?: string;
   hostContract: DeepSeekHostContract;
   /** Установщик фильтрует выпуск по фактическому режиму GLM до скачивания. */
   glmMode?: DeepSeekHostContract['glm']['mode'];
   serverVersion: string;
-  /** Инъекция транспорта для тестов; по умолчанию глобальный fetch. */
+  /** Инъекция транспорта для тестов; по умолчанию используется изолированный HTTP. */
   fetch?: typeof globalThis.fetch;
   apiBase?: string;
   downloadOrigin?: string;
-  catalog?: readonly string[];
+  npmRegistry?: string;
   signal?: AbortSignal;
   compare?: (left: string, right: string) => number;
   /** Токен GitHub только для вызовов API (лимит 60 запросов в час без него); загрузки идут без него. */
@@ -130,15 +134,15 @@ function decodeGitHubRelease(value: unknown): GitHubRelease {
  * Малые тела (manifest, sidecar) читаются целиком с жёстким пределом размера:
  * документ GitHub не может заставить потребителя выделить память под ELF.
  */
-async function readSmallBody(response: Response): Promise<string> {
+async function readSmallBody(response: Response, source: string): Promise<string> {
   if (!response.ok) {
-    invalid('deepseek_release_download_failed', `GitHub ответил ${response.status}`);
+    invalid('deepseek_release_download_failed', `${source}: HTTP ${response.status}`);
   }
 
   const text = await response.text();
 
   if (Buffer.byteLength(text) > SMALL_BODY_LIMIT) {
-    invalid('deepseek_release_manifest_invalid', 'Ответ GitHub превышает предел размера');
+    invalid('deepseek_release_manifest_invalid', `${source}: ответ превышает предел размера`);
   }
 
   return text;
@@ -303,51 +307,35 @@ async function fetchSmall(
   options: DeepSeekReleaseResolveOptions,
   timeoutMs: number,
   init: RequestInit = {},
+  source = 'GitHub',
 ): Promise<string> {
   const request = { ...init, signal: requestSignal(timeoutMs, options.signal) };
   const response = options.fetch ? await options.fetch(url, request)
     : await isolatedFetchWithLimits(url, request, { timeoutMs, maxBytes: SMALL_BODY_LIMIT });
 
-  return readSmallBody(response);
+  return readSmallBody(response, source);
 }
 
 /**
- * Снимок даёт manifest и имя актива. Адрес загрузки строится из известного
- * origin, репозитория и стабильного тега, которые приходят из конфигурации поставки.
+ * Реестр определяет версию обычной установки и обновления. Проверяем имя пакета
+ * и стабильный номер до того, как построить адрес релиза с его бинарником.
  */
-async function resolveFromCatalog(
-  origin: string, options: DeepSeekReleaseResolveOptions,
-): Promise<ResolvedHarnessRelease | undefined> {
-  const body = await fetchSmall(new URL('/api/harness/v1/index.json', origin).href, options,
-    CATALOG_TIMEOUT_MS, { redirect: 'error' });
-  const catalog = decodeHarnessCatalogIndex(JSON.parse(body));
-  const repository = options.repository ?? distribution.repository;
-  const downloadOrigin = options.downloadOrigin ?? DEEPSEEK_RELEASE_DOWNLOAD_ORIGIN;
+async function resolveNpmTag(options: DeepSeekReleaseResolveOptions): Promise<string> {
+  const url = new URL(`/${encodeURIComponent(NPM_PACKAGE)}/latest`, options.npmRegistry ?? NPM_REGISTRY);
+  const body = await fetchSmall(url.href, options, NPM_TIMEOUT_MS, { redirect: 'error' }, 'Реестр npm');
+  const metadata = JSON.parse(body) as { name?: unknown; version?: unknown } | null;
 
-  for (const manifest of catalog.releases) {
-    let asset: DeepSeekReleaseAsset;
-
-    try {
-      asset = compatibleAsset(manifest, options);
-    } catch {
-      continue;
-    }
-
-    const base = `${downloadOrigin}${repository}/releases/download/${manifest.tag}/`;
-    const fileUrl = base + asset.file;
-
-    return {
-      manifest,
-      asset,
-      fileUrl,
-      sidecarUrl: fileUrl + '.sha256',
-    };
+  if (metadata?.name !== NPM_PACKAGE || typeof metadata.version !== 'string'
+    || !STABLE_VERSION.test(metadata.version)) {
+    invalid('deepseek_release_invalid', `Не удалось определить стабильную версию ${NPM_PACKAGE}@latest`);
   }
+
+  return `v${metadata.version}`;
 }
 
 /**
- * Явный тег доступен как отдельный GitHub Release, в том числе pre-release.
- * При latest GitHub служит резервом, когда ни один каталог не дал подходящей версии.
+ * Номер из npm или явный тег указывает на один GitHub Release.
+ * Для npm-версии манифест должен подтвердить номер и совместимость платформенного файла.
  */
 export async function resolveHarnessRelease(
   options: DeepSeekReleaseResolveOptions,
@@ -355,26 +343,14 @@ export async function resolveHarnessRelease(
   const repository = options.repository ?? distribution.repository;
   const apiBase = options.apiBase ?? DEEPSEEK_RELEASE_API_BASE;
   const downloadOrigin = options.downloadOrigin ?? DEEPSEEK_RELEASE_DOWNLOAD_ORIGIN;
-  const latest = !options.tag || options.tag === LATEST_RELEASE;
+  const explicitTag = options.tag && options.tag !== LATEST_RELEASE ? options.tag : undefined;
+  const tag = explicitTag ?? await resolveNpmTag(options);
 
-  if (latest) {
-    const origins = options.catalog ?? (options.apiBase ? [] : distribution.catalog);
-
-    for (const origin of origins) {
-      try {
-        const selected = await resolveFromCatalog(origin, options);
-
-        if (selected) {
-          return selected;
-        }
-      } catch {
-        options.signal?.throwIfAborted();
-      }
-    }
+  if (options.expectedTag && tag !== options.expectedTag) {
+    invalid('preparation_changed', 'Версия Harness в npm изменилась, подтвердите обновление заново');
   }
 
-  const releasePath = latest ? 'releases/latest' : `releases/tags/${encodeURIComponent(options.tag!)}`;
-  const releaseUrl = `${apiBase}/repos/${repository}/${releasePath}`;
+  const releaseUrl = `${apiBase}/repos/${repository}/releases/tags/${encodeURIComponent(tag)}`;
   const releaseBody = await fetchSmall(releaseUrl, options, API_TIMEOUT_MS, {
     redirect: 'error',
     headers: {
@@ -384,7 +360,7 @@ export async function resolveHarnessRelease(
   });
   const release = decodeGitHubRelease(JSON.parse(releaseBody));
 
-  if ((!latest && release.tag !== options.tag) || (latest && release.prerelease)) {
+  if (release.tag !== tag || (!explicitTag && release.prerelease)) {
     invalid('deepseek_release_invalid', 'GitHub вернул релиз другого канала или тега');
   }
 
@@ -401,6 +377,11 @@ export async function resolveHarnessRelease(
   }
 
   const asset = compatibleAsset(manifest, options);
+
+  if (!explicitTag && `v${asset.binaryVersion}` !== tag) {
+    invalid('deepseek_release_manifest_invalid', 'Версия бинарника Harness не совпадает с версией в npm');
+  }
+
   const fileUrl = releaseAsset(release, asset.file).url;
   const sidecarUrl = releaseAsset(release, `${asset.file}.sha256`).url;
 

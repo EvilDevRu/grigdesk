@@ -3,7 +3,6 @@ package source
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -49,26 +48,6 @@ func ParseHarness(args []string) (HarnessCommand, error) {
 		}
 	}
 	return result, nil
-}
-
-// harnessPinnedTag читает закреплённую поставку именно текущего checkout.
-// Собственный тег команды проверяется парсером до файловых эффектов.
-func harnessPinnedTag(root string) (string, error) {
-	file := filepath.Join(root, "server", "deepseek-distribution.json")
-	content, err := os.ReadFile(file)
-	if err != nil {
-		return "", err
-	}
-	var pin struct {
-		Format     int    `json:"format"`
-		Repository string `json:"repository"`
-		Tag        string `json:"tag"`
-	}
-	if err := json.Unmarshal(content, &pin); err != nil || pin.Format != 1 ||
-		pin.Repository == "" || !harnessTag.MatchString(pin.Tag) || pin.Tag == "latest" {
-		return "", fmt.Errorf("Некорректная закреплённая поставка в deepseek-distribution.json")
-	}
-	return pin.Tag, nil
 }
 
 // confirmHarness использует выбор меню или подтверждение с клавиатуры.
@@ -117,12 +96,8 @@ func DeepSeek(ctx context.Context, settings service.Settings,
 			"deepseek:prune", "--", "--cache-dir", runtime)
 	}
 
-	pin, err := harnessPinnedTag(root)
-	if err != nil {
-		return term.Fail(err.Error(), 1)
-	}
 	if command.Tag == "" {
-		command.Tag = pin
+		command.Tag = "latest"
 	}
 	if code := confirmHarness(command, term, language); code != 0 {
 		return code

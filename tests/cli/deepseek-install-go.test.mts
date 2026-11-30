@@ -9,7 +9,6 @@ import { fixtureGo } from '../helpers/goBuildFixture.mts';
 import { fixture } from '../server/helpers/ctlBuildFixture.js';
 
 const execute = promisify(execFile);
-const pinned = 'v0.2.0';
 
 /**
  * Собранный Go CLI запускает обычный путь источников в изолированном checkout.
@@ -26,11 +25,6 @@ async function harnessFixture(t: TestContext) {
   await fs.writeFile(path.join(box.root, 'VERSION'), '0.2.0\n');
   await fs.mkdir(box.env.GRIGDESK_HOME);
   await fs.writeFile(path.join(box.env.GRIGDESK_HOME, '.env'), 'GRIGDESK_GLM_API_MODE=coding-plan\n');
-  await fs.writeFile(path.join(box.root, 'server/deepseek-distribution.json'), JSON.stringify({
-    format: 1,
-    repository: 'EvilDevRu/grigdesk-dsh',
-    tag: pinned,
-  }));
   await fs.writeFile(fetchScript, [
     'import fs from "node:fs";',
     'import path from "node:path";',
@@ -48,7 +42,7 @@ async function harnessFixture(t: TestContext) {
   return { ...box, cache, record, run };
 }
 
-test('Go ctl ставит закреплённый выпуск, передаёт режим потребителя и удаляет staging', async (t) => {
+test('Go ctl ставит npm latest, передаёт режим потребителя и удаляет staging', async (t) => {
   const box = await harnessFixture(t);
   const result = await box.run(['deepseek', 'install', '--yes']);
   const [tagFlag, tag, outFlag, stage] = JSON.parse(await fs.readFile(box.record, 'utf8'));
@@ -56,7 +50,7 @@ test('Go ctl ставит закреплённый выпуск, передаё�
   const installs = (await box.calls()).filter((call) => call.args.includes('deepseek:install'));
 
   assert.equal(tagFlag, '--tag');
-  assert.equal(tag, pinned);
+  assert.equal(tag, 'latest');
   assert.equal(outFlag, '--out-dir');
   assert.equal(path.dirname(stage), box.cache);
   assert.deepEqual(await fs.readdir(box.cache), []);
@@ -70,17 +64,17 @@ test('Go ctl ставит закреплённый выпуск, передаё�
   assert.match(result.stdout, /DeepSeek Harness установлен/u);
 });
 
-test('Go ctl проверяет флаги до сети, latest передаётся как есть, отказ не оставляет staging', async (t) => {
+test('Go ctl проверяет флаги до сети, сохраняет явный тег и убирает staging при отказе', async (t) => {
   const box = await harnessFixture(t);
 
   await assert.rejects(box.run(['deepseek', 'install']), { code: 2 });
   await assert.rejects(box.run(['deepseek', 'install', '--tag', '../wrong', '--yes']), { code: 2 });
   await assert.rejects(box.run(['build', 'deepseek']), { code: 2 });
   await assert.rejects(fs.access(box.record), { code: 'ENOENT' });
-  await assert.rejects(box.run(['deepseek', 'install', '--tag', 'latest', '--yes'], {
+  await assert.rejects(box.run(['deepseek', 'install', '--tag', 'v0.2.0', '--yes'], {
     FIXTURE_DOWNLOAD_FAIL: '1',
   }), { code: 7 });
-  assert.equal(JSON.parse(await fs.readFile(box.record, 'utf8'))[1], 'latest');
+  assert.equal(JSON.parse(await fs.readFile(box.record, 'utf8'))[1], 'v0.2.0');
   assert.deepEqual(await fs.readdir(box.cache), []);
   assert.deepEqual(await box.calls(), []);
 });

@@ -24,6 +24,11 @@ const repository = fileURLToPath(new URL('../..', import.meta.url));
 const cli = path.join(repository, 'server/scripts/deepseekInstall.mts');
 const tagName = 'v1.0.0';
 const remote = 'EvilDevRu/grigdesk-dsh';
+const npmPackage = '@grigdesk/dsh';
+const npmLatest = `/${encodeURIComponent(npmPackage)}/latest`;
+const githubLatest = `/repos/${remote}/releases/latest`;
+const githubTag = `/repos/${remote}/releases/tags/${tagName}`;
+const manifestPath = `/${remote}/releases/download/${tagName}/manifest.json`;
 const hostContract = decodeDeepSeekHostContract(JSON.parse(await fs.readFile(
   path.join(repository, 'server/deepseek-host-contract.json'), 'utf8',
 )));
@@ -37,11 +42,11 @@ interface RemoteState {
   truncated?: boolean;
   assetResponse?: (response: http.ServerResponse) => void;
   requests: string[];
-  catalog?: unknown;
+  npm: { name: string; version: string } | null;
 }
 
 /**
- * Loopback-двойник GitHub: JSON API, manifest, sidecar и ELF отдаются с одного порта.
+ * Loopback-двойники npm и GitHub отдают метаданные, manifest, sidecar и ELF с одного порта.
  * Каждый ответ собирается тестом, поэтому отказы воспроизводятся без внешней сети.
  */
 async function startRemote(t: TestContext, state: RemoteState): Promise<string> {
@@ -50,14 +55,14 @@ async function startRemote(t: TestContext, state: RemoteState): Promise<string> 
 
     state.requests.push(url.pathname);
 
-    if (url.pathname === '/api/harness/v1/index.json' && state.catalog !== undefined) {
+    if (url.pathname === npmLatest && state.npm) {
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify(state.catalog));
+      response.end(JSON.stringify(state.npm));
 
       return;
     }
 
-    if (url.pathname === `/repos/${remote}/releases/latest`
+    if (url.pathname === githubLatest
       || url.pathname === `/repos/${remote}/releases/tags/${state.release.tag_name}`) {
       response.setHeader('content-type', 'application/json');
       response.end(JSON.stringify(state.release));
@@ -167,6 +172,7 @@ async function fixture(
       })),
     },
     requests: [],
+    npm: { name: npmPackage, version: tagName.slice(1) },
   };
   // Переопределения manifest и release сливаются с defaults по верхнему уровню ключей.
   const state: RemoteState = {
@@ -216,6 +222,7 @@ function source(
 ) {
   return fetchDeepSeekRelease({
     apiBase: box.origin,
+    npmRegistry: box.origin,
     downloadOrigin: `${box.origin}/`,
     hostContract,
     serverVersion: '0.2.0',
@@ -236,7 +243,7 @@ async function assertNoStaging(box: Awaited<ReturnType<typeof fixture>>): Promis
   assert.deepEqual(staging, []);
 }
 
-test('latest stable: manifest, sidecar и ELF согласованы, staging приватный', async (t) => {
+test('npm latest: manifest, sidecar и ELF согласованы, staging приватный', async (t) => {
   const box = await fixture(t);
   const download = await source(box);
 
@@ -245,10 +252,7 @@ test('latest stable: manifest, sidecar и ELF согласованы, staging п
   assert.equal(download.manifest.tag, tagName);
   assert.equal(path.dirname(download.staging), box.stagingDir);
   assert.equal((await fs.stat(download.staging)).mode & 0o777, 0o700);
-  assert.deepEqual(box.state.requests.slice(0, 2), [
-    `/repos/${remote}/releases/latest`,
-    `/${remote}/releases/download/${tagName}/manifest.json`,
-  ]);
+  assert.deepEqual(box.state.requests.slice(0, 3), [npmLatest, githubTag, manifestPath]);
   await download.cleanup();
   await assert.rejects(fs.access(download.staging), { code: 'ENOENT' });
 });
@@ -276,14 +280,12 @@ test('выпуск без допуска GLM отклоняется до зап�
 
   box.state.manifest = manifest;
   await assert.rejects(source(box, { glmMode: 'coding-plan' }), { code: 'deepseek_glm_unadmitted' });
-  assert.deepEqual(box.state.requests, [
-    `/repos/${remote}/releases/latest`,
-    `/${remote}/releases/download/${tagName}/manifest.json`,
-  ]);
+  assert.deepEqual(box.state.requests, [npmLatest, githubTag, manifestPath]);
   await assertNoStaging(box);
 
   const resolved = await resolveHarnessRelease({
     apiBase: box.origin,
+    npmRegistry: box.origin,
     downloadOrigin: `${box.origin}/`,
     hostContract,
     serverVersion: '0.2.0',
@@ -509,7 +511,7 @@ test('ссылка загрузки вне github.com того же репози
   assets.find((entry) => entry.name === 'manifest.json')!.browser_download_url
     = 'https://evil.example/manifest.json';
   await assert.rejects(source(box), { code: 'deepseek_release_url_invalid' });
-  assert.deepEqual(box.state.requests, [`/repos/${remote}/releases/latest`]);
+  assert.deepEqual(box.state.requests, [npmLatest, githubTag]);
   await assertNoStaging(box);
 });
 
@@ -599,7 +601,7 @@ test('CI-шаг: fetchDeepSeekRelease публикует ELF с manifest и side
 
   const result = await run(process.execPath, [
     path.join(repository, 'server/scripts/fetchDeepSeekRelease.mts'),
-    '--tag', 'latest', '--out-dir', outDir, '--server-version', '0.2.0',
+    '--tag', tagName, '--out-dir', outDir, '--server-version', '0.2.0',
     '--api-base', box.origin, '--download-origin', `${box.origin}/`,
   ], {
     cwd: repository,
@@ -652,56 +654,49 @@ test('CLI: --release без target, вместе с --binary, неполная �
   assert.deepEqual(await fs.readdir(root), []);
 });
 
-test('каталоги: первый совместимый релиз выбирается без GitHub API', async (t) => {
-  const first = await fixture(t);
-  const second = await fixture(t);
+test('GitHub-only версия не становится кандидатом для обычной установки', async (t) => {
+  const box = await fixture(t, { npm: { name: npmPackage, version: '0.9.0' } });
 
-  first.state.catalog = {
-    schemaVersion: 1,
-    generatedAt: '2026-11-27T00:00:00.000Z',
-    releases: [
-      { ...first.state.manifest, tag: 'v2.0.0', hostContract: {
-        ...hostContract, hostContract: hostContract.hostContract + 1,
-      } },
-      first.state.manifest,
-    ],
-  };
-
-  const downloaded = await source(first, { catalog: [first.origin, second.origin] });
-
-  try {
-    assert.equal(downloaded.manifest.tag, tagName);
-    assert.equal(first.state.requests[0], '/api/harness/v1/index.json');
-    assert.ok(first.state.requests.every((request) => !request.startsWith('/repos/')));
-    assert.deepEqual(second.state.requests, []);
-  } finally {
-    await downloaded.cleanup();
-  }
+  await assert.rejects(source(box), /GitHub: HTTP 404/u);
+  assert.deepEqual(box.state.requests, [npmLatest, `/repos/${remote}/releases/tags/v0.9.0`]);
+  await assertNoStaging(box);
 });
 
-test('каталоги: два отказа ведут к GitHub latest, отсутствующий тег запрашивается один раз', async (t) => {
-  const first = await fixture(t);
-  const second = await fixture(t);
-  const github = await fixture(t);
+test('отказ npm останавливает latest, явный тег по-прежнему доступен', async (t) => {
+  const box = await fixture(t, { npm: null });
 
-  second.state.catalog = { schemaVersion: 999 };
-  const options = {
-    hostContract,
-    serverVersion: '99.0.0',
-    platform: 'linux',
-    arch: 'x64',
-    catalog: [first.origin, second.origin],
-    apiBase: github.origin,
-    downloadOrigin: github.origin + '/',
-  };
-  const latest = await resolveHarnessRelease(options);
+  await assert.rejects(source(box), /Реестр npm: HTTP 404/u);
+  assert.deepEqual(box.state.requests, [npmLatest]);
 
-  assert.equal(latest.manifest.tag, tagName);
-  assert.deepEqual(first.state.requests, ['/api/harness/v1/index.json']);
-  assert.deepEqual(second.state.requests, ['/api/harness/v1/index.json']);
-  assert.equal(github.state.requests[0], `/repos/${remote}/releases/latest`);
-  await assert.rejects(resolveHarnessRelease({ ...options, tag: 'v9.9.9' }), /404/u);
-  assert.equal(github.state.requests.at(-1), `/repos/${remote}/releases/tags/v9.9.9`);
-  assert.equal(first.state.requests.length, 1);
-  assert.equal(second.state.requests.length, 1);
+  const download = await source(box, { tag: tagName });
+
+  assert.equal(download.manifest.tag, tagName);
+  assert.equal(box.state.requests[1], githubTag);
+  await download.cleanup();
+});
+
+test('смена npm latest после подтверждения требует повторного выбора версии', async (t) => {
+  const box = await fixture(t);
+
+  await assert.rejects(source(box, { expectedTag: 'v0.9.0' }), { code: 'preparation_changed' });
+  assert.deepEqual(box.state.requests, [npmLatest]);
+  await assertNoStaging(box);
+});
+
+test('npm latest отклоняет предварительный номер и несовпадение номера бинарника', async (t) => {
+  const box = await fixture(t, { npm: { name: npmPackage, version: '1.0.0-rc.1' } });
+
+  await assert.rejects(source(box), { code: 'deepseek_release_invalid' });
+  assert.deepEqual(box.state.requests, [npmLatest]);
+
+  box.state.npm = { name: npmPackage, version: tagName.slice(1) };
+  box.state.requests.length = 0;
+
+  const manifest = decodeDeepSeekReleaseManifest(box.state.manifest);
+
+  manifest.assets[0]!.binaryVersion = '1.0.1';
+  box.state.manifest = manifest;
+
+  await assert.rejects(source(box), { code: 'deepseek_release_manifest_invalid' });
+  assert.deepEqual(box.state.requests, [npmLatest, githubTag, manifestPath]);
 });

@@ -2,7 +2,6 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import distribution from '../../../deepseek-distribution.json' with { type: 'json' };
 import rawHost from '../../../deepseek-host-contract.json' with { type: 'json' };
 import { decodeDeepSeekHostContract } from '../../../../shared/chat/deepSeekBinary.ts';
 import type { ProviderDistributionRequest } from '../../../../shared/chat/providersContracts.ts';
@@ -18,7 +17,7 @@ import type {
 } from '../providerInstall/distributionPlan.ts';
 import { canManageDeepSeekBinary, deepSeekTarget, selectedDeepSeekBinary } from './distribution.ts';
 import { probeDeepSeekBinaryCached } from './binaryProbe.ts';
-import { fetchDeepSeekRelease, resolveHarnessRelease } from './distributionSource.ts';
+import { fetchDeepSeekRelease, LATEST_RELEASE, resolveHarnessRelease } from './distributionSource.ts';
 import { hasDeepSeekReceipt, installBinary, uninstallBinary } from './installer.ts';
 import type { DeepSeekRuntimeConfig } from './runtimeProcess.ts';
 
@@ -45,13 +44,13 @@ interface Reserve {
   mtimeMs: number;
 }
 
-interface CatalogState {
+interface ReleaseCheck {
   expires: number;
   latest?: Release;
   pending?: Promise<void>;
 }
 
-const catalogs = new Map<string, CatalogState>();
+const releaseChecks = new Map<string, ReleaseCheck>();
 const reserveProbes = new Map<string, { signature: string; pending: Promise<Reserve | undefined> }>();
 
 /**
@@ -68,7 +67,7 @@ function deliveryPaths(config: DeliveryConfig) {
 }
 
 /**
- * Каталог общий для DeepSeek, GLM и Qwen. Параллельные запросы делят одну проверку.
+ * Версия общая для DeepSeek, GLM и Qwen. Параллельные запросы делят одну проверку.
  * Ручная проверка и плановый таймер допускают обновление ещё свежего кэша.
  */
 export async function refreshDeepSeekDelivery(
@@ -79,9 +78,9 @@ export async function refreshDeepSeekDelivery(
   }
 
   const { root } = deliveryPaths(config);
-  const state = catalogs.get(root) ?? { expires: 0 };
+  const state = releaseChecks.get(root) ?? { expires: 0 };
 
-  catalogs.set(root, state);
+  releaseChecks.set(root, state);
 
   if (state.pending) {
     return state.pending;
@@ -107,12 +106,10 @@ export async function refreshDeepSeekDelivery(
 
 /**
  * Версия потребителя читается из текущего R, одинаково для исходников и SEA.
- * Явный тег задаётся только операцией пользователя; default для UI — stable.
+ * Обычная установка из карточки следует latest в реестре npm.
  */
 async function releaseOptions(root: string, signal?: AbortSignal) {
   return {
-    repository: distribution.repository,
-    catalog: distribution.catalog,
     hostContract,
     serverVersion: (await fs.readFile(path.join(root, 'VERSION'), 'utf8')).trim(),
     compare: compareProductVersions,
@@ -134,7 +131,7 @@ function newerVersion(current: string, latest: string): boolean {
  */
 export function availableDeepSeekRelease(config: DeliveryConfig, binaryVersion?: string) {
   const { root } = deliveryPaths(config);
-  const release = catalogs.get(root)?.latest;
+  const release = releaseChecks.get(root)?.latest;
 
   if (release && (!binaryVersion || newerVersion(binaryVersion, release.asset.binaryVersion))) {
     return { availableVersion: release.asset.binaryVersion, availableTag: release.manifest.tag };
@@ -406,12 +403,11 @@ export async function installDeepSeekDelivery(
   }
 
   const source = await releaseOptions(root, signal);
-  const resolved = catalogs.get(root)?.latest;
-  const cached = prepared?.release ?? (resolved?.manifest.tag === request.tag ? resolved : undefined);
   const download = await fetchDeepSeekRelease({
     ...source,
-    tag: request.tag,
-    resolved: cached,
+    tag: request.action === 'reinstall' ? request.tag : undefined,
+    expectedTag: !prepared && request.tag !== LATEST_RELEASE ? request.tag : undefined,
+    resolved: prepared?.release,
     glmMode,
     stagingDir: path.dirname(target),
     onDownloadProgress: prepared

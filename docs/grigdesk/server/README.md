@@ -94,7 +94,7 @@
 - [Ключ локального окна: пути Linux и macOS, UID на Android и обмен на сессию](window-key.md)
 - [Программная правка .env — только через общий писатель lib/envFile.ts](env-file-writer.md)
 - [Обслуживание общего Harness в карточках и переход с внешней копии](deepseek-binary-install.md)
-- [Каталог Harness: GitHub Release, SHA-256, допуск GLM, счётчик загрузки и тайм-аут](deepseek-distribution-source.md)
+- [Поставка Harness: версия из npm, SHA-256, допуск GLM, счётчик загрузки и тайм-аут](deepseek-distribution-source.md)
 - [Обновление GrigDesk и сохранение отдельно установленного DeepSeek](deepseek-binary-update.md)
 
 ## Грабли

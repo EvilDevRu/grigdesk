@@ -68,7 +68,7 @@
 - [Кнопка «Повторить» после отказа установки или обновления CLI](provider-install-manual-retry.md)
 - [Общий Harness для DeepSeek, GLM и Qwen: управление CLI, память и границы](deepseek-binary.md)
 - [Метаданные внешнего ELF и контракт совместимости](deepseek-binary-metadata.md)
-- [Каталог Harness и совместимость готового выпуска](../server/deepseek-distribution-source.md)
+- [Версия Harness из npm и совместимость готового выпуска](../server/deepseek-distribution-source.md)
 - [История первого перехода на автономный Harness](deepseek-binary-cutover.md)
 - [GLM parity: те же сценарии на ELF, policy/MCP и исходы остановки](glm-binary-parity.md)
 - [Проверка GLM: явный ELF и cache, два режима, отдельный отчёт](glm-smoke-binary.md)

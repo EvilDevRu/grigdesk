@@ -88,30 +88,6 @@ export function decodeDeepSeekReleaseManifest(value: unknown): DeepSeekReleaseMa
   };
 }
 
-const stableTag = /^v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/u;
-const decodeCatalog = objectOf({
-  schemaVersion: oneOf(1),
-  generatedAt: nonemptyText,
-  releases: listOf(record),
-});
-
-/**
- * Снимок сайта содержит упорядоченные stable manifest формата dsh.
- * Дубликаты и неподдерживаемые версии схемы делают весь снимок недействительным.
- */
-export function decodeHarnessCatalogIndex(value: unknown) {
-  const catalog = decodeCatalog(value, 'catalog');
-  const releases = catalog.releases.map(decodeDeepSeekReleaseManifest);
-  const tags = releases.map(({ tag }) => tag);
-
-  if (!Number.isFinite(Date.parse(catalog.generatedAt))
-    || tags.some((tag) => !stableTag.test(tag)) || new Set(tags).size !== tags.length) {
-    invalid('deepseek_release_catalog_invalid', 'Недействительный каталог DeepSeek Harness');
-  }
-
-  return { ...catalog, releases };
-}
-
 /**
  * Имя актива — часть контракта релиза dsh: ровно так release называет файлы на GitHub,
  * а sidecar получает к нему суффикс .sha256. Потребитель и CI строят имя одной функцией.
