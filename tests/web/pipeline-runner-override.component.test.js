@@ -298,7 +298,6 @@ async function mountPipeline(t, {
       plugins: [createPinia()],
       stubs: {
         teleport: true,
-        GraphWorkflowLauncher: true,
       },
     },
   });

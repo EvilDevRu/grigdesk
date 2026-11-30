@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { withAccessHome } from '../accessProfiles/runtime.ts';
-import { spawn, currentGraphLaunch } from '../providerInstall/externalCliProcess.ts';
+import { spawn } from '../providerInstall/externalCliProcess.ts';
 
 const TIMEOUT_MS = 5 * 60_000;
 const MAX_OUTPUT_BYTES = 2 * 1024 * 1024;
@@ -243,14 +243,9 @@ export async function runCodexUntrusted({
 
       /**
        * Завершаем группу запроса вместе со служебными дочерними процессами CLI.
+       * Если группе нельзя отправить сигнал, передаём его непосредственно CLI.
        */
       function kill(signalName: NodeJS.Signals) {
-        // В графовом режиме группой владеет Go-резервация: адаптер сигналит
-        // только lease-посреднику, который передаёт сигнал подтверждённой сессии.
-        if (currentGraphLaunch()) {
-          child.kill(signalName);
-          return;
-        }
         if (process.platform !== 'win32' && child.pid) {
           try {
             process.kill(-child.pid, signalName);

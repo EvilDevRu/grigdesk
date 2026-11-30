@@ -26,15 +26,11 @@ export async function mountLoadingPipeline(t, compact = false, loops = false) {
 
     globalThis[`${prefix}Api`] = {
         /**
-         * История графовых маршрутов готова сразу и не ждёт список задач.
-         * Только запрос списка задач удерживается тестом между снимками загрузки.
+         * Удерживает запрос списка задач до следующего снимка загрузки.
+         * Тест освобождает его после проверки промежуточного состояния.
          */
         get(url) {
             calls.push(url);
-
-            if (url === '/api/graph-workflows/runs') {
-                return Promise.resolve({ runs: [], nextCursor: null });
-            }
 
             assert.equal(url, '/api/tasks?sources=1');
 

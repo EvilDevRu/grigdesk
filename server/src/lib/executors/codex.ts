@@ -3263,7 +3263,6 @@ export default {
   },
   id: 'codex',
   accessProfiles: codexAccess,
-  graphModelProcess: true,
   chatSpeed: {
     // Согласовано с SupportsSpeed, runnerOperations и PROFILE_SPEED_MODES фабрики.
     modes: ['standard', 'fast', 'ultrafast'] as const,

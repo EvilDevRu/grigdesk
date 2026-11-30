@@ -224,30 +224,6 @@ func TestHostFixture(t *testing.T) {
 	_ = cmd.Wait()
 }
 
-// TestCaptureTreeRefusesOwnSession доказывает инвариант detached-вызова model-open.
-// Собственная сессия не захватывается, дочерняя сессия подтверждается с PPID владельца.
-func TestCaptureTreeRefusesOwnSession(t *testing.T) {
-	if _, err := CaptureTree(os.Getpid()); !errors.Is(err, ErrUnconfirmedTree) {
-		t.Fatalf("захват собственной сессии запрещён: %v", err)
-	}
-	child := exec.Command("sleep", "30")
-	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := child.Start(); err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		_ = child.Process.Kill()
-		_ = child.Wait()
-	}()
-	owner, err := CaptureTree(child.Process.Pid)
-	if err != nil {
-		t.Fatalf("дочерняя сессия захватывается: %v", err)
-	}
-	if owner.Leader.PPID != os.Getpid() || owner.Leader.Session != owner.Leader.PID {
-		t.Fatalf("лидер подтверждён с PPID владельца и своей сессией: %+v", owner.Leader)
-	}
-}
-
 // TestRunProcessOwnedDeadlineClosesTree доказывает, что дедлайн owned-пробы
 // останавливает всю сессию: зависший лидер и его потомок не переживают тайм-аут,
 // а результат прямо сообщает о подтверждённом закрытии дерева.
@@ -266,10 +242,7 @@ func TestRunProcessOwnedDeadlineClosesTree(t *testing.T) {
 	if result.RC != 124 || !result.OwnedTreeClosed || result.Err == nil {
 		t.Fatalf("дедлайн не закрыл сессию: rc=%d closed=%t err=%v", result.RC, result.OwnedTreeClosed, result.Err)
 	}
-	closed, err := TreeExitConfirmed(observed)
-	if err != nil || !closed {
-		t.Fatalf("после дедлайна в сессии остались процессы: closed=%t err=%v", closed, err)
-	}
+	assertOwnedSessionEmpty(t, observed)
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Fatalf("дедлайн завершил пробу поздно: %s", elapsed)
 	}
@@ -307,8 +280,17 @@ func TestRunProcessOwnedCancelClosesTree(t *testing.T) {
 	if result.RC != 130 || !result.OwnedTreeClosed || result.Err == nil {
 		t.Fatalf("отмена не закрыла сессию: rc=%d closed=%t err=%v", result.RC, result.OwnedTreeClosed, result.Err)
 	}
-	closed, err := TreeExitConfirmed(observed)
-	if err != nil || !closed {
-		t.Fatalf("после отмены в сессии остались процессы: closed=%t err=%v", closed, err)
+	assertOwnedSessionEmpty(t, observed)
+}
+
+// assertOwnedSessionEmpty проверяет выход всей сессии двумя снимками.
+// Проверка не сигналит процессам и потому не может скрыть сбой остановки.
+func assertOwnedSessionEmpty(t *testing.T, owner TreeOwner) {
+	t.Helper()
+	for range 2 {
+		live, err := owner.identify()
+		if err != nil || len(live) != 0 {
+			t.Fatalf("не подтверждён выход сессии: active=%d err=%v", len(live), err)
+		}
 	}
 }

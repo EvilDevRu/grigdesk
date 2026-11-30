@@ -1322,8 +1322,6 @@
       "tests/web/glm-tariff-resource.component.test.js",
       "tests/web/graph-geometry.test.js",
       "tests/web/graph-stall.test.js",
-      "tests/web/graph-workflow-editor.component.test.js",
-      "tests/web/graph-workflows.component.test.js",
       "tests/web/grigdesk-task-card.component.test.js",
       "tests/web/grigdesk-tasks-board.component.test.js",
       "tests/web/grigdesk-update-state.test.js",

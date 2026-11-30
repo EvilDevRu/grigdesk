@@ -166,10 +166,6 @@ async function mountScenario(t, {
         return { tasks };
       }
 
-      if (url === '/api/graph-workflows/runs') {
-        return { runs: [], nextCursor: null };
-      }
-
       if (url === '/api/trackers') {
         return external ? trackerMetadata('fixture-a') : {
           drivers: [],
@@ -412,7 +408,6 @@ test('карточки конвейера различают три состоя
     boardLoads: 1,
     getCalls: [
       '/api/tasks?sources=1',
-      '/api/graph-workflows/runs',
       '/api/tasks/101/graph',
       '/api/tasks/202/graph',
       '/api/tasks/303/graph',

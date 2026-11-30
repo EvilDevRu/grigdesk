@@ -179,9 +179,6 @@ export async function startLoadingBrowser(t, { additionalMocks = {}, entry = '',
             if (request.method() === 'GET' && url.pathname === '/api/tasks') {
                 return route.fulfill({ json: { tasks: [] } });
             }
-            if (request.method() === 'GET' && url.pathname === '/api/graph-workflows/runs') {
-                return route.fulfill({ json: { runs: [], nextCursor: null } });
-            }
             if (request.method() === 'GET' && url.pathname === '/api/tracker/dashboard') {
                 return route.fulfill({ json: { tasks: [] } });
             }

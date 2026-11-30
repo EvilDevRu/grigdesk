@@ -6,7 +6,7 @@ import type { ChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
-import { execFile, spawn, currentGraphLaunch } from '../providerInstall/externalCliProcess.ts';
+import { execFile } from '../providerInstall/externalCliProcess.ts';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -1358,8 +1358,8 @@ function claudeUntrustedResult(stdout: unknown, stderr: unknown) {
 }
 
 /**
- * Общий разбор stdout/stderr/error model-only хода Claude.
- * Графовая ветка spawn использует тот же разбор, что обычный execFile.
+ * Разбирает вывод и ошибку model-only хода Claude.
+ * Сохраняет причину отказа API и отличает тайм-аут от отмены вызывающим.
  */
 function settleClaudeUntrusted(
   error: { killed?: boolean; message?: string } | null,
@@ -1420,66 +1420,6 @@ function settleClaudeUntrusted(
   }
 }
 
-/**
- * Графовый model-only ход идёт через spawn: execFile не передаёт private stdio
- * permit-канала. Лимит 2 МиБ на поток и срок сохраняются как в обычном пути.
- */
-function spawnClaudeUntrustedGraph(
-  bin: string,
-  args: string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; limitMs: number; signal?: AbortSignal },
-  ports: {
-    resolve: (value: ReturnType<typeof claudeUntrustedResult>) => void;
-    reject: (reason: unknown) => void;
-  },
-) {
-  const child = spawn(bin, args, {
-    cwd: options.cwd,
-    env: options.env,
-    stdio: ['pipe', 'pipe', 'pipe'],
-  });
-  let stdout = '';
-  let stderr = '';
-  let killed = false;
-  const timer = setTimeout(() => {
-    killed = true;
-    child.kill('SIGTERM');
-  }, options.limitMs);
-  const onAbort = () => child.kill('SIGTERM');
-
-  options.signal?.addEventListener('abort', onAbort, { once: true });
-  child.stdout?.setEncoding('utf8');
-  child.stderr?.setEncoding('utf8');
-  child.stdout?.on('data', (chunk: string) => {
-    stdout += chunk;
-
-    if (Buffer.byteLength(stdout) > 2 * 1024 * 1024) {
-      killed = true;
-      child.kill('SIGTERM');
-    }
-  });
-  child.stderr?.on('data', (chunk: string) => {
-    stderr += chunk;
-
-    if (Buffer.byteLength(stderr) > 2 * 1024 * 1024) {
-      killed = true;
-      child.kill('SIGTERM');
-    }
-  });
-  child.on('error', (error) => {
-    clearTimeout(timer);
-    options.signal?.removeEventListener('abort', onAbort);
-    ports.reject(untrustedInputError('model_run_failed', error.message || 'Claude не запустился.'));
-  });
-  child.on('close', (code) => {
-    clearTimeout(timer);
-    options.signal?.removeEventListener('abort', onAbort);
-    settleClaudeUntrusted(code === 0 && !killed ? null : { killed, message: `exit ${code}` },
-      stdout, stderr, { limitMs: options.limitMs, signal: options.signal, ...ports });
-  });
-  return child;
-}
-
 export async function runClaudeUntrusted({
   config, env, message, images = [], model, effort, providerSettings, signal,
   timeoutMs = UNTRUSTED_TIMEOUT_MS,
@@ -1508,13 +1448,6 @@ export async function runClaudeUntrusted({
       };
       const untrustedArgs = buildClaudeUntrustedArgs({ model, effort, providerSettings });
 
-      if (currentGraphLaunch()) {
-        const child = spawnClaudeUntrustedGraph(config.claudeBin, untrustedArgs,
-          { cwd, env: untrustedEnv, limitMs, signal }, { resolve, reject });
-
-        child.stdin?.end(input);
-        return;
-      }
       const child = execFile(config.claudeBin, untrustedArgs, {
         cwd,
         env: untrustedEnv,
@@ -1760,7 +1693,6 @@ function claudeConfigDir() {
 export default {
   id: 'claude',
   accessProfiles: claudeAccess,
-  graphModelProcess: true,
   usageRequiresRuntime: false,
   chatSpeed: {
     // Согласовано с SupportsSpeed, runnerOperations и PROFILE_SPEED_MODES фабрики.

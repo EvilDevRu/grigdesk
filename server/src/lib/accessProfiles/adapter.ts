@@ -12,54 +12,7 @@ interface AdapterOptions {
 
 const origins = new WeakMap<object, { adapter: ExecutorAdapter; options: AdapterOptions }>();
 
-export interface ExecutorAccessInput {
-  snapshot: SelectedAccess['snapshot'];
-  env: SelectedAccess['env'];
-  keys: SelectedAccess['keys'];
-  profile: Pick<SelectedAccess['profile'], 'id' | 'mode' | 'accountGeneration' | 'memoryGeneration'>;
-}
-
-type AccessSelection = ExecutorAccessInput & Pick<SelectedAccess, 'isCurrent'>;
-
-/**
- * Подготавливает снимок в сервере, где установлен сервис профилей.
- * Секреты передаются помощнику только по приватному stdin.
- */
-export async function captureExecutorAccess(adapter: ExecutorAdapter, config: AccessConfig) {
-  const origin = origins.get(adapter);
-  const service = origin?.options.service ?? accessService(origin?.options.config ?? config);
-
-  if (!origin || !service) {
-    throw new Error('access_profile_unavailable');
-  }
-  const selection = await service.select(adapter.id);
-
-  if (!selection) {
-    throw new Error('access_profile_unavailable');
-  }
-  const { snapshot, env, keys, release } = selection;
-  const { id, mode, accountGeneration, memoryGeneration } = selection.profile;
-  const access: ExecutorAccessInput = {
-    snapshot, env, keys, profile: { id, mode, accountGeneration, memoryGeneration },
-  };
-
-  return { access, release };
-}
-
-/**
- * Восстанавливает фасад выбранного профиля из доверенного входа помощника.
- * Этот вызов сохраняет тот же аккаунт до закрытия выданного задания.
- */
-export function executorWithCapturedAccess(adapter: ExecutorAdapter, access: ExecutorAccessInput) {
-  const origin = origins.get(adapter);
-
-  if (!origin) {
-    throw new Error('access_profile_unavailable');
-  }
-
-  return selectedAdapter(origin.adapter, { ...access, isCurrent: async () => true });
-}
-
+type AccessSelection = Pick<SelectedAccess, 'snapshot' | 'env' | 'keys' | 'profile' | 'isCurrent'>;
 
 /**
  * Отказ доступа наблюдается и у заранее зарезервированного хода, и у живой сессии.

@@ -548,8 +548,8 @@ export async function getProviderAdapters(): Promise<Map<string, ExecutorAdapter
 }
 
 /**
- * Один загрузчик проходит ту же проверку и декораторы, что серверный реестр.
- * Доступ и выбор внешнего CLI остаются едиными для чата и помощника.
+ * Проверяет адаптер перед добавлением в серверный реестр.
+ * Для каждого исполнителя применяет общий выбор CLI и профиля доступа.
  */
 async function loadExecutorAdapter(loader: ExecutorLoader): Promise<ExecutorAdapter | null> {
   const adapter = (await loader.load()).default as ExecutorAdapter | undefined;
@@ -559,17 +559,6 @@ async function loadExecutorAdapter(loader: ExecutorLoader): Promise<ExecutorAdap
   }
 
   return accessProfileAdapter(externalCliAdapter(adapter));
-}
-
-/**
- * Одноразовый помощник читает только адаптер выданной ему модели.
- * Исполнители этого порта объявляются под собственным ID в таблице.
- */
-export async function loadGraphExecutor(id: string): Promise<ExecutorAdapter | null> {
-  const loader = executorLoaders().find((entry) => entry.name === id);
-  const adapter = loader ? await loadExecutorAdapter(loader) : null;
-
-  return adapter?.id === id && isChatExecutor(adapter) ? adapter : null;
 }
 
 /**
