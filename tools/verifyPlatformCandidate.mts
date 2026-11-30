@@ -75,6 +75,11 @@ async function runLinuxOfflineAcceptance(args: string[], env: NodeJS.ProcessEnv,
           : /inet_addr\("127\.(?:\d{1,3}\.){2}\d{1,3}"\)/u.test(address!);
 
         if (!loopback) {
+          const syscall = /^([a-z]+)\(/u.exec(line)?.[1] ?? 'resumed';
+          const descriptor = /^[a-z]+\(\d+(?:<([^>]+)>)?/u.exec(line)?.[1] ?? 'unknown';
+          const result = / = (-?\d+(?: [A-Z][A-Z0-9_]+)?)/u.exec(line)?.[1] ?? 'unknown';
+
+          process.stderr.write(`[AGENT-DBG] ${file} syscall=${syscall} fd=${descriptor} address=${address} result=${result}\n`);
           throw new Error('candidate_linux_outbound_attempt');
         }
 

@@ -9,12 +9,12 @@ const signerFingerprint = 'ed65c96b519b5b468f04c7bd4eff529f1aa87e4d10975a48ef6ed
 const current = {
   publicKeyBase64,
   signerFingerprint,
-  manifestDigest: '3bad56f2517fb48dcadcf9ff7f62f4192382fa37b3c57dc8117b0155b88b6ea6',
+  manifestDigest: '16bb993e286d5a87dc20a7711624dd550c790a87bd8169e10c47e76647804c27',
 };
 const previous = {
   publicKeyBase64,
   signerFingerprint,
-  manifestDigest: '55bd555d2d40e333aaf6a52f4131148bf0a7d3d3a184587881b6cf9c64a8b970',
+  manifestDigest: 'b4711d3e75d371ae00da06a58d1cd30f2f8f0518789191ede5f9f179a3773389',
 };
 
 console.log(await runPlatformAcceptance('linux-x64',

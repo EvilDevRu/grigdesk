@@ -216,19 +216,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends xvfb xauth libfuse2t64 ffmpeg ripgrep iproute2 strace
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          artifact-ids: '15278915381'
+          artifact-ids: '15333449981'
           path: ${{ runner.temp }}/candidate-plan
           merge-multiple: true
           github-token: ${{ github.token }}
-          run-id: '46180383736'
+          run-id: '46319975940'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          artifact-ids: '15279209757'
+          artifact-ids: '15336186284'
           path: ${{ runner.temp }}/candidate-input
           merge-multiple: true
           github-token: ${{ github.token }}
-          run-id: '46180383736'
-      - name: Переиспользование подписанной пары из №85 для диагностики приёмки
+          run-id: '46319975940'
+      - name: Переиспользование подписанной пары из №264 для диагностики приёмки
         run: |
           sudo /usr/bin/unshare --net /bin/bash -euc '
             /usr/sbin/ip link set lo up
