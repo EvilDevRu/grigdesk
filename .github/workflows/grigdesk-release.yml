@@ -230,7 +230,8 @@ jobs:
           run-id: '46319975940'
       - name: Переиспользование подписанной пары из №264 для диагностики приёмки
         run: |
-          sudo /usr/bin/unshare --net /bin/bash -euc '
+          first_cpu=$(awk '/^Cpus_allowed_list:/ {split($2, cpus, /[-,]/); print cpus[1]}' /proc/self/status)
+          /usr/bin/taskset -c "$first_cpu" sudo /usr/bin/unshare --net /bin/bash -euc '
             /usr/sbin/ip link set lo up
             uid=$1 gid=$2 runner_path=$3 runner_home=$4
             shift 4
