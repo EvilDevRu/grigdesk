@@ -181,6 +181,87 @@ test('qwen-discovery-refusal-is-visible-and-never-switches-service', async (t) =
   }), /выберите сервис/);
 });
 
+test('временный отказ сохраняет каталог до восстановления или явного отказа доступа', async (t) => {
+  const fixture = await cleanInstall(t);
+  const adapter = await qwenAdapter();
+  const fetch = async () => Response.json({ data: [{ id: 'confirmed-model' }] });
+  const temporaryFailure = async () => new Response(null, { status: 503 });
+  const initial = Date.now();
+
+  process.env.GRIGDESK_QWEN_SERVICE = 'qwencloud-token';
+  t.mock.timers.enable({ apis: ['Date'], now: initial });
+  await adapter.catalog(fixture.config, { fetch });
+  t.mock.timers.setTime(initial + 61_000);
+
+  const retained = await adapter.catalog(fixture.config, { fetch: temporaryFailure });
+
+  assert.deepEqual(retained.map((model) => model.id), ['confirmed-model(openai)']);
+  assert.equal(adapter.auth(fixture.config).available, true);
+  assert.match(adapter.auth(fixture.config).label, /HTTP 503.*последний подтверждённый каталог/);
+
+  const snapshot = await resolveQwenSnapshot(fixture.config, {
+    fetch: async () => assert.fail('Ход может использовать подтверждённую модель до следующего опроса'),
+  });
+
+  assert.equal(snapshot.models[0].id, 'confirmed-model(openai)');
+  process.env.DASHSCOPE_API_KEY = 'different-synthetic-key';
+
+  await assert.rejects(adapter.catalog(fixture.config, { fetch: temporaryFailure }), /HTTP 503/);
+  assert.equal(adapter.auth(fixture.config).available, false);
+  process.env.DASHSCOPE_API_KEY = QWEN_KEY;
+
+  const recovered = await adapter.catalog(fixture.config, {
+    fetch: async () => Response.json({ data: [{ id: 'updated-model' }] }),
+  });
+
+  assert.deepEqual(recovered.map((model) => model.id), ['updated-model(openai)']);
+  assert.equal(adapter.auth(fixture.config).label, 'Ключ API настроен.');
+  await assert.rejects(adapter.catalog(fixture.config, {
+    fetch: async () => new Response(null, { status: 401 }),
+  }), /HTTP 401/);
+  assert.equal(adapter.auth(fixture.config).available, false);
+  await assert.rejects(adapter.catalog(fixture.config, { fetch: temporaryFailure }), /HTTP 503/);
+  assert.equal(adapter.auth(fixture.config).available, false);
+
+  await adapter.catalog(fixture.config, { fetch });
+
+  assert.equal(adapter.auth(fixture.config).available, true);
+  assert.equal(adapter.auth(fixture.config).label, 'Ключ API настроен.');
+});
+
+test('отмена и временный отказ не продлевают срок подтверждения каталога', async (t) => {
+  const fixture = await cleanInstall(t);
+  const adapter = await qwenAdapter();
+  const controller = new AbortController();
+  const timeout = async () => {
+    throw new DOMException('Нет ответа.', 'TimeoutError');
+  };
+  const initial = Date.now();
+
+  t.mock.timers.enable({ apis: ['Date'], now: initial });
+  await adapter.catalog(fixture.config, {
+    fetch: async () => Response.json({ data: [{ id: 'confirmed-model' }] }),
+  });
+  t.mock.timers.setTime(initial + 61_000);
+
+  await assert.rejects(resolveQwenSnapshot(fixture.config, {
+    signal: controller.signal,
+    fetch: async () => {
+      controller.abort();
+      controller.signal.throwIfAborted();
+    },
+  }), { name: 'AbortError' });
+  assert.equal(adapter.auth(fixture.config).label, 'Ключ API настроен.');
+
+  await adapter.catalog(fixture.config, { fetch: timeout });
+  assert.equal(adapter.auth(fixture.config).available, true);
+  assert.match(adapter.auth(fixture.config).label, /время ожидания/);
+
+  t.mock.timers.setTime(initial + 300_001);
+  assert.equal(adapter.auth(fixture.config).available, false);
+  await assert.rejects(adapter.catalog(fixture.config, { fetch: timeout }), /время ожидания/);
+});
+
 test('qwen-discovery-validates-data-and-cancels-without-exposing-fetch-errors', async (t) => {
   const fixture = await cleanInstall(t);
 

@@ -203,7 +203,7 @@
 - [GigaCode временно отключён: сохранённые исходники и граница проверки](gigacode-cli-contract.md)
 - [Qwen на DeepSeek Harness: совместимость сборки, подключения, права и память](qwen-integration-boundaries.md)
 - [Подключение QwenCloud Individual, действия со ссылкой входа и выбор ключа модели](qwencloud-browser-connection.md)
-- [Подключение Qwen, подписка и региональные API](qwen-integration-policy.md)
+- [Подключение Qwen, региональные API и восстановление каталога после временного отказа](qwen-integration-policy.md)
 - [Квоты QwenCloud, Alibaba и OpenRouter](qwen-token-plan-usage.md)
 - [Ночные акции QwenCloud Token Plan](qwen-token-plan-discounts.md)
 - [Архив поставки Qwen Code Preview.2](qwen-preview-runtime.md)

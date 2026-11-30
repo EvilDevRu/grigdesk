@@ -11,7 +11,7 @@ import { probeDeepSeekRuntime, resolveDeepSeekRuntimeAsync } from '../deepseek/r
 import { readHarnessSkillCommands } from '../deepseek/skillCommands.ts';
 import { DSH_TURN_FAILURE_RULES } from '../deepseek/turnFailureRules.ts';
 import { projectQwenModels, qwenCatalog } from '../qwen/catalog.ts';
-import { qwenDiscoveryError } from '../qwen/discovery.ts';
+import { qwenDiscoveryStatus } from '../qwen/discovery.ts';
 import { requireQwenHarnessRuntime, runQwenHarness } from '../qwen/harness.ts';
 import { requireQwenSandbox } from '../qwen/harnessSandbox.ts';
 import { qwenConfig, readQwenSnapshot, qwenCredentials } from '../qwen/settings.ts';
@@ -111,12 +111,12 @@ const adapter: ExecutorAdapter = {
       available = readQwenSnapshot(config).envKeys.some((key) => Boolean(process.env[key]));
     } catch { /* Каталог покажет ошибку конфигурации отдельно. */ }
 
-    const error = available ? qwenDiscoveryError(config) : undefined;
+    const discovery = available ? qwenDiscoveryStatus(config) : undefined;
 
     return {
       mode: 'api-key',
-      label: error || (available ? 'Ключ API настроен.' : 'Настройте API-ключ.'),
-      available: available && !error,
+      label: discovery?.message || (available ? 'Ключ API настроен.' : 'Настройте API-ключ.'),
+      available: available && (discovery?.ready ?? true),
     };
   },
   credentials: qwenCredentials,

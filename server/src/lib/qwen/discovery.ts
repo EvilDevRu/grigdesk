@@ -4,14 +4,38 @@ import { readQwenSnapshot, type QwenSnapshot } from './settings.ts';
 import { selectedQwenService } from './services.ts';
 
 interface DiscoveryEntry {
-  at: number;
-  snapshot?: QwenSnapshot;
+  checkedAt: number;
+  confirmed?: { at: number; snapshot: QwenSnapshot };
   error?: string;
 }
 
 const discovered = new Map<string, DiscoveryEntry>();
 const MAX_ENTRIES = 16;
 const CACHE_MS = 60_000;
+const CONFIRMED_GRACE_MS = 300_000;
+const NETWORK_CODES = new Set([
+  'EAI_AGAIN', 'ENOTFOUND', 'ECONNREFUSED', 'ECONNRESET', 'ENETUNREACH', 'ETIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET',
+]);
+
+class CatalogError extends Error {
+  readonly temporary: boolean;
+
+  constructor(message: string, temporary = false) {
+    super(message);
+    this.temporary = temporary;
+  }
+}
+
+/**
+ * Срок считается от последнего ответа с моделями.
+ * Повторные сетевые отказы его не продлевают.
+ */
+function confirmedCatalog(entry?: DiscoveryEntry) {
+  const confirmed = entry?.confirmed;
+
+  return confirmed && Date.now() - confirmed.at < CONFIRMED_GRACE_MS ? confirmed : undefined;
+}
 
 /**
  * Unix-время сервиса становится ISO-датой каталога; мусор и переполнение даты
@@ -33,7 +57,7 @@ function serviceCreatedAt(value: unknown): string {
  */
 function automaticModels(body: unknown, baseUrl: string): Record<string, unknown>[] {
   if (!isRecord(body) || !Array.isArray(body.data) || body.data.length > 10_000) {
-    throw new Error('Qwen: сервис вернул неверный каталог моделей');
+    throw new CatalogError('Qwen: сервис вернул неверный каталог моделей');
   }
 
   const ids = new Set<string>();
@@ -74,10 +98,59 @@ function automaticModels(body: unknown, baseUrl: string): Record<string, unknown
   }
 
   if (!models.length) {
-    throw new Error('Qwen: сервис не вернул доступные модели чата');
+    throw new CatalogError('Qwen: сервис не вернул доступные модели чата');
   }
 
   return models;
+}
+
+/**
+ * Запоминает только собственную классификацию транспорта и известные коды.
+ * Текст исключения и ответа сервиса может содержать секреты.
+ */
+function transportError(error: unknown): CatalogError {
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return new CatalogError('Qwen: истекло время ожидания каталога моделей', true);
+  }
+
+  const code = isRecord(error) && isRecord(error.cause) ? error.cause.code : undefined;
+  const detail = typeof code === 'string' && NETWORK_CODES.has(code) ? ` (${code})` : '';
+
+  return new CatalogError(
+    `Qwen: не удалось получить каталог${detail}; проверьте сервис, регион и соединение`, true,
+  );
+}
+
+/**
+ * GET закреплён за сервисом ключа. Временные HTTP-отказы различаются
+ * с ответами, которые требуют заново подтвердить доступ или сам каталог.
+ */
+async function fetchCatalog(
+  fetcher: typeof fetch,
+  service: { label: string; baseUrl: string },
+  key: string,
+  signal?: AbortSignal,
+) {
+  const response = await fetcher(`${service.baseUrl}/models`, {
+    headers: { Authorization: `Bearer ${key}` },
+    redirect: 'error',
+    signal,
+  }).catch((error: unknown) => {
+    throw transportError(error);
+  });
+
+  if (!response.ok) {
+    const status = response.status;
+
+    throw new CatalogError(`Qwen: каталог ${service.label} недоступен (HTTP ${status})`,
+      status === 408 || status === 429 || status >= 500);
+  }
+
+  const body: unknown = await response.json().catch(() => {
+    throw new CatalogError('Qwen: сервис вернул неверный каталог моделей');
+  });
+
+  return automaticModels(body, service.baseUrl);
 }
 
 /**
@@ -98,58 +171,67 @@ export async function resolveQwenSnapshot(value: unknown, {
   signal?.throwIfAborted();
 
   const source = readQwenSnapshot(value);
+  const key = process.env.DASHSCOPE_API_KEY;
 
-  if (!source.automatic || !process.env.DASHSCOPE_API_KEY) {
+  if (!source.automatic || !key) {
     return source;
   }
 
   const service = selectedService || selectedQwenService();
   const previous = discovered.get(source.fingerprint);
+  const cached = confirmedCatalog(previous);
 
-  if (!refresh && previous?.snapshot && Date.now() - previous.at < CACHE_MS) {
-    return previous.snapshot;
+  if (!refresh && cached && previous && Date.now() - previous.checkedAt < CACHE_MS) {
+    return cached.snapshot;
   }
 
   try {
-    const response = await fetcher(`${service.baseUrl}/models`, {
-      headers: { Authorization: `Bearer ${process.env.DASHSCOPE_API_KEY}` },
-      redirect: 'error',
-      signal,
-    });
-
-    if (!response.ok) {
-      throw new Error(`Qwen: каталог ${service.label} недоступен (HTTP ${response.status})`);
-    }
-
-    let body: unknown;
-
-    try {
-      body = await response.json();
-    } catch {
-      throw new Error('Qwen: сервис вернул неверный каталог моделей');
-    }
+    const models = await fetchCatalog(fetcher, service, key, signal);
 
     signal?.throwIfAborted();
 
-    const snapshot = readQwenSnapshot(value, automaticModels(body, service.baseUrl));
+    const snapshot = readQwenSnapshot(value, models);
 
     if (snapshot.fingerprint !== source.fingerprint) {
-      throw new Error('Qwen: настройки доступа изменились; повторите обновление каталога');
+      throw new CatalogError('Qwen: настройки доступа изменились; повторите обновление каталога');
     }
 
-    discovered.set(source.fingerprint, { at: Date.now(), snapshot });
+    const now = Date.now();
+
+    discovered.set(source.fingerprint, { checkedAt: now, confirmed: { at: now, snapshot } });
 
     return snapshot;
   } catch (error) {
-    // Ответ и исключение HTTP-клиента могут содержать ключ: сохраняется только свой диагноз.
-    // Устаревший каталог после неудачного явного обновления не выдаётся за свежий.
-    const message = error instanceof Error && error.message.startsWith('Qwen:')
-      ? error.message : 'Qwen: не удалось получить каталог; проверьте сервис, регион и соединение';
-
-    discovered.set(source.fingerprint, { at: Date.now(), error: message });
     signal?.throwIfAborted();
 
-    throw new Error(message);
+    const failure = error instanceof CatalogError ? error
+      : new CatalogError('Qwen: не удалось прочитать настройки каталога моделей');
+    const last = discovered.get(source.fingerprint);
+    const retained = failure.temporary ? confirmedCatalog(last) : undefined;
+    const confirmed = retained && readQwenSnapshot(value).fingerprint === source.fingerprint
+      ? retained : undefined;
+    const now = Date.now();
+
+    discovered.set(source.fingerprint, {
+      checkedAt: now,
+      confirmed,
+      error: failure.message,
+    });
+
+    if (last?.error !== failure.message || Boolean(last?.confirmed) !== Boolean(confirmed)) {
+      process.stderr.write(JSON.stringify({
+        level: 40,
+        time: now,
+        event: 'qwen.catalog.failed',
+        msg: failure.message,
+        catalogRetained: Boolean(confirmed),
+      }) + '\n');
+    }
+    if (confirmed) {
+      return confirmed.snapshot;
+    }
+
+    throw failure;
   } finally {
     while (discovered.size > MAX_ENTRIES) {
       discovered.delete(discovered.keys().next().value!);
@@ -158,12 +240,19 @@ export async function resolveQwenSnapshot(value: unknown, {
 }
 
 /**
- * Карточка показывает причину последнего discovery, даже если общий реестр сохранил копию.
- * Смена сервиса или ключа имеет другой fingerprint и не наследует прежний отказ.
+ * Карточка сохраняет причину последней проверки и сообщает об использовании копии.
+ * Смена сервиса или ключа меняет fingerprint и отзывает прежнее подтверждение.
  */
-export function qwenDiscoveryError(value: unknown): string | undefined {
+export function qwenDiscoveryStatus(value: unknown): { message: string; ready: boolean } | undefined {
   try {
-    return discovered.get(readQwenSnapshot(value).fingerprint)?.error;
+    const entry = discovered.get(readQwenSnapshot(value).fingerprint);
+
+    if (entry?.error) {
+      const ready = Boolean(confirmedCatalog(entry));
+      const message = ready ? `${entry.error}. Используется последний подтверждённый каталог.` : entry.error;
+
+      return { message, ready };
+    }
   } catch {
     return undefined;
   }

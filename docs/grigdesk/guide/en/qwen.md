@@ -21,6 +21,11 @@ an early build, select **Check for updates** and install the offered release.
 GrigDesk also reads existing manual `modelProviders` declarations and their
 `envKey` references. A manual catalog takes precedence over the service selector.
 
+During a temporary refresh error, GrigDesk can use the confirmed model list for
+this connection for up to five minutes after the last successful check.
+Qwen's **Overview** shows the reason. If the service rejects the model API key,
+Qwen becomes unavailable. Quota is checked separately.
+
 ## Connect QwenCloud Individual
 
 1. In **Access**, select **Connect QwenCloud**.
