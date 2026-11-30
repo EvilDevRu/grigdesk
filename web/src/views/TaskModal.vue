@@ -27,12 +27,14 @@
             <div class="mhead-actions" role="group" :aria-label="t('core.taskDeystviyaSKartochkoy')">
               <TaskFavoriteButton
                 v-if="canUsePersonal"
+                variant="link"
                 :active="favorites.isFavorite(taskId)"
                 :pending="!favorites.loaded || favorites.loading || favorites.isPending(taskId)"
                 :task-title="detail?.title || boardTask?.title || t('core.taskZadachaTaskid', { taskId: String(taskId ?? '') })"
                 @toggle="toggleFavorite"
               />
               <UiIconButton
+                variant="link"
                 data-context="task-modal-header"
                 :label="t('core.taskObnovitZadachu')"
                 v-tooltip="t('core.trackerUpdate')"
@@ -45,6 +47,7 @@
               </UiIconButton>
               <UiIconButton
                 v-if="ui.taskWindowTarget"
+                variant="link"
                 data-context="task-modal-header"
                 :label="taskWindowActionLabel"
                 v-tooltip="taskWindowActionLabel"
@@ -54,6 +57,7 @@
                 {{ presentation === 'document' ? '↙' : '↗' }}
               </UiIconButton>
               <UiIconButton
+                variant="link"
                 data-context="task-modal-header"
                 :label="t('core.taskZakrytZadachu')"
                 v-tooltip="t('core.taskZakrytEsc')"

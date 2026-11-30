@@ -2,6 +2,7 @@
   <UiIconButton
     role="rail"
     tone="warning"
+    :variant="variant"
     :pressed="active"
     :loading="pending"
     :label="label"
@@ -26,13 +27,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
-import { UiIconButton, vTooltip, t } from '../../ui';
+import { computed, type PropType } from 'vue';
+import { UiIconButton, vTooltip, t, type UiActionVariant } from '../../ui';
 
+/*
+ * Вариант оформления общий с UiIconButton: шапки задачи просят «link» — значок без
+ * коробки кнопки. По умолчанию остаётся прежний «ghost», чтобы доска не менялась.
+ */
 const props = defineProps({
   active: { type: Boolean, default: false },
   pending: { type: Boolean, default: false },
   taskTitle: { type: String, default: '' },
+  variant: { type: String as PropType<UiActionVariant>, default: 'ghost' },
 });
 
 const emit = defineEmits<{ toggle: [] }>();

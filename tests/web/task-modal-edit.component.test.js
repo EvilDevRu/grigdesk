@@ -196,6 +196,18 @@ test('Кнопка в шапке отсоединяет диалог и возв
   const detach = '.mhead [aria-label="Отсоединить окно"]';
   const attach = '.mhead [aria-label="Присоединить обратно"]';
 
+  // Действия шапки выглядят значками, а не кнопками: общий link-вариант без коробки.
+  for (const [label, expected] of [
+    ['Обновить задачу', 'link'],
+    ['Отсоединить окно', 'link'],
+    ['Закрыть задачу', 'link'],
+  ]) {
+    assert.equal(
+      wrapper.get(`.mhead [aria-label="${label}"]`).attributes('data-variant'),
+      expected,
+    );
+  }
+
   assert.equal(wrapper.find(attach).exists(), false);
   await wrapper.get(detach).trigger('click');
   assert.equal(move.mock.callCount(), 1);
