@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -118,6 +119,7 @@ func (t *taskState) readAttempt(task, id string) (Attempt, error) {
 	if err := attempt.readDerived(root); err != nil {
 		return Attempt{}, err
 	}
+	attempt.RoutesDir = resolvePinnedRoutesDir(attempt.RoutesDir)
 	if err := attempt.verifyPinnedCatalog(); err != nil {
 		return Attempt{}, err
 	}
@@ -285,6 +287,33 @@ func (a *Attempt) readDerived(root *os.Root) error {
 		return nil
 	}
 	return fmt.Errorf("terminal: неверная причина закрытия")
+}
+
+// resolvePinnedRoutesDir учитывает перенос штатного хранилища в папку данных GrigDesk.
+// Существующий путь остаётся приоритетным, а вызывающий сверяет хеши в найденном каталоге.
+func resolvePinnedRoutesDir(pinned string) string {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) || pinned != filepath.Join(home, ".factory", "routes") {
+		return pinned
+	}
+	if info, err := os.Lstat(filepath.Dir(pinned)); !errors.Is(err, os.ErrNotExist) && (err != nil || !info.IsDir()) {
+		return pinned
+	}
+	if _, err := os.Lstat(pinned); !errors.Is(err, os.ErrNotExist) {
+		return pinned
+	}
+	dataHome := os.Getenv("GRIGDESK_HOME")
+	if dataHome == "" {
+		dataHome = filepath.Join(home, ".grigdesk")
+	}
+	if !filepath.IsAbs(dataHome) || filepath.Clean(dataHome) != dataHome {
+		return pinned
+	}
+	migrated := filepath.Join(dataHome, "factory", "routes")
+	if info, err := os.Lstat(migrated); err == nil && info.IsDir() {
+		return migrated
+	}
+	return pinned
 }
 
 // verifyPinnedCatalog сравнивает выбранный маршрут с точным содержимым каталога.

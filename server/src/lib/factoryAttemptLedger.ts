@@ -1,8 +1,10 @@
 import { readFactoryWindowsFile } from './factoryWindowsFiles.ts';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import type { Dirent, Stats } from 'node:fs';
+import { dataHome } from '../../../shared/runtime/dataHome.ts';
 import { readBootstrapStop } from './factoryBootstrapLedger.ts';
 
 // Записи журнала читаются по объявленным схемой полям: набор ключей сверяет exactKeys,
@@ -517,12 +519,41 @@ function validateStageRuntime(
 }
 
 /**
- * Read and verify the engine-owned attempt ledger. Provider-writable `.pipeline`
- * is accepted only as a projection whose pinned identity and terminal class match.
+ * Учитывает штатный перенос каталога при чтении журнала разведки.
+ * Существующий путь приоритетен, а версия каталога по-прежнему проверяется по хешу.
  */
-export async function readFactoryAttemptLedger({ controlDir, stateDir, task, registry }: {
+async function resolvePinnedRoutesDir(pinned: string, configured?: string): Promise<string> {
+  const home = os.homedir();
+
+  if (!configured || pinned !== path.join(home, '.factory', 'routes')
+    || configured !== path.join(dataHome({ env: process.env, home }), 'factory', 'routes')) {
+    return pinned;
+  }
+
+  const lookup = (file: string) => fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') {
+      return null;
+    }
+
+    throw error;
+  });
+  const parent = await lookup(path.dirname(pinned));
+
+  if ((parent && !parent.isDirectory()) || await lookup(pinned)) {
+    return pinned;
+  }
+
+  return (await lookup(configured))?.isDirectory() ? configured : pinned;
+}
+
+/**
+ * Читает доверенный журнал попытки и сверяет отображаемый реестр с его закреплением.
+ * Запись провайдера не может заменить идентификатор попытки или её итог.
+ */
+export async function readFactoryAttemptLedger({ controlDir, stateDir, routesDir, task, registry }: {
   controlDir?: string;
   stateDir?: string;
+  routesDir?: string;
   task: string | number;
   registry?: Record<string, string | undefined> | null;
 }) {
@@ -666,6 +697,7 @@ export async function readFactoryAttemptLedger({ controlDir, stateDir, task, reg
     fail('pipeline projection disagrees with trusted launch provenance');
   }
 
+  const bootstrapRoutesDir = await resolvePinnedRoutesDir(attemptState.routesDir || '', routesDir);
   const bootstrapStop = await readBootstrapStop(attemptDir, {
     taskId: task,
     attemptId: attempt,
@@ -673,7 +705,7 @@ export async function readFactoryAttemptLedger({ controlDir, stateDir, task, reg
     catalogHash: attemptState.catalogHash || '',
     routeId: routePin.routeId || '',
     routeHash: routePin.routeHash || '',
-  }, attemptState.routesDir || '').catch((error: Error) => fail(error.message));
+  }, bootstrapRoutesDir).catch((error: Error) => fail(error.message));
 
   if (bootstrapStop && cursor) {
     fail('bootstrap stop conflicts with main cursor');

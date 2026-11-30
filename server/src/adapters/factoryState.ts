@@ -188,9 +188,11 @@ export class FactoryStateAdapter {
    */
   async readTrustedAttempt(task: string | number, registry: Registry | null = null) {
     const projection = registry || (await this.readRegistry(task)).registry;
+
     return readFactoryAttemptLedger({
       controlDir: this.controlDir ?? undefined,
       stateDir: this.stateDir,
+      routesDir: this.routesDir ?? undefined,
       task: String(task),
       registry: projection,
     });

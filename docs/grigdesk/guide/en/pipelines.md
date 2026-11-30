@@ -48,6 +48,12 @@ Resuming may call a model and closes the back option after new writes.
 Executor memory support follows its own contract; temporary-data migration checks do not prove real authentication
 or executor compatibility.
 
+If the old route store `~/.factory/routes` was moved into the GrigDesk data folder,
+existing attempts use their pinned revision from `factory/routes`. You can close a
+stopped attempt from its card if the pinned catalog and route were moved.
+If the attempt is pinned to an engine that still requires the old path, select
+Rebind runtime in the stage dialog before closing it.
+
 ## Creation without automatic start
 
 To assign executors per node before work begins, turn off "Automatically start the

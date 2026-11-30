@@ -39,6 +39,45 @@ func TestGateWorker(t *testing.T) {
 	os.Exit(cli.Run(args, os.Stdout, os.Stderr))
 }
 
+// Проверяем штатное закрытие попытки, созданной до переноса хранилища маршрутов.
+// После переноса CLI получает новый каталог, а журнал всё ещё содержит старый путь.
+func TestAbandonAfterRoutesMove(t *testing.T) {
+	f := newRouteFixture(t, false)
+	legacy := filepath.Join(f.dir, ".factory", "routes")
+	migrated := filepath.Join(f.dir, ".grigdesk", "factory", "routes")
+	for _, dir := range []string{legacy, migrated} {
+		if err := os.MkdirAll(filepath.Dir(dir), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Rename(f.routes, legacy); err != nil {
+		t.Fatal(err)
+	}
+	f.routes = legacy
+	f.expectStart(t, false)
+	id := f.attempt(t)
+
+	if err := os.Rename(legacy, migrated); err != nil {
+		t.Fatal(err)
+	}
+	f.routes = migrated
+	if next := f.publish(t, f.catalog, "Новая ревизия после переноса"); next == f.catalog {
+		t.Fatal("текущий каталог должен отличаться от закреплённого")
+	}
+
+	rc, output := f.run(t, "abandon", "--attempt", id, "--reason", "задача закрыта")
+	if rc != 0 || !strings.Contains(output, "abandoned "+id) {
+		t.Fatalf("закрытие после переноса: rc=%d %s", rc, output)
+	}
+
+	t.Setenv("HOME", f.dir)
+	t.Setenv("GRIGDESK_HOME", filepath.Join(f.dir, ".grigdesk"))
+	attempt, err := f.store.ReadAttempt(testTask, id)
+	if err != nil || attempt.Terminal != "abandoned" || attempt.CatalogHash != f.catalog {
+		t.Fatalf("ожидалось закрытие закреплённой попытки: terminal=%s err=%v", attempt.Terminal, err)
+	}
+}
+
 func TestGateCompetingDecisions(t *testing.T) {
 	f := newRouteFixture(t, false)
 	f.expectStart(t, false)

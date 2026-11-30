@@ -4,7 +4,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
-import { chmod, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 
@@ -22,14 +22,14 @@ const Fastify = requireServer('fastify');
  * Fixture использует настоящие bundle, dispatcher, stage-result и append-only журнал.
  * Только модель заменена функцией; живой сервер, systemd и профиль проекта не вызываются.
  */
-async function fixture(t, outcome = 'failed') {
+async function fixture(t, outcome = 'failed', migrateRoutes = false) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-bootstrap-'));
 
   t.after(async () => rm(directory, { recursive: true, force: true }));
 
   const stateDir = path.join(directory, 'state');
   const controlDir = path.join(directory, 'control');
-  const routesDir = path.join(directory, 'routes');
+  let routesDir = migrateRoutes ? path.join(directory, '.factory', 'routes') : path.join(directory, 'routes');
   const profilesDir = path.join(directory, 'profiles');
   const workspace = path.join(directory, 'workspace');
   const source = path.join(directory, 'repository');
@@ -135,6 +135,27 @@ esac
 
   await factory('start', '--route', 'command', '--ticket-json', ticket);
 
+  if (migrateRoutes) {
+    const dataHome = path.join(directory, 'data');
+    const previousDataHome = process.env.GRIGDESK_HOME;
+
+    t.mock.method(os, 'homedir', () => directory);
+    process.env.GRIGDESK_HOME = dataHome;
+    t.after(() => {
+      if (previousDataHome === undefined) {
+        delete process.env.GRIGDESK_HOME;
+      } else {
+        process.env.GRIGDESK_HOME = previousDataHome;
+      }
+    });
+
+    const migrated = path.join(dataHome, 'factory', 'routes');
+
+    await mkdir(path.dirname(migrated), { recursive: true, mode: 0o700 });
+    await rename(routesDir, migrated);
+    routesDir = migrated;
+  }
+
   const attempts = path.join(controlDir, 'protocol-v2/tasks/t7');
   const { attemptId: attempt } = JSON.parse(await readFile(path.join(attempts, 'active-attempt.json')));
   const attemptDir = path.join(attempts, 'attempts', attempt);
@@ -180,6 +201,15 @@ esac
     result: (await adapter.readTrustedAttempt(7)).bootstrapStop,
   };
 }
+
+test('после переноса маршрутов сервер проверяет закреплённую остановку разведки', async (t) => {
+  const fx = await fixture(t, 'failed', true);
+  const summary = await fx.adapter.getTaskSummary(7);
+
+  assert.equal(summary.readOnly, false);
+  assert.equal(summary.stall.bootstrap.recordHash, fx.result.recordHash);
+  assert.equal(fx.result.state, 'waiting');
+});
 
 test('bootstrap human виден в summary и graph до cursor, не предлагается арбитру', async (t) => {
   const fx = await fixture(t);
