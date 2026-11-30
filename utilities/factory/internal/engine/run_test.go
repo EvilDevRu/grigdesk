@@ -115,6 +115,8 @@ profile_exclusive_resources() { printf '%s\n' 'stand:fixture-stand' "workspace:$
 profile_instrumentation_restored() { return 0; }
 profile_route_command() {
   [[ "$1:$2:$3:$4:$5" == '7101:command:verify:VERIFY:fixture-verify' && -r "$6" ]] || return 91
+  [[ "$ROUTE_V2_ATTEMPT_DIR" == "$FIXTURE_ROOT/control/protocol-v2/tasks/t7101/attempts/"a_* ]] || return 92
+  [[ -f "$ROUTE_V2_ATTEMPT_DIR/artifacts/ticket.json" ]] || return 93
   printf '1\n' >>"$FIXTURE_ROOT/command.count"
   DAMAGE_LINE
   printf '%s\n' '{"schema":1,"outcome":"done","comment":"fixture","failureOwner":null,"findings":[]}'

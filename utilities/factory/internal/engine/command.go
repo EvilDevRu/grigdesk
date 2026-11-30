@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"grigdesk.local/tools/utilities/factory/internal/hooks"
@@ -44,7 +45,10 @@ func (e execution) runCommand(
 	if err != nil {
 		return cursor, rc, err
 	}
-	verdict, rc, hookErr := hooks.RunCommand(ctx, e.invoke, hooks.CommandInput{
+	invocation := e.invoke
+	attemptDir := filepath.Dir(filepath.Dir(e.artifacts.ticket))
+	invocation.Env = slices.Concat(invocation.Env, []string{"ROUTE_V2_ATTEMPT_DIR=" + attemptDir})
+	verdict, rc, hookErr := hooks.RunCommand(ctx, invocation, hooks.CommandInput{
 		Task: e.attempt.Task, Route: e.attempt.RouteID, Node: cursor.CurrentNode,
 		RunKey: runKey, CommandID: command, ContextFile: path,
 	})

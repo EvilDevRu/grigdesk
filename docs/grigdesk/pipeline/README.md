@@ -199,7 +199,7 @@
 - [Транзакционный узел БЕЗ пары instrument делает маршрут заложником формы запуска](transactional-node-instrument-pair.md)
 - [«Триаж читает старый код» при включённом обновлении = рабочая копия стояла не на master](triage-source-snapshot.md)
 - [Узлы маршрута обязаны ходить в общий runtime под ОДНИМ uid](shared-runtime-uid.md)
-- [Command-узел тянет за собой артефакт своего узла-источника](command-node-source-artifacts.md)
+- [Command-узел: артефакты попытки и зависимость от узла-источника](command-node-source-artifacts.md)
 - [plan не песочница от записи, а арбитру десяти минут не хватало](plan-permissions-and-arbiter-timeout.md)
 - [ttNNNN.pipeline — призраки](legacy-pipeline-artifacts.md)
 - [VERIFY встал «ESLint не стартовал: No files matching the pattern» = в diff удалённый файл, статика линтовала его](eslint-deleted-file-filter.md)
