@@ -3416,6 +3416,8 @@
   "sshNetAktivnoySshSessii": "Нет активной SSH-сессии",
   "sshVyberiteSohranennyyServerTerminal": "Выберите сохранённый сервер — терминал появится после входа.",
   "sshKomandyAgenta": "Команды агента",
+  "sshAgentAccessOpen": "Доступ для агентов открыт",
+  "sshAgentSessionAvailable": "Есть SSH-сессия с доступом для агентов",
   "sshKazhdayaKomandaPoslePodtverzhdeniya": "Каждая команда — после подтверждения",
   "sshFaylySessii": "Файлы сессии",
   "sshPutNaServere": "Путь на сервере",

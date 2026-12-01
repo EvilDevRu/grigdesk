@@ -198,6 +198,7 @@
                         {{ sessionTargetLabel(session) }}
                       </small>
                     </span>
+                    <SshAgentAccessIcon v-if="session.agentAllowed" :label="t('core.sshAgentAccessOpen')" />
                   </span>
                 </UiTab>
               </UiTabs>
@@ -531,6 +532,10 @@
                       <span class="ssh-connection__label">{{ connection.label }}</span>
                       <span class="ssh-connection__separator" aria-hidden="true">·</span>
                       <span class="ssh-connection__role">{{ connection.role }}</span>
+                      <SshAgentAccessIcon
+                        v-if="connectionHasAgentAccess(connection.id)"
+                        :label="t('core.sshAgentSessionAvailable')"
+                      />
                     </span>
                     <code class="ssh-connection__address">{{ sessionAddress(connection) }}</code>
                     <span class="ssh-connection__action">
@@ -613,6 +618,7 @@
           @click="openChosenSession(session.id)"
         >
           <span>{{ sessionTargetLabel(session) }}</span>
+          <SshAgentAccessIcon v-if="session.agentAllowed" :label="t('core.sshAgentAccessOpen')" />
           <span v-if="session.id === activeSession?.id" class="ssh-chooser__current">
             {{ t('core.sshCurrentSession') }}
           </span>
@@ -730,6 +736,7 @@ import type { ChatApproval } from '../../shared/chatApprovals.ts';
 import { useConnectionProjects } from '../../composables/useConnectionProjects.ts';
 import ProjectAvatar from '../projects/ProjectAvatar.vue';
 import ProjectIdentity from '../projects/ProjectIdentity.vue';
+import SshAgentAccessIcon from './SshAgentAccessIcon.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -958,6 +965,9 @@ const connectionSessions = (connectionId: string) => (
   sessionsByConnection.value.get(connectionId) || []
 );
 const connectionSessionCount = (connectionId: string) => connectionSessions(connectionId).length;
+const connectionHasAgentAccess = (connectionId: string) => (
+  connectionSessions(connectionId).some((session) => session.agentAllowed)
+);
 const connectionIsActive = (connectionId: string) => (
   activeSession.value?.connectionId === connectionId
 );
@@ -1225,6 +1235,7 @@ function sessionTabTitle(session: SshSession): string {
     t('core.sshProjectPart', { label: projectIdentity(sessionProjectId(session)).label }),
     sessionTargetLabel(session),
     identity,
+    session.agentAllowed && t('core.sshAgentAccessOpen'),
   ].filter(Boolean);
 
   return parts.join(' — ');
@@ -1239,6 +1250,7 @@ function sessionTabAriaLabel(session: SshSession): string {
     t('core.sshProjectPart', { label: projectIdentity(sessionProjectId(session)).label }),
     t('core.sshSessionPart', { label: sessionTargetLabel(session) }),
     identity,
+    session.agentAllowed && t('core.sshAgentAccessOpen'),
   ].filter(Boolean);
 
   return parts.join(', ');
@@ -1973,6 +1985,11 @@ defineExpose({ exportState, importState });
   margin-left: 8px;
   color: var(--accent);
   font-size: 11px;
+}
+
+.ssh-chooser .ssh-agent-access-icon {
+  margin-inline-start: 6px;
+  vertical-align: middle;
 }
 
 .ssh-login__target {

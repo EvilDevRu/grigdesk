@@ -1130,6 +1130,59 @@ test('несколько сессий сервера требуют явного
   assert.equal(globalThis.__sshPanelTerminals.length, 1);
 });
 
+test('робот отмечает сервер и конкретную сессию с доступом для агентов', async (t) => {
+  const { wrapper, body, store, flushPromises } = await mountPanel(t, {
+    store: {
+      connections: layoutConnections,
+      sessions: [
+        {
+          ...layoutConnections[0],
+          id: 'private-app',
+          connectionId: 'app',
+          agentAllowed: false,
+        },
+        {
+          ...layoutConnections[0],
+          id: 'shared-app',
+          connectionId: 'app',
+          agentAllowed: true,
+        },
+        {
+          ...layoutConnections[1],
+          id: 'private-db',
+          connectionId: 'db',
+          agentAllowed: false,
+        },
+      ],
+      activeId: 'private-app',
+    },
+  });
+  const icon = '[data-ssh-agent-access-icon]';
+  const row = wrapper.get('[data-connection-id="app"]');
+  const privateTab = wrapper.get('[data-session-id="private-app"]');
+  const sharedTab = wrapper.get('[data-session-id="shared-app"]');
+
+  assert.equal(row.get(icon).attributes('aria-label'), 'Есть SSH-сессия с доступом для агентов');
+  assert.equal(wrapper.get('[data-connection-id="db"]').find(icon).exists(), false);
+  assert.equal(privateTab.find(icon).exists(), false);
+  assert.equal(sharedTab.find(icon).exists(), true);
+  assert.match(sharedTab.attributes('aria-label'), /Доступ для агентов открыт$/u);
+
+  await row.trigger('click');
+
+  const choices = body.get('[data-ssh-session-chooser]').findAll('[data-ssh-session-choice]');
+
+  assert.equal(choices[0].find(icon).exists(), false);
+  assert.equal(choices[1].get(icon).attributes('aria-label'), 'Доступ для агентов открыт');
+
+  store.sessions[1].agentAllowed = false;
+  await flushPromises();
+
+  assert.equal(row.find(icon).exists(), false);
+  assert.equal(sharedTab.find(icon).exists(), false);
+  assert.equal(choices[1].find(icon).exists(), false);
+});
+
 test('обрыв канала и завершение сессии сохраняют прежнюю цель до явного выбора', async (t) => {
   const sessions = layoutConnections.map((connection) => ({
     ...connection,

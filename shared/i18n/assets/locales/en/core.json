@@ -3396,6 +3396,8 @@
   "sshNetAktivnoySshSessii": "No active SSH session",
   "sshVyberiteSohranennyyServerTerminal": "Pick a saved server — the terminal appears after login.",
   "sshKomandyAgenta": "Agent commands",
+  "sshAgentAccessOpen": "Agent access enabled",
+  "sshAgentSessionAvailable": "An SSH session has agent access enabled",
   "sshKazhdayaKomandaPoslePodtverzhdeniya": "Every command — after confirmation",
   "sshFaylySessii": "Session files",
   "sshPutNaServere": "Path on the server",

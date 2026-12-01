@@ -50,6 +50,9 @@ The SSH terminal header shows the current session's project, role and address.
 Select a server row to sign in or return to its single live session. If several sessions
 are open, choose a tab in the dialog. Use the plus next to a server or New session in the
 dialog to sign in again. Check the address before entering your password.
+A robot icon next to a server means at least one of its live sessions is available
+to agents. In the session picker and on terminal tabs, the icon marks the specific
+session with agent access enabled.
 
 If the terminal channel drops while the session is live, choose Restore terminal.
 If the session has ended, choose Reconnect or select another tab. Session files uses
