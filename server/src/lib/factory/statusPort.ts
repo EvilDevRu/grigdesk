@@ -298,10 +298,18 @@ async function stageResult(argumentsValue: unknown, context: RunContext) {
  * Остальные consumers получают прежний набор полей терминального результата.
  */
 export function factoryStatusDescriptors(env: NodeJS.ProcessEnv) {
+  const progressKeys = ['SIZE', 'PLANS', 'SKEPTIC', 'VALIDATE', 'TRANSLATOR']
+    .filter((key) => key !== env.FACTORY_RUN_STAGE);
+  const finding = {
+    type: 'array',
+    maxItems: 32,
+    items: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}=[^\\x00-\\x1f\\x7f]{1,500}$' },
+  };
+
   return [
     {
       name: 'stage_progress',
-      description: 'Обновить проверяемый прогресс текущего Factory-этапа.',
+      description: 'Необязательная запись служебных полей. Для исхода текущего узла используй stage_result.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,
@@ -316,12 +324,12 @@ export function factoryStatusDescriptors(env: NodeJS.ProcessEnv) {
               additionalProperties: false,
               required: ['key', 'value'],
               properties: {
-                key: {
-                  type: 'string'
-                },
+                key: { type: 'string', enum: progressKeys },
                 value: {
-                  type: 'string'
-                }
+                  type: 'string',
+                  enum: ['S', 'M', 'L', 'running', 'done', 'skipped'],
+                  description: 'SIZE принимает S, M или L. Другие ключи принимают running, done или skipped.',
+                },
               },
             },
           },
@@ -330,58 +338,58 @@ export function factoryStatusDescriptors(env: NodeJS.ProcessEnv) {
     },
     {
       name: 'stage_result',
-      description: 'Зафиксировать единственный терминальный результат текущего Factory-этапа.',
+      description: [
+        'После сохранения отчёта сдай исход текущего узла один раз. После успешной отправки заверши ход.',
+        'Для успешной проверки: {"result":"done"}. Для блокирующего замечания к плану:',
+        '{"result":"failed","failureOwner":"plan","findings":["criteria-conflict=Критерии противоречат"]}.',
+        'Используй skipped с объяснением, когда узел нужно пропустить.',
+      ].join(' '),
       inputSchema: {
         type: 'object',
         additionalProperties: false,
         required: ['result'],
         properties: {
-          result: {
-            type: 'string',
-            enum: ['done', 'skipped', 'failed']
-          },
-          comment: {
-            type: 'string'
-          },
+          result: { type: 'string', enum: ['done', 'skipped', 'failed'] },
+          comment: { type: 'string' },
           failureOwner: {
-            type: 'string'
+            type: 'string',
+            enum: ['build', 'tests', 'environment', 'plan', 'human'],
+            description: 'Владелец исправления. При failed с замечаниями обязателен.',
           },
           findings: {
-            type: 'array',
-            items: {
-              type: 'string'
-            }
+            ...finding,
+            description: 'Блокирующие замечания для failed. Формат id=одна строка до 500 символов.',
           },
           deferredFindings: {
-            type: 'array',
-            items: {
-              type: 'string'
-            }
+            ...finding,
+            description: 'Отложенные замечания того же формата. При done допустимы только они.',
           },
           findingAnchors: {
             type: 'array',
-            items: {
-              type: 'string'
-            }
+            items: { type: 'string' },
+            description: 'Привязки к замечаниям в формате id=относительный путь.',
           },
           reviewed: {
             type: 'array',
-            items: {
-              type: 'string'
-            }
+            maxItems: 64,
+            items: { type: 'string' },
           },
           ...(env.FACTORY_LOOP_ROLE === 'lead' ? {
             nextStage: {
-              type: 'boolean'
+              type: 'boolean',
+              description: 'Для перехода укажи true вместе с failed, stageClosed и stageSummary.',
             },
             stageClosed: {
               type: 'array',
-              items: {
-                type: 'string'
-              }
+              minItems: 1,
+              maxItems: 32,
+              uniqueItems: true,
+              items: { type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
             },
             stageSummary: {
-              type: 'string'
+              type: 'string',
+              minLength: 1,
+              maxLength: 500,
             },
           } : {}),
         },

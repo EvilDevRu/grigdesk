@@ -147,6 +147,15 @@ func statusResultArgs(args []string) (state.StatusSubmission, error) {
 	if len(words) == 0 {
 		return submission, fmt.Errorf("нужен результат done, skipped или failed")
 	}
+	// Результат — позиционное слово. Флаг, поставленный на его место (например, --outcome
+	// из команды gate), раньше молча становился значением результата и отходил от движка
+	// нечитаемым «неверный результат»; агент тратил на это заходы. Именуем причину точно.
+	if strings.HasPrefix(words[0], "-") {
+		return submission, fmt.Errorf(
+			"stage-result: %s — неизвестный флаг; результат передаётся позиционным словом done, skipped или failed, "+
+				"допустимые флаги: --finding, --finding-deferred, --finding-anchor, --failure-owner, "+
+				"--reviewed, --next-stage, --stage-closed, --stage-summary", words[0])
+	}
 	submission.Result, submission.Comment = words[0], strings.Join(words[1:], " ")
 	lead := os.Getenv("FACTORY_LOOP_ROLE") == "lead"
 	verdict, err := state.EncodeRunVerdict(submission.Result, owner, findings, lead)

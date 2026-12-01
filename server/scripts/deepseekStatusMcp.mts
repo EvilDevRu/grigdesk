@@ -6,6 +6,7 @@ import { factoryHelper, factoryStatusCommands } from '../src/lib/factoryRuntime.
 import type { FactoryCommands } from '../src/lib/factoryRuntime.ts';
 
 import { factoryStatusBoundaryArgs } from '../src/lib/factoryStatusArgs.ts';
+import { factoryStatusDescriptors } from '../src/lib/factory/statusPort.ts';
 import { createFactoryBrowserMcp } from '../src/lib/browser/factoryBrowserMcp.ts';
 
 const execFileAsync = promisify(execFile);
@@ -209,53 +210,7 @@ async function stageResult(argumentsValue: unknown, context: RunContext) {
 const browser = createFactoryBrowserMcp(process.env);
 
 const tools = [
-  {
-    name: 'stage_progress',
-    description: 'Обновить проверяемый прогресс текущего Factory-этапа.',
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['updates'],
-      properties: {
-        updates: {
-          type: 'array',
-          minItems: 1,
-          maxItems: 64,
-          items: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['key', 'value'],
-            properties: { key: { type: 'string' }, value: { type: 'string' } },
-          },
-        },
-      },
-    },
-  },
-  {
-    name: 'stage_result',
-    description: 'Зафиксировать единственный терминальный результат текущего Factory-этапа.',
-    inputSchema: {
-      type: 'object',
-      additionalProperties: false,
-      required: ['result'],
-      properties: {
-        result: { type: 'string', enum: ['done', 'skipped', 'failed'] },
-        comment: { type: 'string' },
-        failureOwner: { type: 'string' },
-        findings: { type: 'array', items: { type: 'string' } },
-        deferredFindings: { type: 'array', items: { type: 'string' } },
-        findingAnchors: { type: 'array', items: { type: 'string' } },
-        reviewed: { type: 'array', items: { type: 'string' } },
-        nextStage: { type: 'boolean' },
-        stageClosed: {
-          type: 'array',
-          items: { type: 'string' },
-          maxItems: 128,
-        },
-        stageSummary: { type: 'string', maxLength: 2000 },
-      },
-    },
-  },
+  ...factoryStatusDescriptors(process.env),
   ...browser.descriptors,
 ];
 

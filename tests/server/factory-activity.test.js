@@ -103,6 +103,36 @@ test('лента GLM показывает инструменты, заверше
   assert.deepEqual(readAgentLive(input).actions.slice(-3).map(({ id, status, parent }) => [id, status, parent]), [
     ['own', 'done', undefined], ['parallel', 'run', undefined], ['job-owned', 'done', 'own'],
   ]);
+
+  events.push(
+    {
+      event: 'tool_call',
+      id: 'progress',
+      name: 'mcp__factory-status__stage_progress',
+    },
+    {
+      event: 'tool_result',
+      id: 'progress',
+      ok: false,
+      statusFailure: 'status_progress_own_stage',
+    },
+    {
+      event: 'tool_call',
+      id: 'verdict',
+      name: 'mcp__factory-status__stage_result',
+    },
+    {
+      event: 'tool_result',
+      id: 'verdict',
+      ok: false,
+      statusFailure: 'произвольный текст',
+    },
+  );
+  await writeEvents();
+  assert.deepEqual(readAgentLive(input).actions.slice(-2).map(({ status, desc }) => [status, desc]), [
+    ['error', 'Исход текущего этапа принимается через stage_result.'],
+    ['error', undefined],
+  ]);
 });
 
 test('activity follows the active run and renders Codex JSONL events', async (t) => {

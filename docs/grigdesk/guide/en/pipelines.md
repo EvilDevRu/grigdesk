@@ -153,6 +153,9 @@ Required final verification commands must succeed before acceptance.
 
 ## Limits and recovery
 
+The Activity tab shows why a GLM stage status call was rejected when the reason is
+recognized. A successful verdict submission queues the result. The pipeline applies
+it after the executor exits normally.
 An isolated test environment has none of the main installation's projects or profiles.
 If no pipeline-capable projects are available, prepare a separate test project, profile and published route first.
 Then return using Go here with an explanation; retrying without preparation repeats the refusal.

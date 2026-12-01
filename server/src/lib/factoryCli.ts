@@ -2,7 +2,9 @@
 // GrigDesk меняет попытку только через exact route commands единственного движка.
 import fs from 'node:fs';
 import path from 'node:path';
+import { translate } from '../../../shared/i18n/catalogs.ts';
 import { JOURNAL_FRESH_SEC } from '../../../shared/pipeline/agentActivity.ts';
+import { factoryStatusFailureMessageKey } from './factory/statusDiagnostic.ts';
 import { readProcessIdentity } from './speech/modelJobsProcess.ts';
 import { parseStagesLog } from './stagesParse.ts';
 import { runnerModelName } from '../../../shared/pipeline/runnerModelName.ts';
@@ -104,6 +106,7 @@ interface GlmLiveEvent {
   jobId?: string;
   status?: string;
   ok?: boolean;
+  statusFailure?: string;
   model?: string;
   name?: string;
   timestamp?: string;
@@ -469,6 +472,12 @@ export function readAgentLive({ stateDir, task, registry = {} }: {
 
         if (pending) {
           pending.status = ev.ok === false ? 'error' : 'done';
+
+          const messageKey = ev.ok === false ? factoryStatusFailureMessageKey(ev.statusFailure) : undefined;
+
+          if (messageKey) {
+            pending.desc = translate(messageKey);
+          }
 
           if (ts) {
             pending.doneAt = ts;

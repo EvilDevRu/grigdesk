@@ -15,7 +15,10 @@ import { RoutesStore } from '../../server/src/modules/routes/store.ts';
 import { makeDraft } from '../fixtures/routes-editor.mjs';
 import { expectAttempt, prepareCommandServer } from './helpers/factoryGoRuntime.mts';
 import { buildHelper } from '../../server/scripts/sea/helpers.mts';
-import { invokeFactoryStatusTool } from '../../server/src/lib/factory/statusPort.ts';
+import {
+  factoryStatusDescriptors,
+  invokeFactoryStatusTool,
+} from '../../server/src/lib/factory/statusPort.ts';
 import { startBrowserSocket } from '../../server/src/lib/browser/browserSocket.ts';
 import { prepareBrowserSocket } from '../../server/src/lib/browser/browserSocketDirectory.ts';
 import { factoryBrowserOwner } from '../../server/src/lib/browser/factoryBrowserIdentity.ts';
@@ -311,13 +314,13 @@ test('Два worker helper сохраняют отдельные writers одн�
   for (const [index, spy] of spies.entries()) {
     const state = index === 0 ? a : b;
     const runId = `r${String(index + 1).repeat(32)}`;
-    const dir = path.join(state, 'logs', 'runs', 't71', 'BUILD', runId, 'control-requests');
+    const dir = path.join(state, 'logs', 'runs', 't71', 'SKEPTIC', runId, 'control-requests');
 
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
 
     const env = {
       FACTORY_RUN_TASK: '71',
-      FACTORY_RUN_STAGE: 'BUILD',
+      FACTORY_RUN_STAGE: 'SKEPTIC',
       FACTORY_RUN_ID: runId,
       FACTORY_RUN_ATTEMPT: `a_${String(index + 1).repeat(32)}`,
       FACTORY_RUN_EPOCH: '1',
@@ -329,7 +332,12 @@ test('Два worker helper сохраняют отдельные writers одн�
       FACTORY_STATUS_BIN: spy.bin,
     };
     const progressData = { updates: [{ key: 'SIZE', value: 'M' }] };
-    const resultData = { result: 'done', comment: 'Один' };
+    const resultData = {
+      result: 'failed',
+      comment: 'Нужно согласовать критерии.',
+      failureOwner: 'plan',
+      findings: ['criteria-conflict=Критерии противоречат друг другу'],
+    };
 
     if (index === 0) {
       const progress = await invokeFactoryStatusTool(env, 'stage_progress', progressData);
@@ -340,12 +348,12 @@ test('Два worker helper сохраняют отдельные writers одн�
 
       assert.deepEqual(result.structuredContent, { ok: true }, result.content[0]?.text);
     } else {
-      for (const [name, input] of [['stage_progress', progressData], ['stage_result', resultData]]) {
+      const call = (method: string, params?: object) => {
         const rpc = {
           jsonrpc: '2.0',
           id: 1,
-          method: 'tools/call',
-          params: { name, arguments: input },
+          method,
+          params,
         };
         const reply = execFileSync(process.execPath, [helper.file], {
           env: {
@@ -357,9 +365,24 @@ test('Два worker helper сохраняют отдельные writers одн�
           encoding: 'utf8',
           timeout: 5000,
         });
-        const response = JSON.parse(reply);
 
-        assert.deepEqual(response.result?.structuredContent, { ok: true }, reply);
+        return JSON.parse(reply);
+      };
+
+      const { tools } = call('tools/list').result;
+      const [progress, result] = tools;
+
+      assert.deepEqual(tools, factoryStatusDescriptors(env));
+      assert.deepEqual(progress.inputSchema.properties.updates.items.properties.key.enum,
+        ['SIZE', 'PLANS', 'VALIDATE', 'TRANSLATOR']);
+      assert.equal('nextStage' in result.inputSchema.properties, false);
+      assert.ok(result.inputSchema.properties.failureOwner.enum.includes('plan'));
+      assert.match(result.description, /После успешной отправки заверши ход/u);
+
+      for (const [name, input] of [['stage_progress', progressData], ['stage_result', resultData]]) {
+        const response = call('tools/call', { name, arguments: input });
+
+        assert.deepEqual(response.result?.structuredContent, { ok: true }, JSON.stringify(response));
       }
     }
 
@@ -370,7 +393,12 @@ test('Два worker helper сохраняют отдельные writers одн�
     assert.ok(lines[0]?.startsWith(`${spy.bin}\tstage-progress\t`));
     assert.ok(lines[1]?.startsWith(`${spy.bin}\tstage-result\t`));
     assert.ok(lines.every((line) => line.includes(runId)));
-    assert.equal((await fs.readdir(dir)).filter((file) => file.endsWith('.request')).length, 2);
+
+    const files = (await fs.readdir(dir)).filter((file) => file.endsWith('.request'));
+    const requests = await Promise.all(files.map((file) => fs.readFile(path.join(dir, file), 'utf8')));
+
+    assert.equal(requests.length, 2);
+    assert.ok(requests.some((request) => /^RESULT=failed$/mu.test(request)));
     t.diagnostic(JSON.stringify({
       binary: spy.bin,
       runId,

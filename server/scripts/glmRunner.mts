@@ -10,7 +10,7 @@ import { validateWorkdirPath } from '../src/lib/chat/workdir.ts';
 import { glmZaiModelName } from '../src/lib/glm/contract.ts';
 import { glmAccessError } from '../src/lib/glm/env.ts';
 import { openFactoryInteraction } from '../src/lib/glm/factoryInteraction.ts';
-import { glmFactoryProjectMcpNameAllowed } from '../src/lib/glm/factoryPolicy.ts';
+import { GLM_FACTORY_STATUS_TOOLS, glmFactoryProjectMcpNameAllowed } from '../src/lib/glm/factoryPolicy.ts';
 import type { GlmFactoryFilesystem } from '../src/lib/glm/factoryPolicy.ts';
 import { prepareGlmRuntime, preparedGlmRuntime } from '../src/lib/glm/preparedRuntime.ts';
 import { runGlmTurn } from '../src/lib/glm/runtime.ts';
@@ -29,6 +29,7 @@ import {
 } from '../src/lib/factoryProviderRunner.ts';
 import { isDirectRun } from '../src/lib/helperEntry.ts';
 import { helperCommand } from '../src/lib/runtimePaths.ts';
+import { factoryStatusFailureCode } from '../src/lib/factory/statusDiagnostic.ts';
 
 interface Arguments {
   bin: string;
@@ -86,20 +87,42 @@ function parseArguments(argv: readonly string[]): Arguments {
 }
 
 /**
- * Retained событие шага — только тип и имя инструмента: аргументы и текст модели
- * остаются в private журнале DSH, а не в потоке wrapper-а.
+ * Журнал сохраняет тип, имя и безопасный код ошибки статусного инструмента.
+ * Аргументы, текст модели и необработанные ответы остаются в приватном журнале DSH.
  */
-function stepEvent(step: ChatStep): Record<string, unknown> | null {
+function stepEvent(step: ChatStep, pendingStatus: Set<string>): Record<string, unknown> | null {
+  const id = typeof step.id === 'string' ? step.id : '';
   const relation = { id: step.id, ...(step.parent ? { parent: step.parent } : {}) };
 
   if (step.k === 'tool') {
-    return { event: 'tool_call', name: String(step.name || ''), ...relation };
+    const name = String(step.name || '');
+
+    if (id && GLM_FACTORY_STATUS_TOOLS.includes(name)) {
+      pendingStatus.add(id);
+    }
+
+    return {
+      event: 'tool_call',
+      name,
+      ...relation,
+    };
   }
   if (step.k === 'note' && step.jobId) {
     return { event: 'job_settled', jobId: step.jobId, status: step.jobStatus, ...relation };
   }
+  if (step.k !== 'res') {
+    return null;
+  }
 
-  return step.k === 'res' ? { event: 'tool_result', ok: step.ok, ...relation } : null;
+  const statusCall = pendingStatus.delete(id);
+  const statusFailure = statusCall && step.ok === false ? factoryStatusFailureCode(step.text) : undefined;
+
+  return {
+    event: 'tool_result',
+    ok: step.ok,
+    ...relation,
+    ...(statusFailure ? { statusFailure } : {}),
+  };
 }
 
 function errorCode(error: unknown): string {
@@ -238,6 +261,7 @@ export async function runGlmFactory(
           attempt: String(env.FACTORY_RUN_ATTEMPT ?? ''),
           node: String(env.FACTORY_RUN_NODE ?? ''),
         }, controller.signal, projectMcp) : undefined;
+    const pendingStatus = new Set<string>();
     const result = await runTurn({
       config,
       preparedRuntime,
@@ -273,7 +297,7 @@ export async function runGlmFactory(
         publish({ event: 'session_created' });
       },
       onStep: (step) => {
-        const event = stepEvent(step);
+        const event = stepEvent(step, pendingStatus);
 
         if (event) {
           publish(event);

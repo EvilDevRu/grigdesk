@@ -168,6 +168,64 @@ test('SB11: wrapper отдаёт runTurn пару zai, режим ФС, prepared
   }
 });
 
+test('GLM сохраняет безопасную причину только для отказа статусного вызова с тем же id', async (t) => {
+  const fixture = await wrapperFixture(t);
+  const events = [];
+  const notPublic = 'вывод инструмента с приватными аргументами';
+
+  await runGlmFactory(fixture.argv, fixture.env, {
+    emit: (event) => events.push(event),
+    // Чередование вызовов проверяет, что код отказа принадлежит своему инструменту.
+    // Неизвестная ошибка статусного вызова должна стать общей причиной без исходного текста.
+    async runTurn({ onStep }) {
+      onStep({
+        k: 'tool',
+        id: 'status',
+        name: 'mcp__factory-status__stage_progress',
+      });
+      onStep({
+        k: 'tool',
+        id: 'bash',
+        name: 'bash',
+      });
+      onStep({
+        k: 'res',
+        id: 'bash',
+        ok: false,
+        text: notPublic,
+      });
+      onStep({
+        k: 'res',
+        id: 'status',
+        ok: false,
+        text: 'stage-progress: stage-progress: статус текущего узла требует stage-result',
+      });
+      onStep({
+        k: 'tool',
+        id: 'verdict',
+        name: 'mcp__factory-status__stage_result',
+      });
+      onStep({
+        k: 'res',
+        id: 'verdict',
+        ok: false,
+        text: notPublic,
+      });
+
+      return { reply: 'stage-done', steps: [] };
+    },
+  });
+
+  assert.deepEqual(events.filter(({ event }) => event === 'tool_result').map(({ id, statusFailure }) => [
+    id, statusFailure,
+  ]), [
+    ['bash', undefined],
+    ['status', 'status_progress_own_stage'],
+    ['verdict', 'status_rejected'],
+  ]);
+  assert.equal(JSON.stringify(events).includes(notPublic), false);
+});
+
 test('Хост выдаёт папки по ключу узла и исключает служебные каталоги', async (t) => {
   if (process.platform !== 'linux') return t.skip('Запись в дополнительные папки этапа использует Linux');
 
