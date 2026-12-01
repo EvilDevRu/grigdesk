@@ -11,6 +11,7 @@ import { ExecutorRuntimeError } from '../executors/errors.ts';
 
 interface Mounts {
   writable: readonly string[];
+  readonlyWorkspace?: readonly string[];
   readonly: readonly string[];
   masked: readonly string[];
   dataHome?: string;
@@ -102,6 +103,11 @@ export async function startQwenHarness(options: StartDeepSeekServerOptions, moun
   await fs.mkdir(cache, { recursive: true, mode: 0o700 });
 
   const workspace = [...new Set(mounts.writable)].sort((left, right) => left.length - right.length);
+
+  // Родительский корень для чтения монтируется до вложенного каталога с записью.
+  for (const directory of mounts.readonlyWorkspace ?? []) {
+    mountArgs.push('--ro-bind', directory, directory);
+  }
 
   for (const directory of workspace) {
     mountArgs.push('--bind', directory, directory);

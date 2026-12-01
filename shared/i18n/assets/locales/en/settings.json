@@ -1143,6 +1143,12 @@
       }
     },
     "deepseek": {
+      "settings": {
+        "writeAdditionalFolders": {
+          "label": "Allow writing to additional working folders",
+          "hint": "Applies to folders attached to the conversation. Attachments remain readable."
+        }
+      },
       "credentials": {
         "DEEPSEEK_API_KEY": {
           "label": "DeepSeek API key",
@@ -1320,6 +1326,10 @@
         }
       },
       "settings": {
+        "writeAdditionalFolders": {
+          "label": "Allow writing to additional working folders",
+          "hint": "Applies to folders attached to the conversation. Attachments remain readable."
+        },
         "allowHostAccess": {
           "label": "Host mode",
           "hint": "Docker, processes and files of the server user. Live chat sessions and the application user systemd unit are required."

@@ -59,6 +59,9 @@ Subagents, automatic chat titles, schedules, and background jobs are not availab
 for Qwen. A single model call emits up to 8192 output tokens, including the
 reasoning of thinking models.
 Models with image support accept PNG, JPEG, GIF, and WebP in messages and follow-ups.
+In the Qwen executor settings, **Allow writing to additional working folders** is on by
+default. Turn it off to keep additional folders outside the launch folder read-only.
+Plan mode forbids writing.
 Host mode has been retired. After switching from Qwen Code, GrigDesk retains the
 visible conversation history and starts a new executor session. Later turns
 continue that session.

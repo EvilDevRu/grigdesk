@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { isRecord, recordOrEmpty } from '../../../../shared/lib/objects.ts';
 
+import { additionalWorkspaceWrite, withinWorkspace } from '../chat/workspaceWrite.ts';
 import { preparedDeepSeekRuntime, requireDeepSeekToolPermissions } from '../deepseek/preparedRuntime.ts';
 import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
 import { runDeepSeekWebTurn } from '../deepseek/webRuntime.ts';
@@ -102,6 +103,9 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
   const attachmentRoot = attachmentsDir && await realpath(attachmentsDir).catch(() => undefined);
   const extraDirs = workspace.extraDirs.filter((directory) => directory !== attachmentRoot);
   const roots = [workspace.cwd, ...extraDirs];
+  const writeExtraDirs = !readOnly && !stateOnly
+    && (factory || additionalWorkspaceWrite(recordOrEmpty(input.providerSettings), true));
+  const readOnlyExtraDirs = extraDirs.filter((directory) => !withinWorkspace(workspace.cwd, directory));
   const readImages = (paths: readonly string[]) => {
     if (paths.length && !imagesEnabled) {
       throw new Error('Qwen: выберите модель с поддержкой изображений.');
@@ -159,7 +163,8 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
       },
       onRunMetadata: (metadata) => input.onRunMetadata?.({ ...metadata, actualModelId: model.id }),
       startServer: (options) => startQwenHarness(options, {
-        writable: readOnly ? [] : stateOnly ? [workspace.cwd] : roots,
+        writable: readOnly ? [] : writeExtraDirs ? roots : [workspace.cwd],
+        readonlyWorkspace: !readOnly && !stateOnly && !writeExtraDirs ? readOnlyExtraDirs : [],
         readonly: [
           ...readonly,
           ...readOnly ? roots : [],
@@ -180,7 +185,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
         provider: provider.id,
         model: id,
         agentsHome,
-        writableRoots: !readOnly && !stateOnly ? extraDirs : [],
+        writableRoots: writeExtraDirs ? extraDirs : [],
         config: {
           api,
           baseURL: `${broker.origin}/${provider.id}`,

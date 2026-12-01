@@ -52,6 +52,8 @@ interface DeepSeekConfig extends DeepSeekRuntimeConfig {
   deepseekRuntimeHome: string;
   deepseekBin: string;
   rootDir?: string;
+  // Папка данных GrigDesk: нужна границе записи дополнительных корней чата.
+  dataHome?: string;
 }
 
 export interface DeepSeekMcpServer {
@@ -62,6 +64,7 @@ export interface DeepSeekMcpServer {
 }
 
 interface DeepSeekProviderSettings {
+  writeAdditionalFolders?: unknown;
   blockDirectSsh?: unknown;
   blockDirectDb?: unknown;
   strictUnknownDbClient?: unknown;
@@ -142,6 +145,7 @@ export async function prepareDeepSeekLaunch({
   config,
   cwd,
   workspaceRoot,
+  writableRoots,
   chatKey,
   mode,
   approval,
@@ -158,6 +162,7 @@ export async function prepareDeepSeekLaunch({
   config: DeepSeekConfig;
   cwd: string;
   workspaceRoot: string;
+  writableRoots?: readonly string[];
   chatKey: string;
   mode: 'read-only' | 'workspace-write';
   approval: 'ask' | 'never';
@@ -205,6 +210,7 @@ export async function prepareDeepSeekLaunch({
     launchDir,
     cwd,
     workspaceRoot,
+    writableRoots,
     mode,
     approval,
     transport,

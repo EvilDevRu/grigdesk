@@ -363,6 +363,7 @@ interface ChatExecutor {
   session?: LiveExecutor['session'] & { mode?: string };
   compaction?: { kind: string; message?: string };
   workdir?: ExecutorAdapter['workdir'];
+  writeAdditionalFolders?: ExecutorAdapter['writeAdditionalFolders'];
   validateWorkdir?: ExecutorAdapter['validateWorkdir'];
   imageRoots?: ExecutorAdapter['imageRoots'];
 }
@@ -1366,6 +1367,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const executor = ref ? await executorResolver(ref.provider) : null;
     const caps = await resolveWorkdirCapability(executor, config);
 
+    // Право записи в дополнительные корни объявляет адаптер с учётом сохранённых настроек.
+    // Без метода адаптер считается разрешающим: у Claude и Codex extras были доступны и раньше.
+    const providerSettings = prefs.read?.().providerSettings?.[executor?.id ?? ref?.provider ?? '']
+      || {};
+    const writableExtras = executor?.writeAdditionalFolders?.(providerSettings) !== false;
+
     let retainedProject;
     const unchanged = !selection || (selection.taskId === (record.taskId || null)
       && sameChatWorkdir(selection.workdir, record.workdir));
@@ -1399,6 +1406,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       factoryState,
       trustedProject: trustedWorkspaceProject,
       allowArchived: !selection || sameChatWorkdir(selection.workdir, record.workdir),
+      writableExtras,
     });
   }
 
@@ -3575,13 +3583,16 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     try {
 
-    // Папка артефактов — рабочая папка агентов вне дерева кода: ход получает её на запись,
-    // если адаптер объявил несколько корней. Однокорневые (их граница записи — рабочая папка)
-    // её не получают; Kimi держит свою изоляцию без папки данных — как с вложениями.
+    const currentPrefs = prefs?.read?.() || {};
+    const savedSettings = currentPrefs.providerSettings?.[executor?.id ?? target.provider] || {};
+
+    // Ход получает каталог артефактов, если адаптер поддерживает дополнительные корни
+    // и выдаёт право записи в них. Kimi держит свою изоляцию без папки данных.
     const multiRoot = (await resolveWorkdirCapability(executor, config))?.roots === 'multi';
     let artifactsReady = false;
 
-    if (artifactsDir && multiRoot && target.provider !== 'kimi') {
+    if (artifactsDir && multiRoot && target.provider !== 'kimi'
+      && executor?.writeAdditionalFolders?.(savedSettings) !== false) {
       artifactsReady = await fs.mkdir(artifactsDir, { recursive: true, mode: 0o700 })
         .then(() => true, () => false);
 
@@ -3774,8 +3785,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     }
     const runEffort = resolvedEffort.effort;
 
-    const currentPrefs = prefs?.read?.() || {};
-    const savedSettings = currentPrefs.providerSettings?.[executor.id] || {};
     const scheduledSettings = scheduledOwner && settingsFingerprint(savedSettings);
     const { nativeSettings: _container, ...localSettings } = savedSettings;
     const localRunSettings = {

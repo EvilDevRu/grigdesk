@@ -11,6 +11,11 @@ import type {
 } from '../../../../shared/chat/chatInTurnContracts.ts';
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
 import { contextCacheStatus } from '../chat/contextCache.ts';
+import {
+  additionalWorkspaceWrite,
+  protectedWorkspaceRoots,
+  resolveAdditionalWritableRoots,
+} from '../chat/workspaceWrite.ts';
 import { buildDeepSeekChildEnv, buildHarnessChildEnv } from './env.ts';
 import type { HarnessModelRoute } from './profile.ts';
 import { nearestProjectRoot, prepareDeepSeekLaunch, validateMcpServers } from './runtime.ts';
@@ -32,6 +37,7 @@ import type { ChatStep } from '../chat/streamSteps.ts';
 
 type BaseOptions = Parameters<typeof runDeepSeekTurn>[0];
 type WebOptions = BaseOptions & {
+  attachmentsDir?: string;
   preparedRuntime?: PreparedExecutorRuntime;
   onInTurnReady?: (port: InTurnPort) => void;
   onInTurnAvailability?: (status: { available: boolean; reason?: InTurnUnavailableReason }) => void;
@@ -82,10 +88,17 @@ export async function runDeepSeekWebTurn(options: WebOptions, route?: WebModelRo
   assertDeepSeekPreparedRuntime(runtime, options.nativeSettings);
   await verifyDeepSeekRuntimeDescriptorAsync(runtime);
 
+  // Граница записи повторяет песочницу Qwen: корень, содержащий папку данных GrigDesk
+  // или её критичных потомков (state/chats/dshHome), в список writable не попадает.
+  const writableRoots = !route && !options.factory && mode === 'workspace-write'
+    && additionalWorkspaceWrite(options.providerSettings)
+    ? await resolveAdditionalWritableRoots(cwd, options.extraDirs ?? [], options.attachmentsDir,
+      protectedWorkspaceRoots(options.config)) : undefined;
   const launch = await prepareDeepSeekLaunch({
     config: options.config,
     cwd,
     workspaceRoot: cwd,
+    writableRoots,
     chatKey: options.chatKey,
     mode,
     approval: options.factory && !route ? 'never' : 'ask',

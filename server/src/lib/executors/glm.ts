@@ -36,6 +36,7 @@ import { prepareGlmRuntime, preparedGlmRuntime } from '../glm/preparedRuntime.ts
 import type { PreparedExecutorRuntime } from '../executorSettings/types.ts';
 import type { GlmRuntimeDeps, GlmTurnOptions } from '../glm/runtime.ts';
 import { directSshSetting } from './_directSshPolicy.ts';
+import { additionalWorkspaceWrite, additionalWorkspaceWriteSetting } from '../chat/workspaceWrite.ts';
 import { glmDirectDbBlocked } from '../glm/permissions.ts';
 import { DSH_TURN_FAILURE_RULES } from '../deepseek/turnFailureRules.ts';
 import { readHarnessSkillCommands } from '../deepseek/skillCommands.ts';
@@ -173,6 +174,7 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
     order: 5,
     workToolsTransport: 'mcp',
     workdir: { switch: 'reseed', roots: 'multi' },
+    writeAdditionalFolders: additionalWorkspaceWrite,
     async chatAccess({ cwd, model, settings = {} }: {
       cwd: string;
       model: string;
@@ -183,7 +185,7 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
         webSearch: Boolean(deps.env[GLM_SEARCH_KEY_ENV]?.trim()),
         goalRoundLimit: GLM_GOAL_ROUND_LIMIT,
         projectMcpNames: await listGlmProjectMcpNames(cwd),
-        writeAdditionalFolders: settings.writeAdditionalFolders === true,
+        writeAdditionalFolders: additionalWorkspaceWrite(settings),
         directSsh: settings.blockDirectSsh === false,
         directDb: !glmDirectDbBlocked(settings),
         workflow: settings.allowWorkflow === true,
@@ -290,13 +292,7 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
     },
     settings: [
       directSshSetting({ note: 'Команду перед исполнением проверяет политика GLM.' }),
-      {
-        id: 'writeAdditionalFolders',
-        kind: 'toggle',
-        value: false,
-        label: 'Разрешить запись в дополнительные рабочие папки',
-        hint: 'Действует на папки, подключённые к разговору. Вложения остаются доступны для чтения.',
-      },
+      additionalWorkspaceWriteSetting(),
       {
         id: 'allowDirectDb',
         kind: 'toggle',

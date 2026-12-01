@@ -33,8 +33,13 @@ the agent sees all open sessions with Agent commands enabled. Every command need
 ## Limits and recovery
 
 Claude and Codex can continue after a folder change; DeepSeek/GLM, Kimi and Qwen may need new memory.
-Qwen supports writable additional project repositories and task working copies;
-changing that set requires memory migration. Additional roots and write access depend on isolation and executor.
+Changing the set of additional folders can also require memory migration.
+In the DeepSeek, GLM, and Qwen executor settings, **Allow writing to additional working folders**
+applies to the current chat's attached repositories and working copies. It is on by default
+for Qwen and off for DeepSeek and GLM. While the toggle is off, choosing a project with
+several repositories shows a warning: the agent writes only to the main folder, the rest
+stay readable. Modes without write access retain the read access
+allowed by the executor's isolation policy.
 If the original session no longer matches the executor settings, the dialog explains the refusal.
 The current folder and memory are preserved. You can cancel or explicitly choose “Switch without a summary”.
 An invalid explicit path does not silently switch the conversation.

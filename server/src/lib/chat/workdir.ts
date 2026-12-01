@@ -167,10 +167,12 @@ export async function resolveWorkdirSource({ taskId, workdir, factoryState, trus
 /**
  * Единый резолвер отделяет сохранённый выбор от реальных корней задачи/проекта.
  * Ни ошибка пути, ни ограничение single-root не разрешают расширить cwd до общего предка.
+ * writableExtras — разрешение адаптера писать в дополнительные корни: при «multi» у DeepSeek
+ * настройка по умолчанию запрещает extras, поэтому предупреждение обязано остаться честным.
  */
 export async function resolveChatWorkdir({
   taskId = null, workdir: value, provider, caps, validateWorkdir, config, prefs,
-  factoryState, trustedProject, allowArchived = true, retainedProject,
+  factoryState, trustedProject, allowArchived = true, retainedProject, writableExtras = true,
 }: {
   taskId?: string | null;
   workdir?: unknown;
@@ -182,6 +184,7 @@ export async function resolveChatWorkdir({
   factoryState: { readEnv: (id: string) => Promise<unknown>; };
   trustedProject: (id: string) => Promise<string | null>;
   allowArchived?: boolean;
+  writableExtras?: boolean;
   retainedProject?: {
     id: string;
     repos: import('../projects.ts').ProjectRepoRef[];
@@ -254,7 +257,9 @@ export async function resolveChatWorkdir({
   let extraDirs = [...new Set(copies.map((copy) => copy.path))].filter((dir) => dir !== cwd);
   const warnings: string[] = [];
 
-  if (caps?.roots === 'single' && extraDirs.length) {
+  // Предупреждение честное в обоих случаях: корней несколько, но писать в них нельзя —
+  // либо исполнитель поддерживает один корень, либо адаптер запретил extras настройкой.
+  if ((caps?.roots === 'single' || !writableExtras) && extraDirs.length) {
     warnings.push('Исполнитель пишет только в основной папке; для остальных требуется разрешение.');
   }
   if (validateWorkdir) {

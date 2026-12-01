@@ -1,5 +1,6 @@
 import type { ExecutorAdapter, ExecutorProbe } from './index.ts';
 import { directSshSetting } from './_directSshPolicy.ts';
+import { additionalWorkspaceWrite, additionalWorkspaceWriteSetting } from '../chat/workspaceWrite.ts';
 import { ExecutorRuntimeError } from './errors.ts';
 import { canManageDeepSeekBinary, selectedDeepSeekBinary } from '../deepseek/distribution.ts';
 import {
@@ -155,6 +156,7 @@ const adapter: ExecutorAdapter = {
   mcpStatus: () => ({ servers: [], note: 'MCP выдаётся сервером для каждого хода.' }),
   commands: () => readHarnessSkillCommands(),
   workdir: { switch: 'reseed', roots: 'multi' },
+  writeAdditionalFolders: (settings) => additionalWorkspaceWrite(settings, true),
   /**
    * Путь и дополнительные корни проверяются до переключения памяти.
    * Та же проверка повторяется перед передачей корней процессу.
@@ -163,7 +165,7 @@ const adapter: ExecutorAdapter = {
     return { extraDirs: (await resolveQwenWorkspace(cwd, extraDirs)).extraDirs };
   },
   directSshPolicy: { enforcement: 'command-hook', note: 'Проверка перед исполнением инструмента.' },
-  settings: [directSshSetting()],
+  settings: [directSshSetting(), additionalWorkspaceWriteSetting(true)],
   modes: () => [
     {
       id: 'default',

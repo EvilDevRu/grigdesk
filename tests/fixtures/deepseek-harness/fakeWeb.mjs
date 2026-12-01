@@ -352,6 +352,8 @@ app.post('/api/*', async (request) => {
 
   if (method === 'settings/describe') {
     value = nativeSettings;
+  } else if (method === 'session/modelCatalog') {
+    value = options.modelCatalog;
   } else if (method === 'settings/mutate') {
     const namespace = nativeSettings.namespaces.find((entry) => entry.ns === params.ns);
 

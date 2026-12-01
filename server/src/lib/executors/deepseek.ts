@@ -31,6 +31,7 @@ import { DEEPSEEK_PROFILE_REVISION } from '../deepseek/profile.ts';
 import { RETRY_CONTRACT } from '../chat/retryContract.ts';
 import { DSH_TURN_FAILURE_RULES } from '../deepseek/turnFailureRules.ts';
 import { directSshSetting } from './_directSshPolicy.ts';
+import { additionalWorkspaceWrite, additionalWorkspaceWriteSetting } from '../chat/workspaceWrite.ts';
 import { deepSeekNativeSettings } from '../executorSettings/deepseek.ts';
 import { runScopedDsh } from './scopedDsh.ts';
 import { runDeepSeekModelOnly } from '../deepseek/modelOnly.ts';
@@ -127,7 +128,8 @@ const deepSeekAdapter = {
 
     return process.platform === 'linux' && runtime.metadata?.capabilities.toolPermissions === true;
   },
-  workdir: { switch: 'reseed', roots: 'single' },
+  workdir: { switch: 'reseed', roots: 'multi' },
+  writeAdditionalFolders: additionalWorkspaceWrite,
   sessionBinding: {
     authProfileId: () => deepSeekAuthProfileId(process.env),
     securityProfile: async (
@@ -191,9 +193,12 @@ const deepSeekAdapter = {
     enforcement: 'command-hook',
     note: 'Команды SSH/БД проверяет server-owned PreToolUse hook; файловая граница — sandbox DSH.',
   },
-  settings: [directSshSetting({
-    note: 'Запрет обеспечивает server-owned PreToolUse hook внутри штатного профиля DSH.',
-  })],
+  settings: [
+    directSshSetting({
+      note: 'Запрет обеспечивает server-owned PreToolUse hook внутри штатного профиля DSH.',
+    }),
+    additionalWorkspaceWriteSetting(),
+  ],
   // Ключ задаётся окном «Ключи доступа»: сервер пишет его в .env папки данных и в process.env.
   credentials: [{
     env: 'DEEPSEEK_API_KEY',

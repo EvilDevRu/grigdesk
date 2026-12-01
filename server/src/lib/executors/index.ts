@@ -359,6 +359,7 @@ export interface PermissionModeContext {
 }
 
 export interface ExecutorAdapter {
+  writeAdditionalFolders?: (settings: Record<string, unknown>) => boolean;
   chatAccess?: (input: { cwd: string; model: string; settings?: Record<string, unknown> }) =>
     Promise<import('../../../../shared/chat/chatAccess.ts').ExecutorChatAccess>;
   catalogAccessScope?: (config: unknown) => string | Promise<string>;

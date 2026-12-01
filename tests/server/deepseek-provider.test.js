@@ -126,7 +126,10 @@ test('адаптер объявляет полный честный контра
   assert.equal(registered.session, undefined);
   assert.deepEqual(registered.untrustedInput, { text: true, images: false });
   assert.equal(typeof registered.scopedWorkspace, 'function');
-  assert.deepEqual(registered.workdir, { switch: 'reseed', roots: 'single' });
+  assert.deepEqual(registered.workdir, { switch: 'reseed', roots: 'multi' });
+  assert.equal(registered.settings.find((entry) => entry.id === 'writeAdditionalFolders')?.value, false);
+  assert.equal(registered.writeAdditionalFolders({}), false);
+  assert.equal(registered.writeAdditionalFolders({ writeAdditionalFolders: true }), true);
 
   const modes = await registered.modes();
   assert.deepEqual(modes.map((mode) => mode.id), ['default', 'auto', 'read-only']);

@@ -222,6 +222,65 @@ test('несколько repo keys одного realpath сохраняются 
   assert.deepEqual(result.copies.map((entry) => entry.key), ['a', 'alias', 'b']);
 });
 
+test('DeepSeek multi-roots: настройка extras выключена — предупреждение есть, включена — нет', async (t) => {
+  const f = await fixture(t);
+  const { default: deepseek } = await import('../../server/src/lib/executors/deepseek.ts');
+  const workdir = {
+    kind: 'project',
+    projectId: 'sample',
+    repoKey: null,
+  };
+
+  // Адаптер обязан объявлять multi-roots: правку limits держит настройка, а не capability.
+  assert.equal(deepseek.workdir.roots, 'multi');
+  // Настройка по умолчанию выключена — extras не разрешены, как у DeepSeek до правки.
+  assert.equal(deepseek.writeAdditionalFolders({}), false);
+
+  const off = await resolveChatWorkdir({
+    ...f.input,
+    caps: deepseek.workdir,
+    writableExtras: deepseek.writeAdditionalFolders({}),
+    workdir,
+  });
+
+  assert.deepEqual(off.extraDirs, [f.first]);
+  assert.match(off.warnings.join(' '), /только в основной папке/u);
+
+  const on = await resolveChatWorkdir({
+    ...f.input,
+    caps: deepseek.workdir,
+    writableExtras: deepseek.writeAdditionalFolders({ writeAdditionalFolders: true }),
+    workdir,
+  });
+
+  assert.deepEqual(on.extraDirs, [f.first]);
+  assert.deepEqual(on.warnings, []);
+});
+
+test('адаптер без права extras: прежнее поведение multi-roots и single-root', async (t) => {
+  const f = await fixture(t);
+  const workdir = {
+    kind: 'project',
+    projectId: 'sample',
+    repoKey: null,
+  };
+  const multi = await resolveChatWorkdir({
+    ...f.input,
+    caps: { switch: 'reseed', roots: 'multi' },
+    workdir,
+  });
+
+  assert.deepEqual(multi.warnings, [], 'прошлое поведение multi-roots сохранено');
+
+  const single = await resolveChatWorkdir({
+    ...f.input,
+    caps: { switch: 'reseed', roots: 'single' },
+    workdir,
+  });
+
+  assert.match(single.warnings.join(' '), /только в основной папке/u);
+});
+
 test('старое значение рабочей папки больше не читается как grigdesk', () => {
   assert.equal(normalizeChatWorkdir({ kind: 'cockpit' }), null);
 });

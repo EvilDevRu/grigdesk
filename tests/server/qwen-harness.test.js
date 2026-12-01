@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
@@ -45,6 +45,8 @@ testWithDeepSeekBinary('Qwen исполнит ход через общий DeepS
   const requests = [];
   let scenario = 'chat';
   const statusCalls = [];
+  let additionalCommand = '';
+  let additionalRead = '';
   const upstream = createServer(async (request, response) => {
     let raw = '';
 
@@ -72,17 +74,22 @@ testWithDeepSeekBinary('Qwen исполнит ход через общий DeepS
 
     response.writeHead(200, { 'content-type': 'text/event-stream' });
 
-    if (requests.length === 1 && scenario !== 'resume') {
+    const extraRead = scenario === 'additional' && requests.length === 1;
+    const extraWrite = scenario === 'additional' && requests.length === 2;
+
+    if (extraWrite || (requests.length === 1 && scenario !== 'resume')) {
       const tool = scenario === 'factory'
         ? { name: 'mcp__factory-status__stage_result', arguments: JSON.stringify({ result: 'done' }) }
+        : extraRead ? { name: 'read', arguments: JSON.stringify({ file_path: additionalRead }) }
         : { name: 'bash', arguments: JSON.stringify({
-          command: 'printf sandbox > owned.txt; cat .env ../outside ../attachments/private.txt',
+          command: scenario === 'additional' ? additionalCommand
+            : 'printf sandbox > owned.txt; cat .env ../outside ../attachments/private.txt',
           description: 'Проверить границы локального запуска',
         }) };
 
       response.write('data: ' + JSON.stringify(completion({ role: 'assistant', tool_calls: [{
         index: 0,
-        id: 'call_fixture',
+        id: `call_fixture_${requests.length}`,
         type: 'function',
         function: tool,
       }] }, 'tool_calls')) + '\n\n');
@@ -160,6 +167,45 @@ testWithDeepSeekBinary('Qwen исполнит ход через общий DeepS
 
   assert.equal(resumed.sessionId, result.sessionId);
   assert.match(JSON.stringify(requests[0].body.messages), /Проверка хода/u);
+
+  scenario = 'additional';
+
+  const extra = path.join(fixture.root, 'additional');
+
+  additionalRead = path.join(extra, 'readable');
+
+  await mkdir(extra);
+  await writeFile(additionalRead, 'secondary-readable');
+
+  for (const [mode, enabled] of [['auto', undefined], ['auto', false], ['plan', true]]) {
+    requests.length = 0;
+
+    const target = path.join(extra, `written-${mode}-${enabled}`);
+    const primary = `primary-${mode}-${enabled}`;
+
+    additionalCommand = `printf marker > '${target}'; touch '${primary}'`;
+    await adapter.run({
+      ...input,
+      permissionMode: mode,
+      providerSettings: { writeAdditionalFolders: enabled },
+      extraDirs: [extra],
+    });
+
+    const readResult = requests[1].body.messages.find((message) => message.role === 'tool');
+
+    assert.match(String(readResult?.content), /secondary-readable/u);
+
+    if (mode === 'auto') {
+      await stat(path.join(fixture.workspace, primary));
+    } else {
+      await assert.rejects(stat(path.join(fixture.workspace, primary)), { code: 'ENOENT' });
+    }
+    if (mode === 'auto' && enabled === undefined) {
+      assert.equal(await readFile(target, 'utf8'), 'marker');
+    } else {
+      await assert.rejects(stat(target), { code: 'ENOENT' });
+    }
+  }
 
   scenario = 'factory';
   requests.length = 0;

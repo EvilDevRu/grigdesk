@@ -54,6 +54,53 @@ for (const allow of [false, true]) {
   });
 }
 
+test('дополнительный корень DeepSeek получает запись только в разрешающем режиме', {
+  timeout: 900_000,
+}, async (t) => {
+  for (const [mode, enabled] of [['auto', false], ['auto', true], ['read-only', true]]) {
+    await t.test(`${mode}: настройка ${enabled}`, async (scenario) => {
+      let target;
+      let attachment;
+      const fixture = await deepSeekProductionChatFixture(scenario, {
+        respond: (_payload, index) => {
+          if (index < 2) {
+            return call('write', {
+              file_path: index === 0 ? target : attachment,
+              content: 'written',
+            }, `extra-workspace-${index}`);
+          }
+
+          return { deltas: [{ content: 'finished' }] };
+        },
+      }, { outsideTemp: true });
+      const extra = path.join(fixture.root, 'secondary');
+      const attachmentsDir = path.join(fixture.root, 'attachments');
+
+      await Promise.all([fs.mkdir(extra), fs.mkdir(attachmentsDir)]);
+      target = path.join(extra, 'marker');
+      attachment = path.join(attachmentsDir, 'marker');
+
+      const result = await fixture.run({
+        permissionMode: mode,
+        providerSettings: { writeAdditionalFolders: enabled },
+        extraDirs: [extra, attachmentsDir],
+        attachmentsDir,
+        onPermission: async () => ({ allow: true }),
+      });
+
+      assert.equal(result.reply, 'finished');
+
+      if (mode === 'auto' && enabled) {
+        assert.equal(await fs.readFile(target, 'utf8'), 'written');
+      } else {
+        await assert.rejects(fs.stat(target), { code: 'ENOENT' });
+      }
+
+      await assert.rejects(fs.stat(attachment), { code: 'ENOENT' });
+    });
+  }
+});
+
 test('настоящий auto пишет обычный файл без вопросов, readonly не пишет', {
   timeout: 900_000,
 }, async (t) => {
