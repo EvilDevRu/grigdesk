@@ -135,7 +135,11 @@ test('RE-A4-04: bootstrap берётся из выбранной ревизии,
 
 test('RE-A4-05: status, onFailure, optional fields и CRLF переживают roundtrip', async (t) => {
   const input = makeCatalogInput();
+
+  input.routes.quick.route.stand_env = { SEED_MODE: 'light', EMPTY: '' };
+
   const check = input.routes.quick.route.nodes.find((node) => node.id === 'check');
+
   check.label = 'Проверка';
   check.description = 'Синтетическая команда';
   check.onFailure = {
@@ -150,6 +154,7 @@ test('RE-A4-05: status, onFailure, optional fields и CRLF переживают 
   const draft = draftFromCatalog(bundleSet, META);
   const restoredCheck = draft.routes.quick.route.nodes.find((node) => node.id === 'check');
 
+  assert.deepEqual(draft.routes.quick.route.stand_env, input.routes.quick.route.stand_env);
   assert.deepEqual(restoredCheck.onFailure, check.onFailure);
   assert.equal(restoredCheck.label, 'Проверка');
   assert.equal(restoredCheck.description, 'Синтетическая команда');

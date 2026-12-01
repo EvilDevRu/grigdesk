@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,6 +24,7 @@ type StandRequest struct {
 	StateFile  string
 	EarlyFile  string
 	Resume     bool
+	StandEnv   map[string]string
 	EarlyReady func([]byte) error
 }
 
@@ -90,10 +93,14 @@ func prepareIsolated(ctx context.Context, req StandRequest) (int, error) {
 	if _, err := os.Lstat(req.EarlyFile); !os.IsNotExist(err) {
 		return 75, fmt.Errorf("стенд: найден прежний ранний descriptor")
 	}
+	settings, err := standEnvironment(req)
+	if err != nil {
+		return 78, err
+	}
 	if err := reserveStand(intent, req.Task); err != nil {
 		return 75, err
 	}
-	rc, err := provisionIsolated(ctx, req)
+	rc, err := provisionIsolated(ctx, req, settings)
 	if err != nil {
 		return rc, err
 	}
@@ -116,12 +123,12 @@ func reserveStand(path, task string) error {
 
 // provisionIsolated следит за опубликованным ранним descriptor независимо от up.sh.
 // Main открывается только после нулевого exit, точного финального descriptor и health.
-func provisionIsolated(parent context.Context, req StandRequest) (int, error) {
+func provisionIsolated(parent context.Context, req StandRequest, settings []string) (int, error) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	pending := make(chan host.ProcessResult, 1)
 	go func() {
-		pending <- runStandScript(ctx, req, "up.sh")
+		pending <- runStandScript(ctx, req, "up.sh", settings)
 	}()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()
@@ -164,9 +171,29 @@ func provisionIsolated(parent context.Context, req StandRequest) (int, error) {
 	}
 }
 
+// standEnvironment принимает только объявленные владельцем профиля имена.
+// Весь набор проверяется до резервирования и запуска профильного скрипта.
+func standEnvironment(req StandRequest) ([]string, error) {
+	if len(req.StandEnv) == 0 {
+		return nil, nil
+	}
+	graph, err := ReadProfileGraph(filepath.Join(filepath.Dir(req.Invocation.Profile), "graph.json"))
+	if err != nil {
+		return nil, err
+	}
+	settings := make([]string, 0, len(req.StandEnv))
+	for _, key := range slices.Sorted(maps.Keys(req.StandEnv)) {
+		if host.IsReservedStandEnv(key) || !slices.Contains(graph.StandEnvAllow, key) {
+			return nil, fmt.Errorf("stand_env: переменная %s запрещена или не объявлена в stand_env_allow", key)
+		}
+		settings = append(settings, key+"="+req.StandEnv[key])
+	}
+	return settings, nil
+}
+
 // runStandScript запускает только известный профильный entrypoint.
 // Состояние и каналы подготовки передаются явно, без запуска через eval.
-func runStandScript(ctx context.Context, req StandRequest, name string) host.ProcessResult {
+func runStandScript(ctx context.Context, req StandRequest, name string, settings []string) host.ProcessResult {
 	invocation := req.Invocation
 	if err := CheckFile(invocation.Profile, "profile"); err != nil {
 		return host.ProcessResult{RC: 78, Err: err}
@@ -183,6 +210,7 @@ func runStandScript(ctx context.Context, req StandRequest, name string) host.Pro
 		"FACTORY_WORKSPACE_MODE=isolated")
 	if name == "up.sh" {
 		env = append(env, "FACTORY_REQUIRE_NEW_SANDBOX=1", "FACTORY_BOOTSTRAP_WORKSPACE_ENV="+req.EarlyFile)
+		env = append(env, settings...)
 	}
 	shell, err := profileShell()
 	if err != nil {
@@ -250,6 +278,6 @@ func CleanupStand(ctx context.Context, req StandRequest) (int, error) {
 	if _, err := readStandDescriptor(req.StateFile, req.Task); err != nil {
 		return 78, err
 	}
-	result := runStandScript(ctx, req, "down.sh")
+	result := runStandScript(ctx, req, "down.sh", nil)
 	return result.RC, hookFailure("down.sh", result)
 }

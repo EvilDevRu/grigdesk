@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"grigdesk.local/tools/utilities/factory/internal/host"
 )
 
 var (
@@ -152,7 +154,7 @@ func validateMachine(bundle MachineBundle, profile, id, kind string, history boo
 	}
 	optional := []string{"title"}
 	if kind == "route" {
-		optional = append(optional, "bootstrap", "loop")
+		optional = append(optional, "bootstrap", "loop", "stand_env")
 	}
 	required := []string{"schema", "kind", "profile", "id", "entry", "sequence", "nodes", "escalation"}
 	if err := optionalKeys(data, "machine", required, optional); err != nil {
@@ -166,6 +168,11 @@ func validateMachine(bundle MachineBundle, profile, id, kind string, history boo
 	}
 	if bootstrap, exists := data["bootstrap"]; exists && bootstrap != "required" && bootstrap != "skip" {
 		return model, fmt.Errorf("machine.bootstrap: нужны required или skip")
+	}
+	if env, exists := data["stand_env"]; exists {
+		if err := validateStandEnv(env); err != nil {
+			return model, err
+		}
 	}
 	if err := model.readSequence(kind); err != nil {
 		return model, err
@@ -199,6 +206,34 @@ func validateMachine(bundle MachineBundle, profile, id, kind string, history boo
 func displayText(value any, limit int) bool {
 	text := textValue(value)
 	return text != "" && utf8.RuneCountInString(text) <= limit
+}
+
+// validateStandEnv проверяет плоскую карту перед закреплением маршрута.
+// Размер считается по UTF-8 байтам имён и значений, без синтаксиса JSON.
+func validateStandEnv(value any) error {
+	env := objectValue(value)
+	if env == nil || len(env) > 16 {
+		return fmt.Errorf("machine.stand_env: нужен объект с максимум 16 переменными")
+	}
+	size := 0
+	for _, key := range sortedKeys(env) {
+		if !runKeyPattern.MatchString(key) {
+			return fmt.Errorf("machine.stand_env: недопустимое имя переменной %q", key)
+		}
+		if host.IsReservedStandEnv(key) {
+			return fmt.Errorf("machine.stand_env.%s: зарезервированное имя переменной", key)
+		}
+		text, ok := env[key].(string)
+		if !ok || (text != "" && !displayText(text, 200)) ||
+			strings.ContainsAny(text, "\x00\r\n\v\f\u0085\u2028\u2029") {
+			return fmt.Errorf("machine.stand_env.%s: нужна строка до 200 символов без переносов и NUL", key)
+		}
+		size += len(key) + len(text)
+	}
+	if size > 2048 {
+		return fmt.Errorf("machine.stand_env: суммарный размер имён и значений превышает 2 КиБ")
+	}
+	return nil
 }
 
 // readSequence строит порядок и фазы исполняемых узлов.

@@ -4,6 +4,7 @@
 // оператор шаблонов.
 
 import { isRecord } from '../../../../shared/lib/objects.ts';
+import { standEnvironmentIssue } from '../../../../shared/pipeline/standEnvironment.ts';
 
 import type {
   RouteCatalogDoc,
@@ -633,7 +634,7 @@ function validateMachine(machine: unknown, {
 }): RouteMachineDoc {
   assertNoExecutionPolicy(machine);
   const required = ['schema', 'kind', 'profile', 'id', 'entry', 'sequence', 'nodes', 'escalation'];
-  const optional = kind === 'route' ? ['title', 'bootstrap', 'loop'] : ['title'];
+  const optional = kind === 'route' ? ['title', 'bootstrap', 'loop', 'stand_env'] : ['title'];
   assertExactKeys(machine, required, optional, 'machine');
   // Набор ключей доказан, дальше документ читается своей формой.
   const doc = machine as unknown as RouteMachineDoc;
@@ -648,6 +649,13 @@ function validateMachine(machine: unknown, {
   if (Object.hasOwn(machine, 'title')) assertString(doc.title, 'machine.title', { max: 200 });
   if (Object.hasOwn(machine, 'bootstrap') && doc.bootstrap !== 'required' && doc.bootstrap !== 'skip') {
     fail('ROUTES_V2_INVALID_SCHEMA', 'machine.bootstrap: нужны required или skip', 'machine.bootstrap');
+  }
+  if (Object.hasOwn(machine, 'stand_env')) {
+    const issue = standEnvironmentIssue(doc.stand_env);
+
+    if (issue) {
+      fail('ROUTES_V2_INVALID_SCHEMA', `machine.stand_env: ${issue}`, 'machine.stand_env');
+    }
   }
   assertIdentifier(doc.entry, ENTITY_ID_RE, 'machine.entry');
   const { order, phaseById } = collectSequence(doc.sequence, kind);

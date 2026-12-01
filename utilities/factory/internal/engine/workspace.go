@@ -34,6 +34,12 @@ func (e *execution) prepareWorkspace(ctx context.Context) (int, error) {
 		Invocation: e.invoke, Task: r.Task, Mode: w.Mode, Owner: owner, StateFile: e.standFile(),
 		EarlyFile: early, Resume: r.Mode != "start",
 	}
+	if env, ok := e.bundle.Machine["stand_env"].(map[string]any); ok {
+		request.StandEnv = make(map[string]string, len(env))
+		for key, value := range env {
+			request.StandEnv[key] = value.(string)
+		}
+	}
 	var scoutCode int
 	if w.Mode == "isolated" && !request.Resume && !r.Hold && e.bundle.Machine["bootstrap"] != "skip" {
 		request.EarlyReady = func(raw []byte) error {

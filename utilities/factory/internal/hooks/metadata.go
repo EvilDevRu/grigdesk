@@ -21,8 +21,9 @@ var (
 )
 
 type ProfileGraph struct {
-	RouteV2   bool
-	Nonlaunch bool
+	RouteV2       bool
+	Nonlaunch     bool
+	StandEnvAllow []string
 }
 
 // ProfileFiles определяет канонические имена файлов выбранного проекта.
@@ -93,14 +94,17 @@ func ReadProfileGraph(graph string) (ProfileGraph, error) {
 		return ProfileGraph{}, fmt.Errorf("graph: %w", err)
 	}
 	var document struct {
-		Capabilities []any `json:"capabilities"`
-		Launchable   any   `json:"launchable"`
+		Capabilities  []any    `json:"capabilities"`
+		Launchable    any      `json:"launchable"`
+		StandEnvAllow []string `json:"stand_env_allow"`
 	}
 	if err := json.Unmarshal(data, &document); err != nil {
 		return ProfileGraph{}, nil
 	}
 	return ProfileGraph{
-		RouteV2: slices.Contains(document.Capabilities, "route-v2"), Nonlaunch: document.Launchable == false,
+		RouteV2:       slices.Contains(document.Capabilities, "route-v2"),
+		Nonlaunch:     document.Launchable == false,
+		StandEnvAllow: document.StandEnvAllow,
 	}, nil
 }
 

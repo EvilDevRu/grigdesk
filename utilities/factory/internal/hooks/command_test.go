@@ -248,6 +248,53 @@ func TestStandOwnership(t *testing.T) {
 	})
 }
 
+// TestStandEnvProtectsEngine проверяет доставку только в up.sh.
+// Незаявленная и системная переменные останавливают подготовку до эффектов.
+func TestStandEnvProtectsEngine(t *testing.T) {
+	stand, root := standFixture(t, "0")
+	stand.Invocation.Env = append(stand.Invocation.Env, "SB_LIGHT=baseline", "STATE_DIR=/inherited")
+	script := `
+printf '%s\n' "$STATE_DIR" "$FACTORY_WORKSPACE_MODE" "${FACTORY_REQUIRE_NEW_SANDBOX-unset}" \
+  "${SB_LIGHT-unset}" "${CUSTOM-unset}" "${BASH_ENV-unset}"
+`
+	for _, name := range []string{"up.sh", "down.sh"} {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(script), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	result := runStandScript(t.Context(), stand, "up.sh", nil)
+	if result.RC != 0 || string(result.Stdout) != root+"\nisolated\n1\nbaseline\nunset\nunset\n" {
+		t.Fatalf("отсутствующая карта изменила окружение: %+v", result)
+	}
+	graph := `{"stand_env_allow":["SB_LIGHT","CUSTOM","PATH"]}`
+	if err := os.WriteFile(filepath.Join(root, "graph.json"), []byte(graph), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"PATH", "UNKNOWN"} {
+		stand.StandEnv = map[string]string{key: "route"}
+		if rc, err := PrepareStand(t.Context(), stand); rc != 78 || err == nil ||
+			!strings.Contains(err.Error(), key) {
+			t.Fatalf("недопустимая настройка %s прошла: rc=%d, %v", key, rc, err)
+		}
+		if _, err := os.Stat(stand.EarlyFile + ".intent"); !os.IsNotExist(err) {
+			t.Fatalf("отказ создал intent: %v", err)
+		}
+	}
+	stand.StandEnv = map[string]string{"SB_LIGHT": "1", "CUSTOM": "route"}
+	settings, err := standEnvironment(stand)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result = runStandScript(t.Context(), stand, "up.sh", settings)
+	if result.RC != 0 || string(result.Stdout) != root+"\nisolated\n1\n1\nroute\nunset\n" {
+		t.Fatalf("неверное окружение up.sh: %+v", result)
+	}
+	result = runStandScript(t.Context(), stand, "down.sh", nil)
+	if result.RC != 0 || string(result.Stdout) != root+"\nisolated\nunset\nbaseline\nunset\nunset\n" {
+		t.Fatalf("карта попала в down.sh: %+v", result)
+	}
+}
+
 // fixtureWorkingDirectory выделяет физический тестовый cwd с пробелом.
 // Все процессы хука получают пути только внутри этого каталога.
 func fixtureWorkingDirectory(t *testing.T) string {

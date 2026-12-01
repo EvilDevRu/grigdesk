@@ -2,11 +2,86 @@ package route
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+// TestStandEnvMachineContract проверяет каждый отказ на уровне полной машины.
+// Тот же валидатор принимает старый бандл, пустую карту и точные границы лимитов.
+func TestStandEnvMachineContract(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "routes")
+	pins := publishFixture(t, dir)
+	reader, err := NewBundleReader(dir, "demo-profile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle, err := reader.ReadRoute("debug", pins.RouteHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := make(object)
+	for index := range 16 {
+		entries[fmt.Sprintf("K%d", index)] = ""
+	}
+	atLimit := object{
+		"A": strings.Repeat("🚀", 200), "B": strings.Repeat("🚀", 200),
+		"C": strings.Repeat("x", 200), "D": strings.Repeat("x", 200), "E": strings.Repeat("x", 43),
+	}
+	for _, env := range []object{{}, entries, atLimit, {"SB_LIGHT": "1", "EMPTY": ""}} {
+		bundle.Machine["stand_env"] = env
+		if _, err := validateMachine(bundle, "demo-profile", "debug", "route", false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries["EXTRA"] = ""
+	atLimit["E"] = strings.Repeat("x", 44)
+	cases := []struct {
+		name string
+		env  any
+		want string
+	}{
+		{"factory", object{"FACTORY_REQUIRE_NEW_SANDBOX": "0"}, "зарезервированное"},
+		{"state", object{"STATE_DIR": "/tmp"}, "зарезервированное"},
+		{"profile", object{"PROFILE_PATH": "/tmp"}, "зарезервированное"},
+		{"grigdesk", object{"GRIGDESK_HOME": "/tmp"}, "зарезервированное"},
+		{"shell", object{"BASH_ENV": "/tmp"}, "зарезервированное"},
+		{"invalid_key", object{"BAD-key": "1"}, "недопустимое имя"},
+		{"long_key", object{strings.Repeat("A", 65): ""}, "недопустимое имя"},
+		{"nested", object{"NESTED": object{"KEY": "1"}}, "нужна строка"},
+		{"number", object{"NUMBER": json.Number("1")}, "нужна строка"},
+		{"null", nil, "нужен объект"},
+		{"array", []any{}, "нужен объект"},
+		{"long_value", object{"LONG": strings.Repeat("я", 201)}, "до 200 символов"},
+		{"newline", object{"LINE": "строка\nстрока"}, "без переносов"},
+		{"nul", object{"NUL": "x\x00y"}, "без переносов и NUL"},
+		{"entry_count", entries, "максимум 16"},
+		{"size_utf8", atLimit, "превышает 2 КиБ"},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			bundle.Machine["stand_env"] = test.env
+			_, err := validateMachine(bundle, "demo-profile", "debug", "route", false)
+			if err == nil || !strings.Contains(err.Error(), "machine.stand_env") ||
+				!strings.Contains(err.Error(), test.want) {
+				t.Fatalf("ожидался отказ %q, получено %v", test.want, err)
+			}
+		})
+	}
+
+	catalog, err := reader.ReadCatalog(pins.CatalogHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bootstrap := catalog.Bootstrap
+	bootstrap.Machine["stand_env"] = object{}
+	if _, err := validateMachine(bootstrap, "demo-profile", "scout", "bootstrap", false); err == nil ||
+		!strings.Contains(err.Error(), "stand_env") {
+		t.Fatalf("bootstrap принял stand_env: %v", err)
+	}
+}
 
 func TestContextDeliveryStrategies(t *testing.T) {
 	cases := map[string][]string{

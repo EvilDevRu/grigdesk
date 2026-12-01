@@ -78,6 +78,13 @@ changes an allowed value using its read from value. It does not create profiles.
 The full technical reference is `docs/grigdesk/pipeline/routes-cli.md` in the source repository.
 The live CLI workflow after restarting the server still needs manual acceptance.
 
+In a route definition, `stand_env` can pass settings such as `{"SEED_MODE": "light"}`
+to the profile's `up.sh` when it provisions a new isolated stand. The profile owner
+lists each permitted name in `stand_env_allow` in `graph.json`. Undeclared names stop
+preparation before `up.sh` runs. Published route definitions expose these values.
+Keep secrets out of this field. Resuming an attempt
+uses the stand already prepared for it.
+
 ## Result
 
 New attempts use the published catalog. Saving a draft alone does not change a run.

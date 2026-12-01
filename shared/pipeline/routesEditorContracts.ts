@@ -1,4 +1,5 @@
 import type { DraftMachine } from './routeDefinition.ts';
+import { standEnvironmentIssue } from './standEnvironment.ts';
 
 export const ROUTES_EDITOR_LIMITS = {
   promptFileBytes: 1024 * 1024,
@@ -535,7 +536,7 @@ function nodeAt(value: unknown, path: string): void {
 function machineAt(value: unknown, path: string): void {
   const machine = recordAt(value, [
     'schema', 'kind', 'profile', 'id', 'entry', 'sequence', 'nodes', 'escalation',
-  ], ['title', 'bootstrap', 'loop'], path);
+  ], ['title', 'bootstrap', 'loop', 'stand_env'], path);
   if (machine.schema !== 2) {
     throw new RoutesEditorContractError(`${path}.schema`);
   }
@@ -545,6 +546,11 @@ function machineAt(value: unknown, path: string): void {
       throw new RoutesEditorContractError(`${path}.bootstrap`);
     }
     enumAt(machine.bootstrap, ['required', 'skip'], `${path}.bootstrap`);
+  }
+  if (Object.hasOwn(machine, 'stand_env')) {
+    if (machine.kind !== 'route' || standEnvironmentIssue(machine.stand_env)) {
+      throw new RoutesEditorContractError(`${path}.stand_env`);
+    }
   }
   // Пара цикла переживает черновик как есть; смысл пары проверяет схема публикации.
   if (Object.hasOwn(machine, 'loop')) {

@@ -81,6 +81,7 @@ export interface RouteMachineDoc {
   title?: string;
   bootstrap?: 'required' | 'skip';
   loop?: RouteLoopDoc;
+  stand_env?: Record<string, string>;
   entry: string;
   sequence: { bootstrap?: string[]; main?: string[]; tail?: string[] };
   nodes: RouteNodeDoc[];

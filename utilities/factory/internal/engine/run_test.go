@@ -70,6 +70,7 @@ func TestGuardRollback(t *testing.T) {
 }
 
 type routeFixture struct {
+	standEnv                                              string
 	dir, repo, checkout, routes, profile, binary, catalog string
 	store                                                 state.Store
 	runtimeEnv                                            []string
@@ -167,7 +168,7 @@ func (f routeFixture) publishRoute(t *testing.T, expected, title, mode, transact
 	t.Helper()
 	script := `
 import { pathToFileURL } from 'node:url';
-const [repo, routes, expected, title, mode, transaction] = process.argv.slice(1);
+const [repo, routes, expected, title, mode, transaction, standEnv] = process.argv.slice(1);
 const { configureDarwinBuildProcessHelper } = await import(pathToFileURL(repo + '/shared/node/processIdentity.ts'));
 await configureDarwinBuildProcessHelper();
 const { RoutesStore } = await import(pathToFileURL(repo + '/server/src/modules/routes/store.ts'));
@@ -185,6 +186,7 @@ const route = {
   ...base.ROUTE_DEFINITIONS.command.route, title, bootstrap:mode, entry:'verify',
   sequence:{main:['verify','gate_accept'],tail:[]}, nodes:[verify, gate],
 };
+if (standEnv) route.stand_env = JSON.parse(standEnv);
 const prompts = {};
 if (transaction === 'read-agent') {
   const plan = structuredClone(base.ROUTE_DEFINITIONS.feature.route.nodes.find((node) => node.id === 'plan'));
@@ -230,7 +232,8 @@ const current = await store.publishCatalog(base.PROFILE_ID,{
 }, {expectedCatalogHash:expected || null});
 console.log(current.catalogHash);
 `
-	args := []string{"--input-type=module", "-e", script, f.repo, f.routes, expected, title, mode, transaction}
+	args := []string{"--input-type=module", "-e", script, f.repo, f.routes, expected, title, mode, transaction,
+		f.standEnv}
 	return strings.TrimSpace(f.runFixture(t, "node", args...))
 }
 

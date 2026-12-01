@@ -74,6 +74,33 @@ func TestScoutRunsBeforeStandHealth(t *testing.T) {
 	f.expectCount(t, "command", "1\n")
 }
 
+// TestRouteStandEnvDelivery проверяет путь от издателя до настоящего запуска up.sh.
+// Resume использует готовую песочницу после смены current и никогда не повторяет up.
+func TestRouteStandEnvDelivery(t *testing.T) {
+	f := scoutFixture(t, `result=done`)
+	f.standEnv = `{"SB_LIGHT":"1","EMPTY":"","LITERAL":"a b $(printf expanded)"}`
+	f.write(t, filepath.Join(f.profile, "graph.json"),
+		`{"capabilities":["route-v2"],"stand_env_allow":["SB_LIGHT","EMPTY","LITERAL"]}`)
+	f.catalog = f.publish(t, f.catalog, "Лёгкий стенд")
+	up := filepath.Join(f.profile, "up.sh")
+	script, err := os.ReadFile(up)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, up, string(script)+`
+[[ "$#" == 1 && "$FACTORY_WORKSPACE_MODE" == isolated && "$FACTORY_REQUIRE_NEW_SANDBOX" == 1 ]] || exit 94
+printf '%s\n' "${SB_LIGHT-unset}" "${EMPTY-unset}" "${LITERAL-unset}" >>"$FIXTURE_ROOT/up-env.count"
+`)
+	f.expectStart(t, false)
+	f.expectCount(t, "up-env", "1\n\na b $(printf expanded)\n")
+	f.standEnv = ""
+	f.publish(t, f.catalog, "Маршрут без настроек стенда")
+	if rc, out := f.run(t, "resume", "--attempt", f.attempt(t)); rc != 0 {
+		t.Fatalf("resume после смены каталога rc=%d: %s", rc, out)
+	}
+	f.expectCount(t, "up-env", "1\n\na b $(printf expanded)\n")
+}
+
 func TestScoutQuestionSurvivesStandFailure(t *testing.T) {
 	f := scoutFixture(t, `result=failed`)
 	f.requireEarlyScout(t, `printf 'DRIFT=1\n' >>"$STATE_DIR/t$1.env"`)
