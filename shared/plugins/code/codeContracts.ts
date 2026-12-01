@@ -1,6 +1,7 @@
 // Контракт плагина «Код». Сетевой JSON получает тип только после проверки полей.
 
 import { contractDecoders } from '../../lib/contractDecoders.ts';
+import { projectIcon } from '../../runtime/projectIcon.ts';
 
 export class CodeContractError extends Error {
   constructor(path: string) {
@@ -66,6 +67,8 @@ const projectRepo = objectOf({
 const projects = objectOf({
   projects: listOf(objectOf({
     id: text,
+    title: optional(text),
+    icon: projectIcon,
     repos: listOf(projectRepo),
     archivedAt: optional(text),
   })),

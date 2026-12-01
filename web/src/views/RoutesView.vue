@@ -18,7 +18,7 @@
         </template>
       </UiPaneHeader>
       <div class="catalog-content">
-        <ProjectSwitcher compact :profiles="activeProfiles" :model-value="profile"
+        <ProjectSwitcher :projects="profiles" :model-value="profile"
                          @update:model-value="switchProfile" @create="openProjectCreate" @manage="manageProject" />
         <div class="catalog-heading">
           <h2>{{ editingDraft ? t('core.routeVChernovike') : t('core.routeOpublikovannye') }}</h2>

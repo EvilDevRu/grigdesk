@@ -13,7 +13,8 @@ Route scripts remain in the selected profile; explicitly configured external pat
 
 ## What to do
 
-1. Open Routes, choose a project and create or open a draft.
+1. Open Routes, find a project by name or ID in the picker with project icons,
+   then create or open a draft.
 2. Click Add stage or click an empty area of the graph. Choose one of the three
    labelled icons, enter what the stage does and turn on return if needed.
 3. Select a stage to refine its name, instruction, permissions and response to a problem.

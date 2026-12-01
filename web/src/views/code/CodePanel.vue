@@ -33,10 +33,8 @@
       <div class="head-ctx">
         <div v-if="showsProjectPicker" class="head-pick project" v-tooltip="t('core.taskEditProject')">
           <label for="code-project">{{ t('core.codeProekt') }}</label>
-          <UiSelect id="code-project" compact data-context="code-head-select"
-                    :model-value="project" @change="selectProject">
-            <option v-for="p in projects" :key="p.id" :value="p.id">{{ p.id }}</option>
-          </UiSelect>
+          <ProjectSelect id="code-project" compact data-context="code-head-select"
+                         :projects="projects" :model-value="project" @update:model-value="selectProject" />
         </div>
         <div v-if="showsContextPicker" class="head-pick tree"
              v-tooltip="context?.treePath || t('core.diffDesignWorkingCopy')">
@@ -1613,6 +1611,7 @@ import VirtualRows from '../../shared/VirtualRows.vue';
 import { monaco, langOf, READONLY_OPTS } from '../../shared/monaco';
 import { codeLinkHref } from '../../features/code/links';
 import { pickCodeProject } from './projectChoice';
+import ProjectSelect from '../projects/ProjectSelect.vue';
 import {
   askAgentDraft,
   buildCodeContextChoices,
@@ -1653,6 +1652,7 @@ type CodeTab = 'files' | 'git';
 type CodeMainTab = 'files' | 'changes' | 'commits';
 type GitPane = 'changes' | 'commits';
 type NarrowPane = 'navigator' | 'editor';
+type CodeProjectTarget = Pick<CodeProject, 'id' | 'repos'>;
 type ContextSnapshot = CodeRequestContext & { generation: number };
 type ActivationOptions = { activation?: number | null };
 type RefreshOptions = ActivationOptions & { silent?: boolean; contentOnly?: boolean };
@@ -1730,7 +1730,7 @@ const contextLoading = ref(false);
 const error = ref('');
 const projects = ref<CodeProject[]>([]);   // сводка /api/projects: [{id, repos, …}]
 const project = ref('');
-const openedProject = ref<CodeProject | null>(null);
+const openedProject = ref<CodeProjectTarget | null>(null);
 const repos = ref<CodeRepo[]>([]);      // /api/code/:project/repos: [{key, dir, trees}]
 const repoKey = ref('');
 const treePath = ref('');
@@ -4433,12 +4433,7 @@ async function importState(value: ToolWindowState): Promise<void> {
  * Переключатель принимает только пункт рабочего каталога.
  * Точные ссылки открывают паспорт вне списка отдельным действием.
  */
-function selectProject(event: Event) {
-  if (!(event.target instanceof HTMLSelectElement)) {
-    return;
-  }
-
-  const id = event.target.value;
+function selectProject(id: string) {
   const target = projects.value.find((item) => item.id === id);
 
   if (target) {
@@ -4457,7 +4452,7 @@ function selectContext(event: Event) {
  * Смена проекта начинает новое поколение запросов и сохраняет выбор человека.
  * Ответы предыдущего проекта не могут вернуть его рабочую копию или состояние.
  */
-async function setProject(target: CodeProject, { activation = null }: ActivationOptions = {}) {
+async function setProject(target: CodeProjectTarget, { activation = null }: ActivationOptions = {}) {
   if (!activationIsCurrent(activation)) {
     return;
   }

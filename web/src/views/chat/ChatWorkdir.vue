@@ -1,27 +1,17 @@
 <template>
   <div v-if="chat.workdirProtocol && editable" class="session-option project-option">
     <span class="option-label">{{ t('core.chatOptionProject') }}</span>
-    <UiSelect
+    <ProjectSelect
+      :projects="projects.items"
       :model-value="projectId"
       :aria-label="t('core.chatOptionProject')"
       :disabled="busy || frozen"
-      compact searchable
+      compact allow-no-project
       data-context="chat-session-toolbar"
       data-role="chat-project"
       v-tooltip="projects.error || projectTitle"
       @update:model-value="chooseProject"
-    >
-      <option value="">{{ t('core.chatProjectNone') }}</option>
-      <option v-if="projectId && !project" :value="projectId" hidden disabled>{{ projectId }}</option>
-      <option v-for="item in projects.items" :key="item.id" :value="item.id">{{ item.title }}</option>
-      <template #value-leading>
-        <ProjectAvatar compact :id="projectId" :title="projectId ? projectTitle : ''" :icon="project?.icon" />
-      </template>
-      <template #option-leading="{ option }">
-        <ProjectAvatar compact :id="option.value" :title="option.value ? option.label : ''"
-                       :icon="projectById.get(option.value)?.icon" />
-      </template>
-    </UiSelect>
+    />
   </div>
   <div v-if="chat.workdirProtocol" class="session-option workdir-option">
     <span class="option-label">{{ t('core.chatOptionWorkdir') }}</span>
@@ -226,7 +216,6 @@ import {
   UiInlineMessage,
   UiInput,
   UiSearchInput,
-  UiSelect,
   UiSpinner,
   UiSelectableRow,
   showToast,
@@ -234,8 +223,8 @@ import {
   vTooltip,
 } from '../../ui.ts';
 import ChatWorkdirPicker from './ChatWorkdirPicker.vue';
-import ProjectAvatar from '../projects/ProjectAvatar.vue';
 import ProjectIcon from '../projects/ProjectIcon.vue';
+import ProjectSelect from '../projects/ProjectSelect.vue';
 import { loadProjects, useProjectsStore, watchProjects } from '../../actions/projects/index.ts';
 import { NAV_ICONS } from '../../shared/navIcons.ts';
 import { useChatStore } from '../../stores/chat.ts';
@@ -332,8 +321,7 @@ const editable = computed(() => !session.value?.taskId && session.value?.purpose
 const currentWorkdir = computed(() => normalizeChatWorkdir(session.value?.workdir));
 const projectId = computed(() => currentWorkdir.value?.kind === 'project'
   ? currentWorkdir.value.projectId : '');
-const projectById = computed(() => new Map(projects.items.map((item) => [item.id, item])));
-const project = computed(() => projectById.value.get(projectId.value));
+const project = computed(() => projects.items.find((item) => item.id === projectId.value));
 const projectTitle = computed(() => project.value?.title || projectId.value || t('core.chatProjectNone'));
 const defaultRepo = computed(() => {
   const items = project.value?.repos ?? [];
@@ -473,11 +461,9 @@ function choiceDetail(workdir: WorkdirChoice): string {
  * Смена проекта использует тот же переход, что выбор папки.
  * Селект читает подтверждённый выбор, пока сервер проверяет новую папку и память.
  */
-async function chooseProject(value: string | number | null): Promise<void> {
-  const id = String(value ?? '');
-
+async function chooseProject(id: string): Promise<void> {
   if (!editable.value || busy.value || props.frozen || id === projectId.value
-    || (id && !projectById.value.has(id))) {
+    || (id && !projects.items.some((item) => item.id === id))) {
     return;
   }
 

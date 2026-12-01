@@ -42,23 +42,7 @@ export const confirmDialog = async (...args) => {
   return globalThis.__routesViewHarness.confirmed;
 };
 `;
-const SWITCHER_STUB = `
-import { defineComponent, h } from 'vue';
-export default defineComponent({
-  props: ['profiles', 'modelValue'], emits: ['update:modelValue', 'create', 'manage'],
-  setup(props, { emit }) {
-    return () => h('div', [
-      h('select', {
-        'data-test': 'project-switcher', value: props.modelValue,
-        onChange: (event) => emit('update:modelValue', event.target.value),
-      }, props.profiles.map((profile) => h('option', { value: profile }, profile))),
-      h('button', { 'data-test': 'manage-project',
-        onClick: () => emit('manage', props.modelValue) }, 'Управление'),
-      h('button', { 'data-test': 'create-project', onClick: () => emit('create') }, '+'),
-    ]);
-  },
-});
-`;
+const PROJECT_SELECT = 'select[data-context="workspace-project"]';
 
 const CANVAS_STUB = `
       import { defineComponent, h } from 'vue';
@@ -302,7 +286,6 @@ async function fixture(t, {
       'export const useUiContextSource = () => ({ focus() {}, update() {}, blur() {} });',
       '../../composables/useSse.ts': 'export const sseSubscribe = (fn) => {'
         + ' globalThis.__routesViewHarness.listeners.push(fn); return () => {}; };',
-    '../features/projects/ProjectSwitcher.vue': SWITCHER_STUB,
     './pipeline/FactoryGraph.vue': 'export default { template: "<div />" };',
     './routes/RoutePromptEditor.vue': `
       import { defineComponent, h } from 'vue';
@@ -627,14 +610,24 @@ test('RE-E2-04: неизвестный route и неверный draft query д�
 test('RE-E2-05: ProjectSwitcher меняет адрес и данные, создание ведёт в паспорт проекта',
   async (t) => {
     const { wrapper, route, calls, pushes, flushPromises } = await fixture(t);
-    await wrapper.find('[data-test="project-switcher"]').setValue('other');
+
+    await wrapper.get('button[data-context="workspace-project"]').trigger('click');
+    await flushPromises();
+    await wrapper.get('.ui-select-popup input').setValue('other');
+    await flushPromises();
+
+    const options = wrapper.findAll('.ui-select-popup [role="option"]');
+
+    assert.equal(options.length, 1);
+    assert.equal(options[0].get('[data-project-initial]').text(), 'O');
+    await options[0].trigger('click');
     await flushPromises();
     assert.equal(route.query.profile, 'other');
     assert.equal(calls.some((call) => call[1] === '/api/routes/other/revisions'), true);
     assert.equal(calls.some((call) => call[1] === '/api/routes/other/editor'), true);
     assert.equal(calls.some((call) => call[1] === '/api/routes/other/drafts'), true);
 
-    await wrapper.find('[data-test="create-project"]').trigger('click');
+    await wrapper.get('.project-switcher button[aria-label="Новый проект"]').trigger('click');
     assert.deepEqual(pushes.at(-1), { path: '/projects', query: { create: '1' } });
     assert.equal(calls.some((call) => call[1] === '/api/profiles' && call[0] === 'post'), false);
   });
@@ -761,7 +754,8 @@ test('RET-LOAD: инструкции обоих scope не загружают б
 test('PD-entry: управление из черновиков ведёт в паспорт выбранного проекта', async (t) => {
   const { wrapper, pushes, flushPromises } = await fixture(t);
 
-  await wrapper.get('[data-test="manage-project"]').trigger('click');
+  await wrapper.findAll('.project-switcher button')
+    .find((button) => button.text() === 'Управление проектом').trigger('click');
   await flushPromises();
 
   const target = pushes.at(-1);
@@ -785,7 +779,7 @@ for (const event of ['projects-changed', 'hello']) {
     await flushPromises();
     assert.equal(calls.filter((call) => call[1] === '/api/projects').length >= 2, true);
     assert.equal(route.query.profile ?? '', '');
-    assert.equal(wrapper.get('[data-test="project-switcher"]').element.value, '');
+    assert.equal(wrapper.get(PROJECT_SELECT).element.value, '');
   });
 }
 
@@ -833,7 +827,7 @@ test('PD-routes: архив скрывается из переключателя
   });
   await flushPromises();
 
-  const options = wrapper.findAll('[data-test="project-switcher"] option');
+  const options = wrapper.findAll(`${PROJECT_SELECT} option:not([hidden])`);
 
   assert.deepEqual(options.map((item) => item.element.value), ['other']);
   assert.ok(calls.some(([, url]) => url === '/api/projects/sample?scope=all'));

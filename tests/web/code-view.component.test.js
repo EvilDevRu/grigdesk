@@ -1259,7 +1259,7 @@ test('CodeView показывает два подписанных уровня, 
   const calls = [];
   const projects = [
     projectFixture('grigdesk', ['/engine', '/web', '/broken']),
-    projectFixture('solo', ['/solo']),
+    { ...projectFixture('solo', ['/solo']), title: 'Один репозиторий' },
   ];
   const repos = {
     grigdesk: [
@@ -1353,8 +1353,26 @@ test('CodeView показывает два подписанных уровня, 
 
   // Переключатель рабочей копии остаётся и у проекта с единственным вариантом:
   // человек должен видеть, где вообще меняют копию, а не угадывать.
-  await wrapper.get('#code-project-native').setValue('solo');
+  await wrapper.get('#code-project').trigger('click');
   await settle(flushPromises);
+
+  const projectMenu = browser.document.querySelector('.ui-select-popup');
+  const projectSearch = projectMenu.querySelector('input');
+
+  projectSearch.value = 'solo';
+  projectSearch.dispatchEvent(new browser.Event('input', { bubbles: true }));
+  await settle(flushPromises);
+
+  const projectOptions = [...projectMenu.querySelectorAll('[role="option"]')];
+  const projectLabels = projectOptions.map(
+    (option) => option.querySelector('.ui-select-option__label').textContent,
+  );
+
+  assert.deepEqual(projectLabels, ['Один репозиторий']);
+  assert.equal(projectOptions[0].querySelector('[data-project-initial]').textContent, 'О');
+  projectOptions[0].click();
+  await settle(flushPromises);
+  assert.equal(wrapper.get('#code-project .ui-select__label').text(), 'Один репозиторий');
   assert.equal(wrapper.findAll('.code-head select').length, 2);
   assert.deepEqual(
     wrapper.findAll('#code-context-native option').map((option) => option.text()),
@@ -5812,17 +5830,18 @@ test('PD-code-archive: выбор содержит активные проект
     api,
     storage: { 'grigdesk-project': 'archived' },
   });
-  const projectOptions = () => wrapper.findAll('#code-project-native option').map((item) => item.text());
+  const projectOptions = () => wrapper.findAll('#code-project-native option:not([hidden])')
+    .map((item) => item.text());
 
   assert.deepEqual(projectOptions(), ['demo']);
-  assert.equal(wrapper.get('#code-project').text(), 'demo');
+  assert.equal(wrapper.get('#code-project .ui-select__label').text(), 'demo');
 
   await wrapper.setProps({
     intents: [{ id: 1, type: 'project', project: 'archived' }],
   });
   await settle(flushPromises);
 
-  assert.equal(wrapper.get('#code-project').text(), 'archived');
+  assert.equal(wrapper.get('#code-project .ui-select__label').text(), 'archived');
   assert.deepEqual(projectOptions(), ['demo']);
 });
 
