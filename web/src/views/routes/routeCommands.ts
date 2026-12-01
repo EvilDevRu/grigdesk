@@ -1,29 +1,34 @@
 import { leftCanvasNeighbour } from './routeCanvasGeometry.ts';
-import type { StageRoleTemplate, StageRoleAnswers }
-  from '../../../../shared/pipeline/routeStageWizardContracts.ts';
 import { buildRouteGraph } from '../../../../shared/pipeline/routeGraphView.ts';
 import type { RouteGraphDef, RouteMachine } from '../../../../shared/pipeline/routeGraphView.ts';
-import type { PreparedStageRole, WizardCapabilities } from './routeWizardTemplates.ts';
-import { prepareStageRole, stageCommandIdentity } from './routeWizardTemplates.ts';
 import type {
-
   DraftMachine,
   DraftNode,
   RouteTransitionDoc,
 } from '../../../../shared/pipeline/routeDefinition.ts';
-import type { RouteDraft } from '../../../../shared/pipeline/routesEditorContracts.ts';
+import type { RouteDraft, RouteEditorInfo } from '../../../../shared/pipeline/routesEditorContracts.ts';
 import { stagePromptLimitExceeded } from '../../../../shared/pipeline/routeStageWizardContracts.ts';
 import { localeTranslator } from '../../../../shared/i18n/catalogs.ts';
 import { uiLocalePort } from '../../shared/uiLocalePort.ts';
+import { stageExecutorKeys } from './routeLabels.ts';
+import type { StageExecutor } from './routeLabels.ts';
+import {
+  stageFailureFields, stageFailureManagedByLoop, stageFailurePreset, stageRewind,
+  stageRightsFields, stageRightsPreset,
+} from './routeNodePresets.ts';
+import type { StageFailure, StageRights } from './routeNodePresets.ts';
 
 const t = localeTranslator(uiLocalePort);
-
-
-export { prepareStageRole } from './routeWizardTemplates.ts';
 
 export type RouteCommandScope = { kind: 'route'; routeId: string } | { kind: 'bootstrap' };
 export type RunKeyFactory = (suggested: string, used: ReadonlySet<string>) => string;
 export type NewExecutor = 'agent' | 'command' | 'gate' | 'status';
+
+interface StageInput {
+  executor: StageExecutor;
+  work: string;
+  returnTargetId?: string;
+}
 
 export interface RouteCommandIssue {
   code: string;
@@ -57,6 +62,18 @@ function documentAt(draft: RouteDraft, scope: RouteCommandScope): {
   const bundle = draft.routes[scope.routeId];
 
   return bundle ? { machine: bundle.route, prompts: bundle.prompts } : null;
+}
+
+/**
+ * Собирает общий исполняемый порядок для основной части, завершения и разведки.
+ * Порядок массива узлов не участвует в вычислении диапазона возврата.
+ */
+export function routeStageOrder(machine: DraftMachine): string[] {
+  return [
+    ...(machine.sequence.bootstrap ?? []),
+    ...(machine.sequence.main ?? []),
+    ...(machine.sequence.tail ?? []),
+  ];
 }
 
 function unchanged(draft: RouteDraft, code: string, message: string): RouteCommandResult {
@@ -568,7 +585,11 @@ export function setNodeLabel(draft: RouteDraft, scope: RouteCommandScope,
     return unchanged(draft, 'node_missing', t('core.routeEtapOtsutstvuetVChernovike'));
   }
 
-  node.label = label;
+  if (label) {
+    node.label = label;
+  } else {
+    delete node.label;
+  }
 
   return {
     draft: copy,
@@ -604,6 +625,199 @@ export function setNodeDescription(draft: RouteDraft, scope: RouteCommandScope,
     draft: copy,
     issues: [],
     createdNodeIds: []
+  };
+}
+
+/**
+ * Показывает основную инструкцию в простой форме.
+ * Остальные блоки и условия остаются частью исходной инструкции.
+ */
+export function stageInstruction(draft: RouteDraft, scope: RouteCommandScope, nodeId: string): string {
+  const document = documentAt(draft, scope);
+  const node = document?.machine.nodes.find((candidate) => candidate.id === nodeId);
+  const block = node?.prompt?.blocks.find((item) => !item.when);
+
+  return block ? document?.prompts[block.file] ?? '' : '';
+}
+
+/**
+ * Записывает основную инструкцию, сохраняя остальные блоки и прежний контекст.
+ * Общие файлы разъединяются при записи, поэтому соседние этапы сохраняют прежний текст.
+ */
+export function setStageInstruction(
+  draft: RouteDraft, scope: RouteCommandScope, nodeId: string, text: string,
+): RouteCommandResult {
+  const copy = structuredClone(draft);
+  const document = documentAt(copy, scope);
+  const node = document?.machine.nodes.find((item) => item.id === nodeId);
+
+  if (!document || node?.executor !== 'agent') {
+    return unchanged(draft, 'node_missing', t('core.routeEtapOtsutstvuetVChernovike'));
+  }
+
+  const { machine, prompts } = document;
+  const prompt = node.prompt ?? (node.prompt = { blocks: [], requiredContext: ['task'] });
+  const block = prompt.blocks.find((item) => !item.when);
+  const consumers = machine.nodes.flatMap((item) => item.prompt?.blocks ?? []);
+  let file = block?.file ?? '';
+
+  if (!file || consumers.some((item) => item !== block && item.file === file)) {
+    const directory = scope.kind === 'bootstrap' ? 'bootstrap/prompts' : 'prompts';
+    const base = `${directory}/${nodeId}`;
+    let suffix = 1;
+
+    file = `${base}.md`;
+
+    while (Object.hasOwn(prompts, file) || consumers.some((item) => item.file === file)) {
+      file = `${base}.${++suffix}.md`;
+    }
+  }
+  if (block) {
+    block.file = file;
+  } else {
+    prompt.blocks.unshift({ file });
+  }
+
+  prompts[file] = text;
+
+  if (stagePromptLimitExceeded(prompts)) {
+    return unchanged(draft, 'prompt_limit_exceeded', t('core.stageWizardReason_prompt_limit_exceeded'));
+  }
+
+  return {
+    draft: copy,
+    issues: [],
+    createdNodeIds: [],
+  };
+}
+
+/**
+ * Записывает объявленную команду профиля. При смене типа освобождает её бывшие
+ * инструкции, только если на них больше не ссылается ни один этап.
+ */
+export function setStageCommand(
+  draft: RouteDraft, scope: RouteCommandScope, nodeId: string,
+  command: RouteEditorInfo['capabilities']['commands'][number], changeType = false,
+): RouteCommandResult {
+  const files = changeType ? inspectNodeReferences(draft, scope, [nodeId]).promptFiles : [];
+  const changed = changeType ? changeNodeExecutor(draft, scope, nodeId, 'command', true) : null;
+  const copy = changed?.draft ?? structuredClone(draft);
+  const document = documentAt(copy, scope);
+  const node = document?.machine.nodes.find((item) => item.id === nodeId);
+
+  if (!document || node?.executor !== 'command' || copy === draft) {
+    return changed ?? unchanged(draft, 'node_missing', t('core.routeEtapOtsutstvuetVChernovike'));
+  }
+  if (!command.filesystem.length) {
+    return unchanged(draft, 'command_unavailable', t('core.routeKomandaNedostupnaVProfile'));
+  }
+
+  node.commandId = command.id;
+
+  if (node.policy && (changeType || stageRightsPreset(node.policy, node.fanout))
+    && (!command.filesystem.includes(node.policy.filesystem) || node.policy.browser === 'allow')) {
+    const mode = command.filesystem.includes('state-only') ? 'read' : 'write';
+
+    node.policy = stageRightsFields(mode, 1, node.policy).policy;
+  }
+
+  for (const file of files) {
+    if (!file.otherUsers.length) {
+      delete document.prompts[file.file];
+    }
+  }
+
+  return {
+    draft: copy,
+    issues: [],
+    createdNodeIds: [],
+  };
+}
+
+/**
+ * Применяет права отдельно от переходов, сохраняя настроенное время и бюджет.
+ * Стенд требует класса времени браузера и раздела контекста сервисов.
+ */
+export function setStageRights(
+  draft: RouteDraft, scope: RouteCommandScope, nodeId: string, rights: StageRights,
+): RouteCommandResult {
+  const copy = structuredClone(draft);
+  const machine = documentAt(copy, scope)?.machine;
+  const node = machine?.nodes.find((item) => item.id === nodeId);
+
+  if (!machine || !node || !['agent', 'command'].includes(node.executor)) {
+    return unchanged(draft, 'node_missing', t('core.routeEtapOtsutstvuetVChernovike'));
+  }
+
+  const executors = node.executor === 'command' ? 1 : rights.executors;
+  const fields = stageRightsFields(rights.preset, executors, node.policy);
+  const wasStand = node.policy?.browser === 'allow';
+
+  if (fields.policy.filesystem !== 'workspace-write' && node.retry
+    && stageFailurePreset(node, routeStageOrder(machine))?.preset === 'self-fix') {
+    node.retry.productFailure = 0;
+  }
+
+  Object.assign(node, fields);
+
+  if (rights.preset === 'stand' && node.prompt && !node.prompt.requiredContext.includes('services')) {
+    node.prompt.requiredContext.push('services');
+  } else if (wasStand && rights.preset !== 'stand' && node.prompt
+    && !node.prompt.blocks.some((block) => block.when?.context.split('.')[0] === 'services')) {
+    node.prompt.requiredContext = node.prompt.requiredContext.filter((section) => section !== 'services');
+  }
+
+  return {
+    draft: copy,
+    issues: [],
+    createdNodeIds: [],
+  };
+}
+
+/**
+ * Записывает правило для всех причин одной командой.
+ * Для ворот меняется только отклонение, для агента повтор выключается при возврате.
+ */
+export function setStageFailure(
+  draft: RouteDraft, scope: RouteCommandScope, nodeId: string, rule: StageFailure,
+): RouteCommandResult {
+  const copy = structuredClone(draft);
+  const machine = documentAt(copy, scope)?.machine;
+  const node = machine?.nodes.find((item) => item.id === nodeId);
+
+  if (!machine || !node?.on || node.executor === 'status') {
+    return unchanged(draft, 'node_missing', t('core.routeEtapOtsutstvuetVChernovike'));
+  }
+  if (stageFailureManagedByLoop(machine.loop, nodeId)) {
+    return unchanged(draft, 'loop_failure_managed', t('core.routeStageLoopFailure'));
+  }
+
+  const gate = node.executor === 'gate';
+
+  if (rule.preset === 'self-fix' && (machine.loop || node.executor !== 'agent' || !node.retry
+    || node.policy?.filesystem !== 'workspace-write')) {
+    return unchanged(draft, 'self_fix_unavailable', t('core.routeStageSelfFixUnavailable'));
+  }
+  if (rule.preset === 'return' && ((machine.loop && !gate)
+    || !stageReturnTargets(machine, nodeId).some((target) => target.id === rule.targetId))) {
+    return unchanged(draft, 'rewind_target_invalid', t('core.routeTselVozvrataDolzhnaByt'));
+  }
+
+  const fields = stageFailureFields(rule, routeStageOrder(machine), node)!;
+
+  node.on[gate ? 'rejected' : 'failed'] = fields.action;
+
+  if (fields.onFailure) {
+    node.onFailure = fields.onFailure;
+  }
+  if (node.retry) {
+    node.retry.productFailure = fields.productFailure;
+  }
+
+  return {
+    draft: copy,
+    issues: [],
+    createdNodeIds: [],
   };
 }
 
@@ -1002,20 +1216,14 @@ export function setTransition(draft: RouteDraft, scope: RouteCommandScope,
     }
   }
   if (next?.rewind !== undefined && next.rewind !== '') {
-    const order = [
-      ...(machine.sequence.bootstrap ?? []),
-      ...(machine.sequence.main ?? []),
-      ...(machine.sequence.tail ?? []),
-    ];
-    const from = order.indexOf(next.rewind);
-    const to = order.indexOf(nodeId);
+    const rewind = stageRewind(routeStageOrder(machine), nodeId, next.rewind);
 
-    if (from < 0 || to < 0 || from >= to) {
+    if (!rewind) {
       return unchanged(draft, 'rewind_target_invalid',
         t('core.routeTselVozvrataDolzhnaByt'));
     }
 
-    next = { rewind: next.rewind, reset: order.slice(from, to + 1) };
+    next = rewind;
   }
 
   node[group]![outcome] = next;
@@ -1183,132 +1391,116 @@ export function setEscalation(draft: RouteDraft, scope: RouteCommandScope,
 }
 
 /**
- * Проверяет доступность роли и места по текущему снимку.
- * Даже прямой вызов команды не обходит защиту хостовых имён и пары цикла.
+ * Готовит поля одного этапа по введённой работе и возможностям проекта.
+ * Только агент получает Markdown, команда берёт файловый доступ из декларации.
  */
-function stagePlaceReason(machine: DraftMachine, afterId: string,
-  prepared: PreparedStageRole, capabilities: WizardCapabilities): string {
-  const order = [...(machine.sequence.main ?? []), ...(machine.sequence.tail ?? [])];
-  const after = machine.nodes.find((node) => node.id === afterId);
-  const success = after?.on?.[after.executor === 'gate' ? 'approved' : 'done'];
-  const ship = order.indexOf('ship');
+function prepareNewStage(
+  stage: StageInput, capabilities: RouteEditorInfo['capabilities'],
+): DraftNode | RouteCommandIssue {
+  const { executor, work } = stage;
+  const defaultLabel = t(stageExecutorKeys[executor]);
+  const firstLine = work.split(/\r\n?|\n/, 1)[0]?.trim() ?? '';
+  const label = Array.from(firstLine).slice(0, 80).join('') || defaultLabel;
+  const node: DraftNode = {
+    id: 'custom',
+    runKey: 'CUSTOM',
+    label,
+    executor,
+    phase: 'main',
+    emits: [],
+  };
 
-  if (!after || after.executor === 'status' || afterId === 'ship'
-    || (ship >= 0 && order.indexOf(afterId) >= ship)) {
-    return 'after_delivery';
-  }
-  if (machine.loop?.worker === afterId) {
-    return 'loop_pair';
-  }
-  if (!success || (!success.next && success.stop !== 'done')) {
-    return 'success_required';
-  }
+  if (executor === 'command') {
+    const command = capabilities.commands.find((item) => item.id === work && item.filesystem.length);
 
-  const role = prepared.roleId;
-  const canonical = role === 'command' ? prepared.nodes[0]?.id : role;
-
-  if (['tests', 'browser', 'command'].includes(role)
-    && machine.nodes.some((node) => node.id.toLowerCase() === canonical?.toLowerCase()
-      || node.runKey?.toLowerCase() === canonical?.toLowerCase()
-      || (role === 'command' && node.executor === 'command'))) {
-    return 'role_duplicate';
-  }
-  if (role === 'review' && !findStageReviewCheck(machine, afterId, prepared, capabilities)) {
-    return 'recheck_unavailable';
-  }
-
-  return '';
-}
-
-/**
- * Ищет проверку по успешному продолжению, не угадывая команды стороннего профиля.
- * Если её нет, companion допустим только со свободными каноническими именами.
- */
-export function findStageReviewCheck(machine: DraftMachine, afterId: string,
-  prepared: PreparedStageRole, capabilities: WizardCapabilities): DraftNode | null {
-  const after = machine.nodes.find((node) => node.id === afterId);
-  let next = after?.on?.[after.executor === 'gate' ? 'approved' : 'done']?.next;
-  const visited = new Set<string>();
-
-  while (next && !visited.has(next)) {
-    visited.add(next);
-
-    const node = machine.nodes.find((item) => item.id === next);
-
-    if (node?.executor === 'command'
-      && capabilities.commands.some((command) => command.id === node.commandId)) {
-      return node;
+    if (!command) {
+      return { code: 'command_unavailable', message: t('core.routeKomandaNedostupnaVProfile') };
     }
 
-    next = node?.on?.[node.executor === 'gate' ? 'approved' : 'done']?.next;
+    const normalized = command.id.replaceAll('-', '_');
+    const id = (/^[a-z]/.test(normalized) ? normalized : `command_${normalized}`).slice(0, 41);
+    const fields = safeExecutionFields();
+
+    fields.policy.filesystem = command.filesystem.includes('state-only')
+      ? 'state-only' : command.filesystem[0]!;
+
+    return {
+      ...node,
+      ...fields,
+      id,
+      runKey: id.toUpperCase(),
+      label: command.label || defaultLabel,
+      commandId: command.id,
+    };
   }
 
-  const command = capabilities.commands.find((item) =>
-    item.id === (prepared.answers.commandId ?? 'recheck') && item.filesystem.includes('state-only'));
+  const description = work.trim();
 
-  if (!command) {
-    return null;
+  if (executor === 'agent' && !capabilities.filesystem.includes('state-only')) {
+    return { code: 'filesystem_unavailable', message: t('core.routeStageReadUnavailable') };
+  }
+  if (!description) {
+    return { code: 'description_required', message: t('core.routeStageWorkRequired') };
+  }
+  if (executor === 'gate') {
+    if (description.length > 500) {
+      return { code: 'description_too_long', message: t('core.routeStageQuestionTooLong') };
+    }
+
+    return {
+      ...node,
+      id: 'human',
+      runKey: 'HUMAN',
+      description,
+    };
+  }
+  if (stagePromptLimitExceeded({ instruction: work })) {
+    return { code: 'prompt_limit_exceeded', message: t('core.stageWizardReason_prompt_limit_exceeded') };
   }
 
-  const identity = stageCommandIdentity(command.id);
+  const fields = safeExecutionFields();
 
-  if ([...machine.nodes, ...prepared.nodes].some((node) => node.id.toLowerCase() === identity.id
-    || node.runKey === identity.runKey || node.commandId === command.id)) {
-    return null;
-  }
+  fields.retry.noResult = 1;
+  fields.retry.providerFailure = { attempts: 1, strategy: 'runner-failover' };
 
-  const template = prepared.companion ?? prepared.nodes[0];
-
-  if (!template) {
-    return null;
-  }
-
-  const node = structuredClone(template);
-
-  Object.assign(node, identity);
-  node.executor = 'command';
-  node.commandId = command.id;
-  delete node.prompt;
-  node.policy = safeExecutionFields().policy;
-  node.fanout = safeExecutionFields().fanout;
-  node.retry = safeExecutionFields().retry;
-
-  return node;
+  return {
+    ...node,
+    ...fields,
+    description: work.slice(0, 500).replace(/[\uD800-\uDBFF]$/u, ''),
+  };
 }
 
 /**
- * Возвращает все места, включая недоступные с причиной.
- * Схема и список мастера используют один и тот же результат.
+ * Предлагает исполняемые цели в порядке маршрута, начиная с ближайшей.
+ * При вставке сам опорный этап окажется перед новым и тоже подходит.
  */
-export function listStageInsertionPlaces(draft: RouteDraft, scope: RouteCommandScope,
-  prepared: PreparedStageRole, capabilities: WizardCapabilities) {
-  const machine = scope.kind === 'route' ? draft.routes[scope.routeId]?.route : null;
+export function stageReturnTargets(
+  machine: DraftMachine, anchorId: string, includeAnchor = false,
+): DraftNode[] {
+  const order = routeStageOrder(machine);
+  const index = order.indexOf(anchorId);
 
-  return machine?.nodes.map((node) => ({
-    afterId: node.id,
-    label: node.label || node.id,
-    disabledReason: stagePlaceReason(machine, node.id, prepared, capabilities),
-  })) ?? [];
+  if (index < 0) {
+    return [];
+  }
+
+  const nodes = new Map(machine.nodes.filter((node) => node.executor !== 'status')
+    .map((node) => [node.id, node]));
+
+  return order.slice(0, index + Number(includeAnchor)).reverse()
+    .map((id) => nodes.get(id)).filter((node) => node !== undefined);
 }
 
 /**
- * Вставляет весь пакет одним независимым снимком и сшивает успешное продолжение.
- * Полный пересчёт возвратов использует ту же семантику, что перестановка этапа.
+ * Вставляет этап и сохраняет прежнее успешное продолжение после него.
+ * Выбор места защищает сдачу и пару цикла, а возвраты согласуются с новым порядком.
  */
-export function insertStageRole(draft: RouteDraft, scope: RouteCommandScope, afterId: string | null,
-  prepared: PreparedStageRole, capabilities: WizardCapabilities): RouteCommandResult {
-  if (scope.kind !== 'route' || prepared.issues.length || !prepared.nodes.length) {
-    return unchanged(draft, 'role_invalid', prepared.issues[0]?.message ?? 'role_invalid');
-  }
-
+function insertStageAfter(
+  draft: RouteDraft, scope: { kind: 'route'; routeId: string }, afterId: string | null,
+  node: DraftNode, { work, returnTargetId }: StageInput,
+): RouteCommandResult {
   const copy = structuredClone(draft);
-  const bundle = copy.routes[scope.routeId];
-
-  if (!bundle) {
-    return unchanged(draft, 'route_missing', 'route_missing');
-  }
-
-  const machine = bundle.route;
+  const { route: machine, prompts } = copy.routes[scope.routeId]!;
   const empty = afterId === null && machine.nodes.length === 0;
 
   if (afterId === null && (!empty || machine.loop
@@ -1316,118 +1508,92 @@ export function insertStageRole(draft: RouteDraft, scope: RouteCommandScope, aft
     return unchanged(draft, 'empty_scope_invalid', t('core.routePustoyMarshrutNekorrekten'));
   }
 
-  const reason = empty ? '' : stagePlaceReason(machine, afterId!, prepared, capabilities);
-
-  if (reason) {
-    return unchanged(draft, reason, reason);
-  }
-
-  const after = empty ? null : machine.nodes.find((node) => node.id === afterId)!;
+  const after = machine.nodes.find((candidate) => candidate.id === afterId);
   const outcome = after?.executor === 'gate' ? 'approved' : 'done';
-  const successor = empty ? { stop: 'done' } : structuredClone(after!.on![outcome]!);
-  const phase = empty ? 'main' : after!.phase as 'main' | 'tail';
+  const success = after?.on?.[outcome];
+
+  if (!empty) {
+    const order = [...(machine.sequence.main ?? []), ...(machine.sequence.tail ?? [])];
+    const ship = order.indexOf('ship');
+
+    if (!after || after.executor === 'status' || after.id === 'ship'
+      || (ship >= 0 && order.indexOf(after.id) >= ship)) {
+      return unchanged(draft, 'after_delivery', t('core.stageWizardReason_after_delivery'));
+    }
+    if (machine.loop?.worker === after.id) {
+      return unchanged(draft, 'loop_pair', t('core.stageWizardReason_loop_pair'));
+    }
+    if (!success || (!success.next && success.stop !== 'done')) {
+      return unchanged(draft, 'success_required', t('core.stageWizardReason_success_required'));
+    }
+  }
+
+  const base = node.id;
+  let suffix = 1;
+
+  while (machine.nodes.some((item) => item.id === node.id || (item.runKey ?? item.key) === node.runKey)) {
+    const ending = `_${++suffix}`;
+
+    node.id = `${base.slice(0, 41 - ending.length)}${ending}`;
+    node.runKey = node.id.toUpperCase();
+  }
+
+  const phase = after ? after.phase as 'main' | 'tail' : 'main';
   const sequence = machine.sequence[phase] ?? (machine.sequence[phase] = []);
-  const position = empty ? 0 : sequence.indexOf(afterId!) + 1;
-  const nodes = structuredClone(prepared.nodes);
-  const prompts = { ...prepared.prompts };
-  const check = prepared.roleId === 'review'
-    ? findStageReviewCheck(machine, afterId ?? '', prepared, capabilities) : null;
+  const position = after ? sequence.indexOf(after.id) + 1 : 0;
 
-  if (prepared.roleId === 'review' && !check) {
-    return unchanged(draft, 'recheck_unavailable', 'recheck_unavailable');
+  node.phase = phase;
+  machine.nodes.push(node);
+  sequence.splice(position, 0, node.id);
+
+  const gate = node.executor === 'gate';
+  const failure = stageFailureFields({
+    preset: returnTargetId ? 'return' : 'ask',
+    targetId: returnTargetId,
+  }, routeStageOrder(machine), node);
+
+  if (!failure || (returnTargetId && ((machine.loop && !gate)
+    || !machine.nodes.some((item) => item.id === returnTargetId && item.executor !== 'status')))) {
+    return unchanged(draft, 'rewind_target_invalid', t('core.routeTselVozvrataDolzhnaByt'));
   }
 
-  if (check && !machine.nodes.includes(check)) {
-    nodes.push(check);
+  const done = success ?? { stop: 'done' };
+
+  node.on = gate ? { approved: done, rejected: failure.action } : {
+    done,
+    skipped: { stop: 'human' },
+    failed: failure.action,
+    exhausted: { stop: 'human' },
+  };
+
+  if (failure.onFailure) {
+    node.onFailure = failure.onFailure;
   }
 
-  for (const node of nodes) {
-    const base = node.id;
-    let suffix = 1;
+  if (node.executor === 'agent') {
+    const name = `prompts/${node.id}`;
+    let file = `${name}.md`;
+    let fileSuffix = 1;
 
-    while (machine.nodes.some((item) => item.id === node.id || item.runKey === node.runKey)) {
-      suffix += 1;
-      node.id = `${base}_${suffix}`;
-      node.runKey = node.id.toUpperCase();
+    while (Object.hasOwn(prompts, file)) {
+      file = `${name}.${++fileSuffix}.md`;
     }
 
-    node.phase = phase;
-    node.emits = [];
-
-    if (node.prompt) {
-      for (const [index, block] of node.prompt.blocks.entries()) {
-        const original = block.file;
-        let file = `prompts/${node.id}.wizard-${index}.md`;
-
-        while (Object.hasOwn(bundle.prompts, file)) {
-          file = file.replace('.md', '-new.md');
-        }
-
-        const bytes = prompts[original];
-
-        if (bytes === undefined) {
-          return unchanged(draft, 'prompt_missing', 'prompt_missing');
-        }
-
-        bundle.prompts[file] = bytes;
-        block.file = file;
-      }
-
-      if (check) {
-        const file = `prompts/${node.id}.wizard-recheck.md`;
-
-        bundle.prompts[file] =
-           t('core.routePereproverkaRecheckEtapId', { id: check.id, runKey: check.runKey });
-        node.prompt.blocks.push({ file });
-      }
-    }
-
-    machine.nodes.push(node);
+    node.prompt = { blocks: [{ file }], requiredContext: ['task'] };
+    prompts[file] = work;
   }
 
-  const ids = nodes.map((node) => node.id);
+  if (stagePromptLimitExceeded(prompts)) {
+    return unchanged(draft, 'prompt_limit_exceeded', t('core.stageWizardReason_prompt_limit_exceeded'));
+  }
 
-  sequence.splice(position, 0, ...ids);
-
-
-  if (empty) {
-    machine.entry = ids[0]!;
+  if (after?.on) {
+    after.on[outcome] = { next: node.id };
   } else {
-    after!.on![outcome] = { next: ids[0]! };
+    machine.entry = node.id;
   }
 
-  for (const [index, node] of nodes.entries()) {
-    const done = index + 1 < nodes.length ? { next: ids[index + 1] } : successor;
-    const stop = { stop: 'human' };
-
-    node.on = node.executor === 'gate' ? { approved: done, rejected: { ...stop } } : {
-      done,
-      skipped: { ...stop },
-      failed: { ...stop },
-      exhausted: { ...stop },
-    };
-
-    if (node.executor !== 'gate') {
-      const order = [...(machine.sequence.main ?? []), ...(machine.sequence.tail ?? [])];
-      const target = machine.nodes.find((item) => item.id === prepared.answers.returnTargetId);
-      const canReturn = !machine.loop && target && target.executor !== 'status'
-        && order.indexOf(target.id) < order.indexOf(node.id)
-        && prepared.answers.failure !== 'ask';
-      const action = canReturn ? {
-        rewind: target.id,
-        reset: order.slice(order.indexOf(target.id), order.indexOf(node.id) + 1),
-      } : stop;
-
-      node.onFailure = Object.fromEntries(['plan', 'tests', 'build', 'human', 'environment']
-        .map((owner) => [owner, ['human', 'environment'].includes(owner) ? { ...stop } : { ...action }]));
-    }
-  }
-
-  if (stagePromptLimitExceeded(bundle.prompts)) {
-    return unchanged(draft, 'prompt_limit_exceeded', 'prompt_limit_exceeded');
-  }
-
-  const recalculated = moveStage(copy, scope, ids[0]!, phase, position);
+  const recalculated = moveStage(copy, scope, node.id, phase, position);
 
   if (recalculated.issues.length) {
     return {
@@ -1437,7 +1603,7 @@ export function insertStageRole(draft: RouteDraft, scope: RouteCommandScope, aft
     };
   }
 
-  return { ...recalculated, createdNodeIds: ids };
+  return { ...recalculated, createdNodeIds: [node.id] };
 }
 
 
@@ -1591,16 +1757,16 @@ export function canvasGraph(
 }
 
 /**
- * Добавляет полный подготовленный пакет в показанную точку, сохраняя роль и инструкции.
- * Любой отказ пакета или координаты возвращает исходный документ без частичной вставки.
+ * Добавляет один этап в указанной точке и возвращает цельный снимок для истории.
+ * Ошибка места, инструкции или перехода оставляет исходный черновик.
  */
 export function addNodeAtPoint(
   draft: RouteDraft,
   scope: RouteCommandScope,
   point: NodeCanvasPoint,
-  template: StageRoleTemplate,
-  answers: StageRoleAnswers,
-  capabilities: WizardCapabilities,
+  stage: StageInput,
+  capabilities: RouteEditorInfo['capabilities'],
+  anchorId?: string,
 ): RouteCommandResult {
   if (scope.kind !== 'route') {
     return unchanged(draft, 'scope_unsupported', t('core.routeRazvedkaDobavlyaetsyaSpiskom'));
@@ -1613,49 +1779,38 @@ export function addNodeAtPoint(
   const bundle = draft.routes[scope.routeId];
 
   if (!bundle) {
-    return unchanged(draft, 'route_missing', t('core.routeMarshrutNeNayden'));
+    return unchanged(draft, 'route_missing', t('core.stageWizardReason_route_missing'));
   }
 
-  const prepared = prepareStageRole(template, answers, capabilities);
+  const prepared = prepareNewStage(stage, capabilities);
 
-  if (prepared.issues.length || !prepared.nodes.length) {
-    return unchanged(draft, 'role_invalid', prepared.issues[0]?.message ?? 'role_invalid');
+  if ('code' in prepared) {
+    return unchanged(draft, prepared.code, prepared.message);
   }
 
-  const graph = canvasGraph(draft, scope);
   const empty = bundle.route.nodes.length === 0;
-  const afterId = empty || !graph ? null : leftCanvasNeighbour(graph, point);
+  const graph = !anchorId && !empty ? canvasGraph(draft, scope) : null;
+  const afterId = anchorId ?? (graph ? leftCanvasNeighbour(graph, point) : null);
 
   if (!empty && !afterId) {
     return unchanged(draft, 'left_neighbor_missing', t('core.routeNetEtapaSleva'));
   }
 
-  const inserted = insertStageRole(draft, scope, afterId, prepared, capabilities);
+  const inserted = insertStageAfter(draft, scope, afterId, prepared, stage);
 
-  if (inserted.issues.length || !inserted.createdNodeIds.length) {
+  if (inserted.issues.length) {
     return inserted;
   }
 
-  let current = inserted.draft;
+  const placed = moveNodePosition(inserted.draft, scope, prepared.id, point);
 
-  for (const [index, nodeId] of inserted.createdNodeIds.entries()) {
-    const placed = moveNodePosition(current, scope, nodeId,
-      { x: point.x + index * 340, y: point.y });
-
-    if (placed.issues.length && placed.issues[0]?.code !== 'position_same') {
-      return {
-        draft,
-        issues: placed.issues,
-        createdNodeIds: []
-      };
-    }
-
-    current = placed.draft;
+  if (placed.issues.length && placed.issues[0]?.code !== 'position_same') {
+    return {
+      draft,
+      issues: placed.issues,
+      createdNodeIds: [],
+    };
   }
 
-  return {
-    draft: current,
-    issues: [],
-    createdNodeIds: inserted.createdNodeIds
-  };
+  return { ...inserted, draft: placed.draft };
 }

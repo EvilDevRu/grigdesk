@@ -28,3 +28,11 @@ export const outcomeNames: Record<string, string> = {
     return translateUi('core.routeLabelsNoResult');
   },
 };
+
+export const stageExecutorKeys = {
+  agent: 'core.routeStageAgent',
+  command: 'core.routeKomandaProekta',
+  gate: 'core.routeReshenieCheloveka',
+} as const;
+
+export type StageExecutor = keyof typeof stageExecutorKeys;

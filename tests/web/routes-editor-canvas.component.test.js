@@ -193,7 +193,7 @@ test('RE-F5-07: незаконченный черновик с удалённы�
   assert.equal(wrapper.find('[data-source="_start"]').exists(), false);
 });
 
-test('RE-F5-05: список и клавиатура добавляют, переставляют, соединяют и удаляют с preview',
+test('RE-F5-05: список и клавиатура добавляют, переставляют и удаляют с preview',
   async (t) => {
     const { wrapper, flushPromises, getDocument, getSelected } = await stageFixture(t);
     const list = wrapper.find('.route-stage-list');
@@ -207,14 +207,6 @@ test('RE-F5-05: список и клавиатура добавляют, пер�
     await list.trigger('keydown', { key: 'ArrowUp', altKey: true });
     await flushPromises();
     assert.deepEqual(getDocument().routes.quick.route.sequence.main.slice(0, 2), ['check', 'build']);
-
-    await wrapper.find('[data-test="stage-select-build"]').trigger('keydown', { key: 'Enter' });
-    await wrapper.find('[data-test="stage-outcome"]').setValue('done');
-    await wrapper.find('[data-test="stage-target"]').setValue('gate_accept');
-    await wrapper.find('[data-test="stage-connect"]').trigger('keydown', { key: 'Enter' });
-    await flushPromises();
-    assert.deepEqual(getDocument().routes.quick.route.nodes.find((node) => node.id === 'build').on.done,
-      { next: 'gate_accept' });
 
     await wrapper.find('[data-test="stage-select-gate_accept"]')
       .trigger('keydown', { key: 'Enter' });

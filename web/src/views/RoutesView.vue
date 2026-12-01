@@ -168,10 +168,12 @@
                               :document="routesStore.localDocument"
                               :selected-node-id="selectedNode"
                               :focused-issue="focusedProblem"
+                              :show-prompt="selectedTab === 'prompt'"
                               :capabilities="routesStore.editorInfo?.capabilities ?? null"
                               @select-node="selectCanvasNode"
                               @change="replaceEditorDocument"
                               @prompt-change="changeBootstrapPrompt"
+                              @show-prompt="selectNodeTab($event ? 'prompt' : 'graph')"
                               @end-history-group="endHistoryGroup" @save="saveDraft" />
         <div v-else-if="selectedRoute" class="route-editor-workspace">
           <RouteStageWorkspace :profile="profile" :document="routesStore.localDocument"
@@ -180,35 +182,22 @@
                                :capabilities="routesStore.editorInfo?.capabilities ?? null"
                                @select-node="selectCanvasNode" @change="replaceEditorDocument" />
           <div class="route-editor-inspectors">
-            <template v-if="selectedNode">
-              <UiTabs :model-value="selectedTab" data-ui-workspace-tabs size="compact" :label="t('core.routeRedaktorEtapa')"
-                      @update:model-value="selectNodeTab">
-                <UiTab value="graph" controls="route-node-properties">{{ t('core.routeSvoystvaIPerehody') }}</UiTab>
-                <UiTab value="prompt" controls="route-node-prompt">{{ t('core.routeInstruktsiya') }}</UiTab>
-              </UiTabs>
-              <div id="route-node-properties" v-show="selectedTab !== 'prompt'"
-                   class="route-editor-inspectors__content">
-                <RouteNodeInspector :document="routesStore.localDocument"
-                                    :scope="{ kind: 'route', routeId: selectedRoute }"
-                                    :node-id="selectedNode"
-                                    :capabilities="routesStore.editorInfo?.capabilities ?? null"
-                                    @change="replaceEditorDocument"
-                                    @select-node="selectCanvasNode" />
-                <RouteTransitionInspector :document="routesStore.localDocument"
-                                          :scope="{ kind: 'route', routeId: selectedRoute }"
-                                          :node-id="selectedNode"
-                                          @change="replaceEditorDocument" />
-              </div>
-              <div id="route-node-prompt" v-show="selectedTab === 'prompt'"
-                   class="route-editor-inspectors__content">
-                <RoutePromptEditor v-if="promptEditorOpened"
-                                   :document="routesStore.localDocument" :route-id="selectedRoute"
-                                   :node-id="selectedNode"
-                                   :focus-path="focusedProblemPath"
+            <div v-if="selectedNode" class="route-editor-inspectors__content">
+              <template v-if="selectedTab === 'prompt'">
+                <UiButton variant="ghost" data-test="route-stage-properties" @click="selectNodeTab('graph')">
+                  {{ t('core.routeSvoystvaEtapa') }}
+                </UiButton>
+                <RoutePromptEditor :document="routesStore.localDocument" :route-id="selectedRoute"
+                                   :node-id="selectedNode" :focus-path="focusedProblemPath"
                                    @change="changePrompt" @save="saveDraft"
                                    @end-history-group="endHistoryGroup" />
-              </div>
-            </template>
+              </template>
+              <RouteNodeInspector v-else :document="routesStore.localDocument"
+                                  :scope="{ kind: 'route', routeId: selectedRoute }"
+                                  :node-id="selectedNode" :focused-issue="focusedProblem"
+                                  :capabilities="routesStore.editorInfo?.capabilities ?? null"
+                                  @change="replaceEditorDocument" @show-prompt="selectNodeTab('prompt')" />
+            </div>
             <p v-else class="muted">{{ t('core.routeVyberiteEtapNaSheme') }}</p>
           </div>
         </div>
@@ -381,7 +370,6 @@ import RouteJsonEditor from './routes/RouteJsonEditor.vue';
 import RoutePublishDialog from './routes/RoutePublishDialog.vue';
 import RouteStageWorkspace from './routes/RouteStageWorkspace.vue';
 import RouteNodeInspector from './routes/RouteNodeInspector.vue';
-import RouteTransitionInspector from './routes/RouteTransitionInspector.vue';
 import type { RouteCommandScope } from './routes/routeCommands.ts';
 import { historyShortcut } from '../actions/routes/history.ts';
 import {
@@ -462,7 +450,6 @@ const historyCompareReport = ref<RouteRevisionCompareReport | null>(null);
 const selectedRoute = ref('');
 const mobilePane = ref(route.query.draft || route.query.catalog ? 'work' : 'catalog');
 const selectedNode = ref('');
-const promptEditorOpened = ref(false);
 const selectedTab = computed(() => route.query.tab === 'prompt' ? 'prompt'
   : route.query.tab === 'json' ? 'json' : 'graph');
 const selectedAgentNode = computed(() => {
@@ -925,7 +912,7 @@ function selectNodeTab(tab: string | number): void {
   void router.push({ path: '/routes', query: {
     profile: profile.value,
     draft: routesStore.opened.draftId,
-    route: selectedRoute.value,
+    ...(route.query.scope === 'bootstrap' ? { scope: 'bootstrap' } : { route: selectedRoute.value }),
     node: selectedNode.value,
     tab: tab === 'prompt' ? 'prompt' : 'graph',
   } });
@@ -1277,13 +1264,16 @@ function focusProblem(issue: RouteEditorIssue): void {
   focusedProblemPath.value = issue.path;
   focusedProblem.value = issue;
 
+  if (issue.nodeId && issue.scope === 'route') {
+    mobilePane.value = 'inspector';
+  }
   if (issue.scope === 'bootstrap') {
     void router.push({ path: '/routes', query: {
       profile: profile.value,
       draft: routesStore.opened.draftId,
       scope: 'bootstrap',
       ...(issue.nodeId ? { node: issue.nodeId } : {}),
-      tab: 'graph',
+      tab: issue.path.includes('/prompt/') ? 'prompt' : 'graph',
     } });
 
     return;
@@ -1539,7 +1529,6 @@ watch([selectedTab, () => routesStore.localDocument], () => {
 
 watch(selectedTab, (tab) => {
   if (tab === 'prompt') {
-    promptEditorOpened.value = true;
     mobilePane.value = 'inspector';
   }
 }, { immediate: true });
@@ -1928,10 +1917,6 @@ onUnmounted(() => {
   .route-editor-inspectors {
     min-height: 0;
     overflow: hidden;
-  }
-
-  .route-editor-inspectors > .ui-tabs {
-    flex-shrink: 0;
   }
 
   .route-editor-inspectors__content {

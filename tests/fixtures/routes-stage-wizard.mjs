@@ -220,25 +220,11 @@ export function nodeAt(draft, id) {
 }
 
 /**
- * Будущие операции проверяются внутри теста, поэтому отсутствие продукта даёт assert RED.
- * Компиляция существующего routeCommands сама по себе должна проходить на исходнике.
+ * Добавляет этап через ту же команду, что использует редактор.
+ * Явный anchor соответствует кнопке над холстом при выбранном этапе.
  */
-export function requireWizardCommands(commands) {
-  for (const name of ['prepareStageRole', 'listStageInsertionPlaces', 'insertStageRole']) {
-    assert.equal(typeof commands[name], 'function', `Нет публичной операции ${name}`);
-  }
-}
-
-/**
- * Применяет роль через публичную подготовку и команду, а не собственный сборщик теста.
- * Сигнатуры фиксируют намерение отдельно от документа и его текущих capabilities.
- */
-export async function insertRole(commands, draft, roleId, afterId, answers = {}) {
-  const catalog = await roleCatalog();
-  const template = catalog.roles.find((role) => role.id === roleId);
-  const prepared = commands.prepareStageRole(template, { ...template.defaults, ...answers }, capabilities);
-
-  return commands.insertStageRole(draft, scope, afterId, prepared, capabilities);
+export function addAfter(commands, draft, afterId, stage) {
+  return commands.addNodeAtPoint(draft, scope, { x: 300, y: 100 }, stage, capabilities, afterId);
 }
 
 /**

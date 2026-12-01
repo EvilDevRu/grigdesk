@@ -18,7 +18,6 @@ test('Настоящий диалог добавления этапа', async (s
   const Component = await compileVue(webFile('src/views/routes/RouteStageWorkspace.vue'), {
     stubs: {
       './RouteStageList.vue': 'export default { render: () => null };',
-      './RouteStageWizard.vue': 'export default { render: () => null };',
       '../../shared/routesApi.ts': `
 export const routesApi = {
   stageRoles(profile) { return globalThis.__routeAddApi(profile); },
@@ -52,7 +51,7 @@ export const routesApi = {
    * Каждый сценарий получает свой reactive документ, но остаётся в одном DOM.
    * API возвращает reactive роли, чтобы команда действительно проходила UI-границу.
    */
-  async function setup(t, { empty = false, fetchRoles = null, noCommands = false } = {}) {
+  async function setup(t, { empty = false } = {}) {
     const draft = makeDraft();
 
 
@@ -72,7 +71,7 @@ export const routesApi = {
       profiles.push(profile);
 
 
-      return fetchRoles ? fetchRoles() : reactive(catalog);
+      return reactive(catalog);
     };
 
 
@@ -81,8 +80,9 @@ export const routesApi = {
       props: {
         document,
         profile: 'sample',
+        selectedNodeId: 'build',
         scope: { kind: 'route', routeId: 'quick' },
-        capabilities: reactive({ ...capabilities, commands: noCommands ? [] : capabilities.commands }),
+        capabilities: reactive(capabilities),
       },
       global: { stubs: { transition: false } },
     });
@@ -128,128 +128,176 @@ export const routesApi = {
     await flushPromises();
   }
 
-  await suite.test('RE-G5-04: реальный диалог добавляет human из reactive каталога', async (t) => {
-    const f = await setup(t);
+  /**
+   * Выбирает значение в нативном слое настоящего UiSelect.
+   * При вводе текста передаёт событие, которым пользуется видимый UiTextarea.
+   */
+  async function fill(id, value) {
+    const control = doc.querySelector(`[data-test="${id}"]`);
+    const combo = control.getAttribute('role') === 'combobox';
+    const input = combo ? doc.getElementById(`${control.id}-native`) : control;
+    const isSelect = input.tagName === 'SELECT';
 
-
-    await open(f.wrapper);
-    await until(() => Boolean(doc.querySelector('[data-test="add-role-human"]')));
-    await click('[data-test="add-role-human"]');
-
-
-    const changes = f.wrapper.emitted('change') ?? [];
-
-
-    assert.equal(changes.length, 1);
-    assert.equal(changes[0][0].routes.quick.route.nodes
-      .filter((node) => node.executor === 'gate').length, 2);
-    assert.deepEqual(f.profiles, ['sample']);
-    await until(() => !doc.querySelector('[data-test="route-add-dialog"]'));
-  });
-
-  await suite.test('RE-G5-11: custom в пустом reactive маршруте сохраняет текст', async (t) => {
-    const f = await setup(t, { empty: true });
-
-
-    await open(f.wrapper);
-    await until(() => Boolean(doc.querySelector('[data-test="add-role-custom"]')));
-    await click('[data-test="add-role-custom"]');
-
-
-    const input = doc.querySelector('[data-test="add-custom-description"]');
-
-
-    input.value = 'Мой полный текст\nс новой строкой';
-    input.dispatchEvent(new browser.Event('input', { bubbles: true }));
+    input.value = value;
+    input.dispatchEvent(new browser.Event(isSelect ? 'change' : 'input', { bubbles: true }));
     await flushPromises();
-    await click('[data-test="add-custom-confirm"]');
+  }
 
+  for (const empty of [false, true]) {
+    for (const type of ['agent', 'command', 'gate']) {
+      await suite.test(`${type}, пустой маршрут: ${empty}`, async (t) => {
+        const f = await setup(t, { empty });
+        const instruction = 'Свой полный текст\n'.repeat(60);
+        const question = 'Продолжать выпуск?';
+        const typeButton = `[data-test="add-stage-type-${type}"]`;
 
-    const changes = f.wrapper.emitted('change') ?? [];
+        await open(f.wrapper);
+        await click(typeButton);
+        assert.equal(doc.querySelector(typeButton).getAttribute('aria-pressed'), 'true');
+        assert.equal(doc.querySelector(`${typeButton} svg`).getAttribute('aria-hidden'), 'true');
+        await fill(type === 'command' ? 'stage-work-command' : 'stage-work-text',
+          type === 'command' ? 'verify' : type === 'agent' ? instruction : question);
 
+        const returnSwitch = doc.querySelector('[data-test="add-stage-return"]');
 
-    assert.equal(changes.length, 1);
+        assert.equal(returnSwitch.disabled, empty);
 
+        if (!empty) {
+          await click('[data-test="add-stage-return"]');
+          assert.equal(returnSwitch.getAttribute('aria-checked'), 'true');
+        }
 
-    const bundle = changes[0][0].routes.quick;
+        await click('[data-test="add-stage-confirm"]');
 
+        const changes = f.wrapper.emitted('change') ?? [];
 
-    assert.equal(Object.values(bundle.prompts).includes('Мой полный текст\nс новой строкой'), true);
+        assert.equal(changes.length, 1);
+
+        const bundle = changes[0][0].routes.quick;
+        const selected = f.wrapper.emitted('select-node').at(-1)[0].nodeId;
+        const node = bundle.route.nodes.find((item) => item.id === selected);
+
+        assert.equal(node.executor, type);
+        assert.equal(bundle.route.nodes.length, f.document.routes.quick.route.nodes.length + 1);
+
+        if (empty) {
+          assert.equal(bundle.route.entry, node.id);
+        } else {
+          const failure = type === 'gate' ? node.on.rejected : node.onFailure.build;
+          const build = bundle.route.nodes.find((item) => item.id === 'build');
+
+          assert.deepEqual(build.on.done, { next: node.id });
+          assert.deepEqual(failure, { rewind: 'build', reset: ['build', node.id] });
+        }
+        if (type === 'agent') {
+          const file = `prompts/${node.id}.md`;
+
+          assert.deepEqual(node.prompt.blocks, [{ file }]);
+          assert.equal(bundle.prompts[file], instruction);
+          assert.equal(node.description, instruction.slice(0, 500));
+          assert.equal(node.label, 'Свой полный текст');
+        } else if (type === 'gate') {
+          assert.equal(node.description, question);
+          assert.equal(node.label, question);
+          assert.equal(node.onFailure, undefined);
+        } else {
+          assert.equal(node.commandId, 'verify');
+          assert.equal(node.label, capabilities.commands.find((command) => command.id === 'verify').label);
+        }
+
+        await until(() => !doc.querySelector('[data-test="route-add-dialog"]'));
+      });
+    }
+  }
+
+  await suite.test('Повторное добавление берёт название из первой строки и не режет эмодзи', async (t) => {
+    const f = await setup(t);
+    const firstLine = `${'а'.repeat(79)}😀`;
+    let index = 0;
+
+    for (const [work, expected] of [
+      ['  Проверь результат\r\nСледующая строка', 'Проверь результат'],
+      [`${firstLine}х\nПодробности`, firstLine],
+      ['\nБез заголовка в первой строке', 'Агент'],
+    ]) {
+      await open(f.wrapper);
+      await fill('stage-work-text', work);
+      await click('[data-test="add-stage-confirm"]');
+
+      const next = f.wrapper.emitted('change')[index++][0];
+      const { nodeId } = f.wrapper.emitted('select-node').at(-1)[0];
+
+      assert.equal(next.routes.quick.route.nodes.find((node) => node.id === nodeId).label, expected);
+      await f.wrapper.setProps({ document: next, selectedNodeId: nodeId });
+      await until(() => !doc.querySelector('[data-test="route-add-dialog"]'));
+    }
   });
 
-  await suite.test('RE-G5-12: Escape закрывает верхний диалог и возвращает фокус', async (t) => {
+  await suite.test('Образец копирует только текст, Escape закрывает окно и возвращает фокус', async (t) => {
     const f = await setup(t);
     const trigger = await open(f.wrapper);
-
-
-    await until(() => Boolean(doc.querySelector('[data-test="add-role-human"]')));
-
-
     const dialog = doc.querySelector('[data-test="route-add-dialog"]');
 
+    await click('[data-test="add-samples"]');
+    await until(() => !!doc.querySelector('[data-test="add-sample-tests"]'));
+    assert.deepEqual(f.profiles, ['sample']);
+    assert.equal(!!doc.querySelector('[data-test="add-sample-review"]'), false);
 
+    for (const id of ['tests', 'browser']) {
+      await click(`[data-test="add-sample-${id}"]`);
+
+      const role = catalog.roles.find((item) => item.id === id);
+      const expected = role.node.prompt.blocks.map((block) => role.prompts[block.file]).join('\n\n');
+
+      assert.equal(doc.querySelector('[data-test="stage-work-text"]').value, expected);
+    }
+
+    await click('[data-test="add-sample-custom"]');
+    assert.equal(doc.querySelector('[data-test="stage-work-text"]').value, '');
     await until(() => dialog.contains(doc.activeElement));
-    assert.equal(Boolean(doc.querySelector('#mount').inert), true);
-
-
-    const buttons = [...dialog.querySelectorAll('button:not([disabled])')];
-
-
-    buttons.at(-1).focus();
-    buttons.at(-1).dispatchEvent(new browser.KeyboardEvent('keydown', {
-      key: 'Tab', bubbles: true,
-    }));
-    await flushPromises();
-    assert.equal(doc.activeElement === buttons[0], true);
-    doc.activeElement.dispatchEvent(new browser.KeyboardEvent('keydown', {
-      key: 'Escape', bubbles: true,
-    }));
+    doc.activeElement.dispatchEvent(new browser.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     await until(() => !doc.querySelector('[data-test="route-add-dialog"]'));
     assert.equal(doc.activeElement === trigger, true);
     assert.equal((f.wrapper.emitted('change') ?? []).length, 0);
   });
 
-  await suite.test('RE-G5-13: loading → error → retry → empty без изменения документа', async (t) => {
-    let reject;
-    let calls = 0;
-    const held = new Promise((_, fail) => {
-      reject = fail;
-    });
-    const f = await setup(t, { fetchRoles: () => (++calls === 1 ? held : { roles: [] }) });
-
+  await suite.test('Автосохранение сохраняет окно и текст, смена маршрута закрывает окно', async (t) => {
+    const f = await setup(t);
+    const input = '[data-test="stage-work-text"]';
+    const text = 'Инструкция во время сохранения.';
+    const scope = { kind: 'route', routeId: 'quick' };
 
     await open(f.wrapper);
-    assert.equal(Boolean(doc.querySelector('[data-test="add-roles-loading"]')), true);
-    reject(new Error('fixture failure'));
-    await until(() => Boolean(doc.querySelector('[data-test="add-roles-retry"]')));
-    await click('[data-test="add-roles-retry"]');
-    await until(() => Boolean(doc.querySelector('[data-test="add-roles-empty"]')));
-    assert.equal((f.wrapper.emitted('change') ?? []).length, 0);
-    await click('[data-test="add-close"]');
+    await fill('stage-work-text', text);
+    await f.wrapper.setProps({ scope });
+    await flushPromises();
+    assert.equal(doc.querySelector(input)?.value, text, 'Перерисовка того же маршрута сохраняет ввод');
+
+    const saved = makeDraft();
+
+    saved.revision = f.document.revision + 1;
+
+    await f.wrapper.setProps({ document: saved });
+    await flushPromises();
+    assert.equal(doc.querySelector(input)?.value, text, 'Новая ревизия черновика сохраняет ввод');
+
+    await f.wrapper.setProps({ scope: { ...scope, routeId: 'other' } });
     await until(() => !doc.querySelector('[data-test="route-add-dialog"]'));
+    assert.equal((f.wrapper.emitted('change') ?? []).length, 0);
   });
 
-  await suite.test('RE-G5-14: роли без команд disabled; закрытие отсекает поздний ответ', async (t) => {
-    const f = await setup(t, { noCommands: true });
+  await suite.test('Отказ вставки оставляет инструкцию в открытом окне', async (t) => {
+    const f = await setup(t);
 
+    f.document.routes.quick.route.nodes.find((node) => node.id === 'build').on.done = null;
 
     await open(f.wrapper);
-    await until(() => Boolean(doc.querySelector('[data-test="add-role-review"]')));
-    assert.equal(doc.querySelector('[data-test="add-role-review"]').disabled, true);
-    assert.equal(doc.querySelector('[data-test="add-role-command"]').disabled, true);
-    await click('[data-test="add-close"]');
-    await until(() => !doc.querySelector('[data-test="route-add-dialog"]'));
-
-    let resolve;
-
-
-    globalThis.__routeAddApi = () => new Promise((done) => {
-      resolve = done;
-    });
-    await open(f.wrapper);
-    await click('[data-test="add-close"]');
-    resolve(reactive(catalog));
-    await until(() => !doc.querySelector('[data-test="route-add-dialog"]'));
+    await fill('stage-work-text', 'Текст остаётся в поле.');
+    await click('[data-test="add-stage-confirm"]');
+    assert.equal(!!doc.querySelector('[data-test="add-command-error"]'), true);
+    assert.equal(doc.querySelector('[data-test="stage-work-text"]').value, 'Текст остаётся в поле.');
     assert.equal((f.wrapper.emitted('change') ?? []).length, 0);
+    await click('[data-test="add-close"]');
+    await until(() => !doc.querySelector('[data-test="route-add-dialog"]'));
   });
 });

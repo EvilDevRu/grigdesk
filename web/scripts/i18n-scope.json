@@ -3488,27 +3488,6 @@
         "core.stageSourceProfile"
       ]
     },
-    "web/src/views/routes/RouteStageWizard.vue": {
-      "`core.stageWizardRole_${role.id}`": [
-        "core.stageWizardRole_*"
-      ],
-      "`core.stageWizardHint_${role.id}`": [
-        "core.stageWizardHint_*"
-      ],
-      "`core.stageWizardRole_${selectedRole.id}`": [
-        "core.stageWizardRole_*"
-      ],
-      "key": [
-        "core.stageWizardRead",
-        "core.stageWizardTemporaryWrite",
-        "core.stageWizardWrite",
-        "core.stageWizardVerify",
-        "core.stageWizardRecheck"
-      ],
-      "reasonKeys[code as keyof typeof reasonKeys] ?? reasonKeys.role_invalid": [
-        "core.stageWizardReason_*"
-      ]
-    },
     "web/src/features/providers/ProviderCliInventory.vue": {
       "copy.state === 'missing' || copy.state === 'broken'\n            ? 'settings.cliSelectedMissing' : 'settings.cliSelected'": [
         "settings.cliSelectedMissing",
@@ -3660,24 +3639,39 @@
       ]
     },
     "web/src/views/routes/RouteAddNodeDialog.vue": {
-      "`core.stageWizardRole_${role.id}`": [
-        "core.stageWizardRole_*"
+      "key": [
+        "core.routeStageAgent",
+        "core.routeKomandaProekta",
+        "core.routeReshenieCheloveka"
       ],
-      "`core.stageWizardHint_${role.id}`": [
-        "core.stageWizardHint_*"
+      "sampleKeys[sample.id]": [
+        "core.stageWizardRole_review",
+        "core.routeStageSampleTests",
+        "core.routeStageSampleBrowser"
       ]
     },
-    "web/src/views/routes/RouteStageWorkspace.vue": {
+    "web/src/views/routes/routeCommands.ts": {
+      "stageExecutorKeys[executor]": [
+        "core.routeStageAgent",
+        "core.routeKomandaProekta",
+        "core.routeReshenieCheloveka"
+      ]
+    },
+    "web/src/views/routes/RouteNodeInspector.vue": {
       "key": [
-        "core.stageWizardReason_after_delivery",
-        "core.stageWizardReason_loop_pair",
-        "core.stageWizardReason_success_required",
-        "core.stageWizardReason_role_duplicate",
-        "core.stageWizardReason_recheck_unavailable",
-        "core.stageWizardReason_role_invalid",
-        "core.stageWizardReason_route_missing",
-        "core.stageWizardReason_prompt_missing",
-        "core.stageWizardReason_prompt_limit_exceeded"
+        "core.routeStageAgent",
+        "core.routeKomandaProekta",
+        "core.routeReshenieCheloveka",
+        "core.routeStageRightsOnlyRead",
+        "core.routeStageRightsCanWrite",
+        "core.routeStageRightsStand"
+      ]
+    },
+    "web/src/views/routes/RouteStageList.vue": {
+      "key": [
+        "core.routeStageAgent",
+        "core.routeKomandaProekta",
+        "core.routeReshenieCheloveka"
       ]
     }
   },

@@ -21,20 +21,24 @@
                         :selected-node-id="activeNodeId" @select-node="emit('select-node', $event)"
                         @change="emit('change', $event)" />
         <div v-if="activeNodeId" class="route-bootstrap-editor__inspectors">
-          <RouteNodeInspector :document="document" :scope="bootstrapScope"
+          <RouteNodeInspector v-if="!showPrompt" :document="document" :scope="bootstrapScope"
                               :node-id="activeNodeId" :capabilities="capabilities ?? null"
-                              @change="emit('change', $event)"
-                              @select-node="emit('select-node', $event)" />
-          <RouteTransitionInspector :document="document" :scope="bootstrapScope"
-                                    :node-id="activeNodeId" @change="emit('change', $event)" />
+                              :focused-issue="focusedIssue"
+                              @change="emit('change', $event)" @show-prompt="emit('show-prompt', true)" />
+          <template v-else>
+            <UiButton variant="ghost" data-test="route-stage-properties"
+                      @click="emit('show-prompt', false)">
+              {{ t('core.routeSvoystvaEtapa') }}
+            </UiButton>
+            <RoutePromptEditor v-if="activeNode?.prompt" :document="document" route-id=""
+                               scope="bootstrap" :node-id="activeNodeId"
+                               :focus-path="focusedIssue?.path ?? ''"
+                               @change="changePrompt" @end-history-group="emit('end-history-group')"
+                               @save="emit('save')" />
+          </template>
         </div>
       </div>
     </div>
-    <RoutePromptEditor v-if="activeNode?.prompt" :document="document" route-id=""
-                       scope="bootstrap" :node-id="activeNodeId"
-                       :focus-path="focusedIssue?.path ?? ''"
-                       @change="changePrompt" @end-history-group="emit('end-history-group')"
-                       @save="emit('save')" />
   </section>
 </template>
 
@@ -44,11 +48,10 @@ import type { DraftMachine } from '../../../../shared/pipeline/routeDefinition.t
 import type { RouteDraft, RouteEditorInfo,
   RouteEditorIssue } from '../../../../shared/pipeline/routesEditorContracts.ts';
 import type { RouteCommandScope } from './routeCommands.ts';
-import { UiSelect, t } from '../../ui';
+import { UiButton, UiSelect, t } from '../../ui';
 import RouteCanvas from './RouteCanvas.vue';
 import RouteStageList from './RouteStageList.vue';
 import RouteNodeInspector from './RouteNodeInspector.vue';
-import RouteTransitionInspector from './RouteTransitionInspector.vue';
 import RoutePromptEditor from './RoutePromptEditor.vue';
 
 const bootstrapScope: RouteCommandScope = { kind: 'bootstrap' };
@@ -56,6 +59,7 @@ const props = defineProps<{
   document: RouteDraft;
   selectedNodeId?: string;
   focusedIssue?: RouteEditorIssue | null;
+  showPrompt?: boolean;
   capabilities?: RouteEditorInfo['capabilities'] | null;
 }>();
 const emit = defineEmits<{
@@ -66,6 +70,7 @@ const emit = defineEmits<{
     historyGroup?: string
   }];
   'select-node': [value: { scope: RouteCommandScope; nodeId: string }];
+  'show-prompt': [open: boolean];
   'end-history-group': [];
   save: [];
 }>();

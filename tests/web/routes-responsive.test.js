@@ -101,6 +101,9 @@ async function open(client, width, height, draftMode = true) {
       for (const operation of body.operations) {
         if (operation.kind === 'putRoute') {
           draft.routes[operation.routeId] = { route: operation.route, prompts: operation.prompts };
+        } else if (operation.kind === 'putBootstrap') {
+          draft.bootstrap = operation.bootstrap;
+          draft.bootstrapPrompts = operation.prompts;
         }
       }
 
@@ -179,9 +182,12 @@ test('маршруты: уплотнённая форма сохраняет п�
   const client = await fixture(t);
   const { page, errors } = await open(client, 1280, 800);
 
-  await page.locator('[data-test="node-label"]').fill('Разработка и проверка');
-  await page.locator('[data-test="node-save-label"]').click();
-  await page.waitForResponse((response) => response.request().method() === 'PATCH');
+  const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
+  const label = page.locator('[data-test="node-label"]');
+
+  await label.fill('Разработка и проверка');
+  await label.press('Control+Enter');
+  await saved;
   assert.equal(client.writes.length, 1);
   assert.equal(client.draft.routes.quick.route.nodes[0].label, 'Разработка и проверка');
 
@@ -198,35 +204,27 @@ test('маршруты: уплотнённая форма сохраняет п�
   await page.close();
 });
 
-test('маршруты: узкая навигация сохраняет ввод инспектора и опубликованный вид доступен', async (t) => {
+test('маршруты: узкая навигация применяет ввод инспектора и открывает опубликованный вид', async (t) => {
   const client = await fixture(t);
 
   for (const width of [390, 1000]) {
     const { page, errors } = await open(client, width, 844);
-    const pending = {
-      'node-label': 'Незавершённая подпись',
-      'node-description': 'Несохранённое описание',
-      'node-new-id': 'pending_build',
-      'node-run-key': 'PENDING_BUILD',
-    };
+    const name = `Подпись для ${width}`;
+    const previousWrites = client.writes.length;
 
     await page.getByRole('tab', { name: 'Свойства', exact: true }).click();
-    await page.getByText('Технические параметры', { exact: true }).click();
+    await page.locator('[data-test="node-label"]').fill(name);
 
-    for (const [field, value] of Object.entries(pending)) {
-      await page.locator(`[data-test="${field}"]`).fill(value);
+    const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
+
+    for (const pane of ['Каталог', 'Маршрут', 'Свойства']) {
+      await page.getByRole('tab', { name: pane, exact: true }).click();
     }
 
-    for (const name of ['Каталог', 'Маршрут', 'Свойства']) {
-      await page.getByRole('tab', { name, exact: true }).click();
-    }
-
-    for (const [field, value] of Object.entries(pending)) {
-      assert.equal(await page.locator(`[data-test="${field}"]`).inputValue(), value);
-    }
-
+    await saved;
+    assert.equal(await page.locator('[data-test="node-label"]').inputValue(), name);
     assert.equal(new URL(page.url()).hash.includes('node=build'), true);
-    assert.equal(client.writes.length, 0, 'неприменённые поля не отправлены в PATCH');
+    assert.equal(client.writes.length, previousWrites + 1);
 
     if (width === 390) {
       assert.equal(await page.locator('[data-test="node-label"]').evaluate((node) =>
@@ -259,6 +257,30 @@ test('маршруты: схема начальной разведки не сж
 
   assert.ok(measured.height >= 60, JSON.stringify(measured));
   assert.ok(measured.content <= measured.height + 1, JSON.stringify(measured));
+
+  await page.getByRole('button', { name: 'Открыть инструкцию целиком' }).click();
+  await page.waitForURL(/scope=bootstrap.*tab=prompt/);
+  await page.locator('.route-bootstrap-editor .monaco-editor').waitFor();
+  await page.getByRole('button', { name: 'Свойства этапа' }).click();
+  await page.waitForURL(/scope=bootstrap.*tab=graph/);
+
+  await page.locator('.route-bootstrap-editor .route-stage-list').press('Insert');
+
+  const type = page.getByRole('combobox', { name: 'Тип нового этапа' });
+
+  await type.click();
+  assert.equal(await page.getByRole('listbox').getByRole('option').count(), 3);
+  await page.getByRole('option', { name: 'Агент', exact: true }).waitFor();
+  await page.getByRole('option', { name: 'Команда проекта', exact: true }).waitFor();
+  await page.getByRole('option', { name: 'Решение человека' }).click();
+
+  const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
+
+  await page.locator('[data-test="stage-add"]').click();
+  await page.waitForURL(/scope=bootstrap.*node=gate/);
+  await page.locator('.route-bootstrap-editor [data-test="stage-select-gate"]').waitFor();
+  await saved;
+  assert.equal(client.draft.bootstrap.nodes.find((node) => node.id === 'gate')?.executor, 'gate');
   assert.deepEqual(errors, []);
   await page.close();
 });
@@ -372,7 +394,8 @@ function assertWorkspaceVisible(measured, width) {
   assert.ok(measured.graph.right <= measured.input.left,
     `схема и поле в соседних колонках при ${width}`);
   assert.ok(Math.min(measured.graph.bottom, measured.input.bottom)
-    > Math.max(measured.graph.top, measured.input.top), 'схема и поле пересекаются по вертикали');
+    > Math.max(measured.graph.top, measured.input.top),
+  `схема и поле пересекаются по вертикали: ${JSON.stringify(measured)}`);
   assert.ok(measured.graph.height >= (width === 1280 ? 150 : 200),
     `высота схемы не ужата: ${JSON.stringify(measured)}`);
   assert.ok(measured.listVisible >= 90, 'у списка этапов есть видимая область');
@@ -471,65 +494,35 @@ for (const [width, height] of [[1440, 900], [1280, 800], [390, 844]]) {
       await page.getByRole('tab', { name: 'Свойства', exact: true }).click();
     }
 
-    await page.locator('[data-test="node-label"]').fill('Неприменённое название');
+    const instruction = page.locator('.route-editor-inspectors [data-test="stage-work-text"]');
 
-    if (width !== 390) {
-      await page.locator('[data-test="zoom-in"]').click();
-    }
-
-    const scale = await page.locator('.route-canvas svg.graph').getAttribute('style');
-    const instruction = page.locator('.route-editor-inspectors')
-      .getByRole('tab', { name: 'Инструкция', exact: true });
-
-    assert.equal(await instruction.count(), 1, 'в панели этапа нужна вкладка «Инструкция»');
-    await instruction.click();
-    await page.locator('.route-editor-inspectors .route-prompt-editor .monaco-editor').waitFor();
-    assert.ok(page.url().includes('tab=prompt'));
-    assert.ok(page.url().includes('node=build'));
+    await instruction.waitFor();
 
     if (width !== 390) {
       const graph = await page.locator('.route-canvas__graph').boundingBox();
-      const prompt = await page.locator('.route-editor-inspectors .monaco-editor').boundingBox();
+      const editor = await instruction.boundingBox();
 
-      assert.ok(graph && prompt && graph.y < height && graph.y + graph.height > 0);
-      assert.ok(graph.x + graph.width <= prompt.x, 'инструкция рядом со схемой');
-      assert.ok(Math.min(graph.y + graph.height, prompt.y + prompt.height)
-        > Math.max(graph.y, prompt.y), 'инструкция и схема пересекаются по вертикали');
-      assert.equal(await page.locator('.route-canvas svg.graph').getAttribute('style'), scale);
+      assert.ok(graph && editor && graph.y < height && graph.y + graph.height > 0);
+      assert.ok(graph.x + graph.width <= editor.x, 'инструкция рядом со схемой');
       assert.equal(await page.locator('.route-canvas .ng.selected').getAttribute('data-node'), 'build');
     }
 
-    const editor = page.locator('.route-prompt-editor .monaco-editor .view-lines');
-    const response = page.waitForResponse((item) => item.request().method() === 'PATCH');
+    const saved = page.waitForResponse((response) => response.request().method() === 'PATCH');
 
-    // Клик по тексту передаёт фокус рабочему вводу Monaco при включённом EditContext.
-    // Служебный textarea предназначен для IME и не меняет модель обычным insertText.
-    await editor.click({ position: { x: 80, y: 12 } });
-    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
-    await page.keyboard.insertText('Дополнение к инструкции.\n');
-    await response;
+    await instruction.fill(`${previous}Дополнение к инструкции.\n`);
+    await instruction.press('Control+Enter');
+    await saved;
     assert.equal(client.writes.length, 1);
     assert.deepEqual(client.writes[0].operations.map((operation) => operation.routeId), ['quick']);
     assert.equal(client.draft.routes.quick.prompts[file], `${previous}Дополнение к инструкции.\n`);
     assert.equal(client.draft.routes.quick.prompts[neighbor], neighborText);
 
     if (width === 390) {
-      for (const name of ['Каталог', 'Маршрут', 'Свойства']) {
-        await page.getByRole('tab', { name, exact: true }).click();
-      }
-    }
-
-    await page.getByRole('tab', { name: 'Свойства и переходы', exact: true }).click();
-    assert.equal(await page.locator('[data-test="node-label"]').inputValue(), 'Неприменённое название');
-    assert.ok(page.url().includes('node=build'));
-    assert.equal(client.draft.routes.quick.route.nodes[0].label, 'Разработка', 'ввод ещё не применён');
-
-    if (width === 390) {
-      await page.goto(`${client.origin}#/routes?profile=sample&draft=${client.draft.id}`
-        + '&route=quick&node=build&tab=prompt');
+      await page.getByRole('button', { name: 'Открыть инструкцию целиком' }).click();
+      await page.waitForURL(/node=build.*tab=prompt/);
       await page.locator('.route-editor-inspectors .route-prompt-editor .monaco-editor').waitFor();
       assert.equal(await page.locator('.routes-page').getAttribute('data-pane'), 'inspector',
-        'прямой tab=prompt открывает область свойств');
+        'полная инструкция открывается в области свойств');
     }
 
     assert.deepEqual(errors, []);

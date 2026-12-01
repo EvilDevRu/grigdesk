@@ -65,7 +65,6 @@ test('RE-F7-01: редактор bootstrap использует свои entry, 
       './RouteStageList.vue': `export default { props: ['scope'],
         template: '<div data-test="bootstrap-stage-list">{{ scope.kind }}</div>' };`,
       './RouteNodeInspector.vue': `export default { template: '<div />' };`,
-      './RouteTransitionInspector.vue': `export default { template: '<div />' };`,
       './RoutePromptEditor.vue': `
         import { defineComponent, h } from 'vue';
         export default defineComponent({ props: ['scope'], emits: ['change'],
@@ -96,6 +95,8 @@ test('RE-F7-01: редактор bootstrap использует свои entry, 
   await flushPromises();
   assert.equal(document.bootstrap.entry, null);
   await wrapper.find('[data-test="bootstrap-entry"]').setValue('scout');
+  assert.equal(wrapper.find('[data-test="bootstrap-prompt-change"]').exists(), false);
+  await wrapper.setProps({ showPrompt: true });
   await wrapper.find('[data-test="bootstrap-prompt-change"]').trigger('click');
   assert.equal(promptChanges[0].prompts['bootstrap/prompts/scout.base.md'],
     'Новая разведка.\n');

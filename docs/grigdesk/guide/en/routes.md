@@ -14,37 +14,44 @@ Route scripts remain in the selected profile; explicitly configured external pat
 ## What to do
 
 1. Open Routes, choose a project and create or open a draft.
-2. Inspect stages: executor/command, inputs, checks, transitions and returns. Specify human decisions.
-3. Save. On version conflict, reload, compare your changes and save a reconciled version.
+2. Click Add stage or click an empty area of the graph. Choose one of the three
+   labelled icons, enter what the stage does and turn on return if needed.
+3. Select a stage to refine its name, instruction, permissions and response to a problem.
 4. Validate and resolve connectivity, input and executor-availability errors.
 5. Publish the verified revision and check the new-run form proposes it.
 
-The project picker and the import target selector show active projects.
-
-Narrow panels switch between Catalog / Route / Properties using compact tabs, preserving selection and input.
-Wide panels keep the graph beside stage properties even when toolbar actions wrap;
-the stage list remains accessible below the graph.
-The catalog's round plus creates a draft; the plus beside project selection creates a project.
-Tooltips distinguish them.
-Model and effort belong to launch policy outside the route catalog; the inspector displays effective policy read-only.
-The add-stage wizard asks for role, environment/permission needs and position, previewing transitions before application.
-Ctrl+S saves applied changes. Apply a field's local input with its own button first.
-
 ## Visual editor
 
-Click empty canvas space or Add stage, then choose a role. Custom asks for an instruction.
-An empty route receives the complete role package. Otherwise it connects after the nearest
-stage center strictly to the left. A missing predecessor or forbidden position keeps the dialog
-and your text; choose another point or use the existing wizard.
+An agent receives an instruction, a project command comes from the project settings,
+and a human decision displays a question. Start from a sample copies an instruction
+for the agent. The selected stage is the default return target when using Add stage.
+On the graph, the nearest stage to the left is the default. If insertion fails, the
+dialog keeps your text. Autosaving the current draft also keeps the dialog open and
+preserves your text. The initial name comes from the first line of the work, up to
+80 characters, or from the command's name. If the first line is blank, the type name
+is used. Escape closes the dialog. Insert in a route's stage list adds a blank agent.
+In initial reconnaissance, Insert lets you choose the type of an empty stage.
 
-Drag nodes to move them; Escape cancels. Moving changes layout only; use the stage list to
-change execution order. Drag an outcome of the selected stage onto another node to connect it.
-Dropping outside nodes or onto the source changes nothing. Connections remains available for
-keyboard input. Auto-arrange restores the snake layout in one undoable action.
+The name and text apply when you leave the field or press Ctrl+Enter. Command,
+permissions and failure choices apply immediately. Open full instruction shows all
+instruction blocks for an agent, including in initial reconnaissance. The permission
+preset reflects filesystem and browser access. Changing permissions keeps the timeout
+and budget classes, except that selecting the test environment sets its timeout.
+When leaving the test environment, the services context is kept if an instruction
+block uses it in a condition. The loop defines failure transitions for its lead and worker.
+Details shows outcome transitions and
+the model from project settings. Custom permissions and transitions are marked as
+configured in JSON. Ctrl+S saves applied changes.
 
-Coordinates remain in the original draft after publication. A new copy of a published catalog
-starts with automatic layout. Saving and publishing keep their usual confirmations. Full manual
-acceptance of gestures after updating the server is still required; component checks do not replace it.
+Wide panels show the graph and stage list next to the inspector. Narrow panels switch
+between Catalog, Route and Properties. The plus in the catalog header creates a draft.
+The plus next to the project picker opens project creation. The project picker and
+import target selector list active projects.
+
+Dragging a node changes its position. Use the stage list to change execution order.
+Escape cancels a drag. To connect stages, drag an outcome from below the graph onto a different node or
+use Connections. Auto-arrange restores the automatic layout. The original draft retains
+its coordinates. A new copy of a published catalog starts with automatic layout.
 
 ## From the terminal
 

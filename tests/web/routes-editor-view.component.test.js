@@ -312,11 +312,18 @@ async function fixture(t, {
     './routes/RouteJsonEditor.vue': `export default { template: '<div data-test="json-editor" />' };`,
     './routes/RouteBootstrapEditor.vue': `
       import { defineComponent, h } from 'vue';
-      export default defineComponent({ emits: ['select-node'],
-        setup(_, { emit }) { return () => h('button', {
-          'data-test': 'bootstrap-choose-scout', onClick: () => emit('select-node',
-            { scope: { kind: 'bootstrap' }, nodeId: 'scout' }),
-        }, 'Начальная разведка'); } });`,
+      export default defineComponent({
+        props: ['showPrompt', 'document', 'selectedNodeId', 'focusedIssue', 'capabilities'],
+        emits: ['select-node', 'show-prompt', 'change', 'prompt-change', 'end-history-group', 'save'],
+        setup(props, { emit }) { return () => [
+          h('button', {
+            'data-test': 'bootstrap-choose-scout', onClick: () => emit('select-node',
+              { scope: { kind: 'bootstrap' }, nodeId: 'scout' }),
+          }, 'Начальная разведка'),
+          h('button', {
+            'data-test': 'bootstrap-toggle-prompt', onClick: () => emit('show-prompt', !props.showPrompt)
+          }),
+        ]; } });`,
     ...(!realCanvas ? {
       './routes/RouteCanvas.vue': CANVAS_STUB,
       './RouteCanvas.vue': CANVAS_STUB,
@@ -324,7 +331,14 @@ async function fixture(t, {
     './routes/RouteStageList.vue': STAGE_LIST_STUB,
     './RouteStageList.vue': STAGE_LIST_STUB,
     './routes/RouteNodeInspector.vue': `
-      export default { props: ['nodeId'], template: '<div data-test="node-inspector">{{ nodeId }}</div>' };`,
+      import { h } from 'vue';
+      export default { props: ['nodeId'], emits: ['show-prompt'],
+        render() { return h('div', { 'data-test': 'node-inspector' }, [
+          this.nodeId,
+          h('button', {
+            'data-test': 'route-open-full-prompt', onClick: () => this.$emit('show-prompt')
+          }),
+        ]); } };`,
     './routes/RouteTransitionInspector.vue':
       `export default { template: '<div data-test="transition-inspector"></div>' };`,
   } });
@@ -358,6 +372,37 @@ async function fixture(t, {
 
   };
 }
+
+test('Инструкция открывается кнопкой с сохранением узла и области в адресе', async (t) => {
+  const draft = makeDraft();
+  const { wrapper, route, flushPromises } = await fixture(t, {
+    query: {
+      draft: draft.id,
+      route: 'quick',
+      node: 'build',
+    },
+    createResponse: draft,
+  });
+
+  await wrapper.get('[data-test="route-open-full-prompt"]').trigger('click');
+  await flushPromises();
+  assert.equal(route.query.tab, 'prompt');
+  assert.equal(route.query.node, 'build');
+  assert.equal(wrapper.get('[data-test="prompt-editor"]').attributes('data-node'), 'build');
+  await wrapper.get('[data-test="route-stage-properties"]').trigger('click');
+  assert.equal(route.query.tab, 'graph');
+
+  await wrapper.get('[data-test="catalog-bootstrap"]').trigger('click');
+  await flushPromises();
+  await wrapper.get('[data-test="bootstrap-toggle-prompt"]').trigger('click');
+  await flushPromises();
+  assert.equal(route.query.tab, 'prompt');
+  assert.equal(route.query.scope, 'bootstrap');
+  assert.equal(route.query.node, 'scout');
+  await wrapper.get('[data-test="bootstrap-toggle-prompt"]').trigger('click');
+  assert.equal(route.query.tab, 'graph');
+  assert.equal(route.query.scope, 'bootstrap');
+});
 
 test('RE-E2-01: URL открывает адресованный draft и маршрут после mount/reload', async (t) => {
   const draft = makeDraft();
@@ -1193,20 +1238,9 @@ for (const nodeId of ['build', 'check', 'gate_accept', 'check_status']) {
     assert.equal(patch[2].operations[0].routeId, 'quick');
     assert.deepEqual(patch[2].operations[0].prompts, bundle.prompts);
 
-    const properties = client.wrapper.findAll('[role="tab"]').find((tab) =>
-      tab.text() === 'Свойства и переходы');
-
-    assert.ok(properties);
-    await properties.trigger('click');
+    await client.wrapper.get('[data-test="route-stage-properties"]').trigger('click');
     await client.flushPromises();
     assert.equal(client.route.query.tab, 'graph');
-
-    const instruction = client.wrapper.findAll('[role="tab"]').find((tab) => tab.text() === 'Инструкция');
-
-    assert.ok(instruction);
-    await instruction.trigger('click');
-    await client.flushPromises();
-    assert.equal(client.route.query.tab, 'prompt');
     assert.equal(client.route.query.node, 'build');
   });
 }

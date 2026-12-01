@@ -16,26 +16,10 @@
         <summary>{{ t('core.routeUpravlenieEtapami') }}</summary>
         <div class="ui-workspace-section__body">
           <small class="muted">{{ t('core.routeInsertDobavitAltPeremestit') }}</small>
-          <div class="route-stage-list__tools">
-            <label>{{ t('core.routeTipNovogoEtapa') }} <UiSelect data-test="stage-new-type" :model-value="newType"
-                        @update:model-value="newType = String($event) as NewExecutor">
-                <option value="agent">{{ t('core.routeAgentIi') }}</option><option value="command">{{ t('core.interventionCommand') }}</option>
-                <option value="gate">{{ t('core.routeReshenieCheloveka') }}</option><option value="status">{{ t('core.codeReviewFilterStatus') }}</option>
-              </UiSelect>
-            </label>
-            <UiField v-if="newType === 'status'" :label="t('core.routeVladelets')"
-                     :help="t('core.routeStageListTheStageThatProducesThisStatus')">
-              <UiSelect data-test="stage-owner" :model-value="statusOwnerId"
-                        @update:model-value="statusOwnerId = String($event)">
-                <option value="">{{ t('core.arbiterTarget') }}</option>
-                <option v-for="node in executableNodes" :key="node.id" :value="node.id">
-                  {{ node.label || node.id }}
-                </option>
-              </UiSelect>
-            </UiField>
-            <UiButton data-context="workspace-form" variant="ghost" data-test="stage-add" @click="requestAdd">{{ t('core.stageWizardApply') }}</UiButton>
-          </div>
-
+          <UiButton v-if="scope.kind === 'bootstrap'" data-context="workspace-form" variant="ghost"
+                    data-test="stage-add-empty" @click="requestAdd">
+            {{ t('core.routeStageEmpty') }}
+          </UiButton>
           <div class="route-stage-list__tools">
             <UiIconButton data-context="workspace-form" data-test="stage-up" :label="t('core.routeVyshe')"
                           v-tooltip="t('core.routePeremestitEtapVyshe')" :disabled="!canMove(-1)" @click="move(-1)">
@@ -63,27 +47,6 @@
                       @click="moveToPhase">{{ t('core.routePerenestiVFazu') }}</UiButton>
             <UiButton data-context="workspace-form" variant="ghost" data-test="stage-delete" :disabled="!selectedNodeId" @click="previewDelete"> {{ t('core.routeUdalitEtap') }} </UiButton>
           </div>
-          <div v-if="selectedNode && selectedNode.executor !== 'status'" class="route-stage-list__tools">
-            <UiField :label="t('core.routeIshod')"
-                     :help="t('core.routeStageListTheSelectedStageSOutcomeSuch')">
-              <UiSelect data-test="stage-outcome" :model-value="outcome"
-                        @update:model-value="outcome = String($event)">
-                <option v-for="key in outcomes" :key="key" :value="key">{{ key }}</option>
-              </UiSelect>
-            </UiField>
-            <UiField :label="t('core.routeTsel')"
-                     :help="t('core.routeStageListTheStageToRunAfterThe')">
-              <UiSelect data-test="stage-target" :model-value="targetId"
-                        @update:model-value="targetId = String($event)">
-                <option value="">{{ t('core.arbiterTarget') }}</option>
-                <option v-for="node in executableNodes" :key="node.id" :value="node.id">
-                  {{ node.label || node.id }}
-                </option>
-              </UiSelect>
-            </UiField>
-            <UiButton data-context="workspace-form" variant="ghost" data-test="stage-connect" :disabled="!outcome || !targetId"
-                      @click="connect">{{ t('core.routeSoedinit') }}</UiButton>
-          </div>
         </div>
       </details>
       <div v-if="deletePreview" data-test="stage-delete-preview" class="route-stage-list__preview">
@@ -106,6 +69,19 @@
         <li v-for="(issue, index) in issues" :key="index">{{ issue.message }}</li>
       </ul>
     </div>
+    <UiDialog v-if="newType" open :title="t('core.routeStageEmpty')" :close-label="t('core.close')"
+              @close="newType = null">
+      <UiField :label="t('core.routeTipNovogoEtapa')">
+        <UiSelect data-test="stage-new-type" :model-value="newType"
+                  @update:model-value="newType = $event as StageExecutor">
+          <option v-for="(key, id) in stageExecutorKeys" :key="id" :value="id">{{ t(key) }}</option>
+        </UiSelect>
+      </UiField>
+      <template #footer>
+        <UiButton @click="newType = null">{{ t('core.cancel') }}</UiButton>
+        <UiButton data-test="stage-add" @click="add(newType)">{{ t('core.routeDobavitEtap') }}</UiButton>
+      </template>
+    </UiDialog>
   </section>
 </template>
 
@@ -114,9 +90,10 @@ import { computed, ref, watch } from 'vue';
 import type { DraftNode } from '../../../../shared/pipeline/routeDefinition.ts';
 import type { RouteDraft } from '../../../../shared/pipeline/routesEditorContracts.ts';
 import type { RouteCommandIssue, RouteCommandResult, RouteCommandScope,
-  NewExecutor, NodeInspection } from './routeCommands.ts';
-import { addNode, inspectNodeReferences, moveStage, removeNodes, setTransition } from './routeCommands.ts';
-import { UiButton, UiField, UiIconButton, UiPaneHeader, UiSelect, vTooltip, t } from '../../ui';
+  NodeInspection } from './routeCommands.ts';
+import { addNode, inspectNodeReferences, moveStage, removeNodes } from './routeCommands.ts';
+import { UiButton, UiDialog, UiField, UiIconButton, UiPaneHeader, UiSelect, vTooltip, t } from '../../ui';
+import { stageExecutorKeys, type StageExecutor } from './routeLabels.ts';
 
 const executorNames: Record<string, string> = {
   get agent() {
@@ -148,18 +125,13 @@ const props = defineProps<{
   document: RouteDraft;
   scope: RouteCommandScope;
   selectedNodeId?: string;
-  wizardEnabled?: boolean;
 }>();
 const emit = defineEmits<{
   change: [document: RouteDraft];
-  'open-wizard': [];
   'select-node': [value: { scope: RouteCommandScope; nodeId: string }];
 }>();
-const newType = ref<NewExecutor>('agent');
-const statusOwnerId = ref('');
-const outcome = ref('done');
-const targetId = ref('');
 const targetPhase = ref<'main' | 'tail'>('main');
+const newType = ref<StageExecutor | null>(null);
 const issues = ref<RouteCommandIssue[]>([]);
 const deletePreview = ref<(NodeInspection & { nodeId: string }) | null>(null);
 const machine = computed(() => props.scope.kind === 'bootstrap'
@@ -176,9 +148,7 @@ const nodes = computed(() => {
 
   return [...ordered, ...machine.value.nodes.filter((node) => !order.includes(node.id))];
 });
-const executableNodes = computed(() => nodes.value.filter((node) => node.executor !== 'status'));
 const selectedNode = computed(() => nodes.value.find((node) => node.id === props.selectedNodeId) ?? null);
-const outcomes = computed(() => Object.keys(selectedNode.value?.on ?? {}));
 
 function select(nodeId: string): void {
   deletePreview.value = null;
@@ -225,18 +195,29 @@ function allocateKey(suggested: string, used: ReadonlySet<string>): string {
   return '';
 }
 
+/**
+ * В разведке открывает выбор типа до изменения черновика.
+ * В маршруте клавиша Insert по-прежнему добавляет пустого агента.
+ */
 function requestAdd(): void {
-  if (props.wizardEnabled && props.scope.kind === 'route') {
-    emit('open-wizard');
-  } else {
-    add();
+  if (props.scope.kind === 'bootstrap') {
+    newType.value = 'agent';
+
+    return;
   }
+
+  add('agent');
 }
 
-function add(): void {
+/**
+ * Добавляет пустой этап одной командой и выбирает его для дальнейшей правки.
+ * При отказе команды сообщение остаётся в списке этапов.
+ */
+function add(executor: StageExecutor): void {
   const input = plainDocument();
-  const result = addNode(input, props.scope, newType.value, allocateKey,
-    { ownerId: statusOwnerId.value || props.selectedNodeId });
+  const result = addNode(input, props.scope, executor, allocateKey);
+
+  newType.value = null;
 
   if (apply(result, input) && result.createdNodeIds[0]) {
     select(result.createdNodeIds[0]);
@@ -306,17 +287,6 @@ function moveToPhase(): void {
     input.routes[props.scope.routeId]?.route.sequence[targetPhase.value]?.length ?? 0), input);
 }
 
-function connect(): void {
-  if (!props.selectedNodeId || !outcome.value || !targetId.value) {
-    return;
-  }
-
-  const input = plainDocument();
-
-  apply(setTransition(input, props.scope, props.selectedNodeId,
-    outcome.value, { next: targetId.value }), input);
-}
-
 function previewDelete(): void {
   if (!props.selectedNodeId) {
     return;
@@ -359,7 +329,7 @@ function onKeydown(event: KeyboardEvent): void {
     return;
   }
   if (event.key === 'Insert') {
-    add();
+    requestAdd();
   }
   else if (event.key === 'Delete') {
     previewDelete();
@@ -378,14 +348,11 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 watch(() => props.selectedNodeId, () => {
-  outcome.value = Object.keys(selectedNode.value?.on ?? {})[0] ?? '';
-  targetId.value = '';
 
   if (selectedNode.value?.phase === 'main' || selectedNode.value?.phase === 'tail') {
     targetPhase.value = selectedNode.value.phase;
   }
 });
-defineExpose({ add });
 </script>
 
 <style scoped>

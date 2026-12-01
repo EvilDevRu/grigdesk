@@ -4,18 +4,13 @@
                  :focused-issue="focusedIssue" :highlight-selected-edges="highlighted === selectedNodeId"
                  @add-at="openAdd" @select-node="emit('select-node', $event)" @change="emit('change', $event)" />
     <div class="route-editor-workspace__stages">
-      <RouteStageList ref="stageList" :document="document" :scope="scope"
-                      :selected-node-id="selectedNodeId" wizard-enabled
-                      @open-wizard="wizardOpen = true" @select-node="emit('select-node', $event)"
-                      @change="emit('change', $event)" />
+      <RouteStageList :document="document" :scope="scope" :selected-node-id="selectedNodeId"
+                      @select-node="emit('select-node', $event)" @change="emit('change', $event)" />
     </div>
-    <RouteStageWizard v-if="wizardOpen" :document="document" :scope="scope"
-                      :selected-node-id="selectedNodeId" :capabilities="capabilities"
-                      @close="wizardOpen = false" @empty="addEmpty" @change="inserted" />
-    <RouteAddNodeDialog v-if="addPoint" :roles="roleCatalog" :loading="rolesLoading"
-                    :error="rolesError" :command-error="addIssue"
-                    :unavailable-role-ids="unavailableRoleIds" @close="closeAdd"
-                    @retry="retryAdd" @choose="applyAdd" />
+    <RouteAddNodeDialog v-if="addPoint" :roles="roleCatalog" :commands="editorCapabilities.commands"
+                        :targets="returnTargets" :loop="Boolean(machine?.loop)" :loading="rolesLoading"
+                        :error="rolesError" :command-error="addIssue" @close="closeAdd"
+                        @retry="loadRoles" @choose="applyAdd" />
   </div>
 </template>
 
@@ -24,19 +19,15 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import type { RouteDraft, RouteEditorInfo, RouteEditorIssue }
   from '../../../../shared/pipeline/routesEditorContracts.ts';
-import type { RouteCommandScope } from './routeCommands.ts';
+import type { StageRoleTemplate } from '../../../../shared/pipeline/routeStageWizardContracts.ts';
 import { routesApi } from '../../shared/routesApi.ts';
 import RouteAddNodeDialog from './RouteAddNodeDialog.vue';
-import { addNodeAtPoint } from './routeCommands.ts';
-import type { NodeCanvasPoint } from './routeCommands.ts';
-import type { StageRoleTemplate, StageRoleAnswers }
-  from '../../../../shared/pipeline/routeStageWizardContracts.ts';
-import type { WizardCapabilities } from './routeWizardTemplates.ts';
-import { plainRouteValue } from './routeCanvasGeometry.ts';
-import { t } from '../../ui';
 import RouteCanvas from './RouteCanvas.vue';
 import RouteStageList from './RouteStageList.vue';
-import RouteStageWizard from './RouteStageWizard.vue';
+import { leftCanvasNeighbour, plainRouteValue } from './routeCanvasGeometry.ts';
+import { addNodeAtPoint, canvasGraph, stageReturnTargets } from './routeCommands.ts';
+import type { NodeCanvasPoint, RouteCommandScope } from './routeCommands.ts';
+import type { StageExecutor } from './routeLabels.ts';
 
 const props = defineProps<{
   profile: string;
@@ -51,49 +42,38 @@ const emit = defineEmits<{
   'select-node': [value: { scope: RouteCommandScope; nodeId: string }];
 }>();
 
-const stageList = ref<InstanceType<typeof RouteStageList> | null>(null);
-const wizardOpen = ref(false);
-const highlighted = ref('');
-
-function addEmpty(): void {
-  wizardOpen.value = false;
-  stageList.value?.add();
-}
-
-/**
- * Передаёт весь пакет одним изменением в штатную историю.
- * Выбор нового этапа синхронизирует адрес и инспектор после применения снимка.
- */
-function inserted(document: RouteDraft, nodeId: string): void {
-  highlighted.value = nodeId;
-  emit('change', document);
-  emit('select-node', { scope: props.scope, nodeId });
-}
-
-watch(() => props.selectedNodeId, (nodeId, previous) => {
-  if (previous === highlighted.value && nodeId !== highlighted.value) {
-    highlighted.value = '';
-  }
-});
-
-
-const BUILTIN_CAPABILITIES: WizardCapabilities = {
+const fallbackCapabilities: RouteEditorInfo['capabilities'] = {
   schema: 1,
   commands: [],
   contextSections: [],
-  filesystem: [],
+  filesystem: ['state-only'],
   timeoutClasses: [],
   retryStrategies: [],
 };
+const highlighted = ref('');
 const addPoint = ref<NodeCanvasPoint | null>(null);
+const selectedAnchor = ref('');
 const roleCatalog = ref<StageRoleTemplate[]>([]);
 const rolesLoading = ref(false);
 const rolesError = ref(false);
 const addIssue = ref('');
 let roleRequest = 0;
 
-const unavailableRoleIds = computed(() => props.capabilities?.commands.length
-  ? [] : ['review', 'command']);
+const machine = computed(() => props.scope.kind === 'route'
+  ? props.document.routes[props.scope.routeId]?.route : null);
+const editorCapabilities = computed(() => props.capabilities ?? fallbackCapabilities);
+const anchor = computed(() => {
+  if (selectedAnchor.value && machine.value?.nodes.some((node) =>
+    node.id === selectedAnchor.value && node.executor !== 'status')) {
+    return selectedAnchor.value;
+  }
+
+  const graph = addPoint.value && canvasGraph(props.document, props.scope);
+
+  return graph && addPoint.value ? leftCanvasNeighbour(graph, addPoint.value) : null;
+});
+const returnTargets = computed(() => machine.value && anchor.value
+  ? stageReturnTargets(machine.value, anchor.value, true) : []);
 
 /**
  * Закрытие отменяет право позднего ответа менять диалог следующего открытия.
@@ -102,37 +82,31 @@ const unavailableRoleIds = computed(() => props.capabilities?.commands.length
 function closeAdd(): void {
   roleRequest += 1;
   addPoint.value = null;
+  selectedAnchor.value = '';
   rolesLoading.value = false;
   rolesError.value = false;
   addIssue.value = '';
 }
 
 /**
- * Каталог запрашивается по профилю проекта и имеет loading/error/retry состояния.
- * Поколение запроса отсекает ответ закрытого диалога и прежнего адресата.
+ * Запрос образцов не блокирует свою инструкцию, команду или решение человека.
+ * Поколение отсекает ответ после закрытия диалога или смены адресата.
  */
-async function openAdd(point: NodeCanvasPoint): Promise<void> {
-  if (props.scope.kind !== 'route') {
-    return;
-  }
-
+async function loadRoles(): Promise<void> {
   const request = ++roleRequest;
 
-
-  addPoint.value = { ...point };
   roleCatalog.value = [];
   rolesLoading.value = true;
   rolesError.value = false;
-  addIssue.value = '';
 
   try {
     const catalog = await routesApi.stageRoles(props.profile);
 
-    if (request === roleRequest && addPoint.value) {
+    if (request === roleRequest) {
       roleCatalog.value = catalog.roles;
     }
   } catch {
-    if (request === roleRequest && addPoint.value) {
+    if (request === roleRequest) {
       rolesError.value = true;
     }
   } finally {
@@ -142,61 +116,69 @@ async function openAdd(point: NodeCanvasPoint): Promise<void> {
   }
 }
 
-function retryAdd(): void {
-  if (addPoint.value) {
-    void openAdd(addPoint.value);
+/**
+ * Фиксирует место вставки и отдельно загружает текстовые образцы.
+ * Кнопка задаёт опору выбранным этапом, фон схемы задаёт её геометрией.
+ */
+function openAdd(point: NodeCanvasPoint, nodeId?: string): void {
+  if (props.scope.kind !== 'route') {
+    return;
   }
+
+  addPoint.value = point;
+  selectedAnchor.value = nodeId ?? '';
+  void loadRoles();
 }
 
 /**
- * Передаёт plain снимки документа и шаблона в команды с structuredClone.
- * Отказ оставляет диалог и текст на месте; успех — одно изменение истории и выбор узла.
+ * Вставляет один узел через штатную команду вместе с его переходами и текстом.
+ * Проблема возвращается в открытый диалог, успех формирует один шаг истории.
  */
-function applyAdd(template: StageRoleTemplate, answers: StageRoleAnswers): void {
-  if (!addPoint.value || rolesLoading.value || rolesError.value) {
+function applyAdd(executor: StageExecutor, work: string, returnTargetId: string): void {
+  if (!addPoint.value) {
     return;
   }
 
+  const stage = {
+    executor,
+    work,
+    returnTargetId,
+  };
   const input = plainRouteValue(props.document);
-  const result = addNodeAtPoint(input, props.scope, { ...addPoint.value },
-    plainRouteValue(template), plainRouteValue(answers),
-    plainRouteValue(props.capabilities ?? BUILTIN_CAPABILITIES));
+  const result = addNodeAtPoint(input, props.scope, addPoint.value, stage,
+    editorCapabilities.value, anchor.value ?? undefined);
   const issue = result.issues[0];
 
   if (issue) {
-    const reasonKeys = {
-      after_delivery: 'core.stageWizardReason_after_delivery',
-      loop_pair: 'core.stageWizardReason_loop_pair',
-      success_required: 'core.stageWizardReason_success_required',
-      role_duplicate: 'core.stageWizardReason_role_duplicate',
-      recheck_unavailable: 'core.stageWizardReason_recheck_unavailable',
-      role_invalid: 'core.stageWizardReason_role_invalid',
-      route_missing: 'core.stageWizardReason_route_missing',
-      prompt_missing: 'core.stageWizardReason_prompt_missing',
-      prompt_limit_exceeded: 'core.stageWizardReason_prompt_limit_exceeded',
-    } as const;
-    const key = Object.hasOwn(reasonKeys, issue.code)
-      ? reasonKeys[issue.code as keyof typeof reasonKeys] : null;
-
-    addIssue.value = key ? t(key) : issue.message;
+    addIssue.value = issue.message;
 
     return;
   }
 
-  if (result.draft !== input && result.createdNodeIds[0]) {
-    const created = result.createdNodeIds[0];
+  const created = result.createdNodeIds[0];
 
-
+  if (result.draft !== input && created) {
     closeAdd();
-    inserted(result.draft, created);
+    highlighted.value = created;
+    emit('change', result.draft);
+    emit('select-node', { scope: props.scope, nodeId: created });
   }
 }
 
-watch(() => `${props.profile}|${props.document.id}|${props.scope.kind}|${
-  props.scope.kind === 'route' ? props.scope.routeId : ''
-}`, closeAdd);
+watch(() => props.selectedNodeId, (nodeId, previous) => {
+  if (previous === highlighted.value && nodeId !== highlighted.value) {
+    highlighted.value = '';
+  }
+});
+// Автосохранение заменяет снимок и перерисовывает область прежнего маршрута.
+// Сравниваем адрес по значениям, чтобы открытая форма сохраняла ввод.
+watch([
+  () => props.profile,
+  () => props.document.id,
+  () => props.document.state,
+  () => props.scope.kind === 'route' ? props.scope.routeId : null,
+], closeAdd);
 onBeforeUnmount(closeAdd);
-
 </script>
 
 <style scoped>

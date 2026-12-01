@@ -25,7 +25,9 @@
               <option value="next">{{ t('core.routeDalshe') }}</option>
               <option value="rewind">{{ t('core.routeVozvrat') }}</option>
               <option value="stop">{{ t('core.routeOstanovit') }}</option>
-              <option value="escalate">{{ t('core.routeSmenitMarshrut') }}</option>
+              <option v-if="escalation?.allowedRoutes.length" value="escalate">
+                {{ t('core.routeSmenitMarshrut') }}
+              </option>
             </UiSelect>
             <UiSelect v-if="actionOf(entry.transition) === 'next' || actionOf(entry.transition) === 'rewind'"
                       :data-test="`target-${group.name}-${entry.outcome}`"
@@ -47,32 +49,16 @@
               <option value="failed">{{ t('core.routeZavershitSOshibkoy') }}</option>
               <option value="done">{{ t('core.routeZavershitUspeshno') }}</option>
             </UiSelect>
-            <span v-if="actionOf(entry.transition) === 'rewind'" class="muted"> {{ t('core.routeSbros') }} {{ entry.transition?.reset?.join(', ') || t('core.routePosleVyboraTseli') }}
-            </span>
-            <span v-if="actionOf(entry.transition) === 'escalate'" class="muted"> {{ t('core.routeMarshruty') }} {{ entry.transition?.escalate?.routes.join(', ') || t('core.routeNeVybrany') }}
-            </span>
             <div v-if="actionOf(entry.transition) === 'escalate'" class="route-transition-choices">
               <UiButton data-context="workspace-form" v-for="routeId in escalation?.allowedRoutes ?? []" :key="routeId"
                         :data-test="`escalate-route-${group.name}-${entry.outcome}-${routeId}`"
                         :aria-pressed="entry.transition?.escalate?.routes.includes(routeId) ?? false"
                         @click="toggleTransitionRoute(group.name, entry.outcome,
-                          entry.transition, routeId)">{{ routeId }}</UiButton>
+                          entry.transition, routeId)">
+                {{ document.routes[routeId]?.route.title || routeId }}
+              </UiButton>
             </div>
           </div>
-        </fieldset>
-        <fieldset>
-          <legend>{{ t('core.routeRazreshennyeMarshrutyDlyaSmeny') }}</legend>
-          <UiButton data-context="workspace-form" v-for="routeId in routeIds" :key="routeId"
-                    :data-test="`allow-route-${routeId}`"
-                    :aria-pressed="escalation?.allowedRoutes.includes(routeId) ?? false"
-                    @click="toggleAllowedRoute(routeId)">{{ routeId }}</UiButton>
-          <label>{{ t('core.routeReshenieChelovekaPriZakreplennom') }} <UiSelect data-test="human-when-pinned"
-                      :model-value="String(escalation?.requiresHumanWhenPinned ?? true)"
-                      @update:model-value="changeHumanRule(String($event ?? ''))">
-              <option value="true">{{ t('core.routeTrebuetsya') }}</option>
-              <option value="false">{{ t('core.routeNeTrebuetsya') }}</option>
-            </UiSelect>
-          </label>
         </fieldset>
       </template>
     </div>
@@ -84,7 +70,7 @@ import { computed } from 'vue';
 import type { RouteTransitionDoc } from '../../../../shared/pipeline/routeDefinition.ts';
 import type { RouteDraft } from '../../../../shared/pipeline/routesEditorContracts.ts';
 import type { RouteCommandScope } from './routeCommands.ts';
-import { setEscalation, setFailureRoutes, setTransition } from './routeCommands.ts';
+import { setFailureRoutes, setTransition } from './routeCommands.ts';
 import { UiButton, UiPaneHeader, UiSelect, t } from '../../ui';
 import { outcomeNames } from './routeLabels.ts';
 
@@ -113,7 +99,6 @@ const groups = computed(() => (['on', 'onFailure'] as const).flatMap((name) => {
     ({ outcome, transition })) }];
 }));
 const targets = computed(() => machine.value?.nodes.filter((item) => item.executor !== 'status') ?? []);
-const routeIds = computed(() => Object.keys(props.document.routes).sort());
 const escalation = computed(() => machine.value?.escalation.find((record) =>
   record.from === props.nodeId) ?? null);
 
@@ -184,28 +169,6 @@ function changeStop(group: GroupName, outcome: string, kind: string): void {
 function toggleFailureRoutes(enabled: boolean): void {
   const plain = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
   const result = setFailureRoutes(plain, props.scope, props.nodeId, enabled);
-
-  if (result.draft !== plain) {
-    emit('change', result.draft);
-  }
-}
-
-function toggleAllowedRoute(routeId: string): void {
-  const current = escalation.value?.allowedRoutes ?? [];
-  const allowed = current.includes(routeId)
-    ? current.filter((id) => id !== routeId) : [...current, routeId];
-
-  changeEscalation(allowed, escalation.value?.requiresHumanWhenPinned ?? true);
-}
-
-function changeHumanRule(value: string): void {
-  changeEscalation(escalation.value?.allowedRoutes ?? [], value === 'true');
-}
-
-function changeEscalation(allowedRoutes: string[], requiresHumanWhenPinned: boolean): void {
-  const plain = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
-  const result = setEscalation(plain, props.scope, props.nodeId,
-    allowedRoutes, requiresHumanWhenPinned);
 
   if (result.draft !== plain) {
     emit('change', result.draft);

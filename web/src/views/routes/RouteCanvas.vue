@@ -35,7 +35,7 @@
                  @keydown.enter="searchNode" />
       </label>
     <UiButton data-context="workspace-form" data-test="canvas-add-stage"
-              :disabled="scope.kind !== 'route'" @click="emit('add-at', defaultAddPoint())">
+              :disabled="scope.kind !== 'route'" @click="emit('add-at', defaultAddPoint(), selectedNodeId)">
       {{ t('core.routeDobavitEtap') }}
     </UiButton>
       <details v-if="!chooseMode" class="route-canvas__connections">
@@ -63,15 +63,6 @@
     </div>
 
 
-    <div v-if="selectedOutcomes.length" class="route-canvas__outcomes" data-test="outcome-chips">
-      <span>{{ t('core.routeIshodyVybrannogoEtapa') }}</span>
-      <UiButton v-for="outcome in selectedOutcomes" :key="outcome"
-                data-context="workspace-form" :data-test="`outcome-chip-${outcome}`"
-                v-tooltip="t('core.routePeretashiteEtapDlyaPerehoda')"
-                @pointerdown="beginOutcomeDrag($event, outcome)">
-        {{ outcome }}
-      </UiButton>
-    </div>
     <Teleport to="body">
       <span v-if="gesture?.kind === 'outcome' && gesture.moved" :style="outcomeGhostStyle"
             aria-hidden="true" data-test="outcome-ghost">{{ gesture.outcome }}</span>
@@ -84,6 +75,15 @@
                     :fixed-view-box="gesture?.viewBox ?? null"
                     :selected-node="selectedNodeId || null" :scale="scale"
                     :highlight-selected-edges="highlightSelectedEdges" @node="activateNode" />
+    </div>
+    <div v-if="selectedOutcomes.length" class="route-canvas__outcomes" data-test="outcome-chips">
+      <span>{{ t('core.routeIshodyVybrannogoEtapa') }}</span>
+      <UiButton v-for="outcome in selectedOutcomes" :key="outcome"
+                data-context="workspace-form" :data-test="`outcome-chip-${outcome}`"
+                v-tooltip="t('core.routePeretashiteEtapDlyaPerehoda')"
+                @pointerdown="beginOutcomeDrag($event, outcome)">
+        {{ outcome }}
+      </UiButton>
     </div>
   </section>
 </template>
@@ -124,7 +124,7 @@ const emit = defineEmits<{
   }];
   change: [document: RouteDraft];
   'choose-place': [nodeId: string];
-  'add-at': [point: NodeCanvasPoint];
+  'add-at': [point: NodeCanvasPoint, selectedNodeId?: string];
 }>();
 
 // Шаг и пределы масштаба: ниже половины натурального размера текст узлов не читается.
@@ -703,5 +703,6 @@ function autoLayout(): void {
   gap: 8px;
   align-items: center;
   padding: 8px;
+  border-top: 1px solid var(--line);
 }
 </style>

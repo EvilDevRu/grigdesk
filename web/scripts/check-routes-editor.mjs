@@ -173,20 +173,17 @@ async function main() {
     await label.focus();
     await label.press('ControlOrMeta+A');
     await page.keyboard.type('Проверено браузером');
-    await pressButton(page.locator('[data-test="node-save-label"]'));
+    await label.press('Control+Enter');
     await page.keyboard.press('ControlOrMeta+s');
     await page.getByText('Сохранено', { exact: true }).waitFor({ timeout: 15_000 });
     report.checks.push('RE-H4-01: клавиатурой создан и сохранён черновик');
 
     for (let opened = 0; opened < 2; opened += 1) {
-      await pressButton(page.getByRole('button', { name: 'Инструкция' }).first());
+      await page.getByRole('button', { name: 'Открыть инструкцию целиком' }).click();
       await page.waitForFunction(async () =>
         (await window.__routesEditorFixture.monacoModels()) === 1,
       undefined, { timeout: 15_000 });
-      await page.evaluate(() => window.__routesEditorFixture.router.push({
-        path: '/routes', query: { ...window.__routesEditorFixture.router.currentRoute.value.query,
-          tab: 'graph' },
-      }));
+      await page.getByRole('button', { name: 'Свойства этапа' }).click();
       await page.waitForFunction(async () =>
         (await window.__routesEditorFixture.monacoModels()) === 0,
       undefined, { timeout: 15_000 });
@@ -335,10 +332,12 @@ async function main() {
     });
     await heavyLabel.press('ControlOrMeta+A');
     await page.keyboard.type('Нагрузочный узел');
-    await pressButton(page.locator('[data-test="node-save-label"]'));
+    await heavyLabel.press('Control+Enter');
+
     const savingRequest = page.waitForRequest((request) => request.url().endsWith(
       `/api/routes/sample/drafts/${heavy.id}`) && request.method() === 'PATCH');
-    await pressButton(page.locator('.route-editor-header button'));
+
+    await pressButton(page.locator('.route-editor-header').getByRole('button', { name: 'Сохранить' }));
     await savingRequest;
     const search = page.locator('[data-test="search-nodes"]');
     const saveInputStart = Date.now();

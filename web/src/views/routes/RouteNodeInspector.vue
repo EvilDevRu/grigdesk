@@ -1,243 +1,244 @@
 <template>
-  <section class="route-node-inspector ui-workspace-section" :aria-label="t('core.routeSvoystvaEtapa')">
+  <section ref="inspector" tabindex="-1" class="route-node-inspector ui-workspace-section"
+           :aria-label="t('core.routeSvoystvaEtapa')">
     <UiPaneHeader>
       <template #title><h3>{{ t('core.routeSvoystvaEtapa') }}</h3></template>
-      <template #meta>{{ node?.label || node?.id || t('core.routeEtapNeNayden') }}</template>
     </UiPaneHeader>
-    <div class="ui-workspace-section__body">
-      <p v-if="node" class="route-node-help"> {{ t('core.routePolyaSKnopkoySohranit') }} </p>
-      <div v-if="node" class="route-node-basics">
-        <UiField :label="t('core.routeNazvanieEtapa')"
-                 :help="t('core.routeNodeInspectorTheNameAppearsOnTheGraph')">
-          <div class="route-node-field-row">
-            <UiInput data-test="node-label" :model-value="pendingLabel"
-                     @update:model-value="pendingLabel = String($event ?? '')" />
-            <UiButton data-context="workspace-form" variant="outline" data-test="node-save-label"
-                      :aria-label="t('core.routeSohranitNazvanieEtapa')" :disabled="pendingLabel === (node.label ?? '')"
-                      @click="saveLabel">{{ t('core.save') }}</UiButton>
-          </div>
-        </UiField>
-        <UiField :label="t('core.taskDescription')"
-                 :help="t('core.routeNodeInspectorAnOptionalNoteForPeopleReading')">
-          <div class="route-node-field-row">
-            <UiInput data-test="node-description" :model-value="pendingDescription"
-                     @update:model-value="pendingDescription = String($event ?? '')" />
-            <UiButton data-context="workspace-form" variant="outline" data-test="node-save-description"
-                      :aria-label="t('core.routeSohranitOpisanie')" :disabled="pendingDescription === (node.description ?? '')"
-                      @click="saveDescription">{{ t('core.save') }}</UiButton>
-          </div>
-        </UiField>
-        <UiField :label="t('core.routeTipEtapa')"
-                 :help="t('core.routeNodeInspectorAnAIAgentFollowsInstructionsA')">
-          <UiSelect data-test="executor-type" :model-value="pendingType ?? node.executor"
-                    @update:model-value="chooseType(String($event ?? ''))">
-            <option value="agent">{{ t('core.routeAgentIi') }}</option>
-            <option value="command">{{ t('core.routeKomandaProekta') }}</option>
-            <option value="gate">{{ t('core.routeReshenieCheloveka') }}</option>
-            <option value="status">{{ t('core.routeStatusRezultata') }}</option>
-          </UiSelect>
-        </UiField>
-      </div>
-      <p v-for="(issue, index) in identityIssues" :key="index" class="bad" role="alert">
-        {{ issue.message }}
+    <div class="route-node-inspector__form ui-workspace-section__body">
+      <p v-if="node?.executor === 'status'" data-test="stage-service-status">
+        {{ t('core.routeStageServiceStatus', { stage: owner?.label || owner?.id || node.owner || '' }) }}
       </p>
-      <div v-if="pendingType && pendingType !== node?.executor" data-test="type-change-preview">
-        <strong>{{ t('core.routePeredSmenoyTipa') }}</strong>
-        <p v-for="(issue, index) in typeChangeIssues" :key="index">{{ issue.message }}</p>
-        <UiButton data-context="workspace-form" variant="ghost" data-test="cancel-type-change" @click="pendingType = null">{{ t('core.cancel') }}</UiButton>
-        <UiButton data-context="workspace-form" variant="ghost" data-test="apply-type-change" :disabled="!typeChangeAllowed"
-                  @click="applyTypeChange">{{ t('core.stageSettingsApply') }}</UiButton>
-      </div>
-      <template v-if="node?.executor === 'gate'">
-        <p>{{ t('core.routeChelovekVybiraetOdobritApproved') }}</p>
-        <p>{{ t('core.routeObnovlyaetStatusy') }} {{ node.emits?.join(', ') || t('core.routeNet') }}</p>
-      </template>
-      <template v-if="node?.executor === 'status'">
-        <UiField :label="t('core.routeKlyuchStatusa')"
-                 :help="t('core.routeNodeInspectorAResultCodeUpdatedByIts')">
-          <UiInput data-test="status-key" :model-value="node.key ?? ''"
-                   @update:model-value="updateStatusKey(String($event ?? ''))" />
+      <template v-else-if="node && executor">
+        <UiField :label="t('core.routeStageName')">
+          <UiInput data-test="node-label" v-model="label" maxlength="500"
+                   @blur="saveLabel" @keydown.ctrl.enter.prevent.stop="saveLabel" />
         </UiField>
-        <UiField :label="t('core.routeEtapVladelets')"
-                 :help="t('core.routeNodeInspectorTheStageWhoseResultThisStatus')">
-          <UiSelect data-test="status-owner" :model-value="node.owner ?? ''"
-                    @update:model-value="updateStatusOwner(String($event ?? ''))">
-            <option v-if="node.owner && !statusOwnerKnown"
-                    :value="node.owner">{{ node.owner }} {{ t('core.routeNedostupen') }}</option>
-            <option v-for="owner in owners" :key="owner.id" :value="owner.id">
-              {{ owner.label || owner.id }}
+        <div class="route-node-inspector__work">
+          <UiField :label="t('core.routeTipEtapa')">
+            <UiSelect data-test="executor-type" :model-value="pendingType || executor"
+                      @update:model-value="chooseType(String($event ?? ''))">
+              <option v-for="(key, id) in stageExecutorKeys" :key="id" :value="id">{{ t(key) }}</option>
+            </UiSelect>
+          </UiField>
+          <RouteStageWorkField v-if="!pendingType" :executor="executor" :value="work" :commands="commands"
+                               @update="changeWork" @commit="saveWork" />
+          <UiButton v-if="!pendingType && executor === 'agent'" data-test="route-open-full-prompt"
+                    class="route-node-inspector__open-prompt" variant="ghost"
+                    data-context="workspace-form" @click="emit('show-prompt')">
+            {{ t('core.routeStageOpenFullPrompt') }}
+          </UiButton>
+          <div v-if="pendingType" data-test="type-change-preview" class="route-node-inspector__work">
+            <strong>{{ t('core.routePeredSmenoyTipa') }}</strong>
+            <p v-for="(issue, index) in typeIssues" :key="index">{{ issue.message }}</p>
+            <RouteStageWorkField v-if="canChangeType" executor="command" :value="pendingCommand"
+                                 :commands="commands" @update="pendingCommand = $event" />
+            <div class="route-node-inspector__actions">
+              <UiButton variant="ghost" data-test="cancel-type-change" @click="pendingType = null">
+                {{ t('core.cancel') }}
+              </UiButton>
+              <UiButton v-if="canChangeType" data-test="apply-type-change" :disabled="!pendingCommand"
+                        @click="saveCommand(pendingCommand, true)">
+                {{ t('core.stageSettingsApply') }}
+              </UiButton>
+            </div>
+          </div>
+        </div>
+        <UiField v-if="executor !== 'gate'" :label="t('core.routeStageRights')">
+          <UiSelect :model-value="rights?.preset ?? ''" data-test="stage-rights"
+                    @update:model-value="changeRights(String($event ?? '') as RightsPreset)">
+            <option v-if="!rights" value="" disabled>{{ t('core.routeStageManualJson') }}</option>
+            <option v-for="(key, id) in rightsKeys" :key="id" :value="id" :disabled="!canUseRights(id)">
+              {{ t(key) }}
             </option>
           </UiSelect>
         </UiField>
-      </template>
-      <UiField v-if="node?.executor === 'command'" :label="t('core.routeKomandaProekta')"
-               :help="t('core.routeNodeInspectorACommandConfiguredInProjectSettings')">
-        <UiSelect data-test="command-id" :model-value="node.commandId ?? ''"
-                  @update:model-value="updateCommand(String($event ?? ''))">
-          <option value="">{{ t('core.routeVyberiteKomandu') }}</option>
-          <option v-if="node.commandId && !commandKnown" :value="node.commandId">
-            {{ node.commandId }} {{ t('core.routeNedostupna') }} </option>
-          <option v-for="command in capabilities?.commands ?? []" :key="command.id"
-                  :value="command.id">{{ command.label }}</option>
-        </UiSelect>
-        <small v-if="node.commandId && !commandKnown" class="bad"> {{ t('core.routeKomandaNedostupnaVProfile') }} </small>
-      </UiField>
-      <details v-if="node" class="route-node-options route-node-technical ui-workspace-disclosure">
-        <summary>{{ t('core.routeTehnicheskieParametry') }}</summary>
-        <div class="ui-workspace-section__body">
-          <UiField :label="t('core.routeIdEtapa')"
-                   :help="t('core.routeNodeInspectorAUniqueStageIDSuchAs')">
-            <div class="route-node-field-row">
-              <UiInput data-test="node-new-id" :model-value="pendingId"
-                       @update:model-value="pendingId = String($event ?? '')" />
-              <UiButton data-context="workspace-form" variant="outline" data-test="node-rename"
-                        :disabled="pendingId === node.id" @click="renameIdentity">{{ t('core.routeIzmenitId') }}</UiButton>
-            </div>
+        <div v-if="executor === 'agent' && rights" class="route-node-inspector__parallel">
+          <UiCheckbox data-test="stage-parallel" :checked="rights.executors > 1" :disabled="!parallelAllowed"
+                      @update:checked="changeCount($event ? 2 : 1)">
+            {{ t('core.routeStageParallel') }}
+          </UiCheckbox>
+          <UiField v-if="rights.executors > 1" :label="t('core.routeStageExecutorCount')">
+            <UiNumberInput data-test="stage-executor-count" :model-value="rights.executors" :min="2" :max="16"
+                           @change="changeExecutorCount" />
           </UiField>
-          <UiField v-if="node.executor !== 'status'" :label="t('core.routeKlyuchZapuska')"
-                   :help="t('core.routeNodeInspectorTheLaunchKeyLinksAStage')">
-            <div class="route-node-field-row">
-              <UiInput data-test="node-run-key" :model-value="pendingRunKey"
-                       @update:model-value="pendingRunKey = String($event ?? '')" />
-              <UiButton data-context="workspace-form" variant="outline" data-test="node-save-run-key"
-                        :aria-label="t('core.routeSohranitKlyuchZapuska')"
-                        :disabled="pendingRunKey === (node.runKey ?? node.key ?? '')"
-                        @click="saveRunKey">{{ t('core.save') }}</UiButton>
-            </div>
-          </UiField>
-          <div v-if="node.emits?.length" class="route-node-identity__emits">
-            <span>{{ t('core.routeStatusyKotoryeObnovlyaetEtot') }}</span>
-            <div v-for="statusId in node.emits" :key="statusId">
-              {{ statusId }}
-              <UiButton data-context="workspace-form" variant="ghost"
-                        :data-test="`node-remove-emit-${statusId}`"
-                        @click="removeEmit(statusId)">{{ t('core.routeUbratSsylku') }}</UiButton>
-            </div>
-          </div>
         </div>
-      </details>
-      <details v-if="node && (node.executor === 'agent' || node.executor === 'command')"
-               class="route-node-options ui-workspace-disclosure">
-        <summary>{{ t('core.routePravaOgranicheniyaIPovtory') }}</summary>
-        <div class="ui-workspace-section__body">
-          <RoutePolicyFields v-if="node.policy && node.fanout" :policy="node.policy"
-                             :fanout="node.fanout" :capabilities="capabilities"
-                             @update:policy="updateNode('policy', $event)"
-                             @update:fanout="updateNode('fanout', $event)" />
-          <RouteRetryFields v-if="node.retry" :retry="node.retry" :capabilities="capabilities"
-                            @update:retry="updateNode('retry', $event)" />
-        </div>
-      </details>
-      <details v-if="node && node.executor !== 'status'" class="route-node-options ui-workspace-disclosure">
-        <summary>{{ t('core.routeIspolnitelIModelIz') }}</summary>
-        <div class="ui-workspace-section__body">
-          <p class="route-node-help">{{ t('core.routeEtiParametryZadayutsyaV') }}</p>
-          <UiLoadingState v-if="policyLoading" :label="t('core.routeChitayuPolitikuZapuska')" variant="document" >
-            <UiSkeletonLayout layout="text" :header="false" />
-          </UiLoadingState>
-          <p v-else-if="!effectivePolicy" class="muted">{{ t('core.routePolitikaZapuskaNedostupna') }}</p>
-          <template v-else>
-            <p>{{ t('core.routeOsnovnoyIspolnitel') }} {{ effectivePolicy.primary || t('core.routeNeUkazan') }}</p>
-            <p>{{ t('core.routeRezervnye') }} {{ effectivePolicy.failover.join(', ') || t('core.routeNeUkazany') }}</p>
-            <p>{{ t('core.routeIstochnik') }} {{ effectivePolicy.source }}</p>
-            <div v-for="(model, provider) in effectivePolicy.models" :key="provider">
-              {{ provider }}: {{ model?.exact || model?.family || t('core.routeModelNedostupna') }} {{ t('core.routeEffort') }} {{ model?.effort || t('core.unavailable') }}
-            </div>
+        <p v-if="executor === 'agent' && node.policy?.filesystem !== 'state-only'" class="muted">
+          {{ t('core.routeStageParallelWarning') }}
+        </p>
+        <p v-if="loopStage" data-test="stage-loop-failure" class="muted">
+          {{ t('core.routeStageLoopFailure') }}
+        </p>
+        <UiField v-else :label="t('core.routeStageFailure')">
+          <UiSelect data-test="stage-failure" :model-value="failure?.preset ?? ''"
+                    @update:model-value="changeFailure(String($event ?? '') as FailurePreset)">
+            <option v-if="!failure" value="" disabled>{{ t('core.routeStageManualJson') }}</option>
+            <option value="ask">{{ t('core.routeStageFailureAsk') }}</option>
+            <option value="return" :disabled="!returnTargets.length">
+              {{ t('core.routeStageFailureReturn') }}
+            </option>
+            <option v-if="executor === 'agent'" value="self-fix" :disabled="!selfFixAllowed">
+              {{ t('core.routeStageFailureSelfFix') }}
+            </option>
+            <option value="stop">{{ t('core.routeOstanovit') }}</option>
+          </UiSelect>
+        </UiField>
+        <UiField v-if="!loopStage && failure?.preset === 'return'" :label="t('core.routeStageReturnTarget')">
+          <UiSelect data-test="stage-failure-target" :model-value="failure.targetId"
+                    @update:model-value="changeFailure('return', String($event ?? ''))">
+            <option v-for="target in returnTargets" :key="target.id" :value="target.id">
+              {{ target.label || target.id }}
+            </option>
+          </UiSelect>
+        </UiField>
+        <p v-if="issue" role="alert" class="bad">{{ issue }}</p>
+        <UiDisclosureButton v-model:open="detailsOpen" :controls="detailsId" data-test="stage-details">
+          {{ t('core.routeStageDetails') }}
+        </UiDisclosureButton>
+        <div v-if="detailsOpen" :id="detailsId" class="route-node-inspector__work">
+          <RouteTransitionInspector :document="document" :scope="scope" :node-id="nodeId"
+                                    @change="emit('change', $event)" />
+          <template v-if="executor === 'agent'">
+            <strong>{{ t('core.routeStageExecutorModel') }}</strong>
+            <p v-if="rights && rights.executors > 1">
+              {{ t('core.routeStageExecutorCountInfo', { count: rights.executors }) }}
+            </p>
+            <UiLoadingState v-if="policyLoading" :label="t('core.routeChitayuPolitikuZapuska')"
+                            variant="document">
+              <UiSkeletonLayout layout="text" :header="false" />
+            </UiLoadingState>
+            <p v-else-if="!effectivePolicy" class="muted">{{ t('core.routePolitikaZapuskaNedostupna') }}</p>
+            <template v-else>
+              <p>
+                {{ t('core.routeStagePrimary', { executor: effectivePolicy.primary || t('core.routeNeUkazan') }) }}
+              </p>
+              <p v-if="effectivePolicy.failover.length">
+                {{ t('core.routeStageFailover', { executors: effectivePolicy.failover.join(', ') }) }}
+              </p>
+              <p v-for="(model, provider) in effectivePolicy.models" :key="provider">
+                {{ t('core.routeStageModelInfo', { provider,
+                  model: model?.exact || model?.family || t('core.routeModelNedostupna'),
+                  effort: model?.effort || t('core.unavailable') }) }}
+              </p>
+            </template>
           </template>
         </div>
-      </details>
+      </template>
+      <p v-else>{{ t('core.routeEtapNeNayden') }}</p>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { UiSkeletonLayout, t } from '../../ui';
+import { computed, nextTick, onUnmounted, ref, useId, watch } from 'vue';
 
-import { computed, onUnmounted, ref, watch } from 'vue';
 import type {
-  DraftNode,
-  RouteFanout,
-  RoutePolicy,
-  RouteRetry,
-} from '../../../../shared/pipeline/routeDefinition.ts';
-import type {
-  RouteDraft, RouteEditorInfo, RouteEffectivePolicy,
+  RouteDraft, RouteEditorInfo, RouteEffectivePolicy, RouteEditorIssue,
 } from '../../../../shared/pipeline/routesEditorContracts.ts';
-import type { NewExecutor, RouteCommandIssue, RouteCommandResult,
-  RouteCommandScope } from './routeCommands.ts';
-import { changeNodeExecutor, renameNode, setNodeLabel, setNodeDescription,
-  setNodeRunKey, removeEmitReference } from './routeCommands.ts';
-import {
-  UiButton,
-  UiField,
-  UiInput,
-  UiPaneHeader,
-  UiSelect,
-  UiLoadingState,
-} from '../../ui';
 import { routesApi } from '../../shared/routesApi.ts';
-import RoutePolicyFields from './RoutePolicyFields.vue';
-import RouteRetryFields from './RouteRetryFields.vue';
+import {
+  UiButton, UiCheckbox, UiDisclosureButton, UiField, UiInput, UiLoadingState,
+  UiNumberInput, UiPaneHeader, UiSelect, UiSkeletonLayout, t,
+} from '../../ui';
+import { plainRouteValue } from './routeCanvasGeometry.ts';
+import {
+  changeNodeExecutor, routeStageOrder, setNodeDescription, setNodeLabel, setStageCommand,
+  setStageFailure, setStageInstruction, setStageRights, stageInstruction, stageReturnTargets,
+} from './routeCommands.ts';
+import type { RouteCommandResult, RouteCommandScope } from './routeCommands.ts';
+import { stageExecutorKeys } from './routeLabels.ts';
+import type { StageExecutor } from './routeLabels.ts';
+import { stageFailureManagedByLoop, stageFailurePreset, stageRightsFields, stageRightsPreset }
+  from './routeNodePresets.ts';
+import type { FailurePreset, RightsPreset } from './routeNodePresets.ts';
+import RouteStageWorkField from './RouteStageWorkField.vue';
+import RouteTransitionInspector from './RouteTransitionInspector.vue';
 
 const props = defineProps<{
   document: RouteDraft;
   scope: RouteCommandScope;
   nodeId: string;
   capabilities: RouteEditorInfo['capabilities'] | null;
+  focusedIssue?: RouteEditorIssue | null;
 }>();
-const emit = defineEmits<{ change: [document: RouteDraft];
-  'select-node': [value: { scope: RouteCommandScope; nodeId: string }] }>();
-const pendingType = ref<NewExecutor | null>(null);
-const pendingId = ref('');
-const pendingLabel = ref('');
-const pendingDescription = ref('');
-const pendingRunKey = ref('');
-const identityIssues = ref<RouteCommandIssue[]>([]);
+const emit = defineEmits<{
+  change: [document: RouteDraft];
+  'show-prompt': [];
+}>();
+
+const rightsKeys = {
+  read: 'core.routeStageRightsOnlyRead',
+  write: 'core.routeStageRightsCanWrite',
+  stand: 'core.routeStageRightsStand',
+} as const;
+
+const detailsId = useId();
+const inspector = ref<HTMLElement | null>(null);
+const detailsOpen = ref(false);
+const label = ref<string | null>('');
+const work = ref('');
+const pendingType = ref<StageExecutor | null>(null);
+const pendingCommand = ref('');
+const issue = ref('');
 const effectivePolicy = ref<RouteEffectivePolicy | null>(null);
 const policyLoading = ref(false);
 let policyRequest = 0;
-const node = computed(() => props.scope.kind === 'bootstrap'
-  ? props.document.bootstrap.nodes.find((item) => item.id === props.nodeId)
-  : props.document.routes[props.scope.routeId]?.route.nodes.find((item) => item.id === props.nodeId));
-const owners = computed(() => {
-  const machine = props.scope.kind === 'bootstrap'
-    ? props.document.bootstrap : props.document.routes[props.scope.routeId]?.route;
 
-  return machine?.nodes.filter((item) => item.executor !== 'status') ?? [];
-});
-const statusOwnerKnown = computed(() => owners.value.some((owner) =>
-  owner.id === node.value?.owner));
-const commandKnown = computed(() => Boolean(props.capabilities?.commands.some((command) =>
-  command.id === node.value?.commandId)));
-const typeChangeIssues = computed(() => {
-  if (!pendingType.value || !node.value) {
-    return [];
+const machine = computed(() => props.scope.kind === 'bootstrap'
+  ? props.document.bootstrap : props.document.routes[props.scope.routeId]?.route);
+const node = computed(() => machine.value?.nodes.find((item) => item.id === props.nodeId));
+const owner = computed(() => machine.value?.nodes.find((item) => item.id === node.value?.owner));
+const executor = computed(() => node.value && Object.hasOwn(stageExecutorKeys, node.value.executor)
+  ? node.value.executor as StageExecutor : null);
+const commands = computed(() =>
+  props.capabilities?.commands.filter((command) => command.filesystem.length) ?? []);
+const rights = computed(() => stageRightsPreset(node.value?.policy, node.value?.fanout));
+const loopStage = computed(() => stageFailureManagedByLoop(machine.value?.loop, props.nodeId));
+const failure = computed(() => node.value && machine.value
+  ? stageFailurePreset(node.value, routeStageOrder(machine.value)) : null);
+const returnTargets = computed(() => machine.value && (!machine.value.loop || executor.value === 'gate')
+  ? stageReturnTargets(machine.value, props.nodeId) : []);
+const parallelAllowed = computed(() => node.value?.policy?.filesystem === 'state-only');
+const selfFixAllowed = computed(() => !machine.value?.loop && executor.value === 'agent'
+  && node.value?.policy?.filesystem === 'workspace-write' && Boolean(node.value.retry));
+const currentLabel = computed(() => node.value?.label ?? '');
+const currentWork = computed(() => {
+  if (executor.value === 'command') {
+    return node.value?.commandId ?? '';
+  }
+  if (executor.value === 'gate') {
+    return node.value?.description ?? '';
   }
 
-  const plain = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
-
-  return changeNodeExecutor(plain, props.scope, props.nodeId, pendingType.value, false).issues;
+  return stageInstruction(props.document, props.scope, props.nodeId);
 });
-const typeChangeAllowed = computed(() => !typeChangeIssues.value.some((issue) =>
-  issue.code === 'executor_change_unavailable' || issue.code === 'owner_required'));
+const typeIssues = computed(() => pendingType.value
+  ? changeNodeExecutor(plainRouteValue(props.document), props.scope, props.nodeId, pendingType.value).issues
+  : []);
+const canChangeType = computed(() => pendingType.value === 'command'
+  && !typeIssues.value.some((item) =>
+    item.code === 'executor_change_unavailable' || item.code === 'node_missing'));
 
-// Новая оболочка scope при перерисовке не означает смену этапа.
-// Сравниваем ключи отдельно, чтобы навигация не стирала неприменённый ввод.
-watch([() => props.scope.kind, () => props.scope.kind === 'route' ? props.scope.routeId : '',
-  () => props.nodeId], () => {
-  pendingId.value = node.value?.id ?? '';
-  pendingLabel.value = node.value?.label ?? '';
-  pendingDescription.value = node.value?.description ?? '';
-  pendingRunKey.value = node.value?.runKey ?? node.value?.key ?? '';
-  identityIssues.value = [];
+watch([() => props.document.id, () => props.scope.kind,
+  () => props.scope.kind === 'route' ? props.scope.routeId : '', () => props.nodeId], () => {
+  label.value = currentLabel.value;
+  work.value = currentWork.value;
+  pendingType.value = null;
+  detailsOpen.value = false;
+  issue.value = '';
 }, { immediate: true });
+watch(currentLabel, (value) => {
+  label.value = value;
+});
+watch(currentWork, (value) => {
+  work.value = value;
+});
 
 /**
- * Передаёт результат изменения идентичности узла и его проблемы.
- * Инспектор применяет правку к копии полного черновика.
+ * Передаёт полный снимок в общую историю черновика.
+ * Ошибка команды остаётся рядом с редактируемым полем.
  */
-function applyIdentity(result: RouteCommandResult, input: RouteDraft): boolean {
-  identityIssues.value = result.issues;
+function apply(result: RouteCommandResult, input: RouteDraft): boolean {
+  issue.value = result.issues[0]?.message ?? '';
 
   if (result.draft === input) {
     return false;
@@ -248,221 +249,219 @@ function applyIdentity(result: RouteCommandResult, input: RouteDraft): boolean {
   return true;
 }
 
-function renameIdentity(): void {
-  const input = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
+function saveLabel(): void {
+  const name = label.value ?? '';
 
-  if (applyIdentity(renameNode(input, props.scope, props.nodeId, pendingId.value.trim()), input)) {
-    emit('select-node', { scope: props.scope, nodeId: pendingId.value.trim() });
+  if (name !== currentLabel.value) {
+    const input = plainRouteValue(props.document);
+
+    apply(setNodeLabel(input, props.scope, props.nodeId, name), input);
   }
 }
 
-function saveLabel(): void {
-  const input = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
-
-  applyIdentity(setNodeLabel(input, props.scope, props.nodeId, pendingLabel.value), input);
+function chooseType(value: string): void {
+  pendingCommand.value = '';
+  pendingType.value = value !== executor.value && Object.hasOwn(stageExecutorKeys, value)
+    ? value as StageExecutor : null;
 }
 
-function saveDescription(): void {
-  const input = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
+/**
+ * Команда выбирается только из актуальных возможностей профиля.
+ * При подтверждении смены типа выбор и последствия дают один шаг истории.
+ */
+function saveCommand(id: string, changeType = false): void {
+  const command = commands.value.find((item) => item.id === id);
 
-  applyIdentity(setNodeDescription(input, props.scope, props.nodeId,
-    pendingDescription.value), input);
+  if (!command || (!changeType && id === currentWork.value)) {
+    return;
+  }
+
+  const input = plainRouteValue(props.document);
+
+  if (apply(setStageCommand(input, props.scope, props.nodeId, command, changeType), input)) {
+    pendingType.value = null;
+  }
 }
 
-function saveRunKey(): void {
-  const input = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
-
-  applyIdentity(setNodeRunKey(input, props.scope, props.nodeId, pendingRunKey.value.trim()), input);
+function changeWork(value: string): void {
+  if (executor.value === 'command') {
+    saveCommand(value);
+  } else {
+    work.value = value;
+  }
 }
 
-function removeEmit(statusId: string): void {
-  const input = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
+/**
+ * Применяет текст при выходе из поля или с клавиатуры.
+ * Команды сохраняются сразу и не используют локальный текстовый буфер.
+ */
+function saveWork(): void {
+  if (work.value === currentWork.value || pendingType.value || executor.value === 'command') {
+    return;
+  }
 
-  applyIdentity(removeEmitReference(input, props.scope, props.nodeId, statusId), input);
+  const input = plainRouteValue(props.document);
+  const result = executor.value === 'gate'
+    ? setNodeDescription(input, props.scope, props.nodeId, work.value)
+    : setStageInstruction(input, props.scope, props.nodeId, work.value);
+
+  apply(result, input);
 }
 
-watch(() => [props.document.profile, node.value?.runKey], async ([profile, runKey]) => {
+/**
+ * Согласует права с наличием файловой политики и выбранной команды.
+ * Режим стенда использует браузер и доступен только агенту.
+ */
+function canUseRights(preset: RightsPreset): boolean {
+  const { policy } = stageRightsFields(preset);
+
+  if (executor.value === 'command') {
+    const command = commands.value.find((item) => item.id === node.value?.commandId);
+
+    return preset !== 'stand' && Boolean(command?.filesystem.includes(policy.filesystem));
+  }
+
+  return !props.capabilities || (props.capabilities.filesystem.includes(policy.filesystem)
+    && (preset !== 'stand' || props.capabilities.timeoutClasses.includes('browser')));
+}
+
+function changeRights(preset: RightsPreset, executors = rights.value?.executors ?? 1): void {
+  if (!canUseRights(preset) || (rights.value?.preset === preset && rights.value.executors === executors)) {
+    return;
+  }
+
+  const input = plainRouteValue(props.document);
+
+  apply(setStageRights(input, props.scope, props.nodeId, { preset, executors }), input);
+}
+
+function changeCount(count: number): void {
+  if (rights.value && parallelAllowed.value) {
+    changeRights(rights.value.preset, count);
+  }
+}
+
+function changeExecutorCount(event: Event): void {
+  const value = Number((event.target as HTMLInputElement).value);
+
+  if (value >= 2 && value <= 16) {
+    changeCount(value);
+  }
+}
+
+/**
+ * Сразу задаёт ближайшую цель при выборе возврата.
+ * Конкретную более раннюю цель можно выбрать в соседнем поле.
+ */
+function changeFailure(preset: FailurePreset, targetId = returnTargets.value[0]?.id): void {
+  const input = plainRouteValue(props.document);
+
+  apply(setStageFailure(input, props.scope, props.nodeId, { preset, targetId }), input);
+}
+
+/**
+ * Сопоставляет путь отчёта проверки с видимым контролом текущего этапа.
+ * Переход по исходу раскрывает подробности перед переводом фокуса.
+ */
+async function focusIssue(issue?: RouteEditorIssue | null): Promise<void> {
+  if (issue?.nodeId !== props.nodeId || issue.scope !== props.scope.kind
+    || (props.scope.kind === 'route' && issue.routeId !== props.scope.routeId)) {
+    return;
+  }
+
+  const parts = issue.path.split('/');
+  const fieldIndex = parts.indexOf('nodes') + 2;
+  const field = parts[fieldIndex] ?? '';
+  const outcome = parts[fieldIndex + 1];
+  const fields = new Map([
+    ['label', 'node-label'],
+    ['description', 'stage-work-text'],
+    ['commandId', 'stage-work-command'],
+    ['executor', 'executor-type'],
+    ['policy', 'stage-rights'],
+    ['fanout', 'stage-rights'],
+    ['retry', 'stage-failure'],
+    ['onFailure', 'stage-failure'],
+  ]);
+  const transition = (field === 'on' || field === 'onFailure') && outcome;
+  const controlId = transition ? `action-${field}-${outcome}` : fields.get(field);
+
+  if (transition) {
+    detailsOpen.value = true;
+  }
+
+  await nextTick();
+
+  if (props.focusedIssue !== issue || props.nodeId !== issue.nodeId || !inspector.value) {
+    return;
+  }
+
+  const controls = inspector.value.querySelectorAll<HTMLElement>('[data-test]:not([hidden])');
+  const control = [...controls].find((element) => element.dataset.test === controlId);
+
+  (control ?? inspector.value).focus();
+}
+
+watch([() => props.focusedIssue, () => props.nodeId], ([issue]) => void focusIssue(issue), {
+  immediate: true,
+});
+
+/**
+ * Читает эффективную модель только при раскрытии подробностей.
+ * Старый ответ не попадёт в карточку другого этапа.
+ */
+async function loadPolicy(profile: string, runKey?: string): Promise<void> {
   const request = ++policyRequest;
 
   effectivePolicy.value = null;
-  policyLoading.value = Boolean(profile && runKey);
+  policyLoading.value = Boolean(runKey);
 
-  if (!profile || !runKey) {
+  if (!runKey) {
     return;
   }
 
   try {
-    const value = await routesApi.effectivePolicy(profile, runKey);
+    const result = await routesApi.effectivePolicy(profile, runKey);
 
-    if (request === policyRequest && value?.runKey === runKey) {
-      effectivePolicy.value = value;
+    if (request === policyRequest && result?.runKey === runKey) {
+      effectivePolicy.value = result;
     }
   } catch {
-    // Недоступность reader не делает черновик и его форму недоступными.
+    // Недоступность политики оставляет форму этапа доступной.
   } finally {
     if (request === policyRequest) {
       policyLoading.value = false;
     }
   }
-}, { immediate: true });
+}
+
+watch([() => props.document.profile, () => detailsOpen.value ? node.value?.runKey : undefined],
+  ([profile, runKey]) => void loadPolicy(profile, runKey));
 onUnmounted(() => {
-   policyRequest += 1;
+  policyRequest += 1;
 });
-
-/**
- * Выбирает новый тип исполнителя для последующего подтверждения.
- * Инспектор применяет правку к копии полного черновика.
- */
-function chooseType(value: string): void {
-  if (!['agent', 'command', 'gate', 'status'].includes(value)) {
-    return;
-  }
-
-  pendingType.value = value === node.value?.executor ? null : value as NewExecutor;
-}
-
-/**
- * Меняет исполнителя после проверки потери несовместимых полей.
- * Инспектор применяет правку к копии полного черновика.
- */
-function applyTypeChange(): void {
-  if (!pendingType.value || !typeChangeAllowed.value) {
-    return;
-  }
-
-  const plain = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
-  const result = changeNodeExecutor(plain, props.scope, props.nodeId, pendingType.value, true);
-
-  if (result.draft !== plain) {
-    emit('change', result.draft);
-  }
-
-  pendingType.value = null;
-}
-
-/**
- * Изменяет политику, fanout или повтор выбранного узла.
- * Инспектор применяет правку к копии полного черновика.
- */
-function updateNode(key: 'policy' | 'fanout' | 'retry', value: DraftNode[typeof key]): void {
-  const copy = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
-  const machine = props.scope.kind === 'bootstrap'
-    ? copy.bootstrap : copy.routes[props.scope.routeId]?.route;
-  const target = machine?.nodes.find((item) => item.id === props.nodeId);
-
-  if (!target) {
-    return;
-  }
-  if (key === 'policy') {
-    target.policy = value as RoutePolicy;
-  }
-  else if (key === 'fanout') {
-    target.fanout = value as RouteFanout;
-  }
-  else {
-    target.retry = value as RouteRetry;
-  }
-
-  emit('change', copy);
-}
-
-/**
- * Выбирает только команду, объявленную возможностями профиля.
- * Инспектор применяет правку к копии полного черновика.
- */
-function updateCommand(commandId: string): void {
-  if (commandId && !props.capabilities?.commands.some((command) => command.id === commandId)) {
-    return;
-  }
-
-  const copy = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
-  const machine = props.scope.kind === 'bootstrap'
-    ? copy.bootstrap : copy.routes[props.scope.routeId]?.route;
-  const target = machine?.nodes.find((item) => item.id === props.nodeId);
-
-  if (!target || target.executor !== 'command') {
-    return;
-  }
-
-  target.commandId = commandId;
-  emit('change', copy);
-}
-
-/**
- * Меняет статус, который публикует выбранный узел.
- * Инспектор применяет правку к копии полного черновика.
- */
-function updateStatusKey(key: string): void {
-  const copy = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
-  const machine = props.scope.kind === 'bootstrap'
-    ? copy.bootstrap : copy.routes[props.scope.routeId]?.route;
-  const status = machine?.nodes.find((item) => item.id === props.nodeId);
-
-  if (!status || status.executor !== 'status') {
-    return;
-  }
-
-  status.key = key;
-  emit('change', copy);
-}
-
-/**
- * Назначает владельца результата status.
- * Инспектор применяет правку к копии полного черновика.
- */
-function updateStatusOwner(ownerId: string): void {
-  const copy = JSON.parse(JSON.stringify(props.document)) as RouteDraft;
-  const machine = props.scope.kind === 'bootstrap'
-    ? copy.bootstrap : copy.routes[props.scope.routeId]?.route;
-  const status = machine?.nodes.find((item) => item.id === props.nodeId);
-  const owner = machine?.nodes.find((item) => item.id === ownerId && item.executor !== 'status');
-
-  if (!status || status.executor !== 'status' || !owner) {
-    return;
-  }
-
-  const previous = machine?.nodes.find((item) => item.id === status.owner);
-
-  if (previous) {
-    previous.emits = (previous.emits ?? []).filter((id) => id !== status.id);
-  }
-
-  owner.emits = [...new Set([...(owner.emits ?? []), status.id])];
-  status.owner = owner.id;
-  status.phase = owner.phase;
-  emit('change', copy);
-}
 </script>
 
 <style scoped>
-.route-node-basics {
+.route-node-inspector__form,
+.route-node-inspector__work,
+.route-node-inspector__parallel {
   display: grid;
-  gap: 10px;
+  gap: 12px;
 }
 
-.route-node-field-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+.route-node-inspector__form > p,
+.route-node-inspector__work > p {
+  margin: 0;
+}
+
+.route-node-inspector__open-prompt {
+  justify-self: start;
+}
+
+.route-node-inspector__actions {
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
-
-.route-node-help {
-  margin: 0;
-  color: var(--ink-mid);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.route-node-identity__emits {
-  display: grid;
-  gap: 4px;
-  grid-column: 1 / -1;
-}
-
-.route-node-inspector {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 </style>

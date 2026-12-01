@@ -6,7 +6,7 @@ import { pathToFileURL } from 'node:url';
 
 import { parseRouteEditorInfo } from '../../shared/pipeline/routesEditorContracts.ts';
 import {
-  insertRole, requireWizardCommands, sampleDirectory, seedDraft, serverFixture, validateDraftThroughApi,
+  addAfter, sampleDirectory, seedDraft, serverFixture, validateDraftThroughApi,
 } from '../fixtures/routes-stage-wizard.mjs';
 import { compileModule, webFile } from '../web/helpers/compile-vue.js';
 
@@ -104,34 +104,26 @@ test('SW-S2: API отдаёт только роли поставляемого �
   assert.deepEqual(parseRouteEditorInfo(editor.json()), editor.json(), 'Старый DTO не расширен');
 });
 
-test('SW-S3: каждая роль даёт валидный полный черновик', async (t) => {
+test('Добавленные в редакторе этапы проходят серверную валидацию', async (t) => {
   const commands = await compileModule(webFile('src/views/routes/routeCommands.ts'));
-
-  requireWizardCommands(commands);
-
   const { app } = await serverFixture(t);
+  const stages = [
+    { executor: 'agent', work: 'Проверь контракт' },
+    { executor: 'command', work: 'verify' },
+    { executor: 'gate', work: 'Можно продолжать?' },
+  ];
 
-  for (const role of ['review', 'tests', 'browser', 'human', 'command', 'custom']) {
+  for (const stage of stages) {
     const draft = await seedDraft({ minimal: true });
     const before = structuredClone(draft);
-    const result = await insertRole(commands, draft, role, 'build', {
-      description: 'Проверь контракт', returnTargetId: 'build',
-    });
+    const result = addAfter(commands, draft, 'build', { ...stage, returnTargetId: 'build' });
 
-    assert.deepEqual(result.issues, [], role);
+    assert.deepEqual(result.issues, [], stage.executor);
     assert.deepEqual(result.draft.routes.small, before.routes.small);
     assert.deepEqual(result.draft.routes.debug, before.routes.debug);
     assert.deepEqual(draft, before);
-    assert.deepEqual((await validateDraftThroughApi(app, result.draft)).issues, [], role);
+    assert.deepEqual((await validateDraftThroughApi(app, result.draft)).issues, [], stage.executor);
   }
-
-  const full = await seedDraft();
-  const review = await insertRole(commands, full, 'review', 'build');
-  const human = await insertRole(commands, review.draft, 'human', review.createdNodeIds[0]);
-
-  assert.deepEqual(review.issues, []);
-  assert.deepEqual(human.issues, []);
-  assert.deepEqual((await validateDraftThroughApi(app, human.draft)).issues, []);
 });
 
 test('SW-S4: каталог ролей строится в режиме собранного сервера', async (t) => {
