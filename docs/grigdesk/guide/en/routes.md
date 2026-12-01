@@ -17,8 +17,8 @@ Route scripts remain in the selected profile; explicitly configured external pat
 2. Click Add stage or click an empty area of the graph. Choose one of the three
    labelled icons, enter what the stage does and turn on return if needed.
 3. Select a stage to refine its name, instruction, permissions and response to a problem.
-4. Validate and resolve connectivity, input and executor-availability errors.
-5. Publish the verified revision and check the new-run form proposes it.
+4. Click Publish. Fix any issues the editor reports and try again.
+5. Review the summary, optionally describe what changed, then confirm publication.
 
 ## Visual editor
 
@@ -52,6 +52,23 @@ Dragging a node changes its position. Use the stage list to change execution ord
 Escape cancels a drag. To connect stages, drag an outcome from below the graph onto a different node or
 use Connections. Auto-arrange restores the automatic layout. The original draft retains
 its coordinates. A new copy of a published catalog starts with automatic layout.
+
+## Publishing and history
+
+Check shows issues ahead of time. Publishing is available once the selected draft
+has loaded. In the summary, a plus marks additions, a minus
+marks removals, and a pencil marks edits. Show details opens the field comparison.
+If the response is lost after confirmation, click Check result. In Past versions, view or
+compare published versions or create a draft from one. Restore this version shows its hash
+in the confirmation and selects that catalog for future runs.
+Available comments come from receipts received in the current client session.
+
+When a newer catalog is available, Move my changes opens the rebase dialog. More
+contains JSON mode, export and import, and Set the editor as the source for a file-based
+source. Apply JSON edits before changing the source.
+
+Full manual verification of graph gestures and recovery after a lost network response
+are separate checks. Automated tests cover loss of the response.
 
 ## From the terminal
 

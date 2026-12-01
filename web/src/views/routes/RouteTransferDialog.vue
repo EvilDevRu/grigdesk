@@ -1,69 +1,99 @@
 <template>
   <section class="route-transfer">
-    <h3>{{ t('core.routeEksportIImportJson') }}</h3>
     <p class="muted">{{ t('core.routeKomplektSoderzhitMarshrutyRazvedku') }}</p>
-    <div class="route-transfer__row">
-      <label>{{ t('core.routeEksportirovat') }} <UiSelect v-model="exportRouteId" data-test="transfer-export-scope">
-          <option value="">{{ t('core.routeVesKatalog') }}</option>
-          <option v-for="routeId in routeIds" :key="routeId" :value="routeId"> {{ t('core.routeTolko') }} {{ routeId }}
-          </option>
-        </UiSelect>
-      </label>
-      <UiButton data-test="transfer-export" :disabled="busy || dirty" @click="exportFile"> {{ t('core.routeSkachatJson') }} </UiButton>
-    </div>
-    <div class="route-transfer__row">
-      <UiFilePicker accept=".json,application/json" :label="t('core.routeVybratJsonKomplekt')"
-                    :busy="busy" @change="readFiles" @reset="clearFile" />
-    </div>
-    <p v-if="error" class="bad" role="alert">{{ error }}</p>
-    <template v-if="bundle">
-      <p>{{ t('core.routeIshodnyyProekt') }} <strong>{{ bundle.sourceProfile }}</strong> {{ t('core.routeMarshruty2') }} {{ Object.keys(bundle.content.routes).join(', ') || t('core.routeNet') }}</p>
-      <p v-if="bundle.dependencies.length" class="bad" data-test="transfer-dependencies"> {{ t('core.routeVneshnieZavisimosti') }} {{ bundle.dependencies.join(', ') }}{{ t('core.routeIhNuzhnoRazreshitV') }} </p>
+    <section class="route-transfer__section">
+      <h3>
+        <RouteDialogIcon name="download" />
+        {{ t('core.routeEksportirovat') }}
+      </h3>
       <div class="route-transfer__row">
-        <label>{{ t('core.routeTselevoyProekt') }}
-          <UiSelect v-model="targetProfile" data-test="transfer-target-profile" :disabled="!profiles.length">
-            <option value="" disabled>{{ t('core.taskFormChooseProject') }}</option>
-            <option v-for="profile in profiles" :key="profile" :value="profile">
-              {{ profile }}
+        <UiField :label="t('core.routeTransferExportScope')">
+          <UiSelect v-model="exportRouteId" data-test="transfer-export-scope">
+            <option value="">{{ t('core.routeVesKatalog') }}</option>
+            <option v-for="routeId in routeIds" :key="routeId" :value="routeId">
+              {{ t('core.routeTolko') }} {{ routeId }}
             </option>
           </UiSelect>
-        </label>
-        <label>{{ t('core.routeNazvanieNovogoChernovika') }} <UiInput v-model="title" data-test="transfer-title" />
-        </label>
-        <label>{{ t('core.routeSposobImporta') }} <UiSelect v-model="importMode" data-test="transfer-import-mode">
-            <option value="new">{{ t('core.routeSozdatNovyyChernovik') }}</option>
-            <option v-if="singleRoute && document.state === 'editing'
-                      && targetProfile === document.profile"
-                    value="add">{{ t('core.routeDobavitVOtkrytyyChernovik') }}</option>
-          </UiSelect>
-        </label>
+        </UiField>
+        <UiButton data-test="transfer-export" :disabled="busy || dirty" @click="exportFile">
+          {{ t('core.routeSkachatJson') }}
+        </UiButton>
       </div>
-      <div v-if="importMode === 'add' && collision" class="route-transfer__row">
-        <p>{{ t('core.routeMarshrut') }} {{ importedRouteId }} {{ t('core.routeUzheEstVChernovike') }}</p>
-        <label>{{ t('core.routeSovpavshiyId') }} <UiSelect v-model="collisionChoice" data-test="transfer-collision">
-            <option value="cancel">{{ t('core.routeOtmenitImport') }}</option>
-            <option value="replace">{{ t('core.routeZamenitMarshrut') }}</option>
-            <option value="rename">{{ t('core.routePereimenovatImportiruemyy') }}</option>
-          </UiSelect>
-        </label>
-        <label v-if="collisionChoice === 'rename'">{{ t('core.routeNovyyId') }} <UiInput v-model="newRouteId" data-test="transfer-new-id" />
-        </label>
-      </div>
-      <UiButton data-test="transfer-import" :disabled="!canImport" @click="importFile"> {{ t('core.routeImportirovat') }} </UiButton>
-    </template>
-    <template v-if="result">
-      <p v-if="result.cancelled">{{ t('core.routeImportOtmenenChernovikNe') }}</p>
-      <p v-else>{{ t('core.routeChernovikSohranenReviziya') }} {{ result.draft.revision }}.</p>
-      <p v-if="result.unresolvedDependencies.length" class="bad"> {{ t('core.routeNerazreshennyeSsylki') }} {{ result.unresolvedDependencies.join(', ') }}.
-      </p>
-      <ul v-if="result.issues.length">
-        <li v-for="(issue, index) in result.issues" :key="index">
-          {{ issue.message }}
-        </li>
-      </ul>
-      <UiButton v-if="!result.cancelled && importMode === 'new'"
-                data-test="transfer-open" @click="openImported"> {{ t('core.routeOtkrytNovyyChernovik') }} </UiButton>
-    </template>
+    </section>
+    <section class="route-transfer__section">
+      <h3>
+        <RouteDialogIcon name="publish" />
+        {{ t('core.routeImportirovat') }}
+      </h3>
+      <UiFilePicker accept=".json,application/json" :label="t('core.routeVybratJsonKomplekt')"
+                    :busy="busy" @change="readFiles" @reset="clearFile" />
+      <p v-if="error" class="bad" role="alert">{{ error }}</p>
+      <template v-if="bundle">
+        <p>
+          {{ t('core.routeIshodnyyProekt') }} <strong>{{ bundle.sourceProfile }}</strong>
+          {{ t('core.routeMarshruty2') }} {{ Object.keys(bundle.content.routes).join(', ') || t('core.routeNet') }}
+        </p>
+        <p v-if="bundle.dependencies.length" class="bad" data-test="transfer-dependencies">
+          {{ t('core.routeVneshnieZavisimosti') }} {{ bundle.dependencies.join(', ') }}
+          {{ t('core.routeIhNuzhnoRazreshitV') }}
+        </p>
+        <div class="route-transfer__row">
+          <label>{{ t('core.routeTselevoyProekt') }}
+            <UiSelect v-model="targetProfile" data-test="transfer-target-profile" :disabled="!profiles.length">
+              <option value="" disabled>{{ t('core.taskFormChooseProject') }}</option>
+              <option v-for="profile in profiles" :key="profile" :value="profile">
+                {{ profile }}
+              </option>
+            </UiSelect>
+          </label>
+          <label>{{ t('core.routeNazvanieNovogoChernovika') }} <UiInput v-model="title" data-test="transfer-title" />
+          </label>
+          <label>{{ t('core.routeSposobImporta') }}
+            <UiSelect v-model="importMode" data-test="transfer-import-mode">
+              <option value="new">{{ t('core.routeSozdatNovyyChernovik') }}</option>
+              <option v-if="singleRoute && document.state === 'editing'
+                        && targetProfile === document.profile"
+                      value="add">{{ t('core.routeDobavitVOtkrytyyChernovik') }}</option>
+            </UiSelect>
+          </label>
+        </div>
+        <div v-if="importMode === 'add' && collision" class="route-transfer__row">
+          <p>{{ t('core.routeMarshrut') }} {{ importedRouteId }} {{ t('core.routeUzheEstVChernovike') }}</p>
+          <label>{{ t('core.routeSovpavshiyId') }}
+            <UiSelect v-model="collisionChoice" data-test="transfer-collision">
+              <option value="cancel">{{ t('core.routeOtmenitImport') }}</option>
+              <option value="replace">{{ t('core.routeZamenitMarshrut') }}</option>
+              <option value="rename">{{ t('core.routePereimenovatImportiruemyy') }}</option>
+            </UiSelect>
+          </label>
+          <label v-if="collisionChoice === 'rename'">
+            {{ t('core.routeNovyyId') }}
+            <UiInput v-model="newRouteId" data-test="transfer-new-id" />
+          </label>
+        </div>
+        <div>
+          <UiButton data-test="transfer-import" :disabled="!canImport" @click="importFile">
+            {{ t('core.routeImportirovat') }}
+          </UiButton>
+        </div>
+      </template>
+      <template v-if="result">
+        <p v-if="result.cancelled">{{ t('core.routeImportOtmenenChernovikNe') }}</p>
+        <p v-else>{{ t('core.routeChernovikSohranenReviziya') }} {{ result.draft.revision }}.</p>
+        <p v-if="result.unresolvedDependencies.length" class="bad">
+          {{ t('core.routeNerazreshennyeSsylki') }} {{ result.unresolvedDependencies.join(', ') }}.
+        </p>
+        <ul v-if="result.issues.length">
+          <li v-for="(issue, index) in result.issues" :key="index">
+            {{ issue.message }}
+          </li>
+        </ul>
+        <UiButton v-if="!result.cancelled && importMode === 'new'"
+                  data-test="transfer-open" @click="openImported">
+          {{ t('core.routeOtkrytNovyyChernovik') }}
+        </UiButton>
+      </template>
+    </section>
   </section>
 </template>
 
@@ -81,7 +111,8 @@ import {
   addRouteTransfer, exportRouteTransfer, importRouteTransfer,
 } from '../../actions/routes';
 import { failureText } from '../../shared/apiClient.ts';
-import { UiButton, UiFilePicker, UiInput, UiSelect, t } from '../../ui';
+import { UiButton, UiField, UiFilePicker, UiInput, UiSelect, t } from '../../ui';
+import RouteDialogIcon from './RouteDialogIcon.vue';
 
 const props = defineProps<{
   document: RouteDraft;
@@ -240,7 +271,39 @@ function openImported(): void {
 </script>
 
 <style scoped>
-.route-transfer { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.route-transfer,
+.route-transfer__section {
+  display: grid;
+  gap: 12px;
+}
+
+.route-transfer__section {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+}
+
+.route-transfer__section h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: inherit;
+}
+
+.route-transfer__section h3 svg {
+  color: var(--accent);
+  font-size: 16px;
+}
+
+.route-transfer p {
+  margin: 0;
+}
+
+.route-transfer__section > .route-transfer__row {
+  margin: 0;
+}
 .route-transfer__row { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; margin: 10px 0; }
 .route-transfer__row label { display: grid; gap: 5px; }
 .bad { color: var(--bad); }

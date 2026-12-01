@@ -18,6 +18,7 @@ export function closeDraft({ keepDocument = false }: { keepDocument?: boolean } 
   runtime.listRequest += 1;
   runtime.savePromise = null;
   runtime.pendingDraftRevision = null;
+  store.publishDialogOpen = false;
 
   if (keepDocument && store.opened) {
     store.opened = { ...store.opened, readOnly: true };

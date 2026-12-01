@@ -2982,6 +2982,9 @@
     ],
     "web/src/views/BrowserView.vue": [
       "hostMessages"
+    ],
+    "web/src/views/routes/RouteChangeSummary.vue": [
+      "groupKeys"
     ]
   },
   "dynamicExpressions": {
@@ -3672,6 +3675,29 @@
         "core.routeStageAgent",
         "core.routeKomandaProekta",
         "core.routeReshenieCheloveka"
+      ]
+    },
+    "web/src/views/routes/RouteChangeSummary.vue": {
+      "groupKeys[group]": [
+        "core.routePublishField*"
+      ],
+      "routeKeys[change.kind]": [
+        "core.routePublishRouteAdded",
+        "core.routePublishRouteRemoved",
+        "core.routePublishRouteChanged"
+      ],
+      "bootstrapKeys[change.kind]": [
+        "core.routePublishBootstrap*"
+      ],
+      "key": [
+        "core.routeStageAgent",
+        "core.routeKomandaProekta",
+        "core.routeReshenieCheloveka",
+        "core.codeReviewFilterStatus"
+      ],
+      "changedNodeKeys[field]": [
+        "core.routePublishStageCommandChanged",
+        "core.routePublishStageTypeChanged"
       ]
     }
   },

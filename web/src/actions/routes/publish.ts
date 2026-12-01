@@ -3,9 +3,50 @@ import { useRoutesStore } from '../../stores/routes.ts';
 import { runtimeOf } from './routesRuntime.ts';
 import { localeTranslator } from '../../../../shared/i18n/catalogs.ts';
 import { uiLocalePort } from '../../shared/uiLocalePort.ts';
+import { compareDraft } from './compare.ts';
+import { validateDraft } from './validate.ts';
 
 const translateUi = localeTranslator(uiLocalePort);
 
+/**
+ * Готовит подтверждение только для того черновика и поколения, с которых началась проверка.
+ * При ошибках оставляет адресные замечания в store для панели проблем.
+ */
+export async function requestPublish(): Promise<boolean> {
+  const store = useRoutesStore();
+  const runtime = runtimeOf(store);
+  const opened = store.opened;
+  const identity = runtime.openRequest;
+  const generation = store.editGeneration;
+
+  if (!opened?.draftId || opened.readOnly || store.loading || store.conflict || store.pendingOperationId
+    || store.jsonBuffer?.dirty) {
+    return false;
+  }
+
+  const isCurrent = () => identity === runtime.openRequest && generation === store.editGeneration
+    && store.opened?.draftId === opened.draftId && store.opened?.profile === opened.profile;
+
+  store.validatedGeneration = null;
+  store.compareGeneration = null;
+  store.compareReport = null;
+  store.publishDialogOpen = false;
+
+  if (!await validateDraft() || !isCurrent() || !store.canPublish) {
+    return false;
+  }
+
+  if (!await compareDraft() || !isCurrent()) {
+    return false;
+  }
+  if (!store.canConfirmPublish) {
+    store.saveError = translateUi('core.routePublishCompareChanged');
+  }
+
+  store.publishDialogOpen = store.canConfirmPublish;
+
+  return store.publishDialogOpen;
+}
 
 function uncertain(error: unknown): boolean {
   const name = (error as { name?: unknown } | null)?.name;

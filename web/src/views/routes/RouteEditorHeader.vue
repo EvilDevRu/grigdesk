@@ -1,44 +1,46 @@
 <template>
   <UiPaneHeader class="route-editor-header" inset="content">
-    <template #title><h2>{{ heading || document.title }}</h2></template>
+    <template #title><h2>{{ heading }}</h2></template>
     <template #meta>
-      <span class="route-editor-header__state">
-        <span v-tooltip="document.title">{{ t('core.routeChernovikR') }}{{ document.revision }}</span>
-        <span v-if="readOnly">{{ t('core.stageReadOnly') }}</span>
-        <span v-else :class="{ 'is-saved': saved }" role="status">
-          {{ saving ? t('core.routeSohranyayu') : saved ? t('core.routeSohraneno') : t('core.routeEstPravki') }}
-        </span>
-      </span>
+      <span role="status">{{ t('core.routeDraftState', { state: draftState }) }}</span>
     </template>
-    <template v-if="!readOnly && !saved" #actions>
+    <template v-if="!readOnly" #actions>
       <UiButton data-context="workspace-toolbar" variant="outline" tone="accent"
-                :loading="saving" :disabled="saving" @click="$emit('save')">{{ t('core.save') }}</UiButton>
+                :loading="saving" :disabled="saving || saved" @click="$emit('save')">
+        {{ t('core.save') }}
+      </UiButton>
+      <UiButton data-context="workspace-toolbar" variant="solid" tone="accent" data-test="request-publish"
+                :loading="preparingPublish" :disabled="publishDisabled" v-tooltip="publishHint"
+                @click="$emit('publish')">{{ t('core.routeOpublikovat') }}</UiButton>
     </template>
   </UiPaneHeader>
 </template>
 
 <script setup lang="ts">
-import type { RouteDraft } from '../../../../shared/pipeline/routesEditorContracts.ts';
+import { computed } from 'vue';
+
 import { UiButton, UiPaneHeader, vTooltip, t } from '../../ui';
 
-defineProps<{
-  heading?: string;
-  document: RouteDraft;
+const props = defineProps<{
+  heading: string;
   readOnly: boolean;
   saved: boolean;
-  saving: boolean
+  saving: boolean;
+  preparingPublish?: boolean;
+  publishDisabled?: boolean;
+  publishHint?: string;
 }>();
-defineEmits<{ save: [] }>();
+
+defineEmits<{ save: []; publish: [] }>();
+
+const draftState = computed(() => {
+  if (props.readOnly) {
+    return t('core.stageReadOnly');
+  }
+  if (props.saving) {
+    return t('core.routeSohranyayu');
+  }
+
+  return props.saved ? t('core.routeSohraneno') : t('core.routeEstPravki');
+});
 </script>
-
-<style scoped>
-.route-editor-header__state {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-
-.is-saved {
-  color: var(--ink-mid);
-}
-</style>

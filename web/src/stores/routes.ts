@@ -63,6 +63,7 @@ interface RoutesState {
   validatedCapabilitiesHash: string | null;
   compareReport: RouteCompareReport | null;
   compareGeneration: number | null;
+  publishDialogOpen: boolean;
   rebasePreview: RouteRebasePreview | null;
   rebaseGeneration: number | null;
   rebaseBusy: boolean;
@@ -84,6 +85,7 @@ interface RoutesState {
   pendingOperationId: string | null;
   pendingOperations: Record<string, string>;
   receipt: RoutePublication | null;
+  publicationComments: Record<string, string>;
   publicationError: string;
   publicationOutcome: 'idle' | 'pending' | 'unknown' | 'committed' | 'aborted' | 'conflict';
 }
@@ -115,6 +117,7 @@ export const useRoutesStore = defineStore('routes', {
     validatedCapabilitiesHash: null,
     compareReport: null,
     compareGeneration: null,
+    publishDialogOpen: false,
     rebasePreview: null,
     rebaseGeneration: null,
     rebaseBusy: false,
@@ -128,6 +131,7 @@ export const useRoutesStore = defineStore('routes', {
     pendingOperationId: null,
     pendingOperations: {},
     receipt: null,
+    publicationComments: {},
     publicationError: '',
     publicationOutcome: 'idle',
   }),
@@ -146,7 +150,7 @@ export const useRoutesStore = defineStore('routes', {
       const report = state.compareReport;
 
       return Boolean(state.opened?.draftId && draft && report
-        && !state.opened.readOnly && !state.dirty && !state.saving && !state.conflict
+        && !state.opened.readOnly && !state.loading && !state.dirty && !state.saving && !state.conflict
         && !state.jsonBuffer?.dirty
         && state.validatedRevision === draft.revision
         && state.validatedGeneration === state.editGeneration

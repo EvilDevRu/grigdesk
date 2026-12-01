@@ -1,5 +1,5 @@
 <template>
-  <section class="route-problems">
+  <section ref="panel" tabindex="-1" data-test="route-problems" class="route-problems">
     <p v-if="stale" class="muted">{{ t('core.routeOtchetUstarelProverteChernovik') }}</p>
     <p v-else-if="!issues.length" class="muted">{{ t('core.routeProblemNeNaydeno') }}</p>
     <ul v-else>
@@ -14,11 +14,17 @@
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue';
+
 import type { RouteEditorIssue } from '../../../../shared/pipeline/routesEditorContracts.ts';
 import { UiButton, t } from '../../ui';
 
 defineProps<{ issues: RouteEditorIssue[]; stale: boolean }>();
 defineEmits<{ focus: [issue: RouteEditorIssue] }>();
+
+const panel = ref<HTMLElement | null>(null);
+
+defineExpose({ focus: () => panel.value?.focus() });
 </script>
 
 <style scoped>

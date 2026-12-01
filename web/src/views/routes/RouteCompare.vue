@@ -3,13 +3,8 @@
     <header>
       <strong v-if="'draftRevision' in report">{{ t('core.routeSravnenieChernovikaR') }}{{ report.draftRevision }}</strong>
       <strong v-else>{{ t('core.routeSravnenieReviziy') }}</strong>
-      <span v-if="'currentCatalogHash' in report"> {{ 'current' }} {{ report.currentCatalogHash?.slice(0, 12) ?? t('core.routeNet') }}
-      </span>
-      <span v-else>{{ report.fromCatalogHash.slice(0, 12) }} →
+      <span v-if="'fromCatalogHash' in report">{{ report.fromCatalogHash.slice(0, 12) }} →
         {{ report.toCatalogHash.slice(0, 12) }}</span>
-      <span v-if="'sourceRevision' in report">{{ t('core.routeIstochnikR') }}{{ report.sourceRevision }}</span>
-      <UiButton v-if="'draftRevision' in report" data-test="open-publish" :disabled="!canPublish"
-                @click="$emit('publish')">{{ t('core.routeOpublikovatEtotSnimok') }}</UiButton>
     </header>
     <p v-if="!report.changes.length">{{ t('core.routeIspolnyaemyyKatalogNeIzmenilsya') }}</p>
     <details v-for="(change, index) in report.changes" :key="`${change.scope}:${change.routeId}:${index}`" open>
@@ -40,10 +35,9 @@
 import type {
   RouteCompareReport, RouteRevisionCompareReport,
 } from '../../../../shared/pipeline/routesEditorContracts.ts';
-import { UiButton, t } from '../../ui';
+import { t } from '../../ui';
 
-defineProps<{ report: RouteCompareReport | RouteRevisionCompareReport; canPublish: boolean }>();
-defineEmits<{ publish: [] }>();
+defineProps<{ report: RouteCompareReport | RouteRevisionCompareReport }>();
 
 function format(value: unknown): string {
   return value === null ? '—' : JSON.stringify(value, null, 2);

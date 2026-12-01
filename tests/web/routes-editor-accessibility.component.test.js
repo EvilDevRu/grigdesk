@@ -5,24 +5,6 @@ import { makeDraft } from '../fixtures/routes-editor.mjs';
 import { compileVue, webFile } from './helpers/compile-vue.js';
 import { installUiBrowser } from './helpers/ui-components.js';
 
-const UI = `
-import { defineComponent, h } from 'vue';
-export const UiButton = defineComponent({
-  props: ['disabled'], emits: ['click'],
-  setup(props, { attrs, emit, slots }) {
-    return () => h('button', { ...attrs, disabled: props.disabled,
-      onClick: () => emit('click') }, slots.default?.());
-  },
-});
-export const UiTextarea = defineComponent({
-  props: ['modelValue'], emits: ['update:modelValue'],
-  setup(props, { attrs, emit }) {
-    return () => h('textarea', { ...attrs, value: props.modelValue,
-      onInput: (event) => emit('update:modelValue', event.target.value) });
-  },
-});
-`;
-
 test('RE-H4-01: подтверждение публикации получает фокус и возвращает его кнопке открытия',
   async (t) => {
     const browser = await installUiBrowser(t, 'http://grigdesk.test/#/routes');
@@ -33,10 +15,7 @@ test('RE-H4-01: подтверждение публикации получает
     opener.focus();
     assert.ok(document.activeElement === opener);
 
-    const Component = await compileVue(webFile('src/views/routes/RoutePublishDialog.vue'), {
-      stubs: { '../../ui': (UI) +
-        "\nexport { default as UiDialog } from \"./src/components/overlays/UiDialog.vue\";\nexport { vTooltip } from \"./src/services/tooltipDirective.ts\";" },
-    });
+    const Component = await compileVue(webFile('src/views/routes/RoutePublishDialog.vue'));
     const { mount, flushPromises } = await import(
       '../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'
     );

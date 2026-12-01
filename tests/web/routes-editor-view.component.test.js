@@ -14,9 +14,13 @@ export { default as UiLoadingState } from './src/components/feedback/UiLoadingSt
 import { defineComponent, h } from 'vue';
 export { default as UiIconButton } from './src/components/primitives/UiIconButton.vue';
 export const UiButton = defineComponent({
-  props: ['disabled', 'loading'], emits: ['click'],
+  props: ['disabled', 'ariaDisabled', 'loading'], emits: ['click'],
   setup(props, { slots, emit }) {
-    return () => h('button', { disabled: props.disabled, onClick: () => emit('click') }, slots.default?.());
+    return () => h('button', {
+      disabled: props.disabled,
+      'aria-disabled': props.ariaDisabled || undefined,
+      onClick: (event) => emit('click', event),
+    }, slots.default?.());
   },
 });
 export const UiSelectableRow = defineComponent({
@@ -309,7 +313,8 @@ async function fixture(t, {
           return () => h('div', { 'data-test': 'prompt-editor', 'data-node': props.nodeId });
         },
       });`,
-    './routes/RouteJsonEditor.vue': `export default { template: '<div data-test="json-editor" />' };`,
+    './routes/RouteJsonEditor.vue': `export default { name: 'RouteJsonEditor', emits: ['update:raw'],
+      template: '<div data-test="json-editor" />' };`,
     './routes/RouteBootstrapEditor.vue': `
       import { defineComponent, h } from 'vue';
       export default defineComponent({
@@ -404,6 +409,32 @@ test('Инструкция открывается кнопкой с сохран
   assert.equal(route.query.scope, 'bootstrap');
 });
 
+test('Неприменённый JSON отключает смену источника и объясняет причину', async (t) => {
+  const draft = makeDraft();
+  const { wrapper, calls, flushPromises } = await fixture(t, {
+    query: {
+      draft: draft.id,
+      route: 'quick',
+      tab: 'json',
+    },
+    sourceMode: 'profile-script',
+    createResponse: draft,
+  });
+
+  await wrapper.get('[data-test="route-more"]').trigger('click');
+
+  const source = wrapper.get('[data-test="route-source-menu"]');
+
+  assert.equal(source.attributes('aria-disabled'), undefined);
+  wrapper.getComponent({ name: 'RouteJsonEditor' }).vm.$emit('update:raw', '{');
+  await flushPromises();
+  assert.equal(source.attributes('aria-disabled'), 'true');
+  assert.equal(source.attributes('data-ui-tooltip'), 'Сначала примените JSON');
+  await source.trigger('click');
+  await flushPromises();
+  assert.equal(calls.some((call) => call[1].endsWith('/compare')), false);
+});
+
 test('RE-E2-01: URL открывает адресованный draft и маршрут после mount/reload', async (t) => {
   const draft = makeDraft();
   const { wrapper, calls } = await fixture(t, {
@@ -434,7 +465,11 @@ test('RE-G4-01: открытый черновик предлагает пере�
       tab: 'graph'
     },
   });
-  assert.match(wrapper.text(), /Экспорт и импорт JSON/);
+
+  assert.equal(wrapper.find('[data-test="transfer-export"]').exists(), false);
+  await wrapper.get('[data-test="route-more"]').trigger('click');
+  await wrapper.get('[data-test="route-transfer-menu"]').trigger('click');
+  assert.match(wrapper.get('[data-test="route-transfer-dialog"]').text(), /Экспорт и импорт JSON/);
 });
 
 test('RE-G5-01: черновик открывает отдельный JSON-режим полного авторского документа',
@@ -447,6 +482,9 @@ test('RE-G5-01: черновик открывает отдельный JSON-ре
         tab: 'graph'
       },
     });
+
+    assert.equal(wrapper.find('[data-test="route-json-tab"]').exists(), false);
+    await wrapper.get('[data-test="route-more"]').trigger('click');
     assert.equal(wrapper.find('[data-test="route-json-tab"]').exists(), true);
   });
 
@@ -615,7 +653,7 @@ test('RE-E6-06: опубликованный catalog показывает сос
     catalogHash, createdAt: '2026-01-01T00:00:00.000Z', isCurrent: index === 0,
     routes: { quick: 'c'.repeat(64) }, integrity: 'ok',
   }));
-  const { wrapper, calls, route, flushPromises } = await fixture(t, {
+  const { wrapper, calls, route, flushPromises, harness } = await fixture(t, {
     query: { catalog: current, route: 'quick' }, currentCatalogHash: current,
     revisions, catalogInput: makeCatalogInput(),
   });
@@ -623,7 +661,8 @@ test('RE-E6-06: опубликованный catalog показывает сос
   assert.match(wrapper.text(), /Опубликован/);
   assert.match(wrapper.text(), /Создай проверяемый результат/);
   assert.equal(wrapper.find('.revs').exists(), true);
-  const rollback = wrapper.findAll('button').find((button) => button.text().trim() === 'Откатить');
+
+  const rollback = wrapper.findAll('button').find((button) => button.text().trim() === 'Вернуть эту');
   assert.ok(rollback);
   await rollback.trigger('click');
   await flushPromises();
@@ -631,7 +670,14 @@ test('RE-E6-06: опубликованный catalog показывает сос
     && call[1] === '/api/routes/sample/current'
     && call[2].desiredCatalogHash === previous), true);
   assert.equal(route.query.catalog, previous);
+  assert.match(JSON.stringify(harness.confirmations.at(-1)), new RegExp(previous));
   assert.match(wrapper.text(), /источник маршрутов — редактор/);
+
+  await wrapper.get(`[data-test="create-${previous}"]`).trigger('click');
+  await flushPromises();
+  assert.equal(calls.some((call) => call[0] === 'post' && call[1] === '/api/routes/sample/drafts'
+    && call[2].catalogHash === previous), true);
+  assert.ok(route.query.draft);
 });
 
 test('RE-H1-02: просмотр исторической ревизии запрашивает граф её точного каталога',
@@ -668,8 +714,9 @@ test('RE-G2-01: устаревшее основание открывает previ
       rebasePreview,
     });
     const button = wrapper.findAll('button').find((item) =>
-      item.text().trim() === 'Обновить основу черновика');
+      item.text().trim() === 'Перенести мои правки');
     assert.ok(button);
+    assert.match(wrapper.get('[data-test="route-rebase-banner"]').text(), /свежая публикация/);
     await button.trigger('click');
     await flushPromises();
     assert.equal(calls.some((call) => call[0] === 'get'
@@ -699,7 +746,7 @@ test('RET-LOAD: инструкции обоих scope не загружают б
       await flushPromises();
       assert.equal(calls.some(([method, url]) => method === 'get'
         && url === `/api/routes/sample/drafts/${draft.id}`), true);
-      assert.ok(wrapper.text().includes(`Черновик · r${draft.revision}`));
+      assert.ok(wrapper.text().includes('Черновик · Сохранено'));
       assert.equal(wrapper.find('[role="alert"]').exists(), false);
       assert.equal(route.query.tab, 'prompt');
       assert.equal(route.query.node, query.node);
@@ -1403,4 +1450,91 @@ test('PERF: отказ первого profiles даёт error, успешный 
 
   assert.equal(last.phase, 'ready');
   assert.notEqual(last.surface, failure.surface);
+});
+
+test('Кнопка публикации открывает проблемы или сводку после проверки', async (t) => {
+  const draft = makeDraft();
+  const client = await fixture(t, { query: { draft: draft.id, route: 'quick' } });
+  const { api, wrapper, flushPromises } = client;
+  const calls = [];
+  const report = {
+    draftId: draft.id,
+    draftRevision: draft.revision,
+    capabilitiesHash: 'b'.repeat(64),
+  };
+  let issues = [{
+    code: 'prompt_required',
+    severity: 'error',
+    scope: 'route',
+    nodeId: 'build',
+    routeId: 'quick',
+    path: '/routes/quick/route/nodes/0/prompt/blocks/0',
+    message: 'Нужна инструкция',
+  }];
+  const previousGet = api.get;
+
+  api.post = async (url) => {
+    assert.ok(url.endsWith('/validate'));
+    calls.push('validate');
+
+    return { ...report, issues };
+  };
+  api.get = async (url) => {
+    if (!url.endsWith('/compare')) {
+      return previousGet(url);
+    }
+
+    calls.push('compare');
+
+    return {
+      ...report,
+      currentCatalogHash: null,
+      sourceMode: 'editor',
+      sourceRevision: 1,
+      changes: [],
+    };
+  };
+
+  await wrapper.get('[data-test="request-publish"]').trigger('click');
+  await flushPromises();
+  assert.deepEqual(calls, ['validate']);
+  assert.match(wrapper.get('[data-test="route-problems"]').text(), /Нужна инструкция/);
+  assert.equal(wrapper.find('[data-test="route-publish-dialog"]').exists(), false);
+  await wrapper.get('[data-test="focus-issue"]').trigger('click');
+  await flushPromises();
+  assert.equal(client.route.query.node, 'build');
+
+  issues = [];
+
+  await wrapper.get('[data-test="request-publish"]').trigger('click');
+  await flushPromises();
+  assert.deepEqual(calls, ['validate', 'validate', 'compare']);
+  assert.equal(wrapper.find('[data-test="route-change-summary"]').exists(), true);
+  assert.equal(wrapper.get('[data-test="confirm-publish"]').element.disabled, false);
+});
+
+test('Кнопка публикации недоступна, пока открывается следующий черновик', async (t) => {
+  const first = makeDraft();
+  const second = { ...makeDraft(), id: '07c28a97-9eb7-4e65-8bf3-fbc30d4a5eb0' };
+  const heldRead = Promise.withResolvers();
+  const { api, wrapper, flushPromises, route } = await fixture(t, {
+    query: { draft: first.id, route: 'quick' },
+  });
+  const previousGet = api.get;
+
+  api.get = async (url) => url.endsWith(`/drafts/${second.id}`) ? heldRead.promise : previousGet(url);
+
+  assert.equal(wrapper.get('[data-test="request-publish"]').element.disabled, false);
+
+  route.query = { ...route.query, draft: second.id };
+  await flushPromises();
+
+  try {
+    assert.equal(wrapper.get('[data-test="request-publish"]').element.disabled, true);
+  } finally {
+    heldRead.resolve(second);
+    await flushPromises();
+  }
+
+  assert.equal(wrapper.get('[data-test="request-publish"]').element.disabled, false);
 });

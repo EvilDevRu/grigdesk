@@ -301,6 +301,7 @@ test('маршруты: длинные названия и JSON помещают
   await page.screenshot({ path: `${client.artifacts}/routes-narrow-dock.png` });
   assert.equal((await geometry(page)).panelsFit, true);
   await page.getByRole('tab', { name: 'Маршрут', exact: true }).click();
+  await page.locator('[data-test="route-more"]').click();
   await page.locator('[data-test="route-json-tab"]').click();
   await page.locator('.route-json-editor .monaco-editor').waitFor();
   assert.equal((await geometry(page)).panelsFit, true);

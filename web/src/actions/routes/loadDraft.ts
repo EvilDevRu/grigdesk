@@ -18,6 +18,7 @@ export async function loadDraft(profile: string, draftId: string): Promise<void>
   const runtime = runtimeOf(store);
   const request = ++runtime.openRequest;
 
+  store.publishDialogOpen = false;
   store.loading = true;
   store.error = '';
 

@@ -175,7 +175,7 @@ async function main() {
     await page.keyboard.type('Проверено браузером');
     await label.press('Control+Enter');
     await page.keyboard.press('ControlOrMeta+s');
-    await page.getByText('Сохранено', { exact: true }).waitFor({ timeout: 15_000 });
+    await page.getByText('Черновик · Сохранено', { exact: true }).waitFor({ timeout: 15_000 });
     report.checks.push('RE-H4-01: клавиатурой создан и сохранён черновик');
 
     for (let opened = 0; opened < 2; opened += 1) {
@@ -248,28 +248,13 @@ async function main() {
       const store = window.__routesEditorFixture.store;
       return !store.dirty && !store.saving;
     }, undefined, { timeout: 15_000 });
-    await pressButton(page.getByRole('button', { name: 'Проверить черновик' }));
-    await page.waitForFunction(() => window.__routesEditorFixture.store.canPublish,
-      undefined, { timeout: 15_000 }).catch(async (error) => {
-      console.error('H4 validation state', JSON.stringify(await page.evaluate(() => {
-        const store = window.__routesEditorFixture.store;
-        return { error: store.error, saveError: store.saveError,
-          validationIssues: store.validationIssues, validatedRevision: store.validatedRevision,
-          validatedGeneration: store.validatedGeneration, editGeneration: store.editGeneration,
-          serverRevision: store.serverSnapshot?.revision,
-          capabilitiesHash: store.editorInfo?.capabilitiesHash,
-          validatedCapabilitiesHash: store.validatedCapabilitiesHash,
-          dirty: store.dirty, saving: store.saving, canPublish: store.canPublish };
-      })));
-      throw error;
-    });
-    await page.getByRole('button', { name: 'Сравнить с current' }).waitFor();
-    await pressButton(page.getByRole('button', { name: 'Сравнить с current' }));
-    await page.locator('[data-test="open-publish"]').waitFor();
-    await pressButton(page.locator('[data-test="open-publish"]'));
-    const dialog = page.getByRole('dialog', { name: 'Подтверждение публикации маршрутов' });
+    await pressButton(page.locator('[data-test="request-publish"]'));
+
+    const dialog = page.getByRole('dialog', { name: 'Опубликовать изменения' });
+
     await dialog.waitFor();
-    assert.equal(await dialog.evaluate((element) => document.activeElement === element), true);
+    assert.equal(await dialog.evaluate((element) => element.contains(document.activeElement)), true);
+    await dialog.locator('[data-test="route-change-summary"]').waitFor();
     await pressButton(dialog.locator('[data-test="confirm-publish"]'));
     await dialog.waitFor({ state: 'detached', timeout: 20_000 });
     const published = await store.readCurrent('sample');

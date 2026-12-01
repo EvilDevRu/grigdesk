@@ -52,9 +52,12 @@
 
     <section id="route-work-pane" class="panel" @keydown="onEditorKeydown">
       <RouteEditorHeader v-if="editingDraft && routesStore.localDocument"
-                         :heading="workTitle" :document="routesStore.localDocument"
+                         :heading="workTitle"
                          :read-only="routesStore.opened?.readOnly ?? false"
-                         :saved="!routesStore.dirty" :saving="routesStore.saving" @save="saveDraft" />
+                         :saved="!routesStore.dirty" :saving="routesStore.saving"
+                         :preparing-publish="preparingPublish" :publish-disabled="publishDisabled"
+                         :publish-hint="editorSource ? '' : t('core.routePublishSourceRequired')"
+                         @save="saveDraft" @publish="prepareEditorPublication" />
       <UiPaneHeader v-else inset="content">
         <template #title><h2>{{ workTitle }}</h2></template>
         <template #meta>
@@ -80,7 +83,9 @@
           <div>
             <strong>{{ t('core.routeKakUstroenMarshrut') }}</strong>
             <p>{{ t('core.routeMarshrutZadaetPoryadokRaboty') }}</p>
-            <p v-if="editingDraft"> {{ t('core.routeSeychasVyRedaktirueteChernovik') }} </p>
+            <p v-if="editingDraft && !routesStore.opened?.readOnly">
+              {{ t('core.routeSeychasVyRedaktirueteChernovik') }}
+            </p>
           </div>
         </aside>
         <p v-if="!editingDraft && (published || routesStore.opened?.catalogHash)" class="publication-info"> {{ t('core.stageReadOnly') }} <span v-if="routesStore.editorInfo?.source.mode === 'editor'"> {{ t('core.routeIstochnikMarshrutovRedaktor') }} </span>
@@ -101,6 +106,13 @@
                           @reload="reloadConflictedDraft" />
 
       <template v-if="editingDraft && routesStore.localDocument">
+        <UiInlineMessage v-if="staleDraftBase" tone="warning" data-test="route-rebase-banner">
+          {{ t('core.routeRebaseFreshCatalog') }}
+          <UiButton variant="link" size="compact" data-test="preview-rebase"
+                    :disabled="routesStore.dirty || routesStore.saving || routesStore.conflict
+                      || Boolean(routesStore.jsonBuffer?.dirty) || routesStore.rebaseBusy"
+                    @click="previewDraftRebase">{{ t('core.routeRebaseMoveEdits') }}</UiButton>
+        </UiInlineMessage>
         <div class="route-editor-actions" role="group" :aria-label="t('core.routeDeystviyaChernovika')">
           <UiIconButton data-context="workspace-toolbar" :label="t('core.trackerCancel')"
                         v-tooltip="t('core.routeOtmenitPosledneeIzmenenie')"
@@ -123,20 +135,35 @@
                     :aria-label="t('core.routeProveritChernovik')"
                     v-tooltip="t('core.routeProveritEtapyPerehodyI')"
                     @click="validateDraft">{{ t('settings.test') }}</UiButton>
-          <UiButton data-context="workspace-toolbar" variant="ghost" v-if="selectedTab !== 'json'" data-test="route-json-tab"
-                    @click="openJsonTab">{{ t('core.routeJsonRezhim') }}</UiButton>
-          <UiButton data-context="workspace-toolbar" variant="ghost" v-else data-test="route-form-tab" @click="openFormsTab"> {{ t('core.routeVernutsyaKFormam') }} </UiButton>
-          <UiButton data-context="workspace-toolbar" variant="ghost" v-tooltip="routesStore.canPublish
-                      ? t('core.routePosmotretIzmeneniyaPeredPodtverzhdeniem')
-                      : t('core.routeSnachalaProverteChernovikI')"
-                    :disabled="!routesStore.canPublish" @click="compareDraft"> {{ t('core.routeSravnitSOpublikovannym') }} </UiButton>
-          <UiButton data-context="workspace-toolbar" variant="ghost" v-if="currentHash && routesStore.serverSnapshot?.baseCatalogHash !== currentHash"
-                    data-test="preview-rebase"
-                    v-tooltip="t('core.routeUchestNovuyuOpublikovannuyuVersiyu')"
-                    :disabled="routesStore.dirty || routesStore.saving || routesStore.conflict
-                      || Boolean(routesStore.jsonBuffer?.dirty)
-                      || routesStore.rebaseBusy" @click="previewDraftRebase"> {{ t('core.routeObnovitOsnovuChernovika') }} </UiButton>
-
+          <UiPopover v-model:open="moreOpen" has-popup="menu" :aria-label="t('core.more')">
+            <template #trigger>
+              <UiButton variant="ghost" data-context="workspace-toolbar" data-test="route-more">
+                {{ t('core.more') }}
+              </UiButton>
+            </template>
+            <template #default>
+              <UiButton v-if="selectedTab !== 'json'" role="menuitem" block variant="ghost"
+                        data-test="route-json-tab" @click="openJsonTab">
+                {{ t('core.routeJsonRezhim') }}
+              </UiButton>
+              <UiButton v-else role="menuitem" block variant="ghost" data-test="route-form-tab"
+                        @click="openFormsTab">
+                {{ t('core.routeVernutsyaKFormam') }}
+              </UiButton>
+              <UiButton v-if="routesStore.serverSnapshot" role="menuitem" block variant="ghost"
+                        data-test="route-transfer-menu" @click="openTransfer">
+                {{ t('core.routeEksportIImport') }}
+              </UiButton>
+              <UiButton v-if="routesStore.editorInfo?.source.mode === 'profile-script'
+                              && !routesStore.opened?.readOnly"
+                        role="menuitem" block variant="ghost" data-test="route-source-menu"
+                        :aria-disabled="routesStore.jsonBuffer?.dirty"
+                        v-tooltip="routesStore.jsonBuffer?.dirty ? t('core.routeApplyJsonFirst') : ''"
+                        @click="switchToEditorSource">
+                {{ t('core.routeEditorSourceAction') }}
+              </UiButton>
+            </template>
+          </UiPopover>
         </div>
         <details class="ui-workspace-disclosure route-disclosure route-catalog-properties" :open="!displayRouteList.length">
           <summary>{{ t('core.routeSvoystvaMarshrutaIKatalog') }}</summary>
@@ -152,7 +179,7 @@
                            :preview="routesStore.rebasePreview"
                            :busy="routesStore.rebaseBusy"
                            @confirm="confirmDraftRebase" @cancel="cancelDraftRebase" />
-        <RouteProblems v-if="routesStore.validatedRevision !== null"
+        <RouteProblems v-if="routesStore.validatedRevision !== null" ref="routeProblems"
                        :issues="routesStore.validationIssues"
                        :stale="routesStore.validatedGeneration !== routesStore.editGeneration
                          || routesStore.validatedRevision !== routesStore.serverSnapshot?.revision"
@@ -228,30 +255,23 @@
                            @approve="approveRouteSimulation" />
           </div>
         </details>
-        <details class="ui-workspace-disclosure route-disclosure" v-if="routesStore.serverSnapshot">
-          <summary>{{ t('core.routeEksportIImport') }}</summary>
-          <div class="ui-workspace-section__body">
-            <RouteTransferDialog
-                               :document="routesStore.serverSnapshot"
-                               :profiles="activeProfiles" :dirty="routesStore.dirty || routesStore.saving
-                                 || routesStore.conflict || Boolean(routesStore.jsonBuffer?.dirty)"
+        <UiDialog v-if="transferOpen && routesStore.serverSnapshot" open size="content"
+                  :title="t('core.routeEksportIImportJson')" :close-label="t('core.close')"
+                  data-test="route-transfer-dialog" @close="transferOpen = false">
+          <template #title>
+            <RouteDialogTitle icon="transfer">{{ t('core.routeEksportIImportJson') }}</RouteDialogTitle>
+          </template>
+          <RouteTransferDialog :document="routesStore.serverSnapshot" :profiles="activeProfiles"
+                               :dirty="routesStore.dirty || routesStore.saving || routesStore.conflict
+                                 || Boolean(routesStore.jsonBuffer?.dirty)"
                                @open="openTransferredDraft" />
-          </div>
-        </details>
-        <template v-if="routesStore.compareReport
-          && routesStore.compareGeneration === routesStore.editGeneration">
-          <UiButton v-if="routesStore.compareReport.sourceMode === 'profile-script'"
-                    @click="switchToEditorSource">{{ t('core.routeSdelatRedaktorIstochnikomMarshrutov') }}</UiButton>
-          <RouteCompare :report="routesStore.compareReport"
-                        :can-publish="routesStore.canConfirmPublish"
-                        @publish="publishDialogOpen = true" />
-        </template>
-        <RoutePublishDialog v-if="publishDialogOpen && routesStore.compareReport"
+        </UiDialog>
+        <RoutePublishDialog v-if="routesStore.publishDialogOpen && routesStore.compareReport"
                             :report="routesStore.compareReport"
                             :can-publish="routesStore.canConfirmPublish"
                             :busy="routesStore.publicationOutcome === 'pending'"
                             @confirm="confirmEditorPublish"
-                            @cancel="publishDialogOpen = false" />
+                            @cancel="routesStore.publishDialogOpen = false" />
 
       </template>
       <template v-else-if="routesStore.opened?.catalogHash && routesStore.publishedSnapshot && !editorQueryError">
@@ -304,14 +324,15 @@
         </div>
       </details>
       <details v-if="revisions.length" class="ui-workspace-disclosure route-disclosure route-history" :open="!editingDraft">
-        <summary>{{ t('core.routeReviziiKataloga') }} <span class="muted">{{ revisions.length }}</span></summary>
+        <summary>{{ t('core.routeVersionHistory') }}</summary>
         <div class="ui-workspace-section__body">
           <RouteRevisionHistory :revisions="revisions" :busy="!!busy || !pageReady"
-                                v-tooltip="helpRevisions" @view="viewRevision"
-                                @create="createFromRevision" @compare="compareRevision" @rollback="rollback" />
+                                :comments="visiblePublicationComments"
+                                @view="viewRevision" @create="createFromRevision"
+                                @compare="compareRevision" @rollback="rollback" />
         </div>
       </details>
-      <RouteCompare v-if="historyCompareReport" :report="historyCompareReport" :can-publish="false" />
+      <RouteCompare v-if="historyCompareReport" :report="historyCompareReport" />
       </div>
     </section>
   </div>
@@ -322,7 +343,7 @@ import { UiSkeletonLayout, t, messageRef, uiLocale } from '../ui';
 
 import RouteLoading from './routes/RouteLoading.vue';
 
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue';
 import { useRoute, useRouter, onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 
 import type { FactoryGraphData } from '../../../shared/pipeline/factoryGraphContracts.ts';
@@ -341,6 +362,8 @@ import {
   UiIconButton,
   UiCreateButton,
   UiInlineMessage,
+  UiDialog,
+  UiPopover,
   UiPaneHeader,
   UiTabs,
   UiTab,
@@ -366,6 +389,7 @@ import RouteRebaseDialog from './routes/RouteRebaseDialog.vue';
 import RoutePromptPreview from './routes/RoutePromptPreview.vue';
 import RouteSimulation from './routes/RouteSimulation.vue';
 import RouteTransferDialog from './routes/RouteTransferDialog.vue';
+import RouteDialogTitle from './routes/RouteDialogTitle.vue';
 import RouteJsonEditor from './routes/RouteJsonEditor.vue';
 import RoutePublishDialog from './routes/RoutePublishDialog.vue';
 import RouteStageWorkspace from './routes/RouteStageWorkspace.vue';
@@ -391,6 +415,7 @@ import {
   endHistoryGroup,
   confirmDirtyRouteExit,
   validateDraft,
+  requestPublish,
   compareDraft,
   enableEditorSource,
   publishComparedDraft,
@@ -446,6 +471,18 @@ const error = ref('');
 const publishSupported = ref(false);
 const currentHash = ref<string | null>(null);
 const revisions = ref<RouteRevision[]>([]);
+const staleDraftBase = computed(() => currentHash.value && routesStore.serverSnapshot
+  && !routesStore.opened?.readOnly && routesStore.serverSnapshot.baseCatalogHash !== currentHash.value);
+const visiblePublicationComments = computed(() => Object.fromEntries(
+  revisions.value.map(({ catalogHash }) => {
+    const key = JSON.stringify([profile.value, catalogHash]);
+
+    return [catalogHash, routesStore.publicationComments[key] ?? ''];
+  }),
+));
+const transferOpen = ref(false);
+const moreOpen = ref(false);
+
 const historyCompareReport = ref<RouteRevisionCompareReport | null>(null);
 const selectedRoute = ref('');
 const mobilePane = ref(route.query.draft || route.query.catalog ? 'work' : 'catalog');
@@ -477,7 +514,11 @@ const selectedPromptPreview = computed(() => {
 
   return preview;
 });
-const publishDialogOpen = ref(false);
+const routeProblems = ref<InstanceType<typeof RouteProblems> | null>(null);
+const preparingPublish = ref(false);
+const editorSource = computed(() => routesStore.editorInfo?.source.mode === 'editor');
+const publishDisabled = computed(() => !editorSource.value || routesStore.loading || routesStore.saving
+  || routesStore.conflict || Boolean(routesStore.jsonBuffer?.dirty || routesStore.pendingOperationId));
 const focusedProblemPath = ref('');
 const focusedProblem = ref<RouteEditorIssue | null>(null);
 const graph = ref<FactoryGraphData | null>(null);
@@ -491,7 +532,6 @@ const noticeBad = ref(false);
 const report = ref<Record<string, unknown> | null>(null);
 
 const helpPanel = computed(() => t('core.routeChernovikMozhnoRedaktirovatI'));
-const helpRevisions = computed(() => t('core.routeReviziyaSlepokKatalogaAdresuemyy'));
 
 const router = useRouter();
 
@@ -1020,15 +1060,23 @@ async function openDraft(id: string, routeId?: string): Promise<void> {
 }
 
 async function openJsonTab(): Promise<void> {
+  moreOpen.value = false;
   await router.push({ path: '/routes', query: { ...route.query, tab: 'json' } });
 }
 
 async function openFormsTab(): Promise<void> {
+  moreOpen.value = false;
   await router.push({ path: '/routes', query: { ...route.query, tab: 'graph' } });
+}
+
+function openTransfer(): void {
+  moreOpen.value = false;
+  transferOpen.value = true;
 }
 
 async function openTransferredDraft(targetProfile: string, draftId: string,
   routeId: string | null): Promise<void> {
+  transferOpen.value = false;
   await router.push({ path: '/routes', query: {
     profile: targetProfile,
     draft: draftId,
@@ -1188,8 +1236,8 @@ async function viewRevision(catalogHash: string): Promise<void> {
 }
 
 /**
- * Создаёт черновик на основе выбранной опубликованной ревизии.
- * Действие синхронизирует выбор в интерфейсе с открытым снимком редактора.
+ * Создаёт отдельный редактируемый черновик с содержимым выбранной версии.
+ * Исходная публикация остаётся доступной в истории.
  */
 async function createFromRevision(catalogHash: string): Promise<void> {
   await createAndOpenDraft({
@@ -1293,7 +1341,21 @@ function focusProblem(issue: RouteEditorIssue): void {
   } });
 }
 
+/**
+ * Получает актуальные ожидания CAS перед подтверждением смены источника.
+ * Отказ сравнения оставляет каталог у текущего владельца.
+ */
 async function switchToEditorSource(): Promise<void> {
+  if (routesStore.jsonBuffer?.dirty) {
+    return;
+  }
+
+  moreOpen.value = false;
+
+  if (!await compareDraft()) {
+    return;
+  }
+
   await enableEditorSource(() => confirmDialog(
     messageRef('core.routeSdelatRedaktorIstochnikomMarshrutov2'),
     { okText: t('core.routePereklyuchitIstochnik') },
@@ -1307,11 +1369,17 @@ async function switchToEditorSource(): Promise<void> {
 async function openPublishedReceipt(): Promise<void> {
   const receipt = routesStore.receipt;
 
-  if (!receipt || receipt.state !== 'committed') {
+  if (!receipt || receipt.state !== 'committed' || routesStore.opened?.profile !== profile.value) {
     return;
   }
 
-  publishDialogOpen.value = false;
+  if (receipt.comment && receipt.currentChanged) {
+    const key = JSON.stringify([profile.value, receipt.toCatalogHash]);
+
+    routesStore.publicationComments[key] ??= receipt.comment;
+  }
+
+  routesStore.publishDialogOpen = false;
   await loadEditor(profile.value);
   await load();
   await router.push({ path: '/routes', query: {
@@ -1322,8 +1390,37 @@ async function openPublishedReceipt(): Promise<void> {
   } });
 }
 
+/**
+ * Показывает сводку только после проверки и сравнения текущего черновика.
+ * Блокирует параллельные нажатия, пока эта цепочка выполняется.
+ */
+async function prepareEditorPublication(): Promise<void> {
+  if (preparingPublish.value || publishDisabled.value) {
+    return;
+  }
+
+  preparingPublish.value = true;
+
+  try {
+    await requestPublish();
+
+    if (routesStore.validatedGeneration === routesStore.editGeneration
+      && routesStore.validationIssues.some((issue) => issue.severity === 'error')) {
+      await nextTick();
+      routeProblems.value?.focus();
+    }
+  } finally {
+    preparingPublish.value = false;
+  }
+}
+
 async function confirmEditorPublish(comment: string): Promise<void> {
   await publishComparedDraft(comment);
+
+  if (routesStore.publicationOutcome === 'unknown') {
+    routesStore.publishDialogOpen = false;
+  }
+
   await openPublishedReceipt();
 }
 
@@ -1489,11 +1586,11 @@ async function rollback(revision: RouteRevision): Promise<void> {
   }
 
   const confirmed = await confirmDialog(
-    messageRef('core.routePerevestiCurrentNaReviziyu', {
-      catalogHash: shortHash(revision.catalogHash),
+    messageRef('core.routeVersionConfirmRestore', {
       createdAt: fmtWhen(revision.createdAt),
+      hash: revision.catalogHash,
     }),
-    { okText: t('core.trackerRollback') },
+    { okText: t('core.routeVersionRestore') },
   );
 
   if (!confirmed) {
@@ -1512,7 +1609,7 @@ async function rollback(revision: RouteRevision): Promise<void> {
       tab: 'graph',
       ...(selectedRoute.value ? { route: selectedRoute.value } : {}),
     } });
-    say(t('core.coreTekuschayaReviziyaCataloghash', { catalogHash: shortHash(revision.catalogHash) }));
+    say(t('core.routeVersionRestored'));
   } catch (failure) {
     say(failureText(failure), true);
     await load();
@@ -1520,6 +1617,11 @@ async function rollback(revision: RouteRevision): Promise<void> {
     busy.value = '';
   }
 }
+
+watch([profile, () => routesStore.opened?.draftId], () => {
+  transferOpen.value = false;
+  moreOpen.value = false;
+});
 
 watch([selectedTab, () => routesStore.localDocument], () => {
   if (selectedTab.value === 'json' && routesStore.localDocument) {

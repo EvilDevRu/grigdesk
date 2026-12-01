@@ -13,7 +13,7 @@ export { watchRoutes, stopWatchingRoutes } from './watch.ts';
 export { confirmDirtyRouteExit } from './navigation.ts';
 export { validateDraft } from './validate.ts';
 export { compareDraft } from './compare.ts';
-export { publishComparedDraft, checkPublicationOutcome } from './publish.ts';
+export { requestPublish, publishComparedDraft, checkPublicationOutcome } from './publish.ts';
 export { enableEditorSource } from './source.ts';
 export { previewDraftRebase, applyDraftRebase, cancelDraftRebase } from './rebase.ts';
 export { previewRoutePrompt } from './preview.ts';
