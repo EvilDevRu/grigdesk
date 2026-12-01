@@ -19,7 +19,7 @@ interface SessionState {
   terminal: boolean;
   jobs: Map<string, string | undefined>;
   turn?: number;
-  queue: Promise<void>;
+  queue: Promise<void | false>;
   close?: () => void;
   presentation?: ReturnType<typeof createGlmChildPresentation>;
 }
@@ -138,18 +138,21 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
    * Дочерняя лента получает только события после native ready текущего launch.
    * Каждая session ведёт cursor; унаследованный seed не публикуется вторично.
    */
-  function event(state: SessionState, raw: Record<string, unknown>, replay: boolean): void {
+  function event(state: SessionState, raw: Record<string, unknown>): void | false {
     const seq = Number(raw.seq);
 
     if (!Number.isSafeInteger(seq) || seq <= state.cursor) {
-      return;
+      return false;
     }
     if (seq !== state.cursor + 1) {
       throw new Error('В потоке GLM пропущено событие');
     }
 
     state.cursor = seq;
-    guard.inspect(state.id, raw);
+
+    if (guard.inspect(state.id, raw) === false) {
+      return false;
+    }
 
     const data = recordOrEmpty(raw.data);
 
@@ -241,7 +244,7 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
    * Snapshot ограничен страницей: ранние записи догружаются при неизменном cursor cut.
    * Очередь удерживает live suffix до окончания пагинации, без гонки двух обработчиков.
    */
-  async function consume(state: SessionState, item: DeepSeekWireFrame): Promise<void> {
+  async function consume(state: SessionState, item: DeepSeekWireFrame): Promise<void | false> {
     if (item.type === 'snapshot') {
       const header = recordOrEmpty(item.header);
 
@@ -273,7 +276,7 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
         more = page.hasMore === true;
       }
       for (const record of records) {
-        event(state, recordOrEmpty(record.event), true);
+        event(state, recordOrEmpty(record.event));
       }
 
       if (!Number.isSafeInteger(cursor) || cursor !== state.cursor) {
@@ -294,14 +297,22 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
       }
     }
     else if (item.type === 'event') {
-      event(state, recordOrEmpty(item.event), false);
+      return event(state, recordOrEmpty(item.event));
     } else if (item.type === 'assistant-stream' && guard.isReady(state.id)) {
       state.presentation?.frame(recordOrEmpty(item.frame));
     }
   }
 
-  function enqueue(state: SessionState, item: DeepSeekWireFrame): Promise<void> {
-    state.queue = state.queue.then(() => consume(state, item)).catch(fail);
+  /**
+   * Сохраняет порядок событий каждой сессии и сообщает, можно ли публиковать кадр.
+   * Ошибка завершает наблюдение до публикации кадра, который её вызвал.
+   */
+  function enqueue(state: SessionState, item: DeepSeekWireFrame): Promise<void | false> {
+    state.queue = state.queue.then(() => failure ? false : consume(state, item)).catch((error): false => {
+      fail(error);
+
+      return false;
+    });
 
     return state.queue;
   }

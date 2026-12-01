@@ -8,6 +8,8 @@ import { DSH_TURN_FAILURE_RULES } from '../../server/src/lib/deepseek/turnFailur
 import { DeepSeekWebClient } from '../../server/src/lib/deepseek/serverClient.ts';
 import { runDeepSeekServerTurn, storageMessageId } from '../../server/src/lib/deepseek/serverTurn.ts';
 import { createGlmGoalTurn } from '../../server/src/lib/glm/goalTurn.ts';
+import { createGlmTreeObserver } from '../../server/src/lib/glm/treeObserver.ts';
+import { GLM_GATE_REVISION, glmGateHash } from '../../shared/node/glmGateProtocol.ts';
 
 const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireServer('fastify');
@@ -52,7 +54,13 @@ async function runWire(
   t,
   frames,
   reason = { kind: 'completed' },
-  { snapshot = { type: 'snapshot', records: [] }, observeProgress, goal = false } = {},
+  {
+    snapshot = { type: 'snapshot', records: [] },
+    observeProgress,
+    goal = false,
+    createObserver,
+    turn = 1,
+  } = {},
 ) {
   const app = Fastify();
   const subscriptions = new Map();
@@ -86,14 +94,21 @@ async function runWire(
       value = { accepted: true };
       queueMicrotask(() => {
         const follow = subscriptions.get('session/follow');
+        let seq = snapshot.cursor ?? -1;
+        const timeline = [
+          wireEvent('turn/start', { turn }),
+          ...frames,
+          wireEvent('turn/end', { turn, reason }),
+        ];
 
-        send(follow, wireEvent('turn/start'));
+        for (const frame of timeline) {
+          if (frame.type === 'event') {
+            send(follow, { ...frame, event: { ...frame.event, seq: ++seq } });
+            continue;
+          }
 
-        for (const frame of frames) {
           send(follow, frame);
         }
-
-        send(follow, wireEvent('turn/end', { reason }));
       });
     }
 
@@ -139,6 +154,7 @@ async function runWire(
       });
     },
     onRunMetadata: (value) => metadata.push(value),
+    createObserver,
     ...(goal ? { variant: {
       labels: { stopped: 'stopped', blocked: 'blocked', modelError: 'error', action: 'tool', source: 'GLM' },
       autoApprove: () => false,
@@ -485,6 +501,112 @@ test('web: вызов и итог инструмента DSH дают одну �
     ['call-2', true, 'первая\nвторая', 2],
   ]);
   assert.deepEqual(result.steps, broadcast);
+});
+
+test('GLM: сжатие старого результата проверяется по журналу после возобновления', async (t) => {
+  const sessionId = 'fixture-session';
+  const identity = { launchId: 'fixture-launch', policyHash: 'a'.repeat(64) };
+  const owner = {
+    ...identity,
+    sessionId,
+    agentId: sessionId,
+  };
+  const input = { file_path: 'task.md' };
+  const oldResult = toolResult('old-call', [{ type: 'text', text: 'длинный результат' }]);
+  const shortResult = toolResult('old-call', [{ type: 'text', text: 'сжатый результат' }]);
+  const currentCall = toolCall('current-call', 'read', input);
+  const currentResult = toolResult('current-call', [{ type: 'text', text: 'новый результат' }]);
+  const ready = wireEvent('grigdesk/glm-ready', { ...owner, revision: GLM_GATE_REVISION });
+  const proof = wireEvent('grigdesk/glm-policy', {
+    ...owner,
+    format: 1,
+    consumer: 'chat',
+    turn: 2,
+    callId: 'current-call',
+    name: 'read',
+    sha256: glmGateHash(input),
+    decision: 'allow',
+    kind: 'read',
+    reason: '',
+  });
+  const snapshot = {
+    type: 'snapshot',
+    header: { id: sessionId },
+    cursor: 2,
+    records: [
+      { event: { ...toolCall('old-call', 'read', input).event, seq: 0 } },
+      { event: {
+        ...oldResult.event,
+        seq: 1,
+        surfaceOp: 'append',
+      } },
+      { event: { ...ready.event, seq: 2 } },
+    ],
+  };
+
+  for (const scenario of [
+    {
+      name: 'замена ссылается на исходный результат',
+      source: 1,
+    },
+    {
+      name: 'замена ссылается на вызов вместо результата',
+      source: 0,
+      error: 'Замена результата GLM не совпала с исходной записью.',
+    },
+    {
+      name: 'замена меняет принадлежность результата',
+      source: 1,
+      replaceResult: currentResult.event,
+      error: 'Замена результата GLM не совпала с исходной записью.',
+    },
+    {
+      name: 'новый результат без подтверждения',
+      source: 1,
+      skipProof: true,
+      error: 'Результат GLM не подтверждён native gate.',
+    },
+  ]) {
+    await t.test(scenario.name, async (sub) => {
+      const replacement = {
+        ...(scenario.replaceResult ?? shortResult.event),
+        surfaceOp: {
+          op: 'replace',
+          startSeq: scenario.source,
+          endSeq: scenario.source,
+        },
+        sourceEventSeqs: [scenario.source],
+      };
+      const frames = [
+        wireEvent('compaction/prune', { shadowedSeqs: [scenario.source] }),
+        { type: 'event', event: replacement },
+        wireEvent('tool/call', { ...currentCall.event.data, turn: 2 }),
+        ...(scenario.skipProof ? [] : [proof]),
+        wireEvent('tool/result', { ...currentResult.event.data, turn: 2 }),
+        textEnd('Продолжил работу.'),
+      ];
+      const { result, broadcast } = await runWire(sub, frames, undefined, {
+        snapshot,
+        turn: 2,
+        createObserver: (context) => createGlmTreeObserver({
+          ...context,
+          ...identity,
+          workTools: [],
+        }),
+      });
+
+      if (scenario.error) {
+        assert.equal(result.code, 'glm_policy_gate_failed');
+        assert.equal(result.message, scenario.error);
+        assert.equal(broadcast.some((step) => step.k === 'res'), false);
+
+        return;
+      }
+
+      assert.equal(result.reply, 'Продолжил работу.');
+      assert.deepEqual(broadcast.filter((step) => step.k === 'res').map((step) => step.id), ['current-call']);
+    });
+  }
 });
 
 test('web: шаг текста носит id блока ответа, под которым реплика сохранена', async (t) => {

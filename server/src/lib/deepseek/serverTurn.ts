@@ -70,7 +70,8 @@ export interface DeepSeekServerTurnOptions {
 }
 
 export interface DeepSeekSessionObserver {
-  observe: (item: DeepSeekWireFrame) => void | Promise<void>;
+  // false исключает кадр из публикации в текущем ходе.
+  observe: (item: DeepSeekWireFrame) => void | false | Promise<void | false>;
   ready: () => Promise<void>;
   drain: () => Promise<void>;
   close: () => void;
@@ -780,8 +781,9 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       }
 
       followQueue = followQueue.then(async () => {
-        await observer.observe(item);
-        processFollow(item);
+        if (await observer.observe(item) !== false) {
+          processFollow(item);
+        }
       }).catch(fail);
     };
     /**

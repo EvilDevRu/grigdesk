@@ -17,6 +17,12 @@ interface Call {
   done: boolean;
 }
 
+interface JournalToolResult {
+  callKey: string;
+  messageId: string;
+  isError: boolean;
+}
+
 export interface NativeGateIdentity {
   launchId: string;
   policyHash: string;
@@ -37,16 +43,89 @@ export function createGlmNativeGuard(options: NativeGateIdentity & {
   const turns = new Map<string, number>();
   const calls = new Map<string, Call>();
   const proofs = new Map<string, GlmGateProof>();
+  const journalResults = new Map<string, JournalToolResult>();
   const work = new Set(options.rawMcpTools
     ?? options.workTools.map((name) => glmMcpToolName(GLM_WORK_SERVER_NAME, name)));
   const key = (sessionId: string, turn: number, callId: string) => JSON.stringify([sessionId, turn, callId]);
+  const journalKey = (sessionId: string, seq: number) => JSON.stringify([sessionId, seq]);
+
+  /**
+   * Индексирует итоги по позиции в журнале, включая историю до ready текущего запуска.
+   * Замена сверяется с исходным итогом и возвращает false, чтобы лента её не публиковала.
+   */
+  function inspectToolResult(
+    sessionId: string,
+    event: Record<string, unknown>,
+    data: Record<string, unknown>,
+  ): void | false {
+    const message = recordOrEmpty(data.message);
+    const content = Array.isArray(message.content) ? message.content.map(recordOrEmpty) : [];
+    const callId = String(recordOrEmpty(message.source).callId ?? message.toolCallId ?? '');
+    const callKey = key(sessionId, Number(data.turn), callId);
+    const block = content.find((item) => item.toolCallId === callId) ?? message;
+    const isError = block.isError === true;
+    const op = recordOrEmpty(event.surfaceOp);
+    const replacement = op.op === 'replace';
+    const seq = event.seq;
+
+    if (replacement) {
+      const { startSeq, endSeq } = op;
+      const sources = event.sourceEventSeqs;
+      const original = typeof startSeq === 'number'
+        ? journalResults.get(journalKey(sessionId, startSeq))
+        : undefined;
+
+      if (!original || typeof startSeq !== 'number' || typeof seq !== 'number'
+        || !Number.isSafeInteger(seq) || startSeq >= seq
+        || startSeq !== endSeq || !Array.isArray(sources) || sources.length !== 1 || sources[0] !== startSeq
+        || !Number.isSafeInteger(data.turn) || original.callKey !== callKey
+        || original.messageId !== message.id || original.isError !== isError) {
+        throw glmAccessError(
+          'glm_policy_gate_failed', 'Замена результата GLM не совпала с исходной записью.',
+        );
+      }
+    } else if (sessions.has(sessionId)) {
+      const call = calls.get(callKey);
+      const proof = proofs.get(callKey);
+      const error = glmMcpLossError(call?.name ?? '', block.content, isError,
+        options.hostServer ?? GLM_WORK_SERVER_NAME);
+
+      if (!proof && !isError) {
+        throw glmAccessError('glm_policy_gate_failed', 'Результат GLM не подтверждён native gate.');
+      }
+
+      if (call) {
+        call.done = true;
+      }
+      if (error) {
+        throw error;
+      }
+    }
+
+    if (typeof seq === 'number' && Number.isSafeInteger(seq) && seq >= 0 && Number.isSafeInteger(data.turn)
+      && callId && typeof message.id === 'string' && message.id) {
+      journalResults.set(journalKey(sessionId, seq), {
+        callKey,
+        messageId: message.id,
+        isError,
+      });
+    }
+
+    if (replacement) {
+      return false;
+    }
+  }
 
   /**
    * События принимаются только из проверенного session/follow этого дерева.
    * Ready текущего launch отделяет собственные действия от истории fork и resume.
    */
-  function inspectEvent(sessionId: string, event: Record<string, unknown>): void {
+  function inspectEvent(sessionId: string, event: Record<string, unknown>): void | false {
     const data = recordOrEmpty(event.data);
+
+    if (event.type === 'tool/result') {
+      return inspectToolResult(sessionId, event, data);
+    }
 
     if (event.type === 'grigdesk/glm-ready' && data.launchId === options.launchId
       && data.sessionId === sessionId) {
@@ -118,37 +197,15 @@ export function createGlmNativeGuard(options: NativeGateIdentity & {
 
       proofs.set(callKey, proof);
     }
-
-    if (event.type === 'tool/result') {
-      const message = recordOrEmpty(data.message);
-      const content = Array.isArray(message.content) ? message.content.map(recordOrEmpty) : [];
-      const callId = String(recordOrEmpty(message.source).callId ?? message.toolCallId ?? '');
-      const call = calls.get(key(sessionId, Number(data.turn), callId));
-      const block = content.find((item) => item.toolCallId === callId) ?? message;
-      const proof = proofs.get(key(sessionId, Number(data.turn), callId));
-      const error = glmMcpLossError(call?.name ?? '', block.content, block.isError === true,
-        options.hostServer ?? GLM_WORK_SERVER_NAME);
-
-      if (!proof && block.isError !== true) {
-        throw glmAccessError('glm_policy_gate_failed', 'Результат GLM не подтверждён native gate.');
-      }
-
-      if (call) {
-        call.done = true;
-      }
-      if (error) {
-        throw error;
-      }
-    }
   }
 
   /**
    * Повреждённые аргументы и proof означают отказ инфраструктуры политики.
    * Ошибка JSON/схемы не должна превращаться в обычный неоднозначный ответ модели.
    */
-  function inspect(sessionId: string, event: Record<string, unknown>): void {
+  function inspect(sessionId: string, event: Record<string, unknown>): void | false {
     try {
-      inspectEvent(sessionId, event);
+      return inspectEvent(sessionId, event);
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error) {
         throw error;

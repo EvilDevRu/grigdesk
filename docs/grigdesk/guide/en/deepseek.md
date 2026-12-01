@@ -120,6 +120,10 @@ check the saved files first." There is no need to clear history or reset memory.
 The operation is not repeated automatically. This general policy-check error can also
 have other causes that need diagnosis.
 
+In earlier GrigDesk versions, compacting tool output from a previous turn could stop GLM
+with a message that the native gate had not confirmed the result. After updating GrigDesk to
+a version with the fix, continue in the same conversation. First verify any actions already taken.
+
 ## Related articles
 
 DeepSeek Harness alpha.2 carries additional settings across process restarts.
