@@ -84,7 +84,13 @@ function channelFixture({
   listError = null,
 }) {
   Object.assign(counters, {
-    enabled: 0, state: 0, acquire: 0, list: 0, release: 0, marker: 0,
+    enabled: 0,
+    state: 0,
+    acquire: 0,
+    list: 0,
+    release: 0,
+    marker: 0,
+    urls: 0,
     ...counters,
   });
   return {
@@ -112,6 +118,8 @@ function channelFixture({
           return typeof batches === 'function' ? batches(options) : clone(batches);
         },
         sourceUrl({ source, message: ownMessage }) {
+          counters.urls += 1;
+
           return `https://example.test/${encodeURIComponent(source.id)}/${encodeURIComponent(ownMessage.id)}`;
         },
         async materializeAttachments(attachments) { return { files: attachments, skipped: [] }; },
@@ -407,6 +415,7 @@ test('summary reviewCount совпадает с вкладкой «К разбо
     channel: 'telegram', accountRef, sourceId: 'source:hot', id: '3',
     over: { occurredAt: T0 + 699 },
   });
+  const counters = {};
   await state.store.decide({
     activationEpoch: 1,
     originItemRef: state.refCodec.item('seed-review-count'),
@@ -419,8 +428,13 @@ test('summary reviewCount совпадает с вкладкой «К разбо
     note: '',
     decidedAtMs: (T0 + 10) * 1000,
   });
+
   const coordinator = new InboxCoordinator({ channels: [channelFixture({
-    id: 'telegram', label: 'Telegram', accountRef, ...state,
+    id: 'telegram',
+    label: 'Telegram',
+    accountRef,
+    ...state,
+    counters,
     batches: [
       batch(decided, { messages: [decided, fresh] }),
       batch(hot),
@@ -434,6 +448,12 @@ test('summary reviewCount совпадает с вкладкой «К разбо
   assert.deepEqual(summary.channels[0], {
     id: 'telegram', newCount: 0, mixedCount: 1, reviewCount: 2, truncated: false,
   });
+
+  const settled = await coordinator.summary({ nowMs: (T0 + 1300) * 1000 });
+
+  assert.equal(settled.newCount, 1);
+  assert.equal(settled.reviewCount, 2);
+  assert.equal(counters.urls, 0);
 });
 
 test('карточка, разобранная НЕСКОЛЬКИМИ решениями, уходит из очереди целиком', async (t) => {

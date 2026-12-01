@@ -493,33 +493,45 @@ export function projectDecisionState(
     stateError('invalid_projection', 'Projection требует массивы messageRefs и decisions.', 400);
   }
 
+  return inboxDecisionProjector(decisions)(messageRefs);
+}
+
+/**
+ * Строит покрытие решений один раз для снимка канала. Все группы этого снимка
+ * используют один индекс, включающий проверку пересекающихся решений.
+ */
+export function inboxDecisionProjector(decisions: readonly InboxDecisionRecord[]) {
   const assignment = new Map<string, InboxDecisionRecord>();
 
-  for (const decision of decisions as InboxDecisionRecord[]) {
+  for (const decision of decisions) {
     for (const ref of decision.messageRefs || []) {
       if (assignment.has(ref)) stateError('invalid_state', 'Projection получила overlapping decisions.');
       assignment.set(ref, decision);
     }
   }
 
-  const messages = (messageRefs as string[]).map((messageRef) => {
-    const decision = assignment.get(messageRef) || null;
+  return (messageRefs: readonly string[]): InboxDecisionProjection => {
+    const messages = messageRefs.map((messageRef) => {
+      const decision = assignment.get(messageRef);
 
-    return { messageRef, decision: decision ? safeDecisionSummary(decision) : null };
-  });
-  const hits = messages
-    .map((entry) => entry.decision)
-    .filter((decision): decision is InboxDecisionSummary => Boolean(decision));
+      return { messageRef, decision: decision ? safeDecisionSummary(decision) : null };
+    });
+    const hits = messages
+      .map((entry) => entry.decision)
+      .filter((decision): decision is InboxDecisionSummary => Boolean(decision));
 
-  if (hits.length === 0 || !hits[0]) return { status: 'new', decision: null, messages };
+    const first = hits[0];
 
-  const first = hits[0];
-  const same = hits.length === messages.length
-    && hits.every((decision) => decision.decisionId === first.decisionId);
+    if (!first) {
+      return { status: 'new', decision: null, messages };
+    }
 
-  if (same) return { status: first.status, decision: first, messages };
+    const same = hits.length === messages.length
+      && hits.every((decision) => decision.decisionId === first.decisionId);
 
-  return { status: 'mixed', decision: null, messages };
+    return same ? { status: first.status, decision: first, messages }
+      : { status: 'mixed', decision: null, messages };
+  };
 }
 
 function validateExpectedVersion(value: unknown, where: string): void {

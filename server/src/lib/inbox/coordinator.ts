@@ -22,9 +22,10 @@ import {
 } from './identity.ts';
 import { validateInboxMessage } from './message.ts';
 import type { InboxMessageRecord, InboxAttachmentRecord } from './message.ts';
-import { activationSummaryOf, projectDecisionState } from './stateStore.ts';
+import { activationSummaryOf, inboxDecisionProjector } from './stateStore.ts';
 import type {
   InboxActivationSummary,
+  InboxDecisionProjection,
   InboxDecisionRecord,
   InboxDecisionSummary,
   InboxStateRecord,
@@ -173,12 +174,21 @@ export interface InboxChannelFailure {
   message: string;
 }
 
-interface ChannelReadResult {
-  items: InternalInboxItem[];
+interface ChannelReadResult<Item> {
+  items: Item[];
   decisions: InboxDecisionRecord[];
   activation: InboxActivationSummary;
-  truncated?: boolean;
 }
+
+interface InboxItemInput {
+  meta: ChannelMeta;
+  lease: InboxLease;
+  bundle: InboxBundle;
+  policy: InboxItemPolicy;
+  projection: InboxDecisionProjection;
+}
+
+type InboxItemProjector<Item> = (input: InboxItemInput) => Item | Promise<Item>;
 
 const CONNECTIONS = new Set([
   'disconnected',
@@ -645,6 +655,63 @@ function revisionOf(item: InternalInboxItem): string {
   return `v1_${createHash('sha256').update(JSON.stringify(payload)).digest('base64url')}`;
 }
 
+/**
+ * Собирает полную карточку для экрана, автомата и мутаций. В счётчиках достаточно
+ * покрытия решений и признака холодной группы, поэтому этот путь им не нужен.
+ */
+async function inboxCard({
+  meta, lease, bundle, policy, projection,
+}: InboxItemInput): Promise<InternalInboxItem> {
+  const sourceUrl = safeInboxSourceUrl(await lease.context.sourceUrl({
+    source: bundle.source,
+    message: bundle.messages[0],
+  }));
+  const draft = buildInboxDraft(bundle, {
+    kind: policy.kind,
+    channelLabel: meta.label,
+    sourceUrl,
+  });
+  const item: InternalInboxItem = {
+    ref: lease.refCodec.item(bundle.localBundleId),
+    revision: '',
+    channel: meta.id,
+    channelLabel: meta.label,
+    activationEpoch: bundle.activationEpoch,
+    localBundleId: bundle.localBundleId,
+    source: clone(bundle.source),
+    sourceUrl,
+    firstAt: bundle.firstAt,
+    lastAt: bundle.lastAt,
+    cold: Boolean(bundle.cold),
+    autoReadyAtMs: bundle.lastAt * 1000 + meta.grouping.settleMs,
+    status: projection.status,
+    decision: projection.decision,
+    messages: bundle.messages.map((message, index) => ({
+      ...clone(message),
+      ...projection.messages[index]!,
+    })),
+    attachments: draft.attachments,
+    policy: { ...clone(policy), scopeRef: lease.refCodec.scope(policy.scopeId) },
+    draft,
+  };
+
+  item.revision = revisionOf(item);
+
+  return item;
+}
+
+/**
+ * Счётчики используют ту же группировку, состояние решений и время расчёта.
+ * Текст, адрес и черновик карточки на результат не влияют.
+ */
+function inboxCountedItem({ bundle, projection }: InboxItemInput) {
+  return {
+    cold: Boolean(bundle.cold),
+    status: projection.status,
+    actionable: actionableItem(projection),
+  };
+}
+
 function makeIdempotentRelease(context: InboxChannelContext): () => Promise<void> {
   const underlyingRelease = context.release.bind(context);
   let released = false;
@@ -715,18 +782,23 @@ export class InboxCoordinator {
     }
   }
 
-  async _readLease(meta: ChannelMeta, lease: InboxLease, { nowMs }: {
-    nowMs: number;
-  }): Promise<ChannelReadResult> {
+  /**
+   * Один авторитетный проход подтверждает поколение, окна и решения для любой выдачи.
+   * Вызвавший маршрут выбирает объём проекции только после этих проверок.
+   */
+  async _readLease<Item>(
+    meta: ChannelMeta, lease: InboxLease, nowMs: number, render: InboxItemProjector<Item>,
+  ): Promise<ChannelReadResult<Item>> {
     await this._assertCurrent(lease);
     const before = await lease.inboxState.read();
+
     if (before === null) {
       await this._assertCurrent(lease);
+
       return {
         items: [],
         decisions: [],
         activation: activationSummaryOf(null),
-        truncated: false,
       };
     }
     const activation = activationSummaryOf(before);
@@ -782,7 +854,8 @@ export class InboxCoordinator {
       }
     }
 
-    const items: InternalInboxItem[] = [];
+    const items: Item[] = [];
+    const project = inboxDecisionProjector(after.decisions);
 
     for (const { policy, entries } of partitions.values()) {
       const bundles = bundleInboxMessages(entries, {
@@ -793,55 +866,38 @@ export class InboxCoordinator {
           : { settleMs: meta.grouping.settleMs },
         nowMs,
       });
+
       for (const bundle of bundles) {
         const messageRefs = bundle.messages.map((message) => (
           lease.refCodec.message(message.source.id, message.id)
         ));
-        const projection = projectDecisionState(messageRefs, after.decisions);
-        const projectedByRef = new Map(projection.messages.map((entry) => [entry.messageRef, entry.decision]));
-        const head = bundle.messages[0];
-        const rawUrl = await lease.context.sourceUrl({ source: bundle.source, message: head });
-        const sourceUrl = safeInboxSourceUrl(rawUrl);
-        const draft = buildInboxDraft(bundle, {
-          kind: policy.kind,
-          channelLabel: meta.label,
-          sourceUrl,
-        });
-        const ref = lease.refCodec.item(bundle.localBundleId);
-        const item: InternalInboxItem = {
-          ref,
-          revision: '',
-          channel: meta.id,
-          channelLabel: meta.label,
-          activationEpoch: bundle.activationEpoch,
-          localBundleId: bundle.localBundleId,
-          source: clone(bundle.source),
-          sourceUrl,
-          firstAt: bundle.firstAt,
-          lastAt: bundle.lastAt,
-          cold: Boolean(bundle.cold),
-          autoReadyAtMs: bundle.lastAt * 1000 + meta.grouping.settleMs,
-          status: projection.status,
-          decision: projection.decision,
-          messages: bundle.messages.map((message, i) => ({
-            ...clone(message),
-            messageRef: messageRefs[i] as string,
-            decision: projectedByRef.get(messageRefs[i] as string) || null,
-          })),
-          attachments: draft.attachments,
-          policy: { ...clone(policy), scopeRef: lease.refCodec.scope(policy.scopeId) },
-          draft,
-        };
-        item.revision = revisionOf(item);
-        items.push(item);
+
+        items.push(await render({
+          meta,
+          lease,
+          bundle,
+          policy,
+          projection: project(messageRefs),
+        }));
       }
     }
     await this._assertCurrent(lease);
-    return { items, decisions: clone(after.decisions), activation };
+
+    return {
+      items,
+      decisions: after.decisions,
+      activation,
+    };
   }
 
-  async _listChannel(meta: ChannelMeta, { nowMs, limit }: { nowMs: number; limit: number }): Promise<{
-    items: InternalInboxItem[];
+  /**
+   * Аренда и состояние подключения одинаково проверяются у списка и сводки.
+   * Отказ одного канала остаётся видимым, сохраняя доступность соседних.
+   */
+  async _listChannel<Item>(
+    meta: ChannelMeta, { nowMs, limit }: { nowMs: number; limit: number }, render: InboxItemProjector<Item>,
+  ): Promise<{
+    items: Item[];
     decisions: InboxDecisionRecord[];
     generation: string | number | null;
     state: InboxChannelState;
@@ -859,7 +915,7 @@ export class InboxCoordinator {
       lease = await this._acquire(meta);
 
       try {
-        const result = await this._readLease(meta, lease, { nowMs });
+        const result = await this._readLease(meta, lease, nowMs, render);
         if (!await this._enabled(meta)) fail('channel_disabled', `Channel ${meta.id} выключен.`, 404);
         const latestState = await this._rawState(meta);
         const state = sanitizeState(meta, true, latestState, result.activation);
@@ -896,7 +952,10 @@ export class InboxCoordinator {
   } = {}) {
     validateNow(nowMs);
     validateLimit(limit);
-    const results = await Promise.all(this.channels.map((meta) => this._listChannel(meta, { nowMs, limit })));
+
+    const results = await Promise.all(this.channels.map((meta) => (
+      this._listChannel(meta, { nowMs, limit }, inboxCard)
+    )));
     const internal = results.flatMap((result) => result.items).sort(itemOrder);
     const truncated = results.some((result) => result.state.truncated) || internal.length > limit;
     return {
@@ -918,8 +977,9 @@ export class InboxCoordinator {
   } = {}) {
     validateNow(nowMs);
     validateLimit(limit);
+
     const results = await Promise.all(this.channels.map((meta) => (
-      this._listChannel(meta, { nowMs, limit })
+      this._listChannel(meta, { nowMs, limit }, inboxCard)
     )));
     return {
       channels: results.map((result) => ({
@@ -986,7 +1046,7 @@ export class InboxCoordinator {
     // Summary считает весь authoritative scan, а не selected public page:
     // иначе badge тихо занижает очередь при items > limit.
     const results = await Promise.all(this.channels.map((meta) => (
-      this._listChannel(meta, { nowMs, limit })
+      this._listChannel(meta, { nowMs, limit }, inboxCountedItem)
     )));
     const counts = new Map(this.channels.map((meta) => [meta.id, {
       newCount: 0,
@@ -994,17 +1054,21 @@ export class InboxCoordinator {
       reviewCount: 0,
     }]));
     let itemCount = 0;
+
     for (const result of results) {
       itemCount += result.items.length;
+
       for (const item of result.items) {
-        const own = counts.get(item.channel);
+        const own = counts.get(result.state.id);
 
         if (!own) continue;
         // newCount сохраняет смысл «созрело для автомата», а reviewCount повторяет
         // вкладку человека «К разбору» и поэтому включает ещё hot new.
         if (item.status === 'new' && item.cold) own.newCount += 1;
         if (item.status === 'mixed') own.mixedCount += 1;
-        if (actionableItem(item)) own.reviewCount += 1;
+        if (item.actionable) {
+          own.reviewCount += 1;
+        }
       }
     }
     return {
@@ -1145,7 +1209,8 @@ export class InboxCoordinator {
         fail('account_changed', 'Item ref принадлежит прежнему account context.', 409);
       }
       await this._assertCurrent(lease);
-      const result = await this._readLease(meta, lease, { nowMs });
+
+      const result = await this._readLease(meta, lease, nowMs, inboxCard);
       const canonical = lease.refCodec.decode(ref, 'item').ref;
       const item = result.items.find((candidate) => candidate.ref === canonical);
       if (!item) fail('stale_item', 'Item больше не существует в authorized Inbox.', 409);

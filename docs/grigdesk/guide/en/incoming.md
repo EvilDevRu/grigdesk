@@ -22,6 +22,8 @@ Initial loading reserves tab and search positions so the loaded queue does not s
 ## Result
 
 The material receives an explicit decision; created tasks are available for evaluation and launch.
+The To review count includes all items with unresolved messages, including items
+still in the quiet window and items outside the current page.
 
 ## Limits and recovery
 
