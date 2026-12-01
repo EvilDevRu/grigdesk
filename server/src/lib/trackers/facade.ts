@@ -6,6 +6,7 @@ import { NO_TRACKER_CAPABILITIES } from '../../../../shared/trackers/contracts.t
 import type { TrackerRegistry } from './registry.ts';
 import type { TrackerSettingsStore } from './settingsStore.ts';
 import type { TrackerCapabilities } from '../../../../shared/trackers/contracts.ts';
+import { TrackerDashboardReads } from './dashboardReads.ts';
 
 export interface TrackerContext {
   trackerId: string | null;
@@ -18,17 +19,20 @@ export class TrackerFacade {
   private readonly selection: TrackerSettingsStore;
   private readonly driverId?: string;
   private readonly onChanged?: () => void | Promise<void>;
+  private readonly dashboardReads: TrackerDashboardReads;
 
   constructor(options: {
     registry: TrackerRegistry;
     selection: TrackerSettingsStore;
     driverId?: string;
     onChanged?: () => void | Promise<void>;
+    dashboardReads?: TrackerDashboardReads;
   }) {
     this.registry = options.registry;
     this.selection = options.selection;
     this.driverId = options.driverId;
     this.onChanged = options.onChanged;
+    this.dashboardReads = options.dashboardReads ?? new TrackerDashboardReads();
   }
 
   forDriver(id: string): TrackerFacade {
@@ -37,6 +41,7 @@ export class TrackerFacade {
       selection: this.selection,
       driverId: id,
       onChanged: this.onChanged,
+      dashboardReads: this.dashboardReads,
     });
   }
 
@@ -140,9 +145,8 @@ export class TrackerFacade {
     operation: (tracker: TaskTracker) => Promise<T>,
     capability?: keyof TrackerCapabilities,
     method?: keyof TaskTracker,
+    externalId = this.targetId(),
   ): Promise<T> {
-    const externalId = this.targetId();
-
     if (!externalId) {
       return Promise.reject(new TrackerError('tracker_unavailable', 'Внешний трекер не настроен'));
     }
@@ -200,23 +204,27 @@ export class TrackerFacade {
    * Старые поля разворачиваются аддитивно, widgets и возможности принадлежат драйверу.
    * Legacy API остаётся адресом внешнего трекера, собственная группа читается отдельно.
    */
-  async getDashboard(options: TrackerReadOptions = {}): Promise<Record<string, unknown>> {
+  async getDashboard(
+    options: TrackerReadOptions & { background?: boolean } = {},
+  ): Promise<Record<string, unknown>> {
     const context = this.captureContext();
+    const id = context.trackerId;
+    const generation = id ? this.registry.context(id).generation : null;
 
     try {
-      const result = await this.invoke(async (tracker) => {
-        const snapshot = await tracker.getDashboard(options);
+      const read = (signal?: AbortSignal) => this.invoke(async (tracker) => {
+        signal?.throwIfAborted();
+
+        const snapshot = await tracker.getDashboard({ signal });
         let source: string | undefined;
 
         try {
-          const identity = await tracker.accountIdentity(options);
+          const identity = await tracker.accountIdentity({ signal });
 
           source = `${tracker.id}@${trackerAccountScope(identity)}`;
         } catch {
           // Снимок доступен без identity, но источник для адресных операций неизвестен.
         }
-
-        this.assertContext(context);
 
         const roles = Object.fromEntries(['tasks', 'toReview', 'created', 'accomplice', 'auditor']
           .filter((key) => Array.isArray(snapshot[key]))
@@ -233,18 +241,30 @@ export class TrackerFacade {
           trackerId: tracker.id,
           capabilities: { ...NO_TRACKER_CAPABILITIES, ...tracker.capabilities },
           widgets: snapshot.widgets,
-          generation: context.revision,
         };
-      });
+      }, undefined, undefined, id);
 
-      if (!options.signal?.aborted && context.trackerId && this.registry.reportHealth(context.trackerId)) {
+      const result = id && options.background
+        ? await this.dashboardReads.read(`${id}:${generation}`, options.signal, read)
+        : await read(options.signal);
+
+      options.signal?.throwIfAborted();
+      this.assertContext(context);
+
+      if (id && generation !== this.registry.context(id).generation) {
+        throw new TrackerError('tracker_context_changed', 'Подключение трекера изменилось', 409);
+      }
+
+      if (id && this.registry.reportHealth(id)) {
         await this.onChanged?.();
       }
 
-      return result;
+      return { ...result, generation: context.revision };
     } catch (error) {
-      if (!options.signal?.aborted && context.trackerId && this.registry.reportHealth(context.trackerId,
-        'Драйвер временно недоступен')) {
+      const stale = error instanceof TrackerError && error.code === 'tracker_context_changed';
+
+      if (!stale && !options.signal?.aborted && id && generation === this.registry.context(id).generation
+        && this.registry.reportHealth(id, 'Драйвер временно недоступен')) {
         await this.onChanged?.();
       }
 

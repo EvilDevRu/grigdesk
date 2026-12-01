@@ -159,8 +159,10 @@ function registerTrackerRoutes(
   // Полный дашборд: задачи + на контроле + я поставил + показатели + графики.
   fastify.get(`${prefix}/dashboard`, async (request, reply) => {
     try {
+      const background = request.headers['x-grigdesk-tracker-refresh'] === 'background';
+
       return await withTrackerRequestRead(request, reply,
-        (options) => targetOf(request).getDashboard(options));
+        (options) => targetOf(request).getDashboard(background ? { ...options, background } : options));
     } catch (err) {
       const message = failureText(err);
       const known = err instanceof TrackerError;

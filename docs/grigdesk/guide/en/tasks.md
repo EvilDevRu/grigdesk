@@ -81,6 +81,8 @@ For a transient network failure, the Discript CRM driver retries the failed boar
 within the current refresh.
 Reading resumes automatically after recovery. Use Retry on the board, in the timer panel or
 in the card's error message for a manual refresh; it is unavailable while reading.
+Background refresh can reuse a board snapshot for up to 20 seconds. A manual refresh
+or a confirmed action requests fresh data.
 
 After GrigDesk starts, triage may still be restoring its queue and model settings.
 You can open the board and read tasks while the analyzer finishes starting.

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFile } from 'node:fs/promises';
 
+import { TrackerDashboardReads } from '../../server/src/lib/trackers/dashboardReads.ts';
 import { trackerCalls } from './helpers/trackerFixture.js';
 import { driverContext, generationHeader, multiFixture, saveMulti } from './helpers/trackerMulti.js';
 
@@ -76,6 +77,59 @@ test('MD-TARGET: JSON board выбирается до поколения и не
   assert.equal(conflict.statusCode, 400, conflict.body);
   assert.equal(conflict.json().error, 'tracker_target_conflict');
   assert.deepEqual(await trackerCalls(fixture.config, 'fixture-b'), []);
+});
+
+test('фоновый dashboard делит чтение между legacy и адресным запросами той же доски', async (t) => {
+  const fixture = await multiFixture(t);
+  const headers = { 'x-grigdesk-tracker-refresh': 'background' };
+  const addressed = '/api/tracker/fixture-b/dashboard';
+  const legacy = '/api/tracker/dashboard';
+  const [one, two] = await Promise.all([legacy, addressed].map((url) => (
+    fixture.request('GET', url, undefined, headers)
+  )));
+
+  assert.equal(one.statusCode, 200, one.body);
+  assert.equal(two.statusCode, 200, two.body);
+  assert.equal(one.json().source, two.json().source);
+  assert.equal((await trackerCalls(fixture.config, 'fixture-b'))
+    .filter((call) => call.method === 'getDashboard').length, 1);
+
+  const fresh = await fixture.request('GET', addressed);
+
+  assert.equal(fresh.statusCode, 200, fresh.body);
+  assert.equal((await trackerCalls(fixture.config, 'fixture-b'))
+    .filter((call) => call.method === 'getDashboard').length, 2);
+});
+
+test('отмена одного фонового dashboard сохраняет транспорт для второго клиента', async () => {
+  const reads = new TrackerDashboardReads();
+  const started = Promise.withResolvers();
+  const first = new AbortController();
+  const second = new AbortController();
+  let loads = 0;
+  const open = (signal) => {
+    loads += 1;
+    started.resolve(signal);
+
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  };
+  const one = assert.rejects(reads.read('board:1', first.signal, open), { name: 'AbortError' });
+  const two = assert.rejects(reads.read('board:1', second.signal, open), { name: 'AbortError' });
+  const transport = await started.promise;
+
+  first.abort();
+  await one;
+  assert.equal(transport.aborted, false);
+  second.abort();
+  await two;
+  assert.equal(transport.aborted, true);
+  assert.equal(loads, 1);
+
+  const next = await reads.read('board:1', undefined, async () => ({ tasks: ['новый снимок'] }));
+
+  assert.deepEqual(next.tasks, ['новый снимок']);
 });
 
 test('MD-TOKEN: поколение A переживает смену B, старое A запрещает эффект', async (t) => {

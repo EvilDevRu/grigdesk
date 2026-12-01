@@ -17,6 +17,20 @@ test('MD-MERGE: A42+B42 приходят в единую ленту с разн�
   assert.ok(fixture.calls.some((call) => call.url === '/api/tracker/fixture-b/dashboard'));
 });
 
+test('повторный фоновый вызов использует свежие доски, ручное обновление читает их сразу', async (t) => {
+  const fixture = await webMultiFixture(t);
+  const reads = () => fixture.calls.filter(({ url }) => url.endsWith('/dashboard')).length;
+
+  await fixture.board.load();
+  assert.equal(reads(), 2);
+
+  await fixture.board.load();
+  assert.equal(reads(), 2);
+
+  await fixture.board.load(true);
+  assert.equal(reads(), 4);
+});
+
 for (const failure of ['error', 'disabled']) {
   test(`MD-FAILURE: ${failure} A сохраняет last-good, B доступен`, async (t) => {
     const fixture = await webMultiFixture(t);

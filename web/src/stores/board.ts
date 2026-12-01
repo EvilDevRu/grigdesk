@@ -26,8 +26,11 @@ const translateUi = localeTranslator(uiLocalePort);
 
 
 type BoardCatalog = Pick<TrackerCatalog, 'enabledIds' | 'default' | 'externalId' | 'revision'> & {
-  drivers: Array<Pick<TrackerCatalog['drivers'][number], 'id' | 'dataRevision'>>;
+  drivers: Array<Pick<TrackerCatalog['drivers'][number], 'id' | 'generation' | 'dataRevision'>>;
 };
+
+const BOARD_FRESH_MS = 20_000;
+const BACKGROUND_DASHBOARD_HEADERS = { 'x-grigdesk-tracker-refresh': 'background' };
 
 /**
  * Доске нужны только владельцы снимков, а не схемы настроек и capabilities драйверов.
@@ -58,6 +61,8 @@ function boardCatalog(raw: Record<string, unknown>): BoardCatalog {
 
   catalog.drivers = raw.drivers.map((driver) => {
     if (!isRecord(driver) || typeof driver.id !== 'string'
+      || (driver.generation !== undefined && (!Number.isSafeInteger(driver.generation)
+        || Number(driver.generation) < 0))
       || (driver.dataRevision !== undefined && (!Number.isSafeInteger(driver.dataRevision)
         || Number(driver.dataRevision) < 0))) {
       throw invalid();
@@ -65,6 +70,7 @@ function boardCatalog(raw: Record<string, unknown>): BoardCatalog {
 
     return {
       id: driver.id,
+      ...(driver.generation === undefined ? {} : { generation: Number(driver.generation) }),
       ...(driver.dataRevision === undefined ? {} : { dataRevision: Number(driver.dataRevision) }),
     };
   });
@@ -189,7 +195,7 @@ export const useBoardStore = defineStore('board', {
     _timer: null as ReturnType<typeof setInterval> | null,
   }),
   getters: {
-    fresh: (s) => Date.now() - s.loadedAt < 20000,
+    fresh: (s) => Date.now() - s.loadedAt < BOARD_FRESH_MS,
     // Отметки просмотра лежат на сервере (как избранное), поэтому у окна своей копии нет:
     // открытая на компьютере задача перестаёт быть новой и на планшете.
     activity: (s) => {
@@ -357,6 +363,7 @@ export const useBoardStore = defineStore('board', {
         const raw = await api.get('/api/tracker/dashboard', {
           signal: controller.signal,
           retry: false,
+          ...(force ? {} : { headers: BACKGROUND_DASHBOARD_HEADERS }),
         });
         const confirmed = await readBoardSource(controller.signal);
 
@@ -527,17 +534,27 @@ export const useBoardStore = defineStore('board', {
 
       this.mergeBranches(catalog);
 
-      await Promise.all((catalog.enabledIds ?? []).map(async (id) => {
+      const refreshIds = (catalog.enabledIds ?? []).filter((id) => {
         if (this.suspendedIds.includes(id)) {
-          return;
+          return false;
         }
 
+        const branch = this.branches[id];
+        const descriptor = catalog.drivers.find((entry) => entry.id === id);
+
+        return force || !branch || !!branch.error || descriptor?.generation !== branch.snapshot.generation
+          || Date.now() - (branch.lastOkAt ?? 0) >= BOARD_FRESH_MS;
+      });
+
+      await Promise.all(refreshIds.map(async (id) => {
         const token = this.branchEpochs[id] ?? 0;
         const descriptor = catalog.drivers.find((entry) => entry.id === id);
 
         try {
           const raw = await api.get(`/api/tracker/${encodeURIComponent(id)}/dashboard`, {
-            signal: controller.signal, retry: false,
+            signal: controller.signal,
+            retry: false,
+            ...(force ? {} : { headers: BACKGROUND_DASHBOARD_HEADERS }),
           });
           const snapshot = decodeBoardDashboard(raw);
           const context = await api.get(`/api/tracker/${encodeURIComponent(id)}/context`, {
@@ -602,7 +619,9 @@ export const useBoardStore = defineStore('board', {
         }
       }));
 
-      await useTrackersStore().load(true);
+      if (refreshIds.length) {
+        await useTrackersStore().load(true);
+      }
 
       return this.readAt;
     },
@@ -809,7 +828,7 @@ export const useBoardStore = defineStore('board', {
 
       this._polling = true;
       this.load();
-      this._timer = setInterval(() => this.load(true), ms);
+      this._timer = setInterval(() => this.load(), ms);
 
       const timer: unknown = this._timer;
 
