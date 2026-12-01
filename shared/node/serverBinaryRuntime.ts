@@ -69,11 +69,13 @@ function exact(value: unknown, keys: string[]): Record<string, unknown> {
  * Preparation связывает packageId с единственным физическим R и его Node/engine.
  * UUID и закрытая схема обязательны; путь с traversal не нормализуется молча.
  */
-export function decodePreparedRuntime(value: unknown, packageId: string): PreparedServerRuntime {
+export function decodePreparedRuntime(value: unknown, expectedPackageId?: string): PreparedServerRuntime {
   const result = exact(value, ['packageId', 'root', 'node', 'engine',
     'installationBin', 'preparationToken']);
+  const packageId = result.packageId;
 
-  if (!hashPattern.test(packageId) || result.packageId !== packageId
+  if (typeof packageId !== 'string' || !hashPattern.test(packageId)
+    || (expectedPackageId !== undefined && packageId !== expectedPackageId)
     || Object.values(result).some((item) => typeof item !== 'string')) {
     invalidRuntime();
   }
@@ -142,12 +144,14 @@ export async function probeServerBinary(binary: string,
  * Потребитель обязан передать token launcher либо явно освободить preparation.
  */
 export async function prepareServerBinary(binary: string,
-  options: ServerBinaryProbeOptions & {
-    home: string;
-    expectPackageId: string;
-  }): Promise<PreparedServerRuntime> {
-  const value = await runJson(binary, ['--prepare', '--json', '--expect-package-id',
-    options.expectPackageId], options);
+  options: ServerBinaryProbeOptions & { home: string }): Promise<PreparedServerRuntime> {
+  const args = ['--prepare', '--json'];
+
+  if (options.expectPackageId !== undefined) {
+    args.push('--expect-package-id', options.expectPackageId);
+  }
+
+  const value = await runJson(binary, args, options);
 
   return decodePreparedRuntime(value, options.expectPackageId);
 }

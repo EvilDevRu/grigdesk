@@ -11,7 +11,6 @@ import { discoverUserCliDirectories, type PackagedCliInput } from '../../shared/
 import {
   decodePreparedRuntime,
   prepareServerBinary,
-  probeServerBinary,
   releaseServerPreparation,
   type ServerBinaryProbeOptions,
   type PreparedServerRuntime,
@@ -249,7 +248,7 @@ export const runtimeDependencies: RuntimeDependencies = {
  * Ни сохранённый cache path, ни Node вне R не становятся командой окна.
  */
 export function decodePreparedBinary(value: unknown, binary: string, expected?: string): PreparedBinary {
-  const prepared = decodePreparedRuntime(value, expected ?? (value as PreparedBinary)?.packageId);
+  const prepared = decodePreparedRuntime(value, expected);
 
   if (prepared.installationBin !== path.dirname(binary)) {
     throw new Error(desktopText('desktop.preparationMismatch'));
@@ -278,8 +277,8 @@ async function releasePreparation(
 }
 
 /**
- * Сначала читает metadata без D, затем закрепляет её packageId в prepare.
- * Все возвращённые пути проверяются физически; неудачная проверка снимает полученный lease.
+ * Prepare проверяет пакет и возвращает identity той же копии ELF одной командой.
+ * Пути проверяются физически, а launcher получает именно этот packageId и lease.
  */
 async function prepareBinary(
   binary: string,
@@ -307,15 +306,13 @@ async function prepareBinary(
 
     return result;
   };
-  const info = await probeServerBinary(binary, { run: capture });
 
   try {
     const prepared = decodePreparedBinary(await prepareServerBinary(binary, {
       home: env.GRIGDESK_HOME!,
-      expectPackageId: info.packageId,
       timeoutMs: 120000,
       run: capture,
-    }), binary, info.packageId);
+    }), binary);
 
     for (const file of [prepared.root, prepared.node, prepared.engine, prepared.installationBin]) {
       if (await realpath(file) !== file) {
@@ -325,8 +322,9 @@ async function prepareBinary(
 
     return prepared;
   } catch (error) {
-    if (raw?.packageId === info.packageId && typeof raw?.preparationToken === 'string'
-      && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(raw.preparationToken)) {
+    if (typeof raw?.packageId === 'string' && /^[a-f0-9]{64}$/u.test(raw.packageId)
+      && typeof raw.preparationToken === 'string'
+      && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(raw.preparationToken)) {
       await releasePreparation(binary, raw, env, run);
     }
 

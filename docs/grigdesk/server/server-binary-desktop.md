@@ -35,7 +35,8 @@ server_selection_conflict без затирания. Только доказан
 unknown и прежний ownerless lock требуют проверки владельцем.
 
 Загрузка адреса окна использует purpose=inspect и не материализует payload. Только supervisor
-запрашивает purpose=start: runtime-info и prepare закрепляют packageId, а spawn передаёт
+запрашивает purpose=start. Команда prepare проверяет манифест и возвращает packageId
+той же копии ELF. Spawn передаёт
 expect-package-id и preparation-token. Подмена ELF между prepare и spawn отвергается launcher;
 повтор старта читает новую identity даже по тому же пути.
 

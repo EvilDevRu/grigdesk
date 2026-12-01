@@ -535,30 +535,10 @@ test('SB24-inspect: адрес и настройки окна загружают
   assert.equal('runtime' in loaded, false);
 });
 
-test('SB24-shared-port: окно использует общий probe/prepare/release контракт B', async (t) => {
+test('SB24-shared-port: окно закрепляет пакет одной командой prepare', async (t) => {
   const fixture = await binaryFixture(t);
   const calls = [];
   const prepared = fixture.prepared;
-  const info = {
-    format: 1,
-    hostContract: 1,
-    version: '0.1.0',
-    packagingVersion: 2,
-    packageId: prepared.packageId,
-    runtime: {
-      node: '24.21.0',
-      abi: '137',
-      platform: 'linux',
-      arch: 'x64',
-    },
-    capabilities: ['api', 'ipc', 'helpers', 'engine'],
-    engine: { protocol: 'route-v2', sha256: 'b'.repeat(64) },
-    payload: {
-      sha256: 'c'.repeat(64),
-      size: 1,
-      entryCount: 1,
-    },
-  };
 
   for (const file of [prepared.node, prepared.engine]) {
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -581,20 +561,22 @@ test('SB24-shared-port: окно использует общий probe/prepare/r
         assert.equal(options.env.NODE_OPTIONS, undefined);
         assert.equal(options.maxBuffer, 65536);
 
-        return { stdout: JSON.stringify(args.includes('--runtime-info') ? info
-          : args.includes('--prepare') ? prepared : { ok: true }) };
+        return { stdout: JSON.stringify(args.includes('--prepare') ? prepared : { ok: true }) };
       },
     },
   });
 
-  assert.equal(calls.length, 2, 'default prepare окна использует общий run port B');
+  assert.deepEqual(calls, [['--prepare', '--json']]);
   assert.equal(loaded.runtime?.root, prepared.root);
+  assert.deepEqual(loaded.runtime?.serverArgs, [
+    '--expect-package-id', prepared.packageId, '--preparation-token', prepared.preparationToken,
+  ]);
   await loaded.runtime.preparation.release();
   await loaded.runtime.preparation.release();
-  assert.deepEqual(calls[2], [
+  assert.deepEqual(calls[1], [
     '--release-preparation', prepared.preparationToken, '--package-id', prepared.packageId, '--json',
   ]);
-  assert.equal(calls.length, 3, 'release идемпотентен');
+  assert.equal(calls.length, 2, 'release идемпотентен');
 });
 
 test('SB24-binary-shape: non-ELF не исполняется при load и select', async (t) => {
