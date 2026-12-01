@@ -20,7 +20,7 @@
         <option value="community">{{ t('settings.marketplaceCommunity') }}</option>
       </UiSelect>
       <UiIconButton :label="t('settings.marketplaceRefresh')" v-tooltip="t('settings.marketplaceRefresh')"
-                    data-context="workspace-form" :loading="catalog.loading" @click="refresh">
+                    data-context="workspace-toolbar" :loading="catalog.loading" @click="refresh">
         <UiRefreshIcon />
       </UiIconButton>
     </div>

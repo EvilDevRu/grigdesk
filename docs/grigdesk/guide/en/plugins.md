@@ -62,7 +62,8 @@ the pending decision count in the header.
 Catalog searches resemble chat search. Before confirming SSH, check server address and connection tab:
 the card shows the project with its icon and same tab name as SSH. Repeated connections are numbered.
 Compound-command parts are separated visually; Allow approves the entire command.
-Refresh precedes other actions. A round plus adds a server/profile; pressing its minus hides the form but keeps drafts.
+Refresh precedes other actions. The plus in the header adds a server or profile.
+Press the minus to hide the form and keep the draft.
 Open a session from a database profile. The project, session, engine and role appear above the SQL editor.
 Each tab also shows its engine and role.
 When you open multiple sessions for a profile, the tabs are numbered. For an SSH tunnel, use the server label,

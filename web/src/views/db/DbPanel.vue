@@ -33,8 +33,8 @@
           </template>
           <template #actions>
             <UiIconButton class="db-refresh" role="embedded" data-context="workspace-toolbar"
-                          :label="t('core.dbObnovitBazy')" v-tooltip="t('core.trackerUpdate')" :loading="refreshLoading"
-                          :loading-label="t('core.updating')" @click="refresh">
+                          :label="t('core.dbObnovitBazy')" v-tooltip="t('core.trackerUpdate')"
+                          :loading="refreshLoading" :loading-label="t('core.updating')" @click="refresh">
               <UiRefreshIcon />
             </UiIconButton>
             <UiButton data-context="workspace-toolbar" :aria-label="t('core.dbInstallDriver')"
@@ -42,7 +42,8 @@
               {{ t('core.dbDriverAction') }}
             </UiButton>
             <UiCreateButton :label="showCreate ? t('core.dbDesignHideForm') : t('core.dbDesignAddProfile')"
-                            :expanded="showCreate" aria-controls="db-create" @click="toggleCreate" />
+                            :expanded="showCreate"
+                            aria-controls="db-create" @click="toggleCreate" />
           </template>
         </UiPaneHeader>
       </div>
@@ -367,6 +368,7 @@
                     <UiIconButton
                       role="embedded"
                       :label="t('core.dbObnovitShemu')"
+                      data-context="workspace-toolbar"
                       v-tooltip="t('core.dbObnovitShemu')"
                       :loading="schemaLoadingIds.has(selectedSessionId)"
                       :disabled="!selectedSessionId"

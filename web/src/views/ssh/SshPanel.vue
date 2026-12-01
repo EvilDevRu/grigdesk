@@ -29,12 +29,13 @@
           </template>
           <template #actions>
             <UiIconButton class="ssh-refresh" role="embedded" data-context="workspace-toolbar"
-                          :label="t('core.sshObnovitSsh')" v-tooltip="t('core.trackerUpdate')" :loading="refreshLoading"
-                          :loading-label="t('core.updating')" @click="refresh">
+                          :label="t('core.sshObnovitSsh')" v-tooltip="t('core.trackerUpdate')"
+                          :loading="refreshLoading" :loading-label="t('core.updating')" @click="refresh">
               <UiRefreshIcon />
             </UiIconButton>
             <UiCreateButton :label="showCreate ? t('core.dbDesignHideForm') : t('core.sshDobavitServer')"
-                            :expanded="showCreate" aria-controls="ssh-create" @click="toggleCreate" />
+                            :expanded="showCreate"
+                            aria-controls="ssh-create" @click="toggleCreate" />
           </template>
         </UiPaneHeader>
       </div>
@@ -545,15 +546,13 @@
                       {{ connectionActionLabel(connection.id) }}
                     </span>
                   </UiButton>
-                  <UiIconButton
+                  <UiCreateButton
                     v-if="connectionSessionCount(connection.id)"
-                    role="embedded"
                     :label="t('core.sshNewSessionOnServer', { label: connection.label, role: connection.role })"
                     aria-haspopup="dialog"
                     :disabled="Boolean(connectingId)"
-                    v-tooltip="t('core.sshNewSessionOnServer', { label: connection.label, role: connection.role })"
                     @click="openLogin(connection.id)"
-                  >＋</UiIconButton>
+                  />
                 </div>
               </div>
             </section>

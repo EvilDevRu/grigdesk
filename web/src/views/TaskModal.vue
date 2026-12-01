@@ -34,8 +34,7 @@
                 @toggle="toggleFavorite"
               />
               <UiIconButton
-                variant="link"
-                data-context="task-modal-header"
+                data-context="workspace-toolbar"
                 :label="t('core.taskObnovitZadachu')"
                 v-tooltip="t('core.trackerUpdate')"
                 :loading="loading"
@@ -47,8 +46,7 @@
               </UiIconButton>
               <UiIconButton
                 v-if="ui.taskWindowTarget"
-                variant="link"
-                data-context="task-modal-header"
+                data-context="workspace-toolbar"
                 :label="taskWindowActionLabel"
                 v-tooltip="taskWindowActionLabel"
                 :loading="ui.taskWindowMoving"
@@ -57,8 +55,7 @@
                 {{ presentation === 'document' ? '↙' : '↗' }}
               </UiIconButton>
               <UiIconButton
-                variant="link"
-                data-context="task-modal-header"
+                data-context="workspace-toolbar"
                 :label="t('core.taskZakrytZadachu')"
                 v-tooltip="t('core.taskZakrytEsc')"
                 @click="ui.close()"

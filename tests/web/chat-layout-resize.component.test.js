@@ -409,10 +409,6 @@ test('раскладка чата: JS и CSS считают одни и те ж�
   assert.match(list, /data-context="chat-list-action"/);
   assert.match(
     actions,
-    /data-context='workspace-create'\]\s*\{[^}]*background:\s*var\(--surface-2\);/,
-  );
-  assert.match(
-    actions,
     /data-context='chat-list-action'\]\s*\{[^}]*background:\s*var\(--row-bg, var\(--surface\)\);/,
   );
   assert.match(layout, /'grigdesk-chat-composer-h'/);

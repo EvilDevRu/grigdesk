@@ -47,6 +47,7 @@ CSS-контейнера `ui-pane-header`, поэтому работает и в
 Композиция живёт в `styles/components/patterns.css`, оформление кнопок — в
 `styles/components/actions.css`. Для действий потребитель выбирает
 `data-context="workspace-toolbar"` у `UiButton` или `UiIconButton`.
+Иконки без текста используют [общее оформление шапок](create-actions.md).
 Текстовые кнопки и ссылки имеют общую видимую высоту 32 px на touch и область касания
 44 px; desktop использует 28 px. Размер задаёт `--pane-header-action-h`, отдельного
 исключения для доски нет. Перенос действий резервирует место для прозрачной площадки.

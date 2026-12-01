@@ -193,8 +193,18 @@ test('общие вкладки SSH переключаются с клавиат
 
   assert.deepEqual(actions.map((button) => button.attributes('aria-label')),
     ['Обновить SSH', 'Добавить сервер']);
-  assert.equal(actions[1].attributes('data-context'), 'workspace-create');
+  assert.deepEqual(actions.map((button) => button.attributes('data-context')),
+    ['workspace-toolbar', 'workspace-toolbar']);
   assert.equal(wrapper.get('.ssh-catalog-search .ui-search-input').attributes('data-size'), 'compact');
+
+  await wrapper.setProps({ presentation: 'dock' });
+
+  assert.deepEqual(actions.map((button) => button.attributes('data-context')),
+    ['workspace-toolbar', 'workspace-toolbar']);
+  assert.equal(actions[1].findAll('svg path').length, 2);
+  await actions[1].trigger('click');
+  assert.equal(actions[1].attributes('aria-expanded'), 'true');
+  assert.equal(actions[1].findAll('svg path').length, 1);
 });
 
 test('две server-owned сессии показаны вкладками при одном xterm', async (t) => {

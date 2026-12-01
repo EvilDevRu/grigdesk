@@ -54,8 +54,8 @@ before(async () => {
 after(async () => browser.close());
 
 for (const touch of [false, true]) {
-  test(`WORKSPACE-CREATE: общий круглый плюс при touch=${touch}`, async (t) => {
-    await styleFixture(t, 390);
+  test(`WORKSPACE-ICONS: плюс и обновление используют стиль дока при touch=${touch}`, async (t) => {
+    await styleFixture(t, touch ? 390 : 1280);
 
     if (touch) {
       browser.document.documentElement.setAttribute('data-ui-touch', '');
@@ -69,22 +69,43 @@ for (const touch of [false, true]) {
         clicks += 1;
       },
     });
+    const actions = () => [
+      create(),
+      h(UiIconButton, {
+        label: 'Обновить',
+        'data-context': 'workspace-toolbar',
+      }),
+    ];
     const wrapper = mount({
-      render: () => h('div', [create(), h(UiPaneHeader, {}, { actions: create })]),
+      render: () => h('div', [
+        h(UiPaneHeader, {}, { actions }),
+        h('div', { 'data-ui-tool-dock': '' }, [
+          h(UiPaneHeader, { 'data-ui-host-actions': '' }, { actions }),
+          h(UiIconButton, { role: 'embedded', label: 'Закрыть', 'data-context': 'tool-dock-hide' }),
+        ]),
+      ]),
     }, { attachTo: browser.document.querySelector('#mount') });
 
     t.after(() => wrapper.unmount());
 
-    for (const button of wrapper.findAll('button')) {
-      const css = browser.getComputedStyle(button.element);
+    const close = wrapper.get('[data-context="tool-dock-hide"]');
+    const closeStyle = browser.getComputedStyle(close.element);
 
-      assert.equal(css.width, '32px');
-      assert.equal(css.height, '32px');
-      assert.equal(css.borderRadius, '50%');
-      assert.equal(css.marginLeft, '6px');
-      assert.equal(css.marginRight, '6px');
-      assert.equal(button.attributes('aria-label'), 'Добавить профиль');
-      assert.equal(button.text(), '＋');
+    for (const button of wrapper.findAll('[data-context="workspace-toolbar"]')) {
+      const css = browser.getComputedStyle(button.element);
+      const size = touch ? '44px' : button.element.closest('[data-ui-tool-dock]') ? '30px' : '28px';
+
+      assert.equal(css.width, size);
+      assert.equal(css.height, size);
+      assert.equal(css.backgroundColor, closeStyle.backgroundColor);
+      assert.equal(css.borderRadius, closeStyle.borderRadius);
+      assert.equal(css.color, closeStyle.color);
+    }
+
+    for (const button of wrapper.findAll('button[aria-label="Добавить профиль"]')) {
+      assert.equal(browser.getComputedStyle(button.get('svg').element).width, '16px');
+      assert.equal(button.findAll('svg path').length, 2);
+      assert.equal(button.attributes('aria-expanded'), undefined);
       await button.trigger('click');
     }
 

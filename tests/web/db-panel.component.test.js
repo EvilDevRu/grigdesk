@@ -315,6 +315,11 @@ test('панель БД использует каркас ToolHost и явные
     emptyConsole: 'Нет сессииОткройте сессию из профиля слева.',
     queryEditor: false,
   });
+
+  const actions = wrapper.findAll('.db-panel__header .ui-pane-header__actions button');
+
+  assert.deepEqual(actions.map((button) => button.attributes('data-context')),
+    ['workspace-toolbar', 'workspace-toolbar', 'workspace-toolbar']);
 });
 
 test('сессии БД работают вкладками, а результат показан таблицей', async (t) => {

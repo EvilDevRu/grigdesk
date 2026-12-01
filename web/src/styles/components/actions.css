@@ -783,11 +783,11 @@
   color: var(--ink);
 }
 
-/* Файловые иконки плагинов и резервные SVG следуют размеру соседних разделов.
-   Правило обеих реек перекрывает базовые 24 px общего PluginIcon. */
+/* Иконки в шапках и на рейках используют единый размер 16 px.
+   На рейках правило также перекрывает базовые 24 px общего PluginIcon. */
 .shell [data-ui-shell-nav] :is(svg, .plugin-icon),
 .ui-icon-button[data-context='tool-rail-item'] :is(svg, .plugin-icon),
-.ui-icon-button[data-context^='tool-dock-'] svg {
+.ui-icon-button:is([data-context^='tool-dock-'], [data-context='workspace-toolbar']) svg {
   width: 16px;
   height: 16px;
 }
@@ -1893,28 +1893,6 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   transform: rotate(90deg);
 }
 
-/* Создание во всех панелях повторяет круглый плюс списка чатов.
-   Общий контекст сохраняет размер и непрозрачную поверхность вне конкретного раздела. */
-.ui-icon-button[data-role][data-context='workspace-create'] {
-  flex: none;
-  margin-left: 6px;
-  margin-right: 6px;
-  width: 32px;
-  height: 32px;
-  min-height: 32px;
-  border: 1px solid var(--line);
-  border-radius: 50%;
-  background: var(--surface-2);
-  color: var(--ink-mid);
-  font-size: 16px;
-}
-
-.ui-icon-button[data-context='workspace-create']:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  background: var(--surface-2);
-  color: var(--accent);
-}
-
 .ui-icon-button[data-context='chat-list-action'] {
   width: 24px;
   height: 24px;
@@ -1941,10 +1919,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
 
 /* Компактные действия списка не забирают ширину у названия разговора.
    Прозрачная область сохраняет касание 44 px без чёрной подложки. */
-html[data-ui-touch] .ui-icon-button[data-role]:is(
-  [data-context='workspace-create'],
-  [data-context='chat-list-action']
-) {
+html[data-ui-touch] .ui-icon-button[data-role][data-context='chat-list-action'] {
   position: relative;
   width: 32px;
   min-width: 32px;
@@ -1952,42 +1927,10 @@ html[data-ui-touch] .ui-icon-button[data-role]:is(
   min-height: 32px;
 }
 
-html[data-ui-touch] .ui-icon-button[data-role]:is(
-  [data-context='workspace-create'],
-  [data-context='chat-list-action']
-)::after {
+html[data-ui-touch] .ui-icon-button[data-role][data-context='chat-list-action']::after {
   content: '';
   position: absolute;
   inset: -6px;
-}
-
-[data-ui-tool-dock] .ui-pane-header[data-ui-host-actions] .ui-icon-button[data-context='workspace-create'] {
-  width: var(--toolbar-control-h);
-  min-width: var(--toolbar-control-h);
-  height: var(--toolbar-control-h);
-  min-height: var(--toolbar-control-h);
-  margin-inline: 0;
-}
-
-[data-ui-tool-dock] .ui-pane-header[data-ui-host-actions] .ui-icon-button[data-context='workspace-create']::after {
-  content: none;
-}
-
-/* В одном ряду с выбором проекта и поиском сам круг занимает всю площадку.
-   Боковые поля шапки и зазоры ряда отмеряются от видимых краёв controls. */
-@media (max-width: 600px) {
-  :root[data-ui-android] .ui-icon-button[data-context='workspace-create'][data-chat-create] {
-    width: var(--field-height);
-    min-width: var(--field-height);
-    height: var(--field-height);
-    min-height: var(--field-height);
-    margin-inline: 0;
-    font-size: 20px;
-  }
-
-  :root[data-ui-android] .ui-icon-button[data-context='workspace-create'][data-chat-create]::after {
-    content: none;
-  }
 }
 
 .ui-icon-button[data-context='chat-session-back'] {
@@ -2534,37 +2477,38 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   min-height: var(--control-height);
 }
 
-/* Подложка боковых реек и команд шапки дока рисуется внутри площадки.
+/* Подложка боковых реек и иконок шапки рисуется внутри площадки.
    Для реек ширина площадки совпадает с шириной навигационной колонки. */
 .shell [data-ui-shell-nav],
 .ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-']) {
   width: 100%;
   height: var(--app-nav-row-h);
   min-height: var(--app-nav-row-h);
+}
+
+.shell [data-ui-shell-nav],
+.ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-'],
+  [data-context='workspace-toolbar']) {
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: var(--ink-mid);
+  color: var(--ui-action-color, var(--ink-mid));
   box-shadow: none;
   transition: background .12s, color .12s;
 }
 
-.ui-icon-button[data-context^='tool-dock-'] {
-  width: var(--tool-dock-action-size);
-  height: var(--tool-dock-action-size);
-  min-height: var(--tool-dock-action-size);
-}
-
 /* Общий skin навигационных ссылок и pressable оболочки. Раскладка остаётся в shell. */
 .shell [data-ui-shell-nav] {
+  color: var(--ink-mid);
   font-size: 14px;
   text-align: left;
   cursor: pointer;
 }
 
 .shell .sidebar [data-ui-shell-nav],
-.ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-']),
+.ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-'],
+  [data-context='workspace-toolbar']),
 :root[data-ui-android] .ui-icon-button[data-context='code-rail-item'] {
   --rail-cell-background: transparent;
   --rail-cell-selected-background: var(--rail-selected-background);
@@ -2575,13 +2519,18 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   user-select: none;
 }
 
-.ui-icon-button[data-context^='tool-dock-'] {
+.ui-icon-button:is([data-context^='tool-dock-'], [data-context='workspace-toolbar']) {
   --rail-highlight-inset: 1px;
+}
+
+.ui-icon-button[data-context='workspace-toolbar']:not([data-tone='neutral']) {
+  --toolbar-hover-color: var(--ui-action-tone);
 }
 
 :root[data-ui-touch] :is(
   .shell .sidebar [data-ui-shell-nav],
-  .ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-'])
+  .ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-'],
+    [data-context='workspace-toolbar'])
 ) {
   --rail-highlight-inset: var(--rail-touch-inset);
 }
@@ -2595,7 +2544,8 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
 
 :is(
   .shell .sidebar [data-ui-shell-nav],
-  .ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-']),
+  .ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-'],
+    [data-context='workspace-toolbar']),
   :where(:root[data-ui-android]) .ui-icon-button[data-context='code-rail-item']
 )::before {
   content: '';
@@ -2620,17 +2570,19 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
 .shell [data-ui-shell-nav]:hover,
 :is(
   .ui-icon-button[data-context='tool-rail-item'],
-  .ui-icon-button[data-context^='tool-dock-']
+  .ui-icon-button[data-context^='tool-dock-'],
+  .ui-icon-button[data-context='workspace-toolbar']
 ):hover:not(:disabled):not([aria-disabled='true']),
 :root[data-ui-android] .ui-icon-button[data-context='code-rail-item']:hover {
   --rail-highlight-fill: var(--surface);
   background: var(--rail-cell-background, var(--rail-highlight-fill));
-  color: var(--ink);
+  color: var(--toolbar-hover-color, var(--ink));
 }
 
 .shell [data-ui-shell-nav].active,
 .ui-icon-button[data-context='tool-rail-item'].active:not(:disabled):not([aria-disabled='true']),
 .ui-icon-button[data-context^='tool-dock-'][aria-pressed='true']:not(:disabled):not([aria-disabled='true']),
+.ui-icon-button[data-context='workspace-toolbar'][aria-pressed='true']:not(:disabled):not([aria-disabled='true']),
 :root[data-ui-android] .ui-icon-button[data-context='code-rail-item'][aria-pressed='true'] {
   --rail-highlight-fill: var(--rail-cell-selected-background, color-mix(in srgb, var(--accent) 14%, transparent));
   background: var(--rail-cell-background, var(--rail-highlight-fill));
@@ -2638,7 +2590,8 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
 }
 
 .shell [data-ui-shell-nav]:focus-visible,
-.ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-']):focus-visible,
+.ui-icon-button:is([data-context='tool-rail-item'], [data-context^='tool-dock-'],
+  [data-context='workspace-toolbar']):focus-visible,
 :root[data-ui-android] .ui-icon-button[data-context='code-rail-item']:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
@@ -2975,6 +2928,14 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   inset: 50% 0 auto;
   height: max(100%, var(--toolbar-control-h));
   transform: translateY(-50%);
+}
+
+/* Иконки дока держат площадку оконных действий и внутри панели.
+   Размер сохраняется при адаптивном переносе остальных действий шапки. */
+.ui-icon-button[data-context^='tool-dock-'] {
+  width: var(--tool-dock-action-size);
+  height: var(--tool-dock-action-size);
+  min-height: var(--tool-dock-action-size);
 }
 
 @media (max-width: 600px) {

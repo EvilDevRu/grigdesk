@@ -119,16 +119,11 @@
           </UiTabs>
         </div>
         <div class="browser-tab-row__create">
-          <UiIconButton
-              role="embedded"
-              data-context="workspace-toolbar"
+          <UiCreateButton
               :disabled="Boolean(browser.busy)"
               :label="t('core.browserNewTab')"
-              v-tooltip="t('core.browserNewTab')"
               @click="newTab"
-          >
-            <svg v-bind="ICON" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-          </UiIconButton>
+          />
         </div>
       </div>
 
@@ -318,6 +313,7 @@ import {
   UiRefreshIcon,
   UiButton,
   UiDisclosureButton,
+  UiCreateButton,
   UiIconButton,
   UiInlineMessage,
   UiInput,

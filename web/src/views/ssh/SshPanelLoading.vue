@@ -71,7 +71,7 @@ withDefaults(defineProps<{
 .audit { display: flex; align-items: center; min-height: 41px; padding: 0 10px;
   border: 1px solid var(--line); border-radius: var(--radius); }
 .dock .heading {
-  --ssh-loading-actions-width: calc(2 * var(--tool-dock-header-control-size) + var(--tool-dock-action-gap));
+  --ssh-loading-actions-width: calc(2 * var(--tool-dock-action-size) + var(--tool-dock-action-gap));
 }
 @container ssh-loading (max-width: 880px) {
   .navigation { display: block; }

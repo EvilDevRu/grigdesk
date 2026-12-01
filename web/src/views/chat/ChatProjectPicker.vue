@@ -28,10 +28,8 @@
           </UiButton>
         </template>
       </UiSelect>
-      <UiIconButton v-if="!iconOnly" data-chat-project-create :label="t('core.projectNovyyProekt')"
-        :disabled="disabled" v-tooltip="t('core.projectNovyyProekt')" @click="emit('create')">
-        <ProjectIcon name="plus" />
-      </UiIconButton>
+      <UiCreateButton v-if="!iconOnly" data-chat-project-create :label="t('core.projectNovyyProekt')"
+        :disabled="disabled" @click="emit('create')" />
     </template>
     <template v-else>
       <UiIconButton data-context="chat-project-rail-item" data-chat-project=""
@@ -51,17 +49,16 @@
           <ProjectAvatar :id="item.id" :title="item.title" :icon="item.icon" />
         </UiIconButton>
       </div>
-      <UiIconButton data-chat-project-create :label="t('core.projectNovyyProekt')"
-        :disabled="disabled" v-tooltip="t('core.projectNovyyProekt')" @click="emit('create')">
-        <ProjectIcon name="plus" />
-      </UiIconButton>
+      <UiCreateButton data-chat-project-create :label="t('core.projectNovyyProekt')"
+        :disabled="disabled" @click="emit('create')" />
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { UiButton, UiIconButton, UiSelect, vTooltip, t, type UiFieldHandle } from '../../ui.ts';
+import { UiButton, UiCreateButton, UiIconButton, UiSelect, vTooltip, t } from '../../ui.ts';
+import type { UiFieldHandle } from '../../ui.ts';
 import ProjectAvatar from '../projects/ProjectAvatar.vue';
 import ProjectIcon from '../projects/ProjectIcon.vue';
 import type { ProjectSummary } from '../../../../shared/runtime/projectsContracts.ts';
