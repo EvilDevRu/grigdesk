@@ -669,8 +669,11 @@ for (const mode of ['session', 'run']) {
 
     assert.equal(result.reply, 'Проверка закончена.\nВсе документы проверены.');
     assert.equal(result.assistantMessageId, 'assistant-final', 'Финал дополняет уже показанный блок.');
-    assert.equal(restored.byRun(runId).every((block) => block.complete), true);
-    assert.deepEqual(restored.byRun(runId).map((block) => block.text), [...commentaryText, result.reply]);
+
+    const blocks = await restored.readRun(runId);
+
+    assert.equal(blocks.every((block) => block.complete), true);
+    assert.deepEqual(blocks.map((block) => block.text), [...commentaryText, result.reply]);
     assert.equal(f.messages.live(runId).length, 0);
   });
 }
@@ -743,7 +746,7 @@ for (const mode of ['session', 'run']) {
     const restored = new ChatAssistantMessages({ dir: f.journalDir });
 
     await restored.load();
-    assert.deepEqual(restored.byRun(runId).map((block) => [block.text, block.complete]),
+    assert.deepEqual((await restored.readRun(runId)).map((block) => [block.text, block.complete]),
       [['Ветки нет.\nСоздам.', true]], 'журнал восстанавливает законченный текст ещё до вызова');
 
     await writeFile(f.release, '');

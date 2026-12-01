@@ -347,10 +347,10 @@ test('ошибка durable write и отсутствие базы не созд�
   });
 });
 
-test('pending дополняет новые сообщения, сохраняя steps существующего финала и прошлых ответов', () => {
+test('pending сохраняет steps существующего финала и прошлых ответов', async () => {
   const projection = new InTurnHistory({
     ledger: { byRun: () => [], byChat: () => [] },
-    assistant: { byRun: () => [] },
+    assistant: { readRun: async () => [] },
   });
   const steps = [{ k: 'tool', text: 'Уже сохранённое тело' }];
   const final = {
@@ -373,7 +373,7 @@ test('pending дополняет новые сообщения, сохраняя
     reply: 'Полный текст',
     steps: [{ k: 'tool', text: 'Другое тело той же длины' }],
   };
-  const applied = applyWebPending(current, pending, projection, null);
+  const applied = await applyWebPending(current, pending, projection, null);
 
   assert.equal(applied.messages.at(-1).text, 'Полный текст');
   assert.equal(applied.messages.at(-1).steps, steps);
@@ -383,8 +383,8 @@ test('pending дополняет новые сообщения, сохраняя
   // дополнение его тела не делает ответ новым и не взводит «не прочитано».
   assert.equal(applied.unread, false);
 
-  const repeated = applyWebPending({ ...current, ...applied }, pending, projection, null);
-  const appended = applyWebPending(current, {
+  const repeated = await applyWebPending({ ...current, ...applied }, pending, projection, null);
+  const appended = await applyWebPending(current, {
     ...pending,
     id: 'new-pending',
     assistantMessageId: 'new-answer',

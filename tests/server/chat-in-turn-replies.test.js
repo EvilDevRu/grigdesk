@@ -3,6 +3,8 @@
 // Блок — вторая половина обещания «ответ до финала»: он обязан существовать ровно один раз,
 // не терять id при финальной очистке и переживать падение процесса.
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -122,8 +124,10 @@ test('CORE-12: завершённый блок переживает новый �
 
   await second.load();
 
-  assert.equal(second.get('fixture-run-0001', 'fixture-block-0001').text, 'Готовый текст');
-  assert.equal(second.get('fixture-run-0001', 'fixture-block-0001').complete, true);
+  const [firstBlock] = await second.readRun('fixture-run-0001');
+
+  assert.equal(firstBlock.text, 'Готовый текст');
+  assert.equal(firstBlock.complete, true);
   assert.equal(second.get('fixture-run-0001', 'fixture-block-0002').complete, false);
   assert.equal(second.live('fixture-run-0001')[0].assistantMessageId, 'fixture-block-0002');
 });
@@ -171,7 +175,7 @@ test('финал ждёт запись блока, даже если адапт�
 
   await restored.load();
 
-  const block = restored.get('fixture-run-0001', 'fixture-block-0001');
+  const [block] = await restored.readRun('fixture-run-0001');
 
   assert.equal(block?.complete, true);
   assert.equal(block?.text, 'Ответ до финала');
@@ -229,7 +233,10 @@ test('брошенный черновик помечен, больше не жи
   const restored = new ChatAssistantMessages({ dir, now: () => 1000 });
 
   await restored.load();
-  assert.equal(restored.get('fixture-run-0001', 'fixture-block-0001').abandoned, true);
+
+  const [block] = await restored.readRun('fixture-run-0001');
+
+  assert.equal(block.abandoned, true);
 
   const done = await messages.complete('fixture-run-0001', 'fixture-block-0001', { text: 'Полный ответ' });
 
@@ -504,10 +511,103 @@ test('уборка мёртвых запусков бросает их откр�
   assert.equal(open.complete, false, 'брошенный блок не объявляется полным');
   assert.equal(open.text, 'Начало ответа', 'текст с диска сохраняется');
   assert.equal(onDisk.abandoned, true, 'отметка обязана быть durable');
-  assert.equal(messages.get('fixture-run-0001', 'fixture-done-0001').abandoned, undefined);
+
+  const completed = (await messages.readRun('fixture-run-0001')).find((block) => block.complete);
+
+  assert.equal(completed.assistantMessageId, 'fixture-done-0001');
+  assert.equal(completed.abandoned, undefined);
   assert.equal(messages.get('fixture-run-0002', 'fixture-live-0002').abandoned, undefined);
   assert.deepEqual(await messages.sweepDeadRuns(new Set(['fixture-run-0002'])), [],
     'повторная уборка ничего не меняет');
+});
+
+test('повторный старт читает только отмеченные блоки и переносит оборванный ответ', async (t) => {
+  const dir = await tmpDir();
+  const writer = new ChatAssistantMessages({ dir });
+  const runId = 'fixture-run-0001';
+  const open = 'fixture-open-0001';
+  const done = 'fixture-done-0001';
+  const ghost = 'fixture-lost-0001';
+
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await Promise.all([open, done].map((assistantMessageId, index) => writer.begin({
+    runId,
+    chatKey: 'fixture-chat',
+    assistantMessageId,
+    sequence: index + 1,
+  })));
+  await writer.complete(runId, done, { text: 'Уже готовый ответ' });
+  await writeBlock(dir, 'fixture-run-0002', 'fixture-done-0002', { complete: true });
+
+  // Следы падения после записи отметки и после записи полного блока,
+  // соответственно. Только реальный открытый блок должен стать оборванным.
+  const index = path.join(dir, '.index-v1');
+
+  await fs.writeFile(path.join(index, `${runId}.${ghost}`), '');
+  await fs.writeFile(path.join(index, `${runId}.${done}`), '');
+
+  const reader = new ChatAssistantMessages({ dir });
+  const reads = t.mock.method(fs, 'readFile');
+  const recovered = await reader.sweepDeadRuns(new Set());
+
+  assert.deepEqual(recovered.map((block) => block.assistantMessageId), [open]);
+  assert.deepEqual((await fs.readdir(index)).sort(), ['ready']);
+  assert.equal(reads.mock.calls.some(({ arguments: [file] }) =>
+    String(file).includes('fixture-run-0002')), false);
+
+  const blocks = await reader.readRun(runId);
+
+  assert.deepEqual(blocks.map(({ assistantMessageId, complete }) => [assistantMessageId, complete]),
+    [[open, false], [done, true]]);
+  assert.equal(blocks[1].text, 'Уже готовый ответ');
+  assert.equal(blocks[0].abandoned, true);
+});
+
+test('SIGKILL после записи разных блоков оставляет пригодный индекс', { timeout: 10000 }, async (t) => {
+  const dir = await tmpDir();
+  const journal = new URL('../../server/src/lib/chat/assistantMessages.ts', import.meta.url);
+  const runId = 'fixture-crash-run';
+  const program = `
+    import { ChatAssistantMessages } from ${JSON.stringify(journal.href)};
+    const journal = new ChatAssistantMessages({ dir: process.argv[1] });
+    const runId = ${JSON.stringify(runId)};
+    const chatKey = 'fixture-chat';
+    await Promise.all([
+      journal.begin({ runId, chatKey, assistantMessageId: 'fixture-open', sequence: 1 }),
+      journal.begin({ runId, chatKey, assistantMessageId: 'fixture-done', sequence: 2 }),
+    ]);
+    await journal.complete(runId, 'fixture-done', { text: 'Сохранено до аварии' });
+    process.stdout.write('committed\\n');
+    setInterval(() => {}, 10000);
+  `;
+  const writer = spawn(process.execPath, ['--input-type=module', '--eval', program, dir], {
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const exited = once(writer, 'exit');
+
+  t.after(async () => {
+    if (writer.exitCode === null && writer.signalCode === null) {
+      writer.kill('SIGKILL');
+      await exited;
+    }
+
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+
+  const [output] = await Promise.race([once(writer.stdout, 'data'), exited]);
+
+  assert.equal(String(output), 'committed\n');
+  writer.kill('SIGKILL');
+  assert.deepEqual(await exited, [null, 'SIGKILL']);
+
+  const restored = new ChatAssistantMessages({ dir });
+  const recovered = await restored.sweepDeadRuns(new Set());
+  const [open, done] = await restored.readRun(runId);
+
+  assert.deepEqual(recovered.map((block) => block.assistantMessageId), ['fixture-open']);
+  assert.equal(open.abandoned, true);
+  assert.equal(done.complete, true);
+  assert.equal(done.text, 'Сохранено до аварии');
 });
 
 // ── Барьер публикации перед автопродолжением (этап 7 плана) ──

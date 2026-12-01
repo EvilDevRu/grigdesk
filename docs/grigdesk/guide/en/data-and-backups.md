@@ -103,6 +103,10 @@ Restore lost user files from backups; regenerate test builds through normal prep
 
 ## Limits and recovery
 
+When restoring individual reply-block files or upgrading after a rollback to a version
+without the index, stop the server and remove `chats/in-turn-assistant/.index-v1/ready`.
+At the next start, the server checks all blocks and rebuilds the index.
+
 One folder cannot cover all backups: the factory and external executors have their own homes.
 Server generation caches do not replace history. Do not remove live process locks.
 Old absolute attachment links may require their original locations.

@@ -15,6 +15,8 @@ import {
   cutInTurnText,
 } from '../../../../shared/chat/chatInTurnContracts.ts';
 import type { InTurnAssistantBlock } from '../../../../shared/chat/chatInTurnContracts.ts';
+import { syncDirectory } from '../../../../shared/node/files.ts';
+import { writeDurableFile } from '../durableFile.ts';
 
 export interface AssistantBlockRecord extends InTurnAssistantBlock {
   savedToHistoryAt?: number;
@@ -47,6 +49,30 @@ function isSettledBlock(block: AssistantBlockRecord): boolean {
   return block.abandoned === true || (block.complete && !!block.savedToHistoryAt);
 }
 
+const INDEX_DIR = '.index-v1';
+const CLEANUP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const SCAN_WORKERS = 12;
+
+function isOpen(block: AssistantBlockRecord): boolean {
+  return !block.complete && !block.abandoned;
+}
+
+/**
+ * Пустой каталог допустим при первом запуске или после уборки.
+ * Другие ошибки нельзя выдавать за отсутствие незавершённых блоков.
+ */
+async function entriesOf(directory: string) {
+  try {
+    return await fs.readdir(directory, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return [];
+    }
+
+    throw error;
+  }
+}
+
 export class ChatAssistantMessages {
   readonly dir: string;
 
@@ -54,13 +80,17 @@ export class ChatAssistantMessages {
 
   private readonly retentionMs: number;
 
-  private readonly blocks = new Map<string, AssistantBlockRecord>();
+  private readonly blocks = new Map<string, Map<string, AssistantBlockRecord>>();
 
   private readonly drafts = new Map<string, string>();
 
   private readonly writes = new Map<string, Promise<void>>();
 
+  private readonly runReads = new Map<string, Promise<AssistantBlockRecord[]>>();
+
   private loading: Promise<void> | null = null;
+
+  private lastCleanup = 0;
 
   constructor({
     dir,
@@ -76,20 +106,60 @@ export class ChatAssistantMessages {
     this.retentionMs = retentionMs;
   }
 
+  /**
+   * Загружает открытые блоки до приёма новых ходов. При первом чтении старого формата
+   * завершение сверки фиксируется только после записи всех найденных отметок.
+   */
   load(): Promise<void> {
-    this.loading ||= this.readAll();
+    this.loading ??= this.loadIndex().catch((error) => {
+      this.loading = null;
+
+      throw error;
+    });
 
     return this.loading;
   }
 
   get(runId: string, assistantMessageId: string): AssistantBlockRecord | null {
-    return this.blocks.get(this.keyOf(runId, assistantMessageId)) || null;
+    return this.blocks.get(runId)?.get(assistantMessageId) ?? null;
   }
 
-  /** Блоки запуска по sequence: так окно восстанавливает чередование с уточнениями. */
+  /** Блоки, которыми владеет текущий процесс, в порядке sequence. */
   byRun(runId: string): AssistantBlockRecord[] {
-    return [...this.blocks.values()]
-      .filter((block) => block.runId === runId)
+    const blocks = this.blocks.get(runId);
+
+    return [...(blocks?.values() ?? [])].sort((left, right) => left.sequence - right.sequence);
+  }
+
+  /**
+   * История читает только каталог нужного запуска. Одновременные запросы делят чтение,
+   * а законченные записи прошлого процесса не остаются в памяти после выдачи.
+   */
+  async readRun(runId: string): Promise<AssistantBlockRecord[]> {
+    if (!IN_TURN_ID_RE.test(runId)) {
+      return [];
+    }
+
+    await this.load();
+
+    let reading = this.runReads.get(runId);
+
+    if (!reading) {
+      reading = this.readRunFiles(runId).finally(() => {
+        this.runReads.delete(runId);
+      });
+      this.runReads.set(runId, reading);
+    }
+
+    const records = new Map((await reading).map((block) => [block.assistantMessageId, block]));
+
+    for (const block of this.blocks.get(runId)?.values() ?? []) {
+      records.set(block.assistantMessageId, block);
+    }
+
+    const cutoff = this.now() - this.retentionMs;
+
+    return [...records.values()].filter((block) => !this.expired(block, cutoff))
       .sort((left, right) => left.sequence - right.sequence);
   }
 
@@ -113,16 +183,7 @@ export class ChatAssistantMessages {
     assistantMessageId: string;
     sequence: number;
   }): Promise<AssistantBlockRecord> {
-    this.assertSegments(input.runId, input.assistantMessageId);
-
-    const key = this.keyOf(input.runId, input.assistantMessageId);
-    const existing = this.blocks.get(key);
-
-    if (existing) {
-      return existing;
-    }
-
-    const record: AssistantBlockRecord = {
+    return this.change(input.runId, input.assistantMessageId, (existing) => existing ?? {
       runId: input.runId,
       chatKey: input.chatKey,
       assistantMessageId: input.assistantMessageId,
@@ -131,13 +192,7 @@ export class ChatAssistantMessages {
       text: '',
       complete: false,
       startedAt: this.now(),
-    };
-
-    this.blocks.set(key, record);
-    this.drafts.set(key, '');
-    await this.persist(key);
-
-    return record;
+    });
   }
 
   /**
@@ -146,7 +201,7 @@ export class ChatAssistantMessages {
    */
   appendDelta(runId: string, assistantMessageId: string, delta: string): string {
     const key = this.keyOf(runId, assistantMessageId);
-    const block = this.blocks.get(key);
+    const block = this.get(runId, assistantMessageId);
 
     if (!block || block.complete || block.abandoned) {
       return block?.text || '';
@@ -165,7 +220,7 @@ export class ChatAssistantMessages {
    */
   setDraft(runId: string, assistantMessageId: string, text: string): void {
     const key = this.keyOf(runId, assistantMessageId);
-    const block = this.blocks.get(key);
+    const block = this.get(runId, assistantMessageId);
 
     if (!block || block.complete || block.abandoned) {
       return;
@@ -184,31 +239,24 @@ export class ChatAssistantMessages {
     assistantMessageId: string,
     options: { text?: string } = {},
   ): Promise<AssistantBlockRecord | null> {
-    const key = this.keyOf(runId, assistantMessageId);
-    const block = this.blocks.get(key);
+    return this.change(runId, assistantMessageId, (block, draft) => {
+      if (!block || block.complete) {
+        return block;
+      }
 
-    if (!block || block.complete) {
-      return block || null;
-    }
+      const cut = cutInTurnText(options.text ?? draft, IN_TURN_BLOCK_TEXT_LIMIT);
+      // Поздно завершённый брошенный черновик становится обычным полным блоком.
+      const { abandoned: _abandoned, ...open } = block;
 
-    const source = options.text !== undefined ? String(options.text) : (this.drafts.get(key) || '');
-    const cut = cutInTurnText(source, IN_TURN_BLOCK_TEXT_LIMIT);
-    // Поздно завершённый брошенный черновик становится обычным полным блоком.
-    const { abandoned: _abandoned, ...open } = block;
-    const next: AssistantBlockRecord = {
-      ...open,
-      text: cut.text,
-      ...(cut.truncated ? { truncated: true } : {}),
-      complete: true,
-      revision: block.revision + 1,
-      completedAt: this.now(),
-    };
-
-    this.blocks.set(key, next);
-    this.drafts.delete(key);
-    await this.persist(key);
-
-    return next;
+      return {
+        ...open,
+        text: cut.text,
+        ...(cut.truncated ? { truncated: true } : {}),
+        complete: true,
+        revision: block.revision + 1,
+        completedAt: this.now(),
+      };
+    });
   }
 
   /**
@@ -221,27 +269,19 @@ export class ChatAssistantMessages {
     assistantMessageId: string,
     options: { text?: string } = {},
   ): Promise<AssistantBlockRecord | null> {
-    const key = this.keyOf(runId, assistantMessageId);
-    const block = this.blocks.get(key);
+    return this.change(runId, assistantMessageId, (block, draft) => {
+      if (!block || !isOpen(block)) {
+        return block;
+      }
 
-    if (!block || block.complete || block.abandoned) {
-      return block || null;
-    }
-
-    const source = options.text !== undefined ? String(options.text) : (this.drafts.get(key) || '');
-    const next: AssistantBlockRecord = {
-      ...block,
-      text: cutInTurnText(source).text,
-      revision: block.revision + 1,
-      completedAt: this.now(),
-      abandoned: true,
-    };
-
-    this.blocks.set(key, next);
-    this.drafts.delete(key);
-    await this.persist(key);
-
-    return next;
+      return {
+        ...block,
+        text: cutInTurnText(options.text ?? draft).text,
+        revision: block.revision + 1,
+        completedAt: this.now(),
+        abandoned: true,
+      };
+    });
   }
 
   /**
@@ -249,36 +289,50 @@ export class ChatAssistantMessages {
    * по сроку хранения, иначе уборка съела бы единственную копию ответа.
    */
   async markSavedToHistory(runId: string, assistantMessageId: string): Promise<void> {
-    const key = this.keyOf(runId, assistantMessageId);
-    const block = this.blocks.get(key);
-
-    if (!block) {
-      return;
-    }
-
-    this.blocks.set(key, { ...block, savedToHistoryAt: this.now() });
-    await this.persist(key);
+    await this.change(runId, assistantMessageId, (block) => (
+      block ? { ...block, savedToHistoryAt: this.now() } : null
+    ));
   }
 
   /**
-   * Уборка завершённых блоков старше срока. Незавершённые и не перенесённые в историю
-   * не трогаются: после падения сервера они — единственная копия ответа. Брошенный блок
-   * в историю не переносится никогда, поэтому уходит по одному сроку.
+   * Уборка работает после готовности сервера и не чаще одного раза в сутки.
+   * Перезапуск сохраняет время предыдущего полного прохода.
+   */
+  async pruneIfDue(): Promise<void> {
+    await this.load();
+
+    if (this.now() - this.lastCleanup >= CLEANUP_INTERVAL_MS) {
+      await this.prune();
+    }
+  }
+
+  /**
+   * Возраст проверяется под очередью записи блока. Незавершённый или ещё не перенесённый
+   * ответ остаётся на диске даже после истечения срока.
    */
   async prune(): Promise<void> {
+    await this.load();
+
     const cutoff = this.now() - this.retentionMs;
 
-    for (const [key, block] of [...this.blocks]) {
-      const old = (block.completedAt || block.startedAt) < cutoff;
+    await this.walk(async (runId, id) => {
+      await this.chain(this.keyOf(runId, id), async () => {
+        const block = this.get(runId, id) ?? await this.readBlock(runId, id);
 
-      if (!old || !isSettledBlock(block)) {
-        continue;
-      }
+        if (block && this.expired(block, cutoff)) {
+          await fs.rm(this.fileOf(runId, id), { force: true });
 
-      this.blocks.delete(key);
-      this.drafts.delete(key);
-      await this.chain(key, () => this.removeFile(block.runId, block.assistantMessageId));
-    }
+          const run = this.blocks.get(runId);
+
+          run?.delete(id);
+
+          if (!run?.size) {
+            this.blocks.delete(runId);
+          }
+        }
+      });
+    });
+    await this.checkpointCleanup();
   }
 
   /**
@@ -291,15 +345,21 @@ export class ChatAssistantMessages {
 
     const touched: AssistantBlockRecord[] = [];
 
-    for (const block of [...this.blocks.values()]) {
-      if (activeRunIds.has(block.runId) || block.complete || block.abandoned) {
+    for (const [runId, blocks] of this.blocks) {
+      if (activeRunIds.has(runId)) {
         continue;
       }
 
-      const abandoned = await this.abandon(block.runId, block.assistantMessageId, { text: block.text });
+      for (const block of blocks.values()) {
+        if (!isOpen(block)) {
+          continue;
+        }
 
-      if (abandoned) {
-        touched.push(abandoned);
+        const abandoned = await this.abandon(runId, block.assistantMessageId, { text: block.text });
+
+        if (abandoned) {
+          touched.push(abandoned);
+        }
       }
     }
 
@@ -320,47 +380,83 @@ export class ChatAssistantMessages {
     return path.join(this.dir, runId, `${assistantMessageId}.json`);
   }
 
+  private markerOf(runId: string, assistantMessageId: string): string {
+    return path.join(this.dir, INDEX_DIR, `${runId}.${assistantMessageId}`);
+  }
+
+  private expired(block: AssistantBlockRecord, cutoff: number): boolean {
+    return isSettledBlock(block) && (block.completedAt || block.startedAt) < cutoff;
+  }
+
   /**
-   * Убрать файл блока и опустевший каталог запуска. Отсутствие файла не считается
-   * ошибкой: повторная уборка должна проходить молча.
+   * Индекс записывается раньше открытого блока и освобождается только после durable записи
+   * закрытого. Падение в любой промежуточный момент оставляет максимум лишнюю отметку.
    */
-  private async removeFile(runId: string, assistantMessageId: string): Promise<void> {
-    await fs.rm(this.fileOf(runId, assistantMessageId), { force: true });
+  private async persist(block: AssistantBlockRecord): Promise<void> {
+    const marker = this.markerOf(block.runId, block.assistantMessageId);
+    const file = this.fileOf(block.runId, block.assistantMessageId);
 
-    const parent = path.join(this.dir, runId);
+    if (isOpen(block)) {
+      await writeDurableFile(marker, '');
+    }
 
-    try {
-      const rest = await fs.readdir(parent);
+    await writeDurableFile(file, JSON.stringify(block));
 
-      if (!rest.length) {
-        await fs.rmdir(parent);
-      }
-    } catch {
-      // Каталог уже убран — уборке это не мешает.
+    // Даже если mkdir уже выиграла параллельная запись другого блока, связь
+    // каталога запуска должна пережить подтверждение любой из двух записей.
+    if (process.platform !== 'win32') {
+      await syncDirectory(this.dir);
+    }
+    if (!isOpen(block)) {
+      await fs.rm(marker, { force: true }).catch(() => {});
     }
   }
 
-  private persist(key: string): Promise<void> {
-    return this.chain(key, async () => {
-      const block = this.blocks.get(key);
+  /**
+   * Изменения одного id читают предыдущий подтверждённый исход под общей очередью.
+   * Диск получает только новую версию, а ошибка оставляет возможность повторить запись.
+   */
+  private async change<Result extends AssistantBlockRecord | null>(
+    runId: string,
+    id: string,
+    update: (block: AssistantBlockRecord | null, draft: string) => Result,
+  ): Promise<Result> {
+    this.assertSegments(runId, id);
+    await this.load();
 
-      if (!block) {
-        return;
+    const key = this.keyOf(runId, id);
+
+    return this.chain(key, async () => {
+      const previous = this.get(runId, id) ?? await this.readBlock(runId, id);
+      const block = update(previous, this.drafts.get(key) ?? '');
+
+      if (block && block !== previous) {
+        await this.persist(block);
+      }
+      if (block) {
+        this.remember(block);
+
+        if (!isOpen(block)) {
+          this.drafts.delete(key);
+        }
       }
 
-      const file = this.fileOf(block.runId, block.assistantMessageId);
-
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await fs.writeFile(`${file}.tmp`, JSON.stringify(block));
-      await fs.rename(`${file}.tmp`, file);
+      return block;
     });
+  }
+
+  private remember(block: AssistantBlockRecord): void {
+    const run = this.blocks.get(block.runId) ?? new Map<string, AssistantBlockRecord>();
+
+    run.set(block.assistantMessageId, block);
+    this.blocks.set(block.runId, run);
   }
 
   /**
    * Очередь операций с файлом одного блока: следующая ждёт предыдущую, даже упавшую,
    * поэтому поздняя запись не может лечь поверх более новой. Хвост снимается сам.
    */
-  private chain(key: string, job: () => Promise<void>): Promise<void> {
+  private chain<Result>(key: string, job: () => Promise<Result>): Promise<Result> {
     const previous = this.writes.get(key) || Promise.resolve();
     const next = previous.then(job, job);
     const tail = next.then(() => {}, () => {});
@@ -376,62 +472,139 @@ export class ChatAssistantMessages {
   }
 
   /**
-   * Полное чтение каталога: битые файлы пропускаются, просроченные перенесённые блоки
-   * удаляются, остальное поднимается в память — незавершённый текст после падения
-   * остаётся честно неполным.
+   * Сверка старого формата читает каждый блок один раз и помечает только открытые.
+   * При готовом индексе достаточно прочитать отмеченные файлы и удалить ложные отметки.
    */
-  private async readAll(): Promise<void> {
-    let runs: string[] = [];
+  private async loadIndex(): Promise<void> {
+    const index = path.join(this.dir, INDEX_DIR);
+    const entries = await entriesOf(index);
+    const ready = entries.find((entry) => entry.name === 'ready' && entry.isFile());
 
-    try {
-      runs = await fs.readdir(this.dir);
-    } catch {
+    if (!ready) {
+      const cutoff = this.now() - this.retentionMs;
+
+      await this.walk(async (runId, id) => {
+        const block = await this.readBlock(runId, id);
+
+        if (block && isOpen(block)) {
+          await writeDurableFile(this.markerOf(runId, id), '');
+          this.remember(block);
+        } else if (block && this.expired(block, cutoff)) {
+          await fs.rm(this.fileOf(runId, id), { force: true });
+        }
+      });
+      await this.checkpointCleanup();
+
       return;
     }
 
-    const cutoff = this.now() - this.retentionMs;
+    this.lastCleanup = (await fs.stat(path.join(index, 'ready'))).mtimeMs;
 
-    for (const runId of runs) {
-      if (!IN_TURN_SEGMENT_RE.test(runId)) {
+    for (const { name } of entries) {
+      const [runId = '', id = '', extra] = name.split('.');
+
+      if (extra !== undefined || !IN_TURN_ID_RE.test(runId) || !IN_TURN_ID_RE.test(id)) {
         continue;
       }
 
-      const runDir = path.join(this.dir, runId);
-      let files: string[] = [];
+      const block = await this.readBlock(runId, id);
 
-      try {
-        files = await fs.readdir(runDir);
-      } catch {
-        continue;
+      if (block && isOpen(block)) {
+        this.remember(block);
+      } else {
+        await fs.rm(this.markerOf(runId, id), { force: true }).catch(() => {});
+      }
+    }
+  }
+
+  /**
+   * Публикует итог обхода атомарно после всех отметок. Потеря индекса оставляет исходные
+   * файлы на месте и приводит к повторной сверке при следующем запуске.
+   */
+  private async checkpointCleanup(): Promise<void> {
+    await writeDurableFile(path.join(this.dir, INDEX_DIR, 'ready'), '');
+
+    if (process.platform !== 'win32') {
+      await syncDirectory(this.dir);
+    }
+
+    this.lastCleanup = this.now();
+  }
+
+  /**
+   * Полный обход нужен при миграции и периодической уборке. Работники ограничивают
+   * одновременный I/O и не собирают тексты всего журнала в один снимок.
+   */
+  private async walk(visit: (runId: string, id: string) => Promise<void>): Promise<void> {
+    const entries = await entriesOf(this.dir);
+    const runs = entries.filter((entry) => entry.isDirectory() && IN_TURN_ID_RE.test(entry.name));
+    let next = 0;
+
+    const results = await Promise.allSettled(Array.from({ length: SCAN_WORKERS }, async () => {
+      while (next < runs.length) {
+        const runId = runs[next++]!.name;
+
+        for (const id of await this.blockIds(runId)) {
+          await visit(runId, id);
+        }
+
+      }
+    }));
+    const failed = results.find((result) => result.status === 'rejected');
+
+    if (failed) {
+      throw failed.reason;
+    }
+  }
+
+  /**
+   * Имя файла определяет id блока. В обход не входят временные файлы, ссылки и
+   * соседние служебные каталоги.
+   */
+  private async blockIds(runId: string): Promise<string[]> {
+    const entries = await entriesOf(path.join(this.dir, runId));
+
+    return entries.flatMap((file) => {
+      const id = path.basename(file.name, '.json');
+
+      return file.isFile() && file.name.endsWith('.json') && IN_TURN_ID_RE.test(id) ? [id] : [];
+    });
+  }
+
+  /**
+   * Считывает один запуск по его физическим именам. Разбитые JSON пропускаются,
+   * как при первоначальном проходе старого формата.
+   */
+  private async readRunFiles(runId: string): Promise<AssistantBlockRecord[]> {
+    const blocks: AssistantBlockRecord[] = [];
+
+    for (const id of await this.blockIds(runId)) {
+      const block = await this.readBlock(runId, id);
+
+      if (block) {
+        blocks.push(block);
+      }
+    }
+
+    return blocks;
+  }
+
+  /**
+   * Только корректная запись с совпадающими идентификаторами участвует в восстановлении.
+   * Ошибка файловой системы оставляет повтору индекс и исходную отметку.
+   */
+  private async readBlock(runId: string, id: string): Promise<AssistantBlockRecord | null> {
+    try {
+      const block: unknown = JSON.parse(await fs.readFile(this.fileOf(runId, id), 'utf8'));
+
+      return isAssistantBlock(block) && block.runId === runId && block.assistantMessageId === id
+        ? block : null;
+    } catch (error) {
+      if (error instanceof SyntaxError || (error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return null;
       }
 
-      for (const file of files) {
-        if (!file.endsWith('.json')) {
-          continue;
-        }
-
-        const full = path.join(runDir, file);
-        let entry: unknown = null;
-
-        try {
-          entry = JSON.parse(await fs.readFile(full, 'utf8'));
-        } catch {
-          continue;
-        }
-
-        if (!isAssistantBlock(entry) || entry.runId !== runId) {
-          continue;
-        }
-
-        const old = (entry.completedAt || entry.startedAt) < cutoff;
-
-        if (old && isSettledBlock(entry)) {
-          await fs.rm(full, { force: true }).catch(() => {});
-          continue;
-        }
-
-        this.blocks.set(this.keyOf(entry.runId, entry.assistantMessageId), entry);
-      }
+      throw error;
     }
   }
 }

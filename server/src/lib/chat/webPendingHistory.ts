@@ -7,12 +7,12 @@ import { EMPTY_WORKDIR_MEMORY } from './workdirTransition.ts';
  * Серверная проекция результата головы сохраняет durable уточнения и прежние поля финала.
  * Она применяется только под lock свежего файла и не переносит runtime окна в историю.
  */
-export function applyWebPending(
+export async function applyWebPending(
   current: StoredChat,
   pending: Record<string, unknown>,
   projection: InTurnHistory,
   activeRunId: string | null,
-): Partial<StoredChat> {
+): Promise<Partial<StoredChat>> {
   const id = String(pending.id || '');
   const turnId = String(pending.turnId || '');
   const original = current.messages || [];
@@ -37,7 +37,7 @@ export function applyWebPending(
   const represented = original.some((message) => message.pid === id
     || (canonical.assistantMessageId && message.assistantMessageId === canonical.assistantMessageId
       && message.runId === pending.runId));
-  const messages = projection.project({
+  const messages = await projection.project({
     chatKey: String(current.id),
     base: original.map((message) => ({ ...message })),
     pending: pending.compact && !owns ? [] : [canonical],

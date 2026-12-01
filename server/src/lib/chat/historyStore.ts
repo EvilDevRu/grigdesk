@@ -300,7 +300,10 @@ export class ChatHistoryStore {
 
   private logicalLocks: Map<string, Promise<void>>;
 
-  private canonicalMessages: ((chatId: string, chat: StoredChat) => ChatRecord['messages']) | null = null;
+  private canonicalMessages: ((
+    chatId: string,
+    chat: StoredChat,
+  ) => ChatRecord['messages'] | Promise<ChatRecord['messages']>) | null = null;
 
   // Путь чат-файла → признаки файла и его шапка. Список чатов телефона не разбирает
   // неизменённые файлы заново: полная история весит сотни мегабайт.
@@ -364,7 +367,7 @@ export class ChatHistoryStore {
   }
 
   /** Привязка durable-журналов уточнений после создания их владельцев в chat module. */
-  setCanonicalMessages(source: (chatId: string, chat: StoredChat) => ChatRecord['messages']): void {
+  setCanonicalMessages(source: NonNullable<ChatHistoryStore['canonicalMessages']>): void {
     this.canonicalMessages = source;
   }
 
@@ -1336,7 +1339,7 @@ export class ChatHistoryStore {
         c.messages,
         [
           ...(prev?.chat.messages || []).filter((message) => message.serverCanonical),
-          ...(this.canonicalMessages?.(String(chat.id), c) || []),
+          ...(await this.canonicalMessages?.(String(chat.id), c) || []),
         ],
       );
 
@@ -1484,7 +1487,7 @@ export class ChatHistoryStore {
    */
   async syncMessages(
     id: string,
-    project: (messages: ChatRecord['messages'], chat: StoredChat) => ChatRecord['messages'],
+    project: (messages: ChatRecord['messages'], chat: StoredChat) => Promise<ChatRecord['messages']>,
   ): Promise<StoredChat> {
     await this.ensureMigrated();
 
@@ -1495,10 +1498,10 @@ export class ChatHistoryStore {
         throw new ChatHistoryError('unknown_chat', 'Чат не найден.', { statusCode: 404 });
       }
 
-      const messages = project(entry.chat.messages, entry.chat);
+      const messages = await project(entry.chat.messages, entry.chat);
       const protectedMessages = protectCanonicalMessages(
         messages,
-        this.canonicalMessages?.(id, entry.chat),
+        await this.canonicalMessages?.(id, entry.chat),
       );
 
       if (stableJson(protectedMessages) === stableJson(entry.chat.messages)) {

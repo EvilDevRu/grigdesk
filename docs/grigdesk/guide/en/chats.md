@@ -153,6 +153,8 @@ Unread status is shared across devices. Android needs an updated application for
 the server cannot replace its embedded interface.
 
 After restart, local recovery messages stay visible during reconciliation and when switching chats.
+Blocks from earlier replies load when you open the relevant conversation. If the
+server stopped during a reply, the saved beginning of that block is marked as interrupted.
 Large history still loads in batches. If repeated concurrent changes prevent a fresh history load,
 loading eventually shows an error and Retry rather than waiting forever. Local edits remain saved.
 Reading an older reply never hides a newer reply, even if acknowledgement is delayed.

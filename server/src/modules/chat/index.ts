@@ -1824,7 +1824,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       return { messages };
     }
-    if (inTurnMessages.chatKeyOf(runId) !== chatKey) {
+
+    const blocks = inTurnMessages.hasRun(runId) ? assistantMessages.byRun(runId)
+      : await assistantMessages.readRun(runId);
+
+    if (inTurnMessages.chatKeyOf(runId, blocks) !== chatKey) {
       return reply.code(404).send({ error: 'not_found', message: 'Запуск не найден в этом чате.' });
     }
 
@@ -1832,7 +1836,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       afterSequence: Number(query.afterSequence) || 0,
       throughSequence: Number(query.throughSequence) || 0,
       limit: Math.min(Number(query.limit) || IN_TURN_PAGE_LIMIT, IN_TURN_PAGE_LIMIT),
-    });
+    }, blocks);
 
     return { ...page, availability: inTurnMessages.availability(runId) };
   });
@@ -6325,6 +6329,29 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   // открытыми после рестарта они обещали бы «Пишет…» и не уходили бы по сроку хранения.
   await assistantMessages.sweepDeadRuns(new Set([...activeRuns.values()].map((run) => run.runId)));
   await inTurnLedger.sweepDeadRuns(new Set([...activeRuns.keys()].filter((key): key is string => !!key)));
+
+  // Полная уборка отделена от восстановления и первого открытия чата. Отложенная
+  // проверка и часовой тик используют одну очередь и общий checkpoint.
+  let assistantCleanup: Promise<void> | undefined;
+  let firstAssistantCleanup: NodeJS.Timeout | undefined;
+  let assistantCleanupTimer: NodeJS.Timeout | undefined;
+  const cleanAssistantBlocks = () => {
+    assistantCleanup ??= assistantMessages.pruneIfDue().catch((error) => {
+      fastify.log.warn({ err: (error as Error).message }, 'чат: уборка блоков ответа отложена');
+    }).finally(() => {
+      assistantCleanup = undefined;
+    });
+  };
+
+  fastify.addHook('onListen', async () => {
+    firstAssistantCleanup = setTimeout(cleanAssistantBlocks, 60_000).unref();
+    assistantCleanupTimer = setInterval(cleanAssistantBlocks, 60 * 60 * 1000).unref();
+  });
+  fastify.addHook('onClose', async () => {
+    clearTimeout(firstAssistantCleanup);
+    clearInterval(assistantCleanupTimer);
+    await assistantCleanup;
+  });
 
   const recoveredPending = await readPendingRecords();
 

@@ -47,7 +47,10 @@ export class InTurnHistory {
    * видимые блоки. Недоставленное и неопределённое сюда не попадает — оно остаётся
    * видимым в окне, но не становится инструкцией следующему агенту.
    */
-  runMessages(runId: string, options: { includeIncomplete?: boolean } = {}): ProjectedMessage[] {
+  async runMessages(
+    runId: string,
+    options: { includeIncomplete?: boolean } = {},
+  ): Promise<ProjectedMessage[]> {
     const messages: Array<ProjectedMessage & { sequence: number }> = [];
     const receipts = this.ledger.byRun(runId);
     const parentTurnId = receipts[0]?.parentTurnId;
@@ -72,7 +75,7 @@ export class InTurnHistory {
       });
     }
 
-    for (const block of this.assistant.byRun(runId)) {
+    for (const block of await this.assistant.readRun(runId)) {
       if (!String(block.text || '').trim()) {
         continue;
       }
@@ -102,12 +105,12 @@ export class InTurnHistory {
    * pending. Одинаковые тексты с разными id остаются разными записями, а уже известное
    * по ключу не дублируется — окно могло сохранить часть данных само.
    */
-  project({ chatKey, base = [], pending = [], excludedRuns = [] }: {
+  async project({ chatKey, base = [], pending = [], excludedRuns = [] }: {
     chatKey: string;
     base?: unknown;
     pending?: readonly PendingLike[];
     excludedRuns?: readonly string[];
-  }): ProjectedMessage[] {
+  }): Promise<ProjectedMessage[]> {
     const messages: ProjectedMessage[] = Array.isArray(base) ? [...base as ProjectedMessage[]] : [];
     const known = new Map<string, number>();
 
@@ -188,7 +191,7 @@ export class InTurnHistory {
 
         const parentTurnId = String(ownPending.find((entry) => entry.runId === runId)?.turnId || '');
 
-        for (const projected of this.runMessages(runId)) {
+        for (const projected of await this.runMessages(runId)) {
           const message = parentTurnId && !projected.parentTurnId
             ? { ...projected, parentTurnId } : projected;
           const anchor = messages.findLastIndex((candidate) => candidate.runId === runId

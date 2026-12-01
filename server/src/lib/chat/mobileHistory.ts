@@ -226,7 +226,7 @@ export class MobileHistory {
 
       await this.options.history.patchExecution(
         entry.chatKey,
-        (current) => {
+        async (current) => {
           if (Number(entry.mobileHistoryEpoch || 0) !== Number(current.mobileHistoryEpoch || 0)) {
             return {};
           }
@@ -240,7 +240,7 @@ export class MobileHistory {
             )
             .map((turn) => turn.runId || '')
             .filter(Boolean);
-          const messages = this.options.projection.project({
+          const messages = await this.options.projection.project({
             chatKey: entry.chatKey,
             base: current.messages?.map((message) => ({ ...message })),
             pending: [canonical],

@@ -174,7 +174,7 @@ export class InTurnMessages {
    * Чат запуска. После рестарта RunState в памяти уже нет, а записи живут в журналах,
    * поэтому имя чата добирается из первичных источников — иначе GET по runId отвечал бы 404.
    */
-  chatKeyOf(runId: string): string | null {
+  chatKeyOf(runId: string, blocks = this.assistant.byRun(runId)): string | null {
     const live = this.runs.get(runId);
 
     if (live) {
@@ -182,7 +182,7 @@ export class InTurnMessages {
     }
 
     const fromLedger = this.ledger.byRun(runId)[0]?.chatKey;
-    const fromAssistant = this.assistant.byRun(runId)[0]?.chatKey;
+    const fromAssistant = blocks[0]?.chatKey;
 
     return fromLedger || fromAssistant || null;
   }
@@ -443,11 +443,11 @@ export class InTurnMessages {
     limit?: number;
     throughSequence?: number;
     textLimit?: number;
-  } = {}): InTurnPage {
+  } = {}, blocks = this.assistant.byRun(runId)): InTurnPage {
     const limit = Math.max(1, Math.min(Number(options.limit) || IN_TURN_PAGE_LIMIT, IN_TURN_PAGE_LIMIT));
     const textLimit = Math.max(1024, Number(options.textLimit) || IN_TURN_PAGE_TEXT_LIMIT);
     const after = Math.max(0, Number(options.afterSequence) || 0);
-    const all = this.mergedEntries(runId);
+    const all = this.mergedEntries(runId, blocks);
     const lastSequence = all.length ? all[all.length - 1]!.sequence : 0;
     const requestedThrough = Number.isSafeInteger(options.throughSequence) && options.throughSequence! > 0
       ? options.throughSequence!
@@ -497,11 +497,13 @@ export class InTurnMessages {
     });
   }
 
-  private mergedEntries(runId: string): Array<InTurnReceipt | InTurnAssistantBlock> {
+  private mergedEntries(
+    runId: string,
+    blocks: readonly InTurnAssistantBlock[],
+  ): Array<InTurnReceipt | InTurnAssistantBlock> {
     const receipts: Array<InTurnReceipt | InTurnAssistantBlock> = this.ledger
       .byRun(runId)
       .map((entry) => this.receiptOf(entry));
-    const blocks: InTurnAssistantBlock[] = this.assistant.byRun(runId);
 
     return [...receipts, ...blocks].sort((left, right) => left.sequence - right.sequence);
   }

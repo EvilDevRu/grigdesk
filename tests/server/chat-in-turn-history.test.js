@@ -355,7 +355,7 @@ test('FLOW-16: недоставленное и неопределённое в �
   await assistant.appendDelta('run-fixture-0001', 'assistant-fixture-0001', 'Ответ по ходу');
   await assistant.complete('run-fixture-0001', 'assistant-fixture-0001');
 
-  const projected = history.project({
+  const projected = await history.project({
     chatKey: 'chat-fixture',
     base: [{ role: 'user', text: 'Исходная задача' }],
     pending: [],
@@ -388,7 +388,7 @@ test('FLOW-16: одинаковые тексты с разными id не ск�
     });
   }
 
-  const projected = history.project({
+  const projected = await history.project({
     chatKey: 'chat-fixture',
     base: [{ role: 'user', text: 'да', messageId: 'message-fixture-0001' }],
     pending: [
@@ -401,7 +401,7 @@ test('FLOW-16: одинаковые тексты с разными id не ск�
     ['message-fixture-0001', 'message-fixture-0002', 'o-pending-1'],
   );
 
-  const again = history.project({
+  const again = await history.project({
     chatKey: 'chat-fixture',
     base: [
       { role: 'user', text: 'да', messageId: 'message-fixture-0001' },
@@ -476,7 +476,7 @@ test('картинки уточнения переходят в историю �
     updatedAt: 1000,
   });
 
-  const [message] = history.runMessages('run-fixture-0001');
+  const [message] = await history.runMessages('run-fixture-0001');
 
   assert.equal(message.kind, 'in-turn');
   assert.deepEqual(message.attachments, attachments);
