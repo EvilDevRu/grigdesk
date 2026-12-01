@@ -24,6 +24,7 @@ type LaunchRequest struct {
 	Scope, Targets                                         []string
 	Hold, TaskComment                                      bool
 	Environment                                            []string
+	AgentTimeouts                                          string
 	Runtime                                                state.BindRuntime
 	Log                                                    io.Writer
 }

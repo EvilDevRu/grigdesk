@@ -91,6 +91,9 @@ New attempts use the published catalog. Saving a draft alone does not change a r
 
 ## Limits and recovery
 
+An agent node's timeout class sets its idle limit and any total runtime limit configured
+on the server. A node with no class uses `standard`.
+
 Publishing does not overwrite a running attempt's pinned route.
 A deleted project leaves an unsaved draft readable but impossible to save through the server.
 Do not bypass version conflicts with blind repeated writes.

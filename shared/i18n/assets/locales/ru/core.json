@@ -194,6 +194,7 @@
   "runnerExitReasonMissing": "Процесс завершился с кодом {code}; исполнитель не сообщил причину",
   "runnerDiagnosticUnavailable": "Процесс завершился с кодом {code}; журнал диагностики недоступен",
   "runnerFailureInspectLog": "Проверьте журнал запуска перед повтором этапа.",
+  "runnerActivityTimeout": "Таймаут агента",
   "runnerFailureDiagnostic": "Диагностика запуска: {message}",
   "glmModelAuthFailed": "Z.ai отклонил ключ GLM. Проверь ключ режима в окружении службы.",
   "glmModelQuotaUnavailable": "Z.ai сообщил об ограничении квоты, баланса или пакета ресурсов. Автоматического повтора не было.",

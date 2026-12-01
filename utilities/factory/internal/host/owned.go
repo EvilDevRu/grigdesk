@@ -126,7 +126,9 @@ func runOwnedProcess(ctx context.Context, spec Process) (ProcessResult, error) {
 	}
 	wait := make(chan error, 1)
 	go func() { wait <- cmd.Wait() }()
-	tree, waitErr, closed := awaitOwned(ctx, cmd.Process.Pid, owner, wait)
+	watched, finishWatch := watchProcessActivity(ctx, spec)
+	tree, waitErr, stopCause, closed := awaitOwned(watched, cmd.Process.Pid, owner, wait)
+	finishWatch()
 	if !closed {
 		return ProcessResult{RC: 75}, tree
 	}
@@ -138,6 +140,10 @@ func runOwnedProcess(ctx context.Context, spec Process) (ProcessResult, error) {
 		return result, tree
 	}
 	result.OwnedTreeClosed = true
+	if timeout, ok := stopCause.(*ProcessTimeout); ok {
+		result.RC = 124
+		return result, timeout
+	}
 	if waitErr == nil {
 		return result, nil
 	}
@@ -172,7 +178,7 @@ func preparePermit(spec Process) ([]byte, error) {
 // При отмене ожидание исторического wait не задерживает TERM участникам.
 func awaitOwned(
 	ctx context.Context, pid int, owner TreeOwner, wait <-chan error,
-) (treeErr, waitErr error, streamsClosed bool) {
+) (treeErr, waitErr, stopCause error, streamsClosed bool) {
 	ticker := time.NewTicker(30 * time.Millisecond)
 	defer ticker.Stop()
 	reaped := false
@@ -183,6 +189,7 @@ selectLoop:
 			reaped = true
 			break selectLoop
 		case <-ctx.Done():
+			stopCause = context.Cause(ctx)
 			break selectLoop
 		case <-ticker.C:
 			current, err := owner.identify()
@@ -204,8 +211,8 @@ selectLoop:
 		case <-cleanup.Done():
 			// WaitDelay завершает копировщиков после выхода лидера.
 			// До подтверждённого выхода stdout/stderr нельзя читать конкурентно.
-			return fmt.Errorf("%w: wait не завершён", ErrUnconfirmedTree), nil, false
+			return fmt.Errorf("%w: wait не завершён", ErrUnconfirmedTree), nil, nil, false
 		}
 	}
-	return treeErr, waitErr, true
+	return treeErr, waitErr, stopCause, true
 }

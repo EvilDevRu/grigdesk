@@ -194,6 +194,7 @@
   "runnerExitReasonMissing": "Process exited with code {code}; the executor did not report the reason",
   "runnerDiagnosticUnavailable": "Process exited with code {code}; the diagnostic log is unavailable",
   "runnerFailureInspectLog": "Check the execution log before retrying the stage.",
+  "runnerActivityTimeout": "Agent timeout",
   "runnerFailureDiagnostic": "Execution diagnostic: {message}",
   "glmModelAuthFailed": "Z.ai rejected the GLM key. Check the key for the selected mode in the service environment.",
   "glmModelQuotaUnavailable": "Z.ai reported a quota, balance, or resource package restriction. No automatic retry was made.",

@@ -29,6 +29,7 @@
 - [Документ потребления исполнителя и общая канонизация Go и Node](../../engine/ENGINE.md#retained-fd-usage-и-diagnostic-meta-mirror)
 - [Адресный preflight и триаж, подтверждённый источник и ограничение одного номера](task-source-index.md)
 - [Codex: очередь сдачи запуска, отсутствие результата и пояснение skipped](codex-no-result-contract.md)
+- [Таймауты агентских узлов](agent-timeouts.md) — порог простоя и необязательный потолок по классу маршрута.
 - [Codex: права общего стенда, Linux-песочница Go и допуск к сдаче](codex-delivery-permissions.md)
 - [Offline-граница DeepSeek: metadata как provider, код 126 и denylist](deepseek-offline-guard.md)
 - [Браузер этапа: pinned authority, CLI/MCP, Linux-приёмка и доступность транспорта на Windows](browser-transport.md)

@@ -7,8 +7,24 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
+
+// IsReservedStandEnv защищает окружение движка и каналы неявного запуска shell.
+// Проверка общая для чтения маршрута и для сборки окружения профильного хука.
+func IsReservedStandEnv(key string) bool {
+	switch key {
+	case "PATH", "HOME", "BASH_ENV", "ENV", "BASHOPTS", "SHELLOPTS", "CDPATH", "IFS":
+		return true
+	}
+	for _, prefix := range []string{"FACTORY_", "STATE_", "PROFILE_", "GRIGDESK_", "BASH_FUNC_", "LD_", "DYLD_"} {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
+}
 
 type Process struct {
 	Path         string
@@ -17,6 +33,9 @@ type Process struct {
 	Env          []string
 	Files        []*os.File
 	Timeout      time.Duration
+	IdleTimeout  time.Duration
+	Ceiling      time.Duration
+	ActivityLogs []*os.File
 	Limit        int
 	Owned        bool
 	RecordOwner  func(TreeOwner) error

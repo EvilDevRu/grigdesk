@@ -42,6 +42,7 @@ func makeLaunchRequest(r request, diagnostic io.Writer) engine.LaunchRequest {
 		Diagnosis: r.value("--diagnosis-kind"), Signal: r.value("--diagnosis-signal"),
 		Scope: r.options["--instrumentation-file"], Targets: r.options["--delivery-target"],
 		Hold: r.has("--hold-start"), TaskComment: r.has("--task-comment"), Environment: os.Environ(),
+		AgentTimeouts: os.Getenv("GRIGDESK_FACTORY_AGENT_TIMEOUTS"),
 		Runtime: state.BindRuntime{
 			Node:        os.Getenv("GRIGDESK_SERVER_RUNTIME_NODE"),
 			Helper:      os.Getenv("GRIGDESK_SERVER_RUNTIME_PIN_HELPER"),

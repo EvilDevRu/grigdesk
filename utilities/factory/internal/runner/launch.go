@@ -66,6 +66,7 @@ type Run struct {
 	AgentControlDir                                         string
 	ReadAgentRules                                          func(context.Context) ([]string, []string, error)
 	Timeout                                                 time.Duration
+	IdleTimeout, Ceiling                                    time.Duration
 	Capability                                              string
 	ConfirmRestart                                          func(state.RunIdentity) error
 	RecordRestart                                           func(state.RunIdentity, state.StageRunnerRestart, bool) error
@@ -197,7 +198,9 @@ func (run Run) invoke(provider string, call invocation) (host.ProcessResult, *Ad
 	result := host.RunProcess(processCtx, host.Process{
 		Path: call.path, Args: call.args, Dir: call.cwd, Env: env, Files: files,
 		Stdin: stdin, StdoutSink: destination, StderrSink: logs.stderr,
-		Timeout: run.Timeout, Limit: 128 * 1024, Owned: true, RecordOwner: recordOwner, BeforePermit: beforePermit,
+		Timeout: run.Timeout, IdleTimeout: run.IdleTimeout, Ceiling: run.Ceiling,
+		ActivityLogs: []*os.File{logs.events, logs.stderr}, Limit: 128 * 1024, Owned: true,
+		RecordOwner: recordOwner, BeforePermit: beforePermit,
 	})
 	stopProgress()
 	// На Darwin запись нужна серверу для владения сессией после сбоя оркестратора.
@@ -457,8 +460,14 @@ func adapterError(code int, detail string) *AdapterError {
 	return &AdapterError{Code: code, Detail: detail}
 }
 
+// terminal сохраняет подтверждённую хостом причину остановки раньше классификации CLI.
+// При штатном выходе терминал принимается только из авторитетной записи запуска.
 func (run Run) terminal(result host.ProcessResult, class string) (Outcome, *AdapterError) {
 	outcome := Outcome{Classification: class, RC: result.RC, OwnedTreeClosed: result.OwnedTreeClosed}
+	if timeout, ok := result.Err.(*host.ProcessTimeout); ok {
+		outcome.Classification = "timeout"
+		return outcome, &AdapterError{Code: result.RC, Detail: timeout.Error(), Err: timeout}
+	}
 	if result.RC != 0 {
 		return outcome, adapterError(result.RC, "CLI вернул ошибку")
 	}

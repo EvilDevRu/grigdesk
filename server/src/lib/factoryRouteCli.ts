@@ -77,6 +77,7 @@ const ROUTE_HOST_NAMES = [
   'HOME',
   'SHELL',
   'GRIGDESK_HOME',
+  'GRIGDESK_FACTORY_AGENT_TIMEOUTS',
   'GRIGDESK_QWEN_HOME',
   'GRIGDESK_QWEN_CONFIG_ROOT',
   'QWEN_CODE_SYSTEM_SETTINGS_PATH',
@@ -514,6 +515,7 @@ export function routeLaunchEnv(
     ...safeExtra,
     PATH: grigDeskCliPath(config.rootDir, process.env.PATH, config.installationBin),
     GRIGDESK_HOME: config.dataHome ?? runtimeConfig.dataHome,
+    GRIGDESK_FACTORY_AGENT_TIMEOUTS: process.env.GRIGDESK_FACTORY_AGENT_TIMEOUTS ?? '',
     ...(prefsPath ? { GRIGDESK_PROVIDER_PREFS_PATH: path.resolve(prefsPath) } : {}),
     // Режим доступа GLM — явный выбор человека; неизвестное значение этапу не передаётся.
     GRIGDESK_GLM_API_MODE: parseGlmAccessMode(process.env.GRIGDESK_GLM_API_MODE) ?? '',

@@ -157,6 +157,12 @@ Required final verification commands must succeed before acceptance.
 The Activity tab shows why a GLM stage status call was rejected when the reason is
 recognized. A successful verdict submission queues the result. The pipeline applies
 it after the executor exits normally.
+
+Writes to the agent's event or error log reset the idle timer. If the node's class has
+a total runtime limit, it applies from launch. When a timeout stops the run, the card
+shows how long the agent was idle or which total limit was reached. A human decides
+how to proceed.
+
 An isolated test environment has none of the main installation's projects or profiles.
 If no pipeline-capable projects are available, prepare a separate test project, profile and published route first.
 Then return using Go here with an explanation; retrying without preparation repeats the refusal.
@@ -235,7 +241,7 @@ A `workspace-write` stage on Linux can receive additional writable folders from 
 If the host grants a project MCP server to that stage, its window asks for permission to start it and for each call.
 
 If the host enables scheduling for a GLM stage, the agent can schedule work within
-that stage. Waiting counts toward the stage timeout. **Stop** cancels the timer and
+that stage. Waiting without log writes counts as idle time. **Stop** cancels the timer and
 any work in progress. A retry has its own schedule.
 
 ## Related articles

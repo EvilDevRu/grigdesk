@@ -11,6 +11,7 @@
 // но без отдельного признака человек об этом не узнает. Этот модуль достаёт причину из журнала и
 // формулирует её так, чтобы по ней было понятно, что делать.
 import { stallFailureLabel } from '../../../shared/pipeline/stallPresentation.ts';
+import { translate } from '../../../shared/i18n/catalogs.ts';
 import type { StallDetails, StallPresentation } from '../../../shared/pipeline/stallPresentation.ts';
 import type { FactoryCleanupAction } from '../../../shared/runtime/factoryOwnership.ts';
 
@@ -185,6 +186,21 @@ export function bootstrapStall(stop: BootstrapStop | null | undefined, environme
 // Формулировки движка (lib/core.sh) → человеческая причина и что с ней делать.
 // Порядок не важен: ищем с конца журнала, берём первое совпадение.
 const HALT_RULES: readonly HaltRule[] = [
+  {
+    re: /^([A-Z][A-Z0-9_]*): runner_(?:idle_timeout|timeout_ceiling) — (.+)$/u,
+    build: (match) => {
+      const [, stage, reason = ''] = match;
+      const hint = translate('core.runnerFailureInspectLog');
+
+      return {
+        stage: stage ?? null,
+        stop: 'human',
+        title: `${stage}: ${reason}`,
+        hint,
+        presentation: presentation(translate('core.runnerActivityTimeout'), reason, hint),
+      };
+    },
+  },
   {
     re: /^([A-Z][A-Z0-9_]*): браузерный транспорт не запущен — (browser_[a-z_]+)$/u,
     build: (m) => ({

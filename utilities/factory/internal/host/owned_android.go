@@ -74,13 +74,16 @@ func runOwnedProcess(ctx context.Context, spec Process) (ProcessResult, error) {
 		return ProcessResult{RC: 78}, errors.Join(err, waitAndroidProcess(cmd, wait))
 	}
 
-	var waitErr error
+	watched, finishWatch := watchProcessActivity(ctx, spec)
+	var waitErr, stopCause error
 	select {
 	case waitErr = <-wait:
-	case <-ctx.Done():
+	case <-watched.Done():
+		stopCause = context.Cause(watched)
 		permit.Close()
 		waitErr = waitAndroidProcess(cmd, wait)
 	}
+	finishWatch()
 	ack, err := io.ReadAll(io.LimitReader(proof, 2))
 	if err != nil || len(ack) != 1 || ack[0] != 1 {
 		return ProcessResult{RC: 75}, errors.Join(ErrUnconfirmedTree, waitErr, err,
@@ -89,6 +92,10 @@ func runOwnedProcess(ctx context.Context, spec Process) (ProcessResult, error) {
 
 	result := ProcessResult{Stdout: stdout.buffer.Bytes(), Stderr: stderr.buffer.Bytes(),
 		OutputOverflow: stdout.overflow, OwnedTreeClosed: true}
+	if timeout, ok := stopCause.(*ProcessTimeout); ok {
+		result.RC = 124
+		return result, timeout
+	}
 	if ctx.Err() != nil {
 		result.RC = androidContextCode(ctx)
 		return result, ctx.Err()

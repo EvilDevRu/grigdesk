@@ -9,6 +9,7 @@ import (
 	"os"
 	"time"
 
+	"grigdesk.local/tools/utilities/factory/internal/host"
 	"grigdesk.local/tools/utilities/factory/internal/runner"
 	"grigdesk.local/tools/utilities/factory/internal/state"
 )
@@ -79,7 +80,8 @@ func (e execution) runTransactionAgent(
 	e.traceRunner(visit, &request)
 	startedAt := time.Now()
 	result, err := e.dispatchAgent(ctx, request)
-	if canCloseSpeedRefusal(result, err) {
+	var timeout *host.ProcessTimeout
+	if canCloseSpeedRefusal(result, err) || (result.OwnedTreeClosed && errors.As(err, &timeout)) {
 		failure := e.recordClosedAgent(visit, result, err, startedAt)
 		return cursor, 75, errors.Join(err, failure)
 	}

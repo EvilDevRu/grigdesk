@@ -28,6 +28,9 @@
 каталог GLM из Harness и сводка текущей эпохи описаны в «Конвейерах»
 [RU](ru/pipelines.md), [EN](en/pipelines.md).
 
+Остановки по простою и общему потолку описаны в «Конвейерах» [RU](ru/pipelines.md), [EN](en/pipelines.md).
+Выбор класса таймаута описан в «Маршрутах» [RU](ru/routes.md), [EN](en/routes.md).
+
 Вопросы разведки и GLM, перепривязка и продолжение попытки на Go-фабрике описаны в статье «Конвейеры»:
 [RU](ru/pipelines.md), [EN](en/pipelines.md).
 

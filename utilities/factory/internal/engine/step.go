@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"grigdesk.local/tools/utilities/factory/internal/host"
 	"grigdesk.local/tools/utilities/factory/internal/state"
 )
 
@@ -51,6 +52,10 @@ func (e *execution) dispatch(ctx context.Context, cursor state.StageSnapshot) (c
 			if err != nil {
 				if rc == 130 && errors.Is(err, context.Canceled) {
 					return rc, err
+				}
+				var timeout *host.ProcessTimeout
+				if errors.As(err, &timeout) {
+					writeRouteLog(e.request, fmt.Sprintf("%s: %s — %s", key, timeout.ReasonCode, timeout))
 				}
 				if fault := e.project(state.ProjectionField{Key: "STALLED_HUMAN", Value: "1"}); fault != nil {
 					return 78, fault

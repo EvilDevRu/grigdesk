@@ -196,11 +196,18 @@ func (usage *runUsage) normalize(ctx context.Context, logs *runtimeLogs, end tim
 	return document, result.Stdout, nil
 }
 
+// recordExit фиксирует код остановки после подтверждённой очистки дерева.
+// Причину таймаута хоста сохраняем даже после штатного завершения процесса по TERM.
 func (usage *runUsage) recordExit(end time.Time, result host.ProcessResult) error {
 	status, reason, class := "succeeded", "normal", "ok"
 	processOutcome := "exited"
 	var exitCode any = result.RC
-	if result.RC != 0 {
+	var reasonHash any
+	if timeout, ok := result.Err.(*host.ProcessTimeout); ok {
+		status, reason, class = "failed", timeout.ReasonCode, "timeout"
+		processOutcome, exitCode = "timed_out", nil
+		reasonHash = fmt.Sprintf("%x", sha256.Sum256([]byte(timeout.Error())))
+	} else if result.RC != 0 {
 		status, reason, class = "failed", "process_exit", "agent_failed"
 		var exit *exec.ExitError
 		if errors.As(result.Err, &exit) && exit.ExitCode() < 0 {
@@ -213,7 +220,7 @@ func (usage *runUsage) recordExit(end time.Time, result host.ProcessResult) erro
 		}
 	}
 	proof, _ := json.Marshal([]any{usage.owner, usage.startedHash, end.UTC().Format(usageClock), result.RC})
-	details := map[string]any{"status": status, "reasonCode": reason, "reasonTextSha256": nil,
+	details := map[string]any{"status": status, "reasonCode": reason, "reasonTextSha256": reasonHash,
 		"durationMs": end.Sub(usage.started).Milliseconds(), "durationFidelity": "monotonic", "evidenceSha256": nil,
 		"resultClass": class, "processOutcome": processOutcome, "exitCode": exitCode, "signal": nil,
 		"quiescedAt": end.UTC().Format(usageClock), "processSessionQuiesced": true,

@@ -340,3 +340,26 @@ test('точный binary pin DeepSeek передаётся в Go-движок',
   });
   assert.equal(env.GRIGDESK_DEEPSEEK_BIN, bin);
 });
+
+test('таймауты фабрики берутся из окружения сервера и защищены от extraEnv', (t) => {
+  const setting = '{"review":{"idle":"5m","ceiling":null}}';
+  const key = 'GRIGDESK_FACTORY_AGENT_TIMEOUTS';
+  const saved = process.env[key];
+
+  t.after(() => {
+    if (saved === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = saved;
+    }
+  });
+  process.env[key] = setting;
+
+  const env = routeLaunchEnv({
+    factoryHome: '/opt/grigdesk/engine',
+    profilesDir: '/opt/grigdesk/profiles',
+    factoryConfigRoot: '/tmp/factory-config',
+  }, { [key]: '{"review":{"idle":"1s","ceiling":"1s"}}' });
+
+  assert.equal(env[key], setting);
+});

@@ -2,7 +2,9 @@ package engine_test
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,11 +23,15 @@ func TestResumeClosedAgent(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("фикстура использует Linux-сигнал и дерево процессов")
 	}
-	for _, reason := range []string{"process_exit", "signal", "workspace_change"} {
+	for _, reason := range []string{"process_exit", "signal", "workspace_change", "runner_idle_timeout"} {
 		t.Run(reason, func(t *testing.T) {
 			f := scoutFixture(t, "result=done")
 			f.catalog = f.publishRoute(t, f.catalog, "Повтор агента", "skip", "read-agent")
 			configureClosedAgent(t, f, reason)
+			if reason == "runner_idle_timeout" {
+				f.extraEnv = append(f.extraEnv,
+					`GRIGDESK_FACTORY_AGENT_TIMEOUTS={"planning":{"idle":"650ms","ceiling":null}}`)
+			}
 			if reason == "signal" {
 				interruptAgentProcess(t, f)
 			} else if rc, out := f.start(t, false); rc != 75 || strings.Contains(out, "lifecycle:") {
@@ -37,11 +43,16 @@ func TestResumeClosedAgent(t *testing.T) {
 				t.Fatal(err)
 			}
 			closed := false
+			var reasonHash any
 			for _, event := range events {
 				if event.Data["kind"] == "node_execution_finished" {
 					details := event.Data["details"].(map[string]any)
 					closed = details["reasonCode"] == reason && details["productOutcomeSource"] == "none"
+					reasonHash = details["reasonTextSha256"]
 				}
+			}
+			if reason == "runner_idle_timeout" {
+				assertIdleTimeoutStop(t, f, reasonHash)
 			}
 			rc, output := f.run(t, "resume", "--attempt", id)
 			if reason == "workspace_change" {
@@ -63,6 +74,74 @@ func TestResumeClosedAgent(t *testing.T) {
 	}
 }
 
+// assertIdleTimeoutStop сверяет квитанцию lifecycle с причиной в журнале этапов.
+// Реестр должен оставить тот же узел человеку после ровно одного запуска.
+func assertIdleTimeoutStop(t *testing.T, f routeFixture, hash any) {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.store.StateDir, "logs", "t"+testTask+".stages.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, line, found := strings.Cut(string(data), "PLAN: runner_idle_timeout — ")
+	reason, _, _ := strings.Cut(line, "\n")
+	if !found || !strings.HasPrefix(reason, "простой ") || !strings.HasSuffix(reason, " без событий") ||
+		hash != fmt.Sprintf("%x", sha256.Sum256([]byte(reason))) {
+		t.Fatalf("нет измеренного простоя в журнале и lifecycle: %s", data)
+	}
+	if f.projection(t)["STALLED_HUMAN"] != "1" {
+		t.Fatal("таймаут не остановил прогон для человека")
+	}
+	f.expectCount(t, "runner", "1\n")
+	t.Logf("Журнал и lifecycle совпали: PLAN, runner_idle_timeout, %s", reason)
+}
+
+// TestTimeoutCeilingAfterStageResult подтверждает остановку после записи терминала.
+// Движок фиксирует таймаут и держит курсор, чтобы повтор не перезаписал принятый результат.
+func TestTimeoutCeilingAfterStageResult(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("фикстура проверяет подтверждение Linux-сессии")
+	}
+	f := scoutFixture(t, "result=done")
+	f.catalog = f.publishRoute(t, f.catalog, "Агент с общим потолком", "skip", "read-agent")
+	f.extraEnv = append(f.extraEnv,
+		`GRIGDESK_FACTORY_AGENT_TIMEOUTS={"planning":{"idle":"10s","ceiling":"2s"}}`,
+		"GRIGDESK_KIMI_BIN="+filepath.Join(f.dir, "codex"))
+	// Kimi пишет stage-result напрямую, тогда как Codex сдаёт заявку в очередь хоста.
+	f.write(t, filepath.Join(f.profile, "runners.env"), "RUNNERS_SCHEMA=1\nCONFIG_REVISION=1\n"+
+		"RUNNERS_COVERAGE=required\nPROJECT_RUNNER_PRIMARY=kimi\nPROJECT_RUNNER_FAILOVER=\n")
+	kimiHome := filepath.Join(f.dir, ".kimi-code")
+	if err := os.Mkdir(kimiHome, 0700); err != nil {
+		t.Fatal(err)
+	}
+	f.write(t, filepath.Join(kimiHome, "config.toml"), "[thinking]\neffort = \"high\"\n")
+	configureClosedAgent(t, f, "runner_timeout_ceiling")
+
+	rc, output := f.start(t, false)
+	if rc != 75 || !strings.Contains(output, "достигнут общий потолок времени 2 с") {
+		t.Fatalf("потолок rc=%d: %s", rc, output)
+	}
+	id := f.attempt(t)
+	events, err := f.store.ReadLifecycle(testTask, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	for _, event := range events {
+		if event.Data["kind"] == "node_execution_finished" {
+			details := event.Data["details"].(map[string]any)
+			closed = details["reasonCode"] == "runner_timeout_ceiling" && details["productOutcome"] == "done"
+		}
+	}
+	if !closed || f.projection(t)["STALLED_HUMAN"] != "1" {
+		t.Fatalf("остановка с принятым stage-result: closed=%t", closed)
+	}
+	rc, output = f.run(t, "resume", "--attempt", id)
+	if rc != 75 || !strings.Contains(output, "результат предыдущего запуска уже записан") {
+		t.Fatalf("resume rc=%d: %s", rc, output)
+	}
+	f.expectCount(t, "runner", "1\n")
+}
+
 // configureClosedAgent завершает первый вызов, а во втором возвращает готовый план.
 // Модель заменена локальным CLI, чтобы проверить переходы независимо от провайдера.
 func configureClosedAgent(t *testing.T, f routeFixture, reason string) {
@@ -71,6 +150,12 @@ func configureClosedAgent(t *testing.T, f routeFixture, reason string) {
 	switch reason {
 	case "signal":
 		action = "exec sleep 30"
+	case "runner_idle_timeout":
+		action = `printf '%s\n' '{"type":"item.completed"}'; exec sleep 30`
+	case "runner_timeout_ceiling":
+		action = `"$FACTORY_STATUS_BIN" stage-result --task "$FACTORY_RUN_TASK" \
+  --stage "$FACTORY_RUN_STAGE" --run-id "$FACTORY_RUN_ID" --epoch "$FACTORY_RUN_EPOCH" done
+  while :; do printf '%s\n' '{"type":"item.completed"}'; sleep 0.1; done`
 	case "workspace_change":
 		action = "printf 'изменено\n' >\"" + filepath.Join(f.checkout, "scope.txt") + "\"; exit 1"
 	}

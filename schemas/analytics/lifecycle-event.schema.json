@@ -400,6 +400,7 @@
     "spanReasonCode": {
       "enum": [
         "normal", "attempt_terminal", "process_exit", "signal", "timeout", "crash",
+        "runner_idle_timeout", "runner_timeout_ceiling",
         "recovery", "policy_rejected", "no_result", "product_failure", "manual_resume",
         "manual_switch", "exhausted", "unavailable", "denied", "conflict", "cleanup_failed"
       ]

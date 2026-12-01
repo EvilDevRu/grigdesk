@@ -1,0 +1,11 @@
+{
+  "planning": { "idle": "30m", "ceiling": null },
+  "standard": { "idle": "20m", "ceiling": null },
+  "review": { "idle": "20m", "ceiling": null },
+  "delivery": { "idle": "30m", "ceiling": null },
+  "check": { "idle": "30m", "ceiling": null },
+  "test": { "idle": "60m", "ceiling": null },
+  "build": { "idle": "60m", "ceiling": null },
+  "diagnostic": { "idle": "90m", "ceiling": null },
+  "browser": { "idle": "90m", "ceiling": null }
+}

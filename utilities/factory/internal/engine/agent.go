@@ -56,8 +56,10 @@ func (e execution) runAgent(
 		failure := e.recordClosedAgent(visit, result, err, startedAt)
 		return cursor, 75, errors.Join(err, failure)
 	}
-	if err != nil && filesystem == "state-only" && guardErr == nil && result.OwnedTreeClosed {
-		if ctx.Err() != nil {
+	var timeout *host.ProcessTimeout
+	if err != nil && guardErr == nil && result.OwnedTreeClosed &&
+		(filesystem == "state-only" || errors.As(err, &timeout)) {
+		if ctx.Err() != nil && request.AfterInvoke != nil {
 			if guardErr := request.AfterInvoke(result); guardErr != nil {
 				return cursor, 75, guardErr
 			}
@@ -167,6 +169,8 @@ func humanNoteBlock(note string) string {
 	return strings.TrimSuffix(body, "\n")
 }
 
+// runnerRequest собирает параметры конкретного узла из пина маршрута и настроек сервера.
+// Простой и потолок передаются только запуску агента по этому узлу.
 func (e execution) runnerRequest(
 	cursor state.StageSnapshot, node map[string]any, key, prompt string,
 ) (runner.DispatchRequest, error) {
@@ -177,6 +181,11 @@ func (e execution) runnerRequest(
 	policy, _ := node["policy"].(map[string]any)
 	retry, _ := node["retry"].(map[string]any)
 	filesystem, _ := policy["filesystem"].(string)
+	class, _ := policy["timeoutClass"].(string)
+	timeout, err := e.request.agentTimeouts(class, key)
+	if err != nil {
+		return runner.DispatchRequest{}, err
+	}
 	max, _ := strconv.Atoi(fmt.Sprint(retry["noResult"]))
 	role := e.loopRole(cursor.CurrentNode)
 	request.Store, request.Task, request.Attempt = e.request.Store, e.attempt.Task, e.attempt.ID
@@ -188,7 +197,8 @@ func (e execution) runnerRequest(
 	if problem != "" && e.request.Log != nil {
 		fmt.Fprintln(e.request.Log, "metadata scope:", problem)
 	}
-	request.Timeout, request.NoResultRetries = 20*time.Minute, max
+	request.IdleTimeout, request.Ceiling = timeout.Idle, timeout.Ceiling
+	request.NoResultRetries = max
 	request.Shared = e.workspace.Mode == "shared"
 	request.Selection = e.runnerSelections[cursor.CurrentNode]
 	request.ReadSelection = func() (state.StageRunnerSelection, error) {
@@ -290,30 +300,41 @@ func canCloseSpeedRefusal(result runner.DispatchResult, err error) bool {
 func (e execution) recordClosedAgent(
 	visit commandVisit, result runner.DispatchResult, failure error, startedAt time.Time,
 ) error {
-	var runID any
-	if result.Run.Valid() {
-		run, _, err := e.request.Store.ReadRun(result.Run)
-		if err != nil {
-			return err
-		}
-		if run.State != "active" {
-			return nil
-		}
-		runID = result.Run.ID
-	}
-	status, reason := "failed", "process_exit"
+	status, reason, reasonText := "failed", "process_exit", failure.Error()
+	var timeout *host.ProcessTimeout
 	switch {
+	case errors.As(failure, &timeout):
+		reason, reasonText = timeout.ReasonCode, timeout.Error()
 	case errors.Is(failure, runner.ErrStageSpeedUnavailable):
 		reason = "unavailable"
 	case errors.Is(failure, context.Canceled):
 		status, reason = "interrupted", "signal"
 	}
 
+	var runID, productOutcome, verdictHash any
+	productSource := "none"
+	if result.Run.Valid() {
+		run, _, err := e.request.Store.ReadRun(result.Run)
+		if err != nil {
+			return err
+		}
+		if run.State != "active" {
+			if timeout == nil {
+				return nil
+			}
+			productOutcome, productSource = run.Result, "typed_verdict"
+			if run.Verdict != "" {
+				verdictHash = lifecycleDigest(run.Verdict)
+			}
+		}
+		runID = result.Run.ID
+	}
+
 	details := map[string]any{
-		"status": status, "reasonCode": reason, "reasonTextSha256": lifecycleDigest(failure.Error()),
+		"status": status, "reasonCode": reason, "reasonTextSha256": lifecycleDigest(reasonText),
 		"durationMs": time.Since(startedAt).Milliseconds(), "durationFidelity": "monotonic",
-		"evidenceSha256": nil, "retryBudgetAfter": 0, "productOutcome": nil,
-		"productOutcomeSource": "none", "productVerdictHash": nil, "finalRunId": runID,
+		"evidenceSha256": nil, "retryBudgetAfter": 0, "productOutcome": productOutcome,
+		"productOutcomeSource": productSource, "productVerdictHash": verdictHash, "finalRunId": runID,
 	}
 	return e.appendLife(visit, "node_execution_finished", visit.executionSpan, details)
 }
@@ -331,6 +352,7 @@ func (e execution) beginAgentVisit(cursor state.StageSnapshot, key string) (comm
 	prior := make(map[string]bool)
 	open := make(map[string]bool)
 	resumed := false
+	pendingResult := false
 	for _, event := range history {
 		row := event.Data
 		if row["kind"] == "route_selected" {
@@ -352,8 +374,19 @@ func (e execution) beginAgentVisit(cursor state.StageSnapshot, key string) (comm
 			open[execution] = true
 			resumed = true
 		case "node_execution_finished":
+			details, _ := row["details"].(map[string]any)
+			// Таймаут после принятого stage-result подтверждает закрытие дерева,
+			// но не разрешает перезаписывать результат новым запуском без перехода.
+			reason := details["reasonCode"]
+			if (reason == host.RunnerIdleTimeout || reason == host.RunnerTimeoutCeiling) &&
+				details["productOutcomeSource"] == "typed_verdict" {
+				pendingResult = true
+			}
 			delete(open, execution)
 		}
+	}
+	if pendingResult {
+		return visit, 75, fmt.Errorf("результат предыдущего запуска уже записан, переход требует решения человека")
 	}
 	if len(open) != 0 {
 		return visit, 75, fmt.Errorf("исход предыдущего запуска не подтверждён")
@@ -383,5 +416,6 @@ func (e execution) beginAgentVisit(cursor state.StageSnapshot, key string) (comm
 	if err := e.appendLife(visit, "node_execution_started", visit.executionSpan, details); err != nil {
 		return visit, 78, err
 	}
+	writeRouteLog(e.request, fmt.Sprintf("узел %s: подготовка к исполнению", cursor.CurrentNode))
 	return visit, 0, nil
 }

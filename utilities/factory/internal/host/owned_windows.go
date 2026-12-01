@@ -71,7 +71,9 @@ func runOwnedProcess(ctx context.Context, spec Process) (ProcessResult, error) {
 		_ = cmd.Wait()
 		return ProcessResult{RC: 78}, err
 	}
-	runErr := waitProcessHandle(ctx, process)
+	watched, finishWatch := watchProcessActivity(ctx, spec)
+	runErr := waitProcessHandle(watched, process)
+	finishWatch()
 	closeErr := closeProcessJob(job)
 	if closeErr != nil {
 		// Не оставляем kill-on-close до завершения Wait, которое само ждёт лидера.
@@ -84,6 +86,10 @@ func runOwnedProcess(ctx context.Context, spec Process) (ProcessResult, error) {
 	result := ProcessResult{
 		Stdout: stdout.buffer.Bytes(), Stderr: stderr.buffer.Bytes(), OutputOverflow: stdout.overflow,
 		OwnedTreeClosed: true,
+	}
+	if timeout, ok := runErr.(*ProcessTimeout); ok {
+		result.RC = 124
+		return result, timeout
 	}
 	if errors.Is(runErr, context.DeadlineExceeded) {
 		result.RC = 124
@@ -210,6 +216,9 @@ func suspendedThread(pid uint32) (windows.Handle, error) {
 func waitProcessHandle(ctx context.Context, process windows.Handle) error {
 	for {
 		if err := ctx.Err(); err != nil {
+			if timeout, ok := context.Cause(ctx).(*ProcessTimeout); ok {
+				return timeout
+			}
 			return err
 		}
 		state, err := windows.WaitForSingleObject(process, 25)

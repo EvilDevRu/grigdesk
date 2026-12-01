@@ -30,6 +30,7 @@ type DispatchRequest struct {
 	Environment                  []string
 	MetadataScope                *state.StageMetadataScope
 	Timeout                      time.Duration
+	IdleTimeout, Ceiling         time.Duration
 	NoResultRetries              int
 	Shared                       bool
 	CodexShared                  *CodexSharedAccess
@@ -403,7 +404,7 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 		Store: req.Store, Worktree: req.Worktree, Factory: req.Factory, FactoryHome: req.FactoryHome,
 		Model: model, RequestedModel: model, Effort: effort, Speed: speed, Node: req.Node,
 		Binary: path, Environment: external.withEnvironment(req.Environment), External: external,
-		Timeout: req.Timeout, CodexShared: req.CodexShared,
+		Timeout: req.Timeout, IdleTimeout: req.IdleTimeout, Ceiling: req.Ceiling, CodexShared: req.CodexShared,
 		AgentControlDir: req.AgentControlDir, ReadAgentRules: req.ReadAgentRules,
 	}
 	if id == "deepseek" || id == "glm" || id == "qwen" {

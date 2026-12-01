@@ -20,6 +20,36 @@ const logOf = (...events) => events.join('\n');
 
 const stalledRegistry = { STALLED_HUMAN: '1' };
 
+test('карточка таймаута показывает точную причину и оставляет решение человеку', () => {
+  const reasons = {
+    runner_idle_timeout: 'простой 20 мин 1 с без событий',
+    runner_timeout_ceiling: 'достигнут общий потолок времени 240 мин',
+  };
+
+  for (const [code, reason] of Object.entries(reasons)) {
+    const timeout = line('2026-11-30 12:00:00', `SKEPTIC: ${code} — ${reason}`);
+    const stall = detectStall({
+      registry: stalledRegistry,
+      daemonAlive: false,
+      logText: timeout,
+    });
+
+    assert.equal(stall?.stop, 'human');
+    assert.equal(stall?.stage, 'SKEPTIC');
+    assert.equal(stall?.title, `SKEPTIC: ${reason}`);
+    assert.equal(stall?.presentation?.details?.what, reason);
+
+    const nextVisit = line('2026-11-30 12:01:00', 'узел skeptic: подготовка к исполнению');
+    const current = detectStall({
+      registry: stalledRegistry,
+      daemonAlive: false,
+      logText: logOf(timeout, nextVisit),
+    });
+
+    assert.equal(current?.stage, null);
+  }
+});
+
 test('остановка human называет узел, который вернул решение', () => {
   const stall = detectStall({
     registry: stalledRegistry,
