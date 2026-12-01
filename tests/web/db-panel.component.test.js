@@ -55,11 +55,112 @@ async function mountPanel(t, store, props = {}) {
   return { wrapper, flushPromises };
 }
 
+test('одноимённые проекты различаются по алиасу в форме и над SQL-редактором', async (t) => {
+  const { wrapper, flushPromises } = await mountPanel(t, {
+    profiles: [],
+    projects: [
+      { id: 'finance-prod', title: 'Финансы' },
+      { id: 'finance-test', title: 'Финансы' },
+    ],
+    engines: [{ id: 'mysql', label: 'MySQL' }],
+    sessions: [
+      {
+        id: 'one',
+        profileId: 'a',
+        projectId: 'finance-prod',
+        label: 'Витрина',
+        engine: 'mysql',
+        role: 'write',
+      },
+      {
+        id: 'two',
+        profileId: 'b',
+        projectId: 'finance-test',
+        label: 'Витрина',
+        engine: 'mysql',
+        role: 'write',
+      },
+    ],
+    queries: [],
+    sshSessions: [],
+    schemas: {},
+    async load() {},
+  });
+  const tabs = wrapper.findAll('.db-tabs [role="tab"]');
+  const context = () => wrapper.get('[data-db-session-summary] .project-identity__title').text();
+
+  assert.equal(context(), 'finance-prod · Финансы');
+  await tabs[1].trigger('click');
+  assert.equal(tabs[1].attributes('aria-selected'), 'true');
+  assert.equal(context(), 'finance-test · Финансы');
+
+  await wrapper.get('[aria-controls="db-create"]').trigger('click');
+
+  const select = wrapper.get('[data-db-project-select]');
+  const picker = select.element.closest('.ui-select-wrap').querySelector('[role="combobox"]');
+
+  picker.click();
+  await flushPromises();
+
+  const options = [...picker.ownerDocument.querySelectorAll('[role="option"]:not(:disabled)')];
+  const labels = options.map((option) => option.querySelector('.ui-select-option__label').textContent.trim());
+
+  assert.deepEqual(labels, ['finance-prod · Финансы', 'finance-test · Финансы']);
+  options[1].click();
+  await flushPromises();
+  assert.equal(picker.querySelector('.ui-select__label').textContent.trim(), 'finance-test · Финансы');
+  assert.equal(select.element.value, 'finance-test');
+});
+
+test('вкладки БД различают роли, движки и повторные входы по одному профилю', async (t) => {
+  const first = {
+    profileId: 'a',
+    projectId: 'finance',
+    label: 'Витрина',
+    engine: 'mysql',
+    role: 'read',
+  };
+  const { wrapper } = await mountPanel(t, {
+    profiles: [],
+    projects: [{ id: 'finance', title: 'Финансы' }],
+    engines: [{ id: 'mysql', label: 'MySQL' }, { id: 'postgres', label: 'PostgreSQL' }],
+    sessions: [
+      { ...first, id: 'one' },
+      { ...first, id: 'two' },
+      {
+        ...first,
+        id: 'three',
+        profileId: 'b',
+        engine: 'postgres',
+        role: 'write',
+      },
+    ],
+    queries: [],
+    sshSessions: [],
+    schemas: {},
+    async load() {},
+  });
+  const labels = wrapper.findAll('.db-tabs [role="tab"] small').map((tab) => tab.text());
+
+  assert.match(labels[0], /Витрина · 1.*MySQL.*чтение/iu);
+  assert.match(labels[1], /Витрина · 2.*MySQL.*чтение/iu);
+  assert.match(labels[2], /Витрина.*PostgreSQL.*запись/iu);
+});
+
 test('панель БД объединяет сессии схему консоль ленту отмену и журнал', async (t) => {
   const browser = await installUiBrowser(t, 'http://grigdesk.test/#/db');
+
   globalThis.__dbPanelStore = {
     profiles: [],
-    sessions: [],
+    sessions: [{
+      id: 'session-a',
+      profileId: 'profile-a',
+      projectId: 'orders',
+      label: 'Заказы',
+      engine: 'mysql',
+      role: 'read',
+      agentAllowed: false,
+    }],
     sshSessions: [],
     engines: [],
     queries: [{
@@ -198,7 +299,8 @@ test('панель БД использует каркас ToolHost и явные
     workspace: wrapper.find('.db-workspace').exists(),
     profiles: wrapper.find('.db-profiles').exists(),
     emptyProfile: wrapper.find('.db-profiles__empty').text(),
-    emptyResult: wrapper.find('.db-result-state').text(),
+    emptyConsole: wrapper.get('[data-db-console-empty]').text(),
+    queryEditor: wrapper.find('[data-role="db-query"]').exists(),
   }, {
     maturity: {
       heading: 'Базы', text: 'бета', label: 'Бета-версия', role: undefined,
@@ -210,7 +312,8 @@ test('панель БД использует каркас ToolHost и явные
     profiles: true,
     emptyProfile: 'Профилей пока нетДобавьте подключение — оно появится в каталоге проектов.'
       + 'Добавить профиль',
-    emptyResult: '{ }Результатов пока нетОткройте сессию из профиля слева.',
+    emptyConsole: 'Нет сессииОткройте сессию из профиля слева.',
+    queryEditor: false,
   });
 });
 
@@ -221,7 +324,7 @@ test('сессии БД работают вкладками, а результа
   let releaseFirstSchema;
   const store = {
     profiles: [],
-    projects: [],
+    projects: [{ id: 'shop', title: 'Магазин' }],
     sessions: [
       {
         id: 'session-a', profileId: 'profile-a', projectId: 'grigdesk',
@@ -285,6 +388,8 @@ test('сессии БД работают вкладками, а результа
   await tabs[1].trigger('click');
   await flushPromises();
   assert.equal(tabs[1].attributes('aria-selected'), 'true');
+  assert.equal(tabs[1].get('[data-project-initial]').text(), 'М');
+  assert.match(wrapper.get('[data-db-session-summary]').text(), /Магазин.*Заказы.*MySQL.*запись/iu);
   assert.deepEqual(schemas, ['session-a', 'session-b']);
   assert.equal(wrapper.find('.db-result-table').exists(), false);
   releaseFirstSchema();
@@ -352,7 +457,16 @@ test('архивный проект не предлагается новому �
     audit: [],
     schemas: {},
     projects: [
-      { id: 'grigdesk', archivedAt: null },
+      {
+        id: 'grigdesk',
+        title: 'GrigDesk',
+        archivedAt: null,
+      },
+      {
+        id: 'old',
+        title: 'Архив',
+        archivedAt: '2026-11-17',
+      },
     ],
     load: async () => {},
   });
@@ -443,7 +557,7 @@ async function catalogStore() {
         via: 'direct',
       },
     ],
-    projects: [{ id: 'shop' }, { id: 'reports' }],
+    projects: [{ id: 'shop', title: 'Магазин' }, { id: 'reports', title: 'Отчёты' }],
     engines: [{ id: 'mysql', label: 'MySQL' }, { id: 'postgres', label: 'PostgreSQL' }],
     sessions: [],
     sshSessions: [],
@@ -508,7 +622,7 @@ test('поиск профилей сохраняет выбранный вход
   const { wrapper, flushPromises } = await mountPanel(t, store);
 
   await wrapper.get('input[type="password"]').setValue('one-use');
-  await wrapper.get('input[type="search"]').setValue('metrics');
+  await wrapper.get('input[type="search"]').setValue('Отчёты');
   await flushPromises();
 
   assert.deepEqual(wrapper.findAll('[data-profile-id]').map((row) => row.attributes('data-profile-id')),

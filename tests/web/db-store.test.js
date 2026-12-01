@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { projectCatalog } from './fixtures/projects/data.mjs';
 
 import { compileModule, webFile } from './helpers/compile-vue.js';
 import { installUiBrowser } from './helpers/ui-components.js';
@@ -109,9 +110,9 @@ test('DB store получает движки профили сессии зап�
 test('DB store получает проекты отдельно от общего обновления панели', async (t) => {
   const { module, store } = await dbSection(t, {
     async get(path) {
-      assert.equal(path, '/api/projects');
+      assert.equal(path, '/api/projects?scope=all');
 
-      return { projects: [{ id: 'grigdesk' }, { id: 'shop' }] };
+      return projectCatalog(['grigdesk', 'shop'], ['shop']);
     },
   });
 
@@ -119,9 +120,9 @@ test('DB store получает проекты отдельно от общег�
 
   // Признак архива входит в контракт списка: по нему форма решает, кому можно
   // заводить новый профиль базы.
-  assert.deepEqual(store.projects, [
-    { id: 'grigdesk', archivedAt: null },
-    { id: 'shop', archivedAt: null },
+  assert.deepEqual(store.projects.map(({ id, title, archivedAt }) => ({ id, title, archivedAt })), [
+    { id: 'grigdesk', title: 'grigdesk', archivedAt: null },
+    { id: 'shop', title: 'shop', archivedAt: '2026-11-17T00:00:00Z' },
   ]);
   assert.equal(store.projectsLoading, false);
   assert.equal(store.projectsError, '');
@@ -211,6 +212,7 @@ test('стор баз не знает ни путей API, ни транспор
   assert.deepEqual(imports.sort(), [
     '../../../shared/plugins/db/dbContracts.ts',
     '../../../shared/plugins/ssh/sshContracts.ts',
+    '../composables/useConnectionProjects.ts',
     'pinia',
   ]);
   assert.equal(/\/api\//u.test(source), false, 'адреса API живут в слое операций');
@@ -304,16 +306,16 @@ for (const event of ['projects-changed', 'hello']) {
     let call = 0;
     const { module, store, emit } = await dbSection(t, {
       get: async (url) => {
-        assert.equal(url, '/api/projects');
+        assert.equal(url, '/api/projects?scope=all');
         call += 1;
 
         if (call === 2) {
           await slow.promise;
 
-          return { projects: [{ id: 'demo' }, { id: 'other' }] };
+          return projectCatalog(['demo', 'other']);
         }
 
-        return { projects: call === 1 ? [{ id: 'demo' }, { id: 'other' }] : [{ id: 'other' }] };
+        return projectCatalog(call === 1 ? ['demo', 'other'] : ['other']);
       },
     });
 

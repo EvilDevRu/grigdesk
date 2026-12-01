@@ -16,20 +16,14 @@ import type {
   DbSession,
 } from '../../../shared/plugins/db/dbContracts.ts';
 import type { SshSession } from '../../../shared/plugins/ssh/sshContracts.ts';
-
-// Признак архива приходит с сервера вместе со списком: форма по нему решает,
-// можно ли заводить на проект новый профиль базы.
-export interface DbProjectOption {
-  id: string;
-  archivedAt?: string | null;
-}
+import type { ConnectionProject } from '../composables/useConnectionProjects.ts';
 
 export interface DbStoreState {
   engines: DbEngine[];
   engineErrors: DbEngineMetadata['errors'];
   engineInstalls: DbEngineMetadata['installs'];
   installHealth: DbEngineMetadata['installHealth'];
-  projects: DbProjectOption[];
+  projects: ConnectionProject[];
   profiles: DbProfile[];
   sessions: DbSession[];
   sshSessions: SshSession[];
@@ -123,7 +117,7 @@ export const useDbStore = defineStore('db', {
       this.error = message;
     },
 
-    setProjects(projects: DbProjectOption[]) {
+    setProjects(projects: ConnectionProject[]) {
       this.projects = projects;
       this.projectsError = '';
     },

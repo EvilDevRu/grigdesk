@@ -3052,6 +3052,14 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   padding-inline: 8px;
 }
 
+.ui-disclosure-button[data-context='ssh-project-toggle']:hover:not(:focus-visible) {
+  border-color: transparent;
+}
+
+.ui-disclosure-button[data-context='ssh-project-toggle'][aria-expanded='true'] {
+  background: var(--surface);
+}
+
 [data-ui-phone-sections] .ui-button:is(
   [data-context='board-timers-topbar'], [data-context='analysis-attention-topbar']
 ),

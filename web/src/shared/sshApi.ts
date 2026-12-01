@@ -1,4 +1,5 @@
 import { api } from './apiClient.ts';
+import { projectsApi } from './projectsApi.ts';
 import {
   parseSshAccess,
   parseSshAcknowledgement,
@@ -8,7 +9,6 @@ import {
   parseSshFiles,
   parseSshHostKeyCheck,
   parseSshHostKeyDecision,
-  parseSshProjects,
   parseSshSessionOpened,
   parseSshSessions,
 } from '../../../shared/plugins/ssh/sshContracts.ts';
@@ -37,9 +37,7 @@ export const sshApi = {
   },
 
   async projects() {
-    const value: unknown = await api.get('/api/projects');
-
-    return parseSshProjects(value);
+    return projectsApi.list('all');
   },
 
   async sessions() {

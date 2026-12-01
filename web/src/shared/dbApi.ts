@@ -1,6 +1,7 @@
 import { decodeInstallInfo } from './pluginInstallApi.ts';
 
 import { api } from './apiClient.ts';
+import { projectsApi } from './projectsApi.ts';
 import {
   parseDbAccess,
   parseDbAcknowledgement,
@@ -10,7 +11,6 @@ import {
   parseDbEngineSnapshot,
   parseDbProfile,
   parseDbProfiles,
-  parseDbProjects,
   parseDbQueries,
   parseDbQueryStarted,
   parseDbSchema,
@@ -56,9 +56,7 @@ export const dbApi = {
   },
 
   async projects() {
-    const value: unknown = await api.get('/api/projects');
-
-    return parseDbProjects(value);
+    return projectsApi.list('all');
   },
 
   async sessions() {

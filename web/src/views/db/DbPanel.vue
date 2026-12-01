@@ -94,8 +94,16 @@
                   >
                     <option value="" disabled>{{ projectPlaceholder }}</option>
                     <option v-for="project in projectOptions" :key="project.id" :value="project.id">
-                      {{ project.id }}
+                      {{ projectIdentity(project.id).label }}
                     </option>
+                    <template #value-leading>
+                      <ProjectAvatar
+                        v-if="draft.projectId" v-bind="projectIdentity(draft.projectId).avatar" compact
+                      />
+                    </template>
+                    <template #option-leading="{ option }">
+                      <ProjectAvatar v-if="option.value" v-bind="projectIdentity(option.value).avatar" compact />
+                    </template>
                   </UiSelect>
                 </UiField>
 
@@ -269,8 +277,8 @@
             >
               <header class="db-console__header">
                 <div v-if="store.sessions?.length" class="db-session-switcher">
-                  <span class="db-session-switcher__label">{{ t('core.dbSessii') }}</span>
-                  <UiTabs v-model="selectedSessionId" class="db-tabs" :label="t('core.dbSessiiBazDannyh')">
+                  <UiTabs v-model="selectedSessionId" class="db-tabs" data-ui-session-tabs
+                          :label="t('core.dbSessiiBazDannyh')">
                     <UiTab
                       v-for="session in store.sessions"
                       :id="sessionTabId(session.id)"
@@ -282,10 +290,16 @@
                       v-tooltip="sessionTabTitle(session)"
                     >
                       <span class="db-tab__content" aria-hidden="true">
-                        <span class="db-tab__dot"></span>
+                        <ProjectAvatar v-bind="projectIdentity(session.projectId).avatar" compact />
                         <span class="db-tab__copy">
-                          <strong>{{ session.label }}</strong>
-                          <small>{{ session.projectId }} · {{ engineLabel(session.engine) }}</small>
+                          <strong>{{ projectIdentity(session.projectId).label }}</strong>
+                          <small>
+                            <span class="db-tab__label">{{ sessionLabel(session) }}</span>
+                            <span>·</span>
+                            <span class="db-tab__label">{{ engineLabel(session.engine) }}</span>
+                            <span>·</span>
+                            <span>{{ roleLabel(session.role) }}</span>
+                          </small>
                         </span>
                       </span>
                     </UiTab>
@@ -309,13 +323,26 @@
                 <div v-else class="db-console__title">
                   <span aria-hidden="true">{{ t('core.dbSql') }}</span> {{ t('core.dbKonsol') }} </div>
 
-                <div v-if="activeSession" class="db-console__context">
+              </header>
+
+              <div v-if="activeSession" class="db-session-summary" aria-live="polite" data-db-session-summary>
+                <div class="db-session-summary__identity">
+                  <ProjectIdentity :project="projectIdentity(activeSession.projectId)" />
+                  <strong>{{ sessionLabel(activeSession) }}</strong>
+                  <span>{{ engineLabel(activeSession.engine) }}</span>
+                </div>
+                <div class="db-console__context">
                   <span class="db-role-badge">{{ roleLabel(activeSession.role) }}</span>
                   <span v-if="activeSession.prod" class="db-prod-badge">{{ t('core.dbProd') }}</span>
                   <span class="db-live-label">
                     <i aria-hidden="true"></i> {{ t('core.machineConnected') }} </span>
                 </div>
-              </header>
+              </div>
+
+              <div v-else class="db-console-empty" data-db-console-empty>
+                <strong>{{ t('core.dbNetSessii') }}</strong>
+                <span>{{ t('core.dbOtkroyteSessiyuIzProfilya') }}</span>
+              </div>
 
               <div v-if="activeSession" class="db-console__navigation">
                 <UiTabs v-model="mobilePane" data-ui-workspace-tabs size="compact" :label="t('core.dbRabochayaOblastBazy')">
@@ -326,17 +353,16 @@
               </div>
 
               <div
+                v-if="activeSession"
                 id="db-workbench"
                 class="db-workbench"
-                :class="{ 'is-empty': !activeSession }"
                 role="tabpanel"
-                :aria-labelledby="activeSession ? sessionTabId(activeSession.id) : undefined"
+                :aria-labelledby="sessionTabId(activeSession.id)"
               >
                 <aside class="db-schema" data-db-schema :aria-label="t('core.dbShemaBazyDannyh')">
                   <header class="db-subsection-heading">
                     <div>
                       <h3>{{ t('core.dbShema') }}</h3>
-                      <small v-if="activeSession">{{ activeSession.label }}</small>
                     </div>
                     <UiIconButton
                       role="embedded"
@@ -375,23 +401,15 @@
 
                   <div v-else class="db-schema__empty">
                     <span aria-hidden="true">⌘</span>
-                    <strong>{{ activeSession ? t('core.dbShemaEscheNeZagruzhena') : t('core.dbNetSessii') }}</strong>
-                    <small v-if="activeSession">{{ t('core.dbNazhmiteKnopkuObnovleniya') }}</small>
-                    <small v-else>{{ t('core.dbOtkroyteProfilBazy') }}</small>
+                    <strong>{{ t('core.dbShemaEscheNeZagruzhena') }}</strong>
+                    <small>{{ t('core.dbNazhmiteKnopkuObnovleniya') }}</small>
                   </div>
                 </aside>
 
                 <section class="db-query-console" data-db-console>
                   <div class="db-query-editor">
                     <header>
-                      <div>
-                        <h3>{{ t('core.dbKonsolCheloveka') }}</h3>
-                        <small>
-                          {{ activeSession
-                            ? t('core.dbEngineRole', { engine: engineLabel(activeSession.engine), role: roleLabel(activeSession.role) })
-                            : t('core.dbSnachalaOtkroyteSessiyu') }}
-                        </small>
-                      </div>
+                      <h3>{{ t('core.dbKonsolCheloveka') }}</h3>
                       <span class="db-query-shortcut">{{ t('core.dbCtrl') }}</span>
                     </header>
 
@@ -482,35 +500,13 @@
                     <div v-else class="db-result-state">
                       <span class="db-result-state__icon" aria-hidden="true">{ }</span>
                       <strong>{{ t('core.dbRezultatovPokaNet') }}</strong>
-                      <small v-if="activeSession">{{ t('core.dbVvediteZaprosIZapustite') }}</small>
-                      <small v-else>{{ t('core.dbOtkroyteSessiyuIzProfilya') }}</small>
+                      <small>{{ t('core.dbVvediteZaprosIZapustite') }}</small>
                     </div>
                   </div>
                 </section>
               </div>
 
               <footer v-if="activeSession" class="db-session-tools">
-                <div class="db-session-endpoint">
-                  <span class="db-database-icon is-small" aria-hidden="true">
-                    <svg
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      stroke-width="1.7"
-                      stroke-linecap="round"
-                      stroke-linejoin="round"
-                    >
-                      <ellipse cx="12" cy="5" rx="8" ry="3" />
-                      <path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5" />
-                      <path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
-                    </svg>
-                  </span>
-                  <span>
-                    <strong>{{ activeSession.label }}</strong>
-                    <small>{{ activeSession.projectId }} {{ t('core.dbSessiyaHranitsyaVGrigdesk') }}</small>
-                  </span>
-                </div>
-
                 <div class="db-agent-access">
                   <span>
                     <strong>{{ t('core.dbZaprosyAgenta') }}</strong>
@@ -585,7 +581,7 @@
               <div v-else-if="store.profiles?.length" class="db-profile-list">
                 <section v-for="group in profileGroups" :key="group.projectId" class="db-profile-group">
                   <h4 class="db-profile-group__heading">
-                    <span>{{ group.projectId }}</span>
+                    <ProjectIdentity :project="projectIdentity(group.projectId)" />
                     <span>{{ group.profiles.length }}</span>
                   </h4>
                   <UiButton v-for="profile in group.profiles" :key="profile.id"
@@ -625,7 +621,7 @@
               </div>
               <div v-if="selectedProfile" class="db-profiles__footer">
                 <section class="db-selected" :aria-label="t('core.dbDesignSelectedProfile')">
-                  <p class="db-selected__project">{{ selectedProfile.projectId }}</p>
+                  <ProjectIdentity class="db-selected__project" :project="projectIdentity(selectedProfile.projectId)" />
                   <div class="db-selected__heading">
                     <strong>{{ selectedProfile.label }}</strong>
                     <span v-if="selectedProfile.prod" class="db-prod-badge">{{ t('core.dbProd') }}</span>
@@ -659,7 +655,7 @@
                       <UiSelect v-model="sshSessionId" data-db-ssh-session :disabled="Boolean(openingProfileId)">
                         <option value="">{{ t('core.dbVyberiteSshSessiyu') }}</option>
                         <option v-for="session in availableSshSessions" :key="session.id" :value="session.id">
-                          {{ session.label || session.id }}
+                          {{ tunnelSessionLabel(session) }}
                         </option>
                       </UiSelect>
                     </UiField>
@@ -690,6 +686,8 @@ import type { InstallSubject } from '../../stores/packageInstall.ts';
 import { toolWindowText } from '../../shared/tools/toolWindowMessages.ts';
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import { errorMessage } from '../../../../shared/lib/errors.ts';
+import { sshSessionTabLabel } from '../../../../shared/plugins/ssh/sessionLabels.ts';
+import type { SshSession } from '../../../../shared/plugins/ssh/sshContracts.ts';
 
 import {
   UiRefreshIcon,
@@ -735,6 +733,9 @@ import {
   useDbStore,
   watchDb,
 } from '../../actions/db';
+import { useConnectionProjects } from '../../composables/useConnectionProjects.ts';
+import ProjectAvatar from '../projects/ProjectAvatar.vue';
+import ProjectIdentity from '../projects/ProjectIdentity.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -817,7 +818,13 @@ function openDriverInstall(mode: 'install' | 'update', selected = true): void {
 const visibleError = computed(() => localError.value || store.error || '');
 
 const mobileWorkspace = computed({
-  get: () => ['profiles', 'activity'].includes(mobilePane.value) ? mobilePane.value : 'console',
+  get: () => {
+    if (mobilePane.value === 'activity') {
+      return 'activity';
+    }
+
+    return mobilePane.value === 'profiles' || !activeSession.value ? 'profiles' : 'console';
+  },
   set: (value: string) => {
     mobilePane.value = value === 'console' ? 'query' : value;
   },
@@ -827,12 +834,14 @@ const refreshLoading = computed(() => store.loading || store.projectsLoading);
 const selectedProfile = computed(() => (
   (store.profiles || []).find((profile) => profile.id === selectedProfileId.value) || null
 ));
+const { projectIdentity, projectOptions } = useConnectionProjects(() => store.projects || []);
 const profileGroups = computed(() => {
   const needle = search.value.trim().toLocaleLowerCase();
   const groups = new Map<string, typeof store.profiles>();
 
   for (const profile of store.profiles || []) {
-    const text = [profile.projectId, profile.label, profile.host, profile.port, profile.user,
+    const text = [profile.projectId, projectIdentity(profile.projectId).avatar.title,
+      profile.label, profile.host, profile.port, profile.user,
       profile.database, engineLabel(profile.engine), roleLabel(profile.role), profile.via].join(' ');
 
     if (needle && !text.toLocaleLowerCase().includes(needle)) {
@@ -850,9 +859,6 @@ const profileGroups = computed(() => {
 const activeSession = computed(() => (
   (store.sessions || []).find((session) => session.id === selectedSessionId.value) || null
 ));
-// Новый профиль базы заводят только на активный проект: архивным уже не работают,
-// а профили, заведённые до архива, остаются на месте вместе со своим проектом.
-const projectOptions = computed(() => store.projects || []);
 
 watch(projectOptions, (projects) => {
   if (draft.projectId && !projects.some((project) => project.id === draft.projectId)) {
@@ -1052,13 +1058,30 @@ function sessionTabId(sessionId: string): string {
   return `db-session-tab-${String(sessionId).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 }
 
+/**
+ * Повторные входы по одному профилю отображаются в порядке открытия.
+ * Нумерация отдельная для каждого профиля, включая профили с одинаковой меткой.
+ */
+function sessionLabel(session: DbSession): string {
+  const siblings = profileSessions(session.profileId);
+  const index = siblings.findIndex((item) => item.id === session.id);
+
+  return siblings.length > 1 && index >= 0 ? `${session.label} · ${index + 1}` : session.label;
+}
+
 function sessionTabTitle(session: DbSession): string {
   return [
-    session.label,
-    session.projectId,
+    projectIdentity(session.projectId).label,
+    sessionLabel(session),
     engineLabel(session.engine),
     roleLabel(session.role),
   ].filter(Boolean).join(' — ');
+}
+
+function tunnelSessionLabel(session: SshSession): string {
+  const address = session.host ? `${session.host}:${session.port}` : '';
+
+  return [sshSessionTabLabel(session, availableSshSessions.value), address].filter(Boolean).join(' · ');
 }
 
 function profileSessions(profileId: string): DbSession[] {
@@ -1498,7 +1521,6 @@ onMounted(refresh);
 .db-query-editor__actions,
 .db-result-stage__header,
 .db-result-stage__header > div,
-.db-session-endpoint,
 .db-agent-access,
 .db-audit article header {
   display: flex;
@@ -1598,10 +1620,8 @@ onMounted(refresh);
   line-height: 16px;
 }
 
-.db-profile-group__heading > span:first-child,
 .db-profile__heading strong,
-.db-selected__heading strong,
-.db-selected__project {
+.db-selected__heading strong {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1644,8 +1664,7 @@ onMounted(refresh);
 }
 
 .db-live-badge i,
-.db-live-label i,
-.db-tab__dot {
+.db-live-label i {
   display: block;
   flex: none;
   width: 6px;
@@ -1929,12 +1948,6 @@ onMounted(refresh);
   min-width: 0;
 }
 
-.db-session-switcher__label {
-  flex: none;
-  color: var(--ink-low);
-  font-size: 10px;
-}
-
 .db-tabs {
   flex: 0 1 auto;
   min-width: 0;
@@ -1946,7 +1959,6 @@ onMounted(refresh);
   align-items: center;
   gap: 6px;
   min-width: 0;
-  padding: 1px 4px;
 }
 
 .db-tab__copy {
@@ -1957,11 +1969,52 @@ onMounted(refresh);
 }
 
 .db-tab__copy strong,
-.db-tab__copy small {
+.db-tab__label {
   max-width: 22ch;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.db-session-summary {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+.db-session-summary__identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.db-session-summary__identity > span {
+  color: var(--ink-mid);
+}
+
+.db-console-empty {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  gap: 6px;
+  padding: 16px;
+  color: var(--ink-mid);
+  font-size: 12px;
+  text-align: center;
+}
+
+.db-console-empty strong {
+  color: var(--ink);
 }
 
 .db-tab__copy strong {
@@ -1970,6 +2023,9 @@ onMounted(refresh);
 }
 
 .db-tab__copy small {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
   color: var(--ink-mid);
   font-size: 10px;
   line-height: 13px;
@@ -2057,7 +2113,6 @@ onMounted(refresh);
 
 .db-subsection-heading small,
 .db-query-editor header small,
-.db-session-endpoint small,
 .db-agent-access small {
   display: block;
   margin-top: 2px;
@@ -2267,29 +2322,17 @@ onMounted(refresh);
 }
 
 .db-session-tools {
-  display: flex;
   flex: none;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px 16px;
   padding: 8px 12px;
   border-top: 1px solid var(--line);
   background: var(--topbar);
 }
 
-.db-session-endpoint,
-.db-agent-access {
-  flex: 1 1 180px;
-}
-
-.db-session-endpoint > span:last-child,
 .db-agent-access > span {
   flex: 1;
   min-width: 0;
 }
 
-.db-session-endpoint strong,
 .db-agent-access strong {
   display: block;
   overflow: hidden;
@@ -2297,18 +2340,6 @@ onMounted(refresh);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.db-database-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  color: var(--ink-low);
-}
-
-.db-database-icon svg {
-  width: 16px;
-  height: 16px;
 }
 
 .db-audit article {
@@ -2434,10 +2465,6 @@ onMounted(refresh);
     flex-wrap: wrap;
   }
 
-  .db-session-switcher__label {
-    display: none;
-  }
-
   .db-session-switcher {
     max-width: calc(100% - 40px);
   }
@@ -2471,7 +2498,7 @@ onMounted(refresh);
   }
 
   .db-tab__copy strong,
-  .db-tab__copy small {
+  .db-tab__label {
     max-width: 17ch;
   }
 }

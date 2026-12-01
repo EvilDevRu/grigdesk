@@ -3,6 +3,7 @@
 // и то, что стор её не переступает.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { projectCatalog } from './fixtures/projects/data.mjs';
 import { readFile } from 'node:fs/promises';
 
 import { compileModule, webFile } from './helpers/compile-vue.js';
@@ -152,7 +153,7 @@ test('raw API не ставит JSON Content-Type на парольный connec
 test('ошибка каталога проектов не скрывает SSH-соединения и сессии', async (t) => {
   const { module, store } = await sshSection(t, {
     async get(path) {
-      if (path === '/api/projects') {
+      if (path === '/api/projects?scope=all') {
         throw new Error('Профиль проекта повреждён');
       }
       if (path === '/api/ssh/connections') {
@@ -376,7 +377,11 @@ test('стор SSH не знает ни путей API, ни транспорт�
   const source = await readFile(STORE_PATH, 'utf8');
   const imports = [...source.matchAll(/^import[^;]*from '([^']+)';/gm)].map(([, from]) => from);
 
-  assert.deepEqual(imports.sort(), ['../../../shared/plugins/ssh/sshContracts.ts', 'pinia']);
+  assert.deepEqual(imports.sort(), [
+    '../../../shared/plugins/ssh/sshContracts.ts',
+    '../composables/useConnectionProjects.ts',
+    'pinia',
+  ]);
   assert.equal(/\/api\//u.test(source), false, 'адреса API живут в слое операций');
   assert.equal(/WebSocket/u.test(source), false, 'канал терминала живёт в слое операций');
 });
@@ -388,16 +393,16 @@ for (const event of ['projects-changed', 'hello']) {
     let call = 0;
     const { module, store, emit } = await sshSection(t, {
       get: async (url) => {
-        assert.equal(url, '/api/projects');
+        assert.equal(url, '/api/projects?scope=all');
         call += 1;
 
         if (call === 2) {
           await slow.promise;
 
-          return { projects: [{ id: 'demo' }, { id: 'other' }] };
+          return projectCatalog(['demo', 'other']);
         }
 
-        return { projects: call === 1 ? [{ id: 'demo' }, { id: 'other' }] : [{ id: 'other' }] };
+        return projectCatalog(call === 1 ? ['demo', 'other'] : ['other']);
       },
     });
 

@@ -12,20 +12,14 @@ import type {
   SshFile,
   SshSession,
 } from '../../../shared/plugins/ssh/sshContracts.ts';
-
-// Признак архива приходит с сервера вместе со списком: форма по нему решает,
-// можно ли заводить на проект новую связь.
-export interface SshProjectOption {
-  id: string;
-  archivedAt?: string | null;
-}
+import type { ConnectionProject } from '../composables/useConnectionProjects.ts';
 
 type SshTerminalStatus = 'idle' | 'connecting' | 'ready' | 'detached';
 type SshFilesStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface SshStoreState {
   connections: SshConnection[];
-  projects: SshProjectOption[];
+  projects: ConnectionProject[];
   sessions: SshSession[];
   activeId: string;
   terminalStatus: SshTerminalStatus;
@@ -95,7 +89,7 @@ export const useSshStore = defineStore('ssh', {
       this.error = message;
     },
 
-    setProjects(projects: SshProjectOption[]) {
+    setProjects(projects: ConnectionProject[]) {
       this.projects = projects;
       this.projectsError = '';
     },

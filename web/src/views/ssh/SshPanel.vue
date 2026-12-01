@@ -80,8 +80,14 @@
                   :key="project.id"
                   :value="project.id"
                 >
-                  {{ project.id }}
+                  {{ projectIdentity(project.id).label }}
                 </option>
+                <template #value-leading>
+                  <ProjectAvatar v-if="draft.projectId" v-bind="projectIdentity(draft.projectId).avatar" compact />
+                </template>
+                <template #option-leading="{ option }">
+                  <ProjectAvatar v-if="option.value" v-bind="projectIdentity(option.value).avatar" compact />
+                </template>
               </UiSelect>
             </UiField>
 
@@ -168,6 +174,7 @@
                 ref="sessionTabs"
                 v-model="selectedSessionId"
                 class="ssh-tabs"
+                data-ui-session-tabs
                 :label="t('core.sshSshSessii')"
               >
                 <UiTab
@@ -185,12 +192,8 @@
                     <span class="ssh-tab__dot" :class="{ 'ssh-tab__dot--active': session.id === selectedSessionId }">
                     </span>
                     <span class="ssh-tab__copy">
-                      <span class="ssh-tab__project-line">
-                        <small>{{ t('core.taskEditProject') }}</small>
-                        <strong data-ssh-session-project>
-                          {{ sessionProjectLabel(session) }}
-                        </strong>
-                      </span>
+                      <ProjectIdentity class="ssh-tab__project" :project="projectIdentity(sessionProjectId(session))"
+                                       data-ssh-session-project />
                       <small data-ssh-session-target>
                         {{ sessionTargetLabel(session) }}
                       </small>
@@ -221,7 +224,7 @@
           <div v-if="workspaceSession" class="ssh-active-session" role="group" :aria-label="t('core.sshActiveSession')">
             <div class="ssh-active-session__identity" aria-live="polite">
               <div class="ssh-active-session__name">
-                <span>{{ sessionProjectLabel(workspaceSession) }}</span>
+                <ProjectIdentity :project="projectIdentity(sessionProjectId(workspaceSession))" />
                 <span aria-hidden="true">/</span>
                 <strong>{{ sessionTargetLabel(workspaceSession) }}</strong>
               </div>
@@ -303,7 +306,7 @@
               data-ssh-approval
             >
               <div class="ssh-approval__server" data-ssh-server>
-                <span v-if="approval.tab?.projectId">{{ approval.tab.projectId }}</span>
+                <ProjectIdentity v-if="approval.tab?.projectId" :project="projectIdentity(approval.tab.projectId)" />
                 <strong>{{ approval.tab?.label || approval.server?.label }}</strong>
                 <code>{{ approval.server?.host }}:{{ approval.server?.port }}</code>
               </div>
@@ -441,7 +444,10 @@
         </UiPaneHeader>
 
         <p v-if="workspaceSession" class="ssh-catalog-target">
-          <strong>{{ sessionProjectLabel(workspaceSession) }} / {{ sessionTargetLabel(workspaceSession) }}</strong>
+          <strong class="ssh-target-name">
+            <ProjectIdentity :project="projectIdentity(sessionProjectId(workspaceSession))" />
+            <span>{{ sessionTargetLabel(workspaceSession) }}</span>
+          </strong>
           <code>{{ sessionAddress(workspaceSession) }}</code>
           <span>{{ workspaceStatusLabel }}</span>
         </p>
@@ -473,7 +479,7 @@
                   :controls="projectGroupId(group.projectId)"
                   :data-ssh-project="group.projectId"
                   :aria-label="projectGroupLabel(
-                    group.projectId,
+                    projectIdentity(group.projectId).label,
                     group.connections.length,
                     group.sessionCount,
                   )"
@@ -483,7 +489,7 @@
                 >
                   <span class="ssh-project-heading">
                     <span class="ssh-project-heading__name">
-                      <strong>{{ group.projectId }}</strong>
+                      <ProjectIdentity :project="projectIdentity(group.projectId)" />
                       <span
                         v-if="group.sessionCount"
                         class="ssh-session-pill"
@@ -591,7 +597,10 @@
     >
       <div v-if="chooserConnection" class="ssh-chooser">
         <div class="ssh-login__target">
-          <strong>{{ chooserConnection.projectId }} / {{ chooserConnection.label }} · {{ chooserConnection.role }}</strong>
+          <strong class="ssh-target-name">
+            <ProjectIdentity :project="projectIdentity(chooserConnection.projectId)" />
+            <span>{{ chooserConnection.label }} · {{ chooserConnection.role }}</span>
+          </strong>
           <code>{{ sessionAddress(chooserConnection) }}</code>
         </div>
         <UiButton
@@ -640,7 +649,10 @@
         @submit.prevent="openConnection(loginConnection)"
       >
         <div class="ssh-login__target">
-          <strong>{{ loginConnection.projectId }} / {{ loginConnection.label }} · {{ loginConnection.role }}</strong>
+          <strong class="ssh-target-name">
+            <ProjectIdentity :project="projectIdentity(loginConnection.projectId)" />
+            <span>{{ loginConnection.label }} · {{ loginConnection.role }}</span>
+          </strong>
           <code>{{ loginConnection.user }}@{{ loginConnection.host }}:{{ loginConnection.port }}</code>
         </div>
         <UiField :label="t('core.dbParolNaOdinVhod')" :hint="t('core.sshParoliNeSohranyayutsyaI')">
@@ -715,6 +727,9 @@ import {
 } from '../../actions/ssh';
 import { useChatApprovals } from '../../shared/chatApprovals.ts';
 import type { ChatApproval } from '../../shared/chatApprovals.ts';
+import { useConnectionProjects } from '../../composables/useConnectionProjects.ts';
+import ProjectAvatar from '../projects/ProjectAvatar.vue';
+import ProjectIdentity from '../projects/ProjectIdentity.vue';
 
 const props = withDefaults(
   defineProps<{
@@ -799,9 +814,7 @@ const selectedSessionId = computed({
     }
   },
 });
-// Новый сервер заводят только на активный проект: архивным уже не работают, а
-// связи, заведённые до архива, остаются в списке со своим проектом.
-const projectOptions = computed(() => store.projects || []);
+const { projectIdentity, projectOptions } = useConnectionProjects(() => store.projects || []);
 const projectPlaceholder = computed(() => {
   if (store.projectsLoading && !projectOptions.value.length) {
     return t('core.dbZagruzkaProektov');
@@ -833,7 +846,8 @@ const connectionGroups = computed(() => {
   const groups = new Map<string, SshConnection[]>();
 
   for (const connection of store.connections || []) {
-    const text = [connection.projectId, connection.label, connection.role, connection.host,
+    const text = [connection.projectId, projectIdentity(connection.projectId).avatar.title,
+      connection.label, connection.role, connection.host,
       connection.user, connection.port].join(' ').toLocaleLowerCase();
 
     if (query && !text.includes(query)) {
@@ -998,11 +1012,11 @@ function sessionCountLabel(count: number): string {
 
 // Заголовок проекта озвучивает имя, серверы и сессии сразу: у свёрнутой группы
 // это единственное место, где её состояние ещё видно.
-function projectGroupLabel(projectId: string, servers: number, sessions: number): string {
+function projectGroupLabel(projectTitle: string, servers: number, sessions: number): string {
   const live = sessions ? `, ${sessionCountLabel(sessions)}` : '';
 
   return t('core.sshProektProjectidServercountlabelserversLive', {
-                      projectId: projectId,
+                      projectId: projectTitle,
                       serverCountLabelservers: serverCountLabel(servers),
                       live: live,
                     });
@@ -1182,24 +1196,24 @@ function sessionTabId(sessionId: string): string {
   return `ssh-session-tab-${String(sessionId).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
 }
 
-function sessionProjectLabel(session: SshSession): string {
+function sessionProjectId(session: SshSession): string {
   const connection = (store.connections || [])
     .find((item) => item.id === session.connectionId);
 
-  return String(session.projectId || connection?.projectId || t('core.routeNeUkazan'));
+  return session.projectId || connection?.projectId || '';
 }
+
+const labeledSessions = computed(() => (store.sessions || []).map((session) => ({
+  ...session,
+  projectId: sessionProjectId(session),
+})));
 
 /**
  * Общая подпись совпадает с серверным подтверждением SSH-команды.
  * Для старых снимков без проекта сохраняется привязка через соединение.
  */
 function sessionTargetLabel(session: SshSession): string {
-  const tabs = (store.sessions || []).map((item) => ({
-    ...item,
-    projectId: sessionProjectLabel(item),
-  }));
-
-  return sshSessionTabLabel({ ...session, projectId: sessionProjectLabel(session) }, tabs);
+  return sshSessionTabLabel({ ...session, projectId: sessionProjectId(session) }, labeledSessions.value);
 }
 
 // Подсказка вкладки называет проект, саму сессию и адрес входа: одной метки мало,
@@ -1208,7 +1222,7 @@ function sessionTabTitle(session: SshSession): string {
   const endpoint = [session.host, session.port].filter(Boolean).join(':');
   const identity = [session.user, endpoint].filter(Boolean).join('@');
   const parts = [
-    t('core.sshProjectPart', { label: sessionProjectLabel(session) }),
+    t('core.sshProjectPart', { label: projectIdentity(sessionProjectId(session)).label }),
     sessionTargetLabel(session),
     identity,
   ].filter(Boolean);
@@ -1222,7 +1236,7 @@ function sessionTabAriaLabel(session: SshSession): string {
   const endpoint = [session.host, session.port].filter(Boolean).join(':');
   const identity = [session.user, endpoint].filter(Boolean).join('@');
   const parts = [
-    t('core.sshProjectPart', { label: sessionProjectLabel(session) }),
+    t('core.sshProjectPart', { label: projectIdentity(sessionProjectId(session)).label }),
     t('core.sshSessionPart', { label: sessionTargetLabel(session) }),
     identity,
   ].filter(Boolean);
@@ -1763,12 +1777,9 @@ defineExpose({ exportState, importState });
   min-width: 0;
 }
 
-.ssh-project-heading strong {
-  min-width: 0;
-  overflow: hidden;
+.ssh-project-heading__name {
   font-size: 12.5px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  font-weight: 600;
 }
 
 /* Метка сессий стоит вплотную к имени проекта: auto-отступ нужен только строке
@@ -2111,17 +2122,12 @@ defineExpose({ exportState, importState });
 }
 
 .ssh-tabs {
-  gap: 4px;
   min-width: 0;
   max-width: 100%;
 }
 
-.ssh-session-tab {
-  flex: none;
-}
-
 .ssh-tab__content,
-.ssh-tab__project-line,
+.ssh-target-name,
 .ssh-live-label {
   display: flex;
   align-items: center;
@@ -2137,22 +2143,18 @@ defineExpose({ exportState, importState });
   text-align: left;
 }
 
-.ssh-tab__content {
-  padding-inline: 6px;
-}
-
-.ssh-tab__project-line > small {
-  display: none;
-}
-
-.ssh-tab__project-line strong,
+.ssh-tab__project,
 .ssh-tab__copy > small {
-  max-width: 22ch;
+  max-width: 25ch;
   overflow: hidden;
   font-size: 12px;
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ssh-tab__project {
+  font-weight: 600;
 }
 
 .ssh-tab__copy > small {

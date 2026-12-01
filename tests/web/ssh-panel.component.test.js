@@ -210,7 +210,7 @@ test('две server-owned сессии показаны вкладками пр�
       inSummary: wrapper.find('.ssh-panel__summary [data-product-maturity]').exists(),
     },
     tabs: wrapper.findAll('.ssh-tabs [role="tab"]').map((entry) => ({
-      project: entry.get('[data-ssh-session-project]').text(),
+      project: entry.get('[data-ssh-session-project] .project-identity__title').text(),
       target: entry.get('[data-ssh-session-target]').text(),
     })),
     terminals: globalThis.__sshPanelTerminals.length,
@@ -232,6 +232,7 @@ test('две server-owned сессии показаны вкладками пр�
 test('одноимённые сессии показывают проект и различаются ролью во вкладках', async (t) => {
   const { wrapper } = await mountPanel(t, {
     store: {
+      projects: [{ id: 'arsenkin', title: 'Арсенкин' }],
       sessions: [
         {
           id: 'session-backend',
@@ -260,23 +261,23 @@ test('одноимённые сессии показывают проект и �
 
   assert.deepEqual(
     wrapper.findAll('.ssh-tabs [role="tab"]').map((tab) => ({
-      project: tab.get('[data-ssh-session-project]').text(),
+      project: tab.get('[data-ssh-session-project] .project-identity__title').text(),
       target: tab.get('[data-ssh-session-target]').text(),
       ariaLabel: tab.attributes('aria-label'),
       title: tab.attributes('data-ui-tooltip'),
     })),
     [
       {
-        project: 'arsenkin',
+        project: 'Арсенкин',
         target: 'production · backend',
-        ariaLabel: 'Проект arsenkin, сессия production · backend, root@backend.internal:22',
-        title: 'Проект arsenkin — production · backend — root@backend.internal:22',
+        ariaLabel: 'Проект Арсенкин, сессия production · backend, root@backend.internal:22',
+        title: 'Проект Арсенкин — production · backend — root@backend.internal:22',
       },
       {
-        project: 'arsenkin',
+        project: 'Арсенкин',
         target: 'production · db',
-        ariaLabel: 'Проект arsenkin, сессия production · db, root@db.internal:22',
-        title: 'Проект arsenkin — production · db — root@db.internal:22',
+        ariaLabel: 'Проект Арсенкин, сессия production · db, root@db.internal:22',
+        title: 'Проект Арсенкин — production · db — root@db.internal:22',
       },
     ],
   );
@@ -438,15 +439,16 @@ test('закрытие активной сессии выбирает сосед
   await flushPromises();
 
   const tabs = wrapper.findAll('.ssh-tabs [role="tab"]');
+
   assert.deepEqual({
     activeId: store.activeId,
-    labels: tabs.map((tab) => tab.text()),
+    labels: tabs.map((tab) => tab.get('[data-ssh-session-target]').text()),
     selected: tabs[0]?.attributes('aria-selected'),
     tabindex: tabs[0]?.attributes('tabindex'),
     focused: wrapper.element.ownerDocument.activeElement?.getAttribute('aria-label'),
   }, {
     activeId: 'session-b',
-    labels: ['ПроектgrigdeskБаза · db'],
+    labels: ['База · db'],
     selected: 'true',
     tabindex: '0',
     focused: 'Проект grigdesk, сессия База · db',
@@ -623,7 +625,9 @@ test('SSH-панель показывает карточку из общего c
 
   assert.deepEqual({
     cards: wrapper.findAll('[data-ssh-approval]').length,
-    server: [...wrapper.find('[data-ssh-server]').element.children].map((element) => element.textContent),
+    server: [...wrapper.find('[data-ssh-server]').element.children].map((element) => (
+      (element.querySelector('.project-identity__title') ?? element).textContent
+    )),
     command: wrapper.find('[data-ssh-command]').text(),
   }, {
     cards: 1,
@@ -681,7 +685,16 @@ test('архивный проект не предлагается новой с�
   const { wrapper } = await mountPanel(t, {
     store: {
       projects: [
-        { id: 'grigdesk', factory: false, archivedAt: null },
+        {
+          id: 'grigdesk',
+          title: 'GrigDesk',
+          archivedAt: null,
+        },
+        {
+          id: 'kopeika',
+          title: 'Старый проект',
+          archivedAt: '2026-11-17',
+        },
       ],
       connections: [
         {
@@ -704,7 +717,40 @@ test('архивный проект не предлагается новой с�
   // Новый сервер заводят только на активный проект: архивным больше не работают.
   assert.deepEqual(options, ['grigdesk']);
   // Архив ничего не рвёт: уже заведённая связь остаётся на месте вместе со своим проектом.
-  assert.equal(wrapper.text().includes('Старый сервер'), true);
+  const group = wrapper.get('[data-ssh-project="kopeika"]');
+
+  assert.equal(group.get('.project-identity__title').text(), 'Старый проект');
+  assert.equal(group.get('[data-project-initial]').text(), 'С');
+  assert.equal(group.attributes('aria-expanded'), 'true');
+  assert.equal(wrapper.get('[data-connection-id="conn-archived"]').isVisible(), true);
+});
+
+test('форма SSH различает проекты с одинаковым названием по алиасу', async (t) => {
+  const { wrapper, body, flushPromises } = await mountPanel(t, {
+    store: {
+      projects: [
+        { id: 'finance-prod', title: 'Финансы' },
+        { id: 'finance-test', title: 'Финансы' },
+      ],
+    },
+  });
+
+  await wrapper.get('[aria-controls="ssh-create"]').trigger('click');
+
+  const select = wrapper.get('#ssh-create [role="combobox"]');
+
+  await select.trigger('click');
+  await flushPromises();
+
+  const options = body.findAll('[role="option"]:not(:disabled)');
+
+  assert.deepEqual(options.map((option) => option.get('.ui-select-option__label').text()), [
+    'finance-prod · Финансы',
+    'finance-test · Финансы',
+  ]);
+  await options[1].trigger('click');
+  assert.equal(select.get('.ui-select__label').text(), 'finance-test · Финансы');
+  assert.equal(wrapper.get('[data-ssh-project-select]').element.value, 'finance-test');
 });
 
 const layoutConnections = [
@@ -737,8 +783,9 @@ test('каталог выбирает сервер, а пароль запраш
     },
   });
 
-  assert.deepEqual(wrapper.findAll('.ssh-project-heading strong').map((item) => item.text()),
-    ['demo-app', 'demo-data']);
+  const names = wrapper.findAll('.ssh-project-heading .project-identity__title').map((item) => item.text());
+
+  assert.deepEqual(names, ['demo-app', 'demo-data']);
   assert.equal(body.find('[data-ssh-login-password]').exists(), false);
 
   const connect = wrapper.get('[data-connection-id="app"]');

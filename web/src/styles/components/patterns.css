@@ -521,6 +521,15 @@
   white-space: nowrap;
 }
 
+.ui-tabs[data-ui-session-tabs] {
+  overflow-y: hidden;
+}
+
+.ui-tabs[data-ui-session-tabs] > .ui-tab {
+  flex: none;
+  padding-inline: 10px;
+}
+
 .ui-tabs__list {
   width: max-content;
   max-width: 100%;
