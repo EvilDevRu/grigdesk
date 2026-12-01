@@ -206,6 +206,31 @@ export function hasSlotReservation({ stateDir, task, ttlMs = RESERVATION_TTL_MS 
 }
 
 /**
+ * Читает запись резервации задачи напрямую, без обхода каталога и без снятия
+ * просроченного файла. Сироте close/stop нужно различать «резервация была»
+ * (ответ ok после снятия) от «задача никогда не запускалась» (честный 404).
+ */
+export function slotReservationRecord({ stateDir, task }: {
+  stateDir: string;
+  task: string | number;
+}): SlotReservation | null {
+  const id = String(task || '');
+
+  if (!/^[1-9][0-9]{0,18}$/.test(id)) {
+    return null;
+  }
+
+  try {
+    const raw = fs.readFileSync(path.join(slotsDir(stateDir), `t${id}.json`), 'utf8');
+    const rec = JSON.parse(raw) as SlotReservation | null;
+
+    return rec && typeof rec.k === 'number' && rec.task ? rec : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Зарезервировать слот под задачу. Идемпотентно: повторный запуск той же задачи
  * получает свою же резервацию, а не второй слот.
  *

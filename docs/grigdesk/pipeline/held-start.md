@@ -30,7 +30,9 @@
   не входит: переход pending→1 не сбрасывает счётчик подтверждений. После четырёх
   подтверждений выполняются `sealPipeline` и trusted ticket proof, ответ —
   `outcome: 'created'`. Мёртвый юнит с полной held-identity — штатный исход, без
-  identity — отказ создания.
+  identity — отказ создания: юнит вышел, не подтвердив identity, поэтому fail-closed
+  маркер запуска и резервация слота снимаются сразу, и следующий launch не отвечает
+  `run_exists` ([контракт запуска](launch-state-contract.md#снятие-fail-closed-маркера)).
 - Ручной старт — существующий `POST /api/tasks/:id/resume`. При `HELD_START=pending`
   сервер отвечает 409 `hold_pending`: resume упёрся бы в частичную песочницу. Resume
   сам выполняет разведку (если нет `artifacts/bootstrap.json`) и идемпотентно создаёт

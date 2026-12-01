@@ -1291,6 +1291,9 @@
             :arbitrating="conveyor.arbitrating"
           />
           <span v-if="launchMsg" class="lmsg" aria-live="polite">{{ launchMsg }}</span>
+          <UiInlineMessage v-for="warning in launchWarnings" :key="warning" tone="warning">
+            {{ warning }}
+          </UiInlineMessage>
           <span v-if="sandboxMsg" class="lmsg">{{ sandboxMsg }}</span>
       </footer>
     </div>
@@ -1338,7 +1341,7 @@ import { sseSubscribe } from '../composables/useSse.ts';
 import { parseProjectsChange } from '../../../shared/runtime/projectsContracts.ts';
 import {
   UiRefreshIcon, confirmDialog, showToast, UiButton, UiCheckbox, UiChoiceList,
-  UiDisclosureButton, t, UiField, UiFilePicker, UiFormActions, UiIconButton, UiInput,
+  UiDisclosureButton, t, UiField, UiFilePicker, UiFormActions, UiIconButton, UiInlineMessage, UiInput,
   UiPaneHeader, UiSelect, UiSpinner, UiTab, UiTabs, UiTextarea, UiTooltip, vTooltip, messageRef, uiLocale
 } from '../ui';
 import { useUiStore } from '../stores/ui.ts';
@@ -3181,6 +3184,7 @@ async function renew() {
 }
 
 const launchMsg = ref<string | null>(null);
+const launchWarnings = ref<string[]>([]);
 
 // ── Запуск на конвейер ──
 // Маршрут и критерии задаёт человек. Технические immutable-входы route engine форма
@@ -3404,6 +3408,7 @@ async function openLaunch() {
 
   err.value = null;
   launchMsg.value = null;
+  launchWarnings.value = [];
   launchOptionsFailed.value = false;
 
   const requestId = ++launchOptionsRequest;
@@ -3645,6 +3650,7 @@ async function doLaunch(payload: unknown) {
 
   busy.value = 'launch';
   err.value = null;
+  launchWarnings.value = [];
 
   try {
     const prefs = await api.get('/api/settings/prefs').catch(() => null);
@@ -3660,6 +3666,7 @@ async function doLaunch(payload: unknown) {
     }
 
     launchForm.value = null;
+    launchWarnings.value = r.warnings ?? [];
     launchMsg.value = r.outcome === 'already_running' ? t('core.coreUzheIdetNaKonveyere')
       : r.outcome === 'created' ? t('core.coreSozdanOzhidaetStarta')
       : r.outcome === 'launched' ? t('core.coreZapuschenoProfilProfileRoute', {
@@ -3903,6 +3910,7 @@ watch(() => [taskId.value, taskSource.value, ui.taskUnavailable], ([id]) => {
     void loadMetadata();
     detail.value = null;
     launchMsg.value = null;
+    launchWarnings.value = [];
     sandboxMsg.value = null;
     taskContext.focus({
       routingScope: { kind: 'task', taskId: String(id) },

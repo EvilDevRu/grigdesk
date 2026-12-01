@@ -103,9 +103,14 @@ func (w *projectionWriter) close() {
 	w.root.Close()
 }
 
+// write публикует витрину только в активный файл. Правило archive lookup принадлежит
+// чтению: пока активного файла нет, архивный остаётся замороженным следом прежней попытки.
+// Прежняя запись шла в найденный путь целиком, и после sandbox/retry (сервер перенёс
+// старую витрину в archive) новая попытка всю дорогу писала в archive/t<TASK>.pipeline:
+// активный файл не рождался, сервер не видел прогон и держал fail-closed маркер запуска.
 func (w *projectionWriter) write(fields []ProjectionField) error {
-	selected, raw, err := findProjection(w.root, w.name)
-	if err != nil {
+	raw, err := readTrusted(w.root, w.name, metadataBytes, legacyProjection)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	var rows []string
@@ -115,7 +120,7 @@ func (w *projectionWriter) write(fields []ProjectionField) error {
 	for _, field := range fields {
 		rows = upsertProjection(rows, field)
 	}
-	return publishFile(w.root, selected, []byte(strings.Join(rows, "\n")+"\n"), ownerMode, true)
+	return publishFile(w.root, w.name, []byte(strings.Join(rows, "\n")+"\n"), ownerMode, true)
 }
 
 // findProjection читает активный файл, затем его прежнее архивное положение.

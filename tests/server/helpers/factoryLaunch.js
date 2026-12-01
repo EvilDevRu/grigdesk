@@ -1,10 +1,13 @@
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
 import factoryModule from '../../../server/src/modules/factory/index.ts';
+import { readFactoryOrphanLedger } from '../../../server/src/lib/factoryAttemptLedger.ts';
+import { factoryRuntimeScope } from '../../../server/src/lib/factoryRuntimePins.ts';
 import { factoryTicketHash } from '../../../server/src/lib/factoryTaskSources.ts';
 import { parsePipeline } from '../../../server/src/lib/pipelineParse.ts';
 import authPlugin from '../../../server/src/plugins/auth.ts';
@@ -13,6 +16,70 @@ const requireFromServer = createRequire(new URL('../../../server/package.json', 
 const Fastify = requireFromServer('fastify');
 export const ATTEMPT = 'a_0123456789abcdef0123456789abcdef';
 export const ROUTE_HASH = 'a'.repeat(64);
+const CATALOG_HASH = 'b'.repeat(64);
+
+/**
+ * Создаёт открытую попытку control-ledger без реестра: protocol.json, active-attempt.json,
+ * проверенный attempt.json и sidecar runtime pin с теми же режимами файлов, что публикует
+ * движок. Terminal-записи нет — читатель обязан увидеть «открыто» и погасить попытку abandon.
+ */
+async function writeOpenLedgerAttempt(config, root, task) {
+  const taskRoot = path.join(config.factoryControlDir, 'protocol-v2', 'tasks', `t${task}`);
+  const attemptDir = path.join(taskRoot, 'attempts', ATTEMPT);
+  const jsonBytes = (value) => `${JSON.stringify(value, null, 2)}\n`;
+  const attemptBytes = jsonBytes({
+    schema: 1,
+    protocolVersion: 2,
+    attemptId: ATTEMPT,
+    taskId: String(task),
+    profile: 'demo',
+    createdAt: '2026-11-30T12:00:00Z',
+    routesDir: config.routesDir,
+    catalogHash: CATALOG_HASH,
+    origin: 'fresh',
+    previousAttemptId: null,
+    recoveryReason: null,
+  });
+  const scope = factoryRuntimeScope({
+    controlRoot: config.factoryControlDir,
+    stateRoot: config.stateDir,
+    profileRoot: config.profilesDir,
+  });
+
+  // Режимы 0o700/0o600/0o400: trusted-ридер требует каталоги без прав группы и прочих,
+  // а sidecar pin читается только как приватный файл 0o600 текущего uid.
+  await mkdir(attemptDir, { recursive: true, mode: 0o700 });
+  await writeFile(path.join(taskRoot, 'protocol.json'), jsonBytes({
+    schema: 1,
+    protocolVersion: 2,
+  }), { mode: 0o400 });
+  await writeFile(path.join(attemptDir, 'attempt.json'), attemptBytes, { mode: 0o400 });
+  await writeFile(path.join(attemptDir, 'attempt.sha256'),
+    `${createHash('sha256').update(attemptBytes).digest('hex')}\n`, { mode: 0o400 });
+  await writeFile(path.join(taskRoot, 'active-attempt.json'), jsonBytes({
+    schema: 1,
+    protocolVersion: 2,
+    taskId: String(task),
+    attemptId: ATTEMPT,
+  }), { mode: 0o400 });
+
+  const pinDir = path.join(config.factoryControlDir, 'server-runtimes', scope);
+
+  await mkdir(pinDir, { recursive: true, mode: 0o700 });
+  await writeFile(path.join(pinDir, `${ATTEMPT}.json`), jsonBytes({
+    format: 1,
+    scope,
+    task: String(task),
+    attempt: ATTEMPT,
+    reservationToken: null,
+    packageId: null,
+    runtimeRoot: root,
+    engineHome: config.factoryHome,
+    engineBin: config.factoryBin,
+    node: process.execPath,
+    protocol: 'route-v2',
+  }), { mode: 0o600 });
+}
 
 /**
  * HTTP-запуск пользуется изолированными тикетами, профилем и подменным движком.
@@ -32,6 +99,16 @@ export async function factoryLaunchFixture(t, {
   // отказ runner preflight — пишет типизированный маркер в launch.log и НЕ создаёт
   // ни реестра, ни демона. Тест снимает флаг между двумя запусками одной задачи.
   preflightFlag = false,
+  // Текст отказа движка вместо маркера preflight: тем же флагом изображаем любой
+  // отказ до реестра (например, 73 «задача уже имеет активную попытку»).
+  refusal = null,
+  // Профиль со слотами: заглушка отдаёт один свободный слот, резервация пишется на диск.
+  withSlots = false,
+  // Захват серверного журнала (pino) для проверки диагностики запуска.
+  captureLogs = false,
+  // Номер задачи, для которого в control-ledger создаётся ОТКРЫТАЯ попытка без реестра:
+  // сценарий ledger-сироты, который в реальности запирает задачу кодом 73.
+  ledgerTask = null,
 } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-launch-runner-'));
   const stateDir = path.join(root, 'state');
@@ -65,6 +142,19 @@ profile_repositories() { printf 'demo\\t${root}/src\\t${root}/work\\n'; }
   const factoryCalls = path.join(root, 'factory.calls');
   const systemdCalls = path.join(root, 'systemd.calls');
   const factoryBin = path.join(binDir, 'factory');
+  const slots = withSlots
+    ? {
+      supported: true,
+      free: [1],
+      used: [],
+    }
+    : {
+      supported: false,
+      reason: 'тест без слотов',
+    };
+  const refusalText = refusal
+    ?? 'runner preflight не пройден: недоступны codex '
+      + '[FACTORY_ERROR=runner_preflight_unavailable RUNNERS=codex]';
 
   await writeFile(factoryBin, `#!/usr/bin/env bash
 printf '%s\\n' "$*" >> "${factoryCalls}"
@@ -73,7 +163,7 @@ case "$1" in
     echo "OK profile=demo catalog=${'b'.repeat(64)} route=feature" \
       "delivery=disabled instrumentation=disabled"
     exit 0 ;;
-  slots) echo '{"supported":false,"reason":"тест без слотов"}'; exit 0 ;;
+  slots) echo '${JSON.stringify(slots)}'; exit 0 ;;
   runners) printf 'claude\\ncodex\\n'; exit 0 ;;
 esac
 exit 0
@@ -101,9 +191,7 @@ done
 # попытки — на диске остаётся только launch.log. Регистрация transient-юнита при этом
 # успешна, поэтому здесь exit 0: провал виден GrigDesk не по коду, а по состоянию.
 if [ -f "${path.join(root, 'preflight-fails')}" ]; then
-  marker="[FACTORY_ERROR=runner_preflight_unavailable RUNNERS=codex]"
-  printf '%s\\n' "runner preflight не пройден: недоступны codex $marker" \\
-    >> "${stateDir}/t$task.launch.log"
+  cat "${path.join(root, 'refusal.txt')}" >> "${stateDir}/t$task.launch.log"
   exit 0
 fi
 # «Живой» оркестратор: '; :' после sleep запрещает bash exec-оптимизацию последней
@@ -134,17 +222,36 @@ exit 0
   // При отказе preflight юнит не живёт, но после снятия флага тот же запуск обязан
   // подтверждаться как обычно — иначе тест повторного старта проверял бы заглушку,
   // а не снятие pending-marker.
-  await writeFile(path.join(binDir, 'systemctl'), preflightFlag
+  await writeFile(path.join(binDir, 'systemctl'), preflightFlag || refusal
     ? `#!/usr/bin/env bash
+if [ "$2" = show ]; then echo 'LoadState=loaded'; echo 'ExecMainStatus=73'; exit 0; fi
 if [ -f "${path.join(root, 'preflight-fails')}" ]; then echo inactive; exit 3; fi
 echo active
 exit 0
 `
     : (unitActive
-      ? '#!/usr/bin/env bash\necho active\nexit 0\n'
-      : '#!/usr/bin/env bash\necho inactive\nexit 3\n'), { mode: 0o755 });
+      ? `#!/usr/bin/env bash
+if [ "$2" = show ]; then echo 'LoadState=loaded'; echo 'ExecMainStatus=0'; exit 0; fi
+if [ -f "${path.join(root, 'unit-state')}" ]; then
+  state="$(cat "${path.join(root, 'unit-state')}")"
+  if [ "$state" = bus-error ]; then echo 'Failed to connect to bus' >&2; exit 1; fi
+  echo "$state"
+  [ "$state" = active ] && exit 0
+  [ "$state" = unknown ] && exit 4
+  exit 3
+fi
+echo active
+exit 0
+`
+      : `#!/usr/bin/env bash
+if [ "$2" = show ]; then echo 'LoadState=not-found'; exit 0; fi
+echo inactive
+exit 3
+`), { mode: 0o755 });
 
-  if (preflightFlag) {
+  await writeFile(path.join(root, 'refusal.txt'), `${refusalText}\n`);
+
+  if (preflightFlag || refusal) {
     await writeFile(path.join(root, 'preflight-fails'), '1\n');
   }
 
@@ -171,7 +278,26 @@ exit 0
         || path.join(stateDir, 'factory-task-sources.json'),
     } : {}),
   };
-  const app = suppliedApp || Fastify({ logger: false });
+
+  if (ledgerTask !== null) {
+    await writeOpenLedgerAttempt(config, root, ledgerTask);
+  }
+  // Журнал по умолчанию выключен; тестам диагностики нужен поток, складывающий строки pino.
+  const logs = [];
+  const app = suppliedApp || Fastify(captureLogs
+    ? {
+      logger: {
+        level: 'info',
+        base: null,
+        timestamp: false,
+        stream: {
+          write(line) {
+            logs.push(JSON.parse(line));
+          },
+        },
+      },
+    }
+    : { logger: false });
   const auth = { internalToken: 'runner-internal-secret', cliToken: 'runner-cli-secret' };
 
   if (withAuth) {
@@ -191,6 +317,12 @@ exit 0
       async readRegistry(id) {
         return { registry: parsePipeline(await readFile(path.join(stateDir, `t${id}.pipeline`), 'utf8')) };
       },
+      // Сирота close/stop читает журнал задачи настоящим trusted-ридером: подменять
+      // состояние ledger в юнит-тесте значило бы проверять не тот код.
+      readOrphanLedger: async (id) => readFactoryOrphanLedger({
+        controlDir: config.factoryControlDir,
+        task: id,
+      }),
       /**
        * Проверяет только дочерний процесс локального тестового движка.
        * Чужой PID не считается подтверждением запуска нужного номера.
@@ -278,5 +410,6 @@ exit 0
     systemdCalls,
     auth,
     factoryState,
+    logs,
   };
 }

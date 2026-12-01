@@ -34,6 +34,7 @@ import { bootstrapNodeVerdict, readNodeVerdicts, stopVerdictOf } from '../lib/fa
 import { stallIsArbitrable } from '../lib/factoryArbiter.ts';
 import {
   readFactoryAttemptLedger,
+  readFactoryOrphanLedger,
   verifyFactoryAttemptEnvironment,
 } from '../lib/factoryAttemptLedger.ts';
 import {
@@ -195,6 +196,17 @@ export class FactoryStateAdapter {
       routesDir: this.routesDir ?? undefined,
       task: String(task),
       registry: projection,
+    });
+  }
+
+  /**
+   * Журнал задачи без проекции реестра: сироте close/stop нужно знать, есть ли
+   * открытая попытка, чтобы погасить её abandon, а не отчитываться пустым ok.
+   */
+  async readOrphanLedger(task: string | number) {
+    return readFactoryOrphanLedger({
+      controlDir: this.controlDir ?? undefined,
+      task: String(task),
     });
   }
 

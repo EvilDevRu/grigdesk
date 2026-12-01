@@ -378,7 +378,10 @@ test('успешная передача без identity сохраняет pendi
   assert.equal(f.descriptorCalls, 1);
 });
 
-test('invalid/runner_preflight_failed после регистрации сохраняет pending', async (t) => {
+test('invalid/runner_preflight_failed с мёртвым юнитом и без реестра снимает pending', async (t) => {
+  // Код отказа сам по себе повтор не разрешает (отдельная проверка в factory-launch-runner),
+  // но мёртвый юнит без реестра доказывает, что запуска не было: маркер снят,
+  // повтор доходит до движка, а не упирается в run_exists до перезапуска сервера.
   const f = await fixture(t, { mode: 'ready', failedUnit: true });
   const first = await f.launch();
   const second = await f.launch();
@@ -386,12 +389,15 @@ test('invalid/runner_preflight_failed после регистрации сохр
   assert.equal(first.status, 500);
   assert.equal(first.body.outcome, 'invalid');
   assert.equal(first.body.error, 'runner_preflight_failed');
-  assert.equal(second.status, 409);
-  assert.equal(second.body.error, 'run_exists');
+  assert.notEqual(second.body.error, 'run_exists', 'мёртвый юнит без реестра — доказанная сирота');
+  assert.equal(second.status, 500, JSON.stringify(second));
+  assert.equal(second.body.error, 'runner_preflight_failed');
   assert.deepEqual(await f.artifacts(), {
     registry: false,
     attempt: false,
     slot: false,
-    registrations: 1,
+    registrations: 2,
   });
+  assert.equal(f.descriptorCalls, 2);
+  assert.equal(f.accessCalls, 2);
 });

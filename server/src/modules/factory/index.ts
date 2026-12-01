@@ -60,6 +60,7 @@ import { questionKey } from '../../../../shared/pipeline/analysisContracts.ts';
 import { DISCUSSION_SECTION_TITLE } from '../../lib/telegram/discussion.ts';
 import {
   hasSlotReservation, reserveSlot, releaseSlot, slotsOverview, SlotsFullError,
+  slotReservationRecord, RESERVATION_TTL_MS,
 } from '../../lib/sandboxSlots.ts';
 import { PROFILE_RE } from '../../lib/profiles.ts';
 import { archivedProjectIds } from '../../lib/projects/archive.ts';
@@ -77,7 +78,8 @@ import {
 } from '../../lib/factoryLaunchContract.ts';
 import {
   confirmRouteResume, logLength, readLogSince,
-  runRouteEngine, runRouteDecision, ROUTE_DECISION_TIMEOUT_MS, spawnRouteEngine, routeUnitActive,
+  runRouteEngine, runRouteDecision, ROUTE_DECISION_TIMEOUT_MS, spawnRouteEngine, routeUnitState,
+  routeUnitExitCode,
   routeFailure, startRegistryIdentity, heldRegistryIdentity, stopRouteOrchestrator,
   routeCheckArgs, routeStartArgs, routeResumeArgs, routeAbandonArgs, routeGateArgs, routeGotoArgs,
   routeFindingsArgs, routeStopCleanupArgs, routeAttemptPlatformCheckArgs,
@@ -121,6 +123,8 @@ interface PreparedLaunch {
   catalogHash: string;
   launchInputs: NormalizedLaunchInputs;
   ticket: RouteTicket;
+  // Что не попало в тикет (например, комментарии трекера): уезжает в ответ запуска.
+  warnings?: string[];
   source?: TaskSourceId;
   sourceContext?: TrackerContext;
   sourceTracker?: TrackerPort | null;
@@ -193,6 +197,8 @@ interface LaunchInspection {
   kind: string;
   identity: Record<string, unknown> | null;
   origin: string | null;
+  // Доказанная сирота: реестра нет, юнит вышел, резервация не свежая — запуск не произошёл.
+  orphan?: boolean;
 }
 
 // Маршруты фабрики адресуются номером задачи, именем профиля, узла или решения —
@@ -362,7 +368,7 @@ async function factoryModule(
   // одного хвоста недостаточно: для такого bootstrap сохраняем process-local fail-closed
   // marker. Следующий start разрешается только после появления проверяемого прогона.
   const taskLaunchTails = new Map<string, Promise<void>>();
-  const taskLaunchPending = new Map<string, { startedAt: number }>();
+  const taskLaunchPending = new Map<string, { systemd: boolean | null }>();
   const taskMutationContext = new AsyncLocalStorage<{ key: string; held: boolean }>();
   let ownershipGeneration = 0;
 
@@ -993,6 +999,9 @@ async function factoryModule(
   // из трекера. Без них конвейер стартует слепее триажа и переспрашивает отвеченное.
   // Уточнения режутся тем же пределом, что и в промпте триажа: описание тикета
   // вмещает на порядок больше, а разный объём у двух читателей — разная постановка.
+  //
+  // Возвращаемое предупреждение уезжает в ответ запуска: секции — не только подарок
+  // агенту, по ним видно, чем запуск стартовал слепым.
   async function ticketSections(id: string, {
     profile = null, title = '', description = '', sourceTracker = tracker, source,
   }: {
@@ -1001,8 +1010,9 @@ async function factoryModule(
     profile?: string | null;
     title?: string;
     description?: string;
-  } = {}) {
+  } = {}): Promise<{ sections: Array<{ title: string; text: string }>; warnings: string[] }> {
     const sections: Array<{ title: string; text: string }> = [];
+    const warnings: string[] = [];
     const clarify = await analyzer.readClarifications(id, { source });
     if (clarify) {
       sections.push({
@@ -1033,7 +1043,32 @@ async function factoryModule(
         text: lines.join('\n').slice(0, 4000),
       });
     }
-    if (sourceTracker && sourceTracker.capabilities?.()?.comments !== false) {
+    // Комментарии трекера — единственный канал, которым ответ человека на вопросы PLAN
+    // доходит до агента нового запуска, поэтому пустая секция обязана быть видимой.
+    // Прежде три ветки молчали: трекер не выбран, comments=false и «драйвер вернул
+    // пусто» — тикет без комментариев выглядел как задача без комментариев. Источник
+    // читается из адресного контекста фасада без сетевого вызова.
+    const commentsSource = sourceTracker?.captureContext?.().trackerId ?? null;
+
+    if (!sourceTracker) {
+      fastify.log.info(
+        {
+          task: id,
+          source: commentsSource,
+          reason: 'no_tracker',
+        },
+        'секция комментариев тикета пуста: трекер задачи не выбран',
+      );
+    } else if (sourceTracker.capabilities?.()?.comments === false) {
+      fastify.log.info(
+        {
+          task: id,
+          source: commentsSource,
+          reason: 'comments_unsupported',
+        },
+        'секция комментариев тикета пуста: драйвер не поддерживает комментарии',
+      );
+    } else {
       try {
         const page = await sourceTracker.taskPageData(id) as { comments?: unknown };
         const comments = (page.comments || []) as Array<{
@@ -1042,16 +1077,37 @@ async function factoryModule(
           author?: unknown;
           time?: unknown;
         }>;
-        const comm = comments
-          .filter((c) => !c.isSystem && c.text)
+        const kept = comments.filter((c) => !c.isSystem && c.text);
+        const comm = kept
           .map((c) => `— ${c.author}${c.time ? ` (${c.time})` : ''}: ${c.text}`)
           .join('\n');
-        if (comm) sections.push({ title: '[Комментарии к задаче из трекера]', text: comm });
+
+        if (comm) {
+          sections.push({ title: '[Комментарии к задаче из трекера]', text: comm });
+        } else {
+          fastify.log.info(
+            {
+              task: id,
+              source: commentsSource,
+              comments: comments.length,
+              kept: 0,
+              reason: comments.length ? 'all_filtered' : 'empty',
+            },
+            'секция комментариев тикета пуста: драйвер не вернул ни одного текста',
+          );
+        }
       } catch (e) {
+        const reason = errorMessage(e);
+
         fastify.log.warn(
-          { task: id, err: errorMessage(e) },
+          {
+            task: id,
+            source: commentsSource,
+            err: reason,
+          },
           'комментарии для тикета не получены — конвейер стартует без них',
         );
+        warnings.push(`комментарии из трекера не получены, агент их не увидит: ${reason}`);
       }
     }
 
@@ -1076,7 +1132,8 @@ async function factoryModule(
         sections.push({ title: DISCUSSION_SECTION_TITLE, text: view.text });
       }
     }
-    return sections;
+
+    return { sections, warnings };
   }
 
   /**
@@ -1216,7 +1273,7 @@ async function factoryModule(
         },
         // Без systemd быстрый выход уже поймал сам spawn (он ждёт код 3 секунды),
         // поэтому здесь остаётся только финальная проверка identity.
-        unitAlive: launch.unit ? () => routeUnitActive(id) : async () => true,
+        unitAlive: launch.unit ? async () => (await routeUnitState(id)) !== 'exited' : async () => true,
         reason: () => readLogSince(stagesLog, from),
       });
 
@@ -1478,6 +1535,7 @@ async function factoryModule(
 
     const stored = path.join(config.ticketsDir, `t${id}.ticket.json`);
     let built;
+    let ticketWarnings: string[] = [];
     if (reuseTicket) {
       // Перезапуск стенда идёт с ТОЙ ЖЕ постановкой. Пересобирать её нельзя: уточнения
       // и комментарии уже вклеены в описание, и второй проход приклеил бы их повторно.
@@ -1500,22 +1558,28 @@ async function factoryModule(
       try {
         const ticketTitle = title;
         const ticketDescription = description;
+        // Порядок как в прежнем объектном литерале: ссылка читается у драйвера ДО
+        // секций. Смена владельца посреди удержанного taskPageData обязана закрыться
+        // 409 по sourceContext, а не превращаться в bad_ticket без ссылки.
+        const ticketUrl = sourceUrl || (await taskSourceUrl(id, sourceTracker));
+        const dynamic = dynamicSections
+          ? await ticketSections(id, {
+            profile,
+            title: ticketTitle,
+            description: ticketDescription,
+            sourceTracker,
+            source: source === undefined ? undefined : launchSource,
+          })
+          : { sections: [], warnings: [] as string[] };
 
+        ticketWarnings = dynamic.warnings;
         built = buildTicket({
           task: id,
           title: ticketTitle,
           description: ticketDescription,
           acceptanceCriteria: Array.isArray(acceptanceCriteria) ? acceptanceCriteria : [],
-          sourceUrl: sourceUrl || (await taskSourceUrl(id, sourceTracker)),
-          sections: dynamicSections
-            ? await ticketSections(id, {
-              profile,
-              title: ticketTitle,
-              description: ticketDescription,
-              sourceTracker,
-              source: source === undefined ? undefined : launchSource,
-            })
-            : [],
+          sourceUrl: ticketUrl,
+          sections: dynamic.sections,
         });
       } catch (e) {
         if (e instanceof TicketError) {
@@ -1537,6 +1601,7 @@ async function factoryModule(
         catalogHash: pinnedCatalogHash,
         launchInputs,
         ticket: built,
+        warnings: ticketWarnings,
         source: launchSource,
         sourceContext: !reuseTicket ? sourceContext : undefined,
         sourceTracker,
@@ -1618,8 +1683,9 @@ async function factoryModule(
     const prepared = preparedResult
       || await preflightRoutePipeline(id, options, { dynamicSections: true });
     if (!prepared.ok) return prepared.result;
+
     const {
-      profile, route: wanted, runnerPrimary, catalogHash, launchInputs, ticket: built,
+      profile, route: wanted, runnerPrimary, catalogHash, launchInputs, ticket: built, warnings,
     } = prepared.value;
 
     // Создание без старта решает только явное поле вызывающего: отсутствие = старт
@@ -1673,7 +1739,9 @@ async function factoryModule(
         prepared.value.sourceTracker?.assertContext?.(prepared.value.sourceContext);
       }
 
-      taskLaunchPending.set(String(id), { startedAt: Date.now() });
+      const pending: { systemd: boolean | null } = { systemd: null };
+
+      taskLaunchPending.set(id, pending);
       launch = await spawnRouteEngine(config, {
         task: id,
         args: routeStartArgs(config, {
@@ -1692,6 +1760,7 @@ async function factoryModule(
           ...((slot.k !== null && slot.source !== 'registry') ? { FACTORY_SB_K: String(slot.k) } : {}),
         },
       });
+      pending.systemd = Boolean(launch.unit);
     } catch (err) {
       if (slot.source === 'new') releaseSlot({ stateDir: config.stateDir, task: id });
       throw err;
@@ -1737,8 +1806,9 @@ async function factoryModule(
     // старту и оставляет быстрый отказ видимым как отказ.
     let launchIdentity = '';
     let launchConfirmations = 0;
+    const confirmDeadline = Date.now() + 10_000;
 
-    for (let i = 0; i < 40; i += 1) {
+    while (Date.now() < confirmDeadline) {
       await pause(250);
       let registry: Registry | null = null;
       try { registry = (await factoryState.readRegistry(id)).registry; } catch { /* реестр ещё пишется */ }
@@ -1763,7 +1833,7 @@ async function factoryModule(
         launchConfirmations = 0;
       }
 
-      const unitExited = launchConfirmations < 4 && launch.unit && !await routeUnitActive(id);
+      const unitExited = launchConfirmations < 4 && launch.unit && (await routeUnitState(id)) === 'exited';
       const shortLaunch = launchConfirmations < 4 && !holdStart && (unitExited || !launch.unit)
         && await confirmedShortGoLaunch(id, registry, identityArgs);
 
@@ -1799,15 +1869,36 @@ async function factoryModule(
             },
             gitRefresh,
             slot: slotInfo,
+            ...(warnings?.length ? { warnings } : {}),
           },
         };
       }
       // Hold-юнит завершается штатно: мёртвый юнит с полной held-identity — не отказ,
       // а нормальный путь к подтверждению. Без identity быстрый выход = отказ создания.
       if (unitExited && !(holdStart && identity)) {
-        if (slot.source === 'new') releaseSlot({ stateDir: config.stateDir, task: id });
         const tail = await readLogSince(launch.logFile, launch.logOffset, { lines: 10, limit: 2000 });
         const failure = routeFailure(tail);
+        const rc = await routeUnitExitCode(id);
+
+        // Юнит умер, не подтвердив identity: движок доказуемо не дошёл до видимого
+        // прогона, поэтому повторный запуск разрешён сразу. Прежде здесь снималась
+        // только новая резервация, а маркер жил до перезапуска сервера — каждый
+        // следующий launch отвечал run_exists, хотя реестра не было (30.11.2026:
+        // отказ 73 «задача уже имеет активную попытку» запер задачу #1022).
+        releaseSlot({ stateDir: config.stateDir, task: id });
+        taskLaunchPending.delete(String(id));
+        fastify.log.warn(
+          {
+            task: id,
+            rc,
+            failure: failure?.error ?? null,
+            registry: Boolean(registry),
+            tail,
+            markerCleared: true,
+          },
+          'юнит запуска конвейера вышел до подтверждения identity — прогон не стартовал, маркер снят',
+        );
+
         if (failure?.error === 'catalog_changed') {
           return {
             status: 409,
@@ -1824,6 +1915,7 @@ async function factoryModule(
         };
       }
     }
+
     return {
       status: null,
       body: {
@@ -1832,6 +1924,7 @@ async function factoryModule(
         route: wanted,
         gitRefresh,
         slot: slotInfo,
+        ...(warnings?.length ? { warnings } : {}),
         note: holdStart
           ? 'конвейер ещё создаётся — статус появится в карточке'
           : 'демон не подтвердил PID за 10с — проверь конвейер',
@@ -1888,9 +1981,176 @@ async function factoryModule(
   }
 
   /**
+   * Признак остановленной сироты, когда реестра уже нет: юнит не жив, свежей резервации
+   * нет и Darwin не держит передачу. Движок отказал или умер до записи реестра, поэтому
+   * останавливать и закрывать нечего. Окно bootstrap профиля — срок жизни резервации
+   * (RESERVATION_TTL_MS в sandboxSlots): пока она свежая, юнит мог ещё не
+   * зарегистрироваться, и запуск считают идущим. Осиротевшую резервацию снимаем здесь же.
+   */
+  async function orphanWithoutRegistry(id: string): Promise<boolean> {
+    const pending = taskLaunchPending.get(id);
+
+    if (pending && pending.systemd !== true) {
+      return false;
+    }
+
+    if (await pendingDarwinLaunch(id)) {
+      return false;
+    }
+    if ((await routeUnitState(id)) !== 'exited') {
+      return false;
+    }
+
+    const reservation = { stateDir: config.stateDir, task: id };
+
+    // Во время ожидания systemd мог начаться новый запуск из другого запроса.
+    if (taskLaunchPending.get(id) !== pending || hasSlotReservation(reservation)) {
+      return false;
+    }
+
+    releaseSlot(reservation);
+    taskLaunchPending.delete(String(id));
+    fastify.log.info(
+      { task: id, markerCleared: true },
+      'остановленная сирота запуска: реестра нет, юнит вышел — резервация слота снята',
+    );
+
+    return true;
+  }
+
+  // Формы разрешения сироты: released — сняты резервация и pending той же эпохи;
+  // closed — ledger-попытка погашена abandon; refusal — явный отказ с ledgerOpen.
+  type OrphanResolution =
+    | { kind: 'proceed' }
+    | { kind: 'released' }
+    | { kind: 'closed'; attempt: string }
+    | {
+      kind: 'refusal';
+      status: number;
+      body: Record<string, unknown>;
+    };
+
+  /** Снимает осиротевшую резервацию слота и pending-маркер той же эпохи запуска. */
+  function releaseOrphanReservation(id: string): void {
+    releaseSlot({ stateDir: config.stateDir, task: id });
+    taskLaunchPending.delete(String(id));
+    fastify.log.info(
+      { task: id, markerCleared: true },
+      'остановленная сирота запуска: реестра нет, юнит вышел — резервация слота снята',
+    );
+  }
+
+  /**
+   * Честное разрешение сироты для close/stop без реестра. Сирота признаётся только
+   * когда у задачи РЕАЛЬНО что-то было: открытая попытка в control-ledger, pending-маркер
+   * той же эпохи или резервация слота на диске. Открытую попытку гасит штатный abandon —
+   * тот же путь вызова движка, что у обычного close: иначе следующий launch получает 73
+   * «попытка уже активна» и задача запирается. Порча журнала или отказ abandon запрещают
+   * чистый ok (ledgerOpen и причина уходят в карточку); «никогда не запускалась»
+   * отвечает 404 как в базе.
+   */
+  async function resolveOrphanLifecycle(id: string): Promise<OrphanResolution> {
+    // Сирота — только задача БЕЗ реестра. Существующий реестр и ошибка его чтения
+    // идут обычным lifecycle-путём: managedRegistry сам ответит 404 или fail-closed.
+    try {
+      await factoryState.readRegistry(id);
+
+      return { kind: 'proceed' };
+    } catch (error) {
+      if (!registryIsMissing(error)) {
+        return { kind: 'proceed' };
+      }
+    }
+
+    const pending = taskLaunchPending.get(id);
+
+    // Живой detached-запуск и Darwin-передача — не сирота: у хода есть владелец.
+    if (pending && pending.systemd !== true) {
+      return { kind: 'proceed' };
+    }
+    if (await pendingDarwinLaunch(id)) {
+      return { kind: 'proceed' };
+    }
+    if ((await routeUnitState(id)) !== 'exited') {
+      return { kind: 'proceed' };
+    }
+
+    // Открытая попытка держит следующий запуск кодом 73, поэтому ищется раньше
+    // резервации: гасить её нужно даже при чистой записи слота на диске.
+    const ledger = typeof factoryState.readOrphanLedger === 'function'
+      ? await factoryState.readOrphanLedger(id).catch((error: Error) => error)
+      : null;
+
+    if (ledger instanceof Error) {
+      return {
+        kind: 'refusal',
+        status: 409,
+        body: {
+          error: 'attempt_integrity_failed',
+          ledgerOpen: true,
+          message: `Control-ledger задачи не читается: ${errorMessage(ledger)}. `
+            + 'Ответ «закрыто» без погашения попытки запрещён.',
+        },
+      };
+    }
+
+    if (ledger && ledger.state === 'open') {
+      const done = await runRouteDecision(config, routeAbandonArgs(config, {
+        task: id,
+        profile: ledger.profile,
+        attempt: ledger.attempt,
+        reason: 'задача закрыта из GrigDesk',
+      }));
+
+      // Код 73 также возвращается при занятом оркестраторе; повтор разрешён только
+      // после успешного abandon — как у обычного close с реестром.
+      if (!done.ok) {
+        return {
+          kind: 'refusal',
+          status: 409,
+          body: { ...darwinDecisionFailure(done, 'abandon_failed'), ledgerOpen: true },
+        };
+      }
+
+      releaseOrphanReservation(id);
+      fastify.log.info(
+        {
+          task: id,
+          attempt: ledger.attempt,
+          ledgerAbandoned: true,
+        },
+        'сирота запуска: открытая попытка control-ledger погашена штатным abandon',
+      );
+
+      return { kind: 'closed', attempt: ledger.attempt };
+    }
+
+    // Открытой попытки нет. Отвечаем ok только при реальном следе запуска: pending
+    // той же эпохи или запись резервации. Свежая резервация — окно bootstrap, юнит
+    // мог ещё не зарегистрироваться; неизвестно откуда взявшаяся задача — 404.
+    if (taskLaunchPending.get(id) !== pending) {
+      return { kind: 'proceed' };
+    }
+
+    const reservation = slotReservationRecord({ stateDir: config.stateDir, task: id });
+
+    if (reservation && Date.now() - (reservation.at || 0) < RESERVATION_TTL_MS) {
+      return { kind: 'proceed' };
+    }
+    if (!reservation && !pending) {
+      return { kind: 'proceed' };
+    }
+
+    releaseOrphanReservation(id);
+
+    return { kind: 'released' };
+  }
+
+  /**
    * Exact inspector очереди. Registry без подтверждённого ledger и промежуток между
    * slot reservation/unit registration и полным pin — bootstrap, а не доказательство
-   * отсутствия запуска.
+   * отсутствия запуска. Живость юнита проверяется всегда: мёртвый юнит со старой
+   * резервацией — доказанная сирота, а не вечный bootstrap.
    */
   async function inspectLaunchState(id: string): Promise<LaunchInspection> {
     if (typeof opts.inspectLaunchState === 'function') {
@@ -1903,13 +2163,18 @@ async function factoryModule(
         throw new Error('Реестр запуска временно недоступен; отсутствие прогона не доказано.');
       }
     }
-    if (!registry) {
-      const reserved = hasSlotReservation({ stateDir: config.stateDir, task: id });
-      const unit = reserved ? false : await routeUnitActive(id);
 
-      return failClosedPendingInspection(id, reserved || unit
-        ? bootstrapInspection
-        : { kind: 'absent', identity: null, origin: null });
+    if (!registry) {
+      if (await orphanWithoutRegistry(id)) {
+        return {
+          kind: 'absent',
+          identity: null,
+          origin: null,
+          orphan: true,
+        };
+      }
+
+      return bootstrapInspection;
     }
     if (!hasRouteProjectionIdentity(registry)
         || typeof factoryState.readTrustedAttempt !== 'function') {
@@ -2150,7 +2415,10 @@ async function factoryModule(
     if (taskLaunchPending.has(String(id))) {
       let inspection = null;
       try { inspection = await inspectLaunchState(id); } catch { /* marker остаётся fail-closed */ }
-      if (inspection && ['active', 'stopped', 'terminal'].includes(inspection.kind)) {
+      // absent приходит только от доказанной сироты (мёртвый юнит без реестра): запуска
+      // не было, и повтор разрешён. Подмена инспектора такой ответ не выдаёт — она
+      // проходит fail-closed обёртку и превращает absent в bootstrap.
+      if (inspection && ['absent', 'active', 'stopped', 'terminal'].includes(inspection.kind)) {
         taskLaunchPending.delete(String(id));
       } else {
         return {
@@ -3363,6 +3631,25 @@ async function factoryModule(
     if (!id) return reply.code(400).send({ error: 'bad_task_id' });
 
     return withTaskLaunchLock(id, async () => {
+      // Сирота без реестра отвечает по честному правилу: открытая попытка ledger гасится
+      // штатным abandon, осиротевшая резервация снимается, а задача без следов запуска
+      // остаётся not_found — из-за неё мёртвый запуск когда-то не уходил с экрана.
+      const orphan = await resolveOrphanLifecycle(id);
+
+      if (orphan.kind === 'refusal') {
+        return reply.code(orphan.status).send(orphan.body);
+      }
+      if (orphan.kind === 'released' || orphan.kind === 'closed') {
+        return {
+          ok: true,
+          archived: [],
+          branch: null,
+          branches: [],
+          attempt: orphan.kind === 'closed' ? 'abandoned' : null,
+          orphan: true,
+        };
+      }
+
       const lifecycle = await managedLifecycle(id, reply);
       if (!lifecycle) return reply;
       const { registry, trusted, env, sandbox } = lifecycle;
@@ -3624,6 +3911,20 @@ async function factoryModule(
       }
 
       return stop;
+    }
+
+    // Остановленная сирота без реестра: останавливать нечего, но контракт ответа держит
+    // строгий декодер выхода приложения — ровно ключи ok,outcome и outcome not_running.
+    const orphan = await resolveOrphanLifecycle(id);
+
+    if (orphan.kind === 'refusal') {
+      return reply.code(orphan.status).send(orphan.body);
+    }
+    if (orphan.kind === 'released' || orphan.kind === 'closed') {
+      return {
+        ok: true,
+        outcome: 'not_running',
+      };
     }
 
     const managed = await managedRegistry(id, reply);

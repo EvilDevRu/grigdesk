@@ -2,6 +2,7 @@ import { trackerMetadata } from './helpers/trackerCard.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileTaskModal } from './helpers/task-modal.js';
+import { decodeTaskLaunchResult } from '../../web/src/shared/boardContracts.ts';
 
 process.env.NODE_ENV = 'test';
 
@@ -171,6 +172,24 @@ test('включённый автостарт не добавляет поле: 
   await submitLaunch(harness);
   assert.equal(harness.launchCalls.length, 1);
   assert.equal('autoStart' in harness.launchCalls[0][1], false);
+});
+
+test('карточка показывает предупреждение рядом с подтверждением успешного запуска', async (t) => {
+  const warning = 'Комментарии трекера не получены, агент их не увидит';
+  const harness = await mountLaunchForm(t, {
+    launch: async (_id, payload) => decodeTaskLaunchResult({
+      outcome: 'launched',
+      profile: payload.profile,
+      route: payload.route,
+      warnings: [warning],
+    }),
+  });
+
+  await submitLaunch(harness);
+
+  assert.equal(harness.launchCalls.length, 1);
+  assert.match(harness.wrapper.get('.lmsg').text(), /Запущено/u);
+  assert.equal(harness.wrapper.get('.ui-inline-message--warning').text(), warning);
 });
 
 test('отсутствующая настройка не меняет прежнего запуска', async (t) => {

@@ -17,6 +17,7 @@ function uiFacadeStub(prefix, { stubDialog = false } = {}) {
     ['UiFilePicker', 'src/components/composites/UiFilePicker.vue'],
     ['UiFormActions', 'src/components/composites/UiFormActions.vue'],
     ['UiIconButton', 'src/components/primitives/UiIconButton.vue'],
+    ['UiInlineMessage', 'src/components/feedback/UiInlineMessage.vue'],
     ['UiInput', 'src/components/primitives/UiInput.vue'],
     ['UiPaneHeader', 'src/components/composites/UiPaneHeader.vue'],
     ['UiSelect', 'src/components/primitives/UiSelect.vue'],

@@ -19,6 +19,17 @@ The Go factory uses the same attempt, route and accepted results.
 
 To end that attempt, select Close task in its card. If it has a running stand of its own,
 select Tear down environment. The Go factory closes the attempt using its pinned route and keeps its history.
+
+If a launch died before its card appeared — the engine refused or the unit exited without
+recording the run — the next launch of the same task is not blocked by “the previous launch
+is not confirmed yet”. Close task / Stop help only where the launch left a trace: an orphaned
+reservation is released, and an open attempt in the engine ledger is closed by the standard
+abandon. A task that never launched answers “not found”. The
+outcome is written to the server log with the unit exit code; no server restart is needed.
+GrigDesk holds a repeat launch while it cannot verify the unit state.
+The task card shows warnings alongside the launch confirmation. A tracker warning about
+missing comments means the agent received the ticket without them.
+
 1. Open the launch form and check project, route, triage, working copies and proposed settings.
 2. Confirm and open Pipelines. Choose the attempt card.
 3. Follow the current stage: blue runs, green passed, yellow awaits a human, red failed.

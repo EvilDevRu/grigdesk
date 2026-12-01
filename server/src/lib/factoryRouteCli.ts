@@ -955,11 +955,52 @@ export async function stopRouteOrchestrator({
   return { ok: true, outcome: 'stopped' };
 }
 
-/** Жив ли юнит прогона. `--collect` убирает мёртвый юнит, поэтому «не активен» = вышел. */
-export function routeUnitActive(task: string | number): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
-    execFile('systemctl', ['--user', 'is-active', routeUnitName(task)], { timeout: 5000 }, (err, stdout) => {
-      resolve(String(stdout || '').trim() === 'active');
+/**
+ * Различает завершившийся юнит, переходные состояния и отказ опроса.
+ * Исчезновение юнита после collect подтверждается статусом отсутствующего юнита.
+ */
+export function routeUnitState(task: string | number): Promise<'live' | 'exited' | 'unknown'> {
+  return new Promise((resolve) => {
+    const args = ['--user', 'is-active', routeUnitName(task)];
+
+    execFile('systemctl', args, { timeout: 5000 }, (error, stdout) => {
+      const state = stdout.trim();
+      const rc = error?.code ?? 0;
+
+      if ((rc === 3 && (state === 'inactive' || state === 'failed'))
+        || (rc === 4 && state === 'unknown')) {
+        resolve('exited');
+      } else if ((rc === 0 && (state === 'active' || state === 'reloading'))
+        || (rc === 3 && ['activating', 'deactivating', 'maintenance', 'refreshing'].includes(state))) {
+        resolve('live');
+      } else {
+        resolve('unknown');
+      }
+    });
+  });
+}
+
+/**
+ * Код выхода юнита прогона — пока systemd не собрал его после завершения (`--collect`).
+ * Собранный юнит читается как not-found: это честное «код неизвестен», а не ноль.
+ * Без systemd (Windows, detached-запуск) ответ тот же — null; journal хранит код дальше.
+ */
+export function routeUnitExitCode(task: string | number): Promise<number | null> {
+  return new Promise<number | null>((resolve) => {
+    const args = ['--user', 'show', routeUnitName(task), '-p', 'LoadState', '-p', 'ExecMainStatus'];
+
+    execFile('systemctl', args, { timeout: 5000 }, (err, stdout) => {
+      if (err) {
+        resolve(null);
+
+        return;
+      }
+
+      const fields = Object.fromEntries(String(stdout || '').split('\n').filter(Boolean)
+        .map((line) => line.split('=', 2) as [string, string]));
+      const status = fields.ExecMainStatus ?? '';
+
+      resolve(fields.LoadState === 'loaded' && /^\d+$/.test(status) ? Number(status) : null);
     });
   });
 }

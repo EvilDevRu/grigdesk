@@ -1953,6 +1953,14 @@ ${STATE_DIR}/archive/t<TASK>.pipeline
 Все multi-key updates выполняются под task lock. Readers должны читать последний canonical
 key; writers не должны использовать ad-hoc `sed` вне storage API.
 
+Правило archive lookup принадлежит только чтению (`worktime`, `debug`): при отсутствии
+активного файла читается архивный. `projectionWriter.write` читает и публикует только
+активный `t<TASK>.pipeline`: архивный файл — замороженный след прежней попытки и не
+отдаёт свои поля новой. Прежняя запись в найденный путь после `sandbox/retry` (сервер
+перенёс старую витрину в archive) всю попытку писала в archive, активный файл не рождался,
+и сервер держал fail-closed маркер запуска. Проверка —
+`TestProjectionWriteNeverTargetsArchive` (`internal/state`).
+
 Основной route не архивирует реестр. `bin/factory` доводит хвост маршрута (`ship`, если
 маршрут публикует; иначе попытку завершают сами ворота приёмки), проверяет terminal status и
 только после этого переносит карточку в archive. Ошибка хвоста оставляет active registry для

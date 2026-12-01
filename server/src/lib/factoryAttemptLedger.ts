@@ -573,19 +573,24 @@ export async function readFactoryAttemptLedger({ controlDir, stateDir, routesDir
 
   const attempt = registry.ATTEMPT_ID ?? '';
   const canonicalControl = await fs.realpath(controlDir).catch(() => fail('control root: missing'));
-  if (canonicalControl !== path.resolve(controlDir)) fail('control root: non-canonical path');
+
+  if (canonicalControl !== path.resolve(controlDir)) {
+    fail('control root: non-canonical path');
+  }
   if (stateDir) {
     const canonicalState = await fs.realpath(stateDir).catch(() => fail('state root: missing'));
     const nested = (parent: string, child: string) => (
       !path.isAbsolute(path.relative(parent, child))
       && path.relative(parent, child) !== '..' && !path.relative(parent, child).startsWith(`..${path.sep}`)
     );
+
     if (nested(canonicalControl, canonicalState) || nested(canonicalState, canonicalControl)) {
       fail('trusted control and provider-writable state overlap');
     }
   }
   const taskRoot = path.join(controlDir, 'protocol-v2', 'tasks', `t${task}`);
   const attemptDir = path.join(taskRoot, 'attempts', attempt);
+
   for (const [dir, label] of [
     [controlDir, 'control root'],
     [path.join(controlDir, 'protocol-v2'), 'protocol root'],
@@ -594,14 +599,20 @@ export async function readFactoryAttemptLedger({ controlDir, stateDir, routesDir
     [path.join(taskRoot, 'attempts'), 'attempts root'],
     [attemptDir, 'attempt ledger'],
     [path.join(attemptDir, 'artifacts'), 'attempt artifacts'],
-  ] as const) await trustedDirectory(dir, label);
+  ] as const) {
+    await trustedDirectory(dir, label);
+  }
 
   const { value: protocol } = await regularJson<{ schema?: number; protocolVersion?: number }>(
     path.join(taskRoot, 'protocol.json'),
     'protocol',
   );
+
   exactKeys(protocol, ['schema', 'protocolVersion'], 'protocol');
-  if (protocol.schema !== 1 || protocol.protocolVersion !== 2) fail('protocol: incompatible');
+
+  if (protocol.schema !== 1 || protocol.protocolVersion !== 2) {
+    fail('protocol: incompatible');
+  }
 
   const attemptState = await checkedJson<AttemptRecord>(
     path.join(attemptDir, 'attempt.json'),
@@ -729,6 +740,142 @@ export async function readFactoryAttemptLedger({ controlDir, stateDir, routesDir
     stageIdentity,
     bootstrapStop,
     ...contract,
+  };
+}
+
+// Состояние журнала задачи без проекции реестра: сироте close/stop нужно различать
+// «открытую попытку» (обязан погасить abandon) от «никогда не запускалась» (404).
+export type FactoryOrphanLedger =
+  | { state: 'none' }
+  | {
+    state: 'open';
+    attempt: string;
+    profile: string;
+    catalogHash: string;
+    routesDir: string;
+  };
+
+/**
+ * Читает активную попытку доверенного журнала без проекции реестра. Движок создаёт
+ * active-attempt.json до проекции и снимает его одновременно с terminal-записью,
+ * поэтому его наличие доказывает открытую попытку, а отсутствие — «гасить нечего».
+ * Отсутствие корня задачи — тоже «ничего не было»; порча журнала — ошибка целостности.
+ */
+export async function readFactoryOrphanLedger({ controlDir, task }: {
+  controlDir?: string;
+  task: string | number;
+}): Promise<FactoryOrphanLedger> {
+  task = String(task);
+
+  if (!TASK_RE.test(task) || !controlDir || !path.isAbsolute(controlDir)) {
+    fail('trusted ledger is not configured');
+  }
+  // Отсутствующий control-корень — журнал никогда не создавался: «ничего не было»,
+  // а не порча. Прочие отказы realpath остаются ошибкой целостности.
+  const canonicalControl = await fs.realpath(controlDir).catch((error) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null;
+    }
+
+    return fail('control root: unavailable');
+  });
+
+  if (canonicalControl === null) {
+    return { state: 'none' };
+  }
+  if (canonicalControl !== path.resolve(controlDir)) {
+    fail('control root: non-canonical path');
+  }
+
+  const taskRoot = path.join(controlDir, 'protocol-v2', 'tasks', `t${task}`);
+
+  let rootStat: Stats | null = null;
+
+  try {
+    rootStat = await fs.lstat(taskRoot);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { state: 'none' };
+    }
+
+    throw error;
+  }
+
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink() || (rootStat.mode & 0o022) !== 0) {
+    fail('task ledger: protected directory required');
+  }
+
+  for (const [dir, label] of [
+    [controlDir, 'control root'],
+    [path.join(controlDir, 'protocol-v2'), 'protocol root'],
+    [path.join(controlDir, 'protocol-v2', 'tasks'), 'tasks root'],
+    [taskRoot, 'task ledger'],
+    [path.join(taskRoot, 'attempts'), 'attempts root'],
+  ] as const) {
+    await trustedDirectory(dir, label);
+  }
+
+  const { value: protocol } = await regularJson<{ schema?: number; protocolVersion?: number }>(
+    path.join(taskRoot, 'protocol.json'),
+    'protocol',
+  );
+
+  exactKeys(protocol, ['schema', 'protocolVersion'], 'protocol');
+
+  if (protocol.schema !== 1 || protocol.protocolVersion !== 2) {
+    fail('protocol: incompatible');
+  }
+
+  // Указатель активной попытки обязателен: без него открытой попытки нет, а
+  // перечислять каталог attempts и угадывать попытку было бы небезопасно.
+  const activeFile = path.join(taskRoot, 'active-attempt.json');
+
+  if (!(await fs.lstat(activeFile).then(() => true, () => false))) {
+    return { state: 'none' };
+  }
+
+  const { value: active } = await regularJson<{
+    schema?: number;
+    protocolVersion?: number;
+    taskId?: string;
+    attemptId?: string;
+  }>(activeFile, 'active attempt');
+
+  exactKeys(active, ['schema', 'protocolVersion', 'taskId', 'attemptId'], 'active attempt');
+
+  if (active.schema !== 1 || active.protocolVersion !== 2 || active.taskId !== task
+      || !ATTEMPT_RE.test(active.attemptId || '')) {
+    fail('active attempt: identity mismatch');
+  }
+
+  const attempt = active.attemptId ?? '';
+  const attemptDir = path.join(taskRoot, 'attempts', attempt);
+
+  await trustedDirectory(attemptDir, 'attempt ledger');
+
+  const attemptState = await checkedJson<AttemptRecord>(
+    path.join(attemptDir, 'attempt.json'),
+    path.join(attemptDir, 'attempt.sha256'),
+    'attempt',
+  );
+
+  validateAttempt(attemptState, task, attempt);
+
+  // Открытая попытка с terminal-записью противоречит движку: active снимается при закрытии.
+  const terminalRecord = await contentAddressedJson<TerminalRecord>(
+    attemptDir, 'terminal', { required: false },
+  );
+
+  if (terminalRecord) {
+    fail('orphan ledger: active attempt already has terminal record');
+  }
+
+  return {
+    state: 'open',
+    attempt,
+    profile: attemptState.profile || '',
+    catalogHash: attemptState.catalogHash || '',
+    routesDir: attemptState.routesDir || '',
   };
 }
 

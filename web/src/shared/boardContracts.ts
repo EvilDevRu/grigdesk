@@ -125,6 +125,7 @@ export interface TaskLaunchResult {
   route?: string;
   attempt?: string;
   note?: string;
+  warnings?: string[];
 }
 
 export interface BoardChart {
@@ -453,7 +454,9 @@ export function decodeTaskLaunchOptions(value: unknown): TaskLaunchOptions {
  */
 export function decodeTaskLaunchResult(value: unknown): TaskLaunchResult {
   if (!isRecord(value) || !['outcome', 'profile', 'route', 'attempt', 'note']
-    .every((key) => value[key] == null || typeof value[key] === 'string')) {
+    .every((key) => value[key] == null || typeof value[key] === 'string')
+    || (value.warnings != null && (!Array.isArray(value.warnings)
+      || value.warnings.some((warning) => typeof warning !== 'string')))) {
     throw new Error(t('core.invalidTaskDetails'));
   }
 
