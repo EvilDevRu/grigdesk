@@ -22,13 +22,15 @@ func Validate(command string, values map[string]string, value any) error {
 				return prelude(value)
 			}
 		}
-		return cursor(value, values)
+		return cursor(value, values, false)
 	case "bootstrap-answer":
 		return bootstrap(value)
+	case "goto":
+		return cursor(value, values, true)
 	case "runner-set":
 		return runnerSettings(value, values["task"])
 	default:
-		return cursor(value, values)
+		return cursor(value, values, false)
 	}
 }
 
@@ -71,7 +73,7 @@ func launch(value any) error {
 
 // cursor проверяет условия управления без подмены снимка после конфликта.
 // Документальное основание сравнивается на сервере по прочитанному хешу.
-func cursor(value any, values map[string]string) error {
+func cursor(value any, values map[string]string, optionalComment bool) error {
 	row, err := Exact(value, "expectedMobile", "comment expectedBasis")
 	if err != nil {
 		return err
@@ -80,7 +82,11 @@ func cursor(value any, values map[string]string) error {
 		return err
 	}
 	comment, hasComment := row["comment"]
-	if values["key"] != "" && (values["decision"] != "approve" || hasComment) && !InputText(comment, 20000) {
+	requireText := values["key"] != "" && (values["decision"] != "approve" || hasComment)
+	if optionalComment && (!hasComment || comment == "") {
+		requireText = false
+	}
+	if requireText && !InputText(comment, 20000) {
 		return Usage("Текст пуст, слишком длинный или повреждён.")
 	}
 	if snapshot, exists := row["expectedBasis"]; exists {

@@ -42,7 +42,7 @@ expectedCatalogHash. Пагинацию arbiter-show продолжает выз
 - `pipeline stop <task>` и `pipeline resume <task>`: expectedMobile из state;
   до основного cursor — expectedPrelude из prelude-state. Он содержит profile,attempt,orchPid,
   bootstrap:null либо {visitId,stopHash,state,decisionHash}; два вида identity не смешиваются.
-- `pipeline goto <task> <KEY>`: expectedMobile,comment.
+- `pipeline goto <task> <KEY>`: expectedMobile и необязательный comment. Для командного узла опустите comment или передайте пустую строку.
 - `pipeline gate <task> <GATE_KEY> <approve|reject>`: expectedMobile,comment при reject;
   optional expectedBasis={name,hash} для plan/report/diag.
 - `pipeline runner-set <task>`: StageRunnerApply из настроек этапа, включая expectedRevision,

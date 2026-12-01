@@ -15,6 +15,7 @@ import {
   decodeStageIdentity,
   sameStop,
 } from '../../../shared/pipeline/arbiterConversation.ts';
+import { EMPTY_HUMAN_REWIND_REASON } from './factoryRouteCli.ts';
 import type {
   ArbiterCapabilities,
   ArbiterConversation,
@@ -167,8 +168,11 @@ function decodeDocument(value: unknown): ArbiterConversation {
       decodeStageIdentity(receipt.originalStage);
       arbiterText(receipt.reason, ARBITER_LIMITS.instruction);
 
+      const commandReason = operation.action?.kind === 'retry_command'
+        && receipt.reason === EMPTY_HUMAN_REWIND_REASON;
+
       if (!operation.action || receipt.targetNode !== operation.action.targetNode
-        || receipt.reason !== operation.reason
+        || (receipt.reason !== operation.reason && !commandReason)
         || receipt.originalStage.sequence !== operation.originalStage?.sequence
         || receipt.originalStage.headEventHash !== operation.originalStage.headEventHash
         || receipt.stage.sequence !== receipt.originalStage.sequence + 1) {

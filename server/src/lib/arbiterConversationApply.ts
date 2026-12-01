@@ -1,4 +1,5 @@
 import {
+  ARBITER_LIMITS,
   ArbiterConversationError,
   decodeStageIdentity,
 } from '../../../shared/pipeline/arbiterConversation.ts';
@@ -10,6 +11,9 @@ import type {
   StageIdentity,
   StopIdentity,
 } from '../../../shared/pipeline/arbiterConversation.ts';
+import { errorText } from '../../../shared/lib/errors.ts';
+import { EMPTY_HUMAN_REWIND_REASON } from './factoryRouteCli.ts';
+import type { RouteEngineResult } from './factoryRouteCli.ts';
 import { readFactoryStageEvents } from './factoryAttemptLedger.ts';
 import type { readFactoryAttemptLedger, FactoryStageEvent } from './factoryAttemptLedger.ts';
 import { addRunnerMessage } from './arbiterConversationRunner.ts';
@@ -32,10 +36,14 @@ interface ApplyDeps {
     action: ArbiterAction,
     reason: string,
     expected: StageIdentity
-  ) => Promise<unknown>;
+  ) => Promise<Pick<RouteEngineResult, 'ok' | 'message'> | void>;
   resume: (trusted: Trusted) => Promise<{ ok: boolean; message?: string }>;
   running: (trusted: Trusted, receipt: ApplyReceipt) => Promise<boolean>;
   handoff?: (task: string) => () => void;
+}
+
+function rewindReason(operation: ArbiterOperation): string {
+  return operation.action?.kind === 'retry_command' ? EMPTY_HUMAN_REWIND_REASON : operation.reason!;
 }
 
 /**
@@ -48,7 +56,7 @@ function matchesApplyEvent(event: FactoryStageEvent | undefined, operation: Arbi
     && event.previousEventHash === operation.originalStage!.headEventHash
     && event.node === operation.action?.targetNode
     && event.action.rewind === operation.action.targetNode
-    && event.reason === operation.reason
+    && event.reason === (operation.receipt?.reason ?? rewindReason(operation))
     && (event.actor ?? 'human') === 'human');
 }
 
@@ -67,13 +75,23 @@ export class ArbiterConversationApply {
     const doneHandoff = this.deps.handoff?.(doc.identity.task);
 
     try {
+      let gotoError = '';
+
       try {
-        await this.deps.goto(doc.identity, operation.action!, operation.reason!, operation.originalStage!);
-      } catch {
-        // Потерянный ответ не доказывает отсутствия записи: ниже обязательная сверка.
+        const result = await this.deps.goto(
+          doc.identity, operation.action!, rewindReason(operation), operation.originalStage!
+        );
+
+        if (result && !result.ok) {
+          gotoError = result.message;
+        }
+      } catch (error) {
+        gotoError = errorText(error);
       }
 
-      const receipt = await this.reconcile(doc, operation);
+      const detail = gotoError.replace(/[\u0000\u0008\u000b\u000c]/gu, ' ')
+        .trim().slice(0, ARBITER_LIMITS.summary);
+      const receipt = await this.reconcile(doc, operation, detail);
 
       if (receipt) {
         await this.resumeAccepted(doc, operation.id);
@@ -100,7 +118,7 @@ export class ArbiterConversationApply {
    * Сверяет reason, actor, target и previousEventHash события sequence+1.
    * Более поздние корректные события сохраняют доказательство уже принятого решения.
    */
-  private async reconcile(doc: ArbiterConversation, operation: ArbiterOperation) {
+  private async reconcile(doc: ArbiterConversation, operation: ArbiterOperation, gotoError = '') {
     let receipt: ApplyReceipt | null = null;
     let superseded = false;
 
@@ -132,7 +150,8 @@ export class ArbiterConversationApply {
     const previous = latestDoc?.operations.find((row) => row.id === operation.id);
     const outcome = receipt ? 'accepted' : superseded ? 'failed' : 'unknown';
 
-    if (previous?.outcome === outcome && (outcome !== 'accepted' || previous.receipt)) {
+    if (previous?.outcome === outcome && (outcome !== 'accepted' || previous.receipt)
+      && (!gotoError || previous.error === gotoError)) {
       return receipt;
     }
 
@@ -142,6 +161,7 @@ export class ArbiterConversationApply {
       saved.updatedAt = new Date().toISOString();
 
       if (receipt) {
+        delete saved.error;
         saved.receipt = receipt;
         saved.outcome = 'accepted';
         saved.observation = 'waiting';
@@ -150,13 +170,16 @@ export class ArbiterConversationApply {
           'Указание принято и записано. Результат этапа ещё ожидается; можно продолжить запуск.', saved.id);
       } else {
         saved.outcome = superseded ? 'failed' : 'unknown';
-        saved.error = superseded ? 'stale_stop' : 'acceptance_unknown';
+        saved.error = gotoError || (superseded ? 'stale_stop' : 'acceptance_unknown');
         latest.state = superseded ? 'stale' : 'interrupted';
-        addRunnerMessage(latest, 'system', superseded
+
+        const message = superseded
           ? 'Конвейер уже изменился; это указание не подтверждено. Откройте текущую остановку.'
-          : ("Не удалось подтвердить, принято ли решение. Проверьте состояние; применение " +
-            "и запуск пока закрыты."),
-          saved.id);
+          : ('Не удалось подтвердить, принято ли решение. Проверьте состояние; применение ' +
+            'и запуск пока закрыты.');
+        const detail = gotoError ? ` Ответ движка: ${gotoError}` : '';
+
+        addRunnerMessage(latest, 'system', message + detail, saved.id);
       }
     });
 

@@ -186,6 +186,9 @@ export interface RouteWorkTime {
   lastEventSec: number;
 }
 
+// Служебная причина возврата без указания согласована с EmptyHumanRewindReason движка.
+export const EMPTY_HUMAN_REWIND_REASON = 'возврат из GrigDesk';
+
 /** Коды выхода route-движка человеческим текстом. */
 export const ROUTE_EXIT_HINTS: Record<string, string | undefined> = {
   73: 'занято: идёт другой прогон этой задачи, попытка ещё активна или стенд не отвечает',

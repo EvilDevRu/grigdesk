@@ -11,7 +11,8 @@ Open the current attempt and affected node. Read its document and decisions alre
 
 1. Accept or Reject at the gate. Rejection requires describing what needs improvement.
 2. Answer node questions individually so each response is tied to its finding.
-3. Explain a Go here return; the selected stage's agent receives that text.
+3. Explain a Go here return to an agent node. The selected stage's agent receives that text.
+   For a command node, leave the field empty.
 4. For a failure, open Arbiter in the node dialog for stop analysis.
    Result keeps the stage content, stop reason and Go here without analysis.
    Questions and diagnostics do not restart a stage; use a proposal's separate action or your own instruction.
@@ -20,6 +21,9 @@ Open the current attempt and affected node. Read its document and decisions alre
 6. Stop arbiter is available in the pipeline card or analysis header during analysis.
    Existing messages remain and analysis can be retried separately.
    Resume run first stops an active arbiter and then starts the pipeline.
+
+For a stopped check, apply the arbiter's proposal to rerun the command node with the same
+parameters. If the engine rejects the return, read the reason in the conversation.
 
 The node Log shows a reason for each launch. Claude, Codex, DeepSeek, GLM and Kimi support reason recognition.
 Quota failures show an exhausted-quota message or provider explanation; GLM distinguishes insufficient balance or package.
@@ -34,6 +38,7 @@ A diagnostic message does not mean completed work will automatically repeat.
 
 An agent runs `pipeline gate` and `pipeline arbiter-apply` only on the person's explicit instruction.
 Discussion with the arbiter and diagnosis do not authorize a transition or restart.
+For a command node, omit `comment` from the `pipeline goto` JSON or pass an empty string.
 An approve comment is not sent to the stage agent: use rejection or a separate return with full instructions.
 If the decision is saved but resume fails, read the current state and retry only resume.
 
@@ -53,7 +58,7 @@ Go here with an explanation reruns a stage.
 Readiness repair, when provided by the route, has a limited budget; repeated clicks do not reset it.
 Old attempts keep their own route until an explicit change.
 Text entered with acceptance is not sent to the agent: record caveats in the task or request rework.
-Returning with text to a command node may be impossible. Automatic analysis does not mean automatic continuation.
+Automatic analysis does not mean automatic continuation.
 In loops, acceptance feedback goes to the lead.
 If an agent skipped verification, its skipped comment remains as the stop reason.
 A missing screenshot alone does not mean there is no report.

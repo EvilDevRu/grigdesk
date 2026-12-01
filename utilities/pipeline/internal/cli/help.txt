@@ -12,7 +12,7 @@ pipeline — управление конвейерами GrigDesk.
   pipeline launch <task>
   pipeline stop <task>
   pipeline resume <task>
-  pipeline goto <task> <key>
+  pipeline goto <task> <key>   — поле comment в JSON необязательно
   pipeline gate <task> <key> <decision>
   pipeline prelude-state <task>
   pipeline runner-options <task> <profile> <attempt> <node> <stage> <provider>

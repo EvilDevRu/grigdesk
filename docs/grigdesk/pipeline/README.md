@@ -136,6 +136,7 @@
 
 ## Грабли
 
+- [Повтор командного узла арбитром](arbiter-stop-dialog.md#выбор-человека) — служебная причина в goto и текст отказа движка в диалоге.
 - [Тестовый стенд: посев, точные write roots проверяющего и освобождение shared-аренды](stand-empty-editor-acceptance.md)
 - [Browser run stale: права control, стартовый барьер и ACP в Go-движке Linux](browser-launch-permissions.md)
 - [Арбитр: текст разбора сохранён, но ошибка формата итога убрала варианты решения](arbiter-result-format-failure.md)

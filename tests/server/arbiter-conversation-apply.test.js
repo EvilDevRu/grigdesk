@@ -12,7 +12,7 @@ import { readArbiterStopContext } from '../../server/src/lib/arbiterStopContext.
  * Durable intent сохраняется до первого вызова настоящего rewind helper.
  * Resume намеренно отказывает, позволяя проверить независимость этих двух исходов.
  */
-async function applyFixture(t) {
+async function applyFixture(t, { retryCommand = false, rejection = '' } = {}) {
   const fx = await arbiterDecisionFixture(t);
   const context = await readArbiterStopContext({ readTrustedAttempt: fx.trusted }, fx.config, '7');
   const store = new ArbiterConversationStore(path.join(fx.root, 'conversations'));
@@ -39,6 +39,14 @@ async function applyFixture(t) {
     originalStage: { sequence: context.identity.stageSequence, headEventHash: context.identity.stageHeadHash }
   };
 
+  if (retryCommand) {
+    operation.reason = 'По выбору человека: повторить прежнюю проверку с теми же параметрами.';
+    operation.action = {
+      kind: 'retry_command',
+      targetNode: 'check'
+    };
+  }
+
   doc = await store.update('7', doc.id, (current) => {
     current.state = 'applying';
     current.operations.push(operation);
@@ -53,6 +61,11 @@ async function applyFixture(t) {
     readTrusted: fx.trusted,
     goto: async (_identity, action, text, expected) => {
       gotoCalls += 1;
+
+      if (rejection || (retryCommand && text !== 'возврат из GrigDesk')) {
+        return { ok: false, message: rejection || 'указание возврата нельзя доставить: узел check не agent' };
+      }
+
       await fx.rewind(action.targetNode, text, expected);
 
       throw new Error('Ответ потерян после append');
@@ -77,6 +90,36 @@ async function applyFixture(t) {
     resumeCalls: () => resumeCalls
   };
 }
+
+test('арбитр повторяет командный узел и подтверждает служебную причину в журнале', async (t) => {
+  const fx = await applyFixture(t, { retryCommand: true });
+
+  await fx.apply.apply(fx.doc, fx.operation);
+
+  const doc = await fx.store.read('7', fx.doc.id);
+  const saved = doc.operations[0];
+
+  assert.equal(fx.gotoCalls(), 1);
+  assert.equal(fx.resumeCalls(), 1);
+  assert.equal(saved.outcome, 'resume_failed');
+  assert.equal(saved.reason, fx.operation.reason);
+  assert.equal(saved.receipt.reason, 'возврат из GrigDesk');
+  assert.equal(saved.receipt.targetNode, 'check');
+});
+
+test('отказ движка при goto виден в операции и системной реплике арбитра', async (t) => {
+  const rejection = 'узел check недоступен для возврата (код 78)';
+  const fx = await applyFixture(t, { retryCommand: true, rejection });
+
+  await fx.apply.apply(fx.doc, fx.operation);
+
+  const doc = await fx.store.read('7', fx.doc.id);
+
+  assert.equal(doc.operations[0].error, rejection);
+  assert.ok(doc.messages.at(-1).text.includes(rejection));
+  assert.equal(fx.gotoCalls(), 1);
+  assert.equal(fx.resumeCalls(), 0);
+});
 
 test('потерянный ответ goto подтверждается exact событием; reason доходит целиком', async (t) => {
   const fx = await applyFixture(t);
