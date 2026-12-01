@@ -44,7 +44,7 @@ import {
   readRunnerWorkTime,
   resolveRunnerState,
 } from '../lib/runnerState.ts';
-import type { ProfileGraphDef, LoopFacts } from '../lib/factoryGraph.ts';
+import type { ProfileGraphDef } from '../lib/factoryGraph.ts';
 import type { RouteGraphDef } from '../lib/routeGraph.ts';
 import type { StallInfo, StallEvent } from '../lib/stall.ts';
 import type { ArbiterCardsStore } from '../lib/arbiterCards.ts';
@@ -648,10 +648,15 @@ export class FactoryStateAdapter {
 
   /** Таймлайн задачи из stages.log (пусто, если журнала нет). */
   async readTimeline(task: string | number): Promise<StallEvent[]> {
-    try {
-      const dir = await this.taskStateDir(task);
-      return parseStagesLog(await fsp.readFile(path.join(dir, 'logs', `t${task}.stages.log`), 'utf8'));
-    } catch { return []; }
+    return parseStagesLog(await this.readStagesLog(await this.taskStateDir(task), task));
+  }
+
+  /**
+   * Обе проекции графа читают одну копию журнала. Отсутствие лога оставляет
+   * таймлайн и циклы пустыми, как у задачи до первого события.
+   */
+  private readStagesLog(stateDir: string, task: string | number): Promise<string> {
+    return fsp.readFile(path.join(stateDir, 'logs', `t${task}.stages.log`), 'utf8').catch(() => '');
   }
 
   /** Краткая карточка задачи для списка. */
@@ -824,11 +829,9 @@ export class FactoryStateAdapter {
         statuses[nid] = 'pending';
       }
     }
-    let loops: LoopFacts = { loops: {}, halted: null, haltMsg: '' };
-    try {
-      const log = await fsp.readFile(path.join(stateDir, 'logs', `t${task}.stages.log`), 'utf8');
-      loops = parseLoops(log);
-    } catch { /* журнала нет */ }
+
+    const stageLog = await this.readStagesLog(stateDir, task);
+    const loops = parseLoops(stageLog);
 
     const parsedSandbox = parseSandboxRepositories(env, { allowLegacy: true });
 
@@ -864,7 +867,7 @@ export class FactoryStateAdapter {
     const bootstrap = trusted?.terminal || cleanupAction ? null : bootstrapStall(
       trusted?.bootstrapStop, registry.BOOTSTRAP_ENV_ERROR,
     );
-    const timeline = await this.readTimeline(task);
+    const timeline = parseStagesLog(stageLog);
     const detectedStall = bootstrap || await enrichRunnerStall({
       stateDir: this.stateDir,
       task,

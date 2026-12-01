@@ -4032,12 +4032,39 @@ async function factoryModule(
     }
   }
 
-  // Полный граф конвейера задачи (для SVG-отрисовки): схема + статусы узлов + возвраты.
+  // Чтения открытой задачи окном и наблюдателями делят только активное построение.
+  // Событие состояния или завершение команды больше не допускает слияния со старым чтением.
+  const graphReads = new Map<string, Promise<Awaited<ReturnType<FactoryStateAdapter['getTaskGraph']>>>>();
+  const stopGraphUpdates = fastify.sse?.subscribe?.((name) => {
+    if (name === 'state-change' || name === 'arbiter-live') {
+      graphReads.clear();
+    }
+  });
+
+  fastify.addHook('onClose', async () => stopGraphUpdates?.());
+
   fastify.get<FactoryRoute>('/api/tasks/:id/graph', async (request, reply) => {
     const id = String(request.params.id).replace(/[^0-9]/g, '');
-    if (!id) return reply.code(400).send({ error: 'bad_task_id' });
+
+    if (!id) {
+      return reply.code(400).send({ error: 'bad_task_id' });
+    }
+
+    const key = `${id}:${ownershipGeneration}`;
+
     try {
-      return await factoryState.getTaskGraph(id);
+      let pending = graphReads.get(key);
+
+      if (!pending) {
+        pending = factoryState.getTaskGraph(id).finally(() => {
+          if (graphReads.get(key) === pending) {
+            graphReads.delete(key);
+          }
+        });
+        graphReads.set(key, pending);
+      }
+
+      return await pending;
     } catch (err) {
       return reply.code(404).send({ error: 'not_found', message: errorMessage(err) });
     }
