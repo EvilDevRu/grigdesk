@@ -26,6 +26,8 @@ export interface StartDeepSeekServerOptions {
   terminate?: (child: ChildProcess) => void | Promise<void>;
   // Только model-only отменяет ожидание повторной descriptor verification.
   interruptVerification?: boolean;
+  // Metadata helper уже запущен Go в отдельной управляемой сессии.
+  inheritProcessGroup?: boolean;
   signal?: AbortSignal;
 }
 
@@ -106,7 +108,7 @@ export async function startDeepSeekServer(options: StartDeepSeekServerOptions): 
     stdio: ['ignore', 'pipe', 'pipe'],
   };
   const spawnProcess = options.spawnProcess || spawn;
-  const owned = options.runtime?.kind === 'binary'
+  const owned = options.runtime?.kind === 'binary' && !options.inheritProcessGroup
     ? spawnDeepSeekBinary(command, args, spawnOptions, spawnProcess, options.terminate) : null;
   const child = owned?.child ?? spawnProcess(command, args, spawnOptions);
   const stop = () => owned ? owned.stop() : stopChild(child);

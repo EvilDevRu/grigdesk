@@ -7,9 +7,9 @@ import path from 'node:path';
 
 import type { ChatStep } from '../src/lib/chat/streamSteps.ts';
 import { validateWorkdirPath } from '../src/lib/chat/workdir.ts';
+import { glmZaiModelName } from '../src/lib/glm/contract.ts';
 import { glmAccessError } from '../src/lib/glm/env.ts';
 import { openFactoryInteraction } from '../src/lib/glm/factoryInteraction.ts';
-import { GLM_FACTORY_MODELS, glmFactoryModel } from '../src/lib/glm/factoryCatalog.ts';
 import { glmFactoryProjectMcpNameAllowed } from '../src/lib/glm/factoryPolicy.ts';
 import type { GlmFactoryFilesystem } from '../src/lib/glm/factoryPolicy.ts';
 import { prepareGlmRuntime, preparedGlmRuntime } from '../src/lib/glm/preparedRuntime.ts';
@@ -49,8 +49,8 @@ type GlmFactoryTurn = (options: GlmTurnOptions) => ReturnType<typeof runGlmTurn>
 const LABEL = 'GLM Factory';
 
 /**
- * Общий разбор пар argv, затем режим ФС узла и модель из каталога этапа GLM.
- * Пара другого маршрута и уровень вне списка модели отвергаются до эффектов.
+ * Общий разбор пар argv и режим ФС узла. Разрешён только modelRef маршрута zai.
+ * Модель и уровень подтверждает закреплённый Harness до отправки prompt.
  */
 function parseArguments(argv: readonly string[]): Arguments {
   const { values, required } = parseRunnerArguments(argv, LABEL, [
@@ -66,8 +66,8 @@ function parseArguments(argv: readonly string[]): Arguments {
   const model = required('--model');
   const effort = values.get('--effort') || '';
 
-  if (!glmFactoryModel(model, effort)) {
-    throw new Error(`${LABEL}: модель или уровень не из каталога этапа: ${model} ${effort}`);
+  if (!glmZaiModelName(model)) {
+    throw glmAccessError('glm_model_mismatch', `${LABEL}: требуется modelRef маршрута zai`);
   }
 
   return {
@@ -216,10 +216,7 @@ export async function runGlmFactory(
 
   try {
     const status = helperCommand('factory-status-mcp', []);
-    const runTurn = deps.runTurn || ((options: GlmTurnOptions) => runGlmTurn(options, {
-      env,
-      catalog: GLM_FACTORY_MODELS,
-    }));
+    const runTurn = deps.runTurn || ((options: GlmTurnOptions) => runGlmTurn(options, { env }));
     const nativeTools = env.GRIGDESK_GLM_FACTORY_NATIVE_TOOLS === '1';
     const directAccess = nativeTools && args.filesystem === 'workspace-write';
     const scopedAccess = directAccess && process.platform === 'linux';

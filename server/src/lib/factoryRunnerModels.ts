@@ -4,14 +4,12 @@ import qwen from './executors/qwen.ts';
 import { chatSpeedModes, type ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
 import { isRecord } from '../../../shared/lib/objects.ts';
 import { config } from '../config.ts';
-import { GLM_FACTORY_MODELS } from './glm/factoryCatalog.ts';
+import { readGlmFactoryCatalog } from './glm/factoryCatalog.ts';
 import { resolveDeepSeekRuntimeAsync } from './deepseek/runtimeProcess.ts';
 import { readDeepSeekCatalog } from './deepseek/catalog.ts';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { runnerModelName } from './runnerModel.ts';
-import { assertGlmGenerationAdmission, describeGlmGenerationAsync } from './glm/generation.ts';
 
 export interface FactoryModelOption {
   id: string;
@@ -92,20 +90,23 @@ export async function collectFactoryRunnerModels(
       aliases: [],
     }));
   } else if (provider === 'glm') {
-    const runtimeConfig = { ...config, deepseekRuntimeMode: 'binary' as const };
+    const runtimeConfig = {
+      ...config,
+      deepseekRuntimeMode: 'binary' as const,
+      deepseekCacheDir: process.env.GRIGDESK_DEEPSEEK_CACHE_DIR || config.deepseekCacheDir,
+      ...(cli ? {
+        deepseekBin: cli,
+        deepseekBinOverride: cli,
+        deepseekManagedBin: undefined,
+      } : {}),
+    };
     const runtime = await resolveDeepSeekRuntimeAsync(runtimeConfig);
-    const generation = await describeGlmGenerationAsync(runtimeConfig, runtime);
-    const mode = process.env.GRIGDESK_GLM_API_MODE;
+    const entries = await readGlmFactoryCatalog(runtime);
 
-    if (mode !== 'api' && mode !== 'coding-plan') {
-      throw new Error('glm: неподтверждённый режим доступа');
-    }
-
-    assertGlmGenerationAdmission(generation, mode);
-    models = GLM_FACTORY_MODELS.filter((model) => includes(model.id)).map((model) => ({
+    models = entries.filter((model) => includes(model.id)).map((model) => ({
       id: model.id,
-      label: runnerModelName(model.id) || model.id,
-      efforts: [...model.efforts],
+      label: model.name,
+      efforts: model.efforts,
       aliases: [],
     }));
   } else if (provider === 'deepseek') {

@@ -11,10 +11,9 @@ import type { Stats } from 'node:fs';
 import { normalizedMetaUsage } from './metaUsage.ts';
 import type { MetaEnv, MetaUsage } from './metaUsage.ts';
 import { parsePipeline } from './pipelineParse.ts';
-import { GLM_FACTORY_MODELS } from './glm/factoryCatalog.ts';
 import { openRunDirectory, readRunFile, readRunnerFailure } from './runnerArtifacts.ts';
 import { runnerFailureDetail } from './runnerFailure.ts';
-import { runnerModelName } from './runnerModel.ts';
+import { runnerModelName } from '../../../shared/pipeline/runnerModelName.ts';
 import type { StageRunnerProjection } from './factoryStageRunnerSettings.ts';
 
 // Реестр задачи и runners.env профиля читаются одинаково: плоские строковые пары.
@@ -116,7 +115,7 @@ function policy(
 
 /**
  * Предварительная политика повторяет приоритет этапа над профилем, не меняя настройки запуска.
- * Служебному семейству GLM добавляем подпись из каталога, которую UI может показать до первого хода.
+ * До разрешения штатной модели в каталоге граф показывает профильное семейство.
  */
 function modelPolicy(
   profileConfig: RunnerRegistry,
@@ -134,8 +133,7 @@ function modelPolicy(
 
   return {
     exact,
-    ...(provider === 'glm' && family === 'default'
-      ? { label: exact || runnerModelName(GLM_FACTORY_MODELS[0]?.id) } : {}),
+    ...(provider === 'glm' && family === 'default' && exact ? { label: exact } : {}),
     family,
     version: value('VERSION') || (family ? 'latest' : null),
     variant: value('VARIANT') || (family ? 'auto' : null),

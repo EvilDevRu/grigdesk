@@ -46,7 +46,13 @@ type DispatchRequest struct {
 type Candidate struct {
 	Provider, Binary, Node, Wrapper string
 	Model, Effort, Access           string
-	Run                             Run
+
+	// RequestedModel — модель из профиля до разрешения семейства, ModelVersion — VERSION
+	// семейства, ModelExact — профиль задал EXACT. Заполняет prepareCandidate.
+	RequestedModel, ModelVersion string
+	ModelExact                   bool
+
+	Run Run
 }
 
 type DispatchResult struct {
@@ -73,6 +79,7 @@ func Dispatch(ctx context.Context, input DispatchRequest) (DispatchResult, error
 	var replacement *state.StageRunnerRestart
 	var source state.RunIdentity
 	var speedErr error
+	var resolveErr error
 	defer func() {
 		if replacement != nil {
 			reason := "Новый запуск не допущен."
@@ -118,6 +125,18 @@ func Dispatch(ctx context.Context, input DispatchRequest) (DispatchResult, error
 			return last, err
 		}
 		if err := ctx.Err(); err != nil {
+			return last, err
+		}
+		if err := resolveCandidateModel(ctx, input, &candidate); err != nil {
+			if errCtx := ctx.Err(); errCtx != nil {
+				return last, errCtx
+			}
+			unavailable = append(unavailable, provider)
+			resolveErr = err
+			if policyAllowsSwitch("preflight", "unavailable_preflight", false) {
+				position++
+				continue
+			}
 			return last, err
 		}
 		var admission []state.StageSelectionAdmission
@@ -262,6 +281,9 @@ func Dispatch(ctx context.Context, input DispatchRequest) (DispatchResult, error
 	if speedErr != nil {
 		return last, fmt.Errorf("%s: %w", preflightFailureMarker(1, unavailable, nil), speedErr)
 	}
+	if resolveErr != nil {
+		return last, fmt.Errorf("%s: %w", preflightFailureMarker(1, unavailable, nil), resolveErr)
+	}
 	if last.Provider != "" {
 		last.Classification = "exhausted"
 		return last, nil
@@ -372,10 +394,14 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 			speed = *req.Selection.Speed
 		}
 	}
-	c := Candidate{Provider: id, Binary: path, Model: model, Effort: effort}
+	c := Candidate{
+		Provider: id, Binary: path, Model: model, Effort: effort,
+		RequestedModel: model, ModelVersion: req.InheritedModelVersion(id),
+		ModelExact: req.InheritedModelExact(id),
+	}
 	c.Run = Run{
 		Store: req.Store, Worktree: req.Worktree, Factory: req.Factory, FactoryHome: req.FactoryHome,
-		Model: model, Effort: effort, Speed: speed, Node: req.Node,
+		Model: model, RequestedModel: model, Effort: effort, Speed: speed, Node: req.Node,
 		Binary: path, Environment: external.withEnvironment(req.Environment), External: external,
 		Timeout: req.Timeout, CodexShared: req.CodexShared,
 		AgentControlDir: req.AgentControlDir, ReadAgentRules: req.ReadAgentRules,
@@ -389,18 +415,41 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 // InheritedParameters разрешает профильную пару одинаково для редактора и запуска.
 // Более точный ключ этапа имеет приоритет над общим MODEL_DEFAULT провайдера.
 func (req DispatchRequest) InheritedParameters(id string) (model, effort string) {
-	key := ProviderKey(id)
-	setting := []string{"MODEL_" + req.Stage + "_" + key + "_", "MODEL_DEFAULT_" + key + "_"}
+	setting := req.modelSettingPrefixes(id)
 	model = firstSetting(req.Config, setting, "EXACT")
 	if model == "" {
 		model = firstSetting(req.Config, setting, "FAMILY")
 	}
 	effort = firstSetting(req.Config, setting, "EFFORT")
 	model = selectDefaultModel(id, model)
-	if id == "kimi" && effort == "" {
+	if (id == "kimi" || id == "glm") && effort == "" {
 		effort = "high"
 	}
 	return model, effort
+}
+
+// modelSettingPrefixes перечисляет ключи модельной политики от роли к DEFAULT провайдера.
+// Более точный ключ этапа имеет приоритет — одно правило для редактора и запуска.
+func (req DispatchRequest) modelSettingPrefixes(id string) []string {
+	key := ProviderKey(id)
+	return []string{"MODEL_" + req.Stage + "_" + key + "_", "MODEL_DEFAULT_" + key + "_"}
+}
+
+// InheritedModelVersion читает VERSION семейства с тем же приоритетом роли над DEFAULT.
+// Для EXACT версия не читается: точный id закреплён осознанно.
+func (req DispatchRequest) InheritedModelVersion(id string) string {
+	setting := req.modelSettingPrefixes(id)
+	if firstSetting(req.Config, setting, "EXACT") != "" {
+		return ""
+	}
+	return firstSetting(req.Config, setting, "VERSION")
+}
+
+// InheritedModelExact сообщает, закрепил ли профиль точный id осознанно.
+// Dispatch и редактор настроек одинаково не трогают EXACT: даже устаревший id — выбор
+// человека, а не семейство, которое можно развернуть по актуальному каталогу CLI.
+func (req DispatchRequest) InheritedModelExact(id string) bool {
+	return firstSetting(req.Config, req.modelSettingPrefixes(id), "EXACT") != ""
 }
 
 // InheritedSpeed применяет ролевой ключ перед default для выбранного исполнителя.
@@ -409,9 +458,7 @@ func (req DispatchRequest) InheritedSpeed(id string) string {
 	if !SupportsSpeed(id, "standard") {
 		return ""
 	}
-	key := ProviderKey(id)
-	prefixes := []string{"MODEL_" + req.Stage + "_" + key + "_", "MODEL_DEFAULT_" + key + "_"}
-	return firstSetting(req.Config, prefixes, "SPEED")
+	return firstSetting(req.Config, req.modelSettingPrefixes(id), "SPEED")
 }
 
 func wrapperCandidate(req DispatchRequest, c Candidate, env map[string]string) (Candidate, error) {
@@ -455,7 +502,7 @@ func (candidate Candidate) invoke(prompt string, policy routePolicy) (Outcome, *
 	case "deepseek":
 		return runDeepSeekAdapter(run, candidate.Node, policy, prompt)
 	case "glm":
-		return runGlmAdapter(run, candidate.Node, "", candidate.Access, policy, prompt)
+		return runGlmAdapter(run, candidate.Node, candidate.Access, policy, prompt)
 	case "claude":
 		return runClaudeAdapter(run, candidate.Binary, env["RUNNER_CLAUDE_SETTINGS"], prompt, policy)
 	case "kimi":
@@ -515,7 +562,10 @@ func selectDefaultModel(provider, model string) string {
 		return fmt.Sprintf(`["deepseek-official",%q]`, model)
 	case "glm":
 		if model == "" || model == "default" {
-			model = "glm-5"
+			return ""
+		}
+		if strings.HasPrefix(strings.TrimSpace(model), "[") {
+			return model
 		}
 		return fmt.Sprintf(`["zai",%q]`, model)
 	default:

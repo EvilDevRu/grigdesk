@@ -53,17 +53,29 @@ func (run Run) runUsage(provider string) *runUsage {
 	return &runUsage{run: run, node: node, helper: helper, provider: provider}
 }
 
+// requestedFamily возвращает имя семейства, когда модель запроса разрешена в точный id:
+// lifecycle видит и запрос профиля, и факт запуска, не смешивая их.
+func requestedFamily(run Run) any {
+	if run.RequestedModel != "" && run.RequestedModel != run.Model {
+		return run.RequestedModel
+	}
+	return nil
+}
+
 func (usage *runUsage) start(owner host.ProcessIdentity) error {
 	usage.started, usage.owner = time.Now(), owner
 	run := usage.run
-	requested := run.Model
+	requested := run.RequestedModel
+	if requested == "" {
+		requested = run.Model
+	}
 	if requested == "" {
 		requested = "default"
 	}
 	details := map[string]any{
 		"candidateOrdinal": run.candidateOrdinal, "provider": usage.provider,
 		"requestedModel": requested, "resolvedModel": optionalUsageText(run.Model),
-		"effort": optionalUsageText(run.Effort), "family": nil, "runReason": run.usageReason,
+		"effort": optionalUsageText(run.Effort), "family": requestedFamily(run), "runReason": run.usageReason,
 		"providerSessionMode": "fresh", "invocationContractRevision": 1,
 		"requestedProviderScope": nil, "parentUsageRef": nil, "reservationId": nil, "lineageGeneration": nil,
 		"process": map[string]any{"pid": owner.PID, "processGroupId": owner.Group,

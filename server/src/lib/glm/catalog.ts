@@ -13,7 +13,7 @@ import { ensurePrivateDir } from '../deepseek/env.ts';
 import { resolveDeepSeekRuntimeAsync } from '../deepseek/runtimeProcess.ts';
 import { glmRuntimeConfig } from './generation.ts';
 import type { DeepSeekRuntimeConfig } from '../deepseek/runtimeProcess.ts';
-import { GLM_ACP_EFFORT_CONFIG, GLM_ACP_MODEL_CONFIG } from './contract.ts';
+import { GLM_ACP_EFFORT_CONFIG, GLM_ACP_MODEL_CONFIG, glmZaiModelName } from './contract.ts';
 import type { GlmAccessMode } from './contract.ts';
 import { assertGlmRuntimeHome, buildGlmChildEnv } from './env.ts';
 import { buildGlmLaunchFiles } from './profile.ts';
@@ -58,26 +58,11 @@ function find(options: unknown, id: string): unknown {
 }
 
 /**
- * Модель маршрута zai — JSON-пара ["zai", "<модель>"]; другие маршруты GLM не показывает.
- * Неразбираемое значение опции ACP моделью GLM не считается.
- */
-function zaiModel(value: string): boolean {
-  try {
-    const parsed = JSON.parse(value);
-
-    return Array.isArray(parsed) && parsed.length === 2 && parsed[0] === 'zai'
-      && typeof parsed[1] === 'string';
-  } catch {
-    return false;
-  }
-}
-
-/**
  * Каталог GLM из ACP configOptions: только маршрут zai, id — JSON-пара. Уровни модели —
  * прочитанный список без «Provider default» (GLM всегда шлёт уровень); один уровень — без выбора.
  */
 export function parseGlmCatalog(created: unknown, perModel: Record<string, unknown>): GlmCatalogEntry[] {
-  const models = choices(find(created, GLM_ACP_MODEL_CONFIG)).filter((entry) => zaiModel(entry.value));
+  const models = choices(find(created, GLM_ACP_MODEL_CONFIG)).filter((entry) => glmZaiModelName(entry.value));
 
   return models.map((entry, index) => {
     const efforts = choices(find(perModel[entry.value], GLM_ACP_EFFORT_CONFIG))
@@ -173,7 +158,7 @@ export async function readGlmCatalog({
       const perModel: Record<string, unknown> = {};
 
       for (const model of choices(find(created.configOptions, GLM_ACP_MODEL_CONFIG))) {
-        if (zaiModel(model.value)) {
+        if (glmZaiModelName(model.value)) {
           const changed = recordOrEmpty(await client.request('session/set_config_option', {
             sessionId,
             configId: GLM_ACP_MODEL_CONFIG,

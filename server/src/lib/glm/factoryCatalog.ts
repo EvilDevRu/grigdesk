@@ -1,37 +1,112 @@
-import { GLM_FACTORY_POLICY_REVISION, GLM_FACTORY_PROFILE_REVISION } from './contract.ts';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-export interface GlmFactoryModel {
-  id: string;
-  efforts: readonly string[];
-}
+import { recordOrEmpty } from '../../../../shared/lib/objects.ts';
+import { buildHarnessChildEnv } from '../deepseek/env.ts';
+import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
+import { startDeepSeekServer } from '../deepseek/serverRuntime.ts';
+import { glmAccessError } from './env.ts';
+import { assertGlmGenerationAdmission, describeGlmGenerationAsync } from './generation.ts';
+import { buildGlmLaunchFiles } from './profile.ts';
 
-// Каталог этапа фабрики — проверенные на настоящей generation модели маршрута zai и их уровни
-// (docs/grigdesk/chat/glm-runtime-facts.md). Metadata helper отдаёт его без ключа и процесса DSH.
-export const GLM_FACTORY_MODELS: readonly GlmFactoryModel[] = Object.freeze([
-  { id: '["zai","glm-5.3"]', efforts: ['low', 'high', 'max'] },
-  { id: '["zai","glm-5.3-flash"]', efforts: ['low', 'high', 'max'] },
-  { id: '["zai","glm-5.3-highspeed"]', efforts: ['low', 'high', 'max'] },
-  { id: '["zai","glm-5.2"]', efforts: ['off', 'high', 'max'] },
-  { id: '["zai","glm-5.2-highspeed"]', efforts: ['off', 'high', 'max'] },
-  { id: '["zai","glm-4.7"]', efforts: ['high'] },
-  { id: '["zai","glm-5-turbo"]', efforts: ['high'] },
-].map((entry) => Object.freeze({ ...entry, efforts: Object.freeze([...entry.efforts]) })));
+const versionedGlm = /^glm-\d+(?:\.\d+)*$/u;
+const modelVersionOrder = new Intl.Collator('en', { numeric: true });
 
 /**
- * Версия раннера этапа различает поставку DSH по packageId и ревизии профиля и политики
- * Factory GLM. Дефис перед grigdesk сохраняет suffix в semver-parser движка.
+ * Переносит нативные id и уровни маршрута zai без ещё одного списка моделей.
+ * Стабильные версии идут первыми, начиная с новейшей; варианты сохраняют порядок Harness.
  */
-export function glmFactoryRunnerVersion(runtimeVersion: string, packageId: string): string {
-  return `${runtimeVersion.replace('.grigdesk.', '-grigdesk.')}.p${packageId}`
-    + `.${GLM_FACTORY_PROFILE_REVISION}.${GLM_FACTORY_POLICY_REVISION}`;
+function factoryModels(value: unknown) {
+  const { groups } = recordOrEmpty(value);
+  const route = Array.isArray(groups) ? groups.map(recordOrEmpty).find((item) => item.id === 'zai') : null;
+  const models = (Array.isArray(route?.models) ? route.models : []).map((raw: unknown) => {
+    const { id, reasoning } = recordOrEmpty(raw);
+    const { efforts } = recordOrEmpty(reasoning);
+    const levels = Array.isArray(efforts) ? efforts.map((effort) => recordOrEmpty(effort).id) : [];
+
+    if (typeof id !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:+/-]*$/u.test(id)
+      || levels.some((level) => typeof level !== 'string' || !level)) {
+      throw glmAccessError('glm_catalog_unavailable', 'Некорректная модель или уровень в каталоге GLM');
+    }
+
+    return {
+      id: JSON.stringify(['zai', id]),
+      name: id,
+      efforts: levels as string[],
+    };
+  });
+  const supported = models.filter((model) => model.efforts.length > 0);
+  const standard = supported.filter((model) => versionedGlm.test(model.name));
+  const variants = supported.filter((model) => !versionedGlm.test(model.name));
+
+  return [...standard.sort((a, b) => modelVersionOrder.compare(b.name, a.name)), ...variants];
 }
 
 /**
- * Модель и уровень принимаются только из каталога этапа; пустой уровень — штатный high.
- * Пара другого маршрута или неизвестная модель не получает запасного выбора.
+ * Этап читает metadata закреплённого ELF по локальному RPC без создания сессии.
+ * Маршрут без credential-ref публикует metadata, ключи пользователя процессу не передаются.
  */
-export function glmFactoryModel(model: string, effort: string): GlmFactoryModel | null {
-  const entry = GLM_FACTORY_MODELS.find((item) => item.id === model);
+export async function readGlmFactoryCatalog(runtime: DeepSeekRuntimeDescriptor) {
+  const mode = process.env.GRIGDESK_GLM_API_MODE;
 
-  return entry && (effort === '' || entry.efforts.includes(effort)) ? entry : null;
+  if (mode !== 'api' && mode !== 'coding-plan') {
+    throw glmAccessError('glm_factory_mode_unsupported', 'Этапу GLM нужен режим доступа api или coding-plan');
+  }
+
+  assertGlmGenerationAdmission(await describeGlmGenerationAsync({}, runtime), mode);
+
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'factory-glm-models-'));
+  const project = path.join(home, 'project');
+  const settingsDocument = path.join(home, 'settings.yaml');
+
+  try {
+    await fs.mkdir(project, { mode: 0o700 });
+    await fs.writeFile(settingsDocument, '{}\n', { mode: 0o600 });
+
+    const launch = await buildGlmLaunchFiles({
+      launchDir: path.join(home, 'launch'),
+      cwd: project,
+      workspaceRoot: project,
+      projectRoot: project,
+      accessMode: mode,
+      model: '',
+      transport: 'web',
+      settingsDocument,
+      hooks: {
+        ssh: true,
+        db: false,
+        strictDb: false,
+      },
+    });
+    const server = await startDeepSeekServer({
+      bin: runtime.command,
+      runtime,
+      overlayPath: launch.overlayPath,
+      cwd: project,
+      inheritProcessGroup: true,
+      env: buildHarnessChildEnv({
+        source: {
+          ...process.env,
+          HOME: home,
+          GRIGDESK_HOME: home,
+        },
+        dshHome: home,
+      }),
+    });
+
+    try {
+      const models = factoryModels(await server.client.rpc('session/modelCatalog', {}, 5_000));
+
+      if (!models.length) {
+        throw glmAccessError('glm_catalog_unavailable', 'Каталог моделей GLM недоступен');
+      }
+
+      return models;
+    } finally {
+      await server.stop();
+    }
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
+  }
 }

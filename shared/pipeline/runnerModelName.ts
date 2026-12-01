@@ -1,6 +1,6 @@
 /**
  * Модель в DTO — подпись для человека; составной modelRef остаётся контрактом запуска.
- * JSON-пару разбираем только здесь, чтобы граф, попытки и live-лента называли её одинаково.
+ * JSON-пару разбираем только здесь, чтобы граф, редактор и лента называли модель одинаково.
  */
 export function runnerModelName(value: unknown): string | null {
   const model = typeof value === 'string' ? value.trim() : '';

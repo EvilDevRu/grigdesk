@@ -110,7 +110,9 @@ export async function buildGlmLaunchFiles(
 ): Promise<DeepSeekLaunchFiles & { nativeGate?: NativeGateIdentity }> {
   // Режим и approval этапа выбирает только проверенная функция политики, до записи файлов.
   const factory = options.factory ? glmFactoryPolicy(options.factory.filesystem) : null;
-  const nativeGate = options.transport === 'web' && (!factory || options.factory?.native === true);
+  const catalogOnly = options.model === '';
+  const nativeGate = !catalogOnly && options.transport === 'web'
+    && (!factory || options.factory?.native === true);
   const chatPolicy = {
     workTools: [...options.workTools ?? []],
     ...options.hooks,
@@ -156,6 +158,11 @@ export async function buildGlmLaunchFiles(
     ...buildGlmRoute(options.accessMode),
     ...(options.modelEndpoint ? { baseURL: options.modelEndpoint } : {}),
   } as { [key: string]: YamlValue };
+
+  if (catalogOnly) {
+    delete route.apiKeyEnv;
+  }
+
   const defaultModel = { provider: 'zai', model: options.model };
   const policyFile = path.join(path.resolve(options.launchDir), 'glm-policy.json');
   const policyHelper = helperCommand('glm-tool-policy-hook', ['--policy', policyFile]);
@@ -173,9 +180,9 @@ export async function buildGlmLaunchFiles(
     cwd: options.cwd,
     workspaceRoot: options.workspaceRoot,
     writableRoots: options.writableRoots,
-    mode: factory?.mode ?? 'workspace-write',
+    mode: catalogOnly ? 'read-only' : factory?.mode ?? 'workspace-write',
     // Согласие на точный MCP идёт в callback этапа. Запросы расширения ФС он отклоняет.
-    approval: options.projectMcp ? 'ask' : factory?.approval ?? 'ask',
+    approval: catalogOnly ? 'never' : options.projectMcp ? 'ask' : factory?.approval ?? 'ask',
     transport: options.transport,
     mcpServers: options.mcpServers,
     nativeSettingsDocument: options.settingsDocument,
@@ -209,9 +216,10 @@ export async function buildGlmLaunchFiles(
       ] : []),
       { id: 'llm-deepseek', disabled: true },
       { id: 'session-title-llm', disabled: true },
-      options.transport === 'web'
-        ? { id: 'agent-default-model', config: defaultModel }
-        : { id: 'acp', config: defaultModel },
+      ...(options.model ? [{
+        id: options.transport === 'web' ? 'agent-default-model' : 'acp',
+        config: defaultModel,
+      }] : []),
     ],
     insert: [
       ...(nativeGate ? [{

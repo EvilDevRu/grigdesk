@@ -248,7 +248,7 @@
 - [Остановка автономного DeepSeek: IPC bootstrap, disposal и честный timeout](deepseek-binary-lifecycle.md)
 - [Сетевой сбой DeepSeek и отказ остановки: раздельные причины и безопасное продолжение](deepseek-transport-cleanup.md)
 - [Отказ запуска GLM: выход процесса прерывает ожидание URL и HTTP-авторизацию](glm-startup-failure.md)
-- [Этап фабрики на GLM: контекст хоста, native gate и канал решений человека](glm-factory-stage.md)
+- [Этап GLM: каталог выбранного Harness, native gate и решения человека](glm-factory-stage.md)
 - [Представление этапа GLM: модель, инструменты и причина отказа](../pipeline/glm-runner-display.md)
 - [Замена DeepSeek сохраняет heartbeat живого WebSocket](deepseek-publication-event-loop.md)
 - [Приватный settings-мост DeepSeek: web, ACP и изоляция профиля alpha.2](deepseek-private-settings-bridge.md)

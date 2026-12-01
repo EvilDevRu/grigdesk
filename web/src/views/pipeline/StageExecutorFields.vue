@@ -5,8 +5,10 @@
         ? 'core.stageSourceLocal' : 'core.stageSourceProfile')">{{ t('core.stageModel') }}</label>
       <UiSelect :id="`${fieldId}-model`" :model-value="selectedModel" :disabled="!editable"
                 :aria-describedby="descriptionId" @update:model-value="updateModel">
-        <option :value="inheritValue">{{ t('core.stageInheritModel', { value: inheritedModel }) }}</option>
-        <option v-if="unlistedModel" :value="draft!.model" disabled>{{ draft!.model }}</option>
+        <option :value="inheritValue">{{ t('core.stageInheritModel', { value: inheritedModelLabel }) }}</option>
+        <option v-if="unlistedModel" :value="draft!.model" disabled>
+          {{ runnerModelName(draft!.model) ?? draft!.model }}
+        </option>
         <option v-for="item in options?.models || []" :key="item.id" :value="item.id">
           {{ item.label || item.id }}
         </option>
@@ -49,6 +51,7 @@ import { chatSpeedLabels } from '../../shared/chatSpeedLabels.ts';
 import { computed, useId } from 'vue';
 
 import { isChatSpeed, type ChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
+import { runnerModelName } from '../../../../shared/pipeline/runnerModelName.ts';
 import { UiSelect, t, vTooltip } from '../../ui.ts';
 import { runnerEffortLabel, runnerModelLabel, type RunnerState } from '../../shared/runnerDisplay.ts';
 import type {
@@ -76,6 +79,12 @@ const effort = computed(() => runnerEffortLabel(props.runner, props.provider));
 const inheritedModel = computed(() => (
   props.options?.inherited?.model ?? props.options?.effective.model ?? model.value
 ));
+const inheritedModelLabel = computed(() => {
+  const id = inheritedModel.value;
+  const entry = props.options?.models.find((item) => item.id === id || item.aliases?.includes(id));
+
+  return entry?.label || (runnerModelName(id) ?? id);
+});
 const inheritedEffort = computed(() => (
   props.options?.inherited?.effort ?? props.options?.effective.effort ?? effort.value
 ));

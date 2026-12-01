@@ -32,7 +32,7 @@ func TestDeepSeekGlmLaunch(t *testing.T) {
 			} else {
 				run.Model = `["zai","glm-5"]`
 				mode = "state-only"
-				outcome, err = runGlmAdapter(run, wrapper, "", "api", policy, "канарейка промпта")
+				outcome, err = runGlmAdapter(run, wrapper, "api", policy, "канарейка промпта")
 			}
 			if err != nil || outcome.Classification != "ok" || outcome.Terminal.Result != "done" {
 				t.Fatalf("исход: %+v %v", outcome, err)
@@ -60,11 +60,7 @@ func TestDeepSeekGlmLaunch(t *testing.T) {
 		if err == nil || !strings.Contains(err.Marker, "FACTORY_ERROR=runtime_changed RUNNERS=deepseek") {
 			t.Fatalf("runtime gate: %v", err)
 		}
-		_, err = runGlmAdapter(run, binary, "glm_runtime_incompatible", "api", policy, "prompt")
-		if err == nil || !strings.Contains(err.Marker, "RUNNER_SUPPLY_INCOMPATIBLE=glm") {
-			t.Fatalf("supply gate: %v", err)
-		}
-		_, err = runGlmAdapter(run, binary, "", "web", policy, "prompt")
+		_, err = runGlmAdapter(run, binary, "web", policy, "prompt")
 		if err == nil || err.Code != 4 {
 			t.Fatalf("mode gate: %v", err)
 		}

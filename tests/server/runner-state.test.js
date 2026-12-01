@@ -13,20 +13,19 @@ import {
   readRunnerWorkTime,
   resolveRunnerState,
 } from '../../server/src/lib/runnerState.ts';
-import { GLM_FACTORY_MODELS } from '../../server/src/lib/glm/factoryCatalog.ts';
-import { runnerModelName } from '../../server/src/lib/runnerModel.ts';
+import { runnerModelName } from '../../shared/pipeline/runnerModelName.ts';
 
-test('модель GLM нормализуется на сервере, default берётся из каталога или телеметрии', () => {
+test('граф GLM показывает семейство до выбора модели и точное имя из телеметрии', () => {
   const profile = {
     PROJECT_RUNNER_PRIMARY: 'glm',
     MODEL_DEFAULT_GLM_FAMILY: 'default',
   };
   const before = resolveRunnerState(profile, {}, 'BUILD');
 
-  assert.equal(before.models.glm.label, runnerModelName(GLM_FACTORY_MODELS[0].id));
-  assert.notEqual(before.models.glm.label, 'default');
-  assert.equal(resolveRunnerState({ PROJECT_RUNNER_PRIMARY: 'glm' }, {}, 'BUILD').models.glm.label,
-    before.models.glm.label);
+  assert.equal(before.models.glm.label, undefined);
+  assert.equal(before.models.glm.family, 'default');
+  assert.equal(resolveRunnerState({ PROJECT_RUNNER_PRIMARY: 'glm' }, {}, 'BUILD').models.glm.family,
+    'default');
   assert.equal(runnerModelName(' ["zai", "glm-5.3"] '), 'glm-5.3');
   assert.equal(runnerModelName('gpt-5.6-sol'), 'gpt-5.6-sol');
   assert.equal(runnerModelName('["zai",'), null);

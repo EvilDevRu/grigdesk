@@ -27,7 +27,7 @@ const exec = promisify(execFile);
 const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const INFO_SCRIPT = path.join(ROOT, 'server/scripts/glmRuntimeInfo.mts');
 const MANIFEST = path.join(ROOT, 'server/build/helpers.json');
-const MODEL = '["zai","glm-5.3"]';
+const MODEL = '["zai","glm-5.4"]';
 
 /**
  * Metadata отдельного DSH ELF с допуском, посчитанным по его же входам.
@@ -308,9 +308,7 @@ test('SB11: неверная identity, режим доступа и аргуме
   }, { emit: () => {}, runTurn }), { code: 'glm_factory_mode_unsupported' });
 
   for (const argv of [
-    withArgument(f.argv, '--model', '["zai","glm-9"]'),
     withArgument(f.argv, '--model', '["deepseek-official","deepseek-v4-flash"]'),
-    withArgument(withArgument(f.argv, '--model', '["zai","glm-4.7"]'), '--effort', 'max'),
     withArgument(f.argv, '--mode', 'danger-full-access'),
     withArgument(f.argv, '--cwd', 'relative'),
     withArgument(f.argv, '--cwd', f.project),
@@ -345,7 +343,7 @@ test('SB11: API-режим без ключа API не берёт ключ Coding
   }), { code: 'glm_key_missing' });
 });
 
-test('SB11: metadata helper без ключей и модели, packageId меняет runnerVersion', async (t) => {
+test('SB11: probe без ключей и процесса DSH, packageId меняет runnerVersion', async (t) => {
   const a = await metadataBinary(t, admittedInfo('a'.repeat(64)));
   const b = await metadataBinary(t, admittedInfo('c'.repeat(64)));
   const refused = await metadataBinary(t, runtimeInfoFixture());
@@ -356,29 +354,20 @@ test('SB11: metadata helper без ключей и модели, packageId ме�
     GRIGDESK_HOME: path.join(home, 'data'),
     GRIGDESK_GLM_API_MODE: 'api',
   };
-  const info = (binary, args, extra = {}) => exec(process.execPath, [INFO_SCRIPT, '--binary', binary,
-    '--cache-dir', path.join(home, 'cache'), ...args], { env: { ...env, ...extra }, timeout: 30_000 });
+  const info = (binary, extra = {}) => exec(process.execPath, [INFO_SCRIPT, '--binary', binary,
+    '--cache-dir', path.join(home, 'cache'), '--probe'], { env: { ...env, ...extra }, timeout: 30_000 });
 
   t.after(() => fs.rm(home, { recursive: true, force: true }));
 
-  const versionA = (await info(a.binary, ['--probe'])).stdout.trim();
-  const versionB = (await info(b.binary, ['--probe'])).stdout.trim();
-  const descriptor = JSON.parse((await info(a.binary, [])).stdout);
-  const rows = (await info(a.binary, ['--catalog'])).stdout.trim().split('\n').map((row) => row.split('\t'));
+  const versionA = (await info(a.binary)).stdout.trim();
+  const versionB = (await info(b.binary)).stdout.trim();
 
   assert.match(versionA, new RegExp(`p${'a'.repeat(64)}`));
   assert.ok(versionA.includes(GLM_FACTORY_PROFILE_REVISION));
   assert.ok(versionA.includes(GLM_FACTORY_POLICY_REVISION));
   assert.notEqual(versionA, versionB);
-  assert.equal(descriptor.kind, 'binary');
-  assert.equal(descriptor.runnerVersion, versionA);
-  assert.equal(descriptor.identity, `deepseek-package:${'a'.repeat(64)}`);
-  assert.ok(rows.length >= 1);
-  assert.equal(rows[0][0], MODEL);
-  assert.ok(rows.every((row) => row[1] === 'glm' && row[9] === versionA && row[10] === versionA), rows);
-  assert.ok(rows.every((row) => JSON.parse(row[0])[0] === 'zai'));
-  await assert.rejects(info(refused.binary, ['--probe']));
-  await assert.rejects(info(a.binary, ['--probe'], { GRIGDESK_GLM_API_MODE: 'coding-plan' }));
+  await assert.rejects(info(refused.binary));
+  await assert.rejects(info(a.binary, { GRIGDESK_GLM_API_MODE: 'coding-plan' }));
 });
 
 test('SB11-catalog: собранные GLM helpers работают из перенесённого R по прежним путям', {

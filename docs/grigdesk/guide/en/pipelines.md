@@ -101,7 +101,11 @@ Open a node's Executors tab and select an executor tile. Choose a model and comp
 in the fields below the tiles.
 Choices save immediately. From profile restores current project inheritance independently
 for model, effort and speed. The app explains which selection needs correction, and each
-field label has a tooltip for its source. Codex and Claude support a separate speed choice.
+field label has a tooltip for its source. GLM loads models and effort levels from the Harness
+selected for the attempt. A `default` profile setting selects the newest base model in that catalog.
+When the profile names a family (`FAMILY`) without an exact ID, the node dialog shows the exact
+catalog ID that the launch will use; From profile returns the same resolution.
+Codex and Claude support a separate speed choice.
 Standard disables acceleration. Fast and Ultrafast require a confirmed exact model ID and can
 increase limit or credit usage. Aliases remain available for the model and effort settings.
 You may close the dialog or open another node while saving continues.

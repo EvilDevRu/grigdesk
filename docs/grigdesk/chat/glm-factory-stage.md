@@ -78,16 +78,19 @@
   `--runtime-identity`/`--runtime-version` с закреплённым ELF — до prompt (`glm_runtime_changed`).
   После SIGTERM/SIGINT событие `result` не публикуется. События инструментов содержат id
   вызова, ссылку на родительский вызов и исход. Аргументы и ответы остаются в журнале DSH.
-- `server/scripts/glmRuntimeInfo.mts`: descriptor, `--probe` и `--catalog` без ключа, процесса
-  DSH и модели. Probe требует режим службы (`api` или `coding-plan`) и допуск этого режима
-  в metadata ELF.
+- `server/scripts/glmRuntimeInfo.mts --probe` проверяет допуск режима службы (`api` или
+  `coding-plan`) по metadata ELF. Проба выводит версию без запуска Harness.
   `runnerVersion` = версия DeepSeek-runner + `.p<packageId>` + обе ревизии этапа.
-- Каталог этапа статичен (проверенные модели zai и их уровни): glm-5.3, glm-5.3-flash,
-  glm-5.3-highspeed (`low, high, max`), glm-5.2, glm-5.2-highspeed (`off, high, max`),
-  glm-4.7, glm-5-turbo (`high`). Пустой уровень — штатный `high`.
+- `factory-runner-models` читает модели и уровни из `session/modelCatalog` выбранной
+  сборки Harness. Для чтения запускается временный профиль на loopback без ключа,
+  сессии, MCP и обращения к модели.
+- Каталог этапа содержит модели маршрута zai с объявленными уровнями. Базовые версии
+  сортируются от новой к старой, варианты идут далее. `default` берёт первую модель
+  каталога, пустой уровень — штатный `high`. Перед prompt выбранную пару подтверждает
+  `session/selectModel` того Harness, который выполняет этап.
 - Оба скрипта — helpers каталога (`glm-runner` main, `glm-runtime-info` script) с обёртками
   прежних путей `server/scripts/*.mts` в staging; из перенесённого R без `server/src` probe
   возвращает версию, а runner без ключа API даёт `wrapper_error` `glm_key_missing`.
 
 Проверено unit- и процессными тестами на фейковом транспорте DSH и metadata-двойнике ELF.
-Shell-раннер движка, настоящие ходы на собранном ELF и статус в ledger проверяются отдельно.
+Раннер Go, настоящие ходы на собранном ELF и статус в ledger проверяются отдельно.

@@ -738,6 +738,39 @@ test('options-models-and-efforts-match-selected-provider', async (t) => {
   assert.deepEqual(fx.applyCalls, []);
 });
 
+test('редактор GLM отображает имя, сохраняя непрозрачный id модели', async (t) => {
+  const options = stageSettingsOptions({ provider: 'glm' });
+  const profileModel = '["zai","glm-5.3"]';
+  const available = '["zai","glm-5.4"]';
+
+  options.effective.model = profileModel;
+  options.effective.effort = 'high';
+  options.selection.model = '["zai","glm-5"]';
+  options.models = [{
+    id: available,
+    label: 'glm-5.4',
+    efforts: ['low', 'high', 'max'],
+    aliases: [],
+  }];
+
+  const fx = await mountPipeline(t, {
+    ...makeFixture(),
+    runners: ['glm'],
+    settings: options,
+  });
+
+  await fx.openPlanStage('wait');
+
+  const [model] = settingsFields(fx.wrapper);
+  const labels = model.findAll('option').map((item) => [item.element.value, item.text()]);
+
+  assert.deepEqual(labels, [
+    ['\u0001inherit', 'Из профиля: glm-5.3'],
+    ['["zai","glm-5"]', 'glm-5'],
+    [available, 'glm-5.4'],
+  ]);
+});
+
 test('результат открывается первым, переход между вкладками сохраняет указание агенту', async (t) => {
   const { wrapper, runnerCalls, openStage } = await mountPipeline(t, makeFixture());
 

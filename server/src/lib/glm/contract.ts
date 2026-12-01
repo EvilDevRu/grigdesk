@@ -74,14 +74,27 @@ export const GLM_MODEL_ERROR_CODES: Readonly<Record<string, string>> = Object.fr
   QUOTA: 'glm_quota_exhausted',
 });
 
-// Web-RPC сессии DSH: выбор модели с effort и обратное чтение через snapshot follow
-// (`projections.values.modelSelection.next`). Неподдерживаемый выбор — этот код ошибки.
-export const GLM_SELECT_MODEL_RPC = 'session/selectModel';
+// Неподдерживаемый выбор модели или effort в DSH приходит с этим кодом.
 export const GLM_MODEL_UNAVAILABLE = 'session/model-unavailable';
 
 // ACP: модель и уровни читаются из configOptions; пустое значение effort — «Provider default».
 export const GLM_ACP_MODEL_CONFIG = 'model';
 export const GLM_ACP_EFFORT_CONFIG = 'reasoning_effort';
+
+/**
+ * Возвращает имя модели из составного id маршрута zai, как его публикует Harness.
+ * Некорректный id или чужой маршрут отвергается до запуска модели.
+ */
+export function glmZaiModelName(value: unknown): string | null {
+  try {
+    const pair = JSON.parse(String(value ?? ''));
+
+    return Array.isArray(pair) && pair.length === 2 && pair[0] === 'zai'
+      && typeof pair[1] === 'string' && pair[1] ? pair[1] : null;
+  } catch {
+    return null;
+  }
+}
 
 // Имя MCP-инструмента в DSH: длина и хвост хэша по формуле dsh-mcp-client.
 export const GLM_MCP_NAME_LIMIT = 64;

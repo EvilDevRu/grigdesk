@@ -1,7 +1,7 @@
 # GLM на этапах Factory: контракт раннера и границы
 
-GLM исполняет этапы конвейера тем же DSH ELF (`bin/deepseek`), что и DeepSeek, но через
-отдельный раннер `engine/lib/runners/glm.sh` и host-wrapper `server/scripts/glmRunner.mts`.
+GLM исполняет этапы конвейера на DSH ELF (`bin/deepseek`). Go-раннер
+`utilities/factory/internal/runner/glm.go` запускает host-wrapper `server/scripts/glmRunner.mts`.
 Общий порядок добавления раннера — [ADDING-RUNNER.md](ADDING-RUNNER.md); политика этапа и
 ход GLM — [этап конвейера GLM](../grigdesk/chat/glm-factory-stage.md).
 
@@ -9,14 +9,11 @@ GLM исполняет этапы конвейера тем же DSH ELF (`bin/d
 
 | Метод | Поведение |
 | --- | --- |
-| `probe` | `glmRuntimeInfo.mts --probe`: допуск режима службы (`api` или `coding-plan` — factory-policy-v2) по metadata ELF, без ключа модели. Пустой/чужой режим или нет ELF → `4`; offline → `126`. Коды поставки `deepseek_binary_incompatible`, `glm_runtime_incompatible`, `glm_plugin_missing` → `4` и отдельная строка `RUNNER_SUPPLY_INCOMPATIBLE=glm` в stderr; прочие отказы маркера не получают. |
-| `catalog` | Семь проверенных моделей маршрута `zai` из `glm/factoryCatalog.ts`, provider `glm`. |
-| `capabilities` | `status status_request tools structured_output`. Sandbox, fanout и native resume не заявлены. |
-| `default_policy` | `FAMILY=default`, `EFFORT=high`; `family_alias` — `4`. |
-| `run` | Режим службы `api` или `coding-plan`; `state-only` → `workspace-write` только в `STATE_DIR`, `workspace-write` → запись в cwd проекта. |
-| `classify` | `0→ok`, `124→timeout`, всё остальное `unknown`. |
-| `fanout_count` | Разбор retained JSON; повреждённый поток — отказ, а не `0`. |
-| `interrupt` | `0`: wrapper и DSH живут в setsid-сессии launcher-а. |
+| Проверка допуска | `glmRuntimeInfo.mts --probe` проверяет режим службы (`api` или `coding-plan`) по metadata ELF. Go распознаёт несовместимость поставки по кодам `deepseek_binary_incompatible`, `glm_runtime_incompatible`, `glm_plugin_missing`. |
+| Каталог | `factory-runner-models` читает модели маршрута `zai` и их уровни через локальный `session/modelCatalog` выбранного Harness. |
+| Значения по умолчанию | `FAMILY=default` выбирает первую модель из каталога, модели базовых версий идут от новой к старой. `EFFORT=high`. |
+| Запуск | Режим службы `api` или `coding-plan`. `state-only` ограничивает запись `STATE_DIR`, `workspace-write` разрешает запись в cwd проекта. |
+| Классификация | `0→ok`, `124→timeout`, остальные коды процесса дают `unknown`. |
 
 Версия раннера — `<runtimeVersion DSH>.p<packageId>.<ревизия профиля>.<ревизия политики этапа>`.
 Замена ELF или ревизий меняет её, поэтому прежнее покрытие даёт `runtime_changed`, а не
@@ -29,14 +26,13 @@ GLM исполняет этапы конвейера тем же DSH ELF (`bin/d
 
 ## Запуск этапа
 
-Descriptor metadata-helper-а — единственный источник ELF, identity, `runtimeVersion`, версии
-раннера, кэша и каталога моделей. Модель и уровень сверяются с ним до записи prompt; уровень
-вне списка модели, модель другого маршрута и смена версии после preflight отвергаются без
-запуска wrapper-а. Prompt — private-файл `RUN_DIR/glm/prompt.md`, home этапа —
+Движок выбирает закреплённые ELF, Node и wrapper. Wrapper проверяет маршрут модели и
+identity рантайма, затем `session/selectModel` проверяет модель и уровень перед отправкой
+prompt. Prompt — private-файл `RUN_DIR/glm/prompt.md`, home этапа —
 `RUN_DIR/glm/runtime`. Ключ, prompt и status identity в argv не попадают;
 `RUNNER_GLM_ADD_DIRS` — только prompt-контекст, не writable root DSH.
 
-При `state-only` shell-раннер передаёт wrapper-у `--mode state-only` и физический
+При `state-only` Go-раннер передаёт wrapper-у `--mode state-only` и физический
 `STATE_DIR` как `--cwd`. Wrapper закрепляет его в `factoryContext.stateDir`; runtime
 использует этот каталог как cwd и workspaceRoot DSH с approval `never`. Native
 `write`/`edit` разрешены hook только внутри этого корня, без символических ссылок;
@@ -73,9 +69,7 @@ mirror, а у старых запусков — то же событие из `e
 
 ## Проверки
 
-`tests/server/glm-runner-contract.test.js` запускает shell-тесты движка штатным воркером
-`run-offline.sh --one` (свой `TEST_ROOT`, `FACTORY_FORBID_LIVE=1`): `unit/glm-runner.sh`,
-`unit/glm-runner-launch.sh`, `integration/glm-runtime-stop.sh`, регистрацию в
-`contract/runner-contract.sh` и `classifier-fixtures.sh`, `symmetric-failover.sh`,
-`runtime-switch.sh`, `runner-failure-detail.sh`. Настоящий модельный ход GLM этапа
-проверяется только на собранном серверном ELF с loopback-моделью.
+Допуск поставки проверяет `utilities/factory/internal/engine/preflight_test.go`. Каталог
+и probe покрывают `tests/server/factory-stage-runner-models.test.js` и
+`tests/server/glm-factory-wrapper.test.js`. Ход GLM этапа с настоящим Harness и локальной
+модельной фикстурой проверяет `tests/server/glm-runner-contract.test.js`.

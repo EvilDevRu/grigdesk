@@ -8,9 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { cliJson, settingsFixture, writeStageMetadataScope } from '../helpers/stageRunnerSettingsFixture.mjs';
 import { codexModelFixture } from '../helpers/factoryStageModelMetadata.mjs';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
-import { writeDeepSeekBinaryStub } from '../helpers/deepseekBinaryStub.mts';
-import { GLM_FACTORY_MODELS } from '../../server/src/lib/glm/factoryCatalog.ts';
-import { describeGlmGeneration } from '../../server/src/lib/glm/generation.ts';
+import { writeGlmFactoryCatalogStub } from '../helpers/glmFactoryCatalogFixture.mts';
 import { glmCompatibilityIdentity } from '../../server/src/lib/glm/contract.ts';
 
 // К1/К6: native усилия пересекаются с каталогом раннера, registry чата не участвует.
@@ -99,30 +97,20 @@ test('kimi-options-use-only-runner-models-and-accepted-efforts', async (t) => {
   assert.ok(options.models.every((model) => JSON.stringify(model.efforts) === '["low","high","max"]'));
 });
 
-// К1/К6: opaque GLM modelRef и уровни берутся из Factory-каталога допускаемого DSH.
-test('glm-options-use-factory-catalog-and-runtime-admission', async (t) => {
+test('каталог и профильная модель GLM следуют за метаданными выбранного Harness', async (t) => {
   const fx = await settingsFixture(t);
-  const metadataFile = path.join(fx.root, 'glm-runtime.json');
   const metadata = runtimeInfoFixture();
-  const { binary } = await writeDeepSeekBinaryStub(t, [
-    'if (!process.argv.includes("--runtime-info")) throw new Error("model call forbidden");',
-    `process.stdout.write(require("node:fs").readFileSync(${JSON.stringify(metadataFile)}, "utf8"));`,
-  ].join('\n'));
-
-  await writeFile(metadataFile, JSON.stringify(metadata));
-
-  const config = {
-    deepseekRuntimeMode: 'binary',
-    deepseekBin: binary,
-    deepseekCacheDir: path.join(fx.root, 'dsh-cache'),
-  };
-  const generation = describeGlmGeneration(config);
 
   metadata.glm.admission = [{
     mode: 'api',
-    compatibility: glmCompatibilityIdentity(generation.runtime, 'api'),
+    compatibility: glmCompatibilityIdentity(metadata.glm.inputs, 'api'),
   }];
-  await writeFile(metadataFile, JSON.stringify(metadata));
+
+  const harness = await writeGlmFactoryCatalogStub(t, metadata);
+  const old = ['glm-4.7', ['high']];
+  const latest = ['glm-5.4', ['low', 'high', 'max']];
+
+  await harness.setModels([old, latest]);
   await writeFile(fx.config, [
     'RUNNERS_SCHEMA=1', 'CONFIG_REVISION=1', 'RUNNERS_COVERAGE=required',
     'PROJECT_RUNNER_PRIMARY=glm', 'PROJECT_RUNNER_FAILOVER=',
@@ -130,17 +118,33 @@ test('glm-options-use-factory-catalog-and-runtime-admission', async (t) => {
   ].join('\n'));
   Object.assign(fx.env, {
     FACTORY_FORBID_LIVE: '0',
-    GRIGDESK_DEEPSEEK_BIN: binary,
+    GRIGDESK_DEEPSEEK_BIN: harness.binary,
     GRIGDESK_DEEPSEEK_RUNTIME_MODE: 'binary',
     GRIGDESK_DEEPSEEK_NODE_BIN: process.execPath,
-    GRIGDESK_DEEPSEEK_CACHE_DIR: config.deepseekCacheDir,
+    GRIGDESK_DEEPSEEK_CACHE_DIR: path.join(fx.root, 'dsh-cache'),
     GRIGDESK_GLM_API_MODE: 'api',
   });
 
   const options = cliJson(fx.cli('options', ['--provider', 'glm']));
 
-  assert.deepEqual(options.models.map(({ id, efforts }) => ({ id, efforts })),
-    GLM_FACTORY_MODELS.map(({ id, efforts }) => ({ id, efforts: [...efforts] })));
+  assert.deepEqual(options.models.map(({ id, label, efforts }) => ({
+    id,
+    label,
+    efforts,
+  })), [latest, old].map(([label, efforts]) => ({
+    id: JSON.stringify(['zai', label]),
+    label,
+    efforts,
+  })));
+  assert.equal(options.inherited.model, '["zai","glm-5.4"]');
+  assert.deepEqual(await harness.methods(), ['session/modelCatalog']);
+
+  await harness.setModels([old]);
+
+  const next = cliJson(fx.cli('options', ['--provider', 'glm']));
+
+  assert.equal(next.inherited.model, '["zai","glm-4.7"]');
+  assert.notEqual(next.catalogRevision, options.catalogRevision);
 
   fx.env.GRIGDESK_GLM_API_MODE = 'unconfirmed';
 

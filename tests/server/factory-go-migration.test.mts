@@ -314,6 +314,15 @@ async function goInstall(cacheDir: string, packageId: string, binary: string, fi
     '  process.exitCode = 1;',
     '}',
   ].join('\n'));
+
+  const models = [{
+    id: '["zai","glm-5.3"]',
+    efforts: ['high'],
+    label: 'glm-5.3',
+  }];
+
+  await fs.writeFile(path.join(helpers, 'factory-runner-models.mjs'),
+    `console.log(${JSON.stringify(JSON.stringify({ schema: 1, models }))});\n`);
   await fs.writeFile(path.join(helpers, 'glm-runner.mjs'), [
     "import { appendFileSync } from 'node:fs';",
     "import { spawnSync } from 'node:child_process';",

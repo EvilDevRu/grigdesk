@@ -66,6 +66,7 @@ func TestDispatchPolicy(t *testing.T) {
 		{"started-provider", "started", "provider_unavailable", true, true},
 		{"late-preflight", "preflight", "unavailable_preflight", true, false},
 		{"unknown", "started", "unknown", true, false},
+		{"timeout", "started", "timeout", true, false},
 		{"transient", "started", "transient", true, false},
 		{"context-overflow", "started", "context_overflow", true, false},
 		{"denied", "started", "denied", true, false},

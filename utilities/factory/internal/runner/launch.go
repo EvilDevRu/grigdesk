@@ -52,27 +52,27 @@ func (e *AdapterError) Unwrap() error {
 }
 
 type Run struct {
-	Store                                             state.Store
-	Identity                                          state.RunIdentity
-	Node                                              string
-	Dir, Worktree, Factory, FactoryHome               string
-	Model, Effort, Version, ExpectedVersion           string
-	Speed, SpeedWarning                               string
-	Wrapper, RuntimeHome, Binary                      string
-	ExpectedIdentity, RuntimeIdentity, CacheDirectory string
-	Environment                                       []string
-	External                                          *externalCLI
-	CodexShared                                       *CodexSharedAccess
-	AgentControlDir                                   string
-	ReadAgentRules                                    func(context.Context) ([]string, []string, error)
-	Timeout                                           time.Duration
-	Capability                                        string
-	ConfirmRestart                                    func(state.RunIdentity) error
-	RecordRestart                                     func(state.RunIdentity, state.StageRunnerRestart, bool) error
-	Usage                                             *UsageAudit
-	candidateOrdinal                                  int
-	usageReason                                       string
-	context                                           context.Context
+	Store                                                   state.Store
+	Identity                                                state.RunIdentity
+	Node                                                    string
+	Dir, Worktree, Factory, FactoryHome                     string
+	Model, RequestedModel, Effort, Version, ExpectedVersion string
+	Speed, SpeedWarning                                     string
+	Wrapper, RuntimeHome, Binary                            string
+	ExpectedIdentity, RuntimeIdentity, CacheDirectory       string
+	Environment                                             []string
+	External                                                *externalCLI
+	CodexShared                                             *CodexSharedAccess
+	AgentControlDir                                         string
+	ReadAgentRules                                          func(context.Context) ([]string, []string, error)
+	Timeout                                                 time.Duration
+	Capability                                              string
+	ConfirmRestart                                          func(state.RunIdentity) error
+	RecordRestart                                           func(state.RunIdentity, state.StageRunnerRestart, bool) error
+	Usage                                                   *UsageAudit
+	candidateOrdinal                                        int
+	usageReason                                             string
+	context                                                 context.Context
 }
 
 type invocation struct {

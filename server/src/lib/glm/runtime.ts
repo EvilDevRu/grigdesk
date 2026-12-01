@@ -24,6 +24,7 @@ import type { DeepSeekTurnVariant } from '../deepseek/serverTurn.ts';
 import {
   GLM_DEFAULT_EFFORT,
   GLM_MODEL_UNAVAILABLE,
+  glmZaiModelName,
 } from './contract.ts';
 import type { GlmAccessMode } from './contract.ts';
 import {
@@ -135,21 +136,6 @@ function chatMode(value: unknown): 'default' | 'auto' {
   throw glmAccessError('glm_mode_unsupported', 'Этот режим прав GLM не поддерживает.');
 }
 
-/**
- * id модели — JSON-пара ["zai", "<модель>"], как в каталоге; другой маршрут — отказ.
- * Разбор не бросает исключений: некорректный id даёт тот же код несовпадения модели.
- */
-function modelPair(value: unknown): string | null {
-  try {
-    const pair = JSON.parse(String(value ?? ''));
-
-    return Array.isArray(pair) && pair.length === 2 && pair[0] === 'zai'
-      && typeof pair[1] === 'string' && pair[1] ? pair[1] : null;
-  } catch {
-    return null;
-  }
-}
-
 function hasToolSteps(steps: readonly ChatStep[]): boolean {
   return steps.some((step) => step.k === 'tool' || step.k === 'res');
 }
@@ -202,7 +188,7 @@ function preflight(options: GlmTurnOptions, deps: GlmRuntimeDeps) {
   // 29.10.2026): ключ режима подставляет buildGlmChildEnv, допуск сверяет resolveGlmAccess
   // по metadata DSH. Отдельной привязки этапа к «только api» больше нет.
 
-  const model = modelPair(options.model);
+  const model = glmZaiModelName(options.model);
   // Каталог адаптера — сам DSH: без списка в зависимостях принадлежность модели и уровня
   // подтверждает session/selectModel до prompt (отказ — session/model-unavailable).
   const entry = deps.catalog?.find((item) => item.id === options.model);

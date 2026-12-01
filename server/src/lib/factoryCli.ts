@@ -5,7 +5,7 @@ import path from 'node:path';
 import { JOURNAL_FRESH_SEC } from '../../../shared/pipeline/agentActivity.ts';
 import { readProcessIdentity } from './speech/modelJobsProcess.ts';
 import { parseStagesLog } from './stagesParse.ts';
-import { runnerModelName } from './runnerModel.ts';
+import { runnerModelName } from '../../../shared/pipeline/runnerModelName.ts';
 import { inspectGlmFactoryFailure, runnerFailureDetail } from './runnerFailure.ts';
 
 // Реестр задачи — плоская проекция t<TASK>.pipeline.

@@ -255,6 +255,26 @@ func verifyStageSettingsNode(attempt state.Attempt, id state.StageRunnerIdentity
 	return "", stageSettingsConflict("identity_conflict: этап отсутствует в закреплённом маршруте")
 }
 
+// resolveEditorModel повторяет шаг FAMILY-резолюции Dispatch для показанной модели.
+// Точный id каталога и алиас возвращаются как есть, семейство разворачивается в старшую
+// запись с учётом VERSION; EXACT профиля закреплён осознанно и не трогается. Пустой или
+// недоступный каталог оставляет значение как есть: show обязан отвечать и без metadata.
+func (s stageSettingsCLI) resolveEditorModel(
+	provider, model string, models []runner.StageModel,
+) string {
+	if model == "" || len(models) == 0 || provider != "codex" && provider != "claude" {
+		return model
+	}
+	if s.request.InheritedModelExact(provider) {
+		return model
+	}
+	resolved, err := runner.ResolveCatalogModel(models, model, s.request.InheritedModelVersion(provider))
+	if err != nil {
+		return model
+	}
+	return resolved
+}
+
 // view собирает прежнюю wire-схему, используемую сервером и редактором.
 // Наследование вычисляется для запрошенного провайдера, отдельным полем от выбора узла.
 func (s stageSettingsCLI) view(
@@ -265,6 +285,12 @@ func (s stageSettingsCLI) view(
 	request.Selection = saved.Selection
 	chain := request.ProviderChain()
 	model, effort := request.InheritedParameters(provider)
+	if provider == "glm" && model == "" {
+		model = runner.DefaultGlmModel(models)
+	}
+	// Редактор показывает тот же точный id, что уйдёт в запуск: FAMILY профиля
+	// разворачивается по каталогу тем же резолвером, что делает Dispatch перед стартом.
+	model = s.resolveEditorModel(provider, model, models)
 	base := stageSettingsPair{Primary: inherited[0], Model: model, Effort: effort}
 	speed := request.InheritedSpeed(provider)
 	if !runner.SupportsSpeed(provider, speed) {
@@ -300,6 +326,9 @@ func (s stageSettingsCLI) view(
 			speed, sources.Speed, speedIssue = *selection.Speed, "node", ""
 		}
 	}
+	// Эффективная пара обязана показывать разрешённый id и для сохранённого выбора узла:
+	// Dispatch резолвит кандидата после слияния профиля и выбора, редактор делает то же.
+	model = s.resolveEditorModel(provider, model, models)
 	models = append([]runner.StageModel{}, models...)
 	fingerprint, _ := json.Marshal([]any{provider, request.Config, models, request.MetadataScope.Fingerprint()})
 	hash := sha256.Sum256(fingerprint)
@@ -330,7 +359,8 @@ func (s stageSettingsCLI) save(
 	if selection.ParametersFor != primary {
 		return stageSettingsView{}, stageSettingsConflict("provider_conflict: parametersFor другого исполнителя")
 	}
-	model, effort, speed, err := validateStageSettingsPair(selection, view)
+	model, effort, speed, err := validateStageSettingsPair(selection, view,
+		s.request.InheritedModelVersion(selection.ParametersFor))
 	if err != nil {
 		return stageSettingsView{}, err
 	}
@@ -373,8 +403,10 @@ func (s stageSettingsCLI) save(
 
 // validateStageSettingsPair подтверждает модель, усилие и явную скорость.
 // Профильное ускорение допускается как настройка, подтверждаемая перед запуском.
+// Семейство профиля или сохранённого выбора разворачивается тем же резолвером, что
+// и Dispatch: точный id и алиас проходят как есть, VERSION выбирает запись семейства.
 func validateStageSettingsPair(
-	selection state.StageRunnerSelection, view stageSettingsView,
+	selection state.StageRunnerSelection, view stageSettingsView, version string,
 ) (model, effort, speed string, err error) {
 	model, effort, speed = view.Inherited.Model, view.Inherited.Effort, view.Inherited.Speed
 	if selection.Model != nil {
@@ -399,6 +431,11 @@ func validateStageSettingsPair(
 	}
 	if model == "" && selection.Model == nil && selection.Effort == nil {
 		return model, effort, speed, checkSpeed(nil)
+	}
+	// Резолвер отвечает и за алиасы, и за семейство: недоступное семейство остаёт
+	// имя как есть, и цикл ниже отвергает его тем же model_unavailable, что и раньше.
+	if resolved, resolveErr := runner.ResolveCatalogModel(view.Models, model, version); resolveErr == nil {
+		model = resolved
 	}
 	for _, item := range view.Models {
 		if item.ID == model || slices.Contains(item.Aliases, model) {

@@ -1,7 +1,7 @@
 // Диагностическое дополнение остановки: читаем только exact завершившийся run.
 // Текст ошибки не изменяет курсор, вердикт, разрешение повтора или арбитраж.
 import { openRunDirectory, readRunFile, readRunnerFailure } from './runnerArtifacts.ts';
-import { runnerModelName } from './runnerModel.ts';
+import { runnerModelName } from '../../../shared/pipeline/runnerModelName.ts';
 
 import { translate } from '../../../shared/i18n/catalogs.ts';
 

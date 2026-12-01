@@ -56,6 +56,51 @@ func checkCandidateSpeed(ctx context.Context, req DispatchRequest, candidate Can
 var ErrStageModelsUnavailable = errors.New("metadata_unavailable")
 var ErrStageSpeedUnavailable = errors.New("speed_unavailable")
 
+// DefaultGlmModel возвращает первую модель в порядке закреплённого Harness.
+// Пустой каталог оставляет модель неразрешённой.
+func DefaultGlmModel(models []StageModel) string {
+	if len(models) == 0 {
+		return ""
+	}
+	return models[0].ID
+}
+
+// resolveCandidateModel выполняет шаг «resolve family policy against local catalog»:
+// FAMILY и VERSION профиля превращаются в точный id каталога CLI до проверки скорости
+// и до вызова модели. Действует для исполнителей с id-каталогом (Codex, Claude) и только
+// когда профиль задал FAMILY: EXACT закрепляет id осознанно, даже устаревший.
+//
+// Недоступный каталог или отсутствующее семейство — ошибка префлайта: кандидат не
+// запускается с именем семейства вместо модели, а дальше решает политика резерва.
+func resolveCandidateModel(ctx context.Context, req DispatchRequest, candidate *Candidate) error {
+	if candidate.Provider == "glm" && candidate.Model == "" {
+		models, err := stageModels(ctx, req, *candidate)
+		if err != nil {
+			return err
+		}
+		candidate.Model = DefaultGlmModel(models)
+		candidate.Run.Model = candidate.Model
+		return nil
+	}
+	if candidate.Model == "" || candidate.ModelExact {
+		return nil
+	}
+	if candidate.Provider != "codex" && candidate.Provider != "claude" {
+		return nil
+	}
+	models, err := stageModels(ctx, req, *candidate)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrStageModelsUnavailable, candidate.Provider, err)
+	}
+	resolved, err := ResolveCatalogModel(models, candidate.Model, candidate.ModelVersion)
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", ErrModelFamilyUnavailable, candidate.Provider, err)
+	}
+	candidate.Model = resolved
+	candidate.Run.Model = resolved
+	return nil
+}
+
 // StageModels использует metadata helper из того же runtime, что и адаптер.
 // Каталог не получает prompt, capability FD или секреты запуска узла.
 func StageModels(ctx context.Context, req DispatchRequest, provider string) ([]StageModel, error) {
@@ -109,6 +154,13 @@ func stageModels(ctx context.Context, req DispatchRequest, candidate Candidate) 
 	if provider == "deepseek" || provider == "glm" {
 		env = append(env, "GRIGDESK_DEEPSEEK_BIN="+candidate.Binary, "GRIGDESK_DEEPSEEK_RUNTIME_MODE=binary")
 	}
+	timeout := 15 * time.Second
+	if provider == "glm" {
+		timeout = 25 * time.Second
+		if candidate.Run.CacheDirectory != "" {
+			env = append(env, "GRIGDESK_DEEPSEEK_CACHE_DIR="+candidate.Run.CacheDirectory)
+		}
+	}
 	args := []string{helper, provider, catalog, candidate.Binary}
 	if external := candidate.Run.External; external != nil && (provider == "codex" || provider == "claude") {
 		wire, _ := json.Marshal(map[string]string{
@@ -118,7 +170,7 @@ func stageModels(ctx context.Context, req DispatchRequest, candidate Candidate) 
 		args = append(args, string(wire))
 	}
 	result := host.RunProcess(ctx, host.Process{Path: node,
-		Args: args, Dir: cwd, Env: env, Timeout: 15 * time.Second, Limit: 2 * 1024 * 1024, Owned: true})
+		Args: args, Dir: cwd, Env: env, Timeout: timeout, Limit: 2 * 1024 * 1024, Owned: true})
 	var metadata struct {
 		Schema int          `json:"schema"`
 		Models []StageModel `json:"models"`
