@@ -182,7 +182,7 @@ test('общие вкладки SSH переключаются с клавиат
   assert.deepEqual(tabs.map((tab) => tab.attributes('aria-controls')),
     ['ssh-connections', 'ssh-workspace']);
   assert.equal(tabs[1].attributes('aria-selected'), 'true');
-  await navigation.get('[role="tablist"]').trigger('keydown', { key: 'Home' });
+  await tabs[1].trigger('keydown', { key: 'Home' });
   assert.equal(tabs[0].attributes('aria-selected'), 'true');
   assert.equal(wrapper.classes().includes('show-connections'), true);
   await navigation.get('[role="tablist"]').trigger('keydown', { key: 'ArrowRight' });

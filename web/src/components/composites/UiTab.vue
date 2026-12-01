@@ -7,7 +7,7 @@
     :aria-selected="String(active)"
     :aria-controls="controls"
     :id="id"
-    :tabindex="active ? 0 : -1"
+    :tabindex="!disabled && context.entryTab() === token ? 0 : -1"
     @click="select"
     @keydown="onKeydown"
     ><slot

@@ -122,7 +122,7 @@ for (const width of [390, 1280]) {
       assert.equal(css('input').fontSize, '13px');
       assert.equal(css('.ui-search-input button').height, '24px');
 
-      await section.get('[role="tablist"]').trigger('keydown', { key: 'End' });
+      await section.get('[role="tab"][aria-selected="true"]').trigger('keydown', { key: 'End' });
       assert.equal(section.findAll('[role="tab"]')[1].attributes('aria-selected'), 'true');
       await section.get('.ui-search-input button').trigger('click');
       assert.equal(browser.document.activeElement === section.get('input').element, true);

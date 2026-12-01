@@ -41,3 +41,51 @@ test('UiTabs даёт ARIA и roving keyboard без выбора disabled tab',
   assert.equal(browser.document.activeElement === tabs[0].element, true);
   wrapper.unmount();
 });
+
+test('UiTabs оставляет вход с клавиатуры при отсутствии доступной выбранной вкладки', async (t) => {
+  const browser = await installUiBrowser(t);
+  const [{ mount, flushPromises }, Harness] = await Promise.all([
+    import('../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'),
+    compileVue(webFile('../tests/web/fixtures/ui/components/TabsHarness.vue')),
+  ]);
+
+  for (const initialValue of ['missing', 'off']) {
+    const wrapper = mount(Harness, {
+      attachTo: browser.document.querySelector('#mount'),
+      props: { initialValue },
+    });
+    const tabs = wrapper.findAll('[role="tab"]');
+
+    await flushPromises();
+    assert.deepEqual(tabs.map((tab) => tab.attributes('tabindex')), ['0', '-1', '-1']);
+    assert.equal(tabs[0].attributes('aria-selected'), 'false');
+    tabs[0].element.focus();
+    await tabs[0].trigger('keydown', { key: 'ArrowRight' });
+    assert.equal(browser.document.activeElement, tabs[1].element);
+    assert.equal(tabs[1].attributes('aria-selected'), 'true');
+    wrapper.unmount();
+  }
+});
+
+test('UiTabs после перестановки оставляет вход на первой доступной вкладке в DOM', async (t) => {
+  const browser = await installUiBrowser(t);
+  const [{ mount, flushPromises }, Harness] = await Promise.all([
+    import('../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'),
+    compileVue(webFile('../tests/web/fixtures/ui/components/TabsHarness.vue')),
+  ]);
+  const wrapper = mount(Harness, {
+    attachTo: browser.document.querySelector('#mount'),
+    props: { initialValue: 'off' },
+  });
+
+  t.after(() => wrapper.unmount());
+
+  await flushPromises();
+  assert.equal(wrapper.get('[role="tab"][tabindex="0"]').text(), 'Первый');
+
+  await wrapper.setProps({ reversed: true });
+  await browser.happyDOM.whenAsyncComplete();
+  assert.equal(wrapper.findAll('[role="tab"]')[0].text(), 'Второй');
+  assert.equal(wrapper.get('[role="tab"][tabindex="0"]').text(), 'Второй');
+  assert.equal(wrapper.get('[role="tab"][aria-selected="true"]').text(), 'Недоступный');
+});

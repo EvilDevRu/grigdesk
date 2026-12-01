@@ -10,6 +10,7 @@ export interface UiTabRegistration {
 
 export interface UiTabsContext {
   modelValue(): string | number | null;
+  entryTab(): symbol | undefined;
   activation(): UiTabsActivation;
   select(value: string | number): void;
   register(token: symbol, tab: UiTabRegistration): void;
