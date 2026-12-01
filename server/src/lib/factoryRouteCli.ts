@@ -671,7 +671,7 @@ export async function runRouteEngine(
 
   const env = { ...process.env, ...routeLaunchEnv(config) };
 
-  if (prepared.runtimeContext !== undefined) {
+  if (process.platform === 'darwin' && (prepared.runtimeContext !== undefined || args[1] === 'abandon')) {
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
     const result = await runDarwinBuildProcess({

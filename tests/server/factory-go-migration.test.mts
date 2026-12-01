@@ -12,11 +12,14 @@ import {
   readExistingFactoryRuntimePin, reserveFactoryRuntime,
 } from '../../server/src/lib/factoryRuntimePins.ts';
 import { prepareFactoryRouteLaunch } from '../../server/src/lib/factoryLaunch.ts';
+import { parsePipeline } from '../../server/src/lib/pipelineParse.ts';
 import {
   routeGateArgs, routeResumeArgs, routeStartArgs, runRouteEngine,
 } from '../../server/src/lib/factoryRouteCli.ts';
 
-import { expectAttempt, prepareCommandServer } from './helpers/factoryGoRuntime.mts';
+import {
+  expectAttempt, prepareCommandServer, prepareIsolatedCommandWorkspace,
+} from './helpers/factoryGoRuntime.mts';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -83,7 +86,36 @@ async function makeInstall(t: Parameters<typeof prepareCommandServer>[0], root: 
   };
 }
 
-test('Старый пин требует перепривязки, а Go продолжает тот же маршрут', async (t) => {
+/**
+ * Создаёт доверенную попытку с закреплением предыдущего комплекта.
+ * Для её запуска используется тот же каталог маршрута, что и при сравнении с Go.
+ */
+async function startPinnedInstall(install: Awaited<ReturnType<typeof makeInstall>>, candidate: string,
+  cacheDir: string, runtime: Awaited<ReturnType<typeof runtimePackage>>) {
+  const roots = {
+    controlRoot: install.fx.config.factoryControlDir,
+    stateRoot: install.fx.config.stateDir,
+    profileRoot: install.fx.config.profilesDir,
+    cacheDir,
+  };
+  const lease = await reserveFactoryRuntime({
+    ...roots,
+    ...runtime,
+    task: '71',
+  });
+  const started = install.call(candidate, 'start', ['--route', 'command', '--ticket-json', install.ticket], {
+    GRIGDESK_SERVER_RUNTIME_RESERVATION: lease.reservation,
+    GRIGDESK_SERVER_RUNTIME_NODE: process.execPath,
+    GRIGDESK_SERVER_RUNTIME_PIN_HELPER: path.join(repo, 'server/scripts/factoryRuntimePin.mts'),
+  });
+
+  assert.equal(started.status, 0, started.stderr);
+  await fs.chmod(path.join(roots.stateRoot, 't71.pipeline'), 0o664);
+
+  return roots;
+}
+
+test('Go продолжает прежний маршрут после перепривязки старого пина', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'factory-go-migrate-'));
 
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -138,31 +170,10 @@ test('Старый пин требует перепривязки, а Go про�
   );
   await fs.writeFile(path.join(helpers, 'helpers.json'), JSON.stringify(helperCatalog));
 
-  const roots = {
-    controlRoot: a.fx.config.factoryControlDir,
-    stateRoot: a.fx.config.stateDir,
-    profileRoot: a.fx.config.profilesDir,
-    cacheDir,
-  };
-  const lease = await reserveFactoryRuntime({
-    ...roots,
-    ...amb,
-    task: '71',
-  });
-  const context = {
-    GRIGDESK_SERVER_RUNTIME_RESERVATION: lease.reservation,
-    GRIGDESK_SERVER_RUNTIME_NODE: process.execPath,
-    GRIGDESK_SERVER_RUNTIME_PIN_HELPER: path.join(repo, 'server/scripts/factoryRuntimePin.mts'),
-  };
-  const startedA = a.call(candidate, 'start', ['--route', 'command', '--ticket-json', a.ticket], context);
-
-  assert.equal(startedA.status, 0, startedA.stderr);
-
+  const roots = await startPinnedInstall(a, candidate, cacheDir, amb);
   const startedB = b.call(candidate, 'start', ['--route', 'command', '--ticket-json', b.ticket]);
 
   assert.equal(startedB.status, 0, startedB.stderr);
-
-  await fs.chmod(path.join(a.fx.config.stateDir, 't71.pipeline'), 0o664);
 
   const beforeA = await a.fx.adapter.readTrustedAttempt('71');
   const beforeB = await b.fx.adapter.readTrustedAttempt('71');
@@ -251,6 +262,76 @@ test('Старый пин требует перепривязки, а Go про�
   assert.ok(rows.some((row) => row.kind === 'node_visit_started'
     && row.nodeId === 'verify' && row.attemptId === afterB.attempt));
   t.diagnostic(`A=${afterA.attempt} B=${afterB.attempt} route=${afterA.routeHash}, count=1/1`);
+
+  await t.test('Закрытие остановленной попытки со старым пином', async (child) => {
+    const install = await makeInstall(child, path.join(root, 'close'), candidate);
+
+    await prepareIsolatedCommandWorkspace(install.fx);
+
+    const roots = await startPinnedInstall(install, candidate, cacheDir, amb);
+    const before = await install.fx.adapter.readTrustedAttempt('71');
+    const pin = () => readExistingFactoryRuntimePin({
+      ...roots,
+      task: '71',
+      attempt: before.attempt,
+      profile: 'demo-profile',
+    });
+    const original = await pin();
+    const app = await install.fx.open({ runtime: config.runtime });
+
+    assert.equal(original?.packageId, amb.packageId);
+
+    const response = await app.inject({ method: 'POST', url: '/api/tasks/71/close' });
+
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.json().attempt, 'abandoned');
+    assert.equal(response.json().workspaceMode, 'isolated');
+    assert.ok(response.json().archived.includes('pipeline'));
+
+    const projection = await fs.readFile(path.join(roots.stateRoot, 'archive/t71.pipeline'), 'utf8');
+    const after = await install.fx.adapter.readTrustedAttempt('71', parsePipeline(projection));
+
+    assert.equal(after.terminal, 'abandoned');
+    assert.equal(after.attempt, before.attempt);
+    assert.equal(after.routeHash, before.routeHash);
+    assert.deepEqual(after.stageIdentity, before.stageIdentity);
+    assert.deepEqual(await pin(), original);
+    assert.equal(await fs.readFile(path.join(install.root, 'command.count'), 'utf8'), '1\n');
+  });
+
+  await t.test('Отказ shared lease оставляет старую попытку доступной для повтора', async (child) => {
+    const install = await makeInstall(child, path.join(root, 'close-shared'), candidate);
+    const roots = await startPinnedInstall(install, candidate, cacheDir, amb);
+    const app = await install.fx.open({ runtime: config.runtime });
+    const close = () => app.inject({ method: 'POST', url: '/api/tasks/71/close' });
+    const before = await install.fx.adapter.readTrustedAttempt('71');
+    const leases = path.join(roots.controlRoot, 'protocol-v2/shared-leases');
+    const owner = (await fs.readdir(leases)).find((name) => name.endsWith('.owner'));
+
+    assert.ok(owner);
+
+    const lease = path.join(leases, owner);
+    const saved = path.join(install.root, 'saved-lease');
+
+    await fs.rename(lease, saved);
+
+    try {
+      const refused = await close();
+
+      assert.equal(refused.statusCode, 409, refused.body);
+      assert.equal(refused.json().error, 'abandon_failed');
+      assert.match(refused.json().message, /shared-ресурс/u);
+      assert.deepEqual(await install.fx.adapter.readTrustedAttempt('71'), before);
+    } finally {
+      await fs.rename(saved, lease);
+    }
+
+    const closed = await close();
+
+    assert.equal(closed.statusCode, 200, closed.body);
+    assert.equal(closed.json().attempt, 'abandoned');
+    assert.deepEqual((await fs.readdir(leases)).filter((name) => name.endsWith('.owner')), []);
+  });
 });
 
 /**

@@ -3321,24 +3321,21 @@ async function factoryModule(
       const cmd = await sandboxDownCmd(id, trusted.profile);
       if (!cmd) return reply.code(501).send({ error: 'not_configured', message: NOT_CONFIGURED });
 
-      let attemptClosed = null;
-      const attempt = trusted.attempt;
-      const terminal = Boolean(trusted.terminal);
+      let attemptClosed = trusted.terminal;
 
-      if (!terminal) {
+      if (!attemptClosed) {
         const done = await runRouteDecision(config, routeAbandonArgs(config, {
           task: id,
           profile: trusted.profile,
-          attempt,
+          attempt: trusted.attempt,
           reason: 'стенд снесён из GrigDesk',
         }));
-        // 73 означает, что попытка успела стать терминальной сама — сносу это не мешает.
-        if (!done.ok && done.code !== 73) {
+
+        if (!done.ok) {
           return reply.code(409).send(darwinDecisionFailure(done, 'abandon_failed'));
         }
-        attemptClosed = done.ok ? 'abandoned' : 'already_terminal';
-      } else {
-        attemptClosed = trusted.terminal;
+
+        attemptClosed = 'abandoned';
       }
 
       const down = await runSandboxDown(id, cmd, stateDir);
@@ -3391,21 +3388,23 @@ async function factoryModule(
       // задачи упрётся в 73 («попытка уже активна»), а человек увидит отказ на пустом
       // месте. Судить о завершении по WF_STATUS нельзя: это только вторичная
       // проекция активности; точный terminal marker несёт trusted attempt-ledger.
-      let attemptClosed = null;
-      const attempt = trusted.attempt;
-      const terminal = Boolean(trusted.terminal);
+      let attemptClosed = trusted.terminal;
 
-      if (!terminal) {
+      if (!attemptClosed) {
         const done = await runRouteDecision(config, routeAbandonArgs(config, {
-          task: id, profile: trusted.profile, attempt, reason: 'задача закрыта из GrigDesk',
+          task: id,
+          profile: trusted.profile,
+          attempt: trusted.attempt,
+          reason: 'задача закрыта из GrigDesk',
         }));
-        // 73 здесь означает «попытка и так уже терминальна» — закрытию это не мешает.
-        if (!done.ok && done.code !== 73) {
+
+        // Код 73 также возвращается при занятом оркестраторе или shared lease.
+        // Архивирование допустимо после успешного abandon или trusted terminal.
+        if (!done.ok) {
           return reply.code(409).send(darwinDecisionFailure(done, 'abandon_failed'));
         }
-        attemptClosed = done.ok ? 'abandoned' : 'already_terminal';
-      } else {
-        attemptClosed = trusted.terminal;
+
+        attemptClosed = 'abandoned';
       }
 
       // Ветки задачи ищем по worktree-путям из env прогона; репозиторий — их основной
@@ -3499,7 +3498,7 @@ async function factoryModule(
           task: id, profile: trusted.profile, attempt: trusted.attempt, reason: 'перезапуск стенда из GrigDesk',
         }));
 
-        if (!done.ok && done.code !== 73) {
+        if (!done.ok) {
           return reply.code(409).send(darwinDecisionFailure(done, 'abandon_failed'));
         }
       }

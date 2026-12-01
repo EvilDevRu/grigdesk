@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import { errorCode } from '../../../shared/lib/errors.ts';
 import { dataPath } from '../../../shared/runtime/dataHome.ts';
 import { PACKAGE_ID, runtimeError } from '../binary/leases.ts';
 import { prepareDarwinFactoryEnvironment } from './factoryDarwinRuntime.ts';
@@ -9,8 +10,10 @@ import type { FactoryEngineProtocol } from './factoryRuntime.ts';
 import { legacyRuntimeContext } from './factoryLegacyRuntimeContext.ts';
 import {
   readFactoryDecisionRuntime,
+  rejectPendingRuntimeMigration,
   reserveFactoryRuntime,
   resolveFactoryRuntimePin,
+  validateFactoryRuntime,
   type FactoryRuntimeSelection,
 } from './factoryRuntimePins.ts';
 import { helperCommandFor, nodeExecutable, readHelperCatalog, runtimeMode } from './runtimePaths.ts';
@@ -229,20 +232,38 @@ export async function prepareFactoryRouteLaunch<T extends FactoryRouteLaunchPath
   const selectRuntime = process.platform === 'darwin'
     && ['check', 'work-time', 'gate', 'goto', 'abandon', 'bootstrap-answer', 'stop-cleanup'].includes(action)
     ? readFactoryDecisionRuntime : resolveFactoryRuntimePin;
-  const selected = attempt ? await selectRuntime({
+  const selectionInput = {
     ...roots,
     task,
     attempt,
     profile,
     current,
     cacheDir: current.cacheDir,
-  }) : current;
-  const prepared = await withDarwinFactoryEnvironment(
-    selectedFactoryRuntimeConfig(config, selected), selected.packageId !== null,
-  );
+  };
+  let selected = attempt ? await selectRuntime(selectionInput) : current;
+  let launchConfig;
+  let abandonRetiredRuntime = false;
+
+  try {
+    launchConfig = selectedFactoryRuntimeConfig(config, selected);
+  } catch (error) {
+    if (!attempt || action !== 'abandon' || errorCode(error) !== 'factory_runtime_engine_retired') {
+      throw error;
+    }
+
+    // Текущий Go может записать terminal точной старой попытки под замком оркестратора.
+    // Пин нужен для исполнения маршрута и сохраняется в исходном виде при закрытии.
+    await rejectPendingRuntimeMigration(selectionInput);
+    await validateFactoryRuntime(current, current.cacheDir);
+    selected = current;
+    launchConfig = selectedFactoryRuntimeConfig(config, selected);
+    abandonRetiredRuntime = true;
+  }
+
+  const prepared = await withDarwinFactoryEnvironment(launchConfig, selected.packageId !== null);
   let runtimeContext: string | undefined;
 
-  if (process.platform === 'darwin' && attempt
+  if (process.platform === 'darwin' && attempt && !abandonRetiredRuntime
     && ['gate', 'goto', 'abandon', 'bootstrap-answer'].includes(action)) {
     const writer = selectedRuntimeHelper(selected);
 

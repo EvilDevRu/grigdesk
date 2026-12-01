@@ -56,8 +56,9 @@ Host helper в режиме `run` записывает lease scope leader и eng
 
 ## Продолжение после смены сервера
 
-Перед каждой командой существующей попытки `prepareFactoryRouteLaunch` выбирает authority pin.
-Engine, его `FACTORY_HOME`, helper Node и resources берутся из одного закреплённого runtime.
+Перед командой существующей попытки `prepareFactoryRouteLaunch` проверяет authority pin.
+Для исполнения маршрута engine, его `FACTORY_HOME`, helper Node и resources берутся из одного
+закреплённого runtime.
 Пути внешних CLI, profiles, control и provider state остаются общими. Настройки окружения и
 `extraEnv` не подменяют закреплённый runtime. Синхронный gate и отвязанный resume используют
 одну границу выбора; новая попытка резервирует текущую поставку.
@@ -80,6 +81,12 @@ Engine, его `FACTORY_HOME`, helper Node и resources берутся из од
 Исправное, но отставшее закрепление снимает человек кнопкой
 «Перепривязать рантайм» (`/api/tasks/<id>/runtime-rebind`) —
 [ручная перепривязка](../pipeline/runtime-rebind.md).
+
+При `abandon` с проверенным пином снятого с поставки движка сервер выбирает текущий Go
+с его helper и процессной lease. Движок проверяет точную попытку и её маршрут под замком
+оркестратора и записывает terminal. Пин прежней поставки сохраняется. Проверенная
+терминальная запись освобождает ссылку для GC. На macOS запуск остаётся в управляемой
+сессии и требует завершённой очистки и отсутствия незаконченной миграции пина.
 
 Первое безопасное продолжение legacy/source проверяет trusted protocol v2 и checksum identity,
 затем создаёт sidecar через host CAS. Для внешнего legacy R/source packageId=null. Оно не переписывает старые attempt/catalog/route bytes.

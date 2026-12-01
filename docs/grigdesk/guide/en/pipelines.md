@@ -14,9 +14,11 @@ an empty new run does not replace an existing attempt.
 
 ## What to do
 
-If a stopped attempt is pinned to a retired factory, choose Rebind runtime and then Resume.
+To resume a stopped attempt pinned to a retired factory, choose Rebind runtime and then Resume.
 The Go factory uses the same attempt, route and accepted results.
 
+To end that attempt, select Close task in its card. If it has a running stand of its own,
+select Tear down environment. The Go factory closes the attempt using its pinned route and keeps its history.
 1. Open the launch form and check project, route, triage, working copies and proposed settings.
 2. Confirm and open Pipelines. Choose the attempt card.
 3. Follow the current stage: blue runs, green passed, yellow awaits a human, red failed.
@@ -52,8 +54,8 @@ or executor compatibility.
 If the old route store `~/.factory/routes` was moved into the GrigDesk data folder,
 existing attempts use their pinned revision from `factory/routes`. You can close a
 stopped attempt from its card if the pinned catalog and route were moved.
-If the attempt is pinned to an engine that still requires the old path, select
-Rebind runtime in the stage dialog before closing it.
+If the pinned Go version still requires the old path, select Rebind runtime in the
+stage dialog and retry closing the attempt.
 
 ## Creation without automatic start
 
