@@ -51,6 +51,10 @@ BUGS.md
 # Локальная точка входа Claude Code: ведёт в docs/local/. В свежем клоне её нет.
 /CLAUDE.local.md
 
+# Локальные профили конвейера машины — симлинки в папку данных GrigDesk с абсолютными
+# локальными путями; их место в ~/.grigdesk, а не в репозитории.
+/profiles/
+
 # Изолированный renderer Markdown генерируется перед dev/build.
 web/.generated/markdown/
 
