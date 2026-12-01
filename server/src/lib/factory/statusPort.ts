@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 
 import { factoryHelper, factoryStatusCommands } from '../factoryRuntime.ts';
 import type { FactoryCommands } from '../factoryRuntime.ts';
+import { requireFactoryStatusBoundary } from '../factoryStatusArgs.ts';
 
 const execFileAsync = promisify(execFile);
 
@@ -230,6 +231,7 @@ async function stageResult(argumentsValue: unknown, context: RunContext) {
     throw new Error('stage_result arguments invalid');
   }
 
+  const hasStage = requireFactoryStatusBoundary(argumentsValue, context.env.FACTORY_LOOP_ROLE || '');
   const result = text(argumentsValue.result, 16, 'result');
 
   if (!['done', 'skipped', 'failed'].includes(result)) {
@@ -245,11 +247,6 @@ async function stageResult(argumentsValue: unknown, context: RunContext) {
   const anchors = stringList(argumentsValue.findingAnchors, 'findingAnchors');
   const reviewed = stringList(argumentsValue.reviewed, 'reviewed');
   const closes = stringList(argumentsValue.stageClosed, 'stageClosed');
-  const hasStage = ['nextStage', 'stageClosed', 'stageSummary'].some((key) => key in argumentsValue);
-
-  if (hasStage && (context.env.FACTORY_LOOP_ROLE !== 'lead' || argumentsValue.nextStage !== true)) {
-    throw new Error('Граница этапа доступна только доверенной роли lead');
-  }
 
   const args = [
     '--task', context.task,

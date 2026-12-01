@@ -20,6 +20,10 @@ export function factoryStatusFailureCode(value: unknown): StatusFailureCode {
     ? value.trim().replace(/^(?:stage-(?:progress|result): )+/u, '')
     : '';
 
+  if (message.startsWith('Граница этапа ') || message.startsWith('Граница следующей стадии ')) {
+    return 'status_boundary';
+  }
+
   switch (message) {
     case 'статус текущего узла требует stage-result':
       return 'status_progress_own_stage';
@@ -42,7 +46,6 @@ export function factoryStatusFailureCode(value: unknown): StatusFailureCode {
     case 'результат failed требует блокирующие находки':
       return 'status_verdict';
     case 'Граница стадии повреждена':
-    case 'Граница следующей стадии требует ведущего и полного failed result':
     case 'stage: неверный вердикт о границе этапа':
       return 'status_boundary';
     default:
