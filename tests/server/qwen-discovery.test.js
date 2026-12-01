@@ -229,6 +229,31 @@ test('временный отказ сохраняет каталог до во�
   assert.equal(adapter.auth(fixture.config).label, 'Ключ API настроен.');
 });
 
+test('обрыв тела HTTP 200 сохраняет каталог, ошибочный JSON отзывает его', async (t) => {
+  const fixture = await cleanInstall(t);
+  const adapter = await qwenAdapter();
+
+  await adapter.catalog(fixture.config, {
+    fetch: async () => Response.json({ data: [{ id: 'confirmed-model' }] }),
+  });
+
+  const kept = await adapter.catalog(fixture.config, {
+    fetch: async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('terminated', { cause: { code: 'UND_ERR_SOCKET' } }));
+      },
+    }), { status: 200 }),
+  });
+
+  assert.equal(kept[0].id, 'confirmed-model(openai)');
+  assert.equal(adapter.auth(fixture.config).available, true);
+  assert.match(adapter.auth(fixture.config).label, /UND_ERR_SOCKET/);
+  await assert.rejects(adapter.catalog(fixture.config, {
+    fetch: async () => new Response('{"data":', { status: 200 }),
+  }), /неверный каталог/);
+  assert.equal(adapter.auth(fixture.config).available, false);
+});
+
 test('отмена и временный отказ не продлевают срок подтверждения каталога', async (t) => {
   const fixture = await cleanInstall(t);
   const adapter = await qwenAdapter();

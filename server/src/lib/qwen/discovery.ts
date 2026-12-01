@@ -146,8 +146,12 @@ async function fetchCatalog(
       status === 408 || status === 429 || status >= 500);
   }
 
-  const body: unknown = await response.json().catch(() => {
-    throw new CatalogError('Qwen: сервис вернул неверный каталог моделей');
+  const body: unknown = await response.json().catch((error: unknown) => {
+    if (error instanceof SyntaxError) {
+      throw new CatalogError('Qwen: сервис вернул неверный каталог моделей');
+    }
+
+    throw transportError(error);
   });
 
   return automaticModels(body, service.baseUrl);
