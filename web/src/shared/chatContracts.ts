@@ -158,6 +158,9 @@ export interface ChatStep extends Record<string, unknown> {
   lines?: number;
   ok?: boolean;
   exitCode?: number;
+  jobId?: string;
+  jobStatus?: string;
+  jobDetail?: string;
   sub?: string | boolean;
   parent?: string;
   diff?: { old?: string; new?: string };

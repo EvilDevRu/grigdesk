@@ -260,6 +260,84 @@ test('StepList показывает итог, чей вызов вытеснен
   assert.equal(wrapper.find('.body.res').text(), 'exit code 1');
 });
 
+test('StepList объединяет выход обычного Bash GLM с карточкой в живой и сохранённой ленте', async (t) => {
+  const command = 'printf test; exit 7';
+  const firstCall = { k: 'tool', id: 'first', name: 'Bash', title: command, preview: command };
+  const firstNote = {
+    k: 'note',
+    parent: 'first',
+    jobId: 'bash-1111111111111111',
+    jobStatus: 'completed',
+    text: `${command} · completed · exit code: 7`,
+  };
+  const firstResult = { k: 'res', id: 'first', ok: true, text: 'test\n[exit code: 7]' };
+  const steps = [
+    firstCall,
+    firstNote,
+    firstResult,
+    { ...firstCall, id: 'second' },
+    { ...firstResult, id: 'second', text: 'длинный вывод…' },
+    {
+      ...firstNote,
+      parent: 'second',
+      jobId: 'bash-2222222222222222',
+      name: 'Bash',
+      jobDetail: 'exit code: 7',
+    },
+    { k: 'tool', id: 'third', name: 'Bash', title: 'printf', preview: 'printf' },
+    {
+      ...firstNote,
+      parent: 'third',
+      jobId: 'bash-3333333333333333',
+      name: 'Bash',
+      jobDetail: 'exit code: 0',
+    },
+    { k: 'res', id: 'third', ok: true, text: 'test\n[exit code: 0]' },
+  ];
+  const before = JSON.stringify(steps);
+  const wrapper = await mountStepList(t, [firstCall, firstNote]);
+
+  assert.equal(wrapper.findAll('.step').length, 1);
+  assert.equal(wrapper.get('.step-failure').text(), 'Код завершения 7');
+
+  await wrapper.setProps({ steps, live: false });
+  await wrapper.get('.summary-disclosure').trigger('click');
+
+  const rows = wrapper.findAll('.step');
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows.map((row) => row.get('.mark').text()), ['✕', '✕', '✓']);
+
+  for (const row of rows) {
+    await row.get('.step-disclosure').trigger('click');
+  }
+
+  assert.deepEqual(rows.map((row) => row.get('.body.res').text()), ['test', 'длинный вывод…', 'test\n[exit code: 0]']);
+  assert.equal(JSON.stringify(steps), before);
+});
+
+test('StepList сохраняет итог отдельного Bash в фоне и сиротскую запись', async (t) => {
+  const command = 'sleep 2';
+  const jobId = 'bash-1111111111111111';
+  const receipt = { k: 'note', jobId, jobStatus: 'completed', text: `${command} · completed · exit code: 0` };
+  const tool = { k: 'tool', id: 'bash', name: 'Bash', title: command, preview: command };
+  const wrapper = await mountStepList(t, [
+    tool,
+    { k: 'res', id: tool.id, ok: true, text: `started background job ${jobId}` },
+    { ...receipt, parent: tool.id },
+    { ...tool, id: 'promoted' },
+    { k: 'res', id: 'promoted', ok: true, jobId: 'bash-2222222222222222', text: 'длинный вывод…' },
+    { ...receipt, parent: 'promoted', name: 'Bash', jobId: 'bash-2222222222222222', jobDetail: 'exit code: 0' },
+    { ...receipt, parent: 'evicted', jobId: 'bash-3333333333333333' },
+  ]);
+
+  assert.equal(wrapper.findAll('.step.tool').length, 2);
+  assert.deepEqual(wrapper.findAll('.step > .note').map((note) => note.text()), [
+    'completed · exit code: 0',
+    'completed · exit code: 0',
+    `${command} · completed · exit code: 0`,
+  ]);
+});
+
 test('StepList рисует вложенным шаг субагента, а не правку с путём файла', async (t) => {
   const wrapper = await mountStepList(t, [
     { k: 'tool', id: 'edit-1', name: 'Edit', title: 'a.ts', sub: '/repo/src/a.ts', diff: { old: 'a', new: 'b' } },

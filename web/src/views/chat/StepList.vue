@@ -118,6 +118,7 @@
             <pre v-if="r.preview" class="body">{{ r.preview }}</pre>
             <pre v-if="resTextOf(r)" class="body res"
                  :class="{ bad: !r.res!.ok && r.name !== 'Bash' }">{{ resTextOf(r) }}</pre>
+            <pre v-if="r.res?.jobDetail" class="body">{{ r.res.jobDetail }}</pre>
           </div>
         </template>
 
@@ -346,7 +347,8 @@ function toggle(row: StepRow) {
 
 function hasBody(row: StepRow) {
   return !!(
-    row.text || row.command || row.preview || row.diff || row.res?.text || pathOf(row) || row.imagePath
+    row.text || row.command || row.preview || row.diff || row.res?.text || row.res?.jobDetail
+    || pathOf(row) || row.imagePath
     || changesOf(row).length
   );
 }

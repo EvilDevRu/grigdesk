@@ -11,13 +11,18 @@ import type { NativeGateIdentity } from './nativeGuard.ts';
 import { glmAccessError } from './env.ts';
 import { createGlmChildPresentation } from './childPresentation.ts';
 
+interface ObservedJob {
+  parent?: string;
+  directBash: boolean;
+}
+
 interface SessionState {
   id: string;
   address: Record<string, unknown>;
   parent?: string;
   cursor: number;
   terminal: boolean;
-  jobs: Map<string, string | undefined>;
+  jobs: Map<string, ObservedJob>;
   turn?: number;
   queue: Promise<void | false>;
   close?: () => void;
@@ -181,22 +186,27 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
 
     if (guard.isReady(state.id) && data.owner === state.id && typeof data.jobId === 'string') {
       if (raw.type === 'job/registered') {
-        const callId = recordOrEmpty(data.toolCall).rootCallId;
+        const toolCall = recordOrEmpty(data.toolCall);
+        const callId = toolCall.rootCallId;
         const parent = typeof callId === 'string' && state !== root && state.turn !== undefined
           ? childStepId(state.id, state.turn, callId) : callId;
+        const directBash = data.kind === 'bash' && typeof callId === 'string' && toolCall.callId === callId;
 
-        state.jobs.set(data.jobId, typeof parent === 'string' ? parent : state.parent);
+        state.jobs.set(data.jobId, { parent: typeof parent === 'string' ? parent : state.parent, directBash });
       }
-      if (raw.type === 'job/settled' && state.jobs.has(data.jobId)) {
-        const parent = state.jobs.get(data.jobId);
+      const job = state.jobs.get(data.jobId);
+
+      if (raw.type === 'job/settled' && job) {
+        const jobDetail = typeof data.detail === 'string' ? data.detail : '';
 
         state.jobs.delete(data.jobId);
 
         options.onStep({
           k: 'note',
-          parent,
+          parent: job.parent,
           jobId: data.jobId,
           jobStatus: data.status,
+          ...(job.directBash ? { name: 'Bash', jobDetail } : {}),
           level: data.status === 'completed' ? 'info' : 'warn',
           text: [data.label, data.status, data.detail].filter((part) => typeof part === 'string').join(' · '),
         });

@@ -117,6 +117,8 @@ During a turn, an ellipsis next to a tool call indicates that its result is pend
 When the result arrives, a check mark indicates success, or a cross appears with an error message.
 For Bash, the exit code appears beside the cross when available. Expand the row to see
 the command output.
+In GLM, a regular Bash call has a single card. A background command has a separate
+completion line that omits the command text.
 
 New answer blocks preserve earlier replies and steering messages in their order.
 In a long turn, the hidden-step count stays at the start of the feed. Steering

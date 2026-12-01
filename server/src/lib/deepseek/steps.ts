@@ -1,4 +1,4 @@
-import { STEP_IMAGE_TEXT } from '../../../../shared/chat/chatSteps.ts';
+import { bashBackgroundJobId, STEP_IMAGE_TEXT } from '../../../../shared/chat/chatSteps.ts';
 import { base, cut, lineCount, STEP_DIFF_LIMIT, STEP_THINK_LIMIT } from '../chat/streamSteps.ts';
 import type { ChatStep } from '../chat/streamSteps.ts';
 
@@ -161,6 +161,7 @@ export function deepSeekToolResultStep(data: Record<string, unknown>): ChatStep 
   const block = blocks.find((item) => item?.type === 'tool-result' && item.toolCallId === id) || blocks[0];
   const ok = block?.isError !== true;
   const text = toolResultText(block?.content);
+  const jobId = ok ? bashBackgroundJobId(text) : undefined;
 
   return {
     k: 'res',
@@ -168,6 +169,7 @@ export function deepSeekToolResultStep(data: Record<string, unknown>): ChatStep 
     ok,
     text: cut(text, ok ? 400 : 600),
     lines: lineCount(text),
+    ...(jobId ? { jobId } : {}),
   };
 }
 

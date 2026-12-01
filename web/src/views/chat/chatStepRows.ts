@@ -1,5 +1,6 @@
 import type { ChatStep } from '../../shared/chatContracts.ts';
 import { startChatPerformance } from '../../shared/chatPerformance.ts';
+import { bashBackgroundJobId } from '../../../../shared/chat/chatSteps.ts';
 
 export interface StepRow extends ChatStep {
   rowKey: string;
@@ -34,6 +35,70 @@ export function chatStepKey(step: ChatStep): string {
 }
 
 /**
+ * В старой истории реестр сохранял команду, состояние и причину в одной строке.
+ * Читаем её только рядом с исходным Bash, сверяя идентификатор и сохранённую команду.
+ */
+function bashJobDetail(note: StepRow, call: StepRow): string | undefined {
+  if (note.name === 'Bash') {
+    return note.jobDetail;
+  }
+
+  const command = call.preview || call.command || '';
+  const prefix = command.replace(/…$/u, '');
+  const text = note.text || '';
+  const marker = ` · ${note.jobStatus}`;
+  const offset = text.indexOf(marker, prefix.length);
+
+  if (!prefix || !text.startsWith(prefix) || offset < 0 || (offset !== prefix.length && prefix === command)) {
+    return undefined;
+  }
+
+  const suffix = text.slice(offset + marker.length);
+
+  return suffix.startsWith(' · ') ? suffix.slice(3) : suffix === '' ? '' : undefined;
+}
+
+/**
+ * Результат обычного Bash и код процесса принадлежат одной карточке вызова.
+ * Передача в фон оставляет отдельный итог, а сиротская запись сохраняет всю подпись.
+ */
+function keepBashJobNote(note: StepRow, call: StepRow, hadResult: boolean): boolean {
+  const detail = bashJobDetail(note, call);
+
+  if (detail === undefined) {
+    return true;
+  }
+
+  const result = call.res;
+  const output = result?.text || '';
+  const background = (result?.jobId || bashBackgroundJobId(output)) === note.jobId;
+  const uncertain = note.jobDetail === undefined && hadResult && output.endsWith('…');
+
+  if (background || uncertain) {
+    note.text = [note.jobStatus, detail].filter(Boolean).join(' · ');
+
+    return true;
+  }
+
+  const codeMatch = /^exit code: (\d+)(?:; |$)/u.exec(detail);
+  const exitCode = codeMatch ? Number(codeMatch[1]) : result?.exitCode;
+  const extra = detail.slice(codeMatch?.[0].length ?? 0);
+  const marker = `\n[exit code: ${exitCode}]`;
+  const hasExitMarker = exitCode !== undefined && exitCode !== 0 && output.endsWith(marker);
+
+  call.res = {
+    ...result,
+    k: 'res',
+    ok: result?.ok !== false && note.jobStatus === 'completed' && (exitCode === undefined || exitCode === 0),
+    exitCode,
+    text: hasExitMarker ? output.slice(0, -marker.length) : output,
+    jobDetail: extra && !output.includes(extra) ? extra : undefined,
+  };
+
+  return false;
+}
+
+/**
  * Результаты, обновления вызова и соседние повторы сворачиваются в порядке прихода.
  * Длительность размышления считается здесь, до переноса между участками и группировки.
  */
@@ -45,6 +110,7 @@ export function foldChatSteps(
   const finish = startChatPerformance('chat.steps.fold', () => ({ steps: steps.length }));
   const out: StepRow[] = [];
   const byId = new Map<string, StepRow>();
+  const jobs = new Map<StepRow, { call: StepRow; hadResult: boolean }>();
 
   for (const step of steps) {
     if (step.k === 'text' && step.id && displayed.has(step.id)) {
@@ -75,6 +141,7 @@ export function foldChatSteps(
     }
 
     if (step.k === 'note' && previous?.k === 'note'
+      && !step.jobId && !previous.jobId
       && !step.label && !previous.label && previous.text === step.text && previous.parent === step.parent) {
       previous.times = (previous.times || 1) + 1;
 
@@ -85,6 +152,14 @@ export function foldChatSteps(
 
     if (step.k === 'tool' && step.id) {
       byId.set(step.id, row);
+    }
+    if (step.k === 'note' && typeof step.jobId === 'string' && step.jobId.startsWith('bash-')
+      && step.jobStatus && step.parent) {
+      const call = byId.get(step.parent);
+
+      if (call?.name === 'Bash') {
+        jobs.set(row, { call, hadResult: !!call.res });
+      }
     }
 
     out.push(row);
@@ -101,9 +176,15 @@ export function foldChatSteps(
     }
   }
 
+  const rows = jobs.size ? out.filter((row) => {
+    const job = jobs.get(row);
+
+    return !job || keepBashJobNote(row, job.call, job.hadResult);
+  }) : out;
+
   finish();
 
-  return out;
+  return rows;
 }
 
 /**

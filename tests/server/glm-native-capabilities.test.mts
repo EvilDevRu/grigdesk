@@ -35,6 +35,52 @@ function toolNames(payload: unknown): string[] {
     String(recordOrEmpty(recordOrEmpty(entry).function).name ?? '')) : [];
 }
 
+test('ELF: GLM связывает завершение Bash с вызовом и сохраняет передачу в фон', {
+  timeout: 180_000,
+}, async (t) => {
+  const candidate = await testBinary();
+  const foreground = 'printf test; exit 7';
+  const background = 'sleep 0.2';
+  const promoted = "printf '%0500d' 0; sleep 2";
+  const fixture = await glmBinaryFixture(t, {
+    pair: { a: candidate, b: candidate },
+    respond: (_payload, index) => {
+      const calls = [
+        glmToolCall('bash', { command: foreground, description: 'Код выхода' }, 'foreground'),
+        glmToolCall('bash', {
+          command: background,
+          description: 'Запуск в фоне',
+          run_in_background: true,
+        }, 'background'),
+        glmToolCall('bash', {
+          command: promoted,
+          description: 'Продолжение в фоне после ожидания',
+          timeoutMs: 500,
+        }, 'promoted'),
+      ];
+
+      return calls[index] ?? glmTextReply();
+    },
+  });
+  const { steps } = await fixture.run();
+  const receipts = steps.filter((step) => step.k === 'note' && step.name === 'Bash');
+
+  assert.equal(receipts.length, 3);
+  assert.equal(receipts.find((step) => step.parent === 'foreground')?.jobDetail, 'exit code: 7');
+  for (const id of ['background', 'promoted']) {
+    const result = steps.find((step) => step.k === 'res' && step.id === id);
+    const receipt = receipts.find((step) => step.parent === id);
+
+    assert.equal(typeof receipt?.jobId, 'string');
+    assert.equal(result?.jobId, receipt?.jobId);
+    assert.equal(receipt?.jobDetail, 'exit code: 0');
+  }
+  const promotedResult = steps.find((step) => step.k === 'res' && step.id === 'promoted');
+
+  assert.equal(String(promotedResult?.text).length, 401);
+  assert.ok(!String(promotedResult?.text).includes(String(promotedResult?.jobId)));
+});
+
 for (const allowed of [false, true]) {
   test(`ELF: workflow следует настройке профиля (${allowed})`, { timeout: 180_000 }, async (t) => {
     const candidate = await testBinary();
