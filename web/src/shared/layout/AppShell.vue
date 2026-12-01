@@ -456,7 +456,7 @@
     <PhoneConnectDialog />
     <ProviderInstallDialog />
     <ComputerResourcesDialog v-model:open="resourcesOpen" :metrics="sys" :stale="sysStale"
-                             :snapshot-time="sysSnapshotTime" />
+                             :snapshot-time="sysSnapshotTime" :machine-id="shell.profile?.id" />
 
   </div>
 </template>

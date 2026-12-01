@@ -136,3 +136,35 @@ test('RESOURCES: загрузка, старый сервер и неизвест
   assert.match(panel.textContent, /подкачка выключена/u);
   assert.doesNotMatch(panel.textContent, /NaN|undefined/u);
 });
+
+test('RESOURCES: хранилище доступно в строке диска данных выбранной машины', async (t) => {
+  browser.document.body.innerHTML = '<div id="mount"></div>';
+
+  const wrapper = mount(ResourcesDialog, {
+    attachTo: browser.document.querySelector('#mount'),
+    props: {
+      open: true,
+      metrics: { ...extendedMetrics(), storageCleanup: true },
+      stale: false,
+      snapshotTime: '',
+      machineId: 'fixture',
+    },
+    global: { stubs: { transition: false, StorageCleanupPanel: true } },
+  });
+
+  t.after(() => wrapper.unmount());
+  await flushPromises();
+
+  const dialog = browser.document.querySelector('[data-role="system-resources"]');
+  const entries = dialog.querySelectorAll('[data-storage-entry]');
+
+  assert.equal(entries.length, 1);
+  assert.match(entries[0].closest('.resource-card').textContent, /\/data\/first/u);
+  entries[0].click();
+  await flushPromises();
+  assert.match(dialog.querySelector('.ui-dialog__title').textContent, /Хранилище GrigDesk/u);
+  assert.equal(browser.document.querySelectorAll('[data-role="system-resources"]').length, 1);
+  await wrapper.setProps({ machineId: 'another' });
+  await flushPromises();
+  assert.match(dialog.querySelector('.ui-dialog__title').textContent, /Ресурсы компьютера/u);
+});

@@ -10,12 +10,14 @@ import {
   directoryLockOwnedBy, directoryLockState,
 } from './directoryLock.ts';
 import type { DirectoryLockReference } from './directoryLock.ts';
+import { removeStorageEntries, snapshotStorageTree, StorageTreeError } from './storageTree.ts';
 
 export const DEFAULT_ARTIFACT_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 export const DEFAULT_KEEP_GENERATIONS = 3;
 
 export type CleanupReason = 'young' | 'locked' | 'lock-unknown' | 'protected-cache' | 'keep-latest'
-  | 'current' | 'symlink' | 'not-directory' | 'disappeared' | 'io-error';
+  | 'current' | 'symlink' | 'not-directory' | 'disappeared' | 'io-error'
+  | 'mount' | 'changed' | 'pinned' | 'protected-media' | 'partial';
 
 export interface CleanupEntry {
   path: string;
@@ -68,6 +70,13 @@ export interface CleanupOptions {
   signal?: AbortSignal;
   onProgress?: (progress: CleanupProgress) => void;
   approval?: CleanupApproval;
+  storage?: {
+    rootIdentity?: { dev: number; ino: number };
+    approved?: ReadonlyMap<string, string>;
+    recording?: (path: string) => Promise<void>;
+    candidate?: (path: string, stamp: string) => void;
+    settled?: (entry: CleanupEntry) => Promise<void>;
+  };
 }
 
 interface TreeSnapshot {
@@ -138,7 +147,15 @@ function contains(parent: string, child: string): boolean {
     && !relative.startsWith(`..${path.sep}`);
 }
 
+/**
+ * Сохраняет точные причины проверок хранилища. Обычный отказ файловой
+ * системы принимает общий код уборки без раскрытия абсолютного пути.
+ */
 function errorReason(error: unknown): CleanupReason {
+  if (error instanceof StorageTreeError) {
+    return error.reason;
+  }
+
   return (error as NodeJS.ErrnoException).code === 'ENOENT' ? 'disappeared' : 'io-error';
 }
 
@@ -413,6 +430,23 @@ async function candidateLocks(
 }
 
 /**
+ * В ручной уборке ходов действуют те же sibling, ancestor и вложенные
+ * блокировки, что при очистке тестовых артефактов.
+ */
+export async function artifactTreeBusy(
+  root: string, directory: string, held: readonly HeldLock[], signal?: AbortSignal,
+): Promise<LockReason> {
+  const stat = await containedStat(root, directory);
+
+  return candidateLocks(root, {
+    directory,
+    stat,
+    bytes: 0,
+    newest: 0,
+  }, held, new Map(), signal);
+}
+
+/**
  * Полная свежесть каждого дерева измерена при сборе кандидатов, без квадратичных обходов.
  * Перед удалением обновляются состав и mtime корней; исчезнувшие поколения не занимают K мест.
  */
@@ -506,6 +540,20 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
     throw new Error('Корень артефактов должен быть каталогом');
   }
 
+  const expectedRoot = options.storage?.rootIdentity;
+
+  if (expectedRoot && (expectedRoot.dev !== rootStat.dev || expectedRoot.ino !== rootStat.ino)) {
+    report.entries.push({
+      path: '',
+      bytes: null,
+      status: 'error',
+      reason: 'changed',
+    });
+    report.errorCount++;
+
+    return report;
+  }
+
   const candidates: Candidate[] = [];
   const knownGenerations = new Map<string, Pick<Candidate, 'newest'>>();
   const themeLocks = new Map<string, LockReason>();
@@ -573,7 +621,8 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
   }
 
   function current(directory: string): boolean {
-    return protectedPaths.some((protectedPath) => contains(directory, path.resolve(protectedPath)))
+    return protectedPaths.some((protectedPath) => contains(directory, path.resolve(protectedPath))
+      || !!options.storage && contains(path.resolve(protectedPath), directory))
       || held.some((own) => contains(directory, own.path));
   }
 
@@ -582,7 +631,7 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
    * Ошибки учитываются отдельно, нормальные защиты не превращаются в отказ команды.
    */
   function append(directory: string, bytes: number | null, reason: CleanupReason): void {
-    const error = reason === 'io-error';
+      const error = reason === 'io-error' || reason === 'partial';
 
     report.entries.push({
       path: path.relative(root, directory),
@@ -625,6 +674,10 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
 
         const childStat = await containedStat(root, child);
 
+        if (options.storage && mode === 'root' && name !== 'deepseek-binary') {
+          continue;
+        }
+
         if (lockName(name) || name === '.locks') {
           append(child, null, 'locked');
         } else if (!childStat.isDirectory()) {
@@ -641,9 +694,11 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
           } else {
             append(child, null, 'protected-cache');
           }
-        } else if (mode === 'theme' && ['test-builds', 'gates', 'build-input-tests',
-          'explicit-cache'].includes(name)) {
+        } else if (mode === 'theme' && ['test-builds', 'explicit-cache'].includes(name)
+          || !options.storage && mode === 'theme' && ['gates', 'build-input-tests'].includes(name)) {
           await collect(child, 'children');
+        } else if (options.storage && mode === 'theme') {
+          append(child, null, 'protected-cache');
         } else if (options.scope !== 'deepseek-tests' || mode === 'generations'
           || mode === 'children' && (path.basename(directory) === 'test-builds'
             || path.basename(directory) === 'explicit-cache'
@@ -832,6 +887,8 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
 
       let lock;
       let anchored;
+      let deleting = false;
+      const before = report.entries.length;
 
       progress.phase = 'check';
       progress.path = path.relative(root, candidate.directory);
@@ -840,14 +897,23 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
       try {
         let reason = await eligible(candidate, held, !fastScan);
 
-        if (!reason && !report.dryRun) {
+        if (!reason && (!report.dryRun || options.storage)) {
           anchored = await openArtifactDirectory({
             root,
             directory: candidate.directory,
             rootStat,
             stat: candidate.stat,
             signal: options.signal,
+            singleMount: !!options.storage,
+            protectKeep: !!options.storage,
           });
+        }
+
+        if (!reason && !report.dryRun) {
+          if (!anchored) {
+            throw new Error('Каталог кандидата не открыт');
+          }
+
           lock = await acquireDirectoryLock(`${anchored.path}.lock`, {
             waitMs: 0,
             cleanupBarrier: barrier ? { path: barrierPath, owner: barrier.owner } : undefined,
@@ -856,6 +922,21 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
             path: `${candidate.directory}.lock`,
             owner: lock.owner,
           }]);
+        }
+
+        const relative = path.relative(root, candidate.directory);
+        const snapshot = !reason && options.storage && anchored
+          ? await snapshotStorageTree(anchored.path, false, options.signal, anchored.mount) : undefined;
+
+        if (snapshot) {
+          candidate.bytes = snapshot.bytes;
+
+          if (report.dryRun) {
+            options.storage?.candidate?.(relative, snapshot.stamp);
+          } else if (options.storage?.approved?.get(relative) !== snapshot.stamp
+            || await fs.realpath(anchored!.path) !== candidate.directory) {
+            reason = 'changed';
+          }
         }
 
         if (reason) {
@@ -867,14 +948,19 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
         if (!report.dryRun) {
           progress.phase = 'delete';
           publish(true);
-          await anchored!.remove();
+          await options.storage?.recording?.(relative);
+          deleting = true;
+          await anchored!.remove(snapshot && ((source) => removeStorageEntries(
+            source, snapshot.entries, anchored!.mount!,
+          )));
+          deleting = false;
           report.freedBytes += candidate.bytes;
         } else {
           report.wouldDeleteBytes += candidate.bytes;
         }
 
         report.entries.push({
-          path: path.relative(root, candidate.directory),
+          path: relative,
           bytes: candidate.bytes,
           status: report.dryRun ? 'would-delete' : 'deleted',
           reason: null,
@@ -886,8 +972,10 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
           break;
         }
 
+        const pinned = error instanceof StorageTreeError && error.reason === 'pinned';
         const reason = (error as NodeJS.ErrnoException).code === 'directory_lock_busy'
-          ? await lockReason(`${candidate.directory}.lock`, held) ?? 'locked' : errorReason(error);
+          ? await lockReason(`${candidate.directory}.lock`, held) ?? 'locked'
+          : deleting && options.storage && !pinned ? 'partial' : errorReason(error);
 
         append(candidate.directory, candidate.bytes, reason);
       } finally {
@@ -905,6 +993,12 @@ export async function cleanupArtifacts(options: CleanupOptions): Promise<Cleanup
 
         progress.completed++;
         publish();
+
+        const result = report.entries[before];
+
+        if (result && result.path === path.relative(root, candidate.directory)) {
+          await options.storage?.settled?.(result);
+        }
       }
     }
   } finally {

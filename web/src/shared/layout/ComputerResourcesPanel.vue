@@ -91,7 +91,7 @@
         </div>
         <p class="resource-memory-hint">{{ t('core.theHeaderCombinesRAMAndSwapUsed') }}</p>
       </section>
-      <section v-if="metrics.disks?.length" class="resource-section resource-disks">
+      <section v-if="metrics.disks?.length || metrics.storageCleanup" class="resource-section resource-disks">
         <h3>
           <span class="resource-section-icon"><ComputerResourceIcon name="disk" /></span>
           {{ t('core.resourceDisks') }}
@@ -106,6 +106,10 @@
                 <span class="resource-mount">
                   {{ disk.mountpoint }}
                   <span v-if="disk.dataHome" class="pu-data">{{ t('core.grigDeskDataDisk') }}</span>
+                  <UiButton v-if="disk.dataHome && metrics.storageCleanup" data-storage-entry size="compact"
+                            variant="ghost" :disabled="stale" wrap @click="emit('open-storage')">
+                    {{ t('core.storageTitle') }}
+                  </UiButton>
                 </span>
               </span>
               <span class="pu-values">
@@ -124,6 +128,13 @@
               {{ t('core.diskUsedSpace', { used: number(disk.usedGb), total: number(disk.totalGb) }) }}
             </span>
           </div>
+          <div v-if="metrics.storageCleanup && !metrics.disks?.some((disk) => disk.dataHome)"
+               class="pu-row resource-card storage-fallback">
+            <span class="pu-name">{{ t('core.grigDeskDataDisk') }}</span>
+            <UiButton data-storage-entry size="compact" :disabled="stale" wrap @click="emit('open-storage')">
+              {{ t('core.storageTitle') }}
+            </UiButton>
+          </div>
         </div>
       </section>
     </div>
@@ -135,7 +146,7 @@ import { computed } from 'vue';
 
 import type { SystemMetrics } from '../../../../shared/runtime/systemMetrics.ts';
 import { formatNumber } from '../../../../shared/i18n/formats.ts';
-import { t, uiLocale } from '../../ui.ts';
+import { t, UiButton, uiLocale } from '../../ui.ts';
 import { diskClass, loadClass, memoryView, temperatureClass } from './resourceMetrics.ts';
 import ComputerResourceIcon from './ComputerResourceIcon.vue';
 
@@ -144,6 +155,7 @@ const props = defineProps<{
   stale: boolean;
   snapshotTime: string;
 }>();
+const emit = defineEmits<{ 'open-storage': [] }>();
 
 const mem = computed(() => memoryView(props.metrics.mem));
 const number = (value: number | undefined) => Number.isFinite(value)
@@ -163,6 +175,10 @@ const barWidth = (value: number | undefined) => `${Math.max(0, Math.min(100, val
   overscroll-behavior: contain;
   text-align: left;
   container: computer-resources / inline-size;
+}
+
+.storage-fallback {
+  align-items: flex-start;
 }
 
 .resource-dashboard {

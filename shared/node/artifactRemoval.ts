@@ -3,6 +3,7 @@ import { constants, type Stats } from 'node:fs';
 import fs from 'node:fs/promises';
 import type { FileHandle } from 'node:fs/promises';
 import path from 'node:path';
+import { storageMount, StorageTreeError } from './storageTree.ts';
 
 interface ArtifactRemovalOptions {
   root: string;
@@ -10,10 +11,30 @@ interface ArtifactRemovalOptions {
   rootStat: Stats;
   stat: Stats;
   signal?: AbortSignal;
+  singleMount?: boolean;
+  protectKeep?: boolean;
 }
 
 function sameDirectory(stat: Stats, expected: Stats): boolean {
   return stat.isDirectory() && stat.ino === expected.ino && stat.dev === expected.dev;
+}
+
+/**
+ * Проверяет маркер внутри уже перенесённой папки. Успевшее записаться по
+ * прежнему имени закрепление будет видно до первого удаления содержимого.
+ */
+async function rejectPinnedArtifact(directory: string): Promise<void> {
+  const marker = await fs.lstat(`${directory}/.keep`).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
+
+    return null;
+  });
+
+  if (marker) {
+    throw new StorageTreeError('pinned');
+  }
 }
 
 /**
@@ -30,6 +51,8 @@ async function openParent(options: ArtifactRemovalOptions, handles: FileHandle[]
     throw Object.assign(new Error('Корень уборки заменён'), { code: 'ENOENT' });
   }
 
+  const mount = options.singleMount ? await storageMount(parent) : null;
+
   const segments = path.relative(options.root, options.directory).split(path.sep);
 
   if (segments.some((segment) => !segment || segment === '..')) {
@@ -40,6 +63,10 @@ async function openParent(options: ArtifactRemovalOptions, handles: FileHandle[]
     options.signal?.throwIfAborted();
     parent = await fs.open(`/proc/self/fd/${parent.fd}/${segment}`, flags);
     handles.push(parent);
+
+    if (mount && await storageMount(parent) !== mount) {
+      throw new StorageTreeError('mount');
+    }
   }
 
   return parent;
@@ -52,9 +79,11 @@ async function openParent(options: ArtifactRemovalOptions, handles: FileHandle[]
 export async function openArtifactDirectory(options: ArtifactRemovalOptions) {
   const handles: FileHandle[] = [];
   let parent: FileHandle;
+  let mount: string | undefined;
 
   try {
     parent = await openParent(options, handles);
+    mount = options.singleMount ? await storageMount(parent) : undefined;
   } catch (error) {
     for (const handle of handles.reverse()) {
       await handle.close();
@@ -67,11 +96,12 @@ export async function openArtifactDirectory(options: ArtifactRemovalOptions) {
 
   return {
     path: source,
+    mount,
     /**
      * Atomic rename отделяет leaf от публичного имени; inode сверяется уже после переноса.
      * Чужая замена не удаляется, а ошибка удаления по возможности возвращает остатки назад.
      */
-    async remove(): Promise<void> {
+    async remove(erase?: (quarantine: string) => Promise<void>): Promise<void> {
       const quarantine = `${source}.cleanup-${randomBytes(16).toString('hex')}`;
 
       if (!sameDirectory(await fs.lstat(source), options.stat)) {
@@ -86,12 +116,24 @@ export async function openArtifactDirectory(options: ArtifactRemovalOptions) {
           throw Object.assign(new Error('Перенесённый каталог заменён'), { code: 'ENOENT' });
         }
 
-        await fs.rm(quarantine, { recursive: true });
+        if (options.protectKeep) {
+          await rejectPinnedArtifact(quarantine);
+        }
+
+        if (erase) {
+          await erase(quarantine);
+          await fs.rmdir(quarantine);
+        } else {
+          await fs.rm(quarantine, { recursive: true });
+        }
       } catch (error) {
         // Неполное удаление оставляет читаемые остатки под прежним именем, если оно свободно.
         // При внешней замене имени случайный quarantine сохраняется для повторной явной уборки.
-        if (!await fs.lstat(source).catch(() => null)) {
-          await fs.rename(quarantine, source).catch(() => {});
+        const restored = !await fs.lstat(source).catch(() => null)
+          && await fs.rename(quarantine, source).then(() => true, () => false);
+
+        if (error instanceof StorageTreeError && error.reason === 'pinned' && !restored) {
+          throw new StorageTreeError('changed');
         }
 
         throw error;

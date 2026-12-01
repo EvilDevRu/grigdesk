@@ -32,6 +32,8 @@ import { LauncherError, LauncherService } from '../../lib/launcher.ts';
 import { ENV_FILE_STATE_ERROR_CODES, EnvFileError } from '../../lib/envFile.ts';
 import { VpnGateInputError, VpnGateService } from '../../lib/vpnGate.ts';
 import type { SystemAdapter } from '../../adapters/system.ts';
+import type { StorageCleanupService } from '../../lib/storageCleanup.ts';
+import { registerStorageRoutes } from './storageRoutes.ts';
 
 // Отказ пересборки словами: машинный код для интерфейса и текст человеку.
 interface RebuildFailure {
@@ -95,6 +97,7 @@ interface SystemModuleConfig {
 export interface SystemModuleOptions {
   system: SystemAdapter;
   config: SystemModuleConfig;
+  storage?: StorageCleanupService | null;
   factoryAdmission?: FactoryLaunchAdmission;
   releases?: GrigDeskReleaseService | PackagedReleaseService;
   updates?: GrigDeskUpdateManager | PackagedUpdateManager;
@@ -191,7 +194,13 @@ async function systemModule(
     error: 'rebuild_in_progress',
     message: 'Идёт пересборка web-бандла — дождитесь её конца.',
   });
-  fastify.get('/api/system', async () => system.read());
+
+  fastify.get('/api/system', async () => opts.storage
+    ? { ...system.read(), storageCleanup: true } : system.read());
+
+  if (opts.storage) {
+    registerStorageRoutes(fastify, opts.storage);
+  }
 
   // GET принципиально локальный: HEAD/status + сохранённый результат последней remote-
   // проверки. Сеть разрешена только явному POST и редкому фоновому таймеру.

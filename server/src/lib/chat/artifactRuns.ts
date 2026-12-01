@@ -3,9 +3,13 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { openArtifactDirectory } from '../../../../shared/node/artifactRemoval.ts';
+import { artifactTreeBusy } from '../../../../shared/node/artifactsCleanup.ts';
 import { CHAT_ARTIFACT_RUNS } from '../../../../shared/node/chatArtifactLayout.ts';
 import { acquireDirectoryLock } from '../../../../shared/node/directoryLock.ts';
 import { sha256 } from '../../../../shared/node/hash.ts';
+import {
+  removeStorageEntries, snapshotStorageTree, storageMount, StorageTreeError,
+} from '../../../../shared/node/storageTree.ts';
 import { writeDurableFile } from '../durableFile.ts';
 import { PROFILE_RE } from '../profiles.ts';
 
@@ -38,6 +42,27 @@ interface RunEntry {
   id: string;
   file: string;
   record: RunRecord;
+}
+
+export type ArtifactRunStoragePlan = { entry: RunEntry; stamp: string };
+
+export interface ArtifactRunStorageEntry {
+  path: string;
+  reason: string | null;
+  bytes: number | null;
+  images: number;
+  retain: boolean;
+  pinOnly?: true;
+  plan?: ArtifactRunStoragePlan;
+}
+
+export interface ArtifactRunStorageInput {
+  root: string;
+  rootStat: Stats;
+  now: number;
+  cutoff: number;
+  protected: (directory: string) => boolean;
+  signal: AbortSignal;
 }
 
 function identityOf(stat: Stats): Identity {
@@ -106,6 +131,7 @@ async function makeRun(base: string, parts: readonly string[], id: string) {
 export class ChatArtifactRuns {
   private readonly index: string;
   private readonly sharedRoot: string;
+  private readonly live = new Set<string>();
 
   constructor(index: string, sharedRoot: string) {
     this.index = index;
@@ -134,9 +160,17 @@ export class ChatArtifactRuns {
 
     await writeDurableFile(file, JSON.stringify(record));
 
+    this.live.add(id);
+
     return {
       directory: path.join(record.base, id),
-      finish: (now = Date.now()) => writeDurableFile(file, JSON.stringify({ ...record, finishedAt: now })),
+      finish: async (now = Date.now()) => {
+        try {
+          await writeDurableFile(file, JSON.stringify({ ...record, finishedAt: now }));
+        } finally {
+          this.live.delete(id);
+        }
+      },
     };
   }
 
@@ -198,6 +232,286 @@ export class ChatArtifactRuns {
   }
 
   /**
+   * Предпросмотр читает реестр, сверяет физическое размещение и собирает план
+   * по каждой записи. Сироты доступны в отчёте без допуска к удалению.
+   */
+  async previewStorage(input: ArtifactRunStorageInput, publish: (entry: ArtifactRunStorageEntry) => void) {
+    const owners = await fs.readdir(this.index, { withFileTypes: true })
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') {
+          return [];
+        }
+
+        throw error;
+      });
+    const found = new Map<string, RunEntry | null>();
+
+    for (const owner of owners) {
+      if (!owner.isDirectory() || !OWNER_ID.test(owner.name)) {
+        continue;
+      }
+
+      for (const entry of await this.entries(owner.name)) {
+        const directory = path.join(entry.record.base, entry.id);
+
+        if (this.storageRunPath(input.root, entry)) {
+          found.set(directory, found.has(directory) ? null : entry);
+        }
+      }
+    }
+
+    const runs = path.join(input.root, CHAT_ARTIFACT_RUNS);
+
+    await this.findUnregisteredRuns(input, runs, found);
+
+    for (const [directory, entry] of found) {
+      input.signal.throwIfAborted();
+
+      if (entry) {
+        publish(await this.checkStorage(input, entry));
+      } else {
+        publish({
+          path: path.relative(input.root, directory),
+          reason: 'unregistered',
+          bytes: null,
+          images: 0,
+          retain: false,
+        });
+      }
+    }
+  }
+
+  /**
+   * Повторяет проверку из предпросмотра под барьером поддерева и штатным lock
+   * ротации. Закрепление выполняется перед первым удалением в папке с медиа.
+   */
+  async applyStorage(
+    input: ArtifactRunStorageInput, plan: ArtifactRunStoragePlan, recordEffect: () => Promise<void>,
+  ): Promise<ArtifactRunStorageEntry> {
+    return this.checkStorage(input, plan.entry, plan.stamp, recordEffect);
+  }
+
+  /**
+   * Только два штатных места хранения могут участвовать в уборке. Реестр
+   * от старого корня после изменения настроек не переносит право удаления.
+   */
+  private storageRunPath(root: string, entry: RunEntry): boolean {
+    const parts = path.relative(root, entry.record.base).split(path.sep);
+
+    return parts[0] === CHAT_ARTIFACT_RUNS && (parts.length === 1
+      || parts.length === 3 && parts[1] === 'projects' && PROFILE_RE.test(parts[2]!));
+  }
+
+  /**
+   * Физические каталоги без записи показываются пользователю с причиной.
+   * На структурных уровнях ссылки и произвольные имена не раскрываются.
+   */
+  private async findUnregisteredRuns(
+    input: ArtifactRunStorageInput, runs: string, found: Map<string, RunEntry | null>,
+  ): Promise<void> {
+    const dirs = async (directory: string) => {
+      input.signal.throwIfAborted();
+
+      if (await fs.realpath(directory).catch(() => null) !== directory) {
+        return [];
+      }
+
+      return (await fs.readdir(directory, { withFileTypes: true })).filter((record) => record.isDirectory());
+    };
+
+    for (const base of [runs, ...(await dirs(path.join(runs, 'projects')))
+      .filter(({ name }) => PROFILE_RE.test(name)).map(({ name }) => path.join(runs, 'projects', name))]) {
+      for (const { name } of await dirs(base)) {
+        const directory = path.join(base, name);
+
+        if (RUN_ID.test(name) && !found.has(directory)) {
+          found.set(directory, null);
+        }
+      }
+    }
+  }
+
+  /**
+   * В режиме чтения проверяет тот же кандидат без создания блокировок.
+   * При применении допуск проверяется заново с обоими удерживаемыми lock.
+   */
+  private async checkStorage(
+    input: ArtifactRunStorageInput, entry: RunEntry, approved?: string, recordEffect?: () => Promise<void>,
+  ): Promise<ArtifactRunStorageEntry> {
+    const directory = path.join(entry.record.base, entry.id);
+    const row: ArtifactRunStorageEntry = {
+      path: path.relative(input.root, directory),
+      reason: null,
+      bytes: null,
+      images: 0,
+      retain: false,
+    };
+    const skipped = (reason: string) => ({ ...row, reason });
+    const finishedAt = entry.record.finishedAt;
+    const status = () => this.live.has(entry.id) ? 'active' : finishedAt === null
+      ? 'unfinished' : finishedAt > Math.min(input.cutoff, input.now) ? 'young' : null;
+    let effectStarted = false;
+
+    try {
+      const reason = status();
+
+      if (reason || input.protected(directory) || !this.storageRunPath(input.root, entry)) {
+        return skipped(reason ?? 'current');
+      }
+
+      const stat = await present(directory);
+      const base = await present(entry.record.base);
+
+      if (!stat || !base) {
+        return skipped('disappeared');
+      }
+
+      if (!hasIdentity(stat, entry.record.identity) || !hasIdentity(base, entry.record.baseIdentity)
+        || await fs.realpath(directory) !== directory) {
+        return skipped('changed');
+      }
+
+      const anchor = await openArtifactDirectory({
+        root: input.root,
+        directory,
+        rootStat: input.rootStat,
+        stat,
+        signal: input.signal,
+        singleMount: true,
+        protectKeep: true,
+      });
+      let barrier;
+      let lock;
+
+      try {
+        if (approved) {
+          barrier = await acquireDirectoryLock(`${anchor.path}.cleanup.lock`, {
+            waitMs: 0, signal: input.signal,
+          });
+          lock = await acquireDirectoryLock(`${anchor.path}.lock`, {
+            waitMs: 0,
+            signal: input.signal,
+            cleanupBarrier: { path: `${directory}.cleanup.lock`, owner: barrier.owner },
+          });
+
+          const current = await this.readEntry(entry.file, entry.id);
+
+          if (!current || JSON.stringify(current.record) !== JSON.stringify(entry.record) || status()) {
+            return skipped('changed');
+          }
+        }
+
+        if (await present(`${anchor.path}/.keep`)) {
+          return skipped('pinned');
+        }
+
+        const held = lock ? [{ path: `${directory}.lock`, owner: lock.owner }] : [];
+        const busy = await artifactTreeBusy(input.root, directory, held, input.signal);
+
+        if (busy) {
+          return skipped(busy);
+        }
+
+        const snapshot = await snapshotStorageTree(anchor.path, true, input.signal, anchor.mount);
+
+        row.bytes = snapshot.bytes;
+        row.images = snapshot.images;
+        row.retain = snapshot.preserveRoot;
+
+        if (!snapshot.entries.some(({ name, kept }) => name && !kept) && row.retain) {
+          row.pinOnly = true;
+        }
+
+        if (!approved) {
+          return { ...row, plan: { entry, stamp: snapshot.stamp } };
+        }
+
+        const freshRoot = await present(input.root);
+
+        if (!freshRoot || !hasIdentity(freshRoot, input.rootStat)
+          || await fs.realpath(directory) !== directory || approved !== snapshot.stamp || status()) {
+          return skipped('changed');
+        }
+
+        await recordEffect?.();
+        input.signal.throwIfAborted();
+
+        if (row.retain) {
+          const rootHandle = await fs.open(anchor.path, DIRECTORY_FLAGS);
+
+          try {
+            if (!hasIdentity(await rootHandle.stat(), entry.record.identity)
+              || await storageMount(rootHandle) !== anchor.mount) {
+              throw new StorageTreeError('changed');
+            }
+
+            const pinned = `/proc/self/fd/${rootHandle.fd}`;
+            const marker = await fs.open(`${pinned}/.keep`, 'wx', 0o600)
+              .catch((error: NodeJS.ErrnoException) => {
+                if (error.code === 'EEXIST') {
+                  throw new StorageTreeError('pinned');
+                }
+
+                throw error;
+              });
+
+            effectStarted = true;
+
+            try {
+              await marker.sync();
+            } finally {
+              await marker.close();
+            }
+
+            await rootHandle.sync();
+
+            if (!row.pinOnly) {
+              await removeStorageEntries(`${pinned}/.`, snapshot.entries, anchor.mount!);
+            }
+          } finally {
+            await rootHandle.close();
+          }
+        } else {
+          effectStarted = true;
+          await anchor.remove((source) => removeStorageEntries(source, snapshot.entries, anchor.mount!));
+          await fs.rm(entry.file, { force: true });
+        }
+
+        return row;
+      } finally {
+        try {
+          await lock?.release();
+        } finally {
+          try {
+            await barrier?.release();
+          } finally {
+            await anchor.close();
+          }
+        }
+      }
+    } catch (error) {
+      input.signal.throwIfAborted();
+
+      if (error instanceof StorageTreeError && error.reason === 'pinned') {
+        return skipped('pinned');
+      }
+
+      if (effectStarted) {
+        return skipped('partial');
+      }
+
+      if (error instanceof StorageTreeError) {
+        return skipped(error.reason);
+      }
+
+      const code = (error as NodeJS.ErrnoException).code;
+
+      return skipped(code === 'directory_lock_busy' ? 'locked'
+        : code === 'ENOENT' ? 'disappeared' : 'io-error');
+    }
+  }
+
+  /**
    * Возраст берётся только из записей, которые создал сервер. Неполная
    * запись и неизвестное имя никогда не дают допуска к удалению.
    */
@@ -219,24 +533,54 @@ export class ChatArtifactRuns {
         continue;
       }
 
-      const file = path.join(directory, name);
-      const record = await fs.readFile(file, 'utf8')
-        .then((text) => JSON.parse(text) as RunRecord)
-        .catch(() => null);
+      const entry = await this.readEntry(path.join(directory, name), id);
+
+      if (entry) {
+        entries.push(entry);
+      }
+    }
+
+    return entries;
+  }
+
+  /**
+   * Читает неизменяемую запись из регулярного файла. Подмена записи ссылкой,
+   * специальным файлом или частичным JSON не даёт допуска к очистке.
+   */
+  private async readEntry(file: string, id: string): Promise<RunEntry | null> {
+    const handle = await fs.open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
+      .catch(() => null);
+
+    if (!handle) {
+      return null;
+    }
+
+    try {
+      const stat = await handle.stat();
+
+      if (!stat.isFile() || stat.size > 65536) {
+        return null;
+      }
+
+      const record = JSON.parse(await handle.readFile('utf8')) as RunRecord;
 
       if (record && typeof record.base === 'string' && path.isAbsolute(record.base)
         && (record.finishedAt === null || Number.isSafeInteger(record.finishedAt))
         && [record.baseIdentity, record.identity].every((value) =>
           Number.isSafeInteger(value?.dev) && Number.isSafeInteger(value?.ino))) {
-        entries.push({
+        return {
           id,
           file,
           record,
-        });
+        };
       }
-    }
 
-    return entries;
+      return null;
+    } catch {
+      return null;
+    } finally {
+      await handle.close();
+    }
   }
 
   /**
@@ -269,6 +613,7 @@ export class ChatArtifactRuns {
       rootStat: base,
       stat,
       signal,
+      protectKeep: true,
     });
 
     try {
@@ -286,10 +631,21 @@ export class ChatArtifactRuns {
       }
 
       try {
-        if (!await present(path.join(pinned.path, '.keep'))) {
-          await pinned.remove();
-          await fs.rm(file, { force: true });
+        if (await present(path.join(pinned.path, '.keep'))) {
+          return;
         }
+
+        try {
+          await pinned.remove();
+        } catch (error) {
+          if (error instanceof StorageTreeError && error.reason === 'pinned') {
+            return;
+          }
+
+          throw error;
+        }
+
+        await fs.rm(file, { force: true });
       } finally {
         await lock.release();
       }

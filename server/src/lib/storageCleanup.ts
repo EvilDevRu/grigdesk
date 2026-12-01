@@ -1,0 +1,780 @@
+import { randomUUID } from 'node:crypto';
+import type { Stats } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+import { cleanupArtifacts, type CleanupEntry } from '../../../shared/node/artifactsCleanup.ts';
+import { measureStorageTree } from '../../../shared/node/storageTree.ts';
+import type {
+  StorageCapacity, StorageInventory, StorageOperation, StorageRow, StorageSelection,
+} from '../../../shared/runtime/storageCleanup.ts';
+import type {
+  ArtifactRunStorageEntry, ArtifactRunStoragePlan, ChatArtifactRuns,
+} from './chat/artifactRuns.ts';
+import { writeDurableFile } from './durableFile.ts';
+
+const DAY = 24 * 60 * 60 * 1000;
+const PREVIEW_LIFETIME = 30 * 60 * 1000;
+const PAGE_SIZE = 100;
+
+interface Roots {
+  directory: string;
+  stat: Stats;
+  protectedPaths: string[];
+}
+
+interface Job {
+  state: StorageOperation;
+  rows: StorageRow[];
+  owner: string;
+  pending: string | null;
+}
+
+interface Preview {
+  job: Job;
+  roots: Roots;
+  selection: StorageSelection;
+  now: number;
+  runs: Map<string, ArtifactRunStoragePlan>;
+  caches: Map<string, string>;
+}
+
+interface Options {
+  machine: string;
+  dataHome: string;
+  dataStateDir: string;
+  artifacts: string;
+  runs: ChatArtifactRuns;
+  areas: Record<StorageInventory['areas'][number]['kind'], readonly string[]>;
+  protectedPaths: readonly string[];
+}
+
+type JournalEvent = {
+  job: StorageOperation;
+  owner: string;
+  approval: string;
+}
+  | { pending: string } | { row: StorageRow } | { result: StorageOperation };
+
+export class StorageRequestError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, status: number) {
+    super(code);
+    this.code = code;
+    this.status = status;
+  }
+}
+
+/**
+ * Сравнивает пути по границе сегмента. Проверка в обе стороны не даёт удалить
+ * ни защищённый каталог, ни дерево, которое его содержит.
+ */
+function within(root: string, child: string): boolean {
+  const relative = path.relative(root, child);
+
+  return relative === '' || relative !== '..'
+    && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+/**
+ * Снимает свежую ёмкость именно раздела указанной папки. Отсутствующая или
+ * непрочитанная файловая система отображается отдельно от нуля байт.
+ */
+async function capacity(directory: string): Promise<StorageCapacity | null> {
+  const stat = await fs.statfs(directory).catch(() => null);
+
+  return stat ? {
+    freeBytes: stat.bavail * stat.bsize,
+    totalBytes: stat.blocks * stat.bsize,
+    measuredAt: Date.now(),
+  } : null;
+}
+
+/**
+ * Общая сводка считается из подтверждённых строк. При частичном удалении
+ * неопределённый объём не попадает в сумму освобождённого места.
+ */
+function addRow(job: Job, row: StorageRow) {
+  job.rows.push(row);
+  job.state.processed++;
+
+  if (row.status === 'candidate' || row.status === 'deleted' || row.status === 'pinned') {
+    job.state.candidates++;
+    job.state.bytes += row.bytes ?? 0;
+    job.state.images += row.images ?? 0;
+
+    if (row.pinOnly) {
+      job.state.pins = (job.state.pins ?? 0) + 1;
+    }
+  } else if (row.status === 'skipped') {
+    job.state.skipped++;
+  } else {
+    job.state.errors++;
+  }
+}
+
+/**
+ * Один файловый эффект может начаться до сбоя. Если строка с исходом так
+ * и не записалась, отчёт показывает папку и не начисляет освобождённые байты.
+ */
+function addUnknownOutcome(job: Job) {
+  if (job.pending !== null) {
+    addRow(job, {
+      path: job.pending,
+      bytes: null,
+      status: 'error',
+      reason: 'unknown-outcome',
+    });
+  }
+}
+
+/**
+ * Результат из реестра использует ту же проекцию, что и кэши. В ответе
+ * присутствует только относительный путь, без ключа чата и файла реестра.
+ */
+function runRow(entry: ArtifactRunStorageEntry, preview: boolean): StorageRow {
+  const error = entry.reason === 'io-error' || entry.reason === 'partial';
+  const success = preview ? 'candidate' : entry.pinOnly ? 'pinned' : 'deleted';
+
+  return {
+    path: entry.path,
+    bytes: entry.bytes,
+    images: entry.images,
+    retain: entry.retain,
+    pinOnly: entry.pinOnly,
+    reason: entry.reason,
+    status: error ? 'error' : entry.reason ? 'skipped' : success,
+  };
+}
+
+/**
+ * Преобразует статусы штатной уборки в общий экранный отчёт. Причины
+ * остаются машинными кодами, которые переводит клиент.
+ */
+function cacheRow(entry: CleanupEntry): StorageRow {
+  return { ...entry, status: entry.status === 'would-delete' ? 'candidate' : entry.status };
+}
+
+export class StorageCleanupService {
+  private inventory: StorageInventory | null = null;
+  private active: Job | null = null;
+  private latest: Job | null = null;
+  private preview: Preview | null = null;
+  private lastPreview: Job | null = null;
+  private lastInventory: Job | null = null;
+  private approval: string | null = null;
+  private admitting: {
+    previewId: string;
+    owner: string;
+    operationId: string;
+    durable: Promise<void>;
+  } | null = null;
+  private task: Promise<void> | null = null;
+  private readonly stop = new AbortController();
+  private readonly journal: string;
+  private readonly recovery: Promise<void>;
+  private readonly options: Options;
+
+  constructor(options: Options) {
+    this.options = options;
+    this.journal = path.join(options.dataStateDir, 'storage-cleanup', 'latest.jsonl');
+    this.recovery = this.restore();
+  }
+
+  /**
+   * Открытие окна читает завершённый снимок и текущий фоновой статус.
+   * Рекурсивный обход начинается отдельным запросом.
+   */
+  async summary(owner: string) {
+    await this.recovery;
+
+    const active = this.active;
+
+    return {
+      machine: this.options.machine,
+      dataHome: this.options.dataHome,
+      artifacts: this.options.artifacts,
+      inventory: this.inventory,
+      active: active?.state.kind === 'preview' && active.owner !== owner ? null : active?.state ?? null,
+      latestCleanup: this.latest?.state ?? null,
+    };
+  }
+
+  /**
+   * Список строк отдаётся порциями, а готовый предпросмотр доступен только
+   * той сессии или устройству, которое запросило его.
+   */
+  async page(id: string, offset: number, owner: string) {
+    await this.recovery;
+
+    const job = [this.active, this.lastPreview, this.lastInventory, this.latest]
+      .find((entry) => entry?.state.id === id);
+
+    if (!job || job.state.kind === 'preview' && job.owner !== owner) {
+      throw new StorageRequestError('not-found', 404);
+    }
+
+    const rows = job.rows.slice(offset, offset + PAGE_SIZE);
+
+    return {
+      operation: job.state,
+      rows,
+      next: offset + rows.length < job.rows.length ? offset + rows.length : null,
+    };
+  }
+
+  /**
+   * Параллельные открытия окна присоединяются к активному замеру.
+   * Неудачный обход оставляет предыдущий снимок доступным.
+   */
+  async inventoryJob(owner: string) {
+    await this.recovery;
+
+    if (this.active?.state.kind === 'inventory') {
+      return this.active.state.id;
+    }
+
+    const job = this.start('inventory', owner);
+
+    this.lastInventory = job;
+
+    this.run(job, async () => {
+      this.inventory = await this.measure(job);
+    });
+
+    return job.state.id;
+  }
+
+  /**
+   * Передаёт серверный выбор фильтров штатным механизмам уборки. Здесь
+   * просматриваются только метаданные, ни один файловый эффект не выполняется.
+   */
+  async previewJob(selection: StorageSelection, owner: string) {
+    await this.recovery;
+
+    const job = this.start('preview', owner);
+
+    this.preview = null;
+    this.lastPreview = job;
+
+    this.run(job, async () => {
+      const roots = await this.roots();
+      const preview: Preview = {
+        job,
+        roots,
+        selection,
+        now: Date.now(),
+        runs: new Map(),
+        caches: new Map(),
+      };
+
+      if (selection.runDays !== undefined) {
+        await this.options.runs.previewStorage(this.runInput(preview), (entry) => {
+          job.state.current = entry.path;
+
+          if (entry.plan) {
+            preview.runs.set(entry.path, entry.plan);
+          }
+
+          addRow(job, runRow(entry, true));
+        });
+      }
+
+      if (selection.cacheDays !== undefined) {
+        const report = await cleanupArtifacts(this.cacheOptions(preview, job, true));
+
+        for (const entry of report.entries) {
+          addRow(job, cacheRow(entry));
+        }
+      }
+
+      this.stop.signal.throwIfAborted();
+
+      job.rows.sort((left, right) =>
+        Number(right.status === 'candidate') - Number(left.status === 'candidate'));
+      job.state.expiresAt = Date.now() + PREVIEW_LIFETIME;
+      this.preview = preview;
+    });
+
+    return job.state.id;
+  }
+
+  /**
+   * Повтор подтверждения возвращает идентификатор той же операции. Запись
+   * журнала принимается до запуска файловых эффектов и ответа клиенту.
+   */
+  async confirm(id: string, owner: string) {
+    await this.recovery;
+
+    const retry = this.confirmed(id, owner);
+
+    if (retry) {
+      return retry;
+    }
+
+    const preview = this.preview;
+
+    if (!preview || preview.job.state.id !== id || preview.job.owner !== owner
+      || (preview.job.state.expiresAt ?? 0) <= Date.now() || !preview.job.state.candidates) {
+      throw new StorageRequestError('stale-preview', 409);
+    }
+
+    await this.validateRoot(preview.roots);
+
+    const concurrent = this.confirmed(id, owner);
+
+    if (concurrent) {
+      return concurrent;
+    }
+
+    if (preview !== this.preview || (preview.job.state.expiresAt ?? 0) <= Date.now()) {
+      throw new StorageRequestError('stale-preview', 409);
+    }
+
+    const job = this.start('cleanup', owner);
+    const header: JournalEvent = {
+      job: job.state,
+      owner,
+      approval: id,
+    };
+    const admitted = writeDurableFile(this.journal, JSON.stringify(header) + '\n');
+
+    this.admitting = {
+      previewId: id,
+      owner,
+      operationId: job.state.id,
+      durable: admitted,
+    };
+
+    this.run(job, async () => {
+      await admitted;
+      this.latest = job;
+      this.approval = id;
+      this.preview = null;
+      await this.apply(preview, job);
+    });
+
+    try {
+      await admitted;
+
+      return job.state.id;
+    } finally {
+      this.admitting = null;
+    }
+  }
+
+  /**
+   * Ищет уже принятый запрос, включая короткое ожидание durable-записи.
+   * Обе вкладки получают одну операцию после подтверждённого перехода.
+   */
+  private confirmed(id: string, owner: string): string | Promise<string> | null {
+    const pending = this.admitting;
+
+    if (pending?.previewId === id && pending.owner === owner) {
+      return pending.durable.then(() => pending.operationId);
+    }
+
+    return this.approval === id && this.latest?.owner === owner ? this.latest.state.id : null;
+  }
+
+  /**
+   * Закрытие сервера прекращает обход и допуск новых папок. Текущий эффект
+   * завершает журнал в пределах штатного времени остановки сервера.
+   */
+  async close() {
+    this.stop.abort();
+    await this.task;
+  }
+
+  /**
+   * Владелец слота назначается синхронно до первого await. Вызов с другого
+   * устройства не может одновременно запустить второй обход или запись журнала.
+   */
+  private start(kind: StorageOperation['kind'], owner: string): Job {
+    if (this.active || this.stop.signal.aborted) {
+      throw new StorageRequestError('busy', 409);
+    }
+
+    const job: Job = {
+      owner,
+      rows: [],
+      pending: null,
+      state: {
+        kind,
+        id: randomUUID(),
+        status: 'working',
+        current: '',
+        processed: 0,
+        candidates: 0,
+        skipped: 0,
+        errors: 0,
+        bytes: 0,
+        images: 0,
+      },
+    };
+
+    this.active = job;
+
+    return job;
+  }
+
+  /**
+   * Фоновое задание живёт независимо от HTTP-ответа и открытых вкладок.
+   * Завершение обязательно освобождает слот и сохраняет результаты уборки.
+   */
+  private run(job: Job, action: () => Promise<void>) {
+    this.task = (async () => {
+      let status: StorageOperation['status'] = 'error';
+
+      try {
+        await action();
+        status = this.stop.signal.aborted ? 'interrupted'
+          : job.state.errors || job.state.skipped && job.state.kind === 'cleanup' ? 'partial' : 'done';
+      } catch (error) {
+        status = this.stop.signal.aborted ? 'interrupted' : 'error';
+
+        if (!this.stop.signal.aborted && job.pending === null) {
+          const row: StorageRow = {
+            path: '',
+            bytes: null,
+            status: 'error',
+            reason: error instanceof StorageRequestError ? error.code : 'io-error',
+          };
+
+          if (job.state.kind === 'cleanup' && this.latest === job) {
+            await this.record(job, row).catch(() => addRow(job, row));
+          } else {
+            addRow(job, row);
+          }
+        }
+      } finally {
+        job.state.current = '';
+
+        if (job.state.kind === 'cleanup' && this.latest === job) {
+          job.state.freeAfter = await capacity(this.options.artifacts);
+          await this.append({ result: { ...job.state, status } }).catch(() => {
+            status = 'interrupted';
+          });
+          addUnknownOutcome(job);
+        }
+
+        job.state.status = status;
+
+        if (this.active === job) {
+          this.active = null;
+        }
+      }
+    })();
+  }
+
+  /**
+   * Эффективный корень берётся из настроек процесса. Пересечение с путями
+   * данных проверяется и по заданным именам, и по разрешённым физическим путям.
+   */
+  private async roots(): Promise<Roots> {
+    if (!path.isAbsolute(this.options.artifacts)) {
+      throw new StorageRequestError('unsafe-root', 409);
+    }
+
+    const directory = await fs.realpath(this.options.artifacts).catch(() => null);
+    const data = await fs.realpath(this.options.dataHome);
+
+    if (!directory || directory === path.parse(directory).root || within(directory, data)) {
+      throw new StorageRequestError('unsafe-root', 409);
+    }
+
+    const stat = await fs.lstat(directory);
+    const protectedPaths = await Promise.all(this.options.protectedPaths.map(async (value) => [
+      path.resolve(value), await fs.realpath(value).catch(() => path.resolve(value)),
+    ]));
+
+    if (!stat.isDirectory() || protectedPaths.flat().some((value) => within(value, directory))) {
+      throw new StorageRequestError('unsafe-root', 409);
+    }
+
+    return {
+      directory,
+      stat,
+      protectedPaths: protectedPaths.flat(),
+    };
+  }
+
+  /**
+   * Сравнение inode защищает подтверждение от переезда или замены корня.
+   * Та же проверка повторяется перед каждой секцией файлового эффекта.
+   */
+  private async validateRoot(expected: Roots) {
+    const current = await this.roots();
+
+    if (current.directory !== expected.directory || current.stat.dev !== expected.stat.dev
+      || current.stat.ino !== expected.stat.ino
+      || JSON.stringify(current.protectedPaths) !== JSON.stringify(expected.protectedPaths)) {
+      throw new StorageRequestError('changed', 409);
+    }
+  }
+
+  /**
+   * Мера строится для настроенных путей. Вложенный корень другой категории
+   * измеряется отдельно, подмены и ошибки чтения видны в признаке partial.
+   */
+  private async measure(job: Job): Promise<StorageInventory> {
+    const paths = new Map<string, StorageInventory['areas'][number]['kind']>();
+    const areas: StorageInventory['areas'] = [];
+    const seen = new Set<string>();
+
+    for (const [kind, configured] of Object.entries(this.options.areas) as Array<[
+      StorageInventory['areas'][number]['kind'], readonly string[],
+    ]>) {
+      areas.push({
+        kind,
+        bytes: 0,
+        partial: false,
+      });
+
+      for (const dir of configured) {
+        const real = await fs.realpath(dir).catch((error: NodeJS.ErrnoException) => {
+          areas.at(-1)!.partial ||= error.code !== 'ENOENT';
+
+          return null;
+        });
+
+        if (real && !paths.has(real)) {
+          paths.set(real, kind);
+        }
+      }
+    }
+
+    for (const [directory, kind] of paths) {
+      this.stop.signal.throwIfAborted();
+      job.state.current = directory;
+
+      const area = areas.find((entry) => entry.kind === kind)!;
+      const excluded = new Set([...paths.keys()]
+        .filter((dir) => directory !== dir && within(directory, dir)));
+
+      try {
+        const result = await measureStorageTree(directory, seen, excluded, this.stop.signal);
+
+        area.bytes = (area.bytes ?? 0) + result.bytes;
+        area.partial ||= result.partial;
+      } catch {
+        this.stop.signal.throwIfAborted();
+        area.partial = true;
+      }
+
+      job.state.processed++;
+    }
+
+    const [dataStat, artifactsStat] = await Promise.all([
+      fs.stat(this.options.dataHome).catch(() => null), fs.stat(this.options.artifacts).catch(() => null),
+    ]);
+
+    return {
+      measuredAt: Date.now(),
+      areas,
+      separateArtifactsDisk: dataStat?.dev !== artifactsStat?.dev,
+      dataDisk: await capacity(this.options.dataHome),
+      artifactsDisk: await capacity(this.options.artifacts),
+    };
+  }
+
+  /**
+   * Возраст запуска определяется временем завершения из реестра. Порог
+   * закреплён на момент предпросмотра и не сдвигается с ожиданием человека.
+   */
+  private runInput(preview: Preview) {
+    return {
+      root: preview.roots.directory,
+      rootStat: preview.roots.stat,
+      now: preview.now,
+      cutoff: preview.now - (preview.selection.runDays ?? 0) * DAY,
+      signal: this.stop.signal,
+      protected: (dir: string) => preview.roots.protectedPaths.some((root) =>
+        within(root, dir) || within(dir, root)),
+    };
+  }
+
+  /**
+   * Возраст и поколения использует общий движок. Эффект получает только
+   * пути, уже показанные в подтверждённом предпросмотре.
+   */
+  private cacheOptions(preview: Preview, job: Job, dryRun: boolean): Parameters<typeof cleanupArtifacts>[0] {
+    return {
+      root: preview.roots.directory,
+      scope: 'artifacts',
+      now: preview.now,
+      dryRun,
+      olderThanMs: preview.selection.cacheDays! * DAY,
+      protectedPaths: preview.roots.protectedPaths,
+      signal: this.stop.signal,
+      approval: dryRun ? undefined : { root: preview.roots.directory, paths: new Set(preview.caches.keys()) },
+      onProgress: (progress) => {
+        job.state.current = progress.path;
+      },
+      storage: {
+        rootIdentity: preview.roots.stat,
+        candidate: (directory, stamp) => preview.caches.set(directory, stamp),
+        approved: dryRun ? undefined : preview.caches,
+        recording: dryRun ? undefined : async (pending) => {
+          await this.validateRoot(preview.roots);
+          await this.beginEffect(job, pending);
+        },
+        settled: dryRun ? undefined : (entry) => this.record(job, cacheRow(entry)),
+      },
+    };
+  }
+
+  /**
+   * Подтверждённый список обрабатывается последовательно. Падение одной
+   * папки видно в отчёте, смена корня останавливает операцию целиком.
+   */
+  private async apply(preview: Preview, job: Job) {
+    job.state.freeBefore = await capacity(preview.roots.directory);
+
+    if (this.inventory) {
+      this.inventory = { ...this.inventory, stale: true };
+    }
+
+    for (const [directory, plan] of preview.runs) {
+      this.stop.signal.throwIfAborted();
+      await this.validateRoot(preview.roots);
+      job.state.current = directory;
+
+      const result = await this.options.runs.applyStorage(this.runInput(preview), plan, () => {
+        return this.beginEffect(job, directory);
+      });
+
+      await this.record(job, runRow(result, false));
+    }
+
+    if (preview.caches.size) {
+      this.stop.signal.throwIfAborted();
+      await this.validateRoot(preview.roots);
+
+      const previousCount = job.rows.length;
+      const report = await cleanupArtifacts(this.cacheOptions(preview, job, false));
+      const recorded = new Set(job.rows.slice(previousCount).map((entry) => entry.path));
+
+      for (const entry of report.entries) {
+        if (!recorded.has(entry.path) && (!entry.path || preview.caches.has(entry.path))) {
+          await this.record(job, cacheRow(entry));
+          recorded.add(entry.path);
+        }
+      }
+
+      for (const directory of preview.caches.keys()) {
+        if (!recorded.has(directory) && !report.interrupted) {
+          await this.record(job, {
+            path: directory,
+            bytes: null,
+            status: 'skipped',
+            reason: 'disappeared',
+          });
+        }
+      }
+    }
+  }
+
+  /**
+   * Допуск к файловому эффекту выдаётся после записи пути на диск. До
+   * устойчивой записи именно этой папки она считается незавершённой.
+   */
+  private async beginEffect(job: Job, directory: string) {
+    await this.append({ pending: directory });
+
+    job.pending = directory;
+  }
+
+  /**
+   * Успешный эффект и его объём публикуются после устойчивой записи отчёта,
+   * чтобы обновление клиента не опережало восстановление сервера.
+   */
+  private async record(job: Job, row: StorageRow) {
+    await this.append({ row });
+
+    if (job.pending === row.path) {
+      job.pending = null;
+    }
+
+    addRow(job, row);
+  }
+
+  /**
+   * Один JSONL-журнал хранит последнее подтверждение. На каждом переходе
+   * дописывается только одна строка, без перезаписи всего списка папок.
+   */
+  private async append(event: JournalEvent) {
+    const fd = await fs.open(this.journal, 'a', 0o600);
+
+    try {
+      // Разделитель сохраняет следующий переход, если предыдущая запись оборвалась в середине строки.
+      await fd.writeFile(`\n${JSON.stringify(event)}\n`);
+      await fd.sync();
+    } finally {
+      await fd.close();
+    }
+  }
+
+  /**
+   * Рестарт восстанавливает последнее подтверждение и известные результаты.
+   * Незаконченная запись об эффекте получает отдельную причину в отчёте.
+   */
+  private async restore() {
+    try {
+      const contents = await fs.readFile(this.journal, 'utf8');
+
+      for (const line of contents.split('\n').slice(0, -1)) {
+        if (!line) {
+          continue;
+        }
+
+        let event: JournalEvent;
+
+        try {
+          event = JSON.parse(line);
+        } catch {
+          continue;
+        }
+
+        if ('job' in event) {
+          this.latest = {
+            owner: event.owner,
+            state: event.job,
+            rows: [],
+            pending: null,
+          };
+          this.approval = event.approval;
+        } else if ('pending' in event && this.latest) {
+          this.latest.pending = event.pending;
+        } else if ('row' in event && this.latest) {
+          addRow(this.latest, event.row);
+
+          if (this.latest.pending === event.row.path) {
+            this.latest.pending = null;
+          }
+        } else if ('result' in event && this.latest) {
+          const { status, freeBefore, freeAfter } = event.result;
+
+          Object.assign(this.latest.state, {
+            status,
+            freeBefore,
+            freeAfter,
+          });
+        }
+      }
+
+      if (this.latest) {
+        if (this.latest.state.status === 'working') {
+          this.latest.state.status = 'interrupted';
+        }
+
+        addUnknownOutcome(this.latest);
+      }
+    } catch {
+      this.latest = null;
+      this.approval = null;
+    }
+  }
+}

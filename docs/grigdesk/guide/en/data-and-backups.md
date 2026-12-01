@@ -66,6 +66,20 @@ To keep a run, create an empty `.keep` file in its directory or ask the agent to
 Placement follows the executor's write permissions. Turns that cannot use a run directory
 continue to use the previous layout.
 
+## Clean up from Computer resources
+
+On Linux, select CPU/RAM in the header, then **GrigDesk storage** on the data disk row.
+The page shows the selected machine's folders and storage usage. Choose files from
+finished runs, old builds and caches, or both. **All finished runs** removes the age filter.
+
+Select **Preview** and check the folders and estimated sizes. Images from cleaned runs
+keep their original paths, and the folders containing them are pinned. Links to deleted
+files stop working. If all previewed folders contain only files to keep, select **Pin** to
+protect them from automatic expiry. Select **Delete** when the preview includes files for
+deletion. The operation continues after you close the window. Reopen it to see progress or
+the report with free space and reasons for skips.
+Chat history, uploaded attachments, speech and transcription are protected.
+
 ## Find what takes up space
 
 Run `grigdesk-ctl artifacts-cleanup --inventory` to see disk usage by category and the

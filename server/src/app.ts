@@ -5,6 +5,7 @@ import { nodeExecutable, runtimeKind } from './lib/runtimePaths.ts';
 // Ядро сервера GrigDesk. Явная сборка: конфиг → адаптеры → плагины → модули → listen.
 // Никакой автозагрузки (YAGNI): модули регистрируются списком, зависимости передаём явно.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
@@ -97,6 +98,9 @@ import { TaskShelfService } from './lib/taskShelfService.ts';
 import { TaskSeenStore } from './lib/taskSeenStore.ts';
 import { TaskSeenService } from './lib/taskSeenService.ts';
 import { createPermissionQueue } from './lib/chat/permissionQueue.ts';
+import { ChatArtifactRuns } from './lib/chat/artifactRuns.ts';
+import { StorageCleanupService } from './lib/storageCleanup.ts';
+import { STORAGE_API } from './modules/system/storageRoutes.ts';
 import { createSshStore } from './lib/ssh/store.ts';
 import { createHostKeyStore } from './lib/ssh/hostKeys.ts';
 import { createSshTransport } from './lib/ssh/transport.ts';
@@ -909,6 +913,7 @@ async function build(desktopParent: DesktopParent | null) {
   // Презентации: раздел держит свои ролики и журнал заданий, а цель показа берёт
   // из реестра стендов и объявления профиля. Служба живёт весь срок сервера —
   // запись браузера переживает перезапуск, и журнал заданий надо сверять на старте.
+  const voiceDataDir = process.env.GRIGDESK_VOICE_DIR || path.join(os.homedir(), '.grigdesk', 'voice');
   const showcaseService = createShowcaseService({
     showcaseDir: config.showcaseDir,
     authDir: config.showcaseAuthDir,
@@ -917,6 +922,7 @@ async function build(desktopParent: DesktopParent | null) {
     browserPath: config.showcaseBrowser || null,
     browserDir: config.showcaseBrowserDir,
     voiceBin: config.showcaseVoiceBin || null,
+    voiceDataDir,
     voiceCloudEnv: () => ({
       DASHSCOPE_API_KEY: process.env.DASHSCOPE_API_KEY ?? '',
       TOKEN_PLAN_API_KEY: process.env.TOKEN_PLAN_API_KEY ?? '',
@@ -1160,7 +1166,7 @@ async function build(desktopParent: DesktopParent | null) {
     authStore,
     internalToken,
     cliToken,
-    sessionOnlyPrefixes: SESSION_ONLY_PREFIXES,
+    sessionOnlyPrefixes: [...SESSION_ONLY_PREFIXES, STORAGE_API],
   });
   // Единственный движок пишет одну runtime-проекцию; legacy-реестры в этом каталоге
   // доступны только для чтения и не требуют второго watcher-а.
@@ -1193,9 +1199,37 @@ async function build(desktopParent: DesktopParent | null) {
   await fastify.register(trackerModule, { tracker });
   await fastify.register(taskFavoritesModule, { favorites: taskFavorites });
   await fastify.register(taskSeenModule, { seen: taskSeen });
+
+  const artifactRuns = process.platform === 'linux' ? new ChatArtifactRuns(
+    path.join(config.dataStateDir, 'chat-artifact-runs'), config.artifactsDir,
+  ) : null;
+  const storageAreas = {
+    artifacts: [config.artifactsDir],
+    factory: [path.join(config.dataHome, 'factory'), config.stateDir, config.factoryControlDir,
+      config.factoryConfigRoot, config.routesDir, config.routesAuthoringDir,
+      config.analysisDir, config.profilesDir],
+    runtimes: [path.join(config.dataHome, 'runtimes'), config.deepseekCacheDir, config.qwenRuntimeHome],
+    speech: [config.mediaDir, config.mediaHfDir,
+      path.join(config.dataHome, 'state', 'media-venv'), voiceDataDir],
+  };
+  const storage = artifactRuns ? new StorageCleanupService({
+    machine: config.serverName,
+    dataHome: config.dataHome,
+    dataStateDir: config.dataStateDir,
+    artifacts: config.artifactsDir,
+    runs: artifactRuns,
+    areas: storageAreas,
+    protectedPaths: [config.dataStateDir, config.chatsDir, config.mobileDir, config.rootDir,
+      config.userPluginsDir, config.userPluginsDataDir, config.studio3dDir, config.driversDir,
+      config.dbEnginesDir, config.telegramDir, config.githubDir, config.kimiRuntimeHome,
+      config.showcaseDir, config.showcaseAuthDir,
+      ...storageAreas.factory, ...storageAreas.runtimes, ...storageAreas.speech],
+  }) : null;
+
   await fastify.register(systemModule, {
     system,
     config,
+    storage,
     factoryAdmission,
     desktop: desktopParent,
   });
@@ -1406,6 +1440,7 @@ async function build(desktopParent: DesktopParent | null) {
     projectsService,
     factoryState,
     config,
+    artifactRuns,
     claudeAuth,
     internalToken,
     prefs,

@@ -390,6 +390,7 @@ interface ChatModuleOptions {
   help?: HelpService;
   projectsService?: Pick<ProjectsService, 'withReferences' | 'registerDeletionCleanup'>;
   config: GrigDeskConfig;
+  artifactRuns?: ChatArtifactRuns | null;
   factoryState: Pick<FactoryStateAdapter,
     'readRegistry' | 'readTrustedAttempt' | 'readEnv' | 'verifyTrustedEnvironment'>;
   claudeAuth?: Pick<ClaudeAuthStore, 'env'>;
@@ -656,9 +657,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   // сборки модуля) её не задаёт — тогда ход идёт без неё, как до появления папки.
   const artifactsDir = config.artifactsDir ? path.resolve(config.artifactsDir) : '';
   const artifactsDirs = artifactsDir ? [artifactsDir] : [];
-  const artifactRuns = artifactsDir && config.dataStateDir && process.platform === 'linux'
+  const canRegisterRuns = artifactsDir && config.dataStateDir && process.platform === 'linux';
+  const artifactRuns = opts.artifactRuns ?? (canRegisterRuns
     ? new ChatArtifactRuns(path.join(config.dataStateDir, 'chat-artifact-runs'), artifactsDir)
-    : null;
+    : null);
   const sshBroker = opts.sshBroker || fastify.sshBroker as SshBroker | null || null;
   const dbBroker = opts.dbBroker || fastify.dbBroker as DbBroker | null || null;
   const permissionQueue = (opts.permissionQueue || createPermissionQueue()) as InteractionQueue;
@@ -1675,9 +1677,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     }
   });
 
-  // Допустимые режимы прав исполнителя: спрашиваем у CLI (executor.modes), кэшируем —
-  // это запуск подпроцесса, гонять его на каждое сообщение незачем.
-  const modesCache = new Map<string, { at: number; ids: Set<string> }>(); // providerId → { at, ids: Set }
+  const modesCache = new Map<string, { at: number; ids: Set<string> }>();
   const MODES_TTL = 10 * 60 * 1000;
 
   /**
