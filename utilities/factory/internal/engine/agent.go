@@ -121,6 +121,9 @@ func (e execution) dispatchAgent(
 
 // agentPrompt рендерит закреплённый шаблон с функциями текущего визита.
 // Временный контекст хранится в control только на время рендера.
+// Указание человека при возврате приписывается последним блоком: черновик выше
+// зовёт «продолжай с этого места», а человек мог вернуть узел ровно затем,
+// чтобы с этого места свернуть. Ошибка чтения журнала останавливает запуск.
 func (e execution) agentPrompt(cursor state.StageSnapshot, key string) (string, error) {
 	contextFile, err := e.commandContext(cursor, key)
 	if err != nil {
@@ -131,7 +134,37 @@ func (e execution) agentPrompt(cursor state.StageSnapshot, key string) (string, 
 	if err == nil && prompt == "" {
 		err = fmt.Errorf("не получен prompt закреплённого узла")
 	}
-	return prompt, err
+	if err != nil {
+		return "", err
+	}
+	note, err := e.request.Store.StageHumanNote(e.attempt.Task, e.attempt.ID, cursor.CurrentNode)
+	if err != nil {
+		return "", fmt.Errorf("чтение указания человека: %w", err)
+	}
+	if note != "" {
+		prompt += "\n\n" + humanNoteBlock(note)
+	}
+	return prompt, nil
+}
+
+// humanNoteBlock оформляет указание человека финальным блоком промпта захода.
+// Markdown-цитата держится, только пока префикс стоит в начале КАЖДОЙ строки,
+// включая пустые: без него второй абзац выпадал из цитаты и читался как текст движка.
+func humanNoteBlock(note string) string {
+	var quoted strings.Builder
+	for _, line := range strings.Split(note, "\n") {
+		quoted.WriteString("> ")
+		quoted.WriteString(line)
+		quoted.WriteString("\n")
+	}
+	body := "---\n\n## Указание человека при возврате на этот узел\n\n" +
+		"Узел не пришёл сюда сам: человек вернул на него курсор и оставил указание.\n\n" +
+		quoted.String() +
+		"Это главное в задании. Если оно расходится с черновиком предыдущего захода или с\n" +
+		"отчётами прошлых узлов — прав человек, а расхождение назови в отчёте. Если указание\n" +
+		"невыполнимо или неверно по фактам, не выполняй его молча и не выдумывай обход:\n" +
+		"зафиксируй результат с объяснением, что именно не сходится."
+	return strings.TrimSuffix(body, "\n")
 }
 
 func (e execution) runnerRequest(

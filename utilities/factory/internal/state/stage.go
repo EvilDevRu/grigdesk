@@ -326,8 +326,7 @@ func (l stageLedger) deriveCursor(event, before record, sequence int64) (record,
 }
 
 func validCommitReason(event record, outcome string) bool {
-	const recovery = "узел не исполнялся: при восстановлении снята инструментация"
-	if event["reason"] == nil || event["reason"] == recovery {
+	if event["reason"] == nil || event["reason"] == RecoveryCommitReason {
 		return true
 	}
 	return (outcome == "rejected" || outcome == "skipped") && validReason(stringField(event, "reason"))

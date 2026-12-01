@@ -26,6 +26,7 @@ The Go factory uses the same attempt, route and accepted results.
    unable to write Git metadata, and the engine avoided futile retries.
    Change executor on the Executors tab or repair the environment, then use Go here with an explanation.
 5. For rework, use the offered transition or Go here and check which results will be recalculated.
+   Leave the explanation empty when returning to a command node.
    If the same environment refusal persists after rebuilding and restarting GrigDesk, Rebind runtime in the stage
    dialog lets the next execution continue this attempt on the current server distribution.
 6. Pause or stop with normal controls. A deliberate stop is not a failure and does not show a red interrupted-pipeline

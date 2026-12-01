@@ -52,7 +52,7 @@ func (l stageLedger) workTime() (WorkTime, error) {
 		node, _ := raw.(map[string]any)
 		executors[stringField(node, "id")] = stringField(node, "executor")
 	}
-	intervals := []string{"commit", "rewind-limit", "no-progress", "loop-ceiling"}
+	intervals := closingKinds
 	for i, event := range l.events {
 		row := event.Data
 		at, err := time.Parse(time.RFC3339, stringField(row, "at"))
@@ -61,7 +61,7 @@ func (l stageLedger) workTime() (WorkTime, error) {
 		}
 		kind := stringField(row, "kind")
 		recovery := kind == "commit" && stringField(row, "outcome") != "rejected" &&
-			stringField(row, "reason") == "узел не исполнялся: при восстановлении снята инструментация"
+			stringField(row, "reason") == RecoveryCommitReason
 		if i > 0 && slices.Contains(intervals, kind) && !recovery {
 			elapsed := max(0, at.Unix()-result.Last)
 			switch executors[stringField(row, "node")] {

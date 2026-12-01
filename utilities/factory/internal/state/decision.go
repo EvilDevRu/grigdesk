@@ -86,6 +86,12 @@ func (s Store) RewindStage(input RewindRequest) (StageSnapshot, error) {
 		return StageSnapshot{}, err
 	}
 	current := ledger.snapshot()
+	// Повтор того же указания на уже стоящий курсор — холостой успех: возврат несёт
+	// курсор и указание, и второй экземпляр сделал бы «последнее слово» ложным дублем.
+	// Новый текст всегда ложится событие; гасится только дословный неотработанный повтор.
+	if isDuplicateRewind(ledger.events, current, input) {
+		return current, nil
+	}
 	if input.ExpectedHead != "" &&
 		(current.Sequence != input.ExpectedSequence || current.HeadEventHash != input.ExpectedHead) {
 		return current, fmt.Errorf("%w: FACTORY_ERROR=stale_stage", ErrConflict)
@@ -95,6 +101,16 @@ func (s Store) RewindStage(input RewindRequest) (StageSnapshot, error) {
 		return current, err
 	}
 	return appendHumanRewind(dir, ledger, current, input, reset)
+}
+
+// isDuplicateRewind распознаёт настоящий повтор возврата: курсор стоит на том же
+// узле в ready, а действующее указание дословно совпадает с новым. Коммит узла
+// снимает указание, поэтому возврат после отработки не считается повтором.
+func isDuplicateRewind(events []StageEvent, current StageSnapshot, input RewindRequest) bool {
+	if current.State != "ready" || current.CurrentNode != input.Node {
+		return false
+	}
+	return humanRewindNote(events, input.Node, true) == input.Reason
 }
 
 func appendHumanRewind(

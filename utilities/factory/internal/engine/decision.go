@@ -255,6 +255,13 @@ func gateCommentDigest(raw string) string {
 
 func (e execution) rewind(input DecisionRequest) (int, error) {
 	sequence, hash := sequenceHash(input.ExpectedStage)
+	// Непустое указание доезжает только до исполнителя-агента: command не читает
+	// промпт. Служебная причина сохраняет возврат из GrigDesk без комментария.
+	// Возврат с actor — механика движка, её причина остаётся в журнале.
+	hasNote := input.Reason != "" && input.Reason != state.EmptyHumanRewindReason
+	if hasNote && input.Actor == "" && e.findNode(input.Node)["executor"] != "agent" {
+		return 78, fmt.Errorf("указание возврата нельзя доставить: узел %s не agent", input.Node)
+	}
 	_, err := input.Store.RewindStage(state.RewindRequest{
 		Task: input.Task, Attempt: input.Attempt, Node: input.Node, Reason: input.Reason, Actor: input.Actor,
 		ExpectedSequence: sequence, ExpectedHead: hash,

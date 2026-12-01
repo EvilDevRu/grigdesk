@@ -2650,6 +2650,7 @@ async function factoryModule(
     if (!node) {
       return reply.code(409).send({ error: 'node_unknown', message: `узел ${key} не найден в маршруте попытки` });
     }
+    // Значение служебной причины согласовано с EmptyHumanRewindReason движка.
     const sanitized = humanComment((request.body || {}).comment, { fallback: 'возврат из GrigDesk' });
     if (!sanitized.ok) {
       return reply.code(400).send({ error: 'comment_too_long', message: sanitized.message });
