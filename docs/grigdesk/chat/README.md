@@ -271,6 +271,7 @@
 - [Типы исполнителей, Tripo API и смена аккаунта без прежнего счёта](executor-types.md)
 - [Codex: недоверенный ход исключает декларации встроенных инструментов](codex-untrusted-namespaces.md)
 - [Свои настройки исполнителя объявляет сам executor](executor-settings.md)
+- [Тумблер Co-Authored-By у Claude: includeCoAuthoredBy через --settings и почему ручка только одна](coauthor-attribution-toggle.md)
 - [Ключи доступа исполнителей задаются окном и живут в .env папки данных](executor-credentials.md)
 - [Правила профилей доступа: два режима GLM, подтверждение DeepSeek и приватное хранилище](access-profile-rules.md)
 - [Нативные настройки исполнителей: форма, API и области применения](executor-native-settings.md)

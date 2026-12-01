@@ -1112,6 +1112,10 @@
         "fastMode": {
           "label": "Fast output",
           "hint": "Fast mode speeds up output from the same model. The installed Claude CLI determines availability and possible usage credit charges."
+        },
+        "coAuthoredBy": {
+          "label": "Co-Authored-By in commits",
+          "hint": "The Claude co-authorship trailer in commits made by the executor. The project rule (CONTRIBUTING.md) bans such trailers, so this is off by default."
         }
       },
       "models": {

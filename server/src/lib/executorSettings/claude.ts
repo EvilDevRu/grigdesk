@@ -40,6 +40,9 @@ export function claudeSettingsSnapshot(
   const ownership = [
     ...[
       'fastMode',
+      // Трейлер соавторства владеет ручка coAuthoredBy; второй редактор в
+      // нативной форме перекрывал бы её выбор при каждом запуске.
+      'includeCoAuthoredBy',
       'model',
       'effortLevel',
       'alwaysThinkingEnabled',

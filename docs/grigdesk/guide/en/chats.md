@@ -13,6 +13,11 @@ It appears automatically after successful setup and model loading.
 Effort depends on the model. Context size appears separately from the name;
 an unknown size does not mean access was denied.
 
+An executor card carries its own settings in an expandable panel. For Claude there is a
+“Co-Authored-By in commits” toggle: the project rule is to keep co-authorship trailers out
+of commits, so the toggle is off by default. Turn it on deliberately — a clean commit
+message remains the norm.
+
 ## What to do
 
 1. Open Chats, select or create a conversation and choose an executor, model and available effort level.

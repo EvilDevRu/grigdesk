@@ -73,6 +73,9 @@ interface ClaudeSettings {
   blockDirectDb?: unknown;
   strictUnknownDbClient?: unknown;
   fastMode?: unknown;
+  // Писать ли трейлер соавторства Claude в коммиты. Правило проекта
+  // (CONTRIBUTING.md, «Co-authorship») запрещает трейлер, поэтому умолчание — false.
+  coAuthoredBy?: unknown;
 }
 
 // OAuth-пара хостового CLI из ~/.claude/.credentials.json. GrigDesk её только читает
@@ -1130,6 +1133,9 @@ export function claudeProviderSettingsArgs(settings: ClaudeSettings = {}, {
     ...native,
     ...(permissions && { permissions }),
     fastMode: settings.fastMode === true,
+    // Ключ документации Claude Code. Всегда присылаем явно: умолчание CLI — трейлер
+    // писать, а правило проекта требует обратного, поэтому пустой выбор тоже запрещает.
+    includeCoAuthoredBy: settings.coAuthoredBy === true,
     ...(hookCommand && {
       hooks: {
         PreToolUse: [{
@@ -1800,6 +1806,14 @@ export default {
       label: 'Ускоренный вывод',
       hint: 'Fast mode ускоряет выдачу той же модели без подмены на более слабую. '
         + 'Доступность и возможное списание usage credits определяет установленный Claude CLI.',
+      value: false,
+    },
+    {
+      id: 'coAuthoredBy',
+      kind: 'toggle',
+      label: 'Co-Authored-By в коммитах',
+      hint: 'Трейлер соавторства Claude в коммитах, которые делает исполнитель. '
+        + 'Правило проекта (CONTRIBUTING.md) запрещает такие трейлеры, поэтому по умолчанию выключено.',
       value: false,
     },
   ],
