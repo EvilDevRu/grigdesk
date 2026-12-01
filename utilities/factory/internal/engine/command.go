@@ -45,10 +45,7 @@ func (e execution) runCommand(
 	if err != nil {
 		return cursor, rc, err
 	}
-	invocation := e.invoke
-	attemptDir := filepath.Dir(filepath.Dir(e.artifacts.ticket))
-	invocation.Env = slices.Concat(invocation.Env, []string{"ROUTE_V2_ATTEMPT_DIR=" + attemptDir})
-	verdict, rc, hookErr := hooks.RunCommand(ctx, invocation, hooks.CommandInput{
+	verdict, rc, hookErr := hooks.RunCommand(ctx, e.attemptInvocation(), hooks.CommandInput{
 		Task: e.attempt.Task, Route: e.attempt.RouteID, Node: cursor.CurrentNode,
 		RunKey: runKey, CommandID: command, ContextFile: path,
 	})
@@ -72,6 +69,15 @@ func (e execution) runCommand(
 		return cursor, rc, hookErr
 	}
 	return e.commitCommand(ctx, cursor, runKey, verdict, visit)
+}
+
+// attemptInvocation закрепляет каталог попытки для доверенных артефактов хуков.
+// Базовое окружение профиля остаётся доступно другим вызовам без изменений.
+func (e execution) attemptInvocation() hooks.Invocation {
+	invocation := e.invoke
+	attemptDir := filepath.Dir(filepath.Dir(e.artifacts.ticket))
+	invocation.Env = slices.Concat(invocation.Env, []string{"ROUTE_V2_ATTEMPT_DIR=" + attemptDir})
+	return invocation
 }
 
 // commitCommand использует тот же валидатор находок, что status writer агента.

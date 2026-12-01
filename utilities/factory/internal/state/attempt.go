@@ -221,8 +221,10 @@ func validTimestamp(value string) bool {
 	return err == nil && parsed.UTC().Format(time.RFC3339) == value
 }
 
+const maxReasonRunes = 20000
+
 func validReason(value string) bool {
-	return value != "" && utf8.RuneCountInString(value) <= 20000 &&
+	return value != "" && utf8.RuneCountInString(value) <= maxReasonRunes &&
 		!strings.ContainsFunc(value, func(r rune) bool {
 			return r != '\n' && (r < 32 || r == 127)
 		})

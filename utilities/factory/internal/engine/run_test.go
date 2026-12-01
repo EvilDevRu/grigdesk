@@ -188,9 +188,10 @@ const route = {
 };
 if (standEnv) route.stand_env = JSON.parse(standEnv);
 const prompts = {};
-if (transaction === 'read-agent') {
+if (transaction === 'read-agent' || transaction === 'read-agent-terminal') {
   const plan = structuredClone(base.ROUTE_DEFINITIONS.feature.route.nodes.find((node) => node.id === 'plan'));
-  plan.on = {done:{next:'gate_accept'}, skipped:stop, failed:stop, exhausted:stop};
+  const failed = transaction === 'read-agent-terminal' ? {stop:'failed'} : stop;
+  plan.on = {done:{next:'gate_accept'}, skipped:stop, failed, exhausted:stop};
   delete plan.onFailure;
   route.entry = 'plan';
   route.nodes = [plan, gate];

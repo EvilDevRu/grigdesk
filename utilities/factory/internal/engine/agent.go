@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -32,7 +33,7 @@ func (e execution) runAgent(
 	if err != nil {
 		return cursor, 78, err
 	}
-	request, err := e.runnerRequest(cursor, node, key, prompt)
+	request, err := e.runnerRequest(ctx, cursor, node, key, prompt)
 	if err != nil {
 		return cursor, 78, err
 	}
@@ -53,7 +54,7 @@ func (e execution) runAgent(
 	startedAt := time.Now()
 	result, err := e.dispatchAgent(ctx, request)
 	if canCloseSpeedRefusal(result, err) {
-		failure := e.recordClosedAgent(visit, result, err, startedAt)
+		failure := e.recordClosedAgent(visit, result, err, startedAt, false)
 		return cursor, 75, errors.Join(err, failure)
 	}
 	var timeout *host.ProcessTimeout
@@ -64,7 +65,7 @@ func (e execution) runAgent(
 				return cursor, 75, guardErr
 			}
 		}
-		if closeErr := e.recordClosedAgent(visit, result, err, startedAt); closeErr != nil {
+		if closeErr := e.recordClosedAgent(visit, result, err, startedAt, false); closeErr != nil {
 			return cursor, 75, errors.Join(err, closeErr)
 		}
 	}
@@ -74,7 +75,55 @@ func (e execution) runAgent(
 	if err != nil {
 		return cursor, 75, err
 	}
-	return e.commitAgent(ctx, cursor, key, result, visit)
+	reason, rc, err := e.checkAgentEvidence(ctx, cursor, key, &result)
+	if rc == 130 && errors.Is(err, context.Canceled) {
+		if closeErr := e.recordClosedAgent(visit, result, err, startedAt, true); closeErr != nil {
+			return cursor, 75, errors.Join(err, closeErr)
+		}
+		if projectErr := e.project(
+			state.ProjectionField{Key: key, Value: "pending"},
+			state.ProjectionField{Key: key + "_COMMENT", Value: ""},
+		); projectErr != nil {
+			return cursor, 75, errors.Join(err, projectErr)
+		}
+	}
+	if err != nil {
+		return cursor, rc, err
+	}
+	return e.commitAgent(ctx, cursor, key, result, visit, reason)
+}
+
+// checkAgentEvidence принимает только сдачу завершившегося runner после файлового сторожа.
+// Хостовый отказ получает собственную причину перехода, исходная сдача остаётся в истории запуска.
+func (e execution) checkAgentEvidence(
+	ctx context.Context, cursor state.StageSnapshot, key string, result *runner.DispatchResult,
+) (string, int, error) {
+	outcome := result.Terminal.Result
+	if outcome != "done" && outcome != "skipped" {
+		return "", 0, nil
+	}
+	path, err := e.commandContext(cursor, key)
+	if err != nil {
+		return "", 78, err
+	}
+	defer os.Remove(path)
+	rc, reason := hooks.RunNodeEvidence(ctx, e.attemptInvocation(), hooks.NodeEvidenceInput{
+		Task: e.attempt.Task, Route: e.attempt.RouteID, Node: cursor.CurrentNode,
+		RunKey: key, Outcome: outcome, RunID: result.Run.ID, ContextFile: path,
+	})
+	if rc == 130 && errors.Is(ctx.Err(), context.Canceled) {
+		return "", rc, ctx.Err()
+	}
+	if rc == 0 || (rc == 78 && reason == "") {
+		return "", 0, nil
+	}
+	verdict, err := state.EncodeRunVerdict("failed", "human",
+		[]string{"profile-evidence=Доверенная проверка профиля отклонила сдачу"}, false)
+	if err != nil {
+		return "", 78, err
+	}
+	result.Terminal.Result, result.Terminal.Verdict = "failed", verdict
+	return state.EvidenceRejectionReason(reason), 0, nil
 }
 
 // dispatchAgent закрывает канал профиля до публикации результата визита.
@@ -172,7 +221,7 @@ func humanNoteBlock(note string) string {
 // runnerRequest собирает параметры конкретного узла из пина маршрута и настроек сервера.
 // Простой и потолок передаются только запуску агента по этому узлу.
 func (e execution) runnerRequest(
-	cursor state.StageSnapshot, node map[string]any, key, prompt string,
+	ctx context.Context, cursor state.StageSnapshot, node map[string]any, key, prompt string,
 ) (runner.DispatchRequest, error) {
 	request, err := e.runnerAdmission(e.attempt.RunnerPrimaryOverride)
 	if err != nil {
@@ -207,6 +256,12 @@ func (e execution) runnerRequest(
 	browser, _ := policy["browser"].(string)
 	request.Environment = append(append([]string{}, request.Environment...),
 		"FACTORY_ROUTE_BROWSER_POLICY="+browser, "FACTORY_ROUTE_BROWSER_ROUTES_DIR="+e.attempt.RoutesDir)
+	request.Environment = slices.DeleteFunc(request.Environment, func(entry string) bool {
+		return strings.HasPrefix(entry, "FACTORY_STAGE_RESULT_CHECK=")
+	})
+	if check := hooks.StageResultCheck(ctx, e.invoke, request.Task, key); check != "" {
+		request.Environment = append(request.Environment, "FACTORY_STAGE_RESULT_CHECK="+check)
+	}
 	request.Ready = e.runnerReady
 	return request, nil
 }
@@ -244,7 +299,7 @@ func (e execution) loopRole(node string) string {
 
 func (e execution) commitAgent(
 	ctx context.Context, cursor state.StageSnapshot, key string,
-	result runner.DispatchResult, visit commandVisit,
+	result runner.DispatchResult, visit commandVisit, reason string,
 ) (state.StageSnapshot, int, error) {
 	code, verdict := result.Terminal.Result, result.Terminal.Verdict
 	if result.Classification == "exhausted" {
@@ -262,13 +317,15 @@ func (e execution) commitAgent(
 	if err != nil {
 		return cursor, 78, err
 	}
-	comment := state.ProjectionField{Key: key + "_COMMENT", Value: result.Terminal.Comment}
-	if err := e.project(comment); err != nil {
-		return cursor, 78, err
+	if reason == "" {
+		comment := state.ProjectionField{Key: key + "_COMMENT", Value: result.Terminal.Comment}
+		if err := e.project(comment); err != nil {
+			return cursor, 78, err
+		}
 	}
 	a := e.attempt
 	args := []string{
-		a.Task, a.ID, cursor.CurrentNode, code, "0", verdict, "0", "0", "0", "", strconv.FormatInt(limit, 10),
+		a.Task, a.ID, cursor.CurrentNode, code, "0", verdict, "0", "0", "0", reason, strconv.FormatInt(limit, 10),
 	}
 	if err := e.request.Store.PreparePending(state.PendingRequest{
 		Task: a.Task, Attempt: a.ID, Tree: guard, ExpectedHead: cursor.HeadEventHash,
@@ -296,9 +353,9 @@ func canCloseSpeedRefusal(result runner.DispatchResult, err error) bool {
 }
 
 // recordClosedAgent закрывает визит после отказа в запуске или остановки без результата этапа.
-// Завершённый stage-result требует отдельного перехода и не даёт разрешения запустить узел снова.
+// Сдача до проверки доказательств остаётся предварительной и допускает повтор после Stop.
 func (e execution) recordClosedAgent(
-	visit commandVisit, result runner.DispatchResult, failure error, startedAt time.Time,
+	visit commandVisit, result runner.DispatchResult, failure error, startedAt time.Time, awaitingEvidence bool,
 ) error {
 	status, reason, reasonText := "failed", "process_exit", failure.Error()
 	var timeout *host.ProcessTimeout
@@ -319,12 +376,13 @@ func (e execution) recordClosedAgent(
 			return err
 		}
 		if run.State != "active" {
-			if timeout == nil {
+			if timeout != nil {
+				productOutcome, productSource = run.Result, "typed_verdict"
+				if run.Verdict != "" {
+					verdictHash = lifecycleDigest(run.Verdict)
+				}
+			} else if !awaitingEvidence {
 				return nil
-			}
-			productOutcome, productSource = run.Result, "typed_verdict"
-			if run.Verdict != "" {
-				verdictHash = lifecycleDigest(run.Verdict)
 			}
 		}
 		runID = result.Run.ID

@@ -24,6 +24,9 @@ Open the current attempt and affected node. Read its document and decisions alre
 
 For a stopped check, apply the arbiter's proposal to rerun the command node with the same
 parameters. If the engine rejects the return, read the reason in the conversation.
+If a profile check rejects an agent's submission, its reason appears in the stop card
+and stage log. Review the reason and use Go here to return to the node. If you press
+Stop while the check itself is running, Resume run starts that node again.
 
 The node Log shows a reason for each launch. Claude, Codex, DeepSeek, GLM and Kimi support reason recognition.
 Quota failures show an exhausted-quota message or provider explanation; GLM distinguishes insufficient balance or package.

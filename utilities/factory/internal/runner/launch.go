@@ -376,6 +376,9 @@ func (run Run) statusEnvironment(provider string, deferred bool) ([]string, *os.
 		"FACTORY_STATUS_ENGINE_PROTOCOL=go-v1", "FACTORY_STATUS_BIN="+run.Factory,
 		"FACTORY_STATUS_ENGINE_HOME="+run.FactoryHome, "FACTORY_LOOP_ROLE="+id.LoopRole,
 	)
+	if check := environmentMap(run.Environment)["FACTORY_STAGE_RESULT_CHECK"]; check != "" {
+		env = append(env, "FACTORY_STAGE_RESULT_CHECK="+check)
+	}
 	if deferred {
 		dir := run.Store.StatusRequestDir(id)
 		if err := os.Mkdir(dir, 0700); err != nil {

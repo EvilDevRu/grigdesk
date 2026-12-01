@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -20,6 +21,27 @@ type StageCommit struct {
 }
 
 type stagePublisher func(*os.Root, string, []byte, fsMode, bool) error
+
+const EvidenceRejectionPrefix = "сторож отверг сдачу — "
+
+// EvidenceRejectionReason сохраняет диагноз для replay и однострочного журнала.
+// Управляющие символы заменяются, а длина ограничивается форматом stage ledger.
+func EvidenceRejectionReason(diagnostic string) string {
+	text := strings.Map(func(char rune) rune {
+		if char < 32 || char == 127 || char == '\u2028' || char == '\u2029' {
+			return ' '
+		}
+		return char
+	}, diagnostic)
+	if strings.TrimSpace(text) == "" {
+		text = "проверка доказательств профиля завершилась отказом"
+	}
+	reason := []rune(EvidenceRejectionPrefix + text)
+	if len(reason) > maxReasonRunes {
+		return string(reason[:maxReasonRunes-1]) + "…"
+	}
+	return string(reason)
+}
 
 // InitStage создаёт первый cursor закреплённого маршрута.
 // Уже проверенная цепочка возвращается без добавления повторного init.
@@ -96,13 +118,19 @@ func (l stageLedger) makeCommit(input StageCommit) (record, error) {
 	if err != nil {
 		return nil, err
 	}
+	action := selected["action"]
+	if input.Outcome == "failed" && input.FailureOwner == "human" &&
+		strings.HasPrefix(input.Reason, EvidenceRejectionPrefix) {
+		// Причину назначает хост в receipt. Отчёт агента влияет только на его вердикт.
+		action = record{"stop": "human"}
+	}
 	before, _ := l.pointer["cursor"].(record)
 	event := l.identity()
 	next := input.ExpectedSequence + 1
 	maps.Copy(event, record{
 		"at": time.Now().UTC().Format(time.RFC3339), "sequence": json.Number(strconv.FormatInt(next, 10)),
 		"kind": "commit", "node": input.Node, "outcome": input.Outcome, "reason": nil,
-		"action": selected["action"], "previousEventHash": input.ExpectedHead, "before": before,
+		"action": action, "previousEventHash": input.ExpectedHead, "before": before,
 	})
 	if input.Reason != "" {
 		event["reason"] = input.Reason

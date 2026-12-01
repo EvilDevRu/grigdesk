@@ -24,6 +24,9 @@ route-v2 runtime: TESTS evidence rejected runner result (rc=78)
 
 Что сделано (16.09.2026):
 
+Этот раздел описывает исходный Bash-движок. Поведение Go после переноса см. в заметке
+[«Хуки профиля после runner-а»](runner-profile-hooks.md).
+
 - **Предпроверка сдачи (движок + профиль).** `profile_stage_result_check` отдаёт путь
   `stage-result-check.sh`; движок экспортирует его агенту как `FACTORY_STAGE_RESULT_CHECK`,
   `stage-result.sh` зовёт его ДО записи `done` и при отказе печатает причину, ничего не

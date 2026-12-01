@@ -10,6 +10,66 @@ import (
 	"time"
 )
 
+// TestNodeEvidence передаёт доверенному хуку точную identity запуска.
+// Диагноз берётся из последней строки обоих потоков в порядке записи.
+func TestNodeEvidence(t *testing.T) {
+	root := fixtureWorkingDirectory(t)
+	contextFile := filepath.Join(root, "контекст.json")
+	if err := os.WriteFile(contextFile, []byte("{}"), 0400); err != nil {
+		t.Fatal(err)
+	}
+	input := NodeEvidenceInput{Task: "71", Route: "feature", Node: "tests", RunKey: "TESTS",
+		Outcome: "done", RunID: "run_1", ContextFile: contextFile}
+	inv := fixtureInvocation(t, root, `
+profile_route_node_evidence_check() {
+  [[ "$#" == 7 && "$ROUTE_V2_ATTEMPT_DIR" == "$TEST_ROOT/attempt" ]] || return 91
+  printf '%s\0' "$@" >"$TEST_ROOT/argv"
+  printf 'проверка\n' >&2
+  printf 'manifest: лишний тест\n\n'
+  return 1
+}
+`, []string{"ROUTE_V2_ATTEMPT_DIR=" + filepath.Join(root, "attempt")})
+	rc, reason := RunNodeEvidence(t.Context(), inv, input)
+	if rc != 1 || reason != "manifest: лишний тест" {
+		t.Fatalf("rc=%d, причина=%q", rc, reason)
+	}
+	want := []string{"71", "feature", "tests", "TESTS", "done", "run_1", contextFile, ""}
+	got := strings.Split(string(readHookFixture(t, filepath.Join(root, "argv"))), "\x00")
+	if !slices.Equal(got, want) {
+		t.Fatalf("аргументы=%q, ожидалось %q", got, want)
+	}
+	inv = fixtureInvocation(t, root, "", nil)
+	if rc, reason := RunNodeEvidence(t.Context(), inv, input); rc != 78 || reason != "" {
+		t.Fatalf("необъявленный хук: rc=%d, причина=%q", rc, reason)
+	}
+	inv = fixtureInvocation(t, root, "profile_route_node_evidence_check() { return 78; }", nil)
+	if rc, reason := RunNodeEvidence(t.Context(), inv, input); rc != 78 || reason == "" {
+		t.Fatalf("отказ объявленного хука: rc=%d, причина=%q", rc, reason)
+	}
+}
+
+// TestStageResultCheckBridge проверяет точный вывод пути и необязательность хука.
+// Диагностика source остаётся отдельно от значения переменной агента.
+func TestStageResultCheckBridge(t *testing.T) {
+	root := fixtureWorkingDirectory(t)
+	inv := fixtureInvocation(t, root, `
+printf 'загрузка\n'
+profile_stage_result_check() {
+  [[ "$#" == 2 && "$1:$2" == 71:TESTS ]] || return 91
+  printf '%s\n' "$TEST_ROOT/check result"
+}
+`, nil)
+	result := runBridge(t.Context(), inv, "stage-result-check", "71", "TESTS")
+	if result.RC != 0 || string(result.Stdout) != filepath.Join(root, "check result")+"\n" {
+		t.Fatalf("ответ моста: %+v", result)
+	}
+	inv = fixtureInvocation(t, root, "", nil)
+	result = runBridge(t.Context(), inv, "stage-result-check", "71", "TESTS")
+	if result.RC != 0 || len(result.Stdout) != 0 {
+		t.Fatalf("необъявленный хук: %+v", result)
+	}
+}
+
 func TestCommandHook(t *testing.T) {
 	root := fixtureWorkingDirectory(t)
 	contextFile := filepath.Join(root, "контекст $ узла.json")

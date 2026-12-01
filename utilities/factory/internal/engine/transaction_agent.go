@@ -29,7 +29,7 @@ func (e execution) runTransactionAgent(
 	if !e.supportsInstrumentation() {
 		return cursor, 75, fmt.Errorf("инструментация требует нативного подтверждения этой платформы")
 	}
-	request, err := e.runnerRequest(cursor, node, key, "")
+	request, err := e.runnerRequest(ctx, cursor, node, key, "")
 	if err != nil {
 		return cursor, 78, err
 	}
@@ -82,7 +82,7 @@ func (e execution) runTransactionAgent(
 	result, err := e.dispatchAgent(ctx, request)
 	var timeout *host.ProcessTimeout
 	if canCloseSpeedRefusal(result, err) || (result.OwnedTreeClosed && errors.As(err, &timeout)) {
-		failure := e.recordClosedAgent(visit, result, err, startedAt)
+		failure := e.recordClosedAgent(visit, result, err, startedAt, false)
 		return cursor, 75, errors.Join(err, failure)
 	}
 	if tx != nil && (errors.Is(err, context.Canceled) || (ctx.Err() != nil && result.RC == 130)) {
@@ -98,7 +98,7 @@ func (e execution) runTransactionAgent(
 	}
 	commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), transactionCleanupTimeout)
 	defer cancel()
-	return e.commitAgent(commit, cursor, key, result, visit)
+	return e.commitAgent(commit, cursor, key, result, visit, "")
 }
 
 // recoverStoppedTransaction восстанавливает scope после подтверждённой гибели процесса.

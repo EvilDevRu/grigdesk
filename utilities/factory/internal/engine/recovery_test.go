@@ -72,3 +72,49 @@ func TestPendingTransitionCrash(t *testing.T) {
 	}
 	t.Logf("committed command head=%s, effects=1, resumed twice", committed.HeadEventHash)
 }
+
+// TestPendingEvidenceRejection восстанавливает остановку после принятия stage event.
+// Повторный resume показывает диагноз из receipt без повторного исполнения узла.
+func TestPendingEvidenceRejection(t *testing.T) {
+	f := scoutFixture(t, "result=done")
+	f.catalog = f.publishRoute(t, f.catalog, "Восстановление отказа хука", "skip", "read-agent-terminal")
+	f.expectStart(t, true)
+	attempt := f.attempt(t)
+	before, err := f.store.InitStage(testTask, attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := filepath.Join(f.dir, "guard.fixture")
+	f.write(t, tree, "проверенные bytes")
+	verdict, err := state.EncodeRunVerdict("failed", "human", []string{"profile-evidence=Сдача отклонена"}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason := state.EvidenceRejectionReason("manifest: лишний тест")
+	args := []string{testTask, attempt, before.CurrentNode, "failed", "0", verdict, "0", "0", "0", reason, "0"}
+	if err := f.store.PreparePending(state.PendingRequest{
+		Task: testTask, Attempt: attempt, Sequence: before.Sequence, ExpectedHead: before.HeadEventHash,
+		Tree: tree, Args: args,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stage, status, rc, err := f.store.ReplayPending(testTask, attempt, tree)
+	if rc != 0 || err != nil || status != "committed" {
+		t.Fatalf("первый коммит rc=%d, статус=%s: %v", rc, status, err)
+	}
+	if f.projection(t)["PLAN_COMMENT"] == "manifest: лишний тест" {
+		t.Fatal("диагноз появился до проекции")
+	}
+
+	for i := 0; i < 2; i++ {
+		if rc, output := f.run(t, "resume", "--attempt", attempt); rc != 0 {
+			t.Fatalf("resume rc=%d: %s", rc, output)
+		}
+		after, err := f.store.ReadStage(testTask, attempt)
+		if err != nil || after != stage {
+			t.Fatalf("resume изменил принятую остановку: %+v %v", after, err)
+		}
+	}
+	assertEvidenceStopped(t, f, stage.Stop, f.projection(t))
+	f.expectCount(t, "runner", "")
+}

@@ -190,11 +190,13 @@ test('отказ сторожа в строке остановки попада�
   const reason = 'feature-verify snapshot: manifest нельзя полностью выполнить: '
     + 'frontend:tests/unit/projects/volumeDeviceToggles.test.mjs';
   const stall = detectStall({
-    registry: { ...stalledRegistry, TESTS_COMMENT: `сторож отверг сдачу — ${reason}` },
+    registry: {
+      ...stalledRegistry,
+      TESTS: 'failed',
+      TESTS_COMMENT: reason,
+    },
     logText: logOf(
       line('2026-09-16 15:08:11', 'узел tests: подготовка к исполнению'),
-      line('2026-09-16 15:26:38', `TESTS: сторож отверг сдачу — ${reason}; повтор с её цитатой`),
-      line('2026-09-16 15:44:02', `TESTS: сторож отверг сдачу — ${reason}; повтор не помог`),
       line('2026-09-16 15:44:03', `TESTS: маршрут остановлен: human — сторож отверг сдачу — ${reason}`),
     ),
     daemonAlive: false,
@@ -203,9 +205,10 @@ test('отказ сторожа в строке остановки попада�
   assert.equal(stall.stop, 'human');
   assert.equal(stall.stage, 'TESTS');
   assert.equal(stall.title, `TESTS: сторож отверг сдачу — ${reason}`);
-  assert.equal(stall.hint.includes('перейти сюда'), true);
+  assert.match(stall.hint, /перейти сюда/iu);
+  assert.doesNotMatch(stall.hint, /уже был/u);
   assert.equal(stall.hint.includes('замечание'), false);
-  assert.equal(stall.comment.startsWith('сторож отверг сдачу'), true);
+  assert.equal(stall.comment, reason);
 });
 
 // Исчерпанный бюджет повторов — та же остановка `human`, но без вердикта агента: ни один

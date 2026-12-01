@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"grigdesk.local/tools/utilities/factory/internal/hooks"
 	"grigdesk.local/tools/utilities/factory/internal/route"
@@ -168,6 +169,8 @@ func (e execution) guardFile(ctx context.Context) (string, error) {
 	return name, nil
 }
 
+// projectCommitted восстанавливает витрину по точному принятому событию.
+// Причина отказа evidence приходит из журнала попытки и переживает повторную проекцию.
 func (e execution) projectCommitted(cursor state.StageSnapshot) error {
 	s, a := e.request.Store, e.attempt
 	tail, err := s.ReadStageTail(a.Task, a.ID, cursor.HeadEventHash)
@@ -184,8 +187,17 @@ func (e execution) projectCommitted(cursor state.StageSnapshot) error {
 	if cursor.State == "stopped" && cursor.Stop != "done" {
 		fields = append(fields, state.ProjectionField{Key: "STALLED_HUMAN", Value: "1"})
 	}
+	reason, _ := tail.Data["reason"].(string)
+	diagnostic, rejected := strings.CutPrefix(reason, state.EvidenceRejectionPrefix)
+	evidenceStop := rejected && outcome == "failed" && cursor.Stop == "human"
+	if evidenceStop {
+		fields = append(fields, state.ProjectionField{Key: key + "_COMMENT", Value: diagnostic})
+	}
 	if err := e.project(fields...); err != nil {
 		return err
+	}
+	if evidenceStop {
+		writeRouteLog(e.request, key+": маршрут остановлен: human — "+reason)
 	}
 	return s.AckPending(a.Task, a.ID, cursor.HeadEventHash)
 }

@@ -26,6 +26,7 @@
 - [Закрепление доступа, подтверждение быстрого запуска Go, паузы и рестарт](access-profile-pins.md)
 
 - [Достоверность приёмки: поздние блокеры, обязательные доказательства и автоматические цепочки](acceptance-evidence.md)
+- [Хуки профиля после runner-а: evidence, ранняя проверка сдачи и продолжение после Stop](runner-profile-hooks.md)
 - [Документ потребления исполнителя и общая канонизация Go и Node](../../engine/ENGINE.md#retained-fd-usage-и-diagnostic-meta-mirror)
 - [Адресный preflight и триаж, подтверждённый источник и ограничение одного номера](task-source-index.md)
 - [Codex: очередь сдачи запуска, отсутствие результата и пояснение skipped](codex-no-result-contract.md)

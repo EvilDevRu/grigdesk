@@ -7,12 +7,59 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"grigdesk.local/tools/utilities/factory/internal/hooks"
 	"grigdesk.local/tools/utilities/factory/internal/runner"
 	"grigdesk.local/tools/utilities/factory/internal/state"
 )
+
+// TestRunnerRequestStageResultCheck проверяет доставку переменной только от профиля.
+// Прежнее значение из окружения запуска удаляется при недоступной проверке.
+func TestRunnerRequestStageResultCheck(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := filepath.Join(root, "profile.sh")
+	check := filepath.Join(root, "проверка сдачи")
+	if err := os.WriteFile(check, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	e := execution{
+		request: LaunchRequest{Store: state.Store{ControlDir: root}, Log: io.Discard,
+			Environment: []string{"FACTORY_STAGE_RESULT_CHECK=/inherited"}},
+		attempt:      state.Attempt{Task: "81"},
+		runnerConfig: map[string]string{"PROJECT_RUNNER_PRIMARY": "codex"},
+		invoke:       hooks.Invocation{Profile: profile, Directory: root, Env: []string{"CHECK=" + check}},
+	}
+	for _, tc := range []struct{ name, profile, want string }{
+		{"объявлен", `profile_stage_result_check() { printf '%s\n' "$CHECK"; }`, check},
+		{"нет хука", "", ""},
+		{"нет файла", `profile_stage_result_check() { printf '%s\n' "$CHECK.absent"; }`, ""},
+		{"относительный путь", `profile_stage_result_check() { printf '%s\n' 'проверка сдачи'; }`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.WriteFile(profile, []byte(tc.profile), 0600); err != nil {
+				t.Fatal(err)
+			}
+			request, err := e.runnerRequest(t.Context(), state.StageSnapshot{CurrentNode: "tests"},
+				map[string]any{"policy": map[string]any{"filesystem": "state-only"}}, "TESTS", "Фикстура")
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := slices.IndexFunc(request.Environment, func(entry string) bool {
+				return strings.HasPrefix(entry, "FACTORY_STAGE_RESULT_CHECK=")
+			})
+			if tc.want == "" && found >= 0 || tc.want != "" &&
+				(found < 0 || request.Environment[found] != "FACTORY_STAGE_RESULT_CHECK="+tc.want) {
+				t.Fatalf("окружение запуска: %v", request.Environment)
+			}
+		})
+	}
+}
 
 func TestWorkspaceSnapshotPreservesSplitIndex(t *testing.T) {
 	root, err := filepath.EvalSymlinks(t.TempDir())
@@ -121,7 +168,7 @@ func TestRunnerRequestCarriesMetadataScope(t *testing.T) {
 	e.invoke.Directory = root
 	read := func() *state.StageMetadataScope {
 		t.Helper()
-		request, err := e.runnerRequest(state.StageSnapshot{CurrentNode: "build"},
+		request, err := e.runnerRequest(t.Context(), state.StageSnapshot{CurrentNode: "build"},
 			map[string]any{"policy": map[string]any{"filesystem": "workspace-write"}}, "BUILD", "fixture")
 		if err != nil {
 			t.Fatal(err)

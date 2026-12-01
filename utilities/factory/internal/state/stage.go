@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"grigdesk.local/tools/utilities/factory/internal/route"
 )
@@ -329,7 +330,14 @@ func validCommitReason(event record, outcome string) bool {
 	if event["reason"] == nil || event["reason"] == RecoveryCommitReason {
 		return true
 	}
-	return (outcome == "rejected" || outcome == "skipped") && validReason(stringField(event, "reason"))
+	reason := stringField(event, "reason")
+	if outcome == "failed" {
+		diagnostic, evidenceRejection := strings.CutPrefix(reason, EvidenceRejectionPrefix)
+		return evidenceRejection && validReason(reason) && !strings.ContainsRune(reason, '\n') &&
+			strings.TrimSpace(diagnostic) != "" && objectField(event, "verdict")["owner"] == "human" &&
+			reflect.DeepEqual(event["action"], record{"stop": "human"})
+	}
+	return (outcome == "rejected" || outcome == "skipped") && validReason(reason)
 }
 
 // continueLoopCursor подтверждает ссылку на единственную предыдущую остановку.

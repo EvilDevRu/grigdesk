@@ -72,6 +72,19 @@ case "$operation" in
     require_hook profile_route_command
     profile_route_command "$@"
     ;;
+  node-evidence)
+    [[ $# -eq 7 ]] || exit 78
+    require_hook profile_route_node_evidence_check
+    # Объединяем вывод самого хука, чтобы последняя строка сохранила порядок записи.
+    # Диагностика загрузки профиля остаётся в stderr моста.
+    profile_route_node_evidence_check "$@" 2>&1
+    ;;
+  stage-result-check)
+    [[ $# -eq 2 ]] || exit 78
+    if declare -F profile_stage_result_check >/dev/null; then
+      profile_stage_result_check "$@"
+    fi
+    ;;
   health)
     [[ $# -eq 1 ]] || exit 78
     require_hook profile_stand_alive

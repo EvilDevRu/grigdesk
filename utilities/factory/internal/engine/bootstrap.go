@@ -67,7 +67,7 @@ func (e execution) executeScout(ctx context.Context) (code int, failure error) {
 	if err != nil {
 		return 78, err
 	}
-	request, err := e.runnerRequest(cursor, node, "SCOUT", prompt)
+	request, err := e.runnerRequest(ctx, cursor, node, "SCOUT", prompt)
 	if err != nil {
 		return 78, err
 	}
