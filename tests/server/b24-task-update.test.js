@@ -85,9 +85,10 @@ test('частичное обновление не дописывает отсу
   assert.equal(params.has('fields[PRIORITY]'), false);
 
   const before = calls.length;
+
   await assert.rejects(
     client.updateTask(42, { priority: 9 }),
-    (error) => error instanceof B24ValidationError && error.code === 'b24_bad_request',
+    (error) => error instanceof B24ValidationError && error.code === 'tracker_bad_request',
   );
   await assert.rejects(
     client.updateTask(42, { deadline: 'завтра' }),
@@ -149,7 +150,7 @@ test('PUT /api/tracker/task/:id обновляет задачу и возвра�
   assert.deepEqual(response.json(), detail);
 });
 
-test('PUT задачи отклоняет лишние поля как b24_bad_request до адаптера', async (t) => {
+test('PUT задачи отклоняет лишние поля как tracker_bad_request до адаптера', async (t) => {
   const { app, calls } = await updateApp(t);
   const response = await app.inject({
     method: 'PUT',
@@ -158,7 +159,7 @@ test('PUT задачи отклоняет лишние поля как b24_bad_r
   });
 
   assert.equal(response.statusCode, 400);
-  assert.equal(response.json().error, 'b24_bad_request');
+  assert.equal(response.json().error, 'tracker_bad_request');
   assert.match(response.json().message, /unexpected/);
   assert.deepEqual(calls, []);
 });

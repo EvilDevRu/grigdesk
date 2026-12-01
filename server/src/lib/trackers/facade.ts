@@ -1,9 +1,8 @@
 import { trackerAccountScope } from './accountScope.ts';
-import { isRecord } from '../../../../shared/lib/objects.ts';
-import { NO_TRACKER_CAPABILITIES } from '../../../../shared/trackers/contracts.ts';
-import { TrackerError } from './contract.ts';
+import { normalizeTrackerError, TrackerError } from './contract.ts';
 import type { TaskData, TaskTracker, TrackerIdentity, TrackerReadOptions } from './contract.ts';
 import type { ChecklistItemInput, ChecklistItemUpdate } from './contract.ts';
+import { NO_TRACKER_CAPABILITIES } from '../../../../shared/trackers/contracts.ts';
 import type { TrackerRegistry } from './registry.ts';
 import type { TrackerSettingsStore } from './settingsStore.ts';
 import type { TrackerCapabilities } from '../../../../shared/trackers/contracts.ts';
@@ -134,7 +133,8 @@ export class TrackerFacade {
   /**
    * Выбор фиксируется до ожидания, а реестр фиксирует экземпляр при допуске.
    * Неподдерживаемый метод отклоняется до вызова драйвера и сетевых эффектов.
-   * Внешний пакет имеет свой класс ошибки: отсутствие задачи нормализуется по контракту.
+   * Внешний пакет имеет свой класс ошибки, поэтому она нормализуется по форме
+   * контракта 1: код и HTTP-статус пакета сохраняются для всех маршрутов ядра.
    */
   private invoke<T>(
     operation: (tracker: TaskTracker) => Promise<T>,
@@ -161,16 +161,7 @@ export class TrackerFacade {
       try {
         return await operation(tracker);
       } catch (error) {
-        if (isRecord(error) && error.code === 'b24_bad_request' && typeof error.message === 'string') {
-          throw new TrackerError('b24_bad_request', error.message);
-        }
-
-        if (isRecord(error) && error.code === 'task_not_found' && error.status === 404
-          && typeof error.message === 'string') {
-          throw new TrackerError('task_not_found', error.message, 404);
-        }
-
-        throw error;
+        throw normalizeTrackerError(error);
       }
     });
   }

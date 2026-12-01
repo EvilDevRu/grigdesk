@@ -165,7 +165,7 @@ test('Неверные тела и номера пунктов отклоняю�
     });
 
     assert.equal(response.statusCode, 400, `${method} ${path}: ${response.body}`);
-    assert.equal(response.json().error, 'b24_bad_request');
+    assert.equal(response.json().error, 'tracker_bad_request');
   }
 
   assert.deepEqual(calls, []);
@@ -218,8 +218,86 @@ test('Новые мутации отвергают повреждённый но
     });
 
     assert.equal(response.statusCode, 400);
-    assert.equal(response.json().error, 'b24_bad_request');
+    assert.equal(response.json().error, 'tracker_bad_request');
   }
 
   assert.deepEqual(calls, []);
+});
+
+/**
+ * Внешний пакет держит собственный снимок контракта 1, поэтому его класс ошибки
+ * не совпадает с классом ядра. Форма ошибки та же: строковые code и message
+ * и HTTP-статус, как у реальных драйверов Битрикс24, Discript и Jira.
+ */
+class PackageTrackerError extends Error {
+  constructor(code, message, status = 400) {
+    super(message);
+    this.name = 'TrackerError';
+    this.code = code;
+    this.status = status;
+  }
+}
+
+test('Отказ пакета своим классом сохраняет код и статус 422 на мутации', async (t) => {
+  const { app, calls } = await fixture(t, {
+    approveTask: async () => {
+      throw new PackageTrackerError('tracker_rest_error', 'CRM отклонила поля запроса', 422);
+    },
+  });
+  const response = await app.inject({ method: 'POST', url: '/api/tracker/task/42/approve' });
+
+  assert.equal(response.statusCode, 422, response.body);
+  assert.equal(response.json().error, 'tracker_rest_error');
+  assert.equal(response.json().message, 'CRM отклонила поля запроса');
+  assert.deepEqual(calls, []);
+});
+
+test('Конфликт версии пакета доходит до карточки своим статусом 409', async (t) => {
+  const { app } = await fixture(t, {
+    updateTask: async () => {
+      throw new PackageTrackerError('tracker_context_changed', 'Задача изменилась', 409);
+    },
+  });
+  const response = await app.inject({
+    method: 'PUT',
+    url: '/api/tracker/task/42',
+    payload: { title: 'Правка' },
+  });
+
+  assert.equal(response.statusCode, 409, response.body);
+  assert.equal(response.json().error, 'tracker_context_changed');
+});
+
+test('Чтение карточки сохраняет статус отказа пакета', async (t) => {
+  const { app } = await fixture(t, {
+    taskDetail: async () => {
+      throw new PackageTrackerError('tracker_auth_error', 'API-токен отклонён', 401);
+    },
+  });
+  const response = await app.inject({ method: 'GET', url: '/api/tracker/task/42' });
+
+  assert.equal(response.statusCode, 401, response.body);
+  assert.equal(response.json().error, 'tracker_auth_error');
+});
+
+test('Ошибка пакета без статуса получает умолчание 400, без кода остаётся 502', async (t) => {
+  const statusless = await fixture(t, {
+    approveTask: async () => {
+      throw new PackageTrackerError('tracker_rest_error', 'CRM отклонила поля запроса');
+    },
+  });
+  const rejected = await statusless.app.inject({ method: 'POST', url: '/api/tracker/task/42/approve' });
+
+  assert.equal(rejected.statusCode, 400, rejected.body);
+  assert.equal(rejected.json().error, 'tracker_rest_error');
+
+  const foreign = await fixture(t, {
+    approveTask: async () => {
+      throw Object.assign(new Error('пакет сломался'), { code: 42, status: '500' });
+    },
+  });
+  const unknown = await foreign.app.inject({ method: 'POST', url: '/api/tracker/task/42/approve' });
+
+  assert.equal(unknown.statusCode, 502, unknown.body);
+  assert.equal(unknown.json().error, 'tracker_error');
 });

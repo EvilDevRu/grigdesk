@@ -24,7 +24,7 @@ const TASK_UPDATE_FIELDS = new Set([
 ]);
 
 export class TrackerValidationError extends Error {
-  readonly code = 'b24_bad_request';
+  readonly code = 'tracker_bad_request';
 
   constructor(message: string) {
     super(message);
@@ -78,7 +78,7 @@ function positiveId(value: unknown, label: string, opaque = false): number | str
 
 /**
  * Редактирование остаётся частичным: отсутствующее поле не отправляется в трекер.
- * Валидация отделена от портального клиента и сохраняет прежний b24_bad_request.
+ * Валидация отделена от портального клиента и использует нейтральный tracker_bad_request.
  */
 export function normalizeTaskUpdateFields(value: unknown): TaskFields {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {

@@ -29,7 +29,7 @@ test('Пользовательские id отвергают пустые стр
     for (const key of ['responsibleId', 'accomplices', 'auditors']) {
       const input = { [key]: key === 'responsibleId' ? id : [id] };
 
-      assert.throws(() => normalizeTaskUpdateFields(input), { code: 'b24_bad_request' });
+      assert.throws(() => normalizeTaskUpdateFields(input), { code: 'tracker_bad_request' });
     }
   }
 });
@@ -43,7 +43,7 @@ test('Очистка участников сохранена; groupId по-пр�
   }
 
   for (const groupId of [ACCOUNT, 'x', '12x', -1, 1.5, true, {}]) {
-    assert.throws(() => normalizeTaskUpdateFields({ groupId }), { code: 'b24_bad_request' });
+    assert.throws(() => normalizeTaskUpdateFields({ groupId }), { code: 'tracker_bad_request' });
   }
 
   assert.deepEqual(normalizeTaskUpdateFields({ groupId: 9 }), { groupId: 9 });

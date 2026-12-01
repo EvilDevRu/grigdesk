@@ -107,3 +107,28 @@ export class TrackerError extends Error {
     this.status = status;
   }
 }
+
+/**
+ * Внешний пакет держит собственный снимок контракта 1, и его TrackerError не
+ * проходит instanceof ядра: классы из разных ESM-модулей не совпадают.
+ * Граница узнаёт форму ошибки контракта — строковые code и message и статус
+ * 400–599; отсутствующий или невозможный статус заменяется умолчанием 400.
+ * Ошибки ядра и всё, что не похоже на контракт, возвращается без изменений.
+ */
+export function normalizeTrackerError(error: unknown): unknown {
+  if (error instanceof TrackerError || !(error instanceof Error)) {
+    return error;
+  }
+
+  const candidate = error as Error & { code?: unknown; status?: unknown };
+
+  if (typeof candidate.code !== 'string' || !candidate.code.trim()
+    || typeof candidate.message !== 'string' || !candidate.message.trim()) {
+    return error;
+  }
+
+  const status = typeof candidate.status === 'number' && Number.isSafeInteger(candidate.status)
+    && candidate.status >= 400 && candidate.status <= 599 ? candidate.status : 400;
+
+  return new TrackerError(candidate.code, candidate.message, status);
+}

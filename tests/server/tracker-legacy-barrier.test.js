@@ -161,7 +161,7 @@ test('LEGACY-HTTP-01: прежние отказы не вызывают эффе
 
   for (const [method, url, payload, error] of [
     ['GET', '/api/tracker/task/no-id', undefined, 'bad_task_id'],
-    ['PUT', '/api/tracker/task/42', { deadline: 'завтра' }, 'b24_bad_request'],
+    ['PUT', '/api/tracker/task/42', { deadline: 'завтра' }, 'tracker_bad_request'],
   ]) {
     const response = await app.inject({
       method,
