@@ -1,4 +1,4 @@
-import { projectWebChatHead } from '../../shared/chat/chatListProjection.ts';
+import { chatReplyKey, projectWebChatHead } from '../../shared/chat/chatListProjection.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
@@ -6,6 +6,19 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
+
+test('ключ старого ответа совпадает с прежним для Unicode, свой id обходится без текста', () => {
+  const text = 'обычный 🙂\ud800A\udc00 👩🏾‍💻\\끝';
+  const identified = {
+    pid: 'saved-reply',
+    get text() {
+      assert.fail('Устойчивый id определяет ключ без чтения текста.');
+    },
+  };
+
+  assert.equal(chatReplyKey('chat', { text }, 7), 'chat:legacy:7:788972461');
+  assert.equal(chatReplyKey('chat', identified, 7), 'chat:pid\u0000saved-reply');
+});
 
 test('chat history moves from active to archive before permanent removal', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-history-'));

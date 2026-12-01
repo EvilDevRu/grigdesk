@@ -19,13 +19,19 @@ export interface WebChatHead extends Record<string, unknown> {
  * Старые сообщения без id используют позицию и digest, не удерживающий текст истории.
  */
 export function chatReplyKey(chatId: string, message: Message, index: number): string {
+  const key = stableMessageKey(message);
+
+  if (key) {
+    return `${chatId}:${key}`;
+  }
+
   let digest = 2166136261;
 
   for (const char of String(message.text || '')) {
     digest = Math.imul(digest ^ char.charCodeAt(0), 16777619);
   }
 
-  return `${chatId}:${stableMessageKey(message) || `legacy:${index}:${digest >>> 0}`}`;
+  return `${chatId}:legacy:${index}:${digest >>> 0}`;
 }
 
 /**

@@ -11,14 +11,17 @@ import { inflateHistoryWindow } from './historyWindow.ts';
 // не валит остальную историю: он пропускается с предупреждением.
 import { isChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
 import type { ChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
+import { isUtf8 } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import { performance } from 'node:perf_hooks';
+import { isDeepStrictEqual } from 'node:util';
 import { projectWebChatHead, chatSearchSnippet } from '../../../../shared/chat/chatListProjection.ts';
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
 import { canonicalJson } from '../../../../shared/lib/canonicalJson.ts';
+import { trimmedText } from '../../../../shared/lib/text.ts';
 import { sha256 } from '../../../../shared/node/hash.ts';
-import { ChatCatalogCache, sameFileStat } from './catalogCache.ts';
+import { CHAT_MONTH_PATTERN, ChatCatalogCache, ChatCatalogChanges, sameFileStat } from './catalogCache.ts';
 import type { CatalogHead, SearchText } from './catalogCache.ts';
 import { chatPreview } from './chatPreview.ts';
 import { writeDurableFile } from '../durableFile.ts';
@@ -41,6 +44,7 @@ import {
   CHAT_SURFACES,
   migrateChatModelRecord,
   migrateDefaultModel,
+  normalizeModelRef,
 } from './modelRef.ts';
 
 const SERVER_CHAT_KEYS = new Set([
@@ -277,6 +281,17 @@ function legacySessionState(chat: StoredChat | null | undefined) {
     : { state: 'none' };
 }
 
+/**
+ * Адресное чтение и общий проход используют одинаковый признак восстановления.
+ * Готовая папка и завершённые переходы доступны во время прогрева каталога.
+ */
+export function needsChatWorkdirRecovery(chat: StoredChat): boolean {
+  const state = chat.workdirState;
+  const phase = state?.transition?.phase;
+
+  return !!state?.seedClaim || !!phase && !['done', 'failed'].includes(phase);
+}
+
 export class ChatHistoryStore {
   readonly dir: string;
 
@@ -309,16 +324,25 @@ export class ChatHistoryStore {
   // неизменённые файлы заново: полная история весит сотни мегабайт.
   private headCache = new Map<string, CatalogHead>();
 
+  private readonly headPaths = new Map<string, Set<string>>();
+
+  private readonly headReads = new Map<string, Promise<void>>();
+
+  private webSnapshot: WebChatHead[] | null = null;
+
   private searchCache = new Map<string, SearchText>();
 
   private catalogCache: ChatCatalogCache;
+
+  private readonly catalogChanges: ChatCatalogChanges;
 
   private readonly catalogTaskProject: (id: string) => Promise<string | null>;
 
   private catalogRegistry: ModelRegistry | null = null;
 
+  private migrationRegistry: Promise<ModelRegistry> | null = null;
+
   private headsRefresh: Promise<void> | null = null;
-  private catalogWriteEpoch = 0;
 
   // id удалённого чата → время удаления. Кэш читается с диска один раз,
   // обновляется собственной очередью и переживает рестарт вместе с файлом.
@@ -350,6 +374,7 @@ export class ChatHistoryStore {
   }) {
     this.dir = chatsDir;
     this.catalogCache = new ChatCatalogCache(chatsDir, log);
+    this.catalogChanges = new ChatCatalogChanges(chatsDir);
     this.isProjectDeleted = isProjectDeleted;
     this.guardNewChat = guardNewChat;
     this.legacyPath = legacyPath;
@@ -371,6 +396,10 @@ export class ChatHistoryStore {
     this.canonicalMessages = source;
   }
 
+  closeCatalog(): void {
+    this.catalogChanges.close();
+  }
+
   /**
    * Папка истории с самогитигнором: чаты — рабочие данные, в репозиторий не едут.
    */
@@ -388,10 +417,8 @@ export class ChatHistoryStore {
   /**
    * Точечное чтение файла по id, без полного `scan()`.
    *
-   * Месяц в пути — свойство `createdAt`, поэтому каталог заранее неизвестен: перебираем
-   * месяцы от свежих к старым и пробуем ровно один файл в каждом. Исходные байты и путь
-   * нужны сохранению для сравнения и переноса файла. Содержимое перечитывается при каждом
-   * обращении, чтобы запись под блокировкой сливалась со свежей серверной копией.
+   * Сначала пробует известный путь, затем одно имя в каждом месяце. Байты всегда
+   * читаются заново, чтобы запись под блокировкой видела свежую копию.
    */
   async readEntry(id: unknown): Promise<ChatEntry | null> {
     if (!id) {
@@ -402,15 +429,7 @@ export class ChatHistoryStore {
       return null;
     }
 
-    let months: string[] = [];
-    try {
-      months = await fs.readdir(this.dir);
-    } catch {
-      return null;
-    }
-    for (const month of months.filter((m) => /^\d{4}-\d{2}$/.test(m)).sort().reverse()) {
-      const file = path.join(this.dir, month, `${chatId}.json`);
-
+    for await (const file of this.pathsForId(chatId)) {
       try {
         const json = await fs.readFile(file, 'utf8');
         const chat = JSON.parse(json);
@@ -427,6 +446,26 @@ export class ChatHistoryStore {
       }
     }
     return null;
+  }
+
+  /**
+   * Новый или перемещённый внешним процессом файл может ещё не иметь отметки в каталоге.
+   * Запасной поиск читает только имена месяцев и проверяет конкретный id.
+   */
+  private async *pathsForId(id: string): AsyncGenerator<string> {
+    const known = [...(this.headPaths.get(id) ?? [])].sort().reverse();
+
+    yield* known;
+
+    const months = await fs.readdir(this.dir).catch(() => [] as string[]);
+
+    for (const month of months.filter((name) => CHAT_MONTH_PATTERN.test(name)).sort().reverse()) {
+      const file = path.join(this.dir, month, `${id}.json`);
+
+      if (!known.includes(file)) {
+        yield file;
+      }
+    }
   }
 
   /** Читает один чат без запуска миграции для служебных подписчиков. */
@@ -484,22 +523,41 @@ export class ChatHistoryStore {
    * Проход ограничен числом файлов и временем порции, включая попадания в кэш.
    * Явный yield даёт HTTP и SSE исполниться даже при горячем файловом кэше ОС.
    */
-  private async *catalogFiles(): AsyncGenerator<string> {
+  private async *catalogFiles(track = false): AsyncGenerator<string> {
     let count = 0;
     let started = performance.now();
+
+    if (track) {
+      this.catalogChanges.watchRoot();
+    }
+
     const months = await fs.readdir(this.dir).catch(() => [] as string[]);
 
     for (const month of months) {
-      if (!/^\d{4}-\d{2}$/.test(month)) {
+      if (!CHAT_MONTH_PATTERN.test(month)) {
         continue;
       }
 
-      for (const name of await fs.readdir(path.join(this.dir, month))) {
+      const directory = path.join(this.dir, month);
+
+      if (track) {
+        this.catalogChanges.watchMonth(directory);
+      }
+
+      const names = await fs.readdir(directory).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') {
+          return [];
+        }
+
+        throw error;
+      });
+
+      for (const name of names) {
         if (!name.endsWith('.json')) {
           continue;
         }
 
-        yield path.join(this.dir, month, name);
+        yield path.join(directory, name);
         count += 1;
 
         if (count >= 50 || performance.now() - started >= 8) {
@@ -512,45 +570,84 @@ export class ChatHistoryStore {
   }
 
   /**
-   * Одновременные list, delta и search разделяют одну сверку stat и запись кэша.
-   * Удалённый или повреждённый файл освобождает также сохранённый поисковый текст.
+   * Одновременные list, delta и search разделяют одну сверку. Обычная ревизия
+   * смотрит только изменённые пути, периодическая проверяет полноту снимка.
    */
   private refreshHeads(): Promise<void> {
     if (!this.headsRefresh) {
-      this.headsRefresh = (async () => {
-        let epoch: number;
+      const { full, files } = this.catalogChanges.take();
 
-        do {
-          epoch = this.catalogWriteEpoch;
+      if (!full && !files.length) {
+        return Promise.resolve();
+      }
 
-          const seen = new Set<string>();
-
-          for await (const file of this.catalogFiles()) {
-            seen.add(file);
-
-            try {
-              await this.headOf(file);
-            } catch (error) {
-              this.headCache.delete(file);
-              this.searchCache.delete(file);
-              this.log?.warn?.({ file, err: (error as Error).message }, 'чат-файл не читается, пропущен');
-            }
-          }
-          for (const file of this.headCache.keys()) {
-            if (!seen.has(file)) {
-              this.headCache.delete(file);
-              this.searchCache.delete(file);
-            }
-          }
-
-          await this.catalogCache.save(this.headCache);
-        } while (epoch !== this.catalogWriteEpoch);
-      })().finally(() => {
+      this.headsRefresh = this.readHeads(full, files).finally(() => {
         this.headsRefresh = null;
       });
     }
 
     return this.headsRefresh;
+  }
+
+  /**
+   * Сверка по событиям проверяет ровно затронутые файлы. Полная сверка дополнительно
+   * убирает шапки отсутствующих путей и восстанавливает потерянные наблюдатели.
+   */
+  private async readHeads(full: boolean, dirty: string[]): Promise<void> {
+    const seen = full ? new Set<string>() : null;
+    const files = full ? this.catalogFiles(true) : dirty;
+
+    for await (const file of files) {
+      seen?.add(file);
+
+      try {
+        await this.headOf(file);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          this.log?.warn?.({ file, err: (error as Error).message }, 'чат-файл не читается, пропущен');
+        }
+      }
+    }
+
+    if (seen) {
+      for (const file of this.headCache.keys()) {
+        if (!seen.has(file)) {
+          this.forgetHead(file);
+        }
+      }
+    }
+
+    await this.catalogCache.save(this.headCache);
+  }
+
+  private indexHead(file: string, id: string): void {
+    const files = this.headPaths.get(id) ?? new Set<string>();
+
+    files.add(file);
+    this.headPaths.set(id, files);
+  }
+
+  /**
+   * Снимает путь из обоих индексов и освобождает проекции. Последующая выдача
+   * использует новую ревизию короткого снимка и текста поиска.
+   */
+  private forgetHead(file: string): void {
+    const id = this.headCache.get(file)?.head?.id;
+
+    if (id) {
+      const paths = this.headPaths.get(id);
+
+      paths?.delete(file);
+
+      if (!paths?.size) {
+        this.headPaths.delete(id);
+      }
+    }
+    if (this.headCache.delete(file)) {
+      this.webSnapshot = null;
+    }
+
+    this.searchCache.delete(file);
   }
 
   /**
@@ -568,17 +665,15 @@ export class ChatHistoryStore {
    * Запоминает две короткие проекции ровно тех байтов, которые были прочитаны.
    * Признаки до чтения не позволяют приписать старые байты более новой записи.
    */
-  private async cacheHead(
+  private cacheHead(
     file: string,
     chat: StoredChat,
-    json: string,
+    source: string | Buffer,
     stat: Awaited<ReturnType<typeof fs.stat>>,
     migrationChecked = false,
   ) {
-    const state = chat?.workdirState;
-    const phase = state?.transition?.phase;
     const checked = migrationChecked || !!chat?.id && this.catalogRegistry !== null
-      && (await serializeHistoryChat(this.migratedChat(chat, this.catalogRegistry))).json === json;
+      && !this.chatMigration(chat, this.catalogRegistry);
     const head: ChatHead | null = chat?.id ? {
       id: chat.id,
       title: chat.title,
@@ -594,48 +689,77 @@ export class ChatHistoryStore {
       preview: chatPreview(chat),
     } : null;
 
-    this.headCache.set(file, {
+    this.forgetHead(file);
+    // Короткий срез строки может удерживать исходный текст сообщения в памяти V8.
+    // Копия проекции отделяет превью от ленты, которую мы прочитали для сверки.
+    this.headCache.set(file, structuredClone({
       ino: Number(stat.ino),
       ctimeMs: Number(stat.ctimeMs),
       size: Number(stat.size),
       mtimeMs: Number(stat.mtimeMs),
       head,
-      web: head ? projectWebChatHead(chat, this.versionOf(json)) : null,
-      needsWorkdirRecovery: !!state?.seedClaim || !!phase && !['done', 'failed'].includes(phase),
+      web: head ? projectWebChatHead(chat, this.versionOf(source)) : null,
+      needsWorkdirRecovery: !!head && needsChatWorkdirRecovery(chat),
       migrationChecked: checked,
-    });
-    this.searchCache.delete(file);
+    }));
+    this.webSnapshot = null;
+
+    if (head?.id) {
+      this.indexHead(file, head.id);
+    }
   }
 
   /**
    * Шапка одного файла: из кэша по признакам файла либо из свежего разбора JSON.
    * В кэше остаются только поля списка, сообщения после разбора освобождаются.
    */
-  private async headOf(file: string): Promise<ChatHead | null> {
-    const stat = await fs.stat(file);
-    const cached = this.headCache.get(file);
+  private headOf(file: string): Promise<void> {
+    const previous = this.headReads.get(file);
 
-    if (cached && sameFileStat(cached, stat)) {
-      return cached.head;
-    }
+    // Очередь не даёт разбору прежних байтов завершиться после записи более
+    // свежей шапки. Каждый читатель начинает с актуального stat.
+    const read = async () => {
+      try {
+        const stat = await fs.stat(file);
+        const cached = this.headCache.get(file);
 
-    const json = await fs.readFile(file, 'utf8');
-    const chat = JSON.parse(json) as StoredChat;
+        if (cached && sameFileStat(cached, stat)) {
+          return;
+        }
 
-    await this.cacheHead(file, chat, json, stat);
+        const bytes = await fs.readFile(file);
 
-    return this.headCache.get(file)!.head;
+        this.cacheHead(file, JSON.parse(bytes.toString('utf8')) as StoredChat, bytes, stat);
+      } catch (error) {
+        this.forgetHead(file);
+
+        throw error;
+      }
+    };
+    const pending = (previous ? previous.then(read, read) : read()).finally(() => {
+      if (this.headReads.get(file) === pending) {
+        this.headReads.delete(file);
+      }
+    });
+
+    this.headReads.set(file, pending);
+
+    return pending;
   }
 
   /**
-   * Версия относится к прочитанным байтам, поэтому совпадает у головы и полной ленты.
-   * Время обновления не используется: внешняя правка может сохранить прежнюю дату.
+   * Корректный UTF-8 хешируется напрямую. Ошибочные байты декодируются с заменой,
+   * чтобы совпасть с прежней версией ленты, которая читает файл как строку.
    */
-  versionOf(json: string): string {
-    return sha256(json);
+  versionOf(source: string | Buffer): string {
+    const versionSource = typeof source === 'string' || isUtf8(source) ? source : source.toString('utf8');
+
+    return sha256(versionSource);
   }
 
   private preparation: Promise<void> | null = null;
+
+  private webPrepared = false;
 
   private legacyImport: Promise<void> | null = null;
 
@@ -648,6 +772,7 @@ export class ChatHistoryStore {
       this.preparation = (async () => {
         await this.ensureMigrated();
         await this.importLegacy();
+        this.webPrepared = true;
       })().catch((error) => {
         this.preparation = null;
 
@@ -656,6 +781,30 @@ export class ChatHistoryStore {
     }
 
     return this.preparation;
+  }
+
+  /**
+   * Уже нормализованный чат можно открыть во время подготовки каталога. Если
+   * его байты требуют миграции либо файл есть только в старом общем хранилище,
+   * ответ ждёт сохранения версии с прежним контрактом резервной копии.
+   */
+  async webEntry(id: string): Promise<ChatEntry | null> {
+    if (!this.webPrepared && this.migrationRegistry) {
+      const entry = await this.readEntry(id);
+
+      if (entry) {
+        const hasModel = normalizeModelRef(entry.chat.modelRef) || trimmedText(entry.chat.model);
+        const registry = hasModel ? await this.migrationRegistry : {};
+
+        if (!this.chatMigration(entry.chat, registry)) {
+          return entry;
+        }
+      }
+    }
+
+    await this.prepareWeb();
+
+    return this.readEntry(id);
   }
 
   /**
@@ -676,15 +825,66 @@ export class ChatHistoryStore {
   }
 
   /**
+   * Адресный запрос проверяет только файл нужного чата. Его stat замечает
+   * внешнюю замену или запись независимо от времени доставки уведомления ОС.
+   */
+  async webHead(id: string): Promise<WebChatHead | null> {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+      return null;
+    }
+
+    if (!this.webPrepared) {
+      const entry = await this.webEntry(id);
+
+      return entry ? this.catalogHead(projectWebChatHead(entry.chat, this.versionOf(entry.json))) : null;
+    }
+
+    for await (const file of this.pathsForId(id)) {
+      try {
+        await this.headOf(file);
+
+        const head = this.headCache.get(file)?.web;
+
+        if (head?.id === id) {
+          return this.catalogHead(head);
+        }
+      } catch {
+        // Файл мог исчезнуть при переносе; продолжаем по остальным месяцам.
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Возвращает снимок текущей файловой ревизии. Принадлежность задачи к проекту
+   * проверяет вызывающий для тех карточек, где она влияет на выдачу.
+   */
+  async webCatalog(): Promise<WebChatHead[]> {
+    await this.prepareWeb();
+    await this.refreshHeads();
+
+    this.webSnapshot ??= [...this.headCache.values()]
+      .flatMap((entry) => entry.web ? [entry.web] : []);
+
+    return this.webSnapshot;
+  }
+
+  async webHeads(): Promise<WebChatHead[]> {
+    return this.catalogHeads(await this.webCatalog());
+  }
+
+  /**
    * Текущий task scope читается один раз на задачу и максимум четырьмя workers.
    * Файловая версия головы остаётся прежней: производная метка не является CAS истории.
    */
-  async webHeads(): Promise<WebChatHead[]> {
-    await this.prepareWeb();
-    await this.heads();
-
-    const heads = [...this.headCache.values()].flatMap((entry) => entry.web ? [entry.web] : []);
+  async catalogHeads(heads: WebChatHead[]): Promise<WebChatHead[]> {
     const tasks = [...new Set(heads.map((head) => this.catalogTaskId(head)).filter(Boolean))];
+
+    if (!tasks.length) {
+      return heads;
+    }
+
     const projects = new Map<string, string | null>();
     let next = 0;
 
@@ -715,7 +915,7 @@ export class ChatHistoryStore {
     }
 
     await this.prepareWeb();
-    await this.heads();
+    await this.refreshHeads();
 
     let started = performance.now();
     let count = 0;
@@ -846,7 +1046,7 @@ export class ChatHistoryStore {
   async writeAtomic(p: string, data: string, durable = false): Promise<void> {
     if (durable) {
       await writeDurableFile(p, data);
-      this.catalogWriteEpoch += 1;
+      this.catalogChanges.record(p);
 
       return;
     }
@@ -857,7 +1057,7 @@ export class ChatHistoryStore {
 
     await fs.writeFile(temp, data, { mode: 0o600, flag: 'wx' });
     await fs.rename(temp, p);
-    this.catalogWriteEpoch += 1;
+    this.catalogChanges.record(p);
     await fs.chmod(p, 0o600).catch(() => {});
   }
 
@@ -927,10 +1127,10 @@ export class ChatHistoryStore {
   }
 
   /**
-   * Одинаковая нормализация проверяет миграцию при старте и после обычной записи.
-   * Уже нормализованный файл получает пригодную для следующего процесса шапку.
+   * Мигратор меняет только поля верхнего уровня и разделяет с оригиналом сообщения.
+   * Сравнение объектов пропускает общие ссылки и сохраняет байты нормализованных чатов.
    */
-  private migratedChat(chat: StoredChat, registry: ModelRegistry): StoredChat {
+  private chatMigration(chat: StoredChat, registry: ModelRegistry): StoredChat | null {
     const surface = CHAT_SURFACES.has(String(chat.surface)) ? chat.surface : this.defaultSurface;
     const next = migrateChatModelRecord(chat, registry, { surface }).chat as StoredChat;
 
@@ -938,7 +1138,7 @@ export class ChatHistoryStore {
       ? chat.revision : 0;
     next.sessionBindingState = legacySessionState(chat);
 
-    return next;
+    return isDeepStrictEqual(chat, next) ? null : next;
   }
 
   /**
@@ -946,10 +1146,12 @@ export class ChatHistoryStore {
    * Кэш действителен только для того же реестра моделей и версии мигратора.
    */
   async migrateSchema(): Promise<{ changed: boolean; backupDir: string | null }> {
+    this.migrationRegistry ??= this.registry();
+
     await this.ensureDir();
 
     const meta = await this.readMetaRaw();
-    const registry = await this.registry();
+    const registry = await this.migrationRegistry;
     // Миграция зависит от identity, алиасов и порядка выбора legacy-модели.
     // Динамические efforts, подписи и окна контекста не меняют сохранённые чаты.
     const migrationRegistry = Object.fromEntries(Object.entries(registry).map(([provider, models]) => [
@@ -965,7 +1167,7 @@ export class ChatHistoryStore {
     ]));
     const migration = this.versionOf(canonicalJson({
       schema: CHAT_SCHEMA,
-      catalog: 1,
+      catalog: 2,
       surface: this.defaultSurface,
       registry: JSON.parse(stableJson(migrationRegistry)),
     }));
@@ -973,11 +1175,25 @@ export class ChatHistoryStore {
     this.headCache = await this.catalogCache.load(migration);
     this.catalogRegistry = registry;
     this.searchCache.clear();
+    this.headPaths.clear();
+    this.webSnapshot = null;
+    this.catalogChanges.take();
 
-    const changes: Array<ChatEntry & { migrated: Record<string, unknown>; originalJson: string }> = [];
+    for (const [file, entry] of this.headCache) {
+      if (entry.head?.id) {
+        this.indexHead(file, entry.head.id);
+      }
+    }
+
+    const changes: Array<{
+      path: string;
+      migrated: StoredChat;
+      json: string;
+      originalJson: string;
+    }> = [];
     const seen = new Set<string>();
 
-    for await (const file of this.catalogFiles()) {
+    for await (const file of this.catalogFiles(true)) {
       seen.add(file);
 
       try {
@@ -988,36 +1204,35 @@ export class ChatHistoryStore {
           continue;
         }
 
-        const originalJson = await fs.readFile(file, 'utf8');
+        const bytes = await fs.readFile(file);
+        const originalJson = bytes.toString('utf8');
         const chat = JSON.parse(originalJson) as StoredChat;
 
         if (!chat?.id) {
-          this.headCache.delete(file);
+          this.forgetHead(file);
           continue;
         }
 
-        const migrated = this.migratedChat(chat, registry);
-        const json = (await serializeHistoryChat(migrated)).json;
+        const migrated = this.chatMigration(chat, registry);
 
-        if (json !== originalJson) {
+        if (migrated) {
           changes.push({
             path: file,
-            chat,
             migrated,
-            json,
+            json: (await serializeHistoryChat(migrated)).json,
             originalJson,
           });
         } else {
-          await this.cacheHead(file, chat, originalJson, stat, true);
+          this.cacheHead(file, chat, bytes, stat, true);
         }
       } catch (error) {
-        this.headCache.delete(file);
+        this.forgetHead(file);
         this.log?.warn?.({ file, err: (error as Error).message }, 'чат-файл не читается, пропущен');
       }
     }
     for (const file of this.headCache.keys()) {
       if (!seen.has(file)) {
-        this.headCache.delete(file);
+        this.forgetHead(file);
       }
     }
 
@@ -1034,7 +1249,7 @@ export class ChatHistoryStore {
 
       const stat = await fs.stat(change.path);
 
-      await this.cacheHead(change.path, change.migrated as StoredChat, change.json, stat, true);
+      this.cacheHead(change.path, change.migrated, change.json, stat, true);
       await yieldToLoop();
     }
 
@@ -1051,6 +1266,7 @@ export class ChatHistoryStore {
     if (!this.migrationPromise) {
       this.migrationPromise = this.migrateSchema().catch((error) => {
         this.migrationPromise = null;
+        this.migrationRegistry = null;
 
         throw error;
       });
@@ -1410,7 +1626,11 @@ export class ChatHistoryStore {
 
       const json = serialized.withRevision(c.revision);
       await this.writeAtomic(target, json);
-      if (prev && prev.path !== target) await fs.rm(prev.path, { force: true });
+
+      if (prev && prev.path !== target) {
+        await fs.rm(prev.path, { force: true });
+        this.catalogChanges.record(prev.path);
+      }
 
       return {
         written: true,
@@ -1713,7 +1933,7 @@ export class ChatHistoryStore {
       // снимал защиту уже после исчезновения файла.
       await this.rememberDeleted(chatId, this.now());
       await fs.rm(prev.path, { force: true });
-      this.catalogWriteEpoch += 1;
+      this.catalogChanges.record(prev.path);
 
       return true;
     });

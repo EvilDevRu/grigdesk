@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 import { IN_TURN_PAGE_LIMIT } from '../../shared/chat/chatInTurnContracts.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
@@ -26,6 +29,7 @@ const LIST = '/api/chat/store/list';
 const CHANGES = '/api/chat/store/changes';
 
 const SEARCH = '/api/chat/store/search';
+const execute = promisify(execFile);
 
 /**
  * Отдельный экземпляр имитирует рестарт с тем же синтетическим реестром моделей.
@@ -143,6 +147,66 @@ test('LIST-CACHE: неизменные JSON не читаются, изменё�
 
   assert.equal(countReads(), 1);
   assert.deepEqual(headsOf(delta).map((head) => head.id), [chats[0].id]);
+});
+
+test('LIST-POINT: карточка проверяет только свой файл, внешняя запись меняет ревизию', async (t) => {
+  const chats = [sampleChat('point-one'), sampleChat('point-two')];
+  const fixture = await listFixture(t, chats);
+  const initial = await jsonRequest(fixture.app, 'GET', LIST);
+  const watched = new Set(chats.map((chat) => chatPath(fixture, chat)));
+  const stats = t.mock.method(fs, 'stat');
+  const route = '/api/chat/store/head/point-one';
+
+  await jsonRequest(fixture.app, 'GET', route);
+  assert.deepEqual(stats.mock.calls.flatMap(({ arguments: [file] }) =>
+    watched.has(String(file)) ? [file] : []), [chatPath(fixture, chats[0])]);
+
+  await execute(process.execPath, ['--eval', [
+    'const fs = require("node:fs");',
+    'const file = process.argv[1];',
+    'const chat = JSON.parse(fs.readFileSync(file, "utf8"));',
+    'chat.title = "Внешняя правка";',
+    'const temp = file + ".tmp";',
+    'fs.writeFileSync(temp, JSON.stringify(chat));',
+    'fs.renameSync(temp, file);',
+  ].join('\n'), chatPath(fixture, chats[0])]);
+
+  const delta = await jsonRequest(fixture.app, 'POST', CHANGES, { known: versionsOf(initial) });
+  const revised = (await jsonRequest(fixture.app, 'GET', route)).head;
+
+  assert.deepEqual(delta.sessions.map(({ id }) => id), [chats[0].id]);
+  assert.equal(revised.title, 'Внешняя правка');
+  assert.equal(delta.sessions[0].version, revised.version);
+  assert.ok(delta.summary.sequence > initial.summary.sequence);
+});
+
+test('готовый чат и его шапка доступны до завершения прогрева каталога', async (t) => {
+  const registry = Promise.withResolvers();
+  const chat = sampleChat('point-first', {
+    model: undefined,
+    modelRef: undefined,
+    schema: 2,
+    surface: 'chats',
+    modelRefState: { state: 'missing_model' },
+    sessionBindingState: { state: 'none' },
+  });
+  const fixture = await listFixture(t, [chat], {
+    modelsRegistry: () => registry.promise,
+  });
+
+  try {
+    const requests = Promise.all([
+      jsonRequest(fixture.app, 'GET', '/api/chat/store/chat/point-first?window=1'),
+      jsonRequest(fixture.app, 'GET', '/api/chat/store/head/point-first'),
+    ]);
+    const responses = await Promise.race([requests, delay(1500, null, { ref: false })]);
+
+    assert.ok(responses, 'адресные запросы не ждут удержанный реестр');
+    assert.equal(responses[0].chat.id, chat.id);
+    assert.equal(responses[1].head.version, responses[0].version);
+  } finally {
+    registry.resolve({});
+  }
 });
 
 test('LIST-DELTA: версии переживают равные даты, архив, удаление и рестарт', async (t) => {

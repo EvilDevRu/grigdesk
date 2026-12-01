@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { promises as fs, watch } from 'node:fs';
+import type { FSWatcher } from 'node:fs';
 import path from 'node:path';
 
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
@@ -34,6 +35,9 @@ type CacheLog = {
 };
 
 const CACHE_FORMAT = 2;
+const RECHECK_MS = 30_000;
+export const CHAT_MONTH_PATTERN = /^\d{4}-\d{2}$/;
+const CHAT_FILE_PATTERN = /^[A-Za-z0-9_-]{1,64}\.json$/;
 const FILE_PATTERN = /^\d{4}-\d{2}\/[A-Za-z0-9_-]{1,64}\.json$/;
 const HEAD_KEYS = new Set([
   'id', 'title', 'purpose', 'taskId', 'logicalIdentity', 'model', 'modelRef', 'unread',
@@ -55,6 +59,126 @@ const ENTRY_KEYS = new Set([
 export function sameFileStat(left: FileStat, right: FileStat): boolean {
   return left.ino === right.ino && left.size === right.size
     && left.mtimeMs === right.mtimeMs && left.ctimeMs === right.ctimeMs;
+}
+
+/**
+ * Наблюдает только корень и помесячные папки. Локальная запись помечает путь сама,
+ * а полный проход восстанавливает картину после ошибки или пропущенного события ОС.
+ */
+export class ChatCatalogChanges {
+  private readonly dir: string;
+
+  private readonly dirty = new Set<string>();
+
+  private readonly watchers = new Map<string, FSWatcher>();
+
+  private lastScan = -Infinity;
+
+  private closed = false;
+
+  constructor(dir: string) {
+    this.dir = dir;
+  }
+
+  record(file: string): void {
+    if (FILE_PATTERN.test(path.relative(this.dir, file).split(path.sep).join('/'))) {
+      this.dirty.add(file);
+    }
+  }
+
+  /**
+   * Забирает изменения одним снимком. События, пришедшие во время чтения,
+   * собираются отдельно и остаются видимыми следующей порции.
+   */
+  take(): { full: boolean; files: string[] } {
+    const full = performance.now() - this.lastScan >= RECHECK_MS;
+    const files = [...this.dirty];
+
+    if (full) {
+      this.lastScan = performance.now();
+
+      for (const directory of this.watchers.keys()) {
+        this.unwatch(directory);
+      }
+    }
+
+    this.dirty.clear();
+
+    return { full, files };
+  }
+
+  /**
+   * Удаление или замена папки меняет её inode. Наблюдатель старого каталога
+   * закрывается, а после сверки открывается наблюдатель по новому пути.
+   */
+  watchRoot(): void {
+    this.watch(this.dir, (name) => {
+      if (!name || CHAT_MONTH_PATTERN.test(name)) {
+        this.lastScan = -Infinity;
+
+        if (name) {
+          this.unwatch(path.join(this.dir, name));
+        } else {
+          for (const directory of this.watchers.keys()) {
+            if (directory !== this.dir) {
+              this.unwatch(directory);
+            }
+          }
+        }
+      }
+    });
+  }
+
+  /**
+   * Подписка создаётся до чтения имён файлов месяца. Изменение без имени
+   * требует полной сверки вместо догадки о том, какой чат затронут.
+   */
+  watchMonth(directory: string): void {
+    this.watch(directory, (name) => {
+      if (!name) {
+        this.lastScan = -Infinity;
+      } else if (CHAT_FILE_PATTERN.test(name)) {
+        this.dirty.add(path.join(directory, name));
+      }
+    });
+  }
+
+  close(): void {
+    this.closed = true;
+
+    for (const directory of this.watchers.keys()) {
+      this.unwatch(directory);
+    }
+  }
+
+  /**
+   * Если ОС не может следить за каталогом, следующие чтения сверяют его с диском
+   * до восстановления подписки. Ошибка watcher не делает каталог недоступным.
+   */
+  private watch(directory: string, onChange: (name: string | null) => void): void {
+    if (this.closed || this.watchers.has(directory)) {
+      return;
+    }
+
+    try {
+      const watcher = watch(directory, { persistent: false }, (_event, name) => onChange(name));
+
+      this.watchers.set(directory, watcher);
+      watcher.on('error', () => {
+        if (this.watchers.get(directory) === watcher) {
+          this.unwatch(directory);
+          this.lastScan = -Infinity;
+        }
+      });
+    } catch {
+      this.lastScan = -Infinity;
+    }
+  }
+
+  private unwatch(directory: string): void {
+    this.watchers.get(directory)?.close();
+    this.watchers.delete(directory);
+  }
 }
 
 /**

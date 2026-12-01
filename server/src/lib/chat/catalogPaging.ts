@@ -78,7 +78,13 @@ export class ChatCatalogPaging {
   private pager = new ChatListPager();
   private epoch = randomUUID();
   private sequence = 0;
-  private signature = '';
+  private signature = '#';
+  private counts: {
+    heads: WebChatHead[];
+    signature: string;
+    archived: number;
+    unread: number;
+  } | null = null;
   private history: ChatHistoryStore;
   private waiting: () => Set<string>;
   private working: () => Set<string>;
@@ -102,8 +108,17 @@ export class ChatCatalogPaging {
   summary(heads: WebChatHead[]) {
     const waiting = this.waiting();
 
-    const signature = heads.map((head) => `${head.id}:${head.version}`).sort().join('|')
-      + [...waiting].sort().join('|');
+    if (this.counts?.heads !== heads) {
+      this.counts = {
+        heads,
+        signature: heads.map((head) => `${head.id}:${head.version}`).sort().join('|'),
+        archived: heads.filter((head) => head.archived).length,
+        unread: heads.filter((head) => head.unread).length,
+      };
+    }
+
+    const { signature: versions, archived, unread } = this.counts;
+    const signature = versions + '#' + [...waiting].sort().join('|');
 
     if (signature !== this.signature) {
       this.signature = signature;
@@ -114,9 +129,9 @@ export class ChatCatalogPaging {
     return {
       epoch: this.epoch,
       sequence: this.sequence,
-      active: heads.filter((head) => !head.archived).length,
-      archived: heads.filter((head) => head.archived).length,
-      unread: heads.filter((head) => head.unread).length,
+      active: heads.length - archived,
+      archived,
+      unread,
       waiting: waiting.size,
     };
   }
@@ -144,7 +159,7 @@ export class ChatCatalogPaging {
       throw new ChatHistoryError('bad_chat_page', 'Некорректная страница списка.', { statusCode: 400 });
     }
 
-    const heads = snapshot ?? await this.history.webHeads();
+    const heads = snapshot ?? await this.history.webCatalog();
 
     const summary = this.summary(heads);
 
@@ -167,13 +182,8 @@ export class ChatCatalogPaging {
 
     const freshBefore = freshWindow ? Date.now() - freshWindow : 0;
 
-    const selected: WebChatHead[] = heads.filter((head) => {
+    const candidates = heads.filter((head) => {
       if (!!head.archived !== archived || (matches && !matches.has(head.id))) {
-        return false;
-      }
-
-      if (filters.project && (filters.project === '@none'
-        ? head.catalogProjectId != null : head.catalogProjectId !== filters.project)) {
         return false;
       }
 
@@ -203,8 +213,10 @@ export class ChatCatalogPaging {
       }
 
       return true;
-    })
-      .map((head) => ({ ...head, ...(matches ? { snippetSource: matches.get(head.id) } : {}) }));
+    });
+    const scoped = filters.project ? await this.history.catalogHeads(candidates) : candidates;
+    const selected = scoped.filter((head) => !filters.project || (filters.project === '@none'
+      ? head.catalogProjectId == null : head.catalogProjectId === filters.project));
 
     selected.sort((a, b) => Number(waiting.has(b.id)) - Number(waiting.has(a.id))
       || Number(archived ? b.closedAt || b.updatedAt || 0 : b.updatedAt || 0)
@@ -213,13 +225,16 @@ export class ChatCatalogPaging {
 
     const page = top ? { items: selected.slice(0, limit), page: null }
       : this.pager.page(selected, chatPageKey(q, archived, filters), limit, query.cursor || '');
+    const resolved = filters.project ? page.items : await this.history.catalogHeads(page.items);
+    const items = matches
+      ? resolved.map((head) => ({ ...head, snippetSource: matches.get(head.id) })) : resolved;
 
     return {
       listProtocol: 2,
       filtersProtocol: 1,
       projectFiltersProtocol: 1,
-      sessions: archived ? [] : page.items,
-      archived: archived ? page.items : [],
+      sessions: archived ? [] : items,
+      archived: archived ? items : [],
       page: page.page,
       summary,
     };

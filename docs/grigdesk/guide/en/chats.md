@@ -72,6 +72,8 @@ after that period, select an available model in the conversation header.
 
 Chat cards load in batches of 40 while scrolling. Show more fetches the next batch even when the list fits.
 Archive and search load separately; counts cover all server conversations.
+When the server first builds the list, it checks the saved conversation files.
+Later starts reuse cached cards. A saved conversation can open before the full list is ready.
 New conversations from other windows or devices appear after a server notification without reloading or losing
 open messages or list position. Restored archived chats stay active after reload even without new messages.
 Closing a chat moves it to the archive. Its agent process can stay alive between messages to continue

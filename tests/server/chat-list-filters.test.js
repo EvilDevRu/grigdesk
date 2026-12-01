@@ -140,7 +140,8 @@ function head(id, extra = {}) {
 
 function unitPaging(heads, { waiting = [], working = [], registry = {} } = {}) {
   const history = {
-    webHeads: async () => heads,
+    webCatalog: async () => heads,
+    catalogHeads: async (selected) => selected,
     searchWeb: async () => [],
     registry: async () => registry,
   };
@@ -582,6 +583,13 @@ test('PROJECT-CATALOG-BOUNDS: дедупликация task и ограниче�
   assert.equal(peak <= 4, true);
   assert.equal(peak > 1, true);
   assert.equal(list.sessions.every((head) => head.catalogProjectId === 'beta'), true);
+
+  reads.length = 0;
+
+  const first = await jsonRequest(fixture.app, 'GET', '/api/chat/store/list?page=1&archived=0&limit=1');
+
+  assert.equal(first.sessions[0].catalogProjectId, 'beta');
+  assert.equal(reads.length, 1);
 
   reads.length = 0;
   await jsonRequest(fixture.app, 'GET',

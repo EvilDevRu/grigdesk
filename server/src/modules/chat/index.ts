@@ -52,6 +52,7 @@ import {
   ChatHistoryError,
   ChatHistoryStore,
   companionLogicalIdentity,
+  needsChatWorkdirRecovery,
   normalizeCompanionTaskId,
 } from '../../lib/chat/historyStore.ts';
 import { ChatSessionBindingStore } from '../../lib/chat/sessionBindingStore.ts';
@@ -807,6 +808,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       return opts.projectsService ? opts.projectsService.withReferences(operation) : operation();
     },
   });
+
+  fastify.addHook('onClose', async () => history.closeCatalog());
+
   const projectWorkspaces = new ChatProjectWorkspaces(config.chatsDir);
   const chatBrowserOwners = createChatBrowserOwnerSource({ history, trustedProject: trustedWorkProject });
   const removeBrowserOwners = opts.browser?.owners.register('chat', () => chatBrowserOwners.list());
@@ -1543,11 +1547,33 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     }
   }
 
+  let catalogWorkdirsRecovered = false;
+
   fastify.addHook('onRequest', async (request) => {
-    if (/^\/api\/chat\/(?:store|workdir|access|sessions?)(?:\/|\?|$)/.test(request.url)) {
+    const route = request.routeOptions.url;
+    const pointRead = request.method === 'GET'
+      && (route === '/api/chat/store/head/:id' || route === '/api/chat/store/chat/:id');
+
+    if (!pointRead && /^\/api\/chat\/(?:store|workdir|access|sessions?)(?:\/|\?|$)/.test(request.url)) {
       await catalogPreparation;
     }
   });
+
+  /**
+   * Адресный GET готового файла не ждёт соседние чаты. Если у самого разговора
+   * осталась незавершённая рабочая папка, сначала действует прежний барьер восстановления.
+   */
+  async function readWebChat(id: string) {
+    const entry = await history.webEntry(id);
+
+    if (!catalogWorkdirsRecovered && entry && needsChatWorkdirRecovery(entry.chat)) {
+      await catalogPreparation;
+
+      return history.readEntry(id);
+    }
+
+    return entry;
+  }
 
   /**
    * Ошибка workspace всегда является отказом до запуска исполнителя.
@@ -5720,9 +5746,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     onlyKnown = false,
     snapshot?: WebChatHead[],
   ) {
-    const heads = snapshot ?? await history.webHeads();
-    const selected = known ? heads.filter((head) => (!onlyKnown || Object.hasOwn(known, head.id))
+    const heads = snapshot ?? await history.webCatalog();
+    const changed = known ? heads.filter((head) => (!onlyKnown || Object.hasOwn(known, head.id))
       && known[head.id] !== head.version) : heads;
+    const selected = await history.catalogHeads(changed);
+    const ids = known ? new Set(heads.map((head) => head.id)) : null;
     const meta = await history.readMetaRaw();
 
     return {
@@ -5736,7 +5764,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       summary: catalogPaging.summary(heads),
       sessions: selected.filter((head) => !head.archived),
       archived: selected.filter((head) => head.archived),
-      ...(known ? { gone: Object.keys(known).filter((id) => !heads.some((head) => head.id === id)) } : {}),
+      ...(known ? { gone: Object.keys(known).filter((id) => !ids?.has(id)) } : {}),
     };
   }
 
@@ -5784,7 +5812,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       return reply.code(400).send({ error: 'bad_chat_page' });
     }
 
-    const snapshot = await history.webHeads();
+    const snapshot = await history.webCatalog();
     const result = await listStore(known, request.body.onlyKnown === true, snapshot);
 
     if (top && request.body.onlyKnown) {
@@ -5810,7 +5838,17 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     return result;
   });
   fastify.get<ChatRoute>('/api/chat/store/head/:id', async (request, reply) => {
-    const head = (await history.webHeads()).find((entry) => entry.id === request.params.id);
+    const id = String(request.params.id);
+
+    if (!catalogWorkdirsRecovered) {
+      const entry = await readWebChat(id);
+
+      return entry
+        ? { head: await history.catalogHead(projectWebChatHead(entry.chat, history.versionOf(entry.json))) }
+        : reply.code(404).send({ error: 'no_chat' });
+    }
+
+    const head = await history.webHead(id);
 
     return head ? { head } : reply.code(404).send({ error: 'no_chat' });
   });
@@ -6020,7 +6058,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         heads: known ? heads.filter((head) => known.has(head.id)) : heads,
         gone: known ? gone.filter((id) => known.has(id)) : gone,
         deliveries,
-        ...(known ? { summary: catalogPaging.summary(await history.webHeads()) } : {}),
+        ...(known ? { summary: catalogPaging.summary(await history.webCatalog()) } : {}),
       };
     });
 
@@ -6240,9 +6278,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       return reply.code(404).send({ error: 'no_chat' });
     }
 
-    await history.prepareWeb();
-
-    const entry = await history.readEntry(String(request.params.id));
+    const entry = await readWebChat(String(request.params.id));
 
     if (!entry) {
       return reply.code(404).send({ error: 'no_chat' });
@@ -6400,6 +6436,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   // её не ждёт: сверки сериализованы, а сбой оставляет pending до следующего прохода.
   const catalogPreparation = history.prepareWeb().then(recoverCatalogWorkdirs).catch((error) => {
     fastify.log.warn({ err: (error as Error).message }, 'чат: подготовка каталога требует повтора');
+  }).finally(() => {
+    catalogWorkdirsRecovered = true;
   });
 
   fastify.addHook('onClose', async () => {
