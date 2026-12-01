@@ -1082,6 +1082,7 @@ async function build(desktopParent: DesktopParent | null) {
     store: taskSeenStore,
     tracker,
   });
+  let analysisClosing = false;
   const analyzer = new Analyzer({
     config,
     claudeAuth,
@@ -1096,7 +1097,7 @@ async function build(desktopParent: DesktopParent | null) {
       text: unknown,
       opts?: Record<string, unknown>,
     ) => fastify.telegramDiscussion?.(text, opts),
-    pluginEnabled: (id: string) => fastify.pluginEnabled?.(id) === true,
+    pluginEnabled: (id: string) => !analysisClosing && fastify.pluginEnabled?.(id) === true,
     pluginSettings: (id: string) => readPluginSettings(fastify, id),
     providerRegistry: asPort(() => fastify.providerRegistry?.() || {}),
     executorFor: asPort((id: string) => fastify.executorFor?.(id) || null),
@@ -1447,11 +1448,22 @@ async function build(desktopParent: DesktopParent | null) {
   });
 
   analyzer.onAnalyzed = (id, options) => analysisArbiter.arbitrate(id, { automatic: true, ...options });
-  await analyzer.start();
+  // Миграция анализатора ждёт живой реестр исполнителей. Маршруты анализа делят
+  // свой барьер готовности, поэтому остальной API может открыться раньше.
+  const analysisReady = analyzer.start();
+  const analysisStartup = analysisReady.catch((error) => {
+    fastify.log.error({ err: error }, 'триаж: восстановление при запуске не выполнено');
+  });
+
   await fastify.register(analysisModule, {
     analyzer,
     tracker,
     arbiter: analysisArbiter,
+    ready: analysisReady,
+  });
+  fastify.addHook('onClose', async () => {
+    analysisClosing = true;
+    await analysisStartup;
   });
 
   // Закрытые снимки и самостоятельное сообщение о запуске приложения — последними.

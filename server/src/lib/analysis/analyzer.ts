@@ -299,6 +299,8 @@ export class Analyzer {
 
   _ready: Promise<void>;
 
+  private starting: Promise<{ ok: boolean }> | null = null;
+
   // Код, который читают заходы: снимки isolated-профиля или рабочие копии.
   _sources: TriageSources;
 
@@ -335,6 +337,9 @@ export class Analyzer {
     this._sources = new TriageSources(path.join(config.analysisDir, '.source'));
     this._started = false;
     this._ready = this._init();
+    // Подготовка может закончиться раньше регистрации HTTP-модуля. Исходный
+    // отказ остаётся в барьере и будет обработан при запуске анализатора.
+    void this._ready.catch(() => {});
   }
 
   async _init() {
@@ -350,12 +355,16 @@ export class Analyzer {
    * Завершает одноразовую миграцию старого env-алиаса и только после неё разрешает
    * восстановленной очереди запускать модели через живые зависимости приложения.
    */
-  async start() {
-    await this._ready;
-    await this._migrateLegacyModel();
-    this._started = true;
-    this._pump();
-    return { ok: true };
+  start(): Promise<{ ok: boolean }> {
+    this.starting ??= this._ready.then(async () => {
+      await this._migrateLegacyModel();
+      this._started = true;
+      this._pump();
+
+      return { ok: true };
+    });
+
+    return this.starting;
   }
 
   async _migrateLegacyModel() {
@@ -369,16 +378,25 @@ export class Analyzer {
     }
 
     const registry = await this.providerRegistry();
+    const current = this.prefs.readStored?.() || this.prefs.read?.() || {};
+    const currentAnalysis = current.pluginSettings?.analysis || {};
+
+    if (Object.hasOwn(currentAnalysis, 'triageModel')) {
+      return;
+    }
+
     const legacy = process.env.GRIGDESK_ANALYSIS_MODEL || 'sonnet';
     const resolved = resolveLegacyModel(legacy, { claude: registry?.claude || [] });
     this._legacyMigrationUnavailable = !resolved.ok;
+
     const next = {
-      ...analysis,
+      ...currentAnalysis,
       triageModel: resolved.ok ? (resolved as { modelRef?: unknown }).modelRef ?? null : null,
     };
+
     this.prefs.write({
       pluginSettings: {
-        ...(stored.pluginSettings || {}),
+        ...(current.pluginSettings || {}),
         analysis: next,
       },
     });
@@ -996,8 +1014,12 @@ export class Analyzer {
     return { outcome: 'queued', position: this._queue.length };
   }
 
+  /**
+   * Восстановленные задачи получают доступ к исполнителям после миграции модели.
+   * На каждом запуске очередь проверяет состояние плагина и свободные места.
+   */
   _pump() {
-    if (!this.pluginEnabled('analysis')) {
+    if ((this.starting && !this._started) || !this.pluginEnabled('analysis')) {
       return;
     }
     // Конкуренция настраиваемая: большая очередь при одном воркере обрабатывается часами.

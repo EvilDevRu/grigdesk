@@ -22,11 +22,19 @@ function analyzerStub() {
   };
 }
 
-async function fixture(t, { enabled = false, arbiter = null } = {}) {
+/**
+ * Флаг плагина читается на живом запросе, а готовность может ждать управляемого
+ * тестом барьера. Прочие маршруты регистрируются в том же приложении.
+ */
+async function fixture(t, { enabled = false, arbiter = null, ready } = {}) {
   let liveEnabled = enabled;
   const app = Fastify({ logger: false });
   app.decorate('pluginEnabled', (id) => id === 'analysis' && liveEnabled);
-  await app.register(analysisModule, { analyzer: analyzerStub(), arbiter });
+  await app.register(analysisModule, {
+    analyzer: analyzerStub(),
+    arbiter,
+    ready,
+  });
   t.after(() => app.close());
 
   return {
@@ -80,6 +88,30 @@ test('живой тумблер закрывает и возвращает тр�
     disabled: [404, 'plugin_disabled'],
     after: [200, []],
   });
+});
+
+test('восстановление триажа задерживает только его API и уважает выключение в процессе', async (t) => {
+  const startup = Promise.withResolvers();
+  const { app, setEnabled } = await fixture(t, { enabled: true, ready: startup.promise });
+
+  app.get('/api/other-fixture', async () => ({ ok: true }));
+
+  let settled = false;
+  const analysis = app.inject('/api/analysis').then((result) => {
+    settled = true;
+
+    return result;
+  });
+
+  try {
+    assert.equal((await app.inject('/api/other-fixture')).statusCode, 200);
+    assert.equal(settled, false);
+    setEnabled(false);
+  } finally {
+    startup.resolve();
+  }
+
+  assert.equal((await analysis).json().error, 'plugin_disabled');
 });
 
 test('выключение и повторное включение не меняет сохранённую оценку и уточнения', async (t) => {

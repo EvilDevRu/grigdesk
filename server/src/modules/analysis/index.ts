@@ -16,6 +16,7 @@ export interface AnalysisModuleOptions {
   analyzer: Analyzer;
   tracker?: TrackerFacade;
   arbiter?: AnalysisArbiter | null;
+  ready?: Promise<unknown>;
 }
 
 interface AnalysisRoute {
@@ -34,7 +35,7 @@ async function analysisModule(
   fastify: FastifyInstance,
   opts: AnalysisModuleOptions,
 ): Promise<void> {
-  const { analyzer, arbiter = null } = opts;
+  const { analyzer, arbiter = null, ready } = opts;
 
   const targetError = (error: Error, _request: FastifyRequest, reply: FastifyReply) => {
     if (error instanceof TrackerError) {
@@ -44,7 +45,21 @@ async function analysisModule(
     return reply.send(error);
   };
 
+  /**
+   * Закрывает маршруты анализа до завершения восстановления.
+   * Повторная проверка флага учитывает выключение плагина во время ожидания.
+   */
   const gate = async (_request: FastifyRequest, reply: FastifyReply) => {
+    if (fastify.pluginEnabled?.('analysis') !== true) {
+      return reply.code(404).send({ error: 'plugin_disabled' });
+    }
+
+    try {
+      await ready;
+    } catch {
+      return reply.code(503).send({ error: 'analysis_unavailable' });
+    }
+
     if (fastify.pluginEnabled?.('analysis') !== true) {
       return reply.code(404).send({ error: 'plugin_disabled' });
     }

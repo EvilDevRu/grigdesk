@@ -82,6 +82,9 @@ within the current refresh.
 Reading resumes automatically after recovery. Use Retry on the board, in the timer panel or
 in the card's error message for a manual refresh; it is unavailable while reading.
 
+After GrigDesk starts, triage may still be restoring its queue and model settings.
+You can open the board and read tasks while the analyzer finishes starting.
+
 An open card keeps its description, comments, tags and subtasks. An initial discussion failure
 does not mean there are no comments. Your comment draft survives a retry. When the connection
 has not been confirmed, task changes wait for a new check. If an action's outcome is unknown,

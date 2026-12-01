@@ -21,6 +21,7 @@
 - [Ротация stdout/stderr, gzip-архивы и чтение всех частей журнала окна](log-rotation.md)
 - [Сжатие HTTP-ответов: выбор кодека, исключения для файлов и привязок, тумблер без перезапуска](http-compression.md)
 - [Времена HTTP, ожидания, цикл событий, CPU и GC](runtime-performance.md)
+- [Готовность API и отдельные фазы подготовки пакета, чатов и триажа](startup-phases.md)
 - [Режим допуска GLM при отдельной установке Harness](server-install-glm-mode.md)
 - [Условная правка .env: сверка прежнего значения под очередью писателя](env-file-expected-value.md)
 - [Исходный PATH/prefix и приватная проверка Bash для внешних CLI](user-cli-parent-environment.md)
