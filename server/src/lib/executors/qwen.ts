@@ -27,6 +27,12 @@ const adapter: ExecutorAdapter = {
   type: 'universal',
   color: '#6153d9',
   order: 6,
+  effortHints: {
+    none: 'Отключает рассуждение.',
+    low: 'Низкая глубина рассуждения.',
+    high: 'Высокая глубина рассуждения. Уровень по умолчанию у qwen4-max.',
+    xhigh: 'Максимальная глубина рассуждения.',
+  },
   bin: (config) => selectedDeepSeekBinary(qwenConfig(config)),
   distributionInstallGroup: deepSeekDeliveryGroup,
   prepareDistribution: (config, operation) => prepareDeepSeekDistribution(qwenConfig(config), operation),

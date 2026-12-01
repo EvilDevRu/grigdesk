@@ -52,9 +52,16 @@ If the console rejects your token, reconnect in **Access**. Select ↻ to refres
 
 ## Chat behavior
 
+In chat, `qwen4-max` offers reasoning effort on QwenCloud, QwenCloud Token Plan,
+and Alibaba Model Studio connections, including official Model Studio workspace
+addresses configured in `modelProviders`. `none` disables reasoning. `low`, `high`,
+and `xhigh` set its depth. Leave effort unset to use the service default.
+
 **Ask** requests human approval. **Auto** applies Harness permissions.
 **Without confirmations** approves permitted actions. **Plan** allows read-only
 operations. The sandbox exposes the selected work roots and granted MCP tools.
+If a turn fails with `executor.modes(...).catch is not a function`, update and
+restart the GrigDesk server, then resend the message.
 Subagents, automatic chat titles, schedules, and background jobs are not available
 for Qwen. A single model call emits up to 8192 output tokens, including the
 reasoning of thinking models.

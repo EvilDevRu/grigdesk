@@ -20,6 +20,7 @@ import {
 import chatModule from '../../server/src/modules/chat/index.ts';
 import { createClaudeTurnCollector } from '../../server/src/lib/executors/_claudeStream.ts';
 import kimiExecutor from '../../server/src/lib/executors/kimi.ts';
+import qwenExecutor from '../../server/src/lib/executors/qwen.ts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
@@ -286,6 +287,46 @@ test('нечат-модель каталога не запускает ход и
   assert.equal(run.json().error, 'non_chat_model');
   assert.match(run.json().message, /видео/u);
   assert.equal(executorCalls(), 0);
+});
+
+test('chat API запускает Qwen с синхронным списком режимов и выбранным усилием', async (t) => {
+  const model = 'qwen4-max(openai)';
+  const runs = [];
+  const { app } = await apiFixture(t, {
+    registry: {
+      qwen: [{
+        id: model,
+        efforts: ['xhigh'],
+      }],
+    },
+    executor: {
+      id: qwenExecutor.id,
+      modes: qwenExecutor.modes,
+      async run({ permissionMode, effort }) {
+        runs.push([permissionMode, effort]);
+
+        return { reply: 'Ответ Qwen' };
+      },
+    },
+  });
+
+  for (const mode of ['auto', 'unsupported-mode']) {
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/chat',
+      payload: {
+        modelRef: { provider: 'qwen', model },
+        message: 'Проверка запуска',
+        mode,
+        effort: 'xhigh',
+      },
+    });
+
+    assert.equal(response.statusCode, 200, response.body);
+    assert.equal(response.json().reply, 'Ответ Qwen');
+  }
+
+  assert.deepEqual(runs, [['auto', 'xhigh'], ['', 'xhigh']]);
 });
 
 test('chat API не принимает client-owned surface и не запускает unknown model/provider', async (t) => {

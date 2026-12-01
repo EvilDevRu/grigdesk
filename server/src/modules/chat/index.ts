@@ -352,7 +352,7 @@ interface ChatExecutor {
   retryContract?: string;
   // Таблицу видов сбоя объявляет адаптер; отсутствие — работают общие признаки.
   turnFailureRules?: ExecutorAdapter['turnFailureRules'];
-  modes?: (config: GrigDeskConfig) => Promise<Array<{ id: string }> | null>;
+  modes?: ExecutorAdapter['modes'];
   normalizePermissionMode?: ExecutorAdapter['normalizePermissionMode'];
   commands?: (config: GrigDeskConfig) => Promise<Array<{
     cmd: string;
@@ -1680,18 +1680,41 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   const modesCache = new Map<string, { at: number; ids: Set<string> }>(); // providerId → { at, ids: Set }
   const MODES_TTL = 10 * 60 * 1000;
 
+  /**
+   * Читает синхронный или асинхронный список адаптера и кэширует его на исполнителя.
+   * Некоторые адаптеры запускают CLI для получения списка, поэтому повтор нужен только после TTL.
+   */
   async function allowedMode(executor: ChatExecutor | null, want: string | undefined) {
-    if (!want || typeof executor?.modes !== 'function') return '';
+    if (!want || typeof executor?.modes !== 'function') {
+      return '';
+    }
+
     let entry = modesCache.get(executor.id);
+
     if (!entry || Date.now() - entry.at > MODES_TTL) {
-      const list = await executor.modes(config).catch(() => null);
-      entry = { at: Date.now(), ids: new Set((list || []).map((m) => m.id)) };
+      let list: unknown = null;
+
+      try {
+        list = await executor.modes(config);
+      } catch {
+        // Недоступный список обрабатывается как пустой.
+      }
+
+      const ids = Array.isArray(list)
+        ? list.filter(isRecord).map((mode) => mode.id).filter((id) => typeof id === 'string')
+        : [];
+
+      entry = { at: Date.now(), ids: new Set(ids) };
       modesCache.set(executor.id, entry);
     }
+
     // Список не прочитался — доверяем клиенту (он берёт значения из того же реестра).
-    if (!entry.ids.size) return want;
-    if (entry.ids.has(want)) return want;
+    if (!entry.ids.size || entry.ids.has(want)) {
+      return want;
+    }
+
     fastify.log.warn({ want, provider: executor.id }, 'чат: неизвестный режим прав — беру режим по умолчанию');
+
     return '';
   }
 

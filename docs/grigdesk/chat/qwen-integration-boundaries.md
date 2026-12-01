@@ -7,6 +7,16 @@ Qwen остаётся отдельным исполнителем с собст�
 читает сохранённые декларации `modelProviders` из прежних файлов настроек.
 ID вида `имя(openai)` сохраняются в чатах и маршрутах конвейера.
 
+Для `qwen4-max` на OpenAI-совместимых адресах QwenCloud, QwenCloud Token Plan и
+Alibaba Model Studio чат предлагает `none`, `low`, `high` и `xhigh`. Для Model Studio
+поддерживаются встроенные адреса и официальные региональные адреса рабочих пространств
+из ручного `modelProviders`. Каталог сопоставляет точный ID модели, хост и путь API.
+Чат передаёт выбор в `session/selectModel`, а `llm-pi-ai` отправляет `reasoning_effort`
+в API. Пустой выбор оставляет значение сервиса по умолчанию. У остальных маршрутов
+Qwen шкала скрыта. Конвейер запускает Qwen с настройками сервиса по умолчанию.
+[QwenCloud API](https://docs.qwencloud.com/api-reference/chat/openai-chat) ·
+[Alibaba Model Studio API](https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions)
+
 Ранняя сборка `0.2.3-alpha.2` содержит `llm-pi-ai`, но её проверка прав блокирует
 рабочие ходы. GrigDesk различает эту сборку по метаданным Harness. В карточке Qwen
 показаны отдельные причины для ранней сборки, отсутствующего плагина и недоступной

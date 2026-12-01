@@ -10,7 +10,7 @@ import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
 import { runDeepSeekWebTurn } from '../deepseek/webRuntime.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
 import type { ExecutorRunInput } from '../executors/index.ts';
-import { projectQwenModels } from './catalog.ts';
+import { projectQwenModels, QWEN4_MAX_REASONING_EFFORTS } from './catalog.ts';
 import { resolveQwenSnapshot } from './discovery.ts';
 import { startQwenHarness } from './harnessSandbox.ts';
 import { openQwenModelGateway, type QwenGatewayLog } from './modelGateway.ts';
@@ -89,6 +89,11 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
 
   const mode = input.permissionMode || 'default';
   const factory = input.factory === true;
+  const effort = !factory && selected?.efforts.includes(input.effort || '') ? input.effort : undefined;
+  const harnessEffort = effort === 'none' ? 'off' : effort;
+  // При пустом выборе сохраняем прежний запрос без параметра: даже native `off`
+  // в карте уровней может отправить `none`, если уровень явно не выбран.
+  const reasoningEfforts = harnessEffort ? QWEN4_MAX_REASONING_EFFORTS : undefined;
   const stateOnly = input.factoryFilesystem === 'state-only';
   const readOnly = mode === 'plan' || mode === 'read-only';
 
@@ -143,7 +148,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
       extraDirs,
       mcpServers,
       chatKey: String(input.chatKey || ''),
-      effort: undefined,
+      effort: harnessEffort,
       permissionMode: mode === 'plan' ? 'read-only'
         : mode === 'yolo' || mode === 'workspace-write' ? 'auto' : mode,
       model: JSON.stringify([provider.id, id]),
@@ -194,6 +199,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
             maxTokensField: 'max_tokens',
             supportsStore: false,
             supportsDeveloperRole: false,
+            ...(reasoningEfforts ? { supportsReasoningEffort: true, thinkingFormat: 'openai' } : {}),
           } } : {}),
           retryPolicy: { mode: 'normal', maxRetries: 0 },
           models: [{
@@ -202,6 +208,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
             input: inputTypes,
             contextWindow: context,
             maxTokens: Math.min(context, MAX_OUTPUT_TOKENS),
+            ...(reasoningEfforts ? { reasoningEfforts } : {}),
           }],
         },
       },

@@ -8,7 +8,9 @@ import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 
 import { createWorkIpc } from '../../server/src/lib/executors/workIpc.ts';
 import { ExecutorRuntimeError } from '../../server/src/lib/executors/errors.ts';
+import { projectQwenModels } from '../../server/src/lib/qwen/catalog.ts';
 import { requireQwenHarnessRuntime } from '../../server/src/lib/qwen/harness.ts';
+import { readQwenSnapshot } from '../../server/src/lib/qwen/settings.ts';
 import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
 import { qwenAdapter, qwenFixture, QWEN_KEY, sourceSettings } from '../helpers/qwenFixture.mjs';
 
@@ -17,6 +19,8 @@ const PNG = Buffer.from(
     + 'EiJN9aiGUQ1DSgMAkPn/Afnh+ngAAAAASUVORK5CYII=',
   'base64',
 );
+const TOKEN_PLAN_URL = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
+const MODEL_STUDIO_WORKSPACE_URL = 'https://llm-fixture.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
 
 test('Qwen различает раннюю сборку Harness и отсутствие плагина', () => {
   const runtime = {
@@ -37,6 +41,111 @@ test('Qwen различает раннюю сборку Harness и отсутс�
   assert.throws(() => requireQwenHarnessRuntime(runtime), {
     name: ExecutorRuntimeError.name, code: 'qwen_harness_plugin_missing',
   });
+});
+
+test('Каталог Qwen объявляет эффорт для qwen4-max на документированном маршруте', async (t) => {
+  const settings = sourceSettings(TOKEN_PLAN_URL);
+  const [model] = settings.modelProviders.openai;
+
+  model.id = 'qwen4-max';
+  settings.modelProviders.openai.push({ ...model, id: 'qwen4-max-unknown' });
+  settings.modelProviders.anthropic[0].id = model.id;
+
+  const fixture = await qwenFixture(t, { settings });
+  const efforts = () => projectQwenModels(readQwenSnapshot(fixture.config)).map((entry) => entry.efforts);
+
+  assert.deepEqual(efforts(), [['none', 'low', 'high', 'xhigh'], [], []]);
+
+  const routes = [
+    [MODEL_STUDIO_WORKSPACE_URL, true],
+    ['https://LLM-FIXTURE.CN-BEIJING.MAAS.ALIYUNCS.COM:443/compatible-mode/v1/', true],
+    ['https://llm-fixture.cn-hongkong.maas.aliyuncs.com/compatible-mode/v1', true],
+    ['https://llm-fixture.eu-central-1.maas.aliyuncs.com/compatible-mode/v1', true],
+    ['https://llm-fixture.ap-northeast-1.maas.aliyuncs.com/compatible-mode/v1', true],
+    ['https://llm-fixture.us-east-1.maas.aliyuncs.com/compatible-mode/v1', true],
+    ['https://dashscope-intl.aliyuncs.com/compatible-mode/v1', true],
+    ['https://openrouter.ai/api/v1', false],
+    ['https://llm-fixture.ap-southeast-1.maas.aliyuncs.com.example.org/compatible-mode/v1', false],
+    ['https://extra.llm-fixture.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1', false],
+    ['https://llm-fixture.cn-shanghai.maas.aliyuncs.com/compatible-mode/v1', false],
+    ['https://llm-fixture.ap-southeast-1.maas.aliyuncs.com:8443/compatible-mode/v1', false],
+    ['http://llm-fixture.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1', false],
+    ['https://llm-fixture.ap-southeast-1.maas.aliyuncs.com/v1', false],
+    ['https://llm-fixture.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1?test=1', false],
+  ];
+
+  for (const [url, supported] of routes) {
+    model.baseUrl = url;
+    await fixture.writeSettings(settings);
+    assert.deepEqual(efforts(), [supported ? ['none', 'low', 'high', 'xhigh'] : [], [], []], url);
+  }
+});
+
+testWithDeepSeekBinary('Qwen передаёт выбранный эффорт через Harness и сбрасывает его на следующем ходе', {
+  skip: process.platform !== 'linux', timeout: 120_000,
+}, async (t) => {
+  const settings = sourceSettings(MODEL_STUDIO_WORKSPACE_URL);
+
+  settings.modelProviders.openai[0].id = 'qwen4-max';
+
+  const fixture = await qwenFixture(t, { settings });
+  const { config: binary } = await testDeepSeekBinarySelection();
+  const config = { ...fixture.config, ...binary };
+  const adapter = qwenAdapter();
+  const requests = [];
+  const fetchLocal = globalThis.fetch;
+
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url) !== `${MODEL_STUDIO_WORKSPACE_URL}/chat/completions`) {
+      assert.equal(new URL(url).hostname, '127.0.0.1');
+
+      return fetchLocal(url, options);
+    }
+
+    requests.push(JSON.parse(Buffer.from(options.body).toString('utf8')));
+
+    const chunk = {
+      id: 'chatcmpl-effort',
+      object: 'chat.completion.chunk',
+      model: 'qwen4-max',
+      choices: [{
+        index: 0,
+        delta: { role: 'assistant', content: 'Ответ Qwen' },
+        finish_reason: 'stop',
+      }],
+    };
+
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+
+  const signal = AbortSignal.timeout(90_000);
+  const preparedRuntime = await adapter.prepareRuntime(config, { signal });
+  let sessionId;
+
+  for (const effort of ['none', 'low', 'high', 'xhigh', '']) {
+    const result = await adapter.run({
+      config,
+      preparedRuntime,
+      chatKey: 'qwen-effort-test',
+      model: 'qwen4-max(openai)',
+      cwd: fixture.workspace,
+      message: 'Проверка усилия',
+      permissionMode: 'auto',
+      signal,
+      sessionId,
+      effort,
+    });
+
+    assert.equal(result.reply, 'Ответ Qwen');
+    sessionId = result.sessionId;
+  }
+
+  assert.deepEqual(requests.map((request) => request.reasoning_effort), [
+    'none', 'low', 'high', 'xhigh', undefined,
+  ]);
+  assert.ok(requests.every((request) => !Object.hasOwn(request, 'thinking_budget')));
 });
 
 testWithDeepSeekBinary('Qwen исполнит ход через общий DeepSeek Harness и выбранный модельный маршрут', {

@@ -203,7 +203,7 @@
 - [Два формата квот Kimi: окна, календарный месяц, разбивка кода и кошелёк](kimi-quota-format.md)
 - [Gemini: отдельные точки подключения чата и Factory, offline-защита и внешние контракты](gemini-integration-boundaries.md)
 - [GigaCode временно отключён: сохранённые исходники и граница проверки](gigacode-cli-contract.md)
-- [Qwen на DeepSeek Harness: совместимость сборки, подключения, права и память](qwen-integration-boundaries.md)
+- [Qwen на DeepSeek Harness: совместимость, права, память и усилие `qwen4-max`, включая рабочие пространства Model Studio](qwen-integration-boundaries.md)
 - [Подключение QwenCloud Individual, действия со ссылкой входа и выбор ключа модели](qwencloud-browser-connection.md)
 - [Подключение Qwen, региональные API и восстановление каталога после временного отказа](qwen-integration-policy.md) — включая обрыв чтения ответа.
 - [Квоты QwenCloud, Alibaba и OpenRouter](qwen-token-plan-usage.md)
@@ -269,7 +269,7 @@
 - [Индикатор «вышла новая версия» — есть, автообновления НЕТ](cli-update-indicator.md)
 - [Окно установки поверх настроек, сохранение отказа запуска и совместимость со старым сервером](provider-install-window-recovery.md)
 - [Новые модели Anthropic обнаруживаются сами](anthropic-model-discovery.md)
-- [Подключение нового ИИ — модульное](executor-adapter-boundary.md)
+- [Контракт адаптера ИИ и проверка синхронных и асинхронных списков режимов](executor-adapter-boundary.md)
 - [Типы исполнителей, Tripo API и смена аккаунта без прежнего счёта](executor-types.md)
 - [Codex: недоверенный ход исключает декларации встроенных инструментов](codex-untrusted-namespaces.md)
 - [Свои настройки исполнителя объявляет сам executor](executor-settings.md)
