@@ -32,8 +32,9 @@ Signature, integrity and binary startup checks still run; you decide whether to 
 
 ## Application
 
-1. A yellow dot next to GRIG on the left of the top bar means an update is available. Click GRIG or open updates in settings
-   for the same dialog with versions, channel, components and release notes. Hover or focus shows a tooltip;
+1. A yellow dot next to the GrigDesk icon on the left of the top bar means an update is available.
+   Click the icon or open updates in settings for the same dialog with versions, channel, components and release notes.
+   Hover or focus shows a tooltip;
    Enter or Space activates the mark.
 2. “Check for updates” contacts the website independently of the local server.
 3. “Update” downloads and verifies prepared components. Percentages measure downloaded bytes;

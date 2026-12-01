@@ -121,12 +121,12 @@
           data-context="application-update-mark" :aria-label="t('settings.appUpdateTitle')"
           v-tooltip.bottom="applicationUpdate.open ? null : t('settings.appUpdateTitle')"
           @click="applicationUpdate.open = true">
-          <span class="app-update-wordmark">
-            <GrigWordmark class="logo" />
+          <span class="app-update-icon">
+            <GrigDeskMark class="logo" />
             <span v-if="applicationUpdate.available" class="updot" aria-hidden="true"></span>
           </span>
         </UiPressable>
-        <GrigWordmark v-else class="logo" />
+        <GrigDeskMark v-else class="logo" />
       </span>
       <!-- Слот действий текущего экрана: сюда разделы телепортируют свои кнопки (TopbarActions) -->
       <PhoneShellPortal :phone="phoneLayout" :menu-open="phoneMenuOpen">
@@ -554,7 +554,7 @@ import PipelineTopbarPopover from '../../features/pipeline/PipelineTopbarPopover
 import ProviderIcon from '../ProviderIcon.vue';
 import ProviderUsageTransportNotice from '../../features/providers/ProviderUsageTransportNotice.vue';
 import { vSvgPixelSnap } from '../svgPixelSnap.ts';
-import GrigWordmark from '../GrigWordmark.vue';
+import GrigDeskMark from '../GrigDeskMark.vue';
 import ProviderUsageResources from '../../features/providers/ProviderUsageResources.vue';
 import ProviderUsagePlugins from '../../features/providers/ProviderUsagePlugins.vue';
 import PluginSlot from '../../plugins/PluginSlot.vue';
@@ -1257,15 +1257,14 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   -webkit-app-region: no-drag;
 }
 .app-mark {
-  --app-wordmark-width: 48px;
   display: grid;
-  place-items: center;
+  place-items: center start;
   flex: none;
-  width: var(--app-wordmark-width);
+  width: 48px;
   height: 100%;
 }
-.app-update-wordmark { position: relative; display: grid; }
-.app-mark .logo { width: var(--app-wordmark-width); height: auto; }
+.app-update-icon { position: relative; display: grid; justify-self: start; }
+.app-mark .logo { width: 20px; height: 20px; }
 /* Слот действий экрана — сразу после заголовка; статус уезжает вправо */
 .tb-slot { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
 .tb-slot:empty { display: none; }

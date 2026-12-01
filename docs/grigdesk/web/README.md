@@ -339,7 +339,7 @@
 - [Таймер в state стора + $subscribe = бесконечный круг](store-timer-subscription-loop.md)
 - [Интерфейс внутри AppImage: неизменяемые версии, lazy-ресурсы и клавиши](packaged-ui.md)
 - [PWA снята: установка приложения и встроенная иконка уведомлений](pwa-installation-requirements.md)
-- [Знак GrigDesk: положение надписи GRIG в шапке, мастера, растры и обложка README](brand-mark.md)
+- [Знак GrigDesk: иконка L8 в шапке, мастера, растры и обложка README](brand-mark.md)
 - [Alt+Shift+клавиша не доходит до страницы: пару забирает переключатель раскладки](keyboard-layout-shortcut-conflict.md)
 - [Code/Shelf/Terminal нельзя монтировать отдельно в route и в правом доке](duplicate-tool-mounts.md)
 - [Escape закрывает только верхний слой](escape-top-layer.md)

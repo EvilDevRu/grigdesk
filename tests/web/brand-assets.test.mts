@@ -162,16 +162,13 @@ test('GI-05: иконки приложения сохраняют полный L
   assert.match(text(`${client}/res/values/ic_launcher_background.xml`), /#0B0D11/);
 });
 
-test('Общая верхняя панель показывает четыре буквы из фирменного мастера', () => {
-  const masterPath = paths(`${brand}/grigdesk-wordmark-light.svg`)[0]!;
-  const grigPath = masterPath.split('M1219.02')[0]!;
-  const wordmark = 'web/src/shared/GrigWordmark.vue';
+test('Общая верхняя панель показывает знак L8 с кнопкой обновления и без неё', () => {
   const shell = text('web/src/shared/layout/AppShell.vue');
 
-  assert.equal(paths(wordmark)[0]!.replace(/\s+/g, ''), grigPath.replace(/\s+/g, ''));
-  assert.match(text(wordmark), /viewBox="0 0 1161 256"/);
-  assert.match(text(wordmark), /fill="#F2F3F5"/);
-  assert.equal([...shell.matchAll(/<GrigWordmark\b/g)].length, 2);
+  assert.match(shell, /import GrigDeskMark from '\.\.\/GrigDeskMark\.vue';/);
+  assert.match(shell, /class="app-update-icon">\s*<GrigDeskMark class="logo"/);
+  assert.match(shell, /<GrigDeskMark v-else class="logo"/);
+  assert.match(shell, /\.app-mark \.logo \{ width: 20px; height: 20px;/);
 });
 
 test('GI-06: повтор генератора не меняет байты ни одного результата', () => {
