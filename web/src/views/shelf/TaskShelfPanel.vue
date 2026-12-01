@@ -3,7 +3,7 @@
            tabindex="-1" :aria-label="t('core.taskPolkaZadach')" :aria-busy="shelf.loading || undefined">
     <header class="shelf-head">
       <div class="shelf-pane-heading">
-        <UiPaneHeader>
+        <UiPaneHeader data-ui-host-actions>
           <template #title><h2>{{ t('core.taskPolkaZadach') }}</h2></template>
           <template #actions>
             <UiIconButton v-if="!shelf._viewMirror" role="embedded" data-context="workspace-toolbar"
@@ -502,10 +502,6 @@ defineExpose({
   min-width: 0;
   border-bottom: 1px solid var(--line);
   background: var(--topbar);
-}
-
-.shelf-pane-heading {
-  padding-right: var(--tool-dock-actions-space, 0px);
 }
 
 .shelf-heading {

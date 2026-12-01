@@ -28,6 +28,21 @@
   padding-right: var(--tool-dock-actions-space, var(--page-gutter));
 }
 
+/* Действия панели продолжают ряд команд дока на высоте его первого ряда. */
+:where([data-ui-tool-dock]) .ui-pane-header[data-ui-host-actions] {
+  --toolbar-control-h: var(--tool-dock-header-control-size, var(--tool-dock-action-size));
+}
+
+:where([data-ui-tool-dock]) .ui-pane-header[data-ui-host-actions] .ui-pane-header__layout {
+  flex-wrap: nowrap;
+}
+
+:where([data-ui-tool-dock]) .ui-pane-header[data-ui-host-actions] .ui-pane-header__actions {
+  align-self: flex-start;
+  flex-wrap: nowrap;
+  gap: var(--tool-dock-action-gap, 4px);
+}
+
 .ui-pane-header[data-inset='content'] .ui-pane-header__layout {
   padding-left: 20px;
 }

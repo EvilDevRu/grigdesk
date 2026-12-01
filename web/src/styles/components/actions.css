@@ -1961,6 +1961,18 @@ html[data-ui-touch] .ui-icon-button[data-role]:is(
   inset: -6px;
 }
 
+[data-ui-tool-dock] .ui-pane-header[data-ui-host-actions] .ui-icon-button[data-context='workspace-create'] {
+  width: var(--toolbar-control-h);
+  min-width: var(--toolbar-control-h);
+  height: var(--toolbar-control-h);
+  min-height: var(--toolbar-control-h);
+  margin-inline: 0;
+}
+
+[data-ui-tool-dock] .ui-pane-header[data-ui-host-actions] .ui-icon-button[data-context='workspace-create']::after {
+  content: none;
+}
+
 /* В одном ряду с выбором проекта и поиском сам круг занимает всю площадку.
    Боковые поля шапки и зазоры ряда отмеряются от видимых краёв controls. */
 @media (max-width: 600px) {

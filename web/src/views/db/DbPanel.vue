@@ -13,7 +13,7 @@
   >
     <div class="db-panel__surface">
       <div class="db-panel__heading">
-        <UiPaneHeader class="db-panel__header">
+        <UiPaneHeader class="db-panel__header" data-ui-host-actions>
           <template #title>
             <div class="db-panel__title">
               <h2 id="db-panel-title">{{ t('core.databases') }}</h2>
@@ -1481,10 +1481,6 @@ onMounted(refresh);
   flex: none;
   min-width: 0;
   background: var(--topbar);
-}
-
-.db-panel.is-compact.is-dock .db-panel__heading {
-  padding-right: var(--tool-dock-actions-space, 82px);
 }
 
 .db-panel__title,

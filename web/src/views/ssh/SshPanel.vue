@@ -12,7 +12,7 @@
   >
     <div class="ssh-panel__surface">
       <div class="ssh-panel__heading">
-        <UiPaneHeader class="ssh-panel__header">
+        <UiPaneHeader class="ssh-panel__header" data-ui-host-actions>
           <template #title>
             <div class="ssh-panel__title">
               <h2 id="ssh-panel-title">SSH</h2>
@@ -1644,10 +1644,6 @@ defineExpose({ exportState, importState });
 .ssh-panel__heading,
 .ssh-panel__navigation {
   flex: none;
-}
-
-.ssh-panel.is-dock .ssh-panel__heading {
-  padding-right: var(--tool-dock-actions-space, 82px);
 }
 
 .ssh-panel__title {

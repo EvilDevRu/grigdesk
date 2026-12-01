@@ -42,7 +42,8 @@ without visible scrollbars.
 - Documents open from supported conversation/file links within the source's permitted area.
   Check machine, file and working folder if unavailable; a link does not grant access to unrelated files.
 
-Narrow SSH panels switch Servers / Terminal; database panels switch profiles, console and queries.
+Built-in tool actions sit next to the panel controls in the right-hand panel header.
+Narrow SSH panels switch between Servers and Terminal. Database panels switch between profiles, console and queries.
 The SSH terminal header shows the current session's project, role and address.
 Select a server row to sign in or return to its single live session. If several sessions
 are open, choose a tab in the dialog. Use the plus next to a server or New session in the

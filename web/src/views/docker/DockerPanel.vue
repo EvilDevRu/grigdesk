@@ -12,7 +12,7 @@
   >
     <div class="docker-panel__surface">
       <div class="docker-panel__heading">
-        <UiPaneHeader>
+        <UiPaneHeader data-ui-host-actions>
           <template #title>
             <div class="docker-panel__title">
               <h2 id="docker-panel-title">{{ t('core.docker') }}</h2>
@@ -346,10 +346,6 @@ onBeforeUnmount(() => {
 
 .docker-panel__heading {
   flex: none;
-}
-
-.is-dock .docker-panel__heading {
-  padding-right: var(--tool-dock-actions-space, 82px);
 }
 
 .docker-panel__title,

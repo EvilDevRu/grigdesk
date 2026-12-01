@@ -2,6 +2,7 @@
   <section ref="surface" class="tool-surface"
            :class="[`is-${mode}`, { 'is-expanded': expanded, 'is-resizing': resizing, 'is-workspace': workspace }]"
            :style="style"
+           :data-ui-tool-dock="mode === 'dock' ? '' : undefined"
            :role="mode === 'dock' ? 'complementary' : undefined"
            :aria-label="mode === 'dock' ? label : undefined">
     <div v-if="mode === 'dock' && !expanded" class="dock-resizer" role="separator" tabindex="0"
@@ -197,7 +198,6 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
   grid-row: 2;
   grid-column: 2;
   justify-self: end;
-  --tool-dock-action-size: var(--app-topbar-h);
 }
 .tool-surface.is-dock.is-expanded { box-shadow: 0 18px 52px #000b; }
 .tool-surface.is-dock.is-resizing { transition: none; }
