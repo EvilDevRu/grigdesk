@@ -3,8 +3,6 @@
 // Каталог неизменяем; черновики хранят полный состав маршрутов, bootstrap и инструкции.
 // Публикация и откат используют ожидаемый хеш, чтобы сохранить CAS-семантику current.
 
-import { parseStageRoleCatalog } from '../../../shared/pipeline/routeStageWizardContracts.ts';
-
 import { parseFactoryGraph } from '../../../shared/pipeline/factoryGraphContracts.ts';
 import type { FactoryGraphData } from '../../../shared/pipeline/factoryGraphContracts.ts';
 import {
@@ -15,40 +13,36 @@ import {
   parseRouteEffectivePolicy,
   parseRouteDraftValidationReport,
   parseRouteCompareReport,
-  parseRouteRevisionCompareReport,
-  parseRouteRebasePreview,
   parseRoutePromptPreview,
   parseRouteSimulationStep,
-  parseRouteTransferBundle,
-  parseRouteTransferImportResult,
   parseRoutePublication,
   RoutesEditorContractError,
 } from '../../../shared/pipeline/routesEditorContracts.ts';
 import type {
-  DraftOperation, RouteDraft, RouteDraftContent, RouteDraftSummary, RouteEditorInfo,
+  RouteDraft, RouteDraftContent, RouteDraftSummary, RouteEditorInfo,
   RouteDraftValidationReport,
   RouteCompareReport,
-  RouteRevisionCompareReport,
-  RouteRebasePreview,
-  RouteRebaseResolution,
   RoutePromptPreviewResponse,
   RouteSimulationStepRequest,
   RouteSimulationStepResponse,
-  RouteTransferBundle,
-  RouteTransferImportResult,
   RoutePublication,
   RouteEffectivePolicy,
 } from '../../../shared/pipeline/routesEditorContracts.ts';
 import {
   parseRouteGraph,
-  parseRoutePublish,
   parseRouteRevisions,
 } from '../../../shared/pipeline/routesContracts.ts';
-import type { RoutePublishResponse, RouteRevisionList } from '../../../shared/pipeline/routesContracts.ts';
+import type { RouteRevisionList } from '../../../shared/pipeline/routesContracts.ts';
 import { api } from './apiClient.ts';
 
 function profilePath(profile: string): string {
   return `/api/routes/${encodeURIComponent(profile)}`;
+}
+
+function documentPath(profile: string, id: string, published: boolean): string {
+  const section = published ? 'editor/catalog' : 'drafts';
+
+  return `${profilePath(profile)}/${section}/${encodeURIComponent(id)}`;
 }
 
 function recordAt(value: unknown, label: string): Record<string, unknown> {
@@ -67,34 +61,11 @@ function hashAt(value: unknown, label: string): string {
   return value;
 }
 
-export type DraftCreateRequest =
-  | { kind: 'empty'; title: string }
-  | {
-    kind: 'catalog';
-    title: string;
-    catalogHash: string
-  }
-  | {
-    kind: 'draft';
-    title: string;
-    draftId: string
-  }
-  | {
-    kind: 'document';
-    title: string;
-    baseCatalogHash: string | null;
-      baseSourceRevision: number;
-    document: RouteDraftContent
-  };
-
 export const routesApi = {
   /**
    * Читает отдельный публичный каталог ролей образца.
    * Старый editor-info сохраняет прежнюю закрытую форму.
    */
-  async stageRoles(profile: string) {
-    return parseStageRoleCatalog(await api.get(`${profilePath(profile)}/editor/stage-roles`));
-  },
 
   async editor(profile: string): Promise<RouteEditorInfo> {
     const value: unknown = await api.get(`${profilePath(profile)}/editor`);
@@ -119,15 +90,6 @@ export const routesApi = {
     return policy;
   },
 
-  async switchSource(profile: string, input: {
-    mode: 'profile-script' | 'editor';
-    expectedSourceRevision: number;
-    expectedCatalogHash: string | null
-  }): Promise<RouteEditorInfo> {
-    const value: unknown = await api.put(`${profilePath(profile)}/editor/source`, input);
-
-    return parseRouteEditorInfo(value);
-  },
 
   async draft(profile: string, draftId: string): Promise<RouteDraft> {
     const value: unknown = await api.get(
@@ -143,25 +105,13 @@ export const routesApi = {
     return parseRouteDraftList(value).drafts;
   },
 
-  async createDraft(profile: string, input: DraftCreateRequest): Promise<RouteDraft> {
-    const value: unknown = await api.post(`${profilePath(profile)}/drafts`, input);
 
-    return parseRouteDraft(value);
-  },
 
-  async patchDraft(profile: string, draftId: string, expectedRevision: number,
-    operations: DraftOperation[]): Promise<RouteDraft> {
-    const value: unknown = await api.patch(
-      `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}`,
-      { expectedRevision, operations },
-    );
-
-    return parseRouteDraft(value);
-  },
-
-  async validateDraft(profile: string, draftId: string): Promise<RouteDraftValidationReport> {
+  async validateDraft(profile: string, draftId: string, expectedRevision?: number):
+    Promise<RouteDraftValidationReport> {
     const value: unknown = await api.post(
-      `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}/validate`, {},
+      `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}/validate`,
+      expectedRevision === undefined ? {} : { expectedRevision },
     );
 
     return parseRouteDraftValidationReport(value);
@@ -175,33 +125,8 @@ export const routesApi = {
     return parseRouteCompareReport(value);
   },
 
-  async compareRevisions(profile: string, fromCatalogHash: string,
-    toCatalogHash: string): Promise<RouteRevisionCompareReport> {
-    const value: unknown = await api.get(`${profilePath(profile)}/editor/revisions/compare`
-      + `?from=${encodeURIComponent(fromCatalogHash)}&to=${encodeURIComponent(toCatalogHash)}`);
 
-    return parseRouteRevisionCompareReport(value);
-  },
 
-  async previewRebase(profile: string, draftId: string): Promise<RouteRebasePreview> {
-    const value: unknown = await api.get(
-      `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}/rebase/preview`,
-    );
-
-    return parseRouteRebasePreview(value);
-  },
-
-  async rebaseDraft(profile: string, draftId: string, input: {
-    expectedDraftRevision: number;
-    expectedCatalogHash: string;
-    resolutions: RouteRebaseResolution[];
-  }): Promise<RouteDraft> {
-    const value: unknown = await api.post(
-      `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}/rebase`, input,
-    );
-
-    return parseRouteDraft(value);
-  },
 
   async previewDraft(profile: string, draftId: string, input: {
     expectedRevision: number;
@@ -209,53 +134,25 @@ export const routesApi = {
     routeId: string | null;
     nodeId: string;
     context: Record<string, unknown>;
-  }): Promise<RoutePromptPreviewResponse> {
+  }, published = false): Promise<RoutePromptPreviewResponse> {
     const value: unknown = await api.post(
-      `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}/preview`, input,
+      `${documentPath(profile, draftId, published)}/preview`, input,
     );
 
     return parseRoutePromptPreview(value);
   },
 
   async stepDraftSimulation(profile: string, draftId: string,
-    input: RouteSimulationStepRequest): Promise<RouteSimulationStepResponse> {
+    input: RouteSimulationStepRequest, published = false): Promise<RouteSimulationStepResponse> {
     const value: unknown = await api.post(
-      `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}/simulate/step`, input,
+      `${documentPath(profile, draftId, published)}/simulate/step`, input,
     );
 
     return parseRouteSimulationStep(value);
   },
 
-  async exportDraftTransfer(profile: string, draftId: string,
-    routeId: string | null = null): Promise<RouteTransferBundle> {
-    const suffix = routeId ? `?routeId=${encodeURIComponent(routeId)}` : '';
-    const value: unknown = await api.get(
-      `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}/transfer${suffix}`,
-    );
 
-    return parseRouteTransferBundle(value);
-  },
 
-  async importDraftTransfer(profile: string, title: string,
-    bundle: RouteTransferBundle): Promise<RouteTransferImportResult> {
-    const value: unknown = await api.post(`${profilePath(profile)}/editor/import`,
-      { title, bundle });
-
-    return parseRouteTransferImportResult(value);
-  },
-
-  async addRouteTransfer(profile: string, draftId: string, input: {
-    expectedRevision: number;
-    bundle: RouteTransferBundle;
-    collision: 'require-choice' | 'cancel' | 'replace' | 'rename';
-    newRouteId?: string;
-  }): Promise<RouteTransferImportResult> {
-    const value: unknown = await api.post(
-      `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}/import`, input,
-    );
-
-    return parseRouteTransferImportResult(value);
-  },
 
   async publishDraft(profile: string, draftId: string, input: {
     expectedRevision: number;
@@ -263,6 +160,7 @@ export const routesApi = {
     expectedSourceRevision: number;
     operationId: string;
     comment?: string;
+    sourceMode?: 'profile-script';
   }): Promise<RoutePublication> {
     const value: unknown = await api.post(
       `${profilePath(profile)}/drafts/${encodeURIComponent(draftId)}/publish`, input,
@@ -363,25 +261,5 @@ export const routesApi = {
     return parseFactoryGraph(parseRouteGraph(value), 'routeGraph.graph');
   },
 
-  async publish(
-    profile: string,
-    mode: 'validate' | 'publish',
-    expectedCatalogHash: string | null,
-  ): Promise<RoutePublishResponse> {
-    const body = mode === 'publish' ? { mode, expectedCatalogHash } : { mode };
-    const value: unknown = await api.post(`${profilePath(profile)}/publish`, body);
 
-    return parseRoutePublish(value);
-  },
-
-  async rollback(
-    profile: string,
-    desiredCatalogHash: string,
-    expectedCatalogHash: string | null,
-  ): Promise<void> {
-    await api.put(`${profilePath(profile)}/current`, {
-      desiredCatalogHash,
-      expectedCatalogHash,
-    });
-  },
 };

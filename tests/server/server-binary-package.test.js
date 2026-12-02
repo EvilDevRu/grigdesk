@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
+import { ROUTE_AGENT_DOCS } from '../../shared/pipeline/routeAgentDocs.ts';
 import { stageFactoryCandidate } from '../../server/scripts/binary/factoryCandidate.mts';
 import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
 
@@ -25,7 +26,7 @@ const required = [
   'server/worker-bootstrap.cjs', 'server/runtime/esmBridge.cjs',
   'server/runtime/helpers/helpers.json', 'server/runtime/helpers/fixture.mjs',
   'server/node_modules/fastify/package.json', ...options.native,
-  'tools/skills/grigdesk-connect-project/SKILL.md',
+  ...ROUTE_AGENT_DOCS.map((file) => `docs/${file}`),
   'schemas/analytics/lifecycle-event.schema.json',
   'schemas/analytics/provider-lineage.schema.json', 'schemas/analytics/usage-document.schema.json',
   'deploy/require-vpn.sh', 'licenses/NODE.txt', 'licenses/THIRD-PARTY.json',
@@ -68,7 +69,7 @@ async function put(root, name) {
   await writeFile(file, 'fixture');
 }
 
-test('SB19: пропавшие helper, license, npm, native, schemas и навык запрещают payload', async (t) => {
+test('SB19: обязательные ресурсы и документы проверяются в payload', async (t) => {
   for (const name of required.filter((entry) => !entry.endsWith('help.en.json'))) {
     const root = await fixture(t);
 

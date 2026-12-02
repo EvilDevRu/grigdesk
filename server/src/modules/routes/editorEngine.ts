@@ -4,12 +4,14 @@ import { isRecord } from '../../../../shared/lib/objects.ts';
 
 import { ROUTES_EDITOR_LIMITS } from '../../../../shared/pipeline/routesEditorContracts.ts';
 import type {
-  RouteDraft, RouteSimulationStepRequest, RouteSimulationStepResponse,
+  RouteSimulationStepRequest, RouteSimulationStepResponse,
 } from '../../../../shared/pipeline/routesEditorContracts.ts';
 
 import { factoryHelper, factoryRuntimePaths } from '../../lib/factoryRuntime.ts';
 import type { FactoryCommands } from '../../lib/factoryRuntime.ts';
 import { runtimeKind, runtimeRoot } from '../../lib/runtimePaths.ts';
+
+import type { RuntimeCatalogInput } from './draftModel.ts';
 
 interface EditorOptions {
   runtime?: FactoryCommands;
@@ -56,7 +58,7 @@ export interface EditorPreviewResult {
  * Таймаут и лимиты не позволяют зависшему дочернему процессу выдать успех.
  */
 function invokeEditorTool(
-  draft: RouteDraft,
+  draft: RuntimeCatalogInput,
   command: 'editor-check' | 'editor-render' | 'editor-step',
   request: object,
   options: EditorOptions = {},
@@ -119,7 +121,7 @@ function invokeEditorTool(
  * Проверяет формат текста и диагностики перед передачей редактору.
  */
 export async function renderDraftPreview(
-  draft: RouteDraft,
+  draft: RuntimeCatalogInput,
   request: EditorPreviewRequest,
   options: EditorOptions = {},
 ): Promise<EditorPreviewResult> {
@@ -144,7 +146,7 @@ export async function renderDraftPreview(
  * Команда читает черновик и возвращает симуляцию без создания попытки.
  */
 export async function stepDraftSimulation(
-  draft: RouteDraft,
+  draft: RuntimeCatalogInput,
   request: Omit<RouteSimulationStepRequest, 'expectedRevision'>,
   options: EditorOptions = {},
 ): Promise<Omit<RouteSimulationStepResponse, 'draftRevision'>> {
@@ -169,7 +171,7 @@ export async function stepDraftSimulation(
  * Проверяет снимок черновика перед записью бандлов.
  * Публикация требует подтверждения выбранного движка.
  */
-export async function checkDraftEngine(draft: RouteDraft, runtime?: FactoryCommands): Promise<void> {
+export async function checkDraftEngine(draft: RuntimeCatalogInput, runtime?: FactoryCommands): Promise<void> {
   const { code, value } = await invokeEditorTool(draft, 'editor-check', {}, { runtime });
 
   if (code !== 0 || !isRecord(value) || value.ok !== true) {

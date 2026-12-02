@@ -36,7 +36,6 @@ export interface RoutesModuleOptions {
     factoryBin?: string;
     factoryEngineProtocol?: FactoryEngineProtocol;
     routesAuthoringDir?: string;
-    pipelineSampleDir?: string;
   };
   prefs: RoutesPrefsPort;
   catalogScheduler?: CatalogObserverScheduler;
@@ -63,7 +62,6 @@ async function routesModule(fastify: FastifyInstance, opts: RoutesModuleOptions)
     authoringDir: config.routesAuthoringDir ?? `${config.routesDir}.authoring`,
     profilesDir: config.profilesDir,
     prefs,
-    pipelineSampleDir: config.pipelineSampleDir,
     runtime: config.factoryHome && config.factoryBin ? {
       home: config.factoryHome,
       bin: config.factoryBin,

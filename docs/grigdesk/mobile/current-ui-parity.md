@@ -31,7 +31,7 @@ desktop 1440×1000. Дополнительные поверхности пров
 
 Постоянные проверки: `client-phone.test.js`, `client-responsive.test.js`,
 `machines-responsive.test.js`, `machine-welcome.test.js`, `projects-responsive.test.js`,
-`routes-responsive.test.js`, `inbox-responsive.test.js`,
+`inbox-responsive.test.js`,
 `arbiter-conversation.browser.test.js`, `video-responsive.test.js` и `e2e/settings-modal.e2e.mjs`.
 Проверка видео сохраняет полную подпись добавления задачи и уже заполненный черновик.
 Последний тест настроек проверяет

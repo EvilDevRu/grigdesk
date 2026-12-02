@@ -21,6 +21,7 @@ export interface EditorPublishInput {
   expectedSourceRevision: number;
   operationId: string;
   comment?: string;
+  sourceMode?: RouteEditorSource['mode'];
 }
 
 /**
@@ -71,12 +72,13 @@ export class RoutesPublicationCoordinator {
    * под замком; более свежая правка никогда не подменяет выбранную ревизию.
    */
   async publish(profile: string, input: EditorPublishInput,
-    { beforeActivation, afterIntent, afterActivation, afterReceipt, onCommitted }: {
+    { beforeActivation, afterIntent, afterActivation, afterReceipt, onCommitted, scriptHash }: {
       beforeActivation?: () => Promise<void>;
       afterIntent?: () => Promise<void>;
       afterActivation?: () => Promise<void>;
       afterReceipt?: () => Promise<void>;
       onCommitted?: (receipt: RoutePublication) => void;
+      scriptHash?: () => Promise<string>;
     } = {},
   ): Promise<RoutePublication> {
     if (!this.draftStore || !this.profilesDir) {
@@ -118,7 +120,10 @@ export class RoutesPublicationCoordinator {
       });
     }
     const source = await this.source(profile);
-    if (source.mode !== 'editor' || source.revision !== input.expectedSourceRevision) {
+
+    const mode = input.sourceMode ?? 'editor';
+
+    if (source.mode !== mode || source.revision !== input.expectedSourceRevision) {
       throw new RoutesEditorStoreError('routes_source_conflict', 'Источник изменился', {
         sourceRevision: source.revision,
       });
@@ -147,6 +152,23 @@ export class RoutesPublicationCoordinator {
     }
 
     const prepared = await prepareDraftCatalog(this.store, draft, this.runtime);
+
+    if (mode === 'profile-script' && prepared.catalogHash !== await scriptHash?.()) {
+      const message = 'Файлы профиля изменились. Соберите черновик заново.';
+
+      throw new RoutesEditorStoreError('routes_validation_failed', message, {
+        issues: [{
+          severity: 'error',
+          scope: 'profile',
+          code: 'profile_script_changed',
+          path: '/profile/routes/publish.mjs',
+          routeId: null,
+          nodeId: null,
+          message,
+        }],
+      });
+    }
+
     await beforeActivation?.();
 
     let newlyCommitted = false;
@@ -169,6 +191,16 @@ export class RoutesPublicationCoordinator {
       if (latestCapabilities.capabilitiesHash !== capabilities.capabilitiesHash) {
         throw new RoutesEditorStoreError('routes_validation_failed',
           'Возможности профиля изменились после проверки');
+      }
+
+      const latestSource = await this.source(profile);
+      const latestCurrent = await this.store.readCurrent(profile);
+
+      if (latestSource.mode !== mode || latestSource.revision !== input.expectedSourceRevision) {
+        throw new RoutesEditorStoreError('routes_source_conflict', 'Источник изменился после проверки');
+      }
+      if ((latestCurrent?.catalogHash ?? null) !== input.expectedCatalogHash) {
+        throw new RoutesEditorStoreError('routes_catalog_conflict', 'Каталог изменился после проверки');
       }
       const createdAt = new Date().toISOString();
       await this.journal.writeIntent(mutation, {
@@ -205,9 +237,10 @@ export class RoutesPublicationCoordinator {
           throw error;
         }
       }
+
       const activated = await this.store.activatePreparedUnderMutation(
         profile, prepared.catalogHash, input.expectedCatalogHash,
-        { origin: 'editor', expectedSourceRevision: input.expectedSourceRevision },
+        { origin: mode, expectedSourceRevision: input.expectedSourceRevision },
       );
       await afterActivation?.();
       const receipt: RoutePublication = {

@@ -1,3 +1,4 @@
+import { ROUTE_AGENT_DOCS } from '../../../shared/pipeline/routeAgentDocs.ts';
 import { readProductBuildVersion } from '../../../shared/node/releaseBuild.ts';
 import { cp, copyFile, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -47,7 +48,7 @@ export async function auditPayload(root: string, options: PayloadAuditOptions): 
     'server/worker-bootstrap.cjs', 'server/runtime/esmBridge.cjs',
     'server/runtime/helpers/helpers.json', 'engine/bin/factory',
     FACTORY_PROFILE_ABI, FACTORY_GO_DESCRIPTOR,
-    'tools/skills/grigdesk-connect-project/SKILL.md',
+    ...ROUTE_AGENT_DOCS.map((file) => `docs/${file}`),
     'schemas/analytics/lifecycle-event.schema.json',
     'schemas/analytics/provider-lineage.schema.json', 'schemas/analytics/usage-document.schema.json',
     'deploy/require-vpn.sh', 'licenses/NODE.txt', 'licenses/THIRD-PARTY.json',
@@ -56,7 +57,7 @@ export async function auditPayload(root: string, options: PayloadAuditOptions): 
     ...options.native,
   ];
   const allowed = new Set([
-    'VERSION', 'runtime', 'server', 'engine', 'schemas', 'deploy', 'licenses', 'tools',
+    'VERSION', 'runtime', 'server', 'engine', 'schemas', 'deploy', 'licenses', 'tools', 'docs',
   ]);
 
   for (const name of await readdir(root)) {
@@ -75,6 +76,12 @@ export async function auditPayload(root: string, options: PayloadAuditOptions): 
   if (files.some((file) => file.path.startsWith('engine/')
     && file.path !== factory.path && file.path !== FACTORY_PROFILE_ABI)) {
     throw new Error('Go payload содержит лишний файл в engine/');
+  }
+
+  const agentDocs = new Set(ROUTE_AGENT_DOCS.map((file) => `docs/${file}`));
+
+  if (files.some((file) => file.path.startsWith('docs/') && !agentDocs.has(file.path))) {
+    throw new Error('Запрещён ресурс docs вне пакета маршрутов');
   }
 
   if (files.some((file) => file.path.startsWith('tools/') && !file.path.startsWith('tools/skills/'))) {

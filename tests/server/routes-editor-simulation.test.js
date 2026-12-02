@@ -8,6 +8,8 @@ import test from 'node:test';
 
 import { makeCatalogInput } from '../fixtures/routes-editor.mjs';
 import { makeDraft } from '../fixtures/routes-editor.mjs';
+import { prepareDraftCatalog } from '../../server/src/modules/routes/publicationService.ts';
+import { RoutesStore } from '../../server/src/modules/routes/store.ts';
 import routesModule from '../../server/src/modules/routes/index.ts';
 
 import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
@@ -271,4 +273,16 @@ test('RE-G3-02: API шага привязывает ответ к ревизии
       url: `/api/routes/sample/drafts/${draftId}/simulate/step`,
       payload: { ...request, expectedRevision: 2 } });
     assert.equal(stale.statusCode, 409);
+
+    const store = new RoutesStore({ baseDir: routesDir });
+    const { catalogHash } = await prepareDraftCatalog(store, draft);
+    const immutable = await app.inject({
+      method: 'POST',
+      url: `/api/routes/sample/editor/catalog/${catalogHash}/simulate/step`,
+      payload: request,
+    });
+
+    assert.equal(immutable.statusCode, 200, immutable.body);
+    assert.deepEqual(immutable.json(), response.json());
+    assert.equal(await store.readCurrent('sample'), null);
   });

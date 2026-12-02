@@ -6,6 +6,8 @@ import {
 
 import { applyChatSpeed } from '../../lib/chat/speed.ts';
 import type { HelpService } from '../../lib/help/service.ts';
+import { buildRouteAgentContext, ROUTE_AGENT_INSTRUCTIONS } from '../routes/routeAgentContext.ts';
+import { routeAuthoringToken, routePermissionToken } from '../../lib/chat/routeAuthoringToken.ts';
 import { withHelpHint } from '../../lib/chat/helpHint.ts';
 import { projectWebChatHead } from '../../../../shared/chat/chatListProjection.ts';
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
@@ -54,6 +56,8 @@ import {
   companionLogicalIdentity,
   needsChatWorkdirRecovery,
   normalizeCompanionTaskId,
+  routeChatProfile,
+  ROUTE_CHAT_PURPOSE,
 } from '../../lib/chat/historyStore.ts';
 import { ChatSessionBindingStore } from '../../lib/chat/sessionBindingStore.ts';
 import { ChatTurnLocks } from '../../lib/chat/turnLocks.ts';
@@ -236,6 +240,7 @@ interface ChatBody extends ChatTurnInput, ChatMeta {
   remember?: boolean;
   choice?: unknown;
   purpose?: unknown;
+  profile?: unknown;
   taskId?: unknown;
   origin?: unknown;
   candidate?: { taskId?: unknown; workdir?: unknown; };
@@ -337,6 +342,7 @@ type InteractionQueue = Omit<PermissionQueue, 'entries'> & {
 // до проверки массива, а модели и ответы несут только поля, которые читает модуль.
 interface ChatExecutor {
   chatAccess?: ExecutorAdapter['chatAccess'];
+  acceptsSystemInstructions?: boolean;
   chatSpeed?: ExecutorAdapter['chatSpeed'];
   id: string;
   bin?: ExecutorAdapter['bin'];
@@ -2432,6 +2438,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   // пока пользователь не нажмёт кнопку во всплывашке / не ответит на вопрос (или таймаут).
   fastify.post<ChatRoute>('/api/chat/permission-request', async (request, reply) => {
     const { tool_name, input, chatKey } = request.body || {};
+
+    if (request.routePermissionChat
+      && (chatKey !== request.routePermissionChat || !activeRuns.has(chatKey))) {
+      return reply.code(403).send({ error: 'route_chat_scope_mismatch' });
+    }
+
     const pid = `p${Date.now().toString(36)}${Math.floor(Math.random() * 1e4).toString(36)}`;
     // Вопрос агента — не разрешение, а диалог: показываем варианты, а не «разрешить/отклонить».
     const isQuestion = tool_name === 'AskUserQuestion';
@@ -2848,6 +2860,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     };
   }
 
+  async function routeProfileExists(profile: unknown): Promise<boolean> {
+    return typeof profile === 'string' && PROFILE_RE.test(profile)
+      && (await listProjects(config, prefs, 'active')).includes(profile);
+  }
+
   function companionFailure(error: string, message: string, statusCode = 409): TargetFailure {
     return { ok: false, statusCode, error, message };
   }
@@ -2861,6 +2878,14 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   async function companionScopePreflight(opts: ChatTurnInput): Promise<CompanionPreflight | TargetFailure> {
     const chatKey = String(opts.chatKey || '');
     const record = chatKey ? await history.readOne(chatKey) : null;
+
+    if (record?.purpose === ROUTE_CHAT_PURPOSE) {
+      const profile = routeChatProfile(record);
+
+      if (!profile || opts.id || !internalToken || !await routeProfileExists(profile)) {
+        return companionFailure('route_chat_scope_mismatch', 'Профиль чата маршрутов недоступен.');
+      }
+    }
     if (record?.purpose !== 'companion') return { ok: true, record };
 
     let recordTaskId;
@@ -3598,8 +3623,16 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
     }
 
+    const routeProfile = routeChatProfile(target.record);
+    const routeContext = routeProfile && !compact
+      ? await buildRouteAgentContext(routeProfile, config, prefs) : null;
     let cwd = workspace.cwd;
     const extraDirs = [...workspace.extraDirs];
+
+    if (routeContext?.source.mode === 'profile-script' && routeContext.capabilities.profileAvailable) {
+      extraDirs.push(routeContext.profileDirectory);
+    }
+
     let rotationNote = '';
 
     // Вложения: клиент присылает имена файлов, ранее загруженных через /api/chat/upload.
@@ -3659,7 +3692,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     // можно было бы обойти титул-хук и договорённости о повторах для обычного текста.
     let slash = null;
 
-    if (!compact && slashCommand != null) {
+    if (!compact && !routeProfile && slashCommand != null) {
       const want = String(slashCommand);
       const text = String(message || '').trim();
       // Навыки тоже лежат в commands(), но это обычный ход модели, включая /имя.
@@ -3681,10 +3714,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     }
     // Служебному ходу титул-хук не приклеиваем: склейка превратила бы точную команду
     // в обычный промпт (kimi матчит ACP-команды побуквенно — гейт §3.2).
-    const wantsTitle = requestTitle === true && !slash;
+    const wantsTitle = requestTitle === true && !slash && !routeProfile;
     // Native CLI раскрывает /навык только в начале prompt. Каталог отличает навык
     // от обычного текста; контекст и служебные подсказки остаются частью того же хода.
-    const skillName = !compact && !slash ? String(message || '').trim().match(/^\/\S+/)?.[0] : null;
+    const skillName = !compact && !slash && !routeProfile
+      ? String(message || '').trim().match(/^\/\S+/)?.[0] : null;
     const readCommands = executor?.commands;
     const skillCommands = skillName && typeof readCommands === 'function'
       ? await Promise.resolve().then(() => readCommands.call(executor, config)).catch(() => []) : [];
@@ -3728,11 +3762,17 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const copiesBlock = workspace.copies.length > 1
       ? `Рабочие копии:\n${workspace.copies.map((copy) => `${copy.key} → ${copy.path}`).join('\n')}\n\n`
       : '';
-    const messageContext = contextPrefix(context, pageHint(context?.path))
+    const messageContext = (routeProfile ? '' : contextPrefix(context, pageHint(context?.path)))
       + ticket + attachBlock + copiesBlock
       + (stoppedBrief ? `${stoppedBrief}\n\n` : '');
+    const systemInstructions = routeContext ? ROUTE_AGENT_INSTRUCTIONS : undefined;
+    const routeInstructions = routeContext ? [
+      executor?.acceptsSystemInstructions ? '' : systemInstructions,
+      `Серверный пакет контекста (JSON)\n${JSON.stringify(routeContext)}`,
+      'Запрос человека\n',
+    ].filter(Boolean).join('\n\n') : '';
     const promptMessage = skill ? `${String(message).trim()}\n\n${messageContext}`
-      : messageContext + (message || 'Посмотри вложения.');
+      : routeInstructions + messageContext + (message || 'Посмотри вложения.');
     let fullMessage = slash ? String(message || '').trim() : plan
       ? (plan.kind === 'native' ? plan.message : SUMMARY_PROMPT)
       : withChatTitleHook(
@@ -3778,7 +3818,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       });
     }
 
-    const browserOwner = chatKey && target.record ? await chatBrowserOwners.owner(chatKey) : null;
+    const browserOwner = !routeProfile && chatKey && target.record
+      ? await chatBrowserOwners.owner(chatKey) : null;
     const browserIntent = Boolean(browserOwner && opts.browser?.routing.mode() === 'grigdesk');
     const previousWorkPolicy = opts.help
       ? withHelpToolPolicy(executor.workToolPolicy?.(permissionMode))
@@ -4039,7 +4080,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
             GRIGDESK_CHAT_KEY: chatKey || '',
             // Секрет процесса: у дочернего claude нет сессионной cookie, а вход в GrigDesk
             // закрывает весь /api — без этого заголовка разрешения и вопросы упирались бы в 401.
-            GRIGDESK_INTERNAL: internalToken || '',
+            GRIGDESK_INTERNAL: routeProfile && internalToken && chatKey
+              ? routePermissionToken(internalToken, chatKey) : internalToken || '',
           },
         },
         ...(workIpc ? { 'grigdesk-work': workIpc.mcpServer } : {}),
@@ -4162,6 +4204,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
       // Ожидание ответа человека не должно упираться в таймаут вызова MCP-инструмента.
       const baseEnv = claudeAuth ? claudeAuth.env() : process.env;
+      const routeEnv = routeProfile && internalToken ? {
+        GRIGDESK_CLI_TOKEN: routeAuthoringToken(internalToken, routeProfile),
+        GRIGDESK_BASE_URL: `http://127.0.0.1:${config.port}`,
+      } : {};
       // Порог автокомпакта из «Настроек → Запуски» — только тем CLI, у кого такая ручка
       // вообще есть (executor.autoCompactEnv). Читаем перед каждым ходом: правка настройки
       // действует сразу, без рестарта сервера. 0 — не вмешиваемся, у CLI остаётся свой.
@@ -4176,7 +4222,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // выполнить было физически нечем. Умеет ли исполнитель жить между ходами, объявляет
       // он сам (executor.session), а тумблер prefs оставлен для отката: живой процесс
       // держит память и свои MCP-серверы.
-      const liveTurn = currentPrefs.chatLiveSessions !== false && !!chatKey
+      const liveTurn = !routeProfile && currentPrefs.chatLiveSessions !== false && !!chatKey
         && liveSessionEnabled(executor, { config, providerSettings });
 
       if (!liveTurn && chatKey && liveSessions.has(chatKey)) {
@@ -4316,8 +4362,14 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         config,
         chatKey,
         signal: ac.signal,
-        env: { ...baseEnv, MCP_TOOL_TIMEOUT: String(PERM_WAIT_MS), ...compactEnv },
+        env: {
+          ...baseEnv,
+          MCP_TOOL_TIMEOUT: String(PERM_WAIT_MS),
+          ...compactEnv,
+          ...routeEnv,
+        },
         message: fullMessage,
+        systemInstructions,
         ...(!plan && !slash ? { userMessage: message } : {}),
         cwd,
         extraDirs: uniqueExtraDirs,
@@ -6093,24 +6145,34 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   // Атомарное создание или восстановление по логической идентичности, принадлежащей серверу. Тело намеренно
   // не является заготовкой записи чата: id/model/cwd/mode и details здесь не читаются.
   fastify.post<ChatRoute>('/api/chat/store/ensure', async (request, reply) => {
-    const { purpose, taskId = null, origin = '' } = request.body || {};
+    const { purpose, taskId = null, profile, origin = '' } = request.body || {};
     try {
       // Назначение и каноническая область задачи проверяются до серверного резолвера: сырой
       // taskId, похожий на путь, не должен становиться аргументом поиска в файловой системе или трекере.
-      if (purpose !== 'companion') {
+      if (purpose !== 'companion' && purpose !== ROUTE_CHAT_PURPOSE) {
         return reply.code(400).send({
           error: 'bad_chat_purpose',
-          message: 'Поддерживается только purpose companion.',
+          message: 'Неизвестное назначение чата.',
         });
       }
+      if (purpose === ROUTE_CHAT_PURPOSE && (taskId !== null || !internalToken
+        || !await routeProfileExists(profile))) {
+        return reply.code(404).send({ error: 'route_profile_not_found', message: 'Профиль не найден.' });
+      }
       const canonicalTaskId = normalizeCompanionTaskId(taskId);
+
       if (canonicalTaskId && !await companionTaskExists(canonicalTaskId)) {
         return reply.code(404).send({
           error: 'companion_task_not_found',
           message: 'Задача не найдена в server-owned реестре.',
         });
       }
-      const result = await history.ensureByPurpose({ purpose, taskId: canonicalTaskId });
+
+      const result = await history.ensureByPurpose({
+        purpose,
+        taskId: canonicalTaskId,
+        profile: typeof profile === 'string' ? profile : undefined,
+      });
 
       if (result.chat?.id && (result.created || result.restored)) {
         await broadcastChatStore(result.chat.id, {

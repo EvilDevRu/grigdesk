@@ -3,33 +3,8 @@ import { routesApi } from '../../shared/routesApi.ts';
 
 export type RoutesStore = ReturnType<typeof useRoutesStore>;
 
-export interface RoutesScheduler {
-  setTimeout(callback: () => void, delayMs: number): unknown;
-  clearTimeout(handle: unknown): void;
-}
-
-const defaultScheduler: RoutesScheduler = {
-  setTimeout: (callback, delayMs) => setTimeout(callback, delayMs),
-  clearTimeout: (handle) => clearTimeout(handle as ReturnType<typeof setTimeout>),
-};
-
-export interface RoutesRuntime {
-  openRequest: number;
-  editorRequest: number;
-  listRequest: number;
+interface RoutesRuntime {
   api: typeof routesApi;
-  scheduler: RoutesScheduler;
-  subscribe: ((listener: (name: string, payload?: unknown) => void) => () => void) | null;
-  saveTimer: unknown | null;
-  savePromise: Promise<void> | null;
-  saveQueued: boolean;
-  pendingDraftRevision: number | null;
-  watchProfile: string | null;
-  watchCatalogChanged: ((event?: string) => void) | null;
-  watchOff: (() => void) | null;
-  watchFocusOff: (() => void) | null;
-  operationId: () => string;
-  publishPromise: Promise<void> | null;
 }
 
 const runtimes = new WeakMap<object, RoutesRuntime>();
@@ -42,24 +17,7 @@ export function runtimeOf(store: RoutesStore): RoutesRuntime {
   let runtime = runtimes.get(store);
 
   if (!runtime) {
-    runtime = {
-      openRequest: 0,
-      editorRequest: 0,
-      listRequest: 0,
-      api: routesApi,
-      scheduler: defaultScheduler,
-      subscribe: null,
-      saveTimer: null,
-      savePromise: null,
-      saveQueued: false,
-      pendingDraftRevision: null,
-      watchProfile: null,
-      watchCatalogChanged: null,
-      watchOff: null,
-      watchFocusOff: null,
-      operationId: () => crypto.randomUUID(),
-      publishPromise: null,
-    };
+    runtime = { api: routesApi };
     runtimes.set(store, runtime);
   }
 
@@ -67,28 +25,12 @@ export function runtimeOf(store: RoutesStore): RoutesRuntime {
 }
 
 /**
- * Подменяет API, планировщик и подписку для изолированных проверок.
- * Временные таймеры и запросы живут вне сериализуемого Pinia-состояния.
+ * Подменяет транспорт предпросмотра и симуляции в изолированной проверке.
+ * Запросы остальных экземпляров стора используют штатный API.
  */
 export function configureRoutesRuntime(store: RoutesStore,
-  options: {
-    api?: Partial<typeof routesApi>;
-    scheduler?: RoutesScheduler;
-    subscribe?: RoutesRuntime['subscribe'];
-    operationId?: RoutesRuntime['operationId'];
-  }): void {
+  options: { api: Partial<typeof routesApi> }): void {
   const runtime = runtimeOf(store);
 
-  if (options.api) {
-    runtime.api = { ...runtime.api, ...options.api };
-  }
-  if (options.scheduler) {
-    runtime.scheduler = options.scheduler;
-  }
-  if (options.subscribe !== undefined) {
-    runtime.subscribe = options.subscribe;
-  }
-  if (options.operationId) {
-    runtime.operationId = options.operationId;
-  }
+  runtime.api = { ...runtime.api, ...options.api };
 }

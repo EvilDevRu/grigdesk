@@ -124,7 +124,7 @@ test('RE-E6-02: GET compare привязывает изменения к exact c
       'После сравнения.\n');
   });
 
-test('RE-G1-03: история сравнивает exact hashes и копирует не-current в новый draft', async (t) => {
+test('RE-G1-03: API читает точный исторический хеш и копирует его в новый draft', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-routes-history-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const routesDir = path.join(root, 'routes');
@@ -151,14 +151,14 @@ test('RE-G1-03: история сравнивает exact hashes и копиру
   }, prefs: { read: () => ({ projects: { sample: {} } }), write: () => {} } });
   await app.ready();
   t.after(() => app.close());
-  const compared = await app.inject({ method: 'GET',
-    url: `/api/routes/sample/editor/revisions/compare?from=${oldPrepared.catalogHash}`
-      + `&to=${newPrepared.catalogHash}` });
-  assert.equal(compared.statusCode, 200);
-  assert.equal(compared.json().fromCatalogHash, oldPrepared.catalogHash);
-  assert.equal(compared.json().toCatalogHash, newPrepared.catalogHash);
-  assert.equal(compared.json().changes[0].after.prompts['prompts/build.base.md'],
-    'Вторая ревизия.\n');
+
+  const old = await app.inject({
+    method: 'GET',
+    url: `/api/routes/sample/editor/catalog/${oldPrepared.catalogHash}`,
+  });
+
+  assert.equal(old.statusCode, 200);
+  assert.equal(old.json().routes.quick.prompts['prompts/build.base.md'], 'Создай проверяемый результат.\n');
   const created = await app.inject({ method: 'POST', url: '/api/routes/sample/drafts',
     payload: { kind: 'catalog', title: 'Историческая версия',
       catalogHash: oldPrepared.catalogHash } });

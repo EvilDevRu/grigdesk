@@ -806,3 +806,26 @@ test('RE-C3-02: readonly не трактуется как отсутствие, 
     },
   ] }]);
 });
+
+test('Каталог прежней ревизии читается по точному хешу без мутации', async (t) => {
+  const calls: Captured[] = [];
+  const hash = 'a'.repeat(64);
+  const port = await stubServer(t, (request) => {
+    calls.push(request);
+
+    return { ok: true };
+  });
+  const env = {
+    ...CLI_ENV,
+    GRIGDESK_BASE_URL: `http://127.0.0.1:${port}`,
+    GRIGDESK_CLI_TOKEN: 'fixture',
+  };
+
+  await exec(EXECUTABLE, ['revisions', 'demo'], { env });
+  await exec(EXECUTABLE, ['catalog', 'demo', '--hash', hash], { env });
+  await assert.rejects(exec(EXECUTABLE, ['catalog', 'demo', '--hash', 'bad'], { env }), { code: 1 });
+  assert.deepEqual(calls.map(({ method, url }) => `${method} ${url}`), [
+    'GET /api/routes/demo/revisions',
+    `GET /api/routes/demo/editor/catalog/${hash}`,
+  ]);
+});

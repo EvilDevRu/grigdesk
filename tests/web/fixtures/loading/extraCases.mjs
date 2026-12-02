@@ -1,8 +1,3 @@
-import { makeDraft } from '../../../fixtures/routes-editor.mjs';
-
-const draft = makeDraft();
-const routeId = Object.keys(draft.routes)[0];
-const policyNode = draft.routes[routeId].route.nodes.find((node) => node.executor === 'agent');
 export const extraPorts = [{
         id: 'diff',
         file: 'src/views/diff/DiffPanel.vue',
@@ -29,30 +24,6 @@ export const extraPorts = [{
         },
         readySelector: '.editorwrap',
         geometry: ['tree', '.filelist', ['x', 'width']],
-    }, {
-        id: 'routes-policy',
-        file: 'src/views/routes/RouteNodeInspector.vue',
-        pending: {
-            document: draft,
-          scope: {
-                kind: 'route',
-              routeId: routeId
-            },
-            nodeId: policyNode.id,
-          capabilities: null
-        },
-        port: 'routes-policy',
-        endpoint: /^\/fixture\/effective-policy$/,
-        response: {
-            runKey: policyNode.runKey,
-          primary: 'fixture-provider',
-          failover: [],
-          source: 'project',
-          models: {}
-        },
-        readySelector: '.route-node-options:last-child p:nth-of-type(2)',
-        openDetails: '.route-node-options:last-child',
-        geometry: ['row', '.route-node-options:last-child p:nth-of-type(2)', ['x', 'width']],
     }, {
         id: 'shelf',
         file: 'src/views/shelf/TaskShelfPanel.vue',

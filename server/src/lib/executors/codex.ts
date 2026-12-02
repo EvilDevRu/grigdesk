@@ -1299,11 +1299,12 @@ export function codexDynamicToolResponse(value: unknown) {
  * отрезок его потока со своей лентой шагов, своим счётчиком токенов и своим итогом.
  */
 export function openCodexSession({
-  config, env, cwd, extraDirs = [], model, effort, sessionId, compactWindow,
+  config, env, cwd, extraDirs = [], model, effort, sessionId, compactWindow, systemInstructions,
   providerSettings, nativeSettings, log, hooks = {}, tokenInfoReader = readCodexThreadTokenInfo, workTools,
   workspaceAccess, permissionMode, modeSelection, preparedRuntime, runtimeProfileFingerprint,
 }: {
   config: CodexConfig;
+  systemInstructions?: string;
   env?: NodeJS.ProcessEnv;
   cwd?: string;
   extraDirs?: readonly string[];
@@ -2551,6 +2552,7 @@ export function openCodexSession({
     const dynamicTools = codexDynamicTools(workTools?.descriptors || []);
     const common = {
       ...(model && { model }),
+      ...(systemInstructions ? { developerInstructions: systemInstructions } : {}),
       cwd,
       approvalPolicy,
       approvalsReviewer,
@@ -2853,13 +2855,14 @@ export function openCodexSession({
  * Остаётся для исполнителей и путей, где живая сессия не нужна или отключена.
  */
 export async function runCodexAppServer({
-  config, env, message, cwd, extraDirs = [], model, effort, sessionId, compactWindow,
+  config, env, message, cwd, extraDirs = [], model, effort, sessionId, compactWindow, systemInstructions,
   providerSettings, nativeSettings, signal, onProgress, onStep, tokenInfoReader = readCodexThreadTokenInfo,
   workTools, workspaceAccess, onPermission, log, onSessionCreated,
   onInTurnReady, onInTurnAvailability, onInTurnReceipt, onAssistantMessage, onRunMetadata,
   onProviderUsage, permissionMode, modeSelection, preparedRuntime, runtimeProfileFingerprint,
 }: {
   config: CodexConfig;
+  systemInstructions?: string;
   env?: NodeJS.ProcessEnv;
   message?: unknown;
   cwd?: string;
@@ -2901,6 +2904,7 @@ export async function runCodexAppServer({
     effort,
     sessionId,
     compactWindow,
+    systemInstructions,
     providerSettings,
     nativeSettings,
     tokenInfoReader,
@@ -3262,6 +3266,7 @@ export default {
         supervised_db: Object.freeze(['list', 'schema']) }) }) : undefined;
   },
   id: 'codex',
+  acceptsSystemInstructions: true,
   accessProfiles: codexAccess,
   chatSpeed: {
     // Согласовано с SupportsSpeed, runnerOperations и PROFILE_SPEED_MODES фабрики.

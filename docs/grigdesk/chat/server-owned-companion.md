@@ -31,3 +31,7 @@
 `companionTurn` и его plan-only gate с проверкой exact worktree, серверный вердикт
 `speechSafe`, слой `companion` в UI-layers, `stores/companion.js`, `features/companion/`,
 `shared/companion-run.js`, `lib/companionSettings.ts` и настройки устройства.
+
+Чат маршрутов использует тот же серверный lock и адресную доставку. Назначение
+`route-editor` относится к профилю. Он открывается из «Маршрутов» и исключён из
+общего каталога чатов. [Контракт маршрутов](../pipeline/route-management.md).

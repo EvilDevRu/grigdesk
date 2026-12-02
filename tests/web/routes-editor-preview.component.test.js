@@ -29,31 +29,38 @@ test('RE-G3-01: preview показывает точный текст, блоки
     assert.match(wrapper.text(), /устарел/i);
   });
 
-test('RE-G3-01: правка во время запроса не выдаёт старый preview за новую ревизию',
-  async () => {
-    const { createPinia, setActivePinia } = await import(
-      '../../web/node_modules/pinia/dist/pinia.mjs'
-    );
-    const actions = await compileModule(webFile('src/actions/routes/index.ts'));
-    assert.equal(typeof actions.previewRoutePrompt, 'function');
-    setActivePinia(createPinia());
-    const store = actions.useRoutesStore();
-    const draft = makeDraft();
-    store.opened = { profile: 'sample', draftId: draft.id, readOnly: false };
-    store.serverSnapshot = structuredClone(draft);
-    store.localDocument = structuredClone(draft);
-    let complete;
-    actions.configureRoutesRuntime(store, { api: {
-      previewDraft: async () => new Promise((resolve) => { complete = resolve; }),
-    } });
-    const pending = actions.previewRoutePrompt({ scope: 'route', routeId: 'quick',
-      nodeId: 'build', context: { task: { kind: 'audit' } } });
-    actions.applyLocalChange((local) => { local.title = 'Новее запроса'; });
-    complete({ draftRevision: 1, text: 'Старый точный текст',
-      includedBlocks: [], excludedBlocks: [], issues: [] });
-    await pending;
-    assert.equal(store.promptPreview.result.text, 'Старый точный текст');
-    assert.equal(store.promptPreview.draftRevision, 1);
-    assert.equal(store.promptPreview.stale, true);
-    actions.cancelDraftSave();
+test('Предпросмотр вызывает рендер точного опубликованного каталога', async () => {
+  const { createPinia, setActivePinia } = await import('../../web/node_modules/pinia/dist/pinia.mjs');
+  const actions = await compileModule(webFile('src/actions/routes/index.ts'));
+
+  setActivePinia(createPinia());
+  const store = actions.useRoutesStore();
+  const catalogHash = 'a'.repeat(64);
+  const calls = [];
+
+  store.opened = {
+    profile: 'sample',
+    catalogHash,
+    readOnly: true,
+  };
+  store.serverSnapshot = makeDraft();
+  actions.configureRoutesRuntime(store, {
+    api: {
+      async previewDraft(...args) {
+        calls.push(args);
+
+        return { draftRevision: 1, text: 'Инструкция каталога' };
+      },
+    },
   });
+  await actions.previewRoutePrompt({
+    scope: 'route',
+    routeId: 'quick',
+    nodeId: 'build',
+    context: {},
+  });
+
+  assert.equal(calls[0][1], catalogHash);
+  assert.equal(calls[0][3], true);
+  assert.equal(store.promptPreview.result.text, 'Инструкция каталога');
+});

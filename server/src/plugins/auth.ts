@@ -12,6 +12,7 @@ import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import type { AuthStore } from '../lib/authStore.ts';
+import { allowsRouteAuthoring, routePermissionScope } from '../lib/chat/routeAuthoringToken.ts';
 import { deviceOf } from '../lib/clientAccess/principal.ts';
 
 export interface AuthPluginOptions {
@@ -239,6 +240,8 @@ async function authPlugin(fastify: FastifyInstance, opts: AuthPluginOptions): Pr
   // вправе назначать только process-local internal caller.
   fastify.decorateRequest('authKind', null);
   fastify.decorateRequest('authPrincipal', null);
+  fastify.decorateRequest('routeAuthoring', false);
+  fastify.decorateRequest('routePermissionChat', null);
 
   fastify.addHook('onRequest', async (request, reply) => {
     // Решение принимаем по МАТЧЕННОМУ РОУТУ, а НЕ по `request.raw.url`.
@@ -292,6 +295,17 @@ async function authPlugin(fastify: FastifyInstance, opts: AuthPluginOptions): Pr
       return sessionOnlyGate(request, reply, routeUrl, opts);
     }
 
+    if (internalToken && request.method === 'POST' && routeUrl === '/api/chat/permission-request') {
+      const scope = routePermissionScope(internalToken, request.headers['x-grigdesk-internal']);
+
+      if (scope) {
+        request.authKind = 'internal';
+        request.routePermissionChat = scope;
+
+        return;
+      }
+    }
+
     // Локальные CLI-потребители (bin/tracker, ship-этап фабрики, скиллы): токен из файла 0600
     // в .state — прочитать его может только владелец машины, которому и так принадлежит
     // всё содержимое .state. Cookie у CLI нет, а публиковать PR/комментарии он обязан.
@@ -299,6 +313,14 @@ async function authPlugin(fastify: FastifyInstance, opts: AuthPluginOptions): Pr
       request.authKind = 'cli';
 
       return sessionOnlyGate(request, reply, routeUrl, opts);
+    }
+
+    if (internalToken && allowsRouteAuthoring(internalToken, request.method, routeUrl,
+      (request.params as { profile?: string } | undefined)?.profile, request.headers['x-grigdesk-token'])) {
+      request.authKind = 'cli';
+      request.routeAuthoring = true;
+
+      return;
     }
 
     // 401 и на upgrade вебсокета тоже: хуки Fastify выполняются и для WS-роутов,

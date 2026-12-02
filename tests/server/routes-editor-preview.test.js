@@ -131,6 +131,23 @@ test('RE-C5-01: preview черновика побайтово совпадает
   assert.deepEqual(preview.json().excludedBlocks, []);
   assert.deepEqual(preview.json().issues, []);
   assert.equal(preview.json().text.includes('attemptId'), false);
+
+  const store = new RoutesStore({ baseDir: config.routesDir });
+  const { catalogHash } = await store.readCurrent('sample');
+  const immutable = await app.inject({
+    method: 'POST',
+    url: `/api/routes/sample/editor/catalog/${catalogHash}/preview`,
+    payload: {
+      expectedRevision: 1,
+      scope: 'route',
+      routeId: 'quick',
+      nodeId: 'build',
+      context,
+    },
+  });
+
+  assert.equal(immutable.statusCode, 200, immutable.body);
+  assert.deepEqual(immutable.json(), preview.json());
 });
 
 test('RE-C5-02: условия различают false, 0, null, отсутствующее поле и scalar', () => {

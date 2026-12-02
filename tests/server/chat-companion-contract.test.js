@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
+import { allowsRouteAuthoring, routePermissionScope } from '../../server/src/lib/chat/routeAuthoringToken.ts';
 import chatModule from '../../server/src/modules/chat/index.ts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -18,12 +19,18 @@ function deferred() {
   return { promise, resolve };
 }
 
+/**
+ * Создаёт изолированный чат с тестовыми реестром задач и каталогом моделей.
+ * Профильный контекст подключается лишь в сценарии маршрутов.
+ */
 async function apiFixture(t, {
   ticket = null,
   telegramDiscussion = null,
   workProject = null,
+  routeConfig = {},
 } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-companion-mode-'));
+
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const worktree = path.join(root, 'task-worktree');
   await fs.mkdir(worktree, { recursive: true });
@@ -58,10 +65,13 @@ async function apiFixture(t, {
     rootDir: root,
     factoryHome: root,
     port: 18140,
+    ...routeConfig,
     ...(ticket ? { ticketsDir } : {}),
   };
+
   await app.register(chatModule, {
     config,
+    internalToken: 'тестовый секрет чата',
     factoryState: {
       async readRegistry(id) {
         if (!sandboxTasks.has(String(id))) throw new Error('task registry missing');
@@ -162,11 +172,16 @@ async function apiFixture(t, {
   };
 }
 
-async function saveCompanion(app, { taskId = null, provider = 'claude' } = {}) {
+/**
+ * Получает server-owned identity и сохраняет модель как браузер перед первым ходом.
+ * Запись перечитывается, чтобы использовать подтверждённую ревизию.
+ */
+async function saveCompanion(app, { taskId = null, provider = 'claude', profile = null } = {}) {
   const ensured = await app.inject({
     method: 'POST',
     url: '/api/chat/store/ensure',
-    payload: { purpose: 'companion', ...(taskId ? { taskId } : {}) },
+    payload: profile ? { purpose: 'route-editor', profile }
+      : { purpose: 'companion', ...(taskId ? { taskId } : {}) },
   });
   assert.equal(ensured.statusCode, 200, ensured.body);
   const chat = ensured.json().chat;
@@ -328,4 +343,76 @@ test('COMP-ENSURE-06: DELETE не удаляет identity, пока принят
     method: 'GET', url: `/api/chat/store/chat/${chat.id}`,
   });
   assert.equal(after.statusCode, 200, after.body);
+});
+
+test('Чат маршрутов принадлежит одному профилю и скрыт из общего каталога', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-route-profile-'));
+
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+
+  const profilesDir = path.join(root, 'profiles');
+  const profileDir = path.join(profilesDir, 'sample');
+
+  await fs.mkdir(profileDir, { recursive: true });
+  await fs.writeFile(path.join(profileDir, 'graph.json'), '{}');
+  await fs.writeFile(path.join(profileDir, 'profile.sh'), 'PROFILE_TRIAGE_ROUTES="normal:light=quick"\n');
+
+  const fixture = await apiFixture(t, {
+    workProject: 'sample',
+    routeConfig: {
+      profilesDir,
+      routesDir: path.join(root, 'routes'),
+      routesAuthoringDir: path.join(root, 'authoring'),
+      factoryBin: path.resolve('bin/factory'),
+    },
+  });
+  const { app } = fixture;
+  const executor = fixture.setExecutor('claude');
+
+  executor.acceptsSystemInstructions = true;
+
+  const routeChat = await saveCompanion(app, { profile: 'sample' });
+  const same = await saveCompanion(app, { profile: 'sample' });
+
+  assert.equal(same.id, routeChat.id);
+  assert.equal(same.logicalIdentity, 'route-editor:sample');
+
+  for (const url of ['/api/chat/store', '/api/chat/store/list', '/api/chat/store/list?page=1',
+    '/api/chat/store/search?q=sample']) {
+    const listing = await app.inject({ method: 'GET', url });
+
+    assert.equal(listing.statusCode, 200, listing.body);
+    assert.equal(listing.body.includes(routeChat.id), false);
+  }
+
+  const wrong = await app.inject({
+    method: 'POST',
+    url: '/api/tasks/44/chat',
+    payload: turnPayload(routeChat),
+  });
+  const turn = await app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: turnPayload(routeChat),
+  });
+
+  assert.equal(wrong.statusCode, 409);
+  assert.equal(turn.statusCode, 200, turn.body);
+  assert.equal(fixture.runs.length, 1);
+
+  const input = fixture.runs[0].options;
+  const token = input.env.GRIGDESK_CLI_TOKEN;
+  const secret = 'тестовый секрет чата';
+
+  const permissionToken = input.mcpConfig.mcpServers['grigdesk-perm'].env.GRIGDESK_INTERNAL;
+
+  assert.notEqual(permissionToken, secret);
+  assert.equal(routePermissionScope(secret, permissionToken), routeChat.id);
+  assert.match(input.systemInstructions, /никогда не активируй live-каталог/);
+  assert.match(input.message, /"mode":"profile-script"/);
+  assert.match(input.message, /"currentCatalogHash":null/);
+  assert.equal(allowsRouteAuthoring(secret, 'POST', '/api/routes/:profile/drafts', 'sample', token), true);
+  assert.equal(allowsRouteAuthoring(secret, 'POST', '/api/routes/:profile/drafts', 'other', token), false);
+  assert.equal(allowsRouteAuthoring(secret, 'POST', '/api/routes/:profile/drafts/:draftId/publish',
+    'sample', token), false);
 });

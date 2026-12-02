@@ -181,38 +181,3 @@ test('RE-G4-04: формат, лишние поля, traversal и большой
       payload: { title: 'Слишком большой файл', bundle: huge } });
     assert.equal(oversized.statusCode, 413);
   });
-
-test('RE-G4-05: совпавший routeId требует replace/rename, cancel не пишет revision',
-  async (t) => {
-    const { app, draft } = await fixture(t);
-    const exported = await app.inject({ method: 'GET',
-      url: `/api/routes/sample/drafts/${draft.id}/transfer?routeId=quick` });
-    assert.equal(exported.statusCode, 200);
-    const bundle = exported.json();
-    bundle.content.routes.quick.prompts['prompts/build.base.md'] = 'Новая инструкция.\n';
-    const url = `/api/routes/sample/drafts/${draft.id}/import`;
-    const collision = await app.inject({ method: 'POST', url,
-      payload: { expectedRevision: 1, bundle, collision: 'require-choice' } });
-    assert.equal(collision.statusCode, 409);
-    const cancelled = await app.inject({ method: 'POST', url,
-      payload: { expectedRevision: 1, bundle, collision: 'cancel' } });
-    assert.equal(cancelled.statusCode, 200);
-    assert.equal(cancelled.json().cancelled, true);
-    assert.equal(cancelled.json().draft.revision, 1);
-    const afterCancel = await app.inject({ method: 'GET',
-      url: `/api/routes/sample/drafts/${draft.id}` });
-    assert.equal(afterCancel.json().revision, 1);
-
-    const replaced = await app.inject({ method: 'POST', url,
-      payload: { expectedRevision: 1, bundle, collision: 'replace' } });
-    assert.equal(replaced.statusCode, 200);
-    assert.equal(replaced.json().draft.revision, 2);
-    assert.equal(replaced.json().draft.routes.quick.prompts['prompts/build.base.md'],
-      'Новая инструкция.\n');
-    const renamed = await app.inject({ method: 'POST', url,
-      payload: { expectedRevision: 2, bundle, collision: 'rename', newRouteId: 'imported' } });
-    assert.equal(renamed.statusCode, 200);
-    assert.equal(renamed.json().draft.revision, 3);
-    assert.equal(renamed.json().draft.routes.imported.route.id, 'imported');
-    assert.equal(renamed.json().draft.routes.quick.route.id, 'quick');
-  });

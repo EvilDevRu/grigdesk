@@ -1698,6 +1698,7 @@ function claudeConfigDir() {
 
 export default {
   id: 'claude',
+  acceptsSystemInstructions: true,
   accessProfiles: claudeAccess,
   usageRequiresRuntime: false,
   chatSpeed: {
@@ -2158,7 +2159,7 @@ export default {
    * Возвращает { reply, sessionId, contextTokens, cost, actualModel, steps } или бросает Error.
    */
   run({
-    config, env, message, cwd, extraDirs = [], model, effort, sessionId, permissionMode,
+    config, env, message, cwd, extraDirs = [], model, effort, sessionId, permissionMode, systemInstructions,
     mcpConfig, permissionPromptTool, providerSettings, nativeSettings, log, onProgress, onStep, signal,
     workspaceAccess, workTools, onSessionCreated, onRunMetadata, attachmentsDir, pluginDocsDirs = [],
     onInTurnReady, onInTurnAvailability, onInTurnReceipt, onAssistantMessage, onProviderUsage,
@@ -2166,6 +2167,7 @@ export default {
     config: ClaudeConfig;
     env?: NodeJS.ProcessEnv;
     message?: string;
+    systemInstructions?: string;
     cwd?: string;
     extraDirs?: readonly string[];
     attachmentsDir?: string;
@@ -2198,6 +2200,11 @@ export default {
       '--verbose',
       '--permission-mode', permissionMode || 'default',
     ];
+
+    if (systemInstructions) {
+      args.push('--append-system-prompt', systemInstructions);
+    }
+
     const scoped = workspaceAccess && typeof workspaceAccess === 'object';
     const readableRoots: readonly string[] = scoped
       ? [...new Set((workspaceAccess?.readableRoots || []).map(String))]

@@ -244,6 +244,7 @@ export interface ExecutorAuth {
 // Общая часть запуска: её используют и чат, и арбитр. Дополнительные каналы
 // взаимодействия описывает вызывающая подсистема, а не имя конкретного провайдера.
 export interface ExecutorRunInput {
+  systemInstructions?: string;
   userMessage?: string;
   config: Partial<GrigDeskConfig>;
   message?: string;
@@ -359,6 +360,7 @@ export interface PermissionModeContext {
 }
 
 export interface ExecutorAdapter {
+  acceptsSystemInstructions?: boolean;
   writeAdditionalFolders?: (settings: Record<string, unknown>) => boolean;
   chatAccess?: (input: { cwd: string; model: string; settings?: Record<string, unknown> }) =>
     Promise<import('../../../../shared/chat/chatAccess.ts').ExecutorChatAccess>;

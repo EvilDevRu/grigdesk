@@ -70,7 +70,8 @@ const { dockCapable } = useDockViewport();
 const visibleChatId = computed(() => {
   const id = activeId.value;
 
-  if (!chat.loaded || !id || !chat.openedChatIds?.includes(id)) {
+  if (!chat.loaded || !id || !chat.openedChatIds?.includes(id)
+    || chat.session(id)?.purpose === 'route-editor') {
     return null;
   }
 

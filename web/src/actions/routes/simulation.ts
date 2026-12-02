@@ -12,7 +12,6 @@ import { uiLocalePort } from '../../shared/uiLocalePort.ts';
 const t = localeTranslator(uiLocalePort);
 
 
-/** Создаёт локальный курсор только от сохранённой ревизии полного каталога. */
 /**
  * Создаёт пробный проход по маршруту или bootstrap.
  * Симуляция читает снимок каталога и не выполняет агентские команды.
@@ -26,8 +25,7 @@ export function startRouteSimulation(
 
   store.simulationError = '';
 
-  if (!store.opened?.draftId || !draft || store.dirty || store.saving || store.conflict
-    || store.jsonBuffer?.dirty) {
+  if (!store.opened || !draft) {
     store.simulationError = t('core.routeSnachalaSohraniteChernovikI');
 
     return;
@@ -66,7 +64,6 @@ export function startRouteSimulation(
       rewinds: {}
     },
     draftRevision: draft.revision,
-    generation: store.editGeneration,
     stepIndex: 1,
     pinned,
     loopMaxRounds: rounds,
@@ -78,7 +75,6 @@ export function startRouteSimulation(
   };
 }
 
-/** Отправляет одно наблюдение движку и не продвигает устаревший сценарий. */
 /**
  * Передаёт наблюдаемый исход и получает следующий шаг пробного прохода.
  * Симуляция читает снимок каталога и не выполняет агентские команды.
@@ -87,8 +83,9 @@ export async function stepRouteSimulation(observation: RouteSimulationObservatio
   const store = useRoutesStore();
   const state = store.simulation;
   const opened = store.opened;
+  const id = opened?.draftId ?? opened?.catalogHash;
 
-  if (!state || !opened?.draftId || state.busy) {
+  if (!state || !opened || !id || state.busy) {
     return;
   }
   if (state.cursor.terminal) {
@@ -104,9 +101,7 @@ export async function stepRouteSimulation(observation: RouteSimulationObservatio
 
     return;
   }
-  if (state.stale || state.generation !== store.editGeneration
-    || state.draftRevision !== store.serverSnapshot?.revision
-    || store.dirty || store.saving || store.conflict || store.jsonBuffer?.dirty) {
+  if (state.stale || state.draftRevision !== store.serverSnapshot?.revision) {
     state.stale = true;
     state.error = t('core.routeChernovikIzmenilsyaNachniteStsenariy');
 
@@ -114,13 +109,12 @@ export async function stepRouteSimulation(observation: RouteSimulationObservatio
   }
 
   const runtime = runtimeOf(store);
-  const identity = runtime.openRequest;
 
   state.busy = true;
   state.error = '';
 
   try {
-    const result = await runtime.api.stepDraftSimulation(opened.profile, opened.draftId, {
+    const result = await runtime.api.stepDraftSimulation(opened.profile, id, {
       expectedRevision: state.draftRevision,
       cursor: state.cursor,
       counters: state.counters,
@@ -128,13 +122,12 @@ export async function stepRouteSimulation(observation: RouteSimulationObservatio
       pinned: state.pinned,
       stepIndex: state.stepIndex,
       ...(state.loopMaxRounds === null ? {} : { loopMaxRounds: state.loopMaxRounds }),
-    });
+    }, Boolean(opened.catalogHash));
 
-    if (identity !== runtime.openRequest || store.simulation !== state) {
+    if (store.opened !== opened || store.simulation !== state) {
       return;
     }
-    if (state.generation !== store.editGeneration
-      || state.draftRevision !== store.serverSnapshot?.revision) {
+    if (result.draftRevision !== state.draftRevision) {
       state.stale = true;
 
       return;
@@ -154,17 +147,16 @@ export async function stepRouteSimulation(observation: RouteSimulationObservatio
     state.pendingHuman = result.requiresHuman ? observation : null;
     state.stepIndex += 1;
   } catch (error) {
-    if (identity === runtime.openRequest && store.simulation === state) {
+    if (store.opened === opened && store.simulation === state) {
       state.error = failureText(error, t('core.routeNeUdalosVypolnitProbnyy'));
     }
   } finally {
-    if (identity === runtime.openRequest && store.simulation === state) {
+    if (store.opened === opened && store.simulation === state) {
       state.busy = false;
     }
   }
 }
 
-/** Продолжает только ожидающее явного выбора ветвление. */
 /**
  * Продолжает остановленную на решении человека симуляцию.
  * Симуляция читает снимок каталога и не выполняет агентские команды.
@@ -177,15 +169,4 @@ export async function approveRouteSimulation(): Promise<void> {
   }
 
   await stepRouteSimulation({ ...observation, humanApproved: true });
-}
-
-/**
- * Удаляет локальное состояние и ошибку пробного прохода.
- * Симуляция читает снимок каталога и не выполняет агентские команды.
- */
-export function resetRouteSimulation(): void {
-  const store = useRoutesStore();
-
-  store.simulation = null;
-  store.simulationError = '';
 }

@@ -595,6 +595,7 @@ test('ROUTES-API-14: скрипт публикации получает путь
   assert.equal(validated.json().result.file, expected);
   assert.deepEqual(validated.json().result.names, [
     'RoutesStore',
+    'readRouteAuthoringSnapshot',
     'validateBootstrap',
     'validateCatalog',
     'validatePromptFiles',

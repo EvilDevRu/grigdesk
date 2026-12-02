@@ -39,7 +39,11 @@ function fakeScheduler() {
   };
 }
 
-async function fixture(t, options = {}) {
+/**
+ * Поднимает только API маршрутов во временных каталогах и записывает SSE для проверок.
+ * Признак сессии окна задаётся в сценарии файловой публикации.
+ */
+async function fixture(t, { browserSession = false, ...options } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-routes-publication-api-'));
   const routesDir = path.join(root, 'routes');
   const authoringDir = path.join(root, 'authoring');
@@ -54,6 +58,13 @@ async function fixture(t, options = {}) {
   const store = new RoutesStore({ baseDir: routesDir });
   const events = [];
   const app = Fastify({ logger: false });
+
+  if (browserSession) {
+    app.addHook('onRequest', async (request) => {
+      request.authKind = 'session';
+    });
+  }
+
   app.decorate('sse', { broadcast: (name, payload) => events.push({ name, payload }) });
   await app.register(routesModule, {
     config: { routesDir, routesAuthoringDir: authoringDir, profilesDir },
@@ -373,3 +384,90 @@ test('RE-D6-05: status восстанавливает intent, onClose снима
     assert.equal(history.statusCode, 200);
     assert.equal(history.json().revisions.some((item) => item.catalogHash === toCatalogHash), true);
   });
+
+test('Файловый профиль публикует проверенный черновик и возвращает durable receipt', async (t) => {
+  const { app, store, profilesDir } = await fixture(t, { browserSession: true });
+  const routes = path.join(profilesDir, 'sample', 'routes');
+  const document = makeDraft();
+  const compile = new URL('../../server/src/modules/routes/publicationService.ts', import.meta.url).href;
+  const script = `
+import fs from 'node:fs/promises';
+import { pathToFileURL } from 'node:url';
+import { prepareDraftCatalog } from ${JSON.stringify(compile)};
+const draft = JSON.parse(await fs.readFile(new URL('./document.json', import.meta.url), 'utf8'));
+const { RoutesStore } = await import(pathToFileURL(process.env.GRIGDESK_ROUTES_KIT).href);
+if (process.argv.includes('--publish')) {
+  const baseDir = process.argv[process.argv.indexOf('--base-dir') + 1];
+  const store = new RoutesStore({ baseDir });
+  const prepared = await prepareDraftCatalog(store, draft);
+  await store.compareAndSwapCurrent(draft.profile, prepared.catalogHash);
+}
+console.log('{}');
+`;
+
+  await fs.writeFile(path.join(routes, 'publish.mjs'), script);
+  await fs.writeFile(path.join(routes, 'document.json'), JSON.stringify(document));
+
+  const saved = await app.inject({
+    method: 'POST',
+    url: '/api/routes/sample/drafts',
+    payload: {
+      kind: 'document',
+      title: 'Проверенный черновик',
+      baseCatalogHash: null,
+      baseSourceRevision: 0,
+      document: {
+        routes: document.routes,
+        bootstrap: document.bootstrap,
+        bootstrapPrompts: document.bootstrapPrompts,
+        provenance: {},
+        presentation: {},
+      },
+    },
+  });
+
+  assert.equal(saved.statusCode, 201, saved.body);
+
+  const draft = saved.json();
+  const url = `/api/routes/sample/drafts/${draft.id}/publish`;
+  const operationId = '12345678-1234-4321-8123-123456781234';
+  const payload = {
+    expectedRevision: draft.revision,
+    expectedCatalogHash: null,
+    expectedSourceRevision: 0,
+    sourceMode: 'profile-script',
+    operationId,
+  };
+
+  document.routes.quick.route.title = 'Файлы изменились';
+  await fs.writeFile(path.join(routes, 'document.json'), JSON.stringify(document));
+
+  const failed = await app.inject({
+    method: 'POST',
+    url,
+    payload,
+  });
+
+  assert.equal(failed.statusCode, 422, failed.body);
+  assert.equal(await store.readCurrent('sample'), null);
+  document.routes.quick.route.title = draft.routes.quick.route.title;
+  await fs.writeFile(path.join(routes, 'document.json'), JSON.stringify(document));
+
+  const response = await app.inject({
+    method: 'POST',
+    url,
+    payload,
+  });
+
+  assert.equal(response.statusCode, 200, response.body);
+
+  const receipt = await app.inject({
+    method: 'GET',
+    url: `/api/routes/sample/publications/${operationId}`,
+  });
+
+  assert.equal(receipt.statusCode, 200, receipt.body);
+  assert.equal(receipt.json().state, 'committed');
+  assert.equal(receipt.json().toCatalogHash, (await store.readCurrent('sample')).catalogHash);
+  assert.deepEqual(await store.readEditorSource('sample'), { mode: 'profile-script', revision: 0 });
+});

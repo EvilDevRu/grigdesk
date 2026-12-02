@@ -5,6 +5,8 @@
   routes editor <профиль>
   routes source <профиль> --mode <editor|profile-script> --yes
     --expected-source-revision <N> --expected-catalog-hash <hash|none>
+  routes revisions <профиль>
+  routes catalog <профиль> --hash <хеш>
   routes new <профиль> [--from <empty|catalog>] [--title <текст>]
   routes apply <профиль> --draft <id> --file <JSON> --expected-revision <N>
   routes validate <профиль> --draft <id> --expected-revision <N>

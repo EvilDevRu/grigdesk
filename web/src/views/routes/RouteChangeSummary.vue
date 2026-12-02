@@ -66,8 +66,6 @@ const nodeGroups = new Map<string, FieldGroup>([
   ['policy', 'rights'],
   ['fanout', 'rights'],
   ['retry', 'rights'],
-  ['on', 'transitions'],
-  ['onFailure', 'transitions'],
   ['label', 'name'],
   ['description', 'description'],
 ]);
@@ -125,6 +123,56 @@ function groupAt(path: string): FieldGroup | undefined {
 }
 
 /**
+ * Считает переходы по паре типа исхода и его имени, сохраняя идентичность этапа.
+ * Сводка показывает числа добавленных, удалённых и изменённых переходов.
+ */
+function transitionDetails(name: string, before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined): ChangeLine[] {
+  const counts = {
+    added: 0,
+    removed: 0,
+    changed: 0,
+  };
+
+  for (const field of ['on', 'onFailure']) {
+    const oldEdges = recordOrEmpty(before?.[field]);
+    const newEdges = recordOrEmpty(after?.[field]);
+
+    for (const key of new Set([...Object.keys(oldEdges), ...Object.keys(newEdges)])) {
+      const oldEdge = oldEdges[key] ?? null;
+      const newEdge = newEdges[key] ?? null;
+
+      if (canonicalJson(oldEdge) !== canonicalJson(newEdge)) {
+        counts[oldEdge === null ? 'added' : newEdge === null ? 'removed' : 'changed'] += 1;
+      }
+    }
+  }
+
+  const details: ChangeLine[] = [];
+
+  if (counts.added) {
+    details.push({
+      kind: 'added',
+      text: t('core.routeTransitionsAdded', { stage: name, count: counts.added }),
+    });
+  }
+  if (counts.removed) {
+    details.push({
+      kind: 'removed',
+      text: t('core.routeTransitionsRemoved', { stage: name, count: counts.removed }),
+    });
+  }
+  if (counts.changed) {
+    details.push({
+      kind: 'changed',
+      text: t('core.routeTransitionsChanged', { stage: name, count: counts.changed }),
+    });
+  }
+
+  return details;
+}
+
+/**
  * Сравнивает этапы по ID, потому что серверный diff массивов сравнивает позиции.
  * Вставка между двумя этапами не превращает сместившиеся позиции в лишние изменения.
  */
@@ -138,9 +186,12 @@ function stageDetails(before: Map<string, Record<string, unknown>>,
 
     if (!previous) {
       details.push({ kind: 'added', text: t('core.routePublishStageAdded', { stage: name }) });
+      details.push(...transitionDetails(name, undefined, stage));
 
       continue;
     }
+
+    details.push(...transitionDetails(name, previous, stage));
 
     const groups = new Set<FieldGroup>();
 
@@ -179,6 +230,7 @@ function stageDetails(before: Map<string, Record<string, unknown>>,
       const name = typeof stage.label === 'string' && stage.label || id;
 
       details.push({ kind: 'removed', text: t('core.routePublishStageRemoved', { stage: name }) });
+      details.push(...transitionDetails(name, stage, undefined));
     }
   }
 

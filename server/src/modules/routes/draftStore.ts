@@ -43,6 +43,7 @@ export interface DraftCreateInput {
   baseCatalogHash: string | null;
   baseSourceRevision: number;
   document: RouteDraftContent;
+  reuseOpen?: boolean;
 }
 
 export interface DraftPatchInput {
@@ -295,7 +296,16 @@ export class DraftStore {
       publication: null,
     });
 
-    await this.routesStore.withProfileMutation(profile, async () => {
+    return this.routesStore.withProfileMutation(profile, async () => {
+      if (input.reuseOpen) {
+        const { drafts } = await this.list(profile);
+        const latest = drafts[0];
+
+        if (latest?.state === 'editing') {
+          return this.read(profile, latest.id);
+        }
+      }
+
       const directory = await this._draftsDirectory(profile, true);
       if (!directory) {
         throw storeError('routes_authoring_unavailable', 'Каталог черновиков не создан');
@@ -310,9 +320,9 @@ export class DraftStore {
         }
       }
       await this._writeDraft(directory, draft);
-    });
 
-    return draft;
+      return draft;
+    });
   }
 
   /**
@@ -382,46 +392,6 @@ export class DraftStore {
       if (!directory) {
         throw storeError('routes_authoring_unavailable', 'Каталог черновиков исчез');
       }
-      await this._writeDraft(directory, changed);
-      return changed;
-    });
-  }
-
-  /** Записывает целый результат rebase и новое основание одной ревизией под общим lock. */
-  async rebase(profile: string, id: string, input: {
-    expectedRevision: number;
-    expectedBaseCatalogHash: string | null;
-    expectedCatalogHash: string;
-    document: RouteDraftContent;
-  }): Promise<RouteDraft> {
-    return this.routesStore.withProfileMutation(profile, async () => {
-      const current = await this.read(profile, id);
-      if (current.state !== 'editing') {
-        throw storeError('routes_draft_closed', 'Черновик закрыт');
-      }
-      if (current.revision !== input.expectedRevision
-        || current.baseCatalogHash !== input.expectedBaseCatalogHash) {
-        throw storeError('routes_draft_conflict', 'Черновик изменился перед переносом', {
-          currentRevision: current.revision,
-        });
-      }
-      const pointer = await this.routesStore.readCurrent(profile);
-      if (pointer?.catalogHash !== input.expectedCatalogHash) {
-        throw storeError('routes_catalog_conflict', 'Каталог изменился перед переносом', {
-          currentCatalogHash: pointer?.catalogHash ?? null,
-        });
-      }
-      const source = await this.routesStore.readEditorSource(profile);
-      const changed = validateDraftShape({
-        ...current,
-        ...structuredClone(input.document),
-        revision: current.revision + 1,
-        baseCatalogHash: input.expectedCatalogHash,
-        baseSourceRevision: source.revision,
-        updatedAt: this.now(),
-      });
-      const directory = await this._draftsDirectory(profile, false);
-      if (!directory) throw storeError('routes_authoring_unavailable', 'Каталог черновиков исчез');
       await this._writeDraft(directory, changed);
       return changed;
     });

@@ -83,7 +83,7 @@ function assertBody(
  * хранилища (traversal отсекается), путь внутри профиля фиксирован — из запроса
  * не приходит ни одного компонента пути и ни одного аргумента команды.
  */
-async function profilePublishScript(
+export async function profilePublishScript(
   profilesDir: string | null,
   profile: string,
 ): Promise<string | null> {
@@ -93,6 +93,56 @@ async function profilePublishScript(
   const info = await fs.lstat(script).catch(() => null);
   if (!info || info.isSymbolicLink() || !info.isFile()) return null;
   return script;
+}
+
+/**
+ * Проверяет и собирает профиль в изолированном store. Рабочий current остаётся за CAS публикации.
+ * Скрипт получает тот же runtime и набор схем, что при штатной пересборке профиля.
+ */
+export async function buildProfileScriptCatalog(profile: string, profilesDir: string,
+  store: RoutesStore): Promise<string> {
+  const script = await profilePublishScript(profilesDir, profile);
+
+  if (!script) {
+    throw new RoutesEditorStoreError('routes_profile_unavailable', 'У профиля нет publish.mjs');
+  }
+
+  for (const args of [['--validate'], ['--publish', '--base-dir', store.baseDir,
+    '--expected-catalog-hash', 'null']]) {
+    try {
+      const { stdout } = await runScript(nodeExecutable(), [script, ...args], {
+        cwd: path.join(profilesDir, profile),
+        env: { ...process.env, [ROUTES_KIT_ENV]: helperModule(ROUTES_KIT_HELPER) },
+        timeout: PUBLISH_TIMEOUT_MS,
+        maxBuffer: PUBLISH_MAX_OUTPUT,
+      });
+
+      JSON.parse(stdout);
+    } catch (error) {
+      const failure = error as { stderr?: string; message?: string };
+      const message = lastMeaningfulLine(failure.stderr || failure.message) || 'Ошибка скрипта профиля';
+
+      throw new RoutesEditorStoreError('routes_validation_failed', message, {
+        issues: [{
+          severity: 'error',
+          scope: 'profile',
+          code: 'profile_script',
+          path: '/profile/routes/publish.mjs',
+          message,
+          routeId: null,
+          nodeId: null,
+        }],
+      });
+    }
+  }
+
+  const current = await store.readCurrent(profile);
+
+  if (!current) {
+    throw new RoutesEditorStoreError('routes_validation_failed', 'Скрипт не собрал проверочный каталог.');
+  }
+
+  return current.catalogHash;
 }
 
 function lastMeaningfulLine(text: unknown): string {

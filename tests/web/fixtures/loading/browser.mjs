@@ -167,7 +167,6 @@ export async function startLoadingBrowser(t, { additionalMocks = {}, entry = '',
             requests.push(`${request.method()} ${url.pathname}${url.search}`);
 
             if (request.method() === 'GET' && (spec?.endpoint?.test(url.pathname + url.search)
-                || (spec?.port === 'routes-policy' && url.pathname === '/api/fixture/effective-policy')
                 || (spec?.port === 'setup' && url.pathname === '/api/fixture/setup'))) {
                 return held.promise.then(() => route.fulfill({ json: spec.response }));
             }

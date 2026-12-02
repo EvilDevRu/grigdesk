@@ -123,33 +123,6 @@ test('Qwen публикует bundles, Markdown и ссылки из общег�
   assert.deepEqual((await qwen.commands({})).map((entry) => entry.cmd), ['/explicit', '/flat', '/linked']);
 });
 
-test('Источник grigdesk-connect-project распознаётся меню без запуска сервера', async (t) => {
-  const f = await fixture(t);
-  const source = new URL('../../tools/skills/grigdesk-connect-project/SKILL.md', import.meta.url);
-  const text = await fs.readFile(source, 'utf8');
-  const header = text.match(/^---\n([\s\S]*?)\n---\n/);
-
-  assert.ok(header, 'Нужен YAML frontmatter');
-
-  const metadata = parse(header[1]);
-
-  assert.equal(metadata.name, 'grigdesk-connect-project');
-  assert.equal(typeof metadata.description, 'string');
-  assert.match(metadata.description, /^[А-ЯЁ][^.?!\n]+\.$/u);
-  assert.ok(metadata.description.length <= 120, 'Описание должно помещаться в меню без обрезки');
-
-  const bundle = path.join(f.skills, 'grigdesk-connect-project');
-
-  await fs.mkdir(bundle);
-  await fs.copyFile(source, path.join(bundle, 'SKILL.md'));
-
-  assert.deepEqual(await readHarnessSkillCommands({ home: f.home }), [{
-    cmd: '/grigdesk-connect-project',
-    desc: metadata.description.replace(/\s+/g, ' ').trim(),
-    run: 'prompt',
-    kind: 'skill',
-  }]);
-});
 
 test('GLM и DeepSeek читают общий home, обновляют каталог и не берут проектные навыки', async (t) => {
   const f = await fixture(t);

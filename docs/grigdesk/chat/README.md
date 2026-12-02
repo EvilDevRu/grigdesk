@@ -233,7 +233,7 @@
 - [Доступ и расписание в чате GLM: кнопка у скрепки, папки, инструменты Harness, поиск и проектные MCP](glm-chat-access.md)
 - [Навыки GLM: каталог пользователя и разрешённый загрузчик skill типом read](glm-skill-policy.md)
 - [Навыки GLM и DeepSeek в меню: общий каталог и обычный ход по /имени](harness-skill-menu.md)
-- [Встроенный grigdesk-connect-project: интервью, доставка в пакетах и проверка меню](grigdesk-connect-project-skill.md)
+- [Чат маршрутов: серверный контекст, область профиля и публикация](../pipeline/route-editor.md)
 - [Субагенты GLM: исследование наследования и пробелов прежнего корневого сторожа](glm-subagent-boundaries.md)
 - [Native-контракты делегирования GLM: child never, окончательный guard, каталог, страницы истории и remote owner](glm-delegation-contracts.md)
 - [MCP у GLM: готовность служебного сервера, выбор в чате и выдача для этапа](glm-mcp.md)

@@ -1516,7 +1516,9 @@ export const useChatStore = defineStore('chat', {
     // его в активные. Поэтому выбранный чат и поиск по id смотрят в оба списка;
     // принадлежность к архиву по-прежнему задаётся только самим списком.
     active(): ChatSession | null {
-      return this.session(this.activeId || '');
+      const session = this.session(this.activeId || '');
+
+      return session?.purpose === 'route-editor' ? null : session;
     },
     session(): (id: string) => ChatSession | null {
       return (id) => this._sessionsById.get(id) || this._archivedById.get(id) || null;
@@ -1564,8 +1566,8 @@ export const useChatStore = defineStore('chat', {
       void this.catalogMutationVersion;
 
       if (!this.pagingEnabled) {
-        return this.sessions.filter((chat) => chat.unread).length
-          + this.archived.filter((chat) => chat.unread).length;
+        return this.sessions.filter((chat) => chat.unread && chat.purpose !== 'route-editor').length
+          + this.archived.filter((chat) => chat.unread && chat.purpose !== 'route-editor').length;
       }
 
       let count = this.catalogSummary.unread;
@@ -1583,7 +1585,8 @@ export const useChatStore = defineStore('chat', {
     activeChatCount(): number {
       void this.catalogMutationVersion;
 
-      let count = this.pagingEnabled ? this.catalogSummary.active : this.sessions.length;
+      let count = this.pagingEnabled ? this.catalogSummary.active
+        : this.sessions.filter((chat) => chat.purpose !== 'route-editor').length;
 
       if (this.pagingEnabled) {
         for (const [id, base] of chatLoadRuntimeFor(this).counterEdits) {
@@ -1601,7 +1604,8 @@ export const useChatStore = defineStore('chat', {
     archivedChatCount(): number {
       void this.catalogMutationVersion;
 
-      let count = this.pagingEnabled ? this.catalogSummary.archived : this.archived.length;
+      let count = this.pagingEnabled ? this.catalogSummary.archived
+        : this.archived.filter((chat) => chat.purpose !== 'route-editor').length;
 
       if (this.pagingEnabled) {
         for (const [id, base] of chatLoadRuntimeFor(this).counterEdits) {
@@ -1617,7 +1621,7 @@ export const useChatStore = defineStore('chat', {
     waitingChats: (s) => new Set(Object.values(s.pending).map((p) => p.chatKey || '')),
     // Сколько чатов ждут меня — цифра для чипа в навигации и на кнопке чата.
     waitingCount(): number {
-      return this.waitingChats.size;
+      return [...this.waitingChats].filter((id) => this.session(id)?.purpose !== 'route-editor').length;
     },
     // Спрос, адресованный конкретному чату. Запрос без chatKey (старый сервер) показываем
     // в любом открытом чате — иначе он не показался бы нигде.
@@ -1714,7 +1718,8 @@ export const useChatStore = defineStore('chat', {
         };
       };
       const out: ChatListRow[] = [];
-      const all = showArchived ? (s.archived || []) : s.sessions;
+      const all = (showArchived ? (s.archived || []) : s.sessions)
+        .filter((chat) => chat.purpose !== 'route-editor');
       const page = s.catalogPages[chatPageKey(q, showArchived, filters)];
       const ids = new Set([...(page?.ids || []), ...(page?.overlayIds || [])]);
       const normalizedFilters = normalizeChatFilters(filters);
@@ -2190,7 +2195,7 @@ export const useChatStore = defineStore('chat', {
      * Сохраняем её до новой подтверждённой aggregate-базы после всех местных записей.
      */
     _noteCatalogEdit(id: string, creating = false) {
-      if (!this.pagingEnabled) {
+      if (!this.pagingEnabled || this._find(id)?.purpose === 'route-editor') {
         return;
       }
 
@@ -2970,7 +2975,7 @@ export const useChatStore = defineStore('chat', {
 
         this._movePageMembership(head.id, !!head.archived);
       }
-      if (!runtime.applyingPage) {
+      if (!runtime.applyingPage && head.purpose !== 'route-editor') {
         this._includeChatPage(head.id, local ? this.isArchived(head.id) : !!head.archived);
       }
       if (full || dirty) {
@@ -5207,7 +5212,7 @@ export const useChatStore = defineStore('chat', {
      * точкой в окне, где чат просто не открыт. Оповещение при этом остаётся.
      */
     _notifyReply(s: ChatSession, text: string, noticeKey = '', { markUnread = true } = {}) {
-      if (!s || this._visible(s.id)) {
+      if (!s || s.purpose === 'route-editor' || this._visible(s.id)) {
         return false;
       }
 
@@ -5237,7 +5242,7 @@ export const useChatStore = defineStore('chat', {
 
     /**
      * Создаёт локальный разговор с прежними настройками по умолчанию.
-     * Рабочая папка подтверждается отдельно; companion создаётся только сервером.
+     * Рабочая папка подтверждается отдельно. Чаты компаньона и маршрутов создаёт сервер.
      */
     newSession(opts: {
       explicitOpen?: boolean;
@@ -5248,8 +5253,8 @@ export const useChatStore = defineStore('chat', {
       sourceChatId?: string | null;
       draft?: string;
     } = {}) {
-      if (opts.purpose === 'companion') {
-        throw new Error(tr('core.coreCompanionChatSozdaetsyaTolko'));
+      if (opts.purpose === 'companion' || opts.purpose === 'route-editor') {
+        throw new Error(tr('core.chatServerOwnedCreation'));
       }
       if (!this.loaded) {
         return null;
@@ -6125,6 +6130,10 @@ export const useChatStore = defineStore('chat', {
         } catch { /* Повреждённая шапка требует обычной адресной сверки. */ }
       }
 
+      if (eventHead?.purpose === 'route-editor' && !local) {
+        return;
+      }
+
       if (eventHead?.id === id) {
         if (!this._applyChatHead(eventHead)) {
           return;
@@ -6401,7 +6410,8 @@ export const useChatStore = defineStore('chat', {
       previewCaches.get(toRaw(this))?.remove(id);
 
       if (this.activeId === id) {
-        this.activeId = this.sessions[0]?.id || this.archived[0]?.id || null;
+        this.activeId = this.sessions.find((chat) => chat.purpose !== 'route-editor')?.id
+          || this.archived.find((chat) => chat.purpose !== 'route-editor')?.id || null;
       }
     },
     /**
@@ -6695,7 +6705,8 @@ export const useChatStore = defineStore('chat', {
 
       try {
         j = decodeChatList(await api.post('/api/chat/store/changes', {
-          known: Object.fromEntries(runtime.versions),
+          known: Object.fromEntries([...runtime.versions]
+            .filter(([id]) => this._find(id)?.purpose !== 'route-editor')),
         }, {
           idleTimeoutMs: 30000,
           retry: false,
@@ -6962,7 +6973,8 @@ export const useChatStore = defineStore('chat', {
         && (!this.pagingEnabled || (!this.activeChatCount && !this.archivedChatCount))) {
         this.newSession({ explicitOpen: false });
       } else if (!this._find(this.activeId)) {
-        this.activeId = this.sessions[0]?.id || this.archived[0]?.id || null;
+        this.activeId = this.sessions.find((chat) => chat.purpose !== 'route-editor')?.id
+          || this.archived.find((chat) => chat.purpose !== 'route-editor')?.id || null;
       }
     },
     setSpeechSnapshot(payload: unknown) {
@@ -7035,7 +7047,7 @@ export const useChatStore = defineStore('chat', {
       this._persist();
     },
     setActive(id: string) {
-      if (this._get(id)) {
+      if (this._get(id) && this._get(id)?.purpose !== 'route-editor') {
         this.activeId = id;
         this._persist();
       }
@@ -7078,6 +7090,10 @@ export const useChatStore = defineStore('chat', {
         }
       }
 
+      if (this._find(id)?.purpose === 'route-editor') {
+        return false;
+      }
+
       this.selectChat(id);
       this.revealRequest = id;
 
@@ -7087,11 +7103,38 @@ export const useChatStore = defineStore('chat', {
       this.revealRequest = '';
     },
     /**
+     * Запрашивает одну серверную историю профиля и загружает её штатным путём чата.
+     * Выбор на странице «Чаты» остаётся независимым от раздела «Маршруты».
+     */
+    async ensureRouteChat(profile: string): Promise<string> {
+      await this.ensure();
+
+      const result = decodeChatEnvelope(await api.post('/api/chat/store/ensure', {
+        purpose: 'route-editor',
+        profile,
+      }));
+      const record = result.chat;
+
+      if (!record || record.purpose !== 'route-editor'
+        || record.logicalIdentity !== `route-editor:${profile}`) {
+        throw new Error(tr('core.chatHistoryWindowFailed'));
+      }
+      if (!this._find(record.id) || this.isArchived(record.id)) {
+        this._applyRemoteChat(record, false, { notifyReply: false });
+      }
+
+      await this.ensureChatMessages(record.id, { jumpToLatest: true });
+
+      return record.id;
+    },
+    /**
      * Явный выбор разрешает загрузку истории даже для восстановленного activeId.
      * Видимая поверхность присоединяется к одному адресному запросу.
      */
     selectChat(id: string) {
-      if (!this._find(id)) {
+      const session = this._find(id);
+
+      if (!session || session.purpose === 'route-editor') {
         return;
       }
 
@@ -7133,7 +7176,8 @@ export const useChatStore = defineStore('chat', {
       historyPersistenceFor(this).resetBase(id);
 
       if (this.activeId === id) {
-        this.activeId = this.sessions[0]?.id || this.archived[0]?.id || null;
+        this.activeId = this.sessions.find((chat) => chat.purpose !== 'route-editor')?.id
+          || this.archived.find((chat) => chat.purpose !== 'route-editor')?.id || null;
       }
 
       this._persist();
@@ -7559,11 +7603,17 @@ export const useChatStore = defineStore('chat', {
       if (resolved.model && s.effort && !(resolved.model.efforts || []).includes(s.effort)) {
         selectionStateFor(this).change(id, 'effort', before, { ...before, effort: '' }, modelGeneration);
         s.effort = '';
-        this.defEffort = '';
+
+        if (s.purpose !== 'route-editor') {
+          this.defEffort = '';
+        }
       }
 
-      this.defModel = s.model;
-      this.defModelRef = s.modelRef;
+      if (s.purpose !== 'route-editor') {
+        this.defModel = s.model;
+        this.defModelRef = s.modelRef;
+      }
+
       this._persist();
     },
     /**
@@ -7671,7 +7721,11 @@ export const useChatStore = defineStore('chat', {
 
       selectionStateFor(this).change(id, 'effort', s, { ...s, effort: e });
       s.effort = e;
-      this.defEffort = e;
+
+      if (s.purpose !== 'route-editor') {
+        this.defEffort = e;
+      }
+
       this._persist();
     },
     /**

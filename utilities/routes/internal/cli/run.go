@@ -23,7 +23,7 @@ type Command struct {
 
 var commands = []string{
 	"list", "show", "editor", "source", "new", "apply", "validate", "publish", "rollback",
-	"publications", "export", "import", "profile-config",
+	"publications", "export", "import", "profile-config", "revisions", "catalog",
 }
 
 // Run выбирает локальный результат либо один сценарий вызова API авторинга.
@@ -84,6 +84,14 @@ func (run invocation) execute(operation string, args []string) error {
 	switch operation {
 	case "list":
 		return run.show(http.MethodGet, run.base()+"/drafts", nil)
+	case "revisions":
+		return run.show(http.MethodGet, run.base()+"/revisions", nil)
+	case "catalog":
+		hash, err := run.flags.required("hash")
+		if err != nil || !hashPattern.MatchString(hash) {
+			return usage("нужен --hash <хеш ревизии>")
+		}
+		return run.show(http.MethodGet, run.base()+"/editor/catalog/"+hash, nil)
 	case "editor":
 		return run.show(http.MethodGet, run.base()+"/editor", nil)
 	case "show":

@@ -9,3 +9,4 @@ export {
   validateRoute,
 } from './schema.ts';
 export { RoutesStore } from './store.ts';
+export { readRouteAuthoringSnapshot } from './authoringSnapshot.ts';

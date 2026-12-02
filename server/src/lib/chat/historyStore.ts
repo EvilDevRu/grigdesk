@@ -62,6 +62,8 @@ export const WORKDIR_MEMORY_KEYS = [
 ];
 
 const COMPANION_PURPOSE = 'companion';
+export const ROUTE_CHAT_PURPOSE = 'route-editor';
+const ROUTE_CHAT_KEY = /^route-editor:([a-z0-9][a-z0-9_-]{0,40})$/u;
 const COMPANION_TASK_RE = /^[1-9][0-9]{0,18}$/;
 
 // Памятки об удалённых чатах живут в chats/deleted.json и переживают рестарт
@@ -187,6 +189,34 @@ function companionIdentity(chat: StoredChat | null | undefined): CompanionIdenti
   catch { return { valid: false, taskId: chat.taskId ?? null, key: '' }; }
   const key = companionLogicalIdentity(taskId);
   return { valid: chat.logicalIdentity === key, taskId, key };
+}
+
+/**
+ * Извлекает профиль из защищённой логической идентичности маршрутов.
+ * Чат с задачей или повреждённой идентичностью не получает профильную область.
+ */
+export function routeChatProfile(chat: StoredChat | null | undefined): string | null {
+  if (chat?.purpose !== ROUTE_CHAT_PURPOSE || chat.taskId || !chat.logicalIdentity) {
+    return null;
+  }
+
+  return ROUTE_CHAT_KEY.exec(chat.logicalIdentity)?.[1] ?? null;
+}
+
+/**
+ * Оба назначения используют одну блокировку, снимок истории и проверку перепривязки.
+ * Идентичность маршрутов хранит ID профиля в существующем ключе записи.
+ */
+function ownedIdentity(chat: StoredChat | null | undefined) {
+  if (chat?.purpose === ROUTE_CHAT_PURPOSE) {
+    return {
+      valid: Boolean(routeChatProfile(chat)),
+      taskId: null,
+      key: chat.logicalIdentity ?? '',
+    };
+  }
+
+  return companionIdentity(chat);
 }
 
 function conflictView(chat: StoredChat | null | undefined) {
@@ -866,7 +896,7 @@ export class ChatHistoryStore {
     await this.refreshHeads();
 
     this.webSnapshot ??= [...this.headCache.values()]
-      .flatMap((entry) => entry.web ? [entry.web] : []);
+      .flatMap((entry) => entry.web && entry.web.purpose !== ROUTE_CHAT_PURPOSE ? [entry.web] : []);
 
     return this.webSnapshot;
   }
@@ -922,7 +952,7 @@ export class ChatHistoryStore {
     let count = 0;
 
     for (const [file, head] of this.headCache) {
-      if (!head.web || !!head.web.archived !== archived) {
+      if (!head.web || head.web.purpose === ROUTE_CHAT_PURPOSE || !!head.web.archived !== archived) {
         continue;
       }
 
@@ -1336,7 +1366,8 @@ export class ChatHistoryStore {
       // companion нельзя удалить устаревшим снимком всего стора; для явного удаления
       // есть точечный DELETE.
       if (!preserveMissing && !seen.has(id)
-        && v.chat?.purpose !== COMPANION_PURPOSE && !v.chat?.workdirState) {
+        && v.chat?.purpose !== COMPANION_PURPOSE && v.chat?.purpose !== ROUTE_CHAT_PURPOSE
+        && !v.chat?.workdirState) {
         await this.remove(id);
       }
     }
@@ -1395,6 +1426,7 @@ export class ChatHistoryStore {
       // Companion-записи с identity-полями не проходят здесь: их ждёт прежний
       // identity gate с контрактным отказом chat_identity_rebind.
       const declaresIdentity = incoming.purpose === COMPANION_PURPOSE
+        || incoming.purpose === ROUTE_CHAT_PURPOSE
         || Object.hasOwn(incoming, 'logicalIdentity');
 
       if (!prev && !declaresIdentity && await this.isDeletedChat(incoming.id!)) {
@@ -1482,34 +1514,40 @@ export class ChatHistoryStore {
           throw new ChatHistoryError('chat_busy', 'Сначала дождитесь переноса разговора.');
         }
 
-        const previousIdentity = companionIdentity(prev?.chat);
-        let identity: CompanionIdentity | null = null;
+        const previousIdentity = ownedIdentity(prev?.chat);
+        let identity = previousIdentity;
+
         if (serverIdentity) {
-          let taskId: string | null;
-          try { taskId = normalizeCompanionTaskId(chat.taskId); } catch { throw rebindError(); }
-          const expected = companionLogicalIdentity(taskId);
-          if (chat.purpose !== COMPANION_PURPOSE || serverIdentity !== expected) throw rebindError();
-          identity = { valid: true, taskId, key: expected };
-        } else if (prev?.chat?.purpose === COMPANION_PURPOSE) {
-          if (!previousIdentity?.valid) throw identityConflict([prev.chat]);
-          if (Object.hasOwn(chat, 'purpose') && chat.purpose !== COMPANION_PURPOSE) throw rebindError();
-          if (Object.hasOwn(chat, 'taskId')) {
-            let taskId: string | null;
-            try { taskId = normalizeCompanionTaskId(chat.taskId); } catch { throw rebindError(); }
-            if (taskId !== previousIdentity.taskId) throw rebindError();
+          identity = ownedIdentity(chat);
+
+          if (!identity?.valid || identity.key !== serverIdentity) {
+            throw rebindError();
           }
-          if (Object.hasOwn(chat, 'logicalIdentity')
-            && chat.logicalIdentity !== previousIdentity.key) throw rebindError();
-          identity = previousIdentity;
-        } else if (chat.purpose === COMPANION_PURPOSE
-          || Object.hasOwn(chat, 'logicalIdentity')) {
+        } else if (prev && previousIdentity) {
+          if (!previousIdentity.valid) {
+            throw identityConflict([prev.chat]);
+          }
+          if ((Object.hasOwn(chat, 'purpose') && chat.purpose !== prev.chat.purpose)
+            || (Object.hasOwn(chat, 'logicalIdentity') && chat.logicalIdentity !== previousIdentity.key)) {
+            throw rebindError();
+          }
+          if (Object.hasOwn(chat, 'taskId')) {
+            try {
+              if (normalizeCompanionTaskId(chat.taskId) !== previousIdentity.taskId) {
+                throw rebindError();
+              }
+            } catch {
+              throw rebindError();
+            }
+          }
+        } else if (declaresIdentity) {
           throw rebindError();
         }
         if (identity && choice?.kind !== 'grigdesk') {
-          throw new ChatHistoryError('workdir_change_required', 'Папка компаньона определяется его задачей.');
+          throw new ChatHistoryError('workdir_change_required', 'Рабочая папка принадлежит назначению чата.');
         }
         if (identity) {
-          clean.purpose = COMPANION_PURPOSE;
+          clean.purpose = serverIdentity ? chat.purpose : prev?.chat.purpose;
           clean.taskId = identity.taskId;
           clean.logicalIdentity = identity.key;
         }
@@ -1772,21 +1810,29 @@ export class ChatHistoryStore {
 
   /**
    * Атомарно найти, создать или восстановить обычный chat record по server-owned
-   * purpose/task scope. Сейчас единственный разрешённый purpose — companion.
+   * purpose и области задачи или профиля.
    */
-  async ensureByPurpose({ purpose, taskId = null }: {
+  async ensureByPurpose({ purpose, taskId = null, profile }: {
     purpose?: string;
     taskId?: unknown;
+    profile?: string;
   } = {}): Promise<EnsuredChat> {
-    if (purpose !== COMPANION_PURPOSE) {
+    if (purpose !== COMPANION_PURPOSE && purpose !== ROUTE_CHAT_PURPOSE) {
       throw new ChatHistoryError(
         'bad_chat_purpose',
-        'Поддерживается только purpose companion.',
+        'Неизвестное назначение чата.',
         { statusCode: 400 },
       );
     }
-    const canonicalTaskId = normalizeCompanionTaskId(taskId);
-    const key = companionLogicalIdentity(canonicalTaskId);
+
+    const routeEditor = purpose === ROUTE_CHAT_PURPOSE;
+    const canonicalTaskId = routeEditor ? null : normalizeCompanionTaskId(taskId);
+    const key = routeEditor ? `route-editor:${profile ?? ''}` : companionLogicalIdentity(canonicalTaskId);
+
+    if (routeEditor && (taskId !== null || !ROUTE_CHAT_KEY.test(key))) {
+      throw rebindError();
+    }
+
     await this.ensureMigrated();
     return this.withLogicalLock<EnsuredChat>(key, async () => {
       await this.ensureDir();
@@ -1794,18 +1840,24 @@ export class ChatHistoryStore {
       const candidates = [...entries.values()]
         .map((entry) => entry.chat)
         .filter((chat) => {
-          if (chat?.purpose !== COMPANION_PURPOSE) return false;
+          if (chat?.purpose !== purpose) {
+            return false;
+          }
           // Берём объединение canonical scope и уже объявленного key. Иначе запись
           // `{taskId: 2, logicalIdentity: task:1}` была бы невидима ensure(task:1),
           // и сервер создал бы второй файл с тем же logical identity.
           if (chat.logicalIdentity === key) return true;
+          if (routeEditor) {
+            return false;
+          }
           try { return normalizeCompanionTaskId(chat.taskId) === canonicalTaskId; }
           catch { return false; }
         });
       if (candidates.length !== 1 && candidates.length !== 0) throw identityConflict(candidates);
       const current = candidates.length === 1 ? candidates[0] : null;
+
       if (current) {
-        const identity = companionIdentity(current);
+        const identity = ownedIdentity(current);
         if (!identity?.valid || identity.key !== key) throw identityConflict(candidates);
         if (!current.archived) {
           return { chat: current, created: false, restored: false, written: false };
@@ -1822,8 +1874,9 @@ export class ChatHistoryStore {
       const at = this.now();
       const saved = await this.saveOne({
         id: randomUUID(),
-        title: canonicalTaskId ? `Компаньон · задача #${canonicalTaskId}` : 'Компаньон',
-        purpose: COMPANION_PURPOSE,
+        title: routeEditor ? `Маршруты · ${profile}`
+          : canonicalTaskId ? `Компаньон · задача #${canonicalTaskId}` : 'Компаньон',
+        purpose,
         speed: 'standard',
         taskId: canonicalTaskId,
         logicalIdentity: key,
@@ -2067,7 +2120,9 @@ export class ChatHistoryStore {
 
     const map = await this.scan();
     const meta = await this.readMetaRaw();
-    const all = [...map.values()].map((v) => v.chat).sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+    const all = [...map.values()].map((v) => v.chat)
+      .filter((chat) => chat.purpose !== ROUTE_CHAT_PURPOSE)
+      .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
     return {
       sessions: all.filter((c) => !c.archived),
       archived: all.filter((c) => c.archived),

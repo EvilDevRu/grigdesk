@@ -47,11 +47,14 @@ test('COMP-CTX-11: отправка фиксирует контекст один
   });
 });
 
-test('COMP-ENSURE-06: client newSession/setTask не создают и не перепривязывают companion identity', async () => {
+test('COMP-ENSURE-06: клиент оставляет создание серверных чатов и привязку компаньона серверу', async () => {
   const companion = session({ id: 'companion', purpose: 'companion', taskId: '8' });
   const chat = await chatStoreFixture({ sessions: [companion] });
 
-  assert.throws(() => chat.newSession({ purpose: 'companion', taskId: '9' }), /только атомарно/i);
-  assert.equal(chat.setTask('companion', '9', 'Подмена'), false);
+  const serverOwnedError = /создаётся только на сервере/i;
+
+  assert.throws(() => chat.newSession({ purpose: 'companion', taskId: '9' }), serverOwnedError);
+  assert.throws(() => chat.newSession({ purpose: 'route-editor' }), serverOwnedError);
+  assert.equal(chat.setTask('companion', '9'), false);
   assert.equal(chat.sessions[0].taskId, '8');
 });

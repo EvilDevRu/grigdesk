@@ -231,14 +231,14 @@
   {
     "file": "routes.md",
     "id": "routes",
-    "title": "Route editor",
+    "title": "Routes",
     "section": "Pipelines",
     "keywords": [
       "route",
       "draft",
       "publish",
       "diagram",
-      "conflict"
+      "route chat"
     ]
   },
   {

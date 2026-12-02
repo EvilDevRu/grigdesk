@@ -1,19 +1,21 @@
-import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 
-import type { RouteDraft, RouteDraftContent, RoutePublication,
-  RouteRebaseResolution } from '../../../../shared/pipeline/routesEditorContracts.ts';
+import type { RouteDraft, RouteDraftContent, RoutePublication }
+  from '../../../../shared/pipeline/routesEditorContracts.ts';
 import { listProjects } from '../../lib/profiles.ts';
 import type { FactoryCommands } from '../../lib/factoryRuntime.ts';
 import type { ProjectsPrefsPort } from '../../lib/profiles.ts';
 
 import { DraftStore, RoutesEditorStoreError } from './draftStore.ts';
-import { draftFromCatalog } from './draftModel.ts';
+import { readRouteAuthoringSnapshot } from './authoringSnapshot.ts';
 import { readEditorCapabilities } from './editorCapabilities.ts';
 import { assertProfileId } from './schema.ts';
 import { RoutesStore } from './store.ts';
 import { RoutesPublicationCoordinator } from './publicationCoordinator.ts';
 import type { EditorPublishInput } from './publicationCoordinator.ts';
-import { planDraftRebase } from './rebaseService.ts';
+import { buildProfileScriptCatalog } from './api.ts';
 
 export interface RoutesEditorServiceOptions {
   routesStore: RoutesStore;
@@ -99,7 +101,13 @@ export class RoutesEditorService {
   async publish(profile: string, input: EditorPublishInput,
     onCommitted?: (receipt: RoutePublication) => void) {
     await this.ensureProject(profile);
-    return this.publication.publish(profile, input, { onCommitted });
+
+    return this.publication.publish(profile, input, {
+      onCommitted,
+      ...(input.sourceMode === 'profile-script' ? {
+        scriptHash: () => this.compileProfileScript(profile),
+      } : {}),
+    });
   }
 
   /**
@@ -107,84 +115,30 @@ export class RoutesEditorService {
    * а не просмотровая проекция графа.
    */
   async fromCatalog(profile: string, catalogHash: string): Promise<RouteDraftContent> {
-    const catalog = await this.routesStore.readCatalog(profile, catalogHash);
-    const routes = Object.fromEntries(await Promise.all(
-      Object.entries(catalog.catalog.routes).map(async ([routeId, hash]) => [
-        routeId,
-        await this.routesStore.readRoute(profile, routeId, hash),
-      ]),
-    ));
-    const copied = draftFromCatalog({ catalog, routes }, {
-      id: randomUUID(),
-      title: '',
-      baseSourceRevision: 0,
-      createdAt: new Date().toISOString(),
-    });
-    return {
-      routes: copied.routes,
-      bootstrap: copied.bootstrap,
-      bootstrapPrompts: copied.bootstrapPrompts,
-      presentation: copied.presentation,
-      provenance: copied.provenance,
-    };
-  }
-
-  /** Загружает сохранённое основание, мой черновик и точный current для rebase. */
-  async rebasePlan(profile: string, id: string, input: {
-    expectedDraftRevision?: number;
-    expectedCatalogHash?: string;
-    resolutions: RouteRebaseResolution[];
-  }) {
-    await this.ensureProject(profile);
-    const draft = await this.draftStore.read(profile, id);
-    if (draft.state !== 'editing') {
-      throw new RoutesEditorStoreError('routes_draft_closed', 'Черновик закрыт');
-    }
-    if (input.expectedDraftRevision !== undefined
-      && draft.revision !== input.expectedDraftRevision) {
-      throw new RoutesEditorStoreError('routes_draft_conflict', 'Черновик изменился', {
-        currentRevision: draft.revision,
-      });
-    }
-    const pointer = await this.routesStore.readCurrent(profile);
-    const currentCatalogHash = pointer?.catalogHash ?? null;
-    if (!currentCatalogHash || (input.expectedCatalogHash !== undefined
-      && input.expectedCatalogHash !== currentCatalogHash)) {
-      throw new RoutesEditorStoreError('routes_catalog_conflict', 'Каталог изменился', {
-        currentCatalogHash,
-      });
-    }
-    const [base, current] = await Promise.all([
-      draft.baseCatalogHash ? this.fromCatalog(profile, draft.baseCatalogHash) : null,
-      this.fromCatalog(profile, currentCatalogHash),
-    ]);
-    const plan = planDraftRebase(base, draft, current, input.resolutions);
-    return { draft, currentCatalogHash, ...plan };
-  }
-
-  /** После compare подтверждает обе версии под lock и пишет одну новую revision. */
-  async rebase(profile: string, id: string, input: {
-    expectedDraftRevision: number;
-    expectedCatalogHash: string;
-    resolutions: RouteRebaseResolution[];
-  }): Promise<RouteDraft> {
-    const plan = await this.rebasePlan(profile, id, input);
-    if (plan.conflicts.length) {
-      throw new RoutesEditorStoreError('routes_draft_conflict',
-        'Нужно разрешить пересекающиеся изменения', { conflicts: plan.conflicts });
-    }
-    return this.draftStore.rebase(profile, id, {
-      expectedRevision: input.expectedDraftRevision,
-      expectedBaseCatalogHash: plan.draft.baseCatalogHash,
-      expectedCatalogHash: input.expectedCatalogHash,
-      document: plan.document,
-    });
+    return readRouteAuthoringSnapshot(this.routesStore, profile, catalogHash);
   }
 
   /**
-   * Создаёт независимый полный черновик одним из четырёх закрытых вариантов.
+   * Собирает файловый профиль в отдельном хранилище и возвращает хеш каталога.
+   * Временные бандлы удаляются при любом исходе, live current скрипту не передаётся.
    */
-  async create(profile: string, body: Record<string, unknown>): Promise<RouteDraft> {
+  async compileProfileScript(profile: string) {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-route-profile-'));
+
+    try {
+      const routesStore = new RoutesStore({ baseDir: directory });
+
+      return await buildProfileScriptCatalog(profile, this.profilesDir, routesStore);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  /**
+   * Создаёт полный черновик из одного из четырёх закрытых источников.
+   * Профильный агент продолжает текущий документ даже при параллельном запросе.
+   */
+  async create(profile: string, body: Record<string, unknown>, reuseOpen = false): Promise<RouteDraft> {
     await this.ensureProject(profile);
     const { kind, title } = body;
     if (typeof title !== 'string') {
@@ -193,6 +147,7 @@ export class RoutesEditorService {
 
     if (kind === 'empty') {
       return this.draftStore.create(profile, {
+        reuseOpen,
         title,
         baseCatalogHash: null,
         baseSourceRevision: 0,
@@ -218,7 +173,9 @@ export class RoutesEditorService {
       if (typeof body.catalogHash !== 'string') {
         throw new RoutesEditorStoreError('routes_bad_request', 'Нужен catalogHash');
       }
+
       return this.draftStore.create(profile, {
+        reuseOpen,
         title,
         baseCatalogHash: body.catalogHash,
         baseSourceRevision: 0,
@@ -230,7 +187,9 @@ export class RoutesEditorService {
         throw new RoutesEditorStoreError('routes_bad_request', 'Нужен draftId');
       }
       const source = await this.draftStore.read(profile, body.draftId);
+
       return this.draftStore.create(profile, {
+        reuseOpen,
         title,
         baseCatalogHash: source.baseCatalogHash,
         baseSourceRevision: source.baseSourceRevision,
@@ -253,7 +212,9 @@ export class RoutesEditorService {
       if (body.baseCatalogHash !== null) {
         await this.routesStore.readCatalog(profile, body.baseCatalogHash as string);
       }
+
       return this.draftStore.create(profile, {
+        reuseOpen,
         title,
         baseCatalogHash: body.baseCatalogHash as string | null,
         baseSourceRevision: body.baseSourceRevision as number,

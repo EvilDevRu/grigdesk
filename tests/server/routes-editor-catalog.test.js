@@ -8,8 +8,6 @@ import test from 'node:test';
 import routesModule from '../../server/src/modules/routes/index.ts';
 import { RoutesStore } from '../../server/src/modules/routes/store.ts';
 import { makeDraft } from '../fixtures/routes-editor.mjs';
-import { createRoute, cloneRoute, renameRoute, removeRoute } from '../../web/src/views/routes/catalogCommands.ts';
-import { addNode, setEscalation, setTransition } from '../../web/src/views/routes/routeCommands.ts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
@@ -23,7 +21,15 @@ async function fixture(t) {
   await fs.mkdir(path.join(profileDir, 'routes'), { recursive: true });
   await fs.writeFile(path.join(profileDir, 'graph.json'), '{}');
   await fs.writeFile(path.join(profileDir, 'routes', 'editor-capabilities.json'),
-    JSON.stringify({ schema: 1, commands: [], contextSections: [] }));
+    JSON.stringify({
+      schema: 1,
+      commands: [{
+        id: 'project-check',
+        label: 'Проверка',
+        filesystem: ['state-only'],
+      }],
+      contextSections: [],
+    }));
   const routesDir = path.join(root, 'routes');
   const app = Fastify({ logger: false });
   await app.register(routesModule, { config: {
@@ -38,23 +44,20 @@ async function fixture(t) {
   return { app, store: new RoutesStore({ baseDir: routesDir }) };
 }
 
+/**
+ * Собирает два независимых маршрута для проверки атомарной публикации API.
+ * Разведка объявляет обе цели до записи каталога.
+ */
 function scratchCatalog() {
-  let draft = makeDraft();
-  draft.routes = {};
-  draft = createRoute(draft, 'quick', 'Быстрый').draft;
-  draft = addNode(draft, { kind: 'route', routeId: 'quick' }, 'agent', () => 'BUILD').draft;
+  const draft = makeDraft();
+
   draft.routes.quick.prompts['prompts/build.base.md'] = 'Создай результат.\n';
-  for (const [outcome, stop] of [
-    ['done', 'done'], ['skipped', 'human'], ['failed', 'failed'], ['exhausted', 'human'],
-  ]) {
-    draft = setTransition(draft, { kind: 'route', routeId: 'quick' }, 'build',
-      outcome, { stop }).draft;
-  }
-  draft = cloneRoute(draft, 'quick', 'audit').draft;
+  draft.routes.audit = structuredClone(draft.routes.quick);
+  draft.routes.audit.route.id = 'audit';
   draft.routes.audit.prompts['prompts/build.base.md'] = 'Перечисли риски.\n';
-  draft = setEscalation(draft, { kind: 'bootstrap' }, 'scout', ['quick', 'audit'], true).draft;
-  draft = setTransition(draft, { kind: 'bootstrap' }, 'scout', 'done',
-    { escalate: { routes: ['quick', 'audit'] } }).draft;
+  draft.bootstrap.escalation[0].allowedRoutes = ['quick', 'audit'];
+  draft.bootstrap.nodes[0].on.done.escalate.routes = ['quick', 'audit'];
+
   return draft;
 }
 
@@ -115,7 +118,13 @@ test('RE-F7-02: rename публикует новый hash, прежний bundle
     } });
     assert.equal(clone.statusCode, 201, clone.body);
     const draft = clone.json();
-    const renamed = renameRoute(draft, 'quick', 'quick_fix').draft;
+    const renamed = structuredClone(draft);
+
+    renamed.routes.quick_fix = renamed.routes.quick;
+    renamed.routes.quick_fix.route.id = 'quick_fix';
+    renamed.bootstrap.escalation[0].allowedRoutes = ['quick_fix', 'audit'];
+    renamed.bootstrap.nodes[0].on.done.escalate.routes = ['quick_fix', 'audit'];
+
     const patch = await app.inject({ method: 'PATCH', url: `${BASE}/${draft.id}`, payload: {
       expectedRevision: 1,
       operations: [
@@ -143,7 +152,6 @@ test('RE-F7-03: висячая ссылка и пустой каталог со�
   async (t) => {
     const { app, store } = await fixture(t);
     const draft = await createDocument(app, scratchCatalog());
-    const removed = removeRoute(draft, 'audit').draft;
     const deletion = await app.inject({ method: 'PATCH', url: `${BASE}/${draft.id}`, payload: {
       expectedRevision: 1, operations: [{ kind: 'removeRoute', routeId: 'audit' }],
     } });
@@ -160,9 +168,12 @@ test('RE-F7-03: висячая ссылка и пустой каталог со�
       } });
     assert.equal(blocked.statusCode, 422, blocked.body);
     assert.equal(await store.readCurrent('sample'), null);
-    const allowed = setEscalation(removed, { kind: 'bootstrap' }, 'scout', ['quick'], true).draft;
-    const fixed = setTransition(allowed, { kind: 'bootstrap' }, 'scout', 'done',
-      { escalate: { routes: ['quick'] } }).draft;
+
+    const fixed = deletion.json();
+
+    fixed.bootstrap.escalation[0].allowedRoutes = ['quick'];
+    fixed.bootstrap.nodes[0].on.done.escalate.routes = ['quick'];
+
     const repair = await app.inject({ method: 'PATCH', url: `${BASE}/${draft.id}`, payload: {
       expectedRevision: 2, operations: [{ kind: 'putBootstrap',
         bootstrap: fixed.bootstrap, prompts: fixed.bootstrapPrompts }],

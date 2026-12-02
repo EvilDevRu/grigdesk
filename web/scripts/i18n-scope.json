@@ -2988,6 +2988,11 @@
     ]
   },
   "dynamicExpressions": {
+    "web/src/views/routes/RouteReadWorkspace.vue": {
+      "stageExecutorKeys[executor as keyof typeof stageExecutorKeys]": [
+        "core.routeStageAgent", "core.routeKomandaProekta", "core.routeReshenieCheloveka"
+      ]
+    },
     "web/src/views/settings/pages/ProcessesPage.vue": {
       "keys[reason.kind]": [
         "settings.processActivityTurn",

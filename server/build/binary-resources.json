@@ -7,9 +7,34 @@
       "kind": "file"
     },
     {
-      "source": "tools/skills",
-      "target": "tools/skills",
-      "kind": "dir"
+      "source": "docs/grigdesk/pipeline/routes-cli.md",
+      "target": "docs/grigdesk/pipeline/routes-cli.md",
+      "kind": "file"
+    },
+    {
+      "source": "docs/grigdesk/pipeline/route-editor.md",
+      "target": "docs/grigdesk/pipeline/route-editor.md",
+      "kind": "file"
+    },
+    {
+      "source": "docs/grigdesk/pipeline/profile-sample.md",
+      "target": "docs/grigdesk/pipeline/profile-sample.md",
+      "kind": "file"
+    },
+    {
+      "source": "docs/grigdesk/pipeline/project-profiles.md",
+      "target": "docs/grigdesk/pipeline/project-profiles.md",
+      "kind": "file"
+    },
+    {
+      "source": "docs/engine/NEW-PROJECT.md",
+      "target": "docs/engine/NEW-PROJECT.md",
+      "kind": "file"
+    },
+    {
+      "source": "docs/engine/PROFILE-CONTRACT.md",
+      "target": "docs/engine/PROFILE-CONTRACT.md",
+      "kind": "file"
     },
     {
       "source": "schemas/analytics",

@@ -52,7 +52,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Starting and running pipelines](pipelines.md)
 - [Pipeline widget on your phone](pipeline-widget.md)
 - [Human decisions and stops](gates.md)
-- [Route editor: graph, properties and stage list](routes.md)
+- [Routes: graph, properties and stage list](routes.md)
 - [Plugins](plugins.md)
 - [Code and Git: files, search, blame, AI summaries and build stages](code.md)
 - [Docker](docker.md)

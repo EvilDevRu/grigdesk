@@ -21,7 +21,6 @@ test('RE-G3-05: действия сценария хранят cursor в store �
     const draft = makeDraft();
     store.opened = { profile: 'sample', draftId: draft.id, readOnly: false };
     store.serverSnapshot = structuredClone(draft);
-    store.localDocument = structuredClone(draft);
     const calls = [];
     actions.configureRoutesRuntime(store, { api: {
       stepDraftSimulation: async (_profile, _draftId, input) => {

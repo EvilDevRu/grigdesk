@@ -58,7 +58,6 @@ const loaders = {
     'telegram': () => import('../../../../web/src/views/TelegramView.vue'),
     'settings-setup': () => import('../../../../web/src/views/settings/pages/PluginSetupPanel.vue'),
     'diff': () => import('../../../../web/src/views/diff/DiffPanel.vue'),
-    'routes-policy': () => import('../../../../web/src/views/routes/RouteNodeInspector.vue'),
     'shelf': () => import('../../../../web/src/views/shelf/TaskShelfPanel.vue'),
     'sandboxes': () => import('../../../../web/src/views/SandboxesView.vue'),
     'settings-devices': () => import('../../../../web/src/views/settings/DevicesPanel.vue'),

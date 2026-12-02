@@ -89,6 +89,8 @@ declare module 'fastify' {
 
   interface FastifyRequest {
     authKind?: AuthKind;
+    routeAuthoring?: boolean;
+    routePermissionChat?: string | null;
     authPrincipal?: AuthPrincipal | null;
   }
 }

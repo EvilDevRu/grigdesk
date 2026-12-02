@@ -337,9 +337,11 @@ export class ChatWorkdirTransitions {
   private async perform(record: StoredChat, input: ChangeInput, request: string): Promise<StoredChat> {
     const id = record.id!;
 
-    if (record.purpose === 'companion' && (input.taskId !== (record.taskId || null)
+    const owned = record.purpose === 'companion' || record.purpose === 'route-editor';
+
+    if (owned && (input.taskId !== (record.taskId || null)
       || input.workdir.kind !== 'grigdesk' || !sameChatWorkdir(input.workdir, record.workdir))) {
-      throw new ChatWorkdirError('workdir_change_required', 'Папка компаньона определяется его задачей.');
+      throw new ChatWorkdirError('workdir_change_required', 'Рабочая папка принадлежит назначению чата.');
     }
     if (record.revision !== input.expectedRevision) {
       throw new ChatWorkdirError('stale_chat_workdir', 'Чат изменился в другом окне; перечитайте его.');

@@ -5,19 +5,18 @@ import {
   ROUTES_EDITOR_LIMITS, RoutesEditorContractError, routeSimulationStepLimit,
 } from '../../../../shared/pipeline/routesEditorContracts.ts';
 import type {
-  RouteRebaseResolution, RouteSimulationStepRequest,
+  RouteSimulationStepRequest,
 } from '../../../../shared/pipeline/routesEditorContracts.ts';
 import type { ProjectsPrefsPort } from '../../lib/profiles.ts';
 import { loadRunnerConfig, resolveRunnerState } from '../../lib/runnerState.ts';
 
-import { loadStageRoleCatalog } from './stageRoleCatalog.ts';
-
 import { DraftStore, RoutesEditorStoreError } from './draftStore.ts';
 import type { CatalogObserver } from './catalogObserver.ts';
 import { RoutesEditorModelError } from './draftModel.ts';
+import type { RuntimeCatalogInput } from './draftModel.ts';
 import { RoutesEditorService } from './editorService.ts';
 import {
-  renderDraftPreview, stepDraftSimulation, RoutesEditorEngineError,
+  checkDraftEngine, renderDraftPreview, stepDraftSimulation, RoutesEditorEngineError,
 } from './editorEngine.ts';
 import { RoutesError } from './schema.ts';
 import { RoutesStore } from './store.ts';
@@ -25,7 +24,7 @@ import { validateDraft } from './validation.ts';
 import { compareCatalogDocuments, comparePresentation } from './compare.ts';
 import {
   decodeRouteTransfer, exportRouteTransfer, rebindRouteTransfer,
-  unresolvedRouteDependencies, planSingleRouteImport,
+  unresolvedRouteDependencies,
 } from './transferService.ts';
 import {
   readEditorCapabilities,
@@ -33,7 +32,13 @@ import {
 } from './editorCapabilities.ts';
 
 type EditorRequest = FastifyRequest<{
-  Params: { profile: string; draftId: string; operationId: string; runKey: string };
+  Params: {
+    profile: string;
+    draftId: string;
+    operationId: string;
+    runKey: string;
+    catalogHash: string;
+  };
   Body: unknown;
 }>;
 
@@ -41,7 +46,6 @@ export interface RoutesEditorApiOptions {
   runtime?: FactoryCommands;
   routesStore: RoutesStore;
   authoringDir: string;
-  pipelineSampleDir?: string;
   profilesDir: string;
   prefs: ProjectsPrefsPort;
   draftStore?: DraftStore;
@@ -116,7 +120,8 @@ function sendError(fastify: FastifyInstance, reply: FastifyReply, error: unknown
     error: responseCode,
     message: status === 503 ? 'Движок предпросмотра временно недоступен.'
       : status === 500 ? 'Редактор маршрутов временно недоступен.'
-      : status === 413 ? 'Превышен допустимый размер.'
+      : status === 422 && error instanceof RoutesEditorStoreError ? error.message
+        : status === 413 ? 'Превышен допустимый размер.'
         : status === 409 ? 'Черновик изменился или закрыт.'
           : status === 404 ? 'Документ не найден.' : 'Неверный запрос редактора.',
     ...details,
@@ -164,41 +169,12 @@ export async function registerRoutesEditorApi(
     });
   };
 
-  fastify.get('/api/routes/:profile/editor/stage-roles', guarded(fastify, async (request, reply) => {
-    await service.ensureProject(request.params.profile);
-    reply.header('cache-control', 'no-store');
-
-    return loadStageRoleCatalog(options.pipelineSampleDir);
-  }));
-
   fastify.get('/api/routes/:profile/editor', guarded(fastify, async (request, reply) => {
     reply.header('cache-control', 'no-store');
     const info = await service.info(request.params.profile);
     await options.observer?.register(request.params.profile);
     return info;
   }));
-
-  fastify.get('/api/routes/:profile/editor/revisions/compare', guarded(fastify,
-    async (request, reply) => {
-      const query = request.query as Record<string, unknown>;
-      if (!query || Object.keys(query).sort().join(',') !== 'from,to'
-        || typeof query.from !== 'string' || typeof query.to !== 'string'
-        || !/^[a-f0-9]{64}$/.test(query.from) || !/^[a-f0-9]{64}$/.test(query.to)) {
-        throw new RoutesEditorStoreError('routes_bad_request', 'Нужны два точных хеша каталога');
-      }
-      await service.ensureProject(request.params.profile);
-      const [before, after] = await Promise.all([
-        service.fromCatalog(request.params.profile, query.from),
-        service.fromCatalog(request.params.profile, query.to),
-      ]);
-      reply.header('cache-control', 'no-store');
-      return {
-        fromCatalogHash: query.from,
-        toCatalogHash: query.to,
-        changes: compareCatalogDocuments(before, after),
-        presentationChanges: comparePresentation(before, after),
-      };
-    }));
 
   fastify.get('/api/routes/:profile/editor/policy/:runKey', guarded(fastify,
     async (request, reply) => {
@@ -288,7 +264,10 @@ export async function registerRoutesEditorApi(
   fastify.post(base, { bodyLimit: ROUTES_EDITOR_LIMITS.draftBytes }, guarded(
     fastify,
     async (request, reply) => {
-      const draft = await service.create(request.params.profile, createBody(request.body));
+      const draft = await service.create(request.params.profile, createBody(request.body),
+        request.routeAuthoring);
+
+
       emitDraft(draft);
       reply.code(201).header('cache-control', 'no-store');
       return draft;
@@ -313,47 +292,6 @@ export async function registerRoutesEditorApi(
     return exportRouteTransfer(draft, (query.routeId as string | undefined) ?? null);
   }));
 
-  fastify.post(`${base}/:draftId/import`, {
-    bodyLimit: ROUTES_EDITOR_LIMITS.importBytes,
-  }, guarded(fastify, async (request, reply) => {
-    await service.ensureProject(request.params.profile);
-    const body = bodyAt(request.body,
-      ['expectedRevision', 'bundle', 'collision'], ['newRouteId']);
-    if (!Number.isSafeInteger(body.expectedRevision) || Number(body.expectedRevision) < 1
-      || !['require-choice', 'cancel', 'replace', 'rename'].includes(String(body.collision))
-      || (body.newRouteId !== undefined && typeof body.newRouteId !== 'string')) {
-      throw new RoutesEditorStoreError('routes_bad_request', 'Неверный запрос импорта');
-    }
-    const bundle = decodeRouteTransfer(body.bundle);
-    const draft = await draftStore.read(request.params.profile, request.params.draftId);
-    if (draft.revision !== body.expectedRevision) {
-      throw new RoutesEditorStoreError('routes_draft_conflict', 'Черновик изменился', {
-        currentRevision: draft.revision,
-      });
-    }
-    if (draft.state !== 'editing') {
-      throw new RoutesEditorStoreError('routes_draft_closed', 'Черновик закрыт');
-    }
-    const plan = planSingleRouteImport(bundle, draft,
-      body.collision as 'require-choice' | 'cancel' | 'replace' | 'rename',
-      body.newRouteId as string | undefined);
-    const changed = plan.cancelled ? draft : await draftStore.patch(
-      request.params.profile, draft.id,
-      { expectedRevision: draft.revision, operations: plan.operations },
-    );
-    if (!plan.cancelled) emitDraft(changed);
-
-    const snapshot = await readEditorCapabilities(request.params.profile, {
-      profilesDir: options.profilesDir,
-      runtime: options.runtime,
-    });
-    const report = validateDraft(changed);
-    reply.header('cache-control', 'no-store');
-    return { draft: changed, cancelled: plan.cancelled,
-      unresolvedDependencies: plan.unresolvedDependencies,
-      issues: [...report.issues, ...validateDraftCapabilities(changed, snapshot)] };
-  }));
-
   fastify.get(`${base}/:draftId/compare`, guarded(fastify, async (request, reply) => {
     const info = await service.info(request.params.profile);
     const draft = await draftStore.read(request.params.profile, request.params.draftId);
@@ -370,43 +308,6 @@ export async function registerRoutesEditorApi(
       changes: compareCatalogDocuments(before, draft),
       presentationChanges: comparePresentation(before, draft),
     };
-  }));
-
-  fastify.get(`${base}/:draftId/rebase/preview`, guarded(fastify,
-    async (request, reply) => {
-      const plan = await service.rebasePlan(request.params.profile,
-        request.params.draftId, { resolutions: [] });
-      reply.header('cache-control', 'no-store');
-      return {
-        draftId: plan.draft.id,
-        draftRevision: plan.draft.revision,
-        baseCatalogHash: plan.draft.baseCatalogHash,
-        currentCatalogHash: plan.currentCatalogHash,
-        conflicts: plan.conflicts,
-      };
-    }));
-
-  fastify.post(`${base}/:draftId/rebase`, {
-    bodyLimit: ROUTES_EDITOR_LIMITS.patchBytes,
-  }, guarded(fastify, async (request, reply) => {
-    const body = bodyAt(request.body,
-      ['expectedDraftRevision', 'expectedCatalogHash', 'resolutions']);
-    if (!Number.isSafeInteger(body.expectedDraftRevision)
-      || Number(body.expectedDraftRevision) < 1
-      || typeof body.expectedCatalogHash !== 'string'
-      || !/^[a-f0-9]{64}$/.test(body.expectedCatalogHash)
-      || !Array.isArray(body.resolutions)) {
-      throw new RoutesEditorStoreError('routes_bad_request', 'Неверный запрос rebase');
-    }
-    const rebased = await service.rebase(request.params.profile,
-      request.params.draftId, {
-        expectedDraftRevision: body.expectedDraftRevision as number,
-        expectedCatalogHash: body.expectedCatalogHash,
-        resolutions: body.resolutions as RouteRebaseResolution[],
-      });
-    emitDraft(rebased);
-    reply.header('cache-control', 'no-store');
-    return rebased;
   }));
 
   fastify.patch(`${base}/:draftId`, {
@@ -457,98 +358,158 @@ export async function registerRoutesEditorApi(
       profilesDir: options.profilesDir,
       runtime: options.runtime,
     });
+    const issues = [...report.issues, ...validateDraftCapabilities(draft, snapshot)];
+
+    if (!issues.some((item) => item.severity === 'error') && snapshot.capabilitiesHash) {
+      try {
+        await checkDraftEngine(draft, options.runtime);
+      } catch (error) {
+        if (!(error instanceof RoutesEditorEngineError)) {
+          throw error;
+        }
+
+        issues.push({
+          severity: 'error',
+          scope: 'catalog',
+          code: error.code,
+          path: '/routes',
+          message: error.message,
+          nodeId: null,
+          routeId: null,
+        });
+      }
+    }
+
     return {
       ...report,
       capabilitiesHash: snapshot.capabilitiesHash,
-      issues: [...report.issues, ...validateDraftCapabilities(draft, snapshot)],
+      issues,
     };
+
   }));
 
-  fastify.post(`${base}/:draftId/preview`, {
-    bodyLimit: ROUTES_EDITOR_LIMITS.draftBytes,
-  }, guarded(fastify, async (request, reply) => {
+  /**
+   * Оба режима просмотра передают движку одну форму документа.
+   * Неизменяемый каталог получает постоянную условную ревизию без записи в хранилище.
+   */
+  async function previewDocument({ profile, draftId, catalogHash }: EditorRequest['params']):
+    Promise<RuntimeCatalogInput & { revision: number }> {
+    if (!catalogHash) {
+      return draftStore.read(profile, draftId);
+    }
+
+    return {
+      ...await service.fromCatalog(profile, catalogHash),
+      profile,
+      revision: 1,
+    };
+  }
+
+  fastify.get('/api/routes/:profile/editor/catalog/:catalogHash', guarded(fastify, async (request, reply) => {
     await service.ensureProject(request.params.profile);
-    const body = bodyAt(request.body,
-      ['expectedRevision', 'scope', 'routeId', 'nodeId', 'context']);
-    if (!Number.isInteger(body.expectedRevision) || Number(body.expectedRevision) < 1
-      || (body.scope !== 'route' && body.scope !== 'bootstrap')
-      || typeof body.nodeId !== 'string'
-      || (body.scope === 'route' && typeof body.routeId !== 'string')
-      || (body.scope === 'bootstrap' && body.routeId !== null)
-      || body.context === null || typeof body.context !== 'object'
-      || Array.isArray(body.context)) {
-      throw new RoutesEditorStoreError('routes_bad_request', 'Неверный запрос предпросмотра');
-    }
-    const draft = await draftStore.read(request.params.profile, request.params.draftId);
-    if (draft.revision !== body.expectedRevision) {
-      throw new RoutesEditorStoreError('routes_draft_conflict', 'Черновик изменился', {
-        currentRevision: draft.revision,
-      });
-    }
-    const result = await renderDraftPreview(draft, {
-      scope: body.scope,
-      routeId: body.routeId as string | null,
-      nodeId: body.nodeId,
-      context: body.context as Record<string, unknown>,
-    }, { runtime: options.runtime });
     reply.header('cache-control', 'no-store');
-    return { draftRevision: draft.revision, ...result };
+
+    return service.fromCatalog(request.params.profile, request.params.catalogHash);
   }));
 
-  fastify.post(`${base}/:draftId/simulate/step`, {
-    bodyLimit: ROUTES_EDITOR_LIMITS.draftBytes,
-  }, guarded(fastify, async (request, reply) => {
-    await service.ensureProject(request.params.profile);
-    const body = bodyAt(request.body, [
-      'expectedRevision', 'cursor', 'counters', 'outcome', 'failureOwner',
-      'selectedRouteId', 'pinned', 'humanApproved', 'stepIndex',
-    ], ['loopMaxRounds']);
-    const loopMaxRounds = body.loopMaxRounds as number | undefined;
-    if (!Number.isSafeInteger(body.expectedRevision) || Number(body.expectedRevision) < 1
-      || (loopMaxRounds !== undefined && (!Number.isSafeInteger(loopMaxRounds)
-        || loopMaxRounds < 1 || loopMaxRounds > ROUTES_EDITOR_LIMITS.loopMaxRounds))
-      || !Number.isSafeInteger(body.stepIndex) || Number(body.stepIndex) < 1
-      || Number(body.stepIndex) > routeSimulationStepLimit(loopMaxRounds)
-      || typeof body.outcome !== 'string'
-      || (body.failureOwner !== null && typeof body.failureOwner !== 'string')
-      || (body.selectedRouteId !== null && typeof body.selectedRouteId !== 'string')
-      || typeof body.pinned !== 'boolean' || typeof body.humanApproved !== 'boolean') {
-      throw new RoutesEditorStoreError('routes_bad_request', 'Неверный шаг симуляции');
-    }
-    const draft = await draftStore.read(request.params.profile, request.params.draftId);
-    if (draft.revision !== body.expectedRevision) {
-      throw new RoutesEditorStoreError('routes_draft_conflict', 'Черновик изменился', {
-        currentRevision: draft.revision,
-      });
-    }
-    const { expectedRevision, ...stepRequest } = body as unknown as RouteSimulationStepRequest;
-    void expectedRevision;
+  const documentPaths = [`${base}/:draftId`, '/api/routes/:profile/editor/catalog/:catalogHash'];
 
-    const result = await stepDraftSimulation(draft, stepRequest, { runtime: options.runtime });
-    reply.header('cache-control', 'no-store');
-    return { draftRevision: draft.revision, ...result };
-  }));
+  for (const documentPath of documentPaths) {
+    fastify.post(`${documentPath}/preview`, {
+      bodyLimit: ROUTES_EDITOR_LIMITS.draftBytes,
+    }, guarded(fastify, async (request, reply) => {
+      await service.ensureProject(request.params.profile);
+      const body = bodyAt(request.body,
+        ['expectedRevision', 'scope', 'routeId', 'nodeId', 'context']);
+      if (!Number.isInteger(body.expectedRevision) || Number(body.expectedRevision) < 1
+        || (body.scope !== 'route' && body.scope !== 'bootstrap')
+        || typeof body.nodeId !== 'string'
+        || (body.scope === 'route' && typeof body.routeId !== 'string')
+        || (body.scope === 'bootstrap' && body.routeId !== null)
+        || body.context === null || typeof body.context !== 'object'
+        || Array.isArray(body.context)) {
+        throw new RoutesEditorStoreError('routes_bad_request', 'Неверный запрос предпросмотра');
+      }
+
+      const draft = await previewDocument(request.params);
+      if (draft.revision !== body.expectedRevision) {
+        throw new RoutesEditorStoreError('routes_draft_conflict', 'Черновик изменился', {
+          currentRevision: draft.revision,
+        });
+      }
+      const result = await renderDraftPreview(draft, {
+        scope: body.scope,
+        routeId: body.routeId as string | null,
+        nodeId: body.nodeId,
+        context: body.context as Record<string, unknown>,
+      }, { runtime: options.runtime });
+      reply.header('cache-control', 'no-store');
+      return { draftRevision: draft.revision, ...result };
+    }));
+
+    fastify.post(`${documentPath}/simulate/step`, {
+      bodyLimit: ROUTES_EDITOR_LIMITS.draftBytes,
+    }, guarded(fastify, async (request, reply) => {
+      await service.ensureProject(request.params.profile);
+      const body = bodyAt(request.body, [
+        'expectedRevision', 'cursor', 'counters', 'outcome', 'failureOwner',
+        'selectedRouteId', 'pinned', 'humanApproved', 'stepIndex',
+      ], ['loopMaxRounds']);
+      const loopMaxRounds = body.loopMaxRounds as number | undefined;
+      if (!Number.isSafeInteger(body.expectedRevision) || Number(body.expectedRevision) < 1
+        || (loopMaxRounds !== undefined && (!Number.isSafeInteger(loopMaxRounds)
+          || loopMaxRounds < 1 || loopMaxRounds > ROUTES_EDITOR_LIMITS.loopMaxRounds))
+        || !Number.isSafeInteger(body.stepIndex) || Number(body.stepIndex) < 1
+        || Number(body.stepIndex) > routeSimulationStepLimit(loopMaxRounds)
+        || typeof body.outcome !== 'string'
+        || (body.failureOwner !== null && typeof body.failureOwner !== 'string')
+        || (body.selectedRouteId !== null && typeof body.selectedRouteId !== 'string')
+        || typeof body.pinned !== 'boolean' || typeof body.humanApproved !== 'boolean') {
+        throw new RoutesEditorStoreError('routes_bad_request', 'Неверный шаг симуляции');
+      }
+
+      const draft = await previewDocument(request.params);
+      if (draft.revision !== body.expectedRevision) {
+        throw new RoutesEditorStoreError('routes_draft_conflict', 'Черновик изменился', {
+          currentRevision: draft.revision,
+        });
+      }
+      const { expectedRevision, ...stepRequest } = body as unknown as RouteSimulationStepRequest;
+      void expectedRevision;
+
+      const result = await stepDraftSimulation(draft, stepRequest, { runtime: options.runtime });
+      reply.header('cache-control', 'no-store');
+      return { draftRevision: draft.revision, ...result };
+    }));
+
+  }
 
   fastify.post(`${base}/:draftId/publish`, guarded(fastify, async (request, reply) => {
     const body = bodyAt(request.body, [
       'expectedRevision', 'expectedCatalogHash', 'expectedSourceRevision', 'operationId',
-    ], ['comment']);
+    ], ['comment', 'sourceMode']);
     if (!Number.isSafeInteger(body.expectedRevision) || Number(body.expectedRevision) < 1
       || !Number.isSafeInteger(body.expectedSourceRevision)
       || Number(body.expectedSourceRevision) < 0
       || (body.expectedCatalogHash !== null && typeof body.expectedCatalogHash !== 'string')
       || typeof body.operationId !== 'string'
+      || (body.sourceMode !== undefined && body.sourceMode !== 'profile-script')
       || (body.comment !== undefined && (typeof body.comment !== 'string'
         || Buffer.byteLength(body.comment, 'utf8') > 2000
         || body.comment.includes('\0')))) {
       throw new RoutesEditorStoreError('routes_bad_request', 'Неверный запрос публикации');
     }
+    if (body.sourceMode === 'profile-script' && request.authKind !== 'session') {
+      return reply.code(403).send({ error: 'session_required', message: 'Требуется сессия браузера.' });
+    }
+
     const receipt = await service.publish(request.params.profile, {
       draftId: request.params.draftId,
       expectedRevision: body.expectedRevision as number,
       expectedCatalogHash: body.expectedCatalogHash as string | null,
       expectedSourceRevision: body.expectedSourceRevision as number,
       operationId: body.operationId,
+      ...(body.sourceMode === 'profile-script' ? { sourceMode: body.sourceMode } : {}),
       ...(body.comment !== undefined ? { comment: body.comment as string } : {}),
     }, (committed) => {
       emitDraft({

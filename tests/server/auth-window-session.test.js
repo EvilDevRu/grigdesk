@@ -6,6 +6,7 @@ import path from 'node:path';
 import { Writable } from 'node:stream';
 import test from 'node:test';
 
+import { routeAuthoringToken, routePermissionToken } from '../../server/src/lib/chat/routeAuthoringToken.ts';
 import { AuthStore } from '../../server/src/lib/authStore.ts';
 import { writeWindowKey } from '../../server/src/lib/windowKey.ts';
 import authPlugin from '../../server/src/plugins/auth.ts';
@@ -479,4 +480,48 @@ test('ключ окна: short=1 даёт сессию на 600 секунд, о
   const regular = await request(fixture, { headers: { 'x-grigdesk-window-key': windowKey } });
 
   assert.match(regular.headers['set-cookie'], /Max-Age=34560000(?:;|$)/);
+});
+
+test('Токены чата маршрутов ограничены профилем и запросом разрешения', async (t) => {
+  const { app } = await authFixture(t);
+  const secret = 'test-internal-token';
+  const profile = 'sample';
+  const key = 'embedded-chat';
+  const authoring = { 'x-grigdesk-token': routeAuthoringToken(secret, profile) };
+  const permission = { 'x-grigdesk-internal': routePermissionToken(secret, key) };
+
+  app.get('/api/routes/:profile/editor', async (request) => ({ authoring: request.routeAuthoring }));
+  app.post('/api/routes/:profile/drafts/:draftId/publish', async () => ({ ok: true }));
+  app.post('/api/chat/permission-request', async (request) => ({ scope: request.routePermissionChat }));
+  app.post('/api/chat/permission/:id', async () => ({ ok: true }));
+
+  const own = await app.inject({
+    url: '/api/routes/sample/editor',
+    headers: authoring,
+  });
+  const other = await app.inject({
+    url: '/api/routes/other/editor',
+    headers: authoring,
+  });
+  const publish = await app.inject({
+    method: 'POST',
+    url: '/api/routes/sample/drafts/draft/publish',
+    headers: authoring,
+  });
+  const question = await app.inject({
+    method: 'POST',
+    url: '/api/chat/permission-request',
+    headers: permission,
+  });
+  const answer = await app.inject({
+    method: 'POST',
+    url: '/api/chat/permission/id',
+    headers: permission,
+  });
+
+  assert.deepEqual(own.json(), { authoring: true });
+  assert.equal(other.statusCode, 401);
+  assert.equal(publish.statusCode, 401);
+  assert.deepEqual(question.json(), { scope: key });
+  assert.equal(answer.statusCode, 401);
 });

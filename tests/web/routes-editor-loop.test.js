@@ -8,8 +8,6 @@ import { installUiBrowser } from './helpers/ui-components.js';
 
 process.env.NODE_ENV = 'test';
 
-const commands = await compileModule(webFile('src/views/routes/routeCommands.ts'));
-const scope = { kind: 'route', routeId: 'quick' };
 
 // Черновик с парой режима «цикл»: build — исполнитель, check — ведущий. Смысл пары
 // проверяет схема публикации; редактору важно не потерять и не оборвать ссылки.
@@ -33,25 +31,6 @@ test('пара цикла с лишним полем — ошибка формы
   assert.throws(() => parseRouteDraft(draft), /loop/);
 });
 
-test('переименование исполнителя переносит ссылку роли цикла', () => {
-  const original = loopDraft();
-  const snapshot = structuredClone(original);
-  const result = commands.renameNode(original, scope, 'build', 'author');
-  const machine = result.draft.routes.quick.route;
-
-  assert.deepEqual(machine.loop, { lead: 'check', worker: 'author' });
-  assert.deepEqual(original, snapshot);
-});
-
-test('удаление ведущего называет висячую связь роли цикла', () => {
-  const result = commands.removeNodes(loopDraft(), scope, ['check']);
-  const paths = result.issues
-    .filter((issue) => issue.code === 'dangling_reference')
-    .map((issue) => issue.path);
-
-  assert.ok(paths.includes('loop.lead'));
-});
-
 // Пробный сценарий цикла: потолок кругов живёт в профиле, поэтому сценарий несёт свой и
 // передаёт его в каждом шаге; предел шагов цикла вмещает потолок 300 (601 шаг).
 async function simulationStore(t, draft) {
@@ -64,7 +43,6 @@ async function simulationStore(t, draft) {
   const store = actions.useRoutesStore();
   store.opened = { profile: 'sample', draftId: draft.id, readOnly: false };
   store.serverSnapshot = structuredClone(draft);
-  store.localDocument = structuredClone(draft);
   const calls = [];
   actions.configureRoutesRuntime(store, { api: {
     stepDraftSimulation: async (_profile, _draftId, input) => {
