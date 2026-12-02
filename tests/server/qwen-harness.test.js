@@ -4,6 +4,8 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
+
+import { contextFill } from '../../shared/chat/chatContext.ts';
 import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 
 import { createWorkIpc } from '../../server/src/lib/executors/workIpc.ts';
@@ -52,9 +54,12 @@ test('Каталог Qwen объявляет эффорт для qwen4-max на 
   settings.modelProviders.anthropic[0].id = model.id;
 
   const fixture = await qwenFixture(t, { settings });
-  const efforts = () => projectQwenModels(readQwenSnapshot(fixture.config)).map((entry) => entry.efforts);
+  const catalog = () => projectQwenModels(readQwenSnapshot(fixture.config));
+  const efforts = () => catalog().map((entry) => entry.efforts);
 
   assert.deepEqual(efforts(), [['none', 'low', 'high', 'xhigh'], [], []]);
+  assert.equal(catalog()[0].context, 32_768, 'Ручное окно имеет приоритет');
+  delete model.generationConfig;
 
   const routes = [
     [MODEL_STUDIO_WORKSPACE_URL, true],
@@ -78,15 +83,19 @@ test('Каталог Qwen объявляет эффорт для qwen4-max на 
     model.baseUrl = url;
     await fixture.writeSettings(settings);
     assert.deepEqual(efforts(), [supported ? ['none', 'low', 'high', 'xhigh'] : [], [], []], url);
+    assert.equal(catalog()[0].context, supported ? 1_000_000 : undefined, url);
+    assert.equal(catalog()[1].context, 32_768, 'Модель с похожим ID сохраняет своё окно');
+    assert.equal(catalog()[2].contextUnverified, true, 'Другой протокол сохраняет неопределённость');
   }
 });
 
-testWithDeepSeekBinary('Qwen передаёт выбранный эффорт через Harness и сбрасывает его на следующем ходе', {
+testWithDeepSeekBinary('Qwen передаёт выбранный эффорт и окно модели, а обрыв показывает как ошибку', {
   skip: process.platform !== 'linux', timeout: 120_000,
 }, async (t) => {
   const settings = sourceSettings(MODEL_STUDIO_WORKSPACE_URL);
 
   settings.modelProviders.openai[0].id = 'qwen4-max';
+  delete settings.modelProviders.openai[0].generationConfig;
 
   const fixture = await qwenFixture(t, { settings });
   const { config: binary } = await testDeepSeekBinarySelection();
@@ -94,6 +103,7 @@ testWithDeepSeekBinary('Qwen передаёт выбранный эффорт ч
   const adapter = qwenAdapter();
   const requests = [];
   const fetchLocal = globalThis.fetch;
+  let finishReason = 'stop';
 
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     if (String(url) !== `${MODEL_STUDIO_WORKSPACE_URL}/chat/completions`) {
@@ -102,16 +112,26 @@ testWithDeepSeekBinary('Qwen передаёт выбранный эффорт ч
       return fetchLocal(url, options);
     }
 
-    requests.push(JSON.parse(Buffer.from(options.body).toString('utf8')));
+    const payload = JSON.parse(Buffer.from(options.body).toString('utf8'));
+
+    requests.push(payload);
+
+    // Синтетический сервис укладывает обычный ответ xhigh только при бюджете больше 8192.
+    const outputTokens = payload.reasoning_effort === 'xhigh' ? 12_000 : 200;
 
     const chunk = {
       id: 'chatcmpl-effort',
       object: 'chat.completion.chunk',
       model: 'qwen4-max',
+      usage: {
+        prompt_tokens: 29_000,
+        completion_tokens: outputTokens,
+        total_tokens: 29_000 + outputTokens,
+      },
       choices: [{
         index: 0,
         delta: { role: 'assistant', content: 'Ответ Qwen' },
-        finish_reason: 'stop',
+        finish_reason: payload.max_tokens < outputTokens ? 'length' : finishReason,
       }],
     };
 
@@ -123,6 +143,7 @@ testWithDeepSeekBinary('Qwen передаёт выбранный эффорт ч
   const signal = AbortSignal.timeout(90_000);
   const preparedRuntime = await adapter.prepareRuntime(config, { signal });
   let sessionId;
+  let context;
 
   for (const effort of ['none', 'low', 'high', 'xhigh', '']) {
     const result = await adapter.run({
@@ -139,13 +160,41 @@ testWithDeepSeekBinary('Qwen передаёт выбранный эффорт ч
     });
 
     assert.equal(result.reply, 'Ответ Qwen');
+    assert.equal(result.stopReason, 'completed');
     sessionId = result.sessionId;
+    context = { window: result.contextWindow, tokens: result.contextTokens };
   }
 
   assert.deepEqual(requests.map((request) => request.reasoning_effort), [
     'none', 'low', 'high', 'xhigh', undefined,
   ]);
   assert.ok(requests.every((request) => !Object.hasOwn(request, 'thinking_budget')));
+  assert.deepEqual(requests.map((request) => request.max_tokens), [
+    131_072, 262_144, 262_144, 262_144, 262_144,
+  ]);
+
+  finishReason = 'length';
+
+  const truncated = await adapter.run({
+    config,
+    preparedRuntime,
+    chatKey: 'qwen-effort-test',
+    model: 'qwen4-max(openai)',
+    cwd: fixture.workspace,
+    message: 'Проверка лимита вывода',
+    permissionMode: 'auto',
+    signal,
+    sessionId,
+    effort: 'xhigh',
+  });
+
+  assert.deepEqual(context, { window: 1_000_000, tokens: 29_000 });
+  assert.equal(contextFill(context).pct, 4);
+  assert.equal(truncated.stopReason, 'error');
+  assert.equal(truncated.deliveryFailure, true);
+  assert.equal(truncated.turnFailure.code, 'MAX_OUTPUT_TOKENS');
+  assert.match(truncated.reply, /лимита токенов вывода/u);
+  assert.ok(truncated.steps.some((step) => step.k === 'text' && step.text === 'Ответ Qwen'));
 });
 
 testWithDeepSeekBinary('Qwen исполнит ход через общий DeepSeek Harness и выбранный модельный маршрут', {

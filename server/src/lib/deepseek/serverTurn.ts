@@ -745,6 +745,10 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
 
         if (reason.kind === 'aborted' || reason.kind === 'interrupted') {
           fail(stoppedError());
+        } else if (reason.kind === 'max-tokens') {
+          deliveryFailure = 'Модель достигла лимита токенов вывода.';
+          deliverySignal = { code: 'MAX_OUTPUT_TOKENS', message: deliveryFailure };
+          finish();
         } else if (reason.kind === 'error') {
           const llmFailure = recordOrEmpty(reason.error);
           const message = String(llmFailure.message || labels.modelError);

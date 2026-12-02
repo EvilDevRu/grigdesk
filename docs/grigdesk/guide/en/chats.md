@@ -29,6 +29,9 @@ message remains the norm.
 5. Stop interrupts work and shows “⏹ Turn stopped.” alongside completed actions.
    After a network interruption, inspect what already happened and the reason before resuming.
 
+If a model in DeepSeek Harness reaches its output limit, the conversation shows
+why it stopped and keeps the text received so far.
+
 Once a message sent into the current turn is confirmed, the feed shows your clarification
 among the agent’s actions. If the message is off-screen, the feed scrolls to its start.
 

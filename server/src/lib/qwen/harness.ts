@@ -10,7 +10,9 @@ import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
 import { runDeepSeekWebTurn } from '../deepseek/webRuntime.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
 import type { ExecutorRunInput } from '../executors/index.ts';
-import { projectQwenModels, QWEN4_MAX_REASONING_EFFORTS } from './catalog.ts';
+import {
+  isQwen4MaxRoute, projectQwenModels, QWEN4_MAX_CONTEXT_WINDOW, QWEN4_MAX_REASONING_EFFORTS,
+} from './catalog.ts';
 import { resolveQwenSnapshot } from './discovery.ts';
 import { startQwenHarness } from './harnessSandbox.ts';
 import { openQwenModelGateway, type QwenGatewayLog } from './modelGateway.ts';
@@ -20,10 +22,9 @@ import { qwenConfig } from './settings.ts';
 import { resolveQwenWorkspace } from './workspace.ts';
 
 const KEY_NAME = 'GRIGDESK_QWEN_ROUTE_KEY';
-// Плагин llm-pi-ai отправляет maxTokens модели как max_tokens каждого запроса.
-// Это потолок стоимости одного обращения: размышления thinking-моделей укладываются
-// в тот же бюджет, поэтому длинный ответ может оборваться на этой границе.
-const MAX_OUTPUT_TOKENS = 8192;
+// Запасной бюджет одного обращения и отдельный потолок стоимости фабрики.
+const DEFAULT_MAX_OUTPUT_TOKENS = 8192;
+const QWEN4_MAX_OUTPUT_TOKENS = { thinking: 262_144, noThinking: 131_072 };
 const APIS = new Map([
   ['openai', 'openai-completions'],
   ['anthropic', 'anthropic-messages'],
@@ -121,6 +122,16 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
   const promptImages = await readImages(Array.isArray(input.attachmentPaths) ? input.attachmentPaths : []);
   const id = String(model.entry.id);
   const context = 'context' in selected ? selected.context : 32768;
+  let maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS;
+
+  // При полном окне qwen4-max бюджет API покрывает рассуждение и ответ.
+  // При уменьшенном вручную окне прежний потолок оставляет место для входа.
+  if (!factory && context >= QWEN4_MAX_CONTEXT_WINDOW
+    && isQwen4MaxRoute(id, provider.protocol, provider.baseUrl)) {
+    maxOutputTokens = effort === 'none'
+      ? QWEN4_MAX_OUTPUT_TOKENS.noThinking : QWEN4_MAX_OUTPUT_TOKENS.thinking;
+  }
+
   const mcpServers = (Array.isArray(input.mcpServers) ? input.mcpServers : []).filter(isRecord)
     .map((server) => ({
       name: String(server.name),
@@ -207,7 +218,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
             name: String(model.entry.name || id),
             input: inputTypes,
             contextWindow: context,
-            maxTokens: Math.min(context, MAX_OUTPUT_TOKENS),
+            maxTokens: Math.min(context, maxOutputTokens),
             ...(reasoningEfforts ? { reasoningEfforts } : {}),
           }],
         },

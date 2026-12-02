@@ -6,7 +6,7 @@ import { qwenModelProvider } from './modelProvider.ts';
 import { QWEN_SERVICES } from './services.ts';
 import type { QwenSnapshot } from './settings.ts';
 
-const QWEN4_MAX_EFFORT_URLS = new Set<string>(QWEN_SERVICES
+const QWEN4_MAX_URLS = new Set<string>(QWEN_SERVICES
   .filter((service) => service.value === 'qwencloud-token'
     || ('group' in service && ['qwencloud-api', 'model-studio'].includes(service.group)))
   .map((service) => service.baseUrl));
@@ -16,6 +16,7 @@ const MODEL_STUDIO_WORKSPACE_REGIONS = new Set([
   'ap-southeast-1', 'cn-beijing', 'cn-hongkong', 'eu-central-1', 'ap-northeast-1', 'us-east-1',
 ]);
 
+export const QWEN4_MAX_CONTEXT_WINDOW = 1_000_000;
 export const QWEN4_MAX_REASONING_EFFORTS = {
   off: 'none',
   low: 'low',
@@ -24,10 +25,14 @@ export const QWEN4_MAX_REASONING_EFFORTS = {
 };
 
 /**
- * Ручной маршрут рабочей области получает уровни только для HTTPS-адреса
- * официального регионального API. Проверка не меняет адрес запуска.
+ * Подтверждает маршрут, для которого известны возможности qwen4-max.
+ * Рабочая область Model Studio должна использовать официальный региональный API.
  */
-function supportsQwen4MaxEffort(baseUrl: string): boolean {
+export function isQwen4MaxRoute(model: unknown, protocol: string, baseUrl: string): boolean {
+  if (model !== 'qwen4-max' || protocol !== 'openai') {
+    return false;
+  }
+
   const url = URL.parse(baseUrl);
 
   if (!url || url.protocol !== 'https:' || url.username || url.password
@@ -37,7 +42,7 @@ function supportsQwen4MaxEffort(baseUrl: string): boolean {
 
   const pathname = url.pathname.replace(/\/$/u, '');
 
-  if (QWEN4_MAX_EFFORT_URLS.has(`${url.origin}${pathname}`)) {
+  if (QWEN4_MAX_URLS.has(`${url.origin}${pathname}`)) {
     return true;
   }
 
@@ -49,7 +54,7 @@ function supportsQwen4MaxEffort(baseUrl: string): boolean {
 
 /**
  * Сохранённые id продолжают адресовать точные маршруты. Публичный каталог
- * сохраняет метаданные сервиса и добавляет уровни только для известных маршрутов.
+ * дополняет метаданные маршрута паспортным окном и уровнями qwen4-max.
  */
 export function projectQwenModels(snapshot: QwenSnapshot) {
   return snapshot.models.flatMap((model) => {
@@ -60,17 +65,18 @@ export function projectQwenModels(snapshot: QwenSnapshot) {
     }
 
     const generation = recordOrEmpty(model.entry.generationConfig);
-    const context = Number(generation.contextWindowSize);
+    const declaredContext = Number(generation.contextWindowSize);
     const classification = classifyQwenModel(model.entry.id);
     const nonChat = model.nonChat === true || classification !== null;
-    const supportsEffort = !nonChat && model.entry.id === 'qwen4-max' && provider.protocol === 'openai'
-      && supportsQwen4MaxEffort(provider.baseUrl);
+    const qwen4Max = !nonChat && isQwen4MaxRoute(model.entry.id, provider.protocol, provider.baseUrl);
+    const context = Number.isSafeInteger(declaredContext) && declaredContext > 0
+      ? declaredContext : qwen4Max ? QWEN4_MAX_CONTEXT_WINDOW : 0;
 
     return [{
       id: model.id,
       name: String(model.entry.name || model.entry.id),
-      ...(Number.isSafeInteger(context) && context > 0 ? { context } : { contextUnverified: true }),
-      efforts: supportsEffort ? Object.values(QWEN4_MAX_REASONING_EFFORTS) : [],
+      ...(context > 0 ? { context } : { contextUnverified: true }),
+      efforts: qwen4Max ? Object.values(QWEN4_MAX_REASONING_EFFORTS) : [],
       ...(recordOrEmpty(generation.modalities).image === true ? { imageInput: true } : {}),
       ...(model.createdAt ? { createdAt: model.createdAt } : {}),
       ...(nonChat ? {

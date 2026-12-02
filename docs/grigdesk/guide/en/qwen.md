@@ -57,14 +57,24 @@ and Alibaba Model Studio connections, including official Model Studio workspace
 addresses configured in `modelProviders`. `none` disables reasoning. `low`, `high`,
 and `xhigh` set its depth. Leave effort unset to use the service default.
 
+The standard `qwen4-max` context window on these connections is 1,000,000 tokens.
+With the full window, each chat request allows up to 262,144 tokens for reasoning
+and the answer, or up to 131,072 with `none`. Manual settings can reduce the window.
+If a response reaches the output limit, the chat shows the reason and keeps the text received so far.
+
+Harness automatically condenses older history before a model request and keeps
+recent messages. With the full window and default settings, the threshold is about
+672,000 input tokens with `xhigh` and 800,000 with `none`. The GrigDesk context bar
+measures usage against 80% of the window. [Chat memory and context](chat-context.md)
+
 **Ask** requests human approval. **Auto** applies Harness permissions.
 **Without confirmations** approves permitted actions. **Plan** allows read-only
 operations. The sandbox exposes the selected work roots and granted MCP tools.
 If a turn fails with `executor.modes(...).catch is not a function`, update and
 restart the GrigDesk server, then resend the message.
 Subagents, automatic chat titles, schedules, and background jobs are not available
-for Qwen. A single model call emits up to 8192 output tokens, including the
-reasoning of thinking models.
+for Qwen. Other models, reduced windows, and pipeline requests use a per-request
+ceiling of 8192 output tokens, including reasoning.
 Models with image support accept PNG, JPEG, GIF, and WebP in messages and follow-ups.
 In the Qwen executor settings, **Allow writing to additional working folders** is on by
 default. Turn it off to keep additional folders outside the launch folder read-only.

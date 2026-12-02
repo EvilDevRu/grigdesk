@@ -131,7 +131,7 @@ test('каждый регион QwenCloud использует только ад
 test('qwencloud-token-plan-preserves-qwen4-and-full-live-model-list', async (t) => {
   const fixture = await cleanInstall(t);
   const adapter = await qwenAdapter();
-  const ids = ['qwen4-max-preview', 'qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-plus', 'auto'];
+  const ids = ['qwen4-max', 'qwen4-max-preview', 'qwen3.8-max', 'qwen3.8-flash', 'qwen3.7-plus', 'auto'];
   const urls = [];
 
   process.env.GRIGDESK_QWEN_SERVICE = 'qwencloud-token';
@@ -146,6 +146,8 @@ test('qwencloud-token-plan-preserves-qwen4-and-full-live-model-list', async (t) 
 
   assert.deepEqual(urls, ['https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/models']);
   assert.deepEqual(models.map((model) => model.id), ids.map((id) => `${id}(openai)`));
+  assert.equal(models[0].context, 1_000_000);
+  assert.ok(models.slice(1).every((model) => model.contextUnverified));
   assert.ok(models.every((model) => !model.family));
   assert.equal(adapter.auth(fixture.config).available, true);
 });

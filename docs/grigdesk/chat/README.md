@@ -136,7 +136,7 @@
 - [Поля запросов: общий фон, компактные действия, ссылки и выравнивание](intervention-controls.md)
 - [Диалог: агент задаёт вопрос (AskUserQuestion)](agent-questions.md)
 - [Полный ответ на анкету: блокировка кнопки, клавиатуры и обработчика](question-answer-completeness.md)
-- [Доставка хода: приём по turnId, журнал ходов, итог через pending](turn-delivery.md)
+- [Доставка хода: приём по turnId, журнал, итог через pending и обрыв по лимиту вывода Harness](turn-delivery.md)
 - [Ошибки подготовки: понятная причина, конец хода и восстановление статуса окна](turn-preparation-errors.md)
 - [Порядок финалов очереди при записи из нескольких окон](pending-final-order.md)
 - [Автопродолжение хода после сбоя исполнителя: допуск, паузы, бюджет и приоритет человека](auto-continue.md)
@@ -203,7 +203,7 @@
 - [Два формата квот Kimi: окна, календарный месяц, разбивка кода и кошелёк](kimi-quota-format.md)
 - [Gemini: отдельные точки подключения чата и Factory, offline-защита и внешние контракты](gemini-integration-boundaries.md)
 - [GigaCode временно отключён: сохранённые исходники и граница проверки](gigacode-cli-contract.md)
-- [Qwen на DeepSeek Harness: совместимость, права, память и усилие `qwen4-max`, включая рабочие пространства Model Studio](qwen-integration-boundaries.md)
+- [Qwen на DeepSeek Harness: права, память, контекст, автосжатие и лимит вывода `qwen4-max`](qwen-integration-boundaries.md)
 - [Подключение QwenCloud Individual, действия со ссылкой входа и выбор ключа модели](qwencloud-browser-connection.md)
 - [Подключение Qwen, региональные API и восстановление каталога после временного отказа](qwen-integration-policy.md) — включая обрыв чтения ответа.
 - [Квоты QwenCloud, Alibaba и OpenRouter](qwen-token-plan-usage.md)
