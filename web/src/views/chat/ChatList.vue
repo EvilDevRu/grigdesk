@@ -1003,6 +1003,7 @@ function ago(ts: number) {
 
 const editId = ref<string | null>(null);
 const editVal = ref('');
+let titleBeforeEdit = '';
 const editEl = ref<UiFieldHandle<HTMLInputElement> | UiFieldHandle<HTMLInputElement>[] | null>(null);
 
 /**
@@ -1011,7 +1012,8 @@ const editEl = ref<UiFieldHandle<HTMLInputElement> | UiFieldHandle<HTMLInputElem
  */
 async function startEdit(r: ListRow) {
   editId.value = r.id;
-  editVal.value = r.title;
+  titleBeforeEdit = r.title;
+  editVal.value = titleBeforeEdit;
 
   await nextTick();
 
@@ -1023,8 +1025,10 @@ async function startEdit(r: ListRow) {
 }
 
 function commitEdit() {
-  if (editId.value) {
-    chat.renameChat(editId.value, editVal.value.trim());
+  const title = editVal.value.trim();
+
+  if (editId.value && title !== titleBeforeEdit.trim()) {
+    chat.renameChat(editId.value, title);
   }
 
   editId.value = null;

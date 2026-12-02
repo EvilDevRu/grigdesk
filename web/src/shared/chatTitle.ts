@@ -6,6 +6,7 @@ const translateUi = localeTranslator(uiLocalePort);
 
 interface TitleSession {
   title?: string;
+  taskId?: string | number | null;
   messages?: Array<{ role?: string }>;
 }
 
@@ -69,11 +70,11 @@ export function chatTitleFromMessage(text: unknown): string {
 }
 
 /**
- * Запрашивает семантическое название только для первого хода безымянного чата.
- * Ручное имя и уже начатый разговор всегда сохраняют своё название.
+ * Запрашивает семантическое название только для первого хода безымянного свободного чата.
+ * У привязанного чата уже есть источник имени по умолчанию — задача.
  */
 export function shouldRequestChatTitle(session: TitleSession | null | undefined): boolean {
-  if (!session || String(session.title || '').trim()) {
+  if (!session || session.taskId || String(session.title || '').trim()) {
     return false;
   }
 

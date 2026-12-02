@@ -7,6 +7,34 @@ import { protocolList } from './helpers/chat-protocol.js';
 const FIRST = { kind: 'path', path: '/workspace/first' };
 const SECOND = { kind: 'path', path: '/workspace/second' };
 
+test('имя чата с прежней подписью #номер следует за доской в шапке и списке', async () => {
+  const { reactive } = await import('../../web/node_modules/vue/index.mjs');
+  const board = reactive({ data: null });
+  const { chat, session } = await fixture();
+
+  globalThis.__chatBoard = board;
+  session.taskId = '1234';
+  session.title = '#1234';
+  assert.equal(chat.tabLabel(session), '#1234');
+  assert.equal(chat.list('')[0]?.title, '#1234');
+
+  board.data = { tasks: [{ id: 1234, title: 'Обновление графиков' }] };
+  assert.equal(chat.tabLabel(session), 'Обновление графиков');
+  assert.equal(chat.list('')[0]?.title, 'Обновление графиков');
+
+  board.data.tasks[0].title = 'Графики позиций';
+  assert.equal(chat.tabLabel(session), 'Графики позиций');
+  assert.equal(chat.list('')[0]?.title, 'Графики позиций');
+  assert.equal(session.title, '#1234');
+
+  chat.setTitle(session.id, 'Ручное название');
+  assert.equal(chat.tabLabel(session), 'Ручное название');
+  assert.equal(chat.list('')[0]?.title, 'Ручное название');
+  chat.renameChat(session.id, '');
+  assert.equal(chat.tabLabel(session), 'Графики позиций');
+  assert.equal(chat.list('')[0]?.title, 'Графики позиций');
+});
+
 /**
  * Сверка использует настоящий POST дельты и лёгкие шапки каталога.
  * Сценарий управляет только ответом, сохраняя синхронную установку своих барьеров.
@@ -295,12 +323,17 @@ test('повтор после потери ACK использует то же т
 test('dirty SSE обновляет папку, но не даёт старой модели свежую revision', async () => {
   const { chat, session } = await fixture();
 
+  session.taskId = '1234';
+  session.title = '#1234';
+  chat._markSent();
   session.draft = 'Локальный текст';
   apiHarness.get = async () => ({
     chat: {
       ...session,
       draft: 'Серверный текст',
       revision: 2,
+      taskId: '4567',
+      title: '',
       modelRef: { provider: 'other', model: 'other-model' },
       workdir: SECOND,
     }
@@ -309,6 +342,7 @@ test('dirty SSE обновляет папку, но не даёт старой �
   assert.equal(session.draft, 'Локальный текст');
   assert.equal(session.revision, 1);
   assert.deepEqual(session.workdir, SECOND);
+  assert.equal(chat.tabLabel(session), '#4567');
 });
 
 test('implicit default: подтверждённое отсутствие даёт grigdesk, ошибка сети сохраняет выбор', async () => {
@@ -411,6 +445,7 @@ test('resume-переход идёт без окна выбора, а задач
   const { chat, session } = await fixture();
   const dialogDuringChange = [];
 
+  globalThis.__chatBoard.data = { tasks: [{ id: 1234, title: 'Заголовок задачи' }] };
   apiHarness.post = async (url, body) => {
     if (url.endsWith('/preview')) {
       return preview('resume', 'task', '/workspace/task');
@@ -421,25 +456,28 @@ test('resume-переход идёт без окна выбора, а задач
     return committed(session, body);
   };
 
-  assert.equal(await chat.setTask('chat', '1234', 'Заголовок задачи'), true);
+  assert.equal(await chat.setTask('chat', '1234'), true);
   assert.deepEqual(dialogDuringChange, [false], 'resume и чат без памяти не открывают окно выбора');
   assert.equal(session.taskId, '1234');
-  assert.equal(session.title, 'Заголовок задачи');
+  assert.equal(chat.tabLabel(session), 'Заголовок задачи');
+  assert.equal(session.title || '', '');
 });
 
 test('задача через окно выбора получает название только после подтверждения', async () => {
   const { chat, session } = await fixture();
 
+  globalThis.__chatBoard.data = { tasks: [{ id: 1234, title: 'Заголовок задачи' }] };
   apiHarness.post = async (url, body) => (url.endsWith('/preview')
     ? preview('reseed', 'task', '/workspace/task')
     : committed(session, body));
 
-  assert.equal(await chat.setTask('chat', '1234', 'Заголовок задачи'), false);
+  assert.equal(await chat.setTask('chat', '1234'), false);
   assert.ok(session.workdirProposal, 'reseed ждёт решения человека');
-  assert.notEqual(session.title, 'Заголовок задачи');
+  assert.notEqual(chat.tabLabel(session), 'Заголовок задачи');
   assert.equal(await chat.commitWorkdir('chat', 'summary'), true);
   assert.equal(session.taskId, '1234');
-  assert.equal(session.title, 'Заголовок задачи');
+  assert.equal(chat.tabLabel(session), 'Заголовок задачи');
+  assert.equal(session.title || '', '');
 });
 
 test('обрыв связи на resume-переходе открывает повтор того же запроса', async () => {
@@ -483,7 +521,7 @@ test('определённый отказ перехода по задаче в�
     throw new Error('change не должен вызываться');
   };
 
-  assert.equal(await chat.setTask('chat', '1234', 'Заголовок задачи'), false);
+  assert.equal(await chat.setTask('chat', '1234'), false);
   assert.equal(session.taskId, null);
   assert.equal(session.workdirProposal ?? null, null);
   assert.match(session.messages.at(-1)?.text || '', /Каталог не найден/u);

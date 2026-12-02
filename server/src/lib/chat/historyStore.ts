@@ -18,6 +18,7 @@ import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { projectWebChatHead, chatSearchSnippet } from '../../../../shared/chat/chatListProjection.ts';
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
+import { isChatTaskTitlePlaceholder } from '../../../../shared/chat/chatTaskTitle.ts';
 import { canonicalJson } from '../../../../shared/lib/canonicalJson.ts';
 import { trimmedText } from '../../../../shared/lib/text.ts';
 import { sha256 } from '../../../../shared/node/hash.ts';
@@ -1461,6 +1462,11 @@ export class ChatHistoryStore {
 
         if (prev) {
           clean.taskId = prev.chat.taskId ?? null;
+
+          if (String(chat.taskId || '') !== String(clean.taskId || '')
+            && isChatTaskTitlePlaceholder(clean.title, chat.taskId)) {
+            delete clean.title;
+          }
         }
 
         if (prev && !Object.hasOwn(chat, 'speed') && Object.hasOwn(prev.chat, 'speed')) {

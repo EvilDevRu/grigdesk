@@ -9,6 +9,7 @@ import { messageKey } from '../../../shared/chat/chatMessageIdentity.ts';
 import { isChatSpeed, chatSpeedModes } from '../../../shared/chat/chatSpeed.ts';
 import { chatReplyKey, chatSearchSnippet, projectWebChatHead }
   from '../../../shared/chat/chatListProjection.ts';
+import { isChatTaskTitlePlaceholder } from '../../../shared/chat/chatTaskTitle.ts';
 import { parseProjectsChange } from '../../../shared/runtime/projectsContracts.ts';
 import { messageRef, t as tr } from '../ui.ts';
 // Чат с агентами — МУЛЬТИСЕССИИ (вкладки, как в VS Code).
@@ -41,6 +42,9 @@ import { api } from '../shared/apiClient.ts';
 import { router } from '../router.ts';
 import { useUiContextStore } from './uiContext.ts';
 import { useProvidersStore } from './providers.ts';
+import { useBoardStore } from './board.ts';
+import { useTrackersStore } from './trackers.ts';
+import { chatTaskBoards } from '../shared/chatTaskChoices.ts';
 import { alertUser, dismissAlert, dismissAlertScope } from '../shared/alerts.ts';
 import { quickPermission } from '../shared/quickPermission.ts';
 import { sseSubscribe } from '../composables/useSse.ts';
@@ -1142,10 +1146,25 @@ function applySaveAck(
     session.modelRefState = response.modelRefState;
   }
 
+  if (Object.hasOwn(response, 'taskId')) {
+    clearPreviousTaskTitle(session, response.taskId);
+  }
+
   for (const key of ['workdir', 'taskId', 'workdirState', 'sessionId', 'pendingSeed'] as const) {
     if (Object.hasOwn(response, key)) {
       Object.assign(session, { [key]: response[key] });
     }
+  }
+}
+
+/**
+ * Ответ о новой привязке может прийти в окно с черновиком до полной сверки истории.
+ * Исторический номер прежней задачи при этом перестаёт быть подписью чата.
+ */
+function clearPreviousTaskTitle(session: ChatRecord, taskId: ChatRecord['taskId']): void {
+  if (String(session.taskId || '') !== String(taskId || '')
+    && isChatTaskTitlePlaceholder(session.title, session.taskId)) {
+    session.title = '';
   }
 }
 
@@ -1507,9 +1526,38 @@ export const useChatStore = defineStore('chat', {
     isArchived(): (id: string) => boolean {
       return (id) => this._archivedById.has(id);
     },
-    // Заголовок вкладки: название задачи → #номер → «Новый чат».
-    tabLabel: () => (sess: ChatRecord) => sess.title
-      || (sess.taskId ? `#${sess.taskId}` : tr('core.chatNovyyChat')),
+    /**
+     * Индекс строится один раз на снимок доски и порядок включённых трекеров.
+     * Как в селекте, при совпадении номера используется первая доска с этим номером.
+     */
+    _taskTitles(): ReadonlyMap<string, string> {
+      const titles = new Map<string, string>();
+      const boards = chatTaskBoards(useBoardStore().data?.tasks, useTrackersStore().catalog, '');
+
+      for (const board of boards) {
+        for (const option of board.options) {
+          if (!titles.has(option.task)) {
+            titles.set(option.task, option.title);
+          }
+        }
+      }
+
+      return titles;
+    },
+    /**
+     * Шапка, список и уведомления показывают одно имя. Доска обновляет имя по умолчанию
+     * реактивно, поэтому её загрузка и переименование задачи не требуют записи истории.
+     */
+    tabLabel(): (sess: ChatRecord) => string {
+      return (sess) => {
+        if (sess.title?.trim() && !isChatTaskTitlePlaceholder(sess.title, sess.taskId)) {
+          return sess.title;
+        }
+
+        return sess.taskId ? this._taskTitles.get(String(sess.taskId))
+          || tr('core.chatId', { id: sess.taskId }) : tr('core.chatNovyyChat');
+      };
+    },
     // Непрочитанные: агент ответил, а мы на этот чат ещё не смотрели. Считаем и архивные —
     // чат могли закрыть, пока агент думал, и ответ приехал уже в архив.
     unreadCount(): number {
@@ -1601,9 +1649,7 @@ export const useChatStore = defineStore('chat', {
        *       Поиск и архив сохраняют прежние приоритеты текста и времени.
        */
       const row = (sess: ChatSession, archived: boolean) => {
-        const title =
-          sess.title
-            || (sess.taskId ? tr('core.coreTaskid', { taskId: sess.taskId }) : tr('core.chatNovyyChat'));
+        const title = this.tabLabel(sess);
         const msgs = sess.messages || [];
         let snippet = '';
 
@@ -6193,6 +6239,10 @@ export const useChatStore = defineStore('chat', {
 
         // Набранный текст остаётся локальным, но server-owned execution-состояние
         // нельзя откладывать: другая вкладка могла уже перенести разговор.
+        if (Object.hasOwn(chat, 'taskId')) {
+          clearPreviousTaskTitle(local, chat.taskId);
+        }
+
         for (const key of ['workdir', 'taskId', 'workdirState'] as const) {
           if (Object.hasOwn(chat, key)) {
             Object.assign(local, { [key]: chat[key] });
@@ -7003,7 +7053,7 @@ export const useChatStore = defineStore('chat', {
         return;
       }
 
-      s.title = title;
+      s.title = title || (s.taskId ? `#${s.taskId}` : '');
       this._persist();
     },
     // Выбор чата из сайдбара ничего не говорит о его месте хранения: архивный
@@ -7056,18 +7106,11 @@ export const useChatStore = defineStore('chat', {
     // Переименование из сайдбара — работает и для открытых, и для архивных.
 
     /**
-     * Переименовывает найденный разговор без создания нового объекта сессии.
-     * Изменение отправляется существующим механизмом сохранения истории.
+     * Карточка списка переименовывает тот же разговор, что и редактор в шапке.
+     * Правила сохранения имени общие для активных и архивных чатов.
      */
     renameChat(id: string, title: string) {
-      const s = this._find(id);
-
-      if (!s) {
-        return;
-      }
-
-      s.title = title;
-      this._persist();
+      this.setTitle(id, title);
     },
     // Двухступенчатое удаление: активный чат сначала уходит в архив; только повторное
     // удаление из архива стирает его безвозвратно (и серверный файл — через _persist).
@@ -7099,19 +7142,18 @@ export const useChatStore = defineStore('chat', {
     },
 
     /**
-     * Задача меняет эффективную папку и проходит тот же переход памяти; её название чат
-     * получает после подтверждения. Отказ без окна выбора пишется в разговор: иначе селект
-     * молча вернулся бы к прежней задаче. Старый сервер — прежний путь без перехода.
+     * Задача меняет эффективную папку и проходит переход памяти. Имя по умолчанию
+     * определяется подтверждённой привязкой. Отказ без окна выбора виден в разговоре.
      */
-    setTask(id: string, taskId: string | null, title = '') {
+    setTask(id: string, taskId: string | null) {
       const session = this._find(id);
 
       if (!session || session.purpose === 'companion') {
         return false;
       }
       if (!this.workdirProtocol) {
-        session.taskId = taskId ? String(taskId) : null;
-        session.title = title || '';
+        clearPreviousTaskTitle(session, taskId);
+        session.taskId = taskId;
         this._persist();
 
         return true;
@@ -7124,7 +7166,7 @@ export const useChatStore = defineStore('chat', {
 
       session.error = null;
 
-      return this.proposeWorkdir(id, candidate, false, { title: title || '' }).then((done) => {
+      return this.proposeWorkdir(id, candidate).then((done) => {
         const live = this._find(id);
 
         if (!done && live?.error && !live.workdirProposal) {
@@ -7200,7 +7242,7 @@ export const useChatStore = defineStore('chat', {
      * resume и чат без памяти переходят сразу. Та же папка без переноса — не переход.
      */
     async proposeWorkdir(
-      id: string, candidate: WorkdirCandidate, remember = false, { title }: { title?: string } = {},
+      id: string, candidate: WorkdirCandidate, remember = false,
     ): Promise<boolean> {
       const session = this._find(id);
 
@@ -7229,7 +7271,6 @@ export const useChatStore = defineStore('chat', {
           remember,
           preview,
           operationId: newTurnId(),
-          ...(title === undefined ? {} : { title }),
         };
 
         if (preview.transfer === 'reseed' || preview.transfer === 'unavailable') {
@@ -7317,9 +7358,6 @@ export const useChatStore = defineStore('chat', {
           session.error = transition?.error || tr('core.corePerenosNeZavershen');
 
           return false;
-        }
-        if (proposal.title !== undefined) {
-          session.title = proposal.title;
         }
 
         this._rememberWorkdir(session, proposal);

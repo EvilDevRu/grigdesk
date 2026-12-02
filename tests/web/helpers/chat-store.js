@@ -79,6 +79,8 @@ function storeStubs() {
     `,
     './uiContext.ts': 'export const useUiContextStore = () => globalThis.__chatUiContext;',
     './providers.ts': 'export const useProvidersStore = () => globalThis.__chatProviders;',
+    './board.ts': 'export const useBoardStore = () => globalThis.__chatBoard;',
+    './trackers.ts': 'export const useTrackersStore = () => globalThis.__chatTrackers;',
     '../composables/useSse.ts': `
       export const sseSubscribe = (fn) => {
         globalThis.__chatSse = fn;
@@ -118,6 +120,8 @@ export async function chatStoreFixture(state = {}, {
   globalThis.__chatNotifications = [];
   globalThis.__chatDismissed = [];
   globalThis.__chatProviders = defaultProviders();
+  globalThis.__chatBoard = { data: null };
+  globalThis.__chatTrackers = { catalog: null };
 
   const registry = createChatVisibilityRegistry();
 

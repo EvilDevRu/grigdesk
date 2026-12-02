@@ -9,7 +9,7 @@ import { chatAppFixture, TEST_MODEL_REF, waitFor } from './helpers/chat-turns.js
  * Настоящие HTTP-маршруты работают с временным cwd и фейковым исполнителем.
  * Выжимка и первый ход новой сессии наблюдаются на границе executor.run.
  */
-async function fixture(t) {
+async function fixture(t, { taskId = null, title = '' } = {}) {
   const runs = [];
   const executor = {
     id: 'test-provider',
@@ -37,6 +37,8 @@ async function fixture(t) {
     payload: {
       chat: {
         id: 'moving-chat',
+        taskId,
+        title,
         modelRef: TEST_MODEL_REF,
         messages: [],
         workdir: { kind: 'path', path: first },
@@ -151,6 +153,35 @@ test('явный null в preview не подменяется сохранённ�
   assert.equal(response.json().error, 'bad_workdir');
   assert.equal((await read(f.app)).workdir.path, f.first);
   assert.equal(f.runs.length, 0);
+});
+
+test('снятие задачи очищает прежний #номер даже при запоздалом сохранении окна', async (t) => {
+  const f = await fixture(t, { taskId: '1234', title: '#1234' });
+  const previous = await read(f.app);
+  const { response } = await change(f, f.second, 'resume', 'unlink-task');
+
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal(response.json().chat.taskId, null);
+  assert.equal(response.json().chat.title, '');
+
+  const stale = await f.app.inject({
+    method: 'PUT',
+    url: '/api/chat/store/chat',
+    payload: { chat: { ...previous, draft: 'Набранный в другом окне текст' } },
+  });
+
+  assert.equal(stale.statusCode, 200, stale.body);
+  assert.equal((await read(f.app)).title || '', '');
+});
+
+test('снятие задачи сохраняет собственное имя разговора', async (t) => {
+  const title = 'Проверка отчёта';
+  const f = await fixture(t, { taskId: '1234', title });
+  const { response } = await change(f, f.second, 'resume', 'unlink-named-chat');
+
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal(response.json().chat.taskId, null);
+  assert.equal((await read(f.app)).title, title);
 });
 
 test('A → B → C сохраняет seed; replay не повторяет summary', async (t) => {

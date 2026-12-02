@@ -748,9 +748,8 @@ test('селект задачи показывает доски с иконка�
     questionFor: () => null,
     isOnConveyor: () => false,
     tabLabel: () => session.title,
-    async setTask(_id, taskId, title) {
+    async setTask(_id, taskId) {
       session.taskId = taskId;
-      session.title = title;
 
       return true;
     },

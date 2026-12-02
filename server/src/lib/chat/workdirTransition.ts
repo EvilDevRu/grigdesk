@@ -6,6 +6,7 @@ import {
   sameChatWorkdir,
 } from '../../../../shared/chat/chatWorkdir.ts';
 import type { ChatWorkdir, WorkdirCapability } from '../../../../shared/chat/chatWorkdir.ts';
+import { isChatTaskTitlePlaceholder } from '../../../../shared/chat/chatTaskTitle.ts';
 import { ChatWorkdirError } from './workdir.ts';
 import type { ResolvedWorkdir } from './workdir.ts';
 import type { ChatHistoryStore, StoredChat } from './historyStore.ts';
@@ -499,6 +500,8 @@ export class ChatWorkdirTransitions {
 
     return this.patch(id, (current) => ({
       ...(transition.reset ? EMPTY_WORKDIR_MEMORY : {}),
+      ...(String(current.taskId || '') !== String(transition.target.taskId || '')
+        && isChatTaskTitlePlaceholder(current.title, current.taskId) ? { title: '' } : {}),
       executionRunId: null,
       taskId: transition.target.taskId,
       workdir: transition.target.workdir,

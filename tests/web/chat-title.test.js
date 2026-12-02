@@ -40,6 +40,13 @@ test('автоназвание не перетирает ручное имя и�
   ), '');
 });
 
+test('первый ход привязанного чата берёт имя из задачи', () => {
+  const session = { taskId: '1234', title: '', messages: [] };
+
+  assert.equal(shouldRequestChatTitle(session), false);
+  assert.equal(firstMessageTitle(session, 'Проверь экспорт отчёта'), '');
+});
+
 test('семантическое имя заменяет только временный заголовок', () => {
   const provisional = provisionalChatTitle('Добавь автоматическое название чата');
   const session = { title: provisional };

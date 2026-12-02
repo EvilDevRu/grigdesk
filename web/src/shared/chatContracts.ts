@@ -243,7 +243,6 @@ export interface WorkdirProposal {
   remember: boolean;
   preview: WorkdirPreview;
   operationId: string;
-  title?: string;
   transfer?: string | null;
 }
 

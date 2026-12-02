@@ -880,8 +880,8 @@ import { api } from '../../shared/apiClient.ts';
 import { errorMessage } from '../../../../shared/lib/errors.ts';
 import { decodeChatAttachment } from '../../shared/chatContracts.ts';
 import { resolvePermissionMode } from '../../shared/chatPermissionMode.ts';
-import { unifiedBoardTasks } from '../../shared/boardTaskList.ts';
-import type { BoardTask } from '../../shared/boardContracts.ts';
+import { chatTaskBoards } from '../../shared/chatTaskChoices.ts';
+import type { ChatTaskBoard, ChatTaskChoice } from '../../shared/chatTaskChoices.ts';
 import type {
   ChatAttachment, HistoryAttachment, ChatMessage, ContextCache,
 } from '../../shared/chatContracts.ts';
@@ -1089,6 +1089,7 @@ const timelineGroups = computed(() => groupChatTimeline(timeline.value).map((gro
 // ── Название чата в шапке страницы «Чаты» ──
 const editingTitle = ref(false);
 const titleVal = ref('');
+let titleBeforeEdit = '';
 const titleEl = ref<InstanceType<typeof UiInput> | null>(null);
 
 
@@ -1097,7 +1098,8 @@ const titleEl = ref<InstanceType<typeof UiInput> | null>(null);
  * Фокус и выделение устанавливаются после появления поля в DOM.
  */
 async function startTitleEdit() {
-  titleVal.value = chat.tabLabel(sess.value || {});
+  titleBeforeEdit = chat.tabLabel(sess.value || {});
+  titleVal.value = titleBeforeEdit;
   editingTitle.value = true;
   await nextTick();
   titleEl.value?.focus();
@@ -1105,8 +1107,10 @@ async function startTitleEdit() {
 }
 
 function commitTitle() {
-  if (editingTitle.value) {
-    chat.setTitle(props.sid, titleVal.value.trim());
+  const title = titleVal.value.trim();
+
+  if (editingTitle.value && title !== titleBeforeEdit.trim()) {
+    chat.setTitle(props.sid, title);
   }
 
   editingTitle.value = false;
@@ -1443,54 +1447,9 @@ watch(effortLevels, (levels) => {
   }
 }, { immediate: true });
 
-// ── Список задач для селекта: доски с заголовками, не реестр конвейера ──
-interface TaskSelectOption {
-  task: string;
-  title: string;
-}
-
-interface TaskSelectBoard {
-  id: string;
-  name: string;
-  logoUrl: string;
-  options: TaskSelectOption[];
-}
-
-/**
- * Доски селекта следуют включённым подключениям трекеров; legacy-одиночное
- * подключение становится одной доской. Задачи и заголовки берутся из живого
- * снимка доски, поэтому список не зависит от реестра фабрики.
- */
-const taskBoards = computed<TaskSelectBoard[]>(() => {
-  const tasks = unifiedBoardTasks(board.data?.tasks);
-  const optionOf = (task: BoardTask): TaskSelectOption => ({
-    task: String(task.id),
-    title: String(task.title || ''),
-  });
-  const catalog = trackers.catalog;
-
-  if (catalog?.enabledIds) {
-    return catalog.drivers
-      .filter((driver) => catalog.enabledIds!.includes(driver.id))
-      .map((driver) => ({
-        id: driver.id,
-        name: driver.name,
-        logoUrl: driver.logoUrl ?? '',
-        options: tasks
-          .filter((task) => task.driverId === driver.id || task.source?.startsWith(`${driver.id}@`))
-          .map(optionOf),
-      }));
-  }
-
-  const driver = catalog?.drivers.find((entry) => entry.id === catalog?.externalId);
-
-  return [{
-    id: driver?.id ?? 'tracker',
-    name: driver?.name ?? t('core.boardTrackerSource'),
-    logoUrl: driver?.logoUrl ?? '',
-    options: tasks.map(optionOf),
-  }];
-});
+const taskBoards = computed(() => chatTaskBoards(
+  board.data?.tasks, trackers.catalog, t('core.boardTrackerSource'),
+));
 
 // Вкладки зависят от включённых досок, в том числе пока их задачи загружаются.
 const multiBoard = computed(() => taskBoards.value.length > 1);
@@ -1499,7 +1458,7 @@ const taskBoardById = computed(() => new Map(taskBoards.value.map((board) => [bo
 
 // Значение варианта — номер задачи; иконку ведёт первая доска с этим номером.
 const taskBoardByValue = computed(() => {
-  const map = new Map<string, TaskSelectBoard>();
+  const map = new Map<string, ChatTaskBoard>();
 
   for (const b of taskBoards.value) {
     for (const o of b.options) {
@@ -1512,11 +1471,11 @@ const taskBoardByValue = computed(() => {
   return map;
 });
 
-function boardOfValue(value: unknown): TaskSelectBoard | undefined {
+function boardOfValue(value: unknown): ChatTaskBoard | undefined {
   return taskBoardByValue.value.get(String(value ?? ''));
 }
 
-function boardOfOption(option: { groupKey: string; value: string }): TaskSelectBoard | undefined {
+function boardOfOption(option: { groupKey: string; value: string }): ChatTaskBoard | undefined {
   return taskBoardById.value.get(option.groupKey) ?? boardOfValue(option.value);
 }
 
@@ -1528,7 +1487,7 @@ onMounted(async () => {
   void board.load();
 });
 
-function optLabel(o: TaskSelectOption) {
+function optLabel(o: ChatTaskChoice) {
   return t(
     'core.chatTaskHeader',
     { task: o.task, title: o.title || t('core.chatTaskWord') },
@@ -1556,13 +1515,12 @@ watch(() => sess.value?.taskId || '', (taskId) => {
 }, { immediate: true });
 
 /**
- * Выбор задачи в селекте — просьба о переходе, а не готовая привязка: название задачи
- * передаётся стору для чата, а при отказе или ожидании решения селект откатывается.
+ * Селект запрашивает смену привязки. При отказе или ожидании решения он возвращается
+ * к подтверждённому номеру, по которому вычисляется имя разговора по умолчанию.
  */
 async function onTaskChange(e: Event) {
   const val = (e.target as HTMLSelectElement).value;
-  const o = taskOpts.value.find((x) => x.task === val);
-  const done = await chat.setTask(props.sid, val || null, o ? (o.title || `#${o.task}`) : '');
+  const done = await chat.setTask(props.sid, val || null);
 
   if (!done) {
     taskChoice.value = String(sess.value?.taskId || '');

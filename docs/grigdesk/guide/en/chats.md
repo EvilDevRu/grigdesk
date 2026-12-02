@@ -48,6 +48,9 @@ The Task picker in the header shows each task’s number, title, and board logo.
 boards are enabled, the All and board buttons appear below the search field, just like in the
 model picker. Search covers all boards. A single board uses a flat list. Choosing a task changes
 the conversation’s working folder after confirmation. Choose “no task” to unlink it.
+When a linked conversation has no custom name, its card and header show the task title
+from the board. They show the task number while the title is unavailable. Use the pencil
+in the header to set a custom name. Clear the field to use the task title again.
 
 For GrigDesk work, agents are instructed to read help and use available built-in tools and commands.
 External tasks use `tracker`. Viewing pipelines and changing settings do not require Vite or an application build.
