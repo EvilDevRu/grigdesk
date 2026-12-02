@@ -101,9 +101,12 @@ func sharedCodexPolicy(cwd, factory string, read []string, browser *browserScope
 	permission := `{ filesystem = { ` + strings.Join(roots, ", ") + ` }, network = { enabled = false } }`
 	hook := `[{ matcher = "^Bash$", hooks = [{ type = "command", command = ` +
 		strconv.Quote(command) + `, timeout = 5 }] }]`
+	// Строгий CLI валидирует ключ override до разбора динамических ключей таблицы.
+	// Передаём абсолютный путь как ключ TOML внутри значения projects.
+	projects := `projects={` + strconv.Quote(cwd) + `={trust_level="untrusted"}}`
 	return []string{
 		"--ignore-user-config", "--ignore-rules", "--strict-config", "--dangerously-bypass-hook-trust",
-		"-c", `approval_policy="never"`, "-c", `projects.` + strconv.Quote(cwd) + `.trust_level="untrusted"`,
+		"-c", `approval_policy="never"`, "-c", projects,
 		"-c", `default_permissions="factory-shared-stand"`, "-c", "permissions.factory-shared-stand=" + permission,
 		"-c", "hooks.PreToolUse=" + hook,
 	}

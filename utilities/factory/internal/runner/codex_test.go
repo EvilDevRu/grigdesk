@@ -46,6 +46,7 @@ func TestCodexSharedStand(t *testing.T) {
 	}
 	args := checkFixtureFile(t, binary+".calls", "--ignore-user-config\n", "--strict-config\n",
 		`approval_policy="never"`, `network = { enabled = false }`, `"`+broker+`" = "read"`,
+		`projects={"`+run.Worktree+`"={trust_level="untrusted"}}`,
 		`".git" = "read"`, `".codex" = "read"`, "hooks.PreToolUse")
 	for _, forbidden := range []string{
 		"--approve-for-me", "--sandbox\n", "sandbox_workspace_write.network_access",
