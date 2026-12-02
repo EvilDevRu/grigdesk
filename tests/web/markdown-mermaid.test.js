@@ -301,8 +301,8 @@ test('RMD-MM-09: asset получает родитель, поздняя заг�
   assert.equal(await second, null);
 });
 
-test('RMD-MM-10: parent fetch без cookies ленивый, HTTP-ошибка позволяет повтор', async (t) => {
-  const browser = await installUiBrowser(t);
+test('RMD-MM-10: отрисовщик загружается с cookie окна, HTTP-ошибка позволяет повтор', async (t) => {
+  const browser = await installUiBrowser(t, 'https://grigdesk.test/chats');
   const originalFetch = globalThis.fetch;
   const calls = [];
   let failed = true;
@@ -311,6 +311,10 @@ test('RMD-MM-10: parent fetch без cookies ленивый, HTTP-ошибка �
   browser.happyDOM.settings.disableJavaScriptEvaluation = true;
   globalThis.fetch = async (url, options) => {
     calls.push({ url, options });
+
+    if (options.credentials !== 'same-origin') {
+      return new Response('pipe_forbidden', { status: 403 });
+    }
 
     return new Response(failed ? 'unavailable' : 'void 0;', { status: failed ? 503 : 200 });
   };
@@ -335,7 +339,7 @@ test('RMD-MM-10: parent fetch без cookies ленивый, HTTP-ошибка �
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(calls.length, 2);
   assert.equal(calls[0].url, 'https://grigdesk.test/assets/renderer.js');
-  assert.equal(calls[0].options.credentials, 'omit');
+  assert.equal(calls[0].options.credentials, 'same-origin');
   assert.equal(calls[0].options.signal.aborted, true);
   assert.deepEqual(Object.keys(calls[0].options).sort(), ['credentials', 'signal']);
   assert.match(browser.document.querySelector('iframe').srcdoc, /void 0/);

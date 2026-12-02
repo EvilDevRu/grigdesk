@@ -116,6 +116,10 @@ If refreshing history before sending fails, the reason appears beside the compos
 Answers and actions remain in the transcript. Unsent text is saved as a draft.
 Questions prepared from help open a separate conversation and wait for you to send them.
 
+Mermaid blocks in answers appear as diagrams. Select “Show code” to see the source
+and “Show diagram” to return to the image. If rendering fails, the transcript
+shows the source with a message.
+
 During a turn, an ellipsis next to a tool call indicates that its result is pending.
 When the result arrives, a check mark indicates success, or a cross appears with an error message.
 For Bash, the exit code appears beside the cross when available. Expand the row to see

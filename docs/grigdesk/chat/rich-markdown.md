@@ -48,8 +48,11 @@ Shiki предоставляет `createHighlighterCore` и `createCssVariablesT
 ## Граница Mermaid
 
 Mermaid работает в отдельном IIFE asset, собранном `buildMarkdownRenderer.mjs`
-перед `dev` и `build`. Главная страница импортирует только клиент очереди. Сам asset получает родитель
-через `fetch` без cookies, поэтому его может отдать precache Service Worker.
+перед `dev` и `build`. Главная страница импортирует только клиент очереди. Родитель
+получает asset через `fetch` с `credentials: 'same-origin'`. Труба настольного окна
+проверяет cookie окна и при запросе статики. Без cookie запрос получает HTTP 403,
+и даже корректная схема остаётся кодом. При наличии Service Worker asset может
+прийти из precache.
 Доверенный текст bundle вставляется в srcdoc через script с nonce; `<` в JSON
 экранируется, чтобы строки bundle не закрыли HTML script. Готовый исходник asset сохраняется
 на время жизни клиента. Nonce получает 128 случайных бит через `getRandomValues`,

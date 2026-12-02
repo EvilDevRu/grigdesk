@@ -411,10 +411,10 @@ let sharedRenderer: MermaidRenderer | null = null;
 
 /**
  * Загружает единственный статический renderer через SW родительской страницы.
- * Cookies не нужны asset-у; отказ загрузки возвращает очередь к fallback и retry.
+ * Cookie своего origin требуется трубе окна для доступа к пакету интерфейса.
  */
 async function fetchRendererSource(url: string, signal: AbortSignal): Promise<string> {
-  const response = await fetch(url, { credentials: 'omit', signal });
+  const response = await fetch(url, { credentials: 'same-origin', signal });
 
   if (!response.ok) {
     throw new Error(t('core.mdRendererMermaidNedostupen'));
