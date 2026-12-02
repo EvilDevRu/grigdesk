@@ -20,5 +20,5 @@
   `inbox` (общий счётчик новых обращений: initial read + SSE + минутный poll),
   `task-favorites`, `task-shelf` и `task-seen` (личное состояние задач B24,
   server-confirmed снимок с revision),
-  `ui-context` (owner-scoped bounded prompt context и отдельный trusted `routingScope`),
+  `ui-context` (ограниченный снимок для промпта из источников, принадлежащих компонентам),
   `notify-watch` (что на конвейере встало на человеке и готовая наблюдаемая проекция для полки).

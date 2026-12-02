@@ -6,7 +6,7 @@ export const performanceStubs = new Map([
   `],
   ['web/src/stores/uiContext.ts', `
     export const useUiContextStore = () => ({
-      capture: () => ({ routingScope: null, promptContext: { page: 'Чаты', path: '/chats' } }),
+      capture: () => ({ promptContext: { page: 'Чаты', path: '/chats' } }),
     });
   `],
   ['web/src/shared/notify.ts', `

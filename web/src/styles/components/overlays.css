@@ -196,36 +196,6 @@
   width: min(420px, calc(100vw - 20px));
 }
 
-.ui-floating-dialog.companion-floating-dialog {
-  width: min(390px, calc(100vw - 28px));
-  max-height: min(620px, calc(100dvh - 110px));
-  padding: 15px;
-  border-color: color-mix(in srgb, var(--accent) 30%, var(--line));
-  border-radius: 18px;
-  background:
-    radial-gradient(
-      circle at 88% 0,
-      color-mix(in srgb, var(--accent) 11%, transparent),
-      transparent 38%
-    ),
-    var(--surface);
-  box-shadow: 0 22px 62px #000c, inset 0 1px 0 #ffffff0d;
-}
-
-@media (max-width: 759px) {
-  .ui-floating-dialog.companion-floating-dialog {
-    width: calc(100vw - 20px);
-    max-height: min(66dvh, 570px);
-  }
-}
-
-@media (max-width: 430px) {
-  .ui-floating-dialog.companion-floating-dialog {
-    padding: 13px;
-    border-radius: 16px;
-  }
-}
-
 .ui-floating-dialog__title,
 .ui-dialog__title {
   margin: 0;

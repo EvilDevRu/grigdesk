@@ -16,15 +16,20 @@ function session(extra = {}) {
   };
 }
 
-test('COMP-CTX-11: send фиксирует UI context один раз и не сериализует routingScope', async () => {
+test('COMP-CTX-11: отправка фиксирует контекст один раз и сохраняет маршрут чата', async () => {
   const chat = await chatStoreFixture({ sessions: [session()] });
   let captures = 0;
   let request = null;
+
   setChatContextCapture(() => {
     captures += 1;
+
     return Object.freeze({
-      routingScope: Object.freeze({ kind: 'task', taskId: '777' }),
-      promptContext: Object.freeze({ page: 'Конвейер', path: '/pipeline', details: { safe: true } }),
+      promptContext: Object.freeze({
+        page: 'Конвейер',
+        path: '/pipeline',
+        details: { pipeline: { taskId: '777' } },
+      }),
     });
   });
   apiHarness.post = async (url, body) => {
@@ -34,11 +39,12 @@ test('COMP-CTX-11: send фиксирует UI context один раз и не с
 
   assert.equal(await chat.send('c1', 'Проверь здесь'), true);
   assert.equal(captures, 1);
-  assert.equal(request.url, '/api/chat', 'routingScope не выбирает task endpoint');
+  assert.equal(request.url, '/api/chat', 'контекст задачи сохраняет общий адрес хода');
   assert.deepEqual(request.body.context, {
-    page: 'Конвейер', path: '/pipeline', details: { safe: true },
+    page: 'Конвейер',
+    path: '/pipeline',
+    details: { pipeline: { taskId: '777' } },
   });
-  assert.equal(Object.hasOwn(request.body.context, 'routingScope'), false);
 });
 
 test('COMP-ENSURE-06: client newSession/setTask не создают и не перепривязывают companion identity', async () => {

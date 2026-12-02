@@ -30,6 +30,4 @@
 Что снято ЦЕЛИКОМ (не восстанавливать по старым описаниям): маркер быстрого хода
 `companionTurn` и его plan-only gate с проверкой exact worktree, серверный вердикт
 `speechSafe`, слой `companion` в UI-layers, `stores/companion.js`, `features/companion/`,
-`shared/companion-run.js`, `lib/companionSettings.ts`, device-prefs
-(`grigdesk-companion-device-v1` — `App.vue` один раз чистит ключ из localStorage).
-`routingScope` в `stores/uiContext.ts` остался описательным полем без потребителя.
+`shared/companion-run.js`, `lib/companionSettings.ts` и настройки устройства.

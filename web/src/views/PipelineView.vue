@@ -1985,11 +1985,7 @@ watch(pipelineContextIdentity, (identity, previous) => {
     return;
   }
 
-  const taskId = String(stage.value!.task);
-  const next = {
-    routingScope: { kind: 'task', taskId },
-    details: pipelineContextDetails(),
-  };
+  const next = { details: pipelineContextDetails() };
 
   if (identity !== previous) {
     pipelineContext.focus(next);

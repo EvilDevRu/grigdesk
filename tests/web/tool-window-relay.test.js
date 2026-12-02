@@ -182,7 +182,6 @@ test('TW-CTX01: main capture принимает только безопасны�
   assert.equal(capture().promptContext.details.toolWindow.code.file, 'src/b.ts');
   await f.coordinator.closed({ id: 'code', instance: 'old-instance' });
   assert.equal(capture().promptContext.details.toolWindow.code.line, 13);
-  assert.equal(capture().routingScope, null);
   await f.coordinator.closed({ id: 'code', instance });
   assert.equal(capture().promptContext.details?.toolWindow, undefined);
 });

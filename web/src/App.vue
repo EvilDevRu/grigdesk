@@ -373,12 +373,9 @@ function startPolling() {
 }
 
 onMounted(async () => {
-  // Одноразовая best-effort уборка настроек удалённых поверхностей: плавающей панели
-  // чата и компактного компаньона. Ключ полноразмерного composer-а не трогаем: его
-  // высота по-прежнему нужна /chats.
+  // Убираем сохранённую высоту поля ввода удалённой плавающей панели чата.
   try {
     localStorage.removeItem('grigdesk-chat-panel-composer-h');
-    localStorage.removeItem('grigdesk-companion-device-v1');
   } catch { /* storage может быть недоступен */ }
 
   auth.watchUnauthorized();

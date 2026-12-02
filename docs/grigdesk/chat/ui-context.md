@@ -3,13 +3,12 @@
 - Стор `ui-context` (`web/src/stores/uiContext.ts`) выдаёт каждому publisher-у owner token.
   `useUiContextSource()` обновляет bounded positive schema и гарантированно удаляет только
   свою запись при unmount. Focus-bearing overlay выше page, page выше dock; при равном
-  приоритете побеждает последняя явная focus revision, а фоновое обновление title/status
-  не крадёт scope.
-- `capture(route)` один раз перед durable save/model POST возвращает две независимые части:
-  trusted `routingScope` (описательная область global/exact-task; после сноса компаньона
-  потребителя у неё нет) и frozen `promptContext` (`page/path/details`), который уезжает в
-  HTTP. `routingScope`, query/hash и DOM в HTTP не сериализуются; `details.taskId/scope` не
-  могут выбрать route или worktree.
+  приоритете первым в снимок попадает источник с последней явной focus revision.
+  Фоновое обновление заголовка или статуса сохраняет порядок.
+- Перед сохранением и отправкой хода `capture(route)` один раз возвращает замороженный
+  `promptContext` с полями `page`, `path` и `details`. В HTTP передаётся путь страницы
+  без query и hash. Сервер выбирает маршрут хода и рабочую копию по адресу запроса
+  и сохранённой identity чата.
 - Клиент ограничивает глубину/число ключей/массивы/строки/общий JSON и рекурсивно удаляет
   secrets, getters, функции, циклы, prototype keys и control/bidi. Сервер повторяет эти
   проверки: details остаются недоверенными данными prompt, а не каналом полномочий.

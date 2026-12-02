@@ -94,7 +94,7 @@ async function compileToolHostPublisher() {
   });
 }
 
-test('COMP-PROV-09/10: owner dispose и explicit focus управляют scope без focus theft от details update', async (t) => {
+test('COMP-PROV-09/10: явный фокус и снятие источника меняют порядок контекста', async (t) => {
   const browser = await browserHarness();
   const [{ mount }, { computed, defineComponent, h, nextTick }, { createPinia, setActivePinia }] = await Promise.all([
     import('../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'),
@@ -113,7 +113,6 @@ test('COMP-PROV-09/10: owner dispose и explicit focus управляют scope 
     setup() {
       sourceOwner = useUiContextSource('pipeline', {
         layer: 'overlay',
-        routingScope: { kind: 'task', taskId: '101' },
         details: { taskId: '101', stageId: 'build' },
       });
       return () => h('div');
@@ -126,51 +125,50 @@ test('COMP-PROV-09/10: owner dispose и explicit focus управляют scope 
   t.after(() => { if (wrapper.exists()) wrapper.unmount(); });
 
   const ui = useUiContextStore();
-  const observedStage = computed(() => (
-    ui.capture({ path: '/pipeline' }).promptContext.details?.pipeline?.stageId
-  ));
+  const capturedDetails = () => ui.capture({ path: '/pipeline' }).promptContext.details;
+  const sourceOrder = () => Object.keys(capturedDetails() ?? {});
+  const observedStage = computed(() => capturedDetails()?.pipeline?.stageId);
   assert.equal(observedStage.value, 'build');
+
   const modal = ui.register('task', {
     layer: 'overlay',
-    routingScope: { kind: 'task', taskId: '202' },
     details: { taskId: '202', title: 'Поверх конвейера' },
   });
-  assert.equal(ui.capture({ path: '/pipeline' }).routingScope.taskId, '202');
+
+  assert.deepEqual(sourceOrder(), ['task', 'pipeline']);
 
   sourceOwner.update({
-    routingScope: { kind: 'task', taskId: '101' },
     details: { taskId: '101', stageId: 'review' },
   });
   await nextTick();
   assert.equal(observedStage.value, 'review', 'stable descriptor update остаётся реактивным');
-  assert.equal(
-    ui.capture({ path: '/pipeline' }).routingScope.taskId,
-    '202',
-    'фоновое обновление деталей Pipeline не становится новым focus',
+  assert.deepEqual(
+    sourceOrder(),
+    ['task', 'pipeline'],
+    'фоновое обновление деталей конвейера сохраняет текущий порядок',
   );
 
   // Предыдущий register(modal) уже инвалидировал computed и мог скрыть отсутствие
   // собственной invalidation у sourceOwner.update(). Второе обновление идёт без
   // каких-либо registry mutations и обязано само пометить snapshot dirty.
   sourceOwner.update({
-    routingScope: { kind: 'task', taskId: '101' },
     details: { taskId: '101', stageId: 'ship' },
   });
   await nextTick();
   assert.equal(observedStage.value, 'ship', 'каждый owner update инвалидирует computed capture');
 
   sourceOwner.focus();
-  assert.equal(ui.capture({ path: '/pipeline' }).routingScope.taskId, '101');
+  assert.deepEqual(sourceOrder(), ['pipeline', 'task']);
   modal.focus();
-  assert.equal(ui.capture({ path: '/pipeline' }).routingScope.taskId, '202');
+  assert.deepEqual(sourceOrder(), ['task', 'pipeline']);
   modal.dispose();
-  assert.equal(ui.capture({ path: '/pipeline' }).routingScope.taskId, '101');
+  assert.deepEqual(sourceOrder(), ['pipeline']);
 
   wrapper.unmount();
-  assert.equal(ui.capture({ path: '/pipeline' }).routingScope, null);
+  assert.equal(capturedDetails(), undefined);
 });
 
-test('COMP-PROV-11: реальные Pipeline stage и TaskModal сохраняют exact scope при race/unmount', async (t) => {
+test('COMP-PROV-11: этап конвейера и карточка задачи снимают только свой контекст', async (t) => {
   const browser = await browserHarness();
   browser.document.body.innerHTML = '<div id="pipeline-mount"></div><div id="task-mount"></div>';
   const [
@@ -354,8 +352,9 @@ test('COMP-PROV-11: реальные Pipeline stage и TaskModal сохраня�
 
   const uiContext = useUiContextStore();
   const route = { path: '/pipeline', meta: { title: 'Конвейер' } };
-  assert.deepEqual(uiContext.capture(route).routingScope, { kind: 'task', taskId: '101' });
-  assert.deepEqual(uiContext.capture(route).promptContext.details?.pipeline, {
+  const capturedDetails = () => uiContext.capture(route).promptContext.details;
+
+  assert.deepEqual(capturedDetails()?.pipeline, {
     taskId: '101', stageId: 'review', tab: 'document', document: 'review',
   });
 
@@ -368,11 +367,11 @@ test('COMP-PROV-11: реальные Pipeline stage и TaskModal сохраня�
   });
   await flushPromises();
   assert.deepEqual(
-    uiContext.capture(route).routingScope,
-    { kind: 'task', taskId: '202' },
-    'открытая позже TaskModal выше stage overlay другой задачи',
+    Object.keys(capturedDetails()),
+    ['task', 'pipeline'],
+    'открытая позже карточка задачи получает приоритет над этапом конвейера',
   );
-  assert.deepEqual(uiContext.capture(route).promptContext.details?.task, {
+  assert.deepEqual(capturedDetails()?.task, {
     taskId: '202', title: 'Задача 202',
   });
 
@@ -380,9 +379,9 @@ test('COMP-PROV-11: реальные Pipeline stage и TaskModal сохраня�
   taskWrapper = null;
   await nextTick();
   assert.deepEqual(
-    uiContext.capture(route).routingScope,
-    { kind: 'task', taskId: '101' },
-    'unmount TaskModal возвращает живой Pipeline scope',
+    Object.keys(capturedDetails()),
+    ['pipeline'],
+    'закрытие карточки сохраняет контекст этапа конвейера',
   );
 
   taskWrapper = mount(TaskModal, {
@@ -394,16 +393,15 @@ test('COMP-PROV-11: реальные Pipeline stage и TaskModal сохраня�
   pipelineWrapper = null;
   await nextTick();
   assert.deepEqual(
-    uiContext.capture(route).routingScope,
-    { kind: 'task', taskId: '202' },
-    'поздний unmount Pipeline не сносит живую TaskModal',
+    Object.keys(capturedDetails()),
+    ['task'],
+    'позднее снятие конвейера сохраняет контекст открытой карточки',
   );
 
   taskWrapper.unmount();
   taskWrapper = null;
   await nextTick();
-  assert.equal(uiContext.capture(route).routingScope, null);
-  assert.equal(uiContext.capture(route).promptContext.details, undefined);
+  assert.equal(capturedDetails(), undefined);
 });
 
 test('COMP-PROV-12: реальный ToolHost не публикует hidden panel и dispose-ит owner', async (t) => {
@@ -544,7 +542,6 @@ test('COMP-PROV-01..08: реальные страницы используют o
     /const details = \{\s*taskId:[^,{}]+,\s*stageId:[^,{}]+,\s*tab,?\s*\};/,
   );
   assert.match(files.task, /function taskContextDetails/);
-  assert.match(files.task, /routingScope:\s*\{ kind: 'task', taskId:/);
   assert.doesNotMatch(
     files.task.match(/function taskContextDetails[\s\S]*?\n\}/)?.[0] || '',
     /description|comment|telegram|portal|payload/i,

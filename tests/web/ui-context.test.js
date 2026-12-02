@@ -10,23 +10,24 @@ const route = (path = '/pipeline', title = 'Конвейер') => ({
   meta: { title },
 });
 
-test('COMP-CTX-01/02: capture разделяет routing scope и глубоко фиксирует prompt context', () => {
+test('COMP-CTX-01/02: capture возвращает неизменяемый снимок контекста', () => {
   const registry = createUiContextRegistry();
   const value = { pipeline: { taskId: '123', stage: 'review' } };
+
   registry.register('pipeline', {
     layer: 'page',
-    routingScope: { kind: 'task', taskId: '123' },
     details: value,
   });
 
   const snapshot = registry.capture(route());
   value.pipeline.stage = 'ship';
 
-  assert.deepEqual(snapshot.routingScope, { kind: 'task', taskId: '123' });
-  assert.deepEqual(snapshot.promptContext, {
-    page: 'Конвейер',
-    path: '/pipeline',
-    details: { pipeline: { pipeline: { taskId: '123', stage: 'review' } } },
+  assert.deepEqual(snapshot, {
+    promptContext: {
+      page: 'Конвейер',
+      path: '/pipeline',
+      details: { pipeline: { pipeline: { taskId: '123', stage: 'review' } } },
+    },
   });
   assert.equal(Object.isFrozen(snapshot), true);
   assert.equal(Object.isFrozen(snapshot.promptContext.details.pipeline.pipeline), true);
@@ -36,22 +37,22 @@ test('COMP-CTX-03/05/13: owner disposer не сносит новый source, ove
   const warnings = [];
   const registry = createUiContextRegistry({ warn: (event) => warnings.push(event) });
   const page = registry.register('task', {
-    layer: 'page', routingScope: { kind: 'task', taskId: '1' }, details: { taskId: '1' },
+    layer: 'page', details: { taskId: '1' },
   });
   const oldOverlay = registry.register('task', {
-    layer: 'overlay', routingScope: { kind: 'task', taskId: '2' }, details: { taskId: '2' },
+    layer: 'overlay', details: { taskId: '2' },
   });
   const newOverlay = registry.register('task', {
-    layer: 'overlay', routingScope: { kind: 'task', taskId: '3' }, details: { taskId: '3' },
+    layer: 'overlay', details: { taskId: '3' },
   });
 
-  assert.deepEqual(registry.capture(route()).routingScope, { kind: 'task', taskId: '3' });
+  assert.equal(registry.capture(route()).promptContext.details.task.taskId, '3');
   oldOverlay.dispose();
-  assert.deepEqual(registry.capture(route()).routingScope, { kind: 'task', taskId: '3' });
+  assert.equal(registry.capture(route()).promptContext.details.task.taskId, '3');
   newOverlay.dispose();
-  assert.deepEqual(registry.capture(route()).routingScope, { kind: 'task', taskId: '1' });
+  assert.equal(registry.capture(route()).promptContext.details.task.taskId, '1');
   page.dispose();
-  assert.equal(registry.capture(route()).routingScope, null);
+  assert.equal(registry.capture(route()).promptContext.details, undefined);
   assert.ok(warnings.some((item) => item.code === 'duplicate_source'));
 });
 

@@ -6,8 +6,7 @@
 Ни `details.taskId`, ни `details.scope`, ни path вроде `/routes` не выбирают cwd, worktree,
 режим или разрешения; маршрут хода задаёт только сам endpoint (`/api/chat` или
 `/api/tasks/<id>/chat`). DOM, скриншот, PTY output и введённые команды в контекст вообще не
-читаются. Trusted `routingScope` из `capture(route)` живёт только на клиенте, в HTTP не
-сериализуется и после сноса компактного компаньона (2026-09-10) потребителя не имеет.
+читаются.
 
 Logical identity companion-чата принадлежит серверу. `POST /api/chat/store/ensure` под
 logical-key lock создаёт ровно один `purpose: "companion"` разговор для global/exact-task;

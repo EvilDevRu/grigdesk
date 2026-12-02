@@ -3909,10 +3909,7 @@ watch(() => [taskId.value, taskSource.value, ui.taskUnavailable], ([id]) => {
     launchMsg.value = null;
     launchWarnings.value = [];
     sandboxMsg.value = null;
-    taskContext.focus({
-      routingScope: { kind: 'task', taskId: String(id) },
-      details: taskContextDetails(id),
-    });
+    taskContext.focus({ details: taskContextDetails(id) });
     launchForm.value = null;
     launchOpts.value = null;
     launchOptionsRequest += 1;

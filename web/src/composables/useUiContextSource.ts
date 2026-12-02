@@ -8,7 +8,6 @@ import { useUiContextStore } from '../stores/uiContext.ts';
 export interface UiContextDescriptor {
   layer: string;
   active: boolean;
-  routingScope: unknown;
   details: Record<string, unknown> | null;
   priority?: number;
 }
@@ -34,7 +33,7 @@ interface RegistryOwner {
   dispose: () => boolean;
 }
 
-const DESCRIPTOR_KEYS = ['layer', 'priority', 'active', 'routingScope', 'details'] as const;
+const DESCRIPTOR_KEYS = ['layer', 'priority', 'active', 'details'] as const;
 
 const owns = (value: object, key: string): boolean => (
   Object.prototype.hasOwnProperty.call(value, key)
@@ -53,7 +52,6 @@ export function useUiContextSource(id: string, initial: UiContextPatch = {}): Ui
   const descriptor = shallowReactive<UiContextDescriptor>({
     layer: initial.layer || 'background',
     active: initial.active !== false,
-    routingScope: initial.routingScope ?? null,
     details: initial.details ?? null,
     ...(Number.isFinite(initial.priority) ? { priority: Number(initial.priority) } : {}),
   });

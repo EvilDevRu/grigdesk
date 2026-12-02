@@ -27,7 +27,7 @@ globalThis.__chatVisibility = {
   register() { return { update() {}, dispose() {} }; },
 };
 globalThis.__chatUiContext = {
-  capture: () => ({ routingScope: null, promptContext: { page: '', path: '/chats' } }),
+  capture: () => ({ promptContext: { page: '', path: '/chats' } }),
 };
 
 /** Реестр исполнителей по умолчанию: любая запрошенная модель существует, уровней нет. */
@@ -133,7 +133,6 @@ export async function chatStoreFixture(state = {}, {
     },
   };
   globalThis.__chatUiContext.capture = () => ({
-    routingScope: null,
     promptContext: { page: '', path: '/chats' },
   });
 

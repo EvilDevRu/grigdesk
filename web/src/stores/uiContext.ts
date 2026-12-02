@@ -72,7 +72,6 @@ const CONTROL_OR_BIDI = new RegExp(
     + '\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069\\ud800-\\udfff]',
   'gu',
 );
-const TASK_ID_RE = /^[1-9][0-9]{0,18}$/;
 
 function forbiddenName(value: unknown): boolean {
   return FORBIDDEN_KEYS.has(String(value || '').toLocaleLowerCase('en-US'));
@@ -268,20 +267,6 @@ function canonicalPath(route: CaptureRoute | null | undefined): string {
   return textValue(raw.split(/[?#]/u, 1)[0] || '/');
 }
 
-/**
- * Разрешает маршрутизацию только явно описанной задачи с допустимым номером.
- * Остальные данные источника остаются текстовым контекстом без полномочий.
- */
-function normalizeScope(scope: unknown): { kind: 'task'; taskId: string } | null {
-  if (dataProperty(scope, 'kind') !== 'task') {
-    return null;
-  }
-
-  const taskId = String(dataProperty(scope, 'taskId') || '').trim();
-
-  return TASK_ID_RE.test(taskId) ? { kind: 'task', taskId } : null;
-}
-
 function descriptorPriority(value: unknown): number {
   const priority = dataProperty(value, 'priority');
 
@@ -443,12 +428,7 @@ export function createUiContextRegistry({ warn = null }: { warn?: WarningSink | 
       delete promptContext.details;
     }
 
-    const scoped = active.find((entry) => normalizeScope(dataProperty(entry.value, 'routingScope')));
-
-    return deepFreeze({
-      routingScope: scoped ? normalizeScope(dataProperty(scoped.value, 'routingScope')) : null,
-      promptContext,
-    });
+    return deepFreeze({ promptContext });
   }
 
   return Object.freeze({
