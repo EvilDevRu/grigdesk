@@ -108,7 +108,10 @@ The editor is available when the runtime pinned to the attempt supports stage se
 When a stopped attempt is rebound to Go, resuming uses the previously saved
 settings for that stage.
 
-On Linux, the node stops advancing if its stand control channel fails to close.
+On Linux, the stop card shows why the control channel failed to open. If GrigDesk confirms
+that the bridge exited before the runner started, fix the profile and select Resume. The same
+attempt retries the node. If channel cleanup remains unconfirmed, check the launch log.
+The node stops advancing if its stand control channel fails to close.
 The launch log shows the profile hook error.
 
 Open a node's Executors tab and select an executor tile. Choose a model and compatible effort

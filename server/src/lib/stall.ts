@@ -187,6 +187,23 @@ export function bootstrapStall(stop: BootstrapStop | null | undefined, environme
 // Порядок не важен: ищем с конца журнала, берём первое совпадение.
 const HALT_RULES: readonly HaltRule[] = [
   {
+    re: /^([A-Z][A-Z0-9_]*): runner_control_(start_failed|unconfirmed) — (.+)$/u,
+    build: (match) => {
+      const [, stage, outcome, reason = ''] = match;
+      const hint = outcome === 'start_failed'
+        ? 'Исправьте профильный канал и продолжите прогон.'
+        : 'Проверьте завершение профильного канала по журналу запуска.';
+
+      return {
+        stage: stage ?? null,
+        stop: 'human',
+        title: `${stage}: не запущен профильный канал исполнителя`,
+        hint,
+        presentation: presentation('сбой подготовки исполнителя', reason, hint),
+      };
+    },
+  },
+  {
     re: /^([A-Z][A-Z0-9_]*): runner_(?:idle_timeout|timeout_ceiling) — (.+)$/u,
     build: (match) => {
       const [, stage, reason = ''] = match;

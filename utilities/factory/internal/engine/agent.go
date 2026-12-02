@@ -53,9 +53,9 @@ func (e execution) runAgent(
 	e.traceRunner(visit, &request)
 	startedAt := time.Now()
 	result, err := e.dispatchAgent(ctx, request)
-	if canCloseSpeedRefusal(result, err) {
-		failure := e.recordClosedAgent(visit, result, err, startedAt, false)
-		return cursor, 75, errors.Join(err, failure)
+	if canCloseAgentRefusal(result, err) {
+		rc, failure := e.finishAgentRefusal(visit, result, err, startedAt)
+		return cursor, rc, failure
 	}
 	var timeout *host.ProcessTimeout
 	if err != nil && guardErr == nil && result.OwnedTreeClosed &&
@@ -346,10 +346,28 @@ func environmentValue(env []string, name string) string {
 	return ""
 }
 
-// canCloseSpeedRefusal разрешает закрыть визит после отказа в новой эпохе.
-// Если предыдущая эпоха уже была выдана, нужно подтверждение остановки её дерева.
-func canCloseSpeedRefusal(result runner.DispatchResult, err error) bool {
+// canCloseAgentRefusal принимает только отказ с доказанным выходом запущенного дерева.
+// При открытии канала провайдер ещё не запускался, поэтому достаточно закрытия моста.
+func canCloseAgentRefusal(result runner.DispatchResult, err error) bool {
+	var channel *hooks.AgentControlOpenError
+	if errors.As(err, &channel) {
+		return channel.RetrySafe
+	}
 	return errors.Is(err, runner.ErrStageSpeedUnavailable) && (!result.Run.Valid() || result.OwnedTreeClosed)
+}
+
+// finishAgentRefusal закрывает визит без перехода курсора.
+// Подтверждённый Stop при подготовке сохраняет обычный код отмены.
+func (e execution) finishAgentRefusal(
+	visit commandVisit, result runner.DispatchResult, err error, startedAt time.Time,
+) (int, error) {
+	if failure := e.recordClosedAgent(visit, result, err, startedAt, false); failure != nil {
+		return 75, errors.Join(err, failure)
+	}
+	if errors.Is(err, context.Canceled) {
+		return 130, err
+	}
+	return 75, err
 }
 
 // recordClosedAgent закрывает визит после отказа в запуске или остановки без результата этапа.

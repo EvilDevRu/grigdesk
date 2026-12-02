@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 
+	"grigdesk.local/tools/utilities/factory/internal/hooks"
 	"grigdesk.local/tools/utilities/factory/internal/host"
 	"grigdesk.local/tools/utilities/factory/internal/state"
 )
@@ -54,8 +56,17 @@ func (e *execution) dispatch(ctx context.Context, cursor state.StageSnapshot) (c
 					return rc, err
 				}
 				var timeout *host.ProcessTimeout
-				if errors.As(err, &timeout) {
+				var channel *hooks.AgentControlOpenError
+				switch {
+				case errors.As(err, &timeout):
 					writeRouteLog(e.request, fmt.Sprintf("%s: %s — %s", key, timeout.ReasonCode, timeout))
+				case errors.As(err, &channel):
+					code := "runner_control_unconfirmed"
+					if channel.RetrySafe {
+						code = "runner_control_start_failed"
+					}
+					reason := strings.Join(strings.Fields(err.Error()), " ")
+					writeRouteLog(e.request, fmt.Sprintf("%s: %s — %s", key, code, reason))
 				}
 				if fault := e.project(state.ProjectionField{Key: "STALLED_HUMAN", Value: "1"}); fault != nil {
 					return 78, fault

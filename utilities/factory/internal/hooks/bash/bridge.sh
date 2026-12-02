@@ -43,10 +43,19 @@ case "$operation" in
       printf 'absent\n'
       exit 0
     fi
-    require_hook profile_agent_control_start
-    require_hook profile_agent_control_stop
+    for _factory_control_hook in profile_agent_control_start profile_agent_control_stop; do
+      if ! declare -F "$_factory_control_hook" >/dev/null; then
+        printf 'нет хука %s\n' "$_factory_control_hook" >&2
+        printf 'start-failed\n'
+        exit 78
+      fi
+    done
     unset PROFILE_AGENT_CONTROL_DIR
-    profile_agent_control_start "$@" </dev/null >&2 || exit "$?"
+    profile_agent_control_start "$@" </dev/null >&2 || {
+      _factory_control_start_rc=$?
+      printf 'start-failed\n'
+      exit "$_factory_control_start_rc"
+    }
     # Хук закрытия видит то же окружение и shell-local переменные.
     # EOF означает потерю оркестратора, даже если провайдер ещё работает.
     _factory_control_dir=${PROFILE_AGENT_CONTROL_DIR:-}

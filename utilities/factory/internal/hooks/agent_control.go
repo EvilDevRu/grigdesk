@@ -26,6 +26,16 @@ type AgentControl struct {
 
 const agentControlTimeout = 30 * time.Second
 
+// AgentControlOpenError фиксирует отказ до старта провайдера.
+// RetrySafe подтверждает закрытие дерева моста и отсутствие незавершённого закрытия канала.
+type AgentControlOpenError struct {
+	Cause     error
+	RetrySafe bool
+}
+
+func (e *AgentControlOpenError) Error() string { return e.Cause.Error() }
+func (e *AgentControlOpenError) Unwrap() error { return e.Cause }
+
 type AgentRules struct {
 	Allow, Deny []string
 }
@@ -68,18 +78,18 @@ func ReadAgentRules(ctx context.Context, invocation Invocation, stage string) (A
 // Потеря родительского pipe сообщает shell об остановке независимо от провайдера.
 func OpenAgentControl(ctx context.Context, invocation Invocation, task, stage string) (*AgentControl, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, &AgentControlOpenError{Cause: err, RetrySafe: true}
 	}
 	if !commandTask.MatchString(task) || !commandRunKey.MatchString(stage) {
-		return nil, fmt.Errorf("недопустимый task/run key профильного канала")
+		return nil, &AgentControlOpenError{Cause: fmt.Errorf("недопустимый task/run key профильного канала"), RetrySafe: true}
 	}
 	command, err := bridgeProcess(invocation, "agent-control", task, stage)
 	if err != nil {
-		return nil, err
+		return nil, &AgentControlOpenError{Cause: err, RetrySafe: true}
 	}
 	input, finish, err := os.Pipe()
 	if err != nil {
-		return nil, err
+		return nil, &AgentControlOpenError{Cause: err, RetrySafe: true}
 	}
 	reader, writer := io.Pipe()
 	ready := make(chan string, 1)
@@ -108,12 +118,17 @@ func OpenAgentControl(ctx context.Context, invocation Invocation, task, stage st
 // Если start успел создать канал, shell получает явный код для stop.
 func (control *AgentControl) awaitReady(ctx context.Context, ready <-chan string) (*AgentControl, error) {
 	var err error
+	startFailed := false
 	rc := 78
 	select {
 	case line := <-ready:
 		if line == "absent\n" {
-			return nil, control.Close(0)
+			if err := control.Close(0); err != nil {
+				return nil, &AgentControlOpenError{Cause: err}
+			}
+			return nil, nil
 		}
+		startFailed = line == "start-failed\n"
 		if control.parseReady(line) {
 			return control, nil
 		}
@@ -123,10 +138,13 @@ func (control *AgentControl) awaitReady(ctx context.Context, ready <-chan string
 	case <-time.After(agentControlTimeout):
 		err = fmt.Errorf("истекло время открытия профильного канала")
 	}
-	if cleanup := control.Close(rc); cleanup != nil {
-		return nil, fmt.Errorf("%v: %w", err, cleanup)
+	closed, closeErr := control.close(rc)
+	// При отказе start ненулевой код принадлежит старту, а не хуку закрытия.
+	// Повреждённый ответ и timeout требуют ещё и успешного закрытия канала.
+	if closeErr != nil {
+		err = fmt.Errorf("%w: %w", err, closeErr)
 	}
-	return nil, err
+	return nil, &AgentControlOpenError{Cause: err, RetrySafe: closed && (startFailed || closeErr == nil)}
 }
 
 // parseReady принимает только каталог и необязательный набор корней профиля Codex.
@@ -153,19 +171,26 @@ func (control *AgentControl) parseReady(line string) bool {
 // Close запрашивает профильное закрытие и ждёт завершения его дерева.
 // Вызывается один раз владельцем визита после окончания работы провайдера.
 func (control *AgentControl) Close(rc int) error {
+	_, err := control.close(rc)
+	return err
+}
+
+// close возвращает доказательство завершения дерева независимо от кода хука.
+// Истёкший лимит закрытия сохраняет запрет повторного входа в узел.
+func (control *AgentControl) close(rc int) (bool, error) {
 	defer control.cancel()
 	_, _ = io.WriteString(control.input, strconv.Itoa(rc)+"\n")
 	_ = control.input.Close()
 	select {
 	case result := <-control.result:
-		return hookFailure("профильный канал этапа", result)
+		return result.OwnedTreeClosed, hookFailure("профильный канал этапа", result)
 	case <-time.After(agentControlTimeout):
 		control.cancel()
 		result := <-control.result
 		if err := hookFailure("закрытие профильного канала", result); err != nil {
-			return err
+			return false, err
 		}
-		return fmt.Errorf("истекло время закрытия профильного канала")
+		return false, fmt.Errorf("истекло время закрытия профильного канала")
 	}
 }
 

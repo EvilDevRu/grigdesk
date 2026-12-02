@@ -81,9 +81,9 @@ func (e execution) runTransactionAgent(
 	startedAt := time.Now()
 	result, err := e.dispatchAgent(ctx, request)
 	var timeout *host.ProcessTimeout
-	if canCloseSpeedRefusal(result, err) || (result.OwnedTreeClosed && errors.As(err, &timeout)) {
-		failure := e.recordClosedAgent(visit, result, err, startedAt, false)
-		return cursor, 75, errors.Join(err, failure)
+	if canCloseAgentRefusal(result, err) || (result.OwnedTreeClosed && errors.As(err, &timeout)) {
+		rc, failure := e.finishAgentRefusal(visit, result, err, startedAt)
+		return cursor, rc, failure
 	}
 	if tx != nil && (errors.Is(err, context.Canceled) || (ctx.Err() != nil && result.RC == 130)) {
 		if err := e.recoverStoppedTransaction(ctx, tx, cursor, result); err != nil {

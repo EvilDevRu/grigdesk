@@ -74,6 +74,78 @@ func TestResumeClosedAgent(t *testing.T) {
 	}
 }
 
+// TestResumeAfterAgentControlFailure проверяет закрытие визита до старта провайдера.
+// Неподтверждённое закрытие сохраняет блокировку, даже если профиль уже исправлен.
+func TestResumeAfterAgentControlFailure(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux использует профильный канал")
+	}
+	for _, safe := range []bool{true, false} {
+		t.Run(fmt.Sprint(safe), func(t *testing.T) {
+			f := scoutFixture(t, "result=done")
+			f.catalog = f.publishRoute(t, f.catalog, "Профильный канал", "skip", "read-agent")
+			configureClosedAgent(t, f, "process_exit")
+			// Провайдер фикстуры со второго вызова сдаёт done. Начальный счётчик
+			// позволяет доказать, что при сбое подготовки его не вызывали.
+			f.write(t, filepath.Join(f.dir, "runner.count"), "1\n")
+			profile := filepath.Join(f.profile, "profile.sh")
+			base, err := os.ReadFile(profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			badHook := `
+profile_agent_control_start() { PROFILE_AGENT_CONTROL_DIR=/dev/null; }
+profile_agent_control_stop() { return 78; }
+`
+			if safe {
+				badHook = `
+profile_agent_control_start() { printf 'фикстура отказа запуска\n' >&2; return 78; }
+profile_agent_control_stop() { return 0; }
+`
+			}
+			f.write(t, profile, string(base)+badHook)
+			if rc, out := f.start(t, false); rc != 75 || !strings.Contains(out, "профильный канал этапа") {
+				t.Fatalf("ранний отказ хука: rc=%d: %s", rc, out)
+			}
+			f.expectCount(t, "runner", "1\n")
+			id := f.attempt(t)
+			before, err := f.store.ReadStage(testTask, id)
+			if err != nil || before.CurrentNode != "plan" {
+				t.Fatalf("курсор после раннего отказа: %+v %v", before, err)
+			}
+			log, err := os.ReadFile(filepath.Join(f.store.StateDir, "logs", "t"+testTask+".stages.log"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			marker := "PLAN: runner_control_unconfirmed"
+			if safe {
+				marker = "PLAN: runner_control_start_failed"
+			}
+			if !strings.Contains(string(log), marker) {
+				t.Fatalf("в журнале нет %q: %s", marker, log)
+			}
+
+			f.write(t, profile, string(base))
+			rc, out := f.run(t, "resume", "--attempt", id)
+			if !safe {
+				if rc != 75 || !strings.Contains(out, "исход предыдущего запуска не подтверждён") {
+					t.Fatalf("неподтверждённый визит пропущен: rc=%d: %s", rc, out)
+				}
+				f.expectCount(t, "runner", "1\n")
+				return
+			}
+			if rc != 0 {
+				t.Fatalf("продолжение прежней попытки: rc=%d: %s", rc, out)
+			}
+			f.expectCount(t, "runner", "1\n1\n")
+			after, err := f.store.ReadStage(testTask, id)
+			if err != nil || after.CurrentNode != "gate_accept" || after.State != "paused" {
+				t.Fatalf("курсор после запуска: %+v %v", after, err)
+			}
+		})
+	}
+}
+
 // assertIdleTimeoutStop сверяет квитанцию lifecycle с причиной в журнале этапов.
 // Реестр должен оставить тот же узел человеку после ровно одного запуска.
 func assertIdleTimeoutStop(t *testing.T, f routeFixture, hash any) {

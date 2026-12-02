@@ -50,6 +50,18 @@ test('карточка таймаута показывает точную при
   }
 });
 
+test('сбой профильного канала показывает причину и безопасное действие', () => {
+  for (const outcome of ['start_failed', 'unconfirmed']) {
+    const reason = 'профиль отклонил открытие приватного каталога (код 78)';
+    const logText = line('2026-11-30 12:00:00', `PLAN: runner_control_${outcome} — ${reason}`);
+    const stall = detectStall({ registry: stalledRegistry, daemonAlive: false, logText });
+
+    assert.equal(stall?.stage, 'PLAN');
+    assert.equal(stall?.presentation?.details?.what, reason);
+    assert.match(stall?.hint, outcome === 'start_failed' ? /продолжите/ : /завершение/);
+  }
+});
+
 test('остановка human называет узел, который вернул решение', () => {
   const stall = detectStall({
     registry: stalledRegistry,
