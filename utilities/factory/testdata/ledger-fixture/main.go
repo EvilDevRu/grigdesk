@@ -16,6 +16,7 @@ type request struct {
 	FailureOwner, Reason, Actor, Head                             string
 	Stage, Run                                                    string
 	Sequence                                                      int64
+	LoopMaxRounds                                                 int64
 	Verdict                                                       map[string]any
 	SkipStage                                                     bool
 }
@@ -83,8 +84,18 @@ func execute(store state.Store, input request) (any, error) {
 		return store.CommitStage(state.StageCommit{
 			Task: input.Task, Attempt: input.Attempt, Node: input.Node, Outcome: input.Outcome,
 			ExpectedHead: expected.HeadEventHash, ExpectedSequence: expected.Sequence,
-			FailureOwner: input.FailureOwner, Verdict: input.Verdict,
+			FailureOwner: input.FailureOwner, Verdict: input.Verdict, LoopMaxRounds: input.LoopMaxRounds,
 		})
+	case "continue-loop":
+		expected, err := store.ReadStage(input.Task, input.Attempt)
+		if err != nil {
+			return nil, err
+		}
+		next, code, err := store.ContinueLoop(input.Task, input.Attempt, expected, input.LoopMaxRounds)
+		if err == nil && code != 0 {
+			err = fmt.Errorf("continue-loop fixture: код %d", code)
+		}
+		return next, err
 	case "rewind":
 		return store.RewindStage(state.RewindRequest{
 			Task: input.Task, Attempt: input.Attempt, Node: input.Node, Reason: input.Reason,

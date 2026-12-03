@@ -1,31 +1,52 @@
 import type { GraphLoopProgress } from '../../../shared/pipeline/factoryGraphContracts.ts';
+import { readFactoryStageEventsNewestFirst, type StageEventAuthority } from './factoryAttemptLedger.ts';
 
 /**
- * Счётчики реестра служат только представлению; пустое или повреждённое поле не равно нулю.
- * Нулевой круг допустим до первой передачи исполнителю, этап и потолок начинаются с единицы.
+ * Круг и этап задаёт последняя проведённая передача. Остановка сохраняет актуальный
+ * потолок, но предложенный в ней новый этап станет действующим только после продолжения.
  */
-function counter(value: string | undefined, minimum: number): number | null {
-  if (!value || !/^\d+$/.test(value)) {
+export async function readLoopProgress(
+  controlDir: string,
+  attempt: StageEventAuthority,
+): Promise<GraphLoopProgress | null> {
+  if (!attempt.stageIdentity) {
     return null;
   }
 
-  const number = Number(value);
+  let maxRounds: number | null = null;
 
-  return Number.isSafeInteger(number) && number >= minimum ? number : null;
-}
+  for await (const { kind, loop } of readFactoryStageEventsNewestFirst(controlDir, attempt)) {
+    if (!loop) {
+      continue;
+    }
 
-/**
- * Читает уже готовую проекцию движка без дополнительного чтения журнала на каждом опросе.
- * Снятый признак режима не позволяет показать счётчики, оставшиеся от прошлой попытки.
- */
-export function readLoopProgress(registry: Record<string, string>): GraphLoopProgress | null {
-  if (registry.LOOP_MODE !== '1') {
-    return null;
+    if (!Number.isSafeInteger(loop.maxRounds) || loop.maxRounds < 1 || loop.maxRounds > 300) {
+      return null;
+    }
+
+    maxRounds ??= loop.maxRounds;
+
+    if (kind !== 'commit' && kind !== 'loop-continue') {
+      continue;
+    }
+
+    const { roundsAfter: round, stage } = loop;
+
+    if (!Number.isSafeInteger(round) || round < 1 || round > loop.maxRounds
+      || !Number.isSafeInteger(stage) || stage < 1 || stage > round) {
+      return null;
+    }
+
+    return {
+      round,
+      stage,
+      maxRounds,
+    };
   }
 
   return {
-    round: counter(registry.LOOP_ROUND, 0),
-    stage: counter(registry.LOOP_STAGE, 1),
-    maxRounds: counter(registry.LOOP_MAX_ROUNDS, 1),
+    round: 0,
+    stage: null,
+    maxRounds,
   };
 }

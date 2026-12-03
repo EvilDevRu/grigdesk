@@ -1030,6 +1030,11 @@ export class FactoryStateAdapter {
       }
     }));
 
+    const loop = 'loop' in def ? def.loop : null;
+    const loopProgress = loop && this.controlDir && trusted
+      ? await readLoopProgress(this.controlDir, trusted).catch(() => null)
+      : null;
+
     return {
       task,
       profile,
@@ -1051,8 +1056,8 @@ export class FactoryStateAdapter {
       keys: def.keys,
       runnerKeys: def.runnerKeys,
       loops: loops.loops,
-      loop: 'loop' in def ? def.loop : null,
-      loopProgress: 'loop' in def && def.loop ? readLoopProgress(registry) : null,
+      loop,
+      loopProgress,
       halted: loops.halted,
       wfStatus: registry.WF_STATUS || null,
       orchPid: registry.ORCH_PID || null,

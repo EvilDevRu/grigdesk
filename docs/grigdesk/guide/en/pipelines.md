@@ -162,6 +162,8 @@ is set by the provider.
 
 Cards and documents show actual progress and verification. An agent finishing is not acceptance or delivery.
 In loop routes, a lead assigns work and independently checks results.
+The card shows the current round from the attempt's history. It shows task preparation
+before the first handoff and keeps the confirmed round number after a manual return.
 On Linux, an isolated Codex stage with workspace write access submits its result through
 its own run queue. Command stages receive the artifact directory for the current attempt.
 Isolated worktrees and environments are prepared at attempt start and retained between rounds.

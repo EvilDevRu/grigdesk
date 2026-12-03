@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { makeAgentNode, makeDraft } from '../fixtures/routes-editor.mjs';
+import { writeFactoryLedger } from '../helpers/factoryLedgerFixture.mjs';
 import { FactoryStateAdapter } from '../../server/src/adapters/factoryState.ts';
 import factoryModule from '../../server/src/modules/factory/index.ts';
 import routesModule from '../../server/src/modules/routes/index.ts';
@@ -13,7 +14,6 @@ import { validateRoute } from '../../server/src/modules/routes/schema.ts';
 import { detectStall } from '../../server/src/lib/stall.ts';
 import { archiveTaskFiles } from '../../server/src/lib/taskArtifacts.ts';
 import { buildRouteDef } from '../../server/src/lib/routeGraph.ts';
-import { readLoopProgress } from '../../server/src/lib/factoryLoopProgress.ts';
 import { RoutesStore } from '../../server/src/modules/routes/store.ts';
 import {
   arbitrationGate,
@@ -98,77 +98,88 @@ test('граф сохраняет пару режима петли, обычны
   assert.equal(buildRouteDef(route, 'loop').loop, null);
 });
 
-test('граф задачи передаёт пару из бандла и счётчики из текущей проекции', async (t) => {
+test('граф петли показывает подтверждённый круг Go-фабрики без полей LOOP_*', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-loop-graph-'));
 
   t.after(() => rm(root, { recursive: true, force: true }));
 
+  const task = '9';
+  const profile = 'sample';
   const stateDir = path.join(root, 'state');
+  const controlDir = path.join(root, 'control');
   const routesDir = path.join(root, 'routes');
   const store = new RoutesStore({ baseDir: routesDir });
-  const { routeHash } = await store.publishRoute('sample', 'loop', {
+  const { routeHash } = await store.publishRoute(profile, 'loop', {
     route: loopRoute(),
     prompts: Object.fromEntries(promptFiles.map((file) => [file, 'Задание узлу.'])),
   });
+  const { bootstrap, bootstrapPrompts } = makeDraft();
 
-  await mkdir(stateDir, { recursive: true });
-  await writeFile(path.join(stateDir, 't9.pipeline'), [
-    'PROFILE=sample',
-    'ROUTE=loop',
-    'CATALOG_PROTOCOL=route-v2',
-    `ATTEMPT_ID=a_${'1'.repeat(32)}`,
-    `ROUTE_HASH=${routeHash}`,
-    'BUILD=running',
-    'REVIEW=pending',
-    'LOOP_MODE=1',
-    'LOOP_ROUND=4',
-    'LOOP_STAGE=2',
-    'LOOP_MAX_ROUNDS=20',
-    '',
-  ].join('\n'));
+  bootstrap.nodes[0].on.done.escalate.routes = ['loop'];
+  bootstrap.escalation[0].allowedRoutes = ['loop'];
+  const { catalogHash } = await store.publishCatalog(profile, {
+    catalog: { schema: 2, profile, routes: { loop: routeHash }, bootstrap: { file: 'bootstrap/scout.json' } },
+    bootstrap,
+    prompts: bootstrapPrompts,
+  }, { expectedCatalogHash: null });
 
+  await Promise.all([stateDir, controlDir].map((dir) => mkdir(dir, { mode: 0o700 })));
+  const attempt = writeFactoryLedger(root, 'begin', { task, profile, route: 'loop' });
+  const attemptDir = path.join(controlDir, 'protocol-v2', 'tasks', `t${task}`, 'attempts', attempt);
+  await writeFile(path.join(attemptDir, 'artifacts', 'profile-contract.tsv'), [
+    'schema\t1', 'repos-mode\tgeneric', 'workspace-mode\tisolated', 'stand-ownership\ttask',
+    'source-branch\tfixture', 'container\tdemo', 'service-host\t127.0.0.1',
+    `repo\tdemo\t${root}\t${root}\tfixture`, '',
+  ].join('\n'), { mode: 0o400 });
+  const registryFile = path.join(stateDir, `t${task}.pipeline`);
+  const registry = [
+    `PROFILE=${profile}`, 'ROUTE=loop', 'CATALOG_PROTOCOL=route-v2',
+    `ATTEMPT_ID=${attempt}`, `ROUTE_HASH=${routeHash}`, `CATALOG_HASH=${catalogHash}`, '',
+  ].join('\n');
+  await writeFile(registryFile, registry);
   const adapter = new FactoryStateAdapter({
     stateDir,
+    controlDir,
     routesDir,
     profilesDir: path.join(root, 'profiles'),
   });
-  const graph = await adapter.getTaskGraph('9');
+  const graph = await adapter.getTaskGraph(task);
 
   assert.deepEqual(graph.loop, { lead: 'review', worker: 'build' });
-  assert.deepEqual(graph.loopProgress, {
-    round: 4,
-    stage: 2,
-    maxRounds: 20,
-  });
-  assert.equal(graph.daemonAlive, false);
-});
+  assert.equal(graph.readOnly, false);
+  assert.deepEqual(graph.loopProgress, { round: 0, stage: null, maxRounds: null });
 
-test('отсутствующие счётчики петли неизвестны, снятый режим не показывает старые значения', () => {
-  const registry = {
-    LOOP_MODE: '1',
-    LOOP_ROUND: '0',
-    LOOP_STAGE: '1',
-    LOOP_MAX_ROUNDS: '20',
-  };
-  const unknown = {
-    round: null,
-    stage: null,
-    maxRounds: null,
-  };
-
-  assert.deepEqual(readLoopProgress(registry), {
-    round: 0,
-    stage: 1,
-    maxRounds: 20,
+  const commit = (node, outcome, verdict, loopMaxRounds) => writeFactoryLedger(root, 'commit', {
+    task, attempt, node, outcome, verdict, failureOwner: verdict?.owner, loopMaxRounds,
   });
-  assert.equal(readLoopProgress({ ...registry, LOOP_MODE: '' }), null);
-  assert.deepEqual(readLoopProgress({ LOOP_MODE: '1' }), unknown);
-  assert.deepEqual(readLoopProgress({
-    LOOP_MODE: '1',
-    LOOP_ROUND: '-1',
-    LOOP_STAGE: '0',
-    LOOP_MAX_ROUNDS: '20x',
-  }), unknown);
+  const findings = (id) => [{ id, summary: 'Проверить результат.', severity: 'blocking' }];
+  commit('review', 'failed', { owner: 'tests', findings: findings('first') }, 3);
+  assert.deepEqual((await adapter.getTaskGraph(task)).loopProgress, { round: 1, stage: 1, maxRounds: 3 });
+
+  commit('build', 'done');
+  commit('review', 'failed', {
+    owner: 'tests', findings: findings('second'),
+    stage: { kind: 'next', closes: ['first'], summary: 'Следующий этап.' },
+  }, 1);
+  assert.deepEqual((await adapter.getTaskGraph(task)).loopProgress, { round: 1, stage: 1, maxRounds: 1 });
+
+  writeFactoryLedger(root, 'continue-loop', { task, attempt, loopMaxRounds: 3 });
+  await writeFile(registryFile, `${registry}LOOP_MODE=1\nLOOP_ROUND=99\nLOOP_STAGE=99\nLOOP_MAX_ROUNDS=99\n`);
+  assert.deepEqual((await adapter.getTaskGraph(task)).loopProgress, { round: 2, stage: 2, maxRounds: 3 });
+
+  commit('build', 'done');
+  const { stageIdentity } = await adapter.readTrustedAttempt(task);
+  writeFactoryLedger(root, 'rewind', {
+    task, attempt, node: 'build', actor: 'human', reason: 'Повторить проверку.',
+    sequence: stageIdentity.sequence, head: stageIdentity.headEventHash,
+  });
+  assert.deepEqual((await adapter.getTaskGraph(task)).loopProgress, { round: 2, stage: 2, maxRounds: 3 });
+
+  const stageDir = path.join(attemptDir, 'stage-results');
+  const head = (await adapter.readTrustedAttempt(task)).stageIdentity.headEventHash;
+  const headFile = (await readdir(stageDir)).find((name) => name.endsWith(`.${head}.json`));
+  await rm(path.join(stageDir, headFile));
+  assert.equal((await adapter.getTaskGraph(task)).loopProgress, null);
 });
 
 const violations = [

@@ -909,21 +909,29 @@ export interface FactoryStageEvent {
       anchor?: string;
     }[];
   };
+  loop?: {
+    roundsAfter: number;
+    stage: number;
+    maxRounds: number;
+  };
   before: unknown;
   after: unknown;
   eventHash: string;
 }
 
-type StageEventAuthority = Pick<Awaited<ReturnType<typeof readFactoryAttemptLedger>>,
+export type StageEventAuthority = Pick<Awaited<ReturnType<typeof readFactoryAttemptLedger>>,
   'task' | 'attempt' | 'profile' | 'catalogHash' | 'route' | 'routeHash' | 'stageIdentity'>;
 
 /**
- * Проверяет content-addressed события и всю цепочку до уже trusted текущего head.
- * Runtime projection, совпавший node и неподтверждённый JSON не заменяют эту проверку.
+ * Открывает журнал только для точной попытки с подтверждённой верхней границей.
+ * Оба направления чтения используют один защищённый каталог и тот же снимок курсора.
  */
-export async function readFactoryStageEvents(controlDir: string, trusted: StageEventAuthority) {
+async function locateStageEvents(controlDir: string, trusted: StageEventAuthority) {
+  const head = trusted.stageIdentity;
+
   if (!path.isAbsolute(controlDir) || !TASK_RE.test(trusted.task) || !ATTEMPT_RE.test(trusted.attempt)
-    || !trusted.stageIdentity) {
+    || !head || !Number.isSafeInteger(head.sequence) || head.sequence < 0
+    || !HASH_RE.test(head.headEventHash)) {
     fail('stage event: missing trusted identity');
   }
 
@@ -932,13 +940,46 @@ export async function readFactoryStageEvents(controlDir: string, trusted: StageE
 
   await trustedDirectory(dir, 'stage results');
 
+  return { dir, head };
+}
+
+/**
+ * Сверяет хэш файла, последовательность, принадлежность и форму ссылки на предыдущее событие.
+ * Порядок чтения определяет, с каким соседним хэшем затем сверяется эта ссылка.
+ */
+async function readStageEventFile(dir: string, trusted: StageEventAuthority, sequence: number, hash: string) {
+  const file = `event.${String(sequence).padStart(20, '0')}.${hash}.json`;
+  const { bytes, value } = await regularJson<Omit<FactoryStageEvent, 'eventHash'>>(
+    path.join(dir, file), 'stage event',
+  );
+
+  if (createHash('sha256').update(bytes).digest('hex') !== hash
+    || value.schema !== 1 || value.protocolVersion !== 2 || value.sequence !== sequence
+    || value.taskId !== trusted.task || value.attemptId !== trusted.attempt
+    || value.profile !== trusted.profile || value.catalogHash !== trusted.catalogHash
+    || value.route !== trusted.route || value.routeHash !== trusted.routeHash || !NODE_ID_RE.test(value.node)
+    || (sequence === 0 ? value.previousEventHash !== null : !HASH_RE.test(value.previousEventHash ?? ''))
+    || !['init', 'pause', 'commit', 'human-rewind', 'rewind-limit', 'no-progress',
+      'loop-ceiling', 'loop-continue'].includes(value.kind)) {
+    fail('stage event: content or chain identity mismatch');
+  }
+
+  return { ...value, eventHash: hash };
+}
+
+/**
+ * Проверяет content-addressed события и всю цепочку до уже trusted текущего head.
+ * Runtime projection, совпавший node и неподтверждённый JSON не заменяют эту проверку.
+ */
+export async function readFactoryStageEvents(controlDir: string, trusted: StageEventAuthority) {
+  const { dir, head } = await locateStageEvents(controlDir, trusted);
   const entries = await fs.readdir(dir);
-  const bySequence = new Map<number, { file: string; hash: string }>();
+  const bySequence = new Map<number, string>();
 
   for (const file of entries) {
     const match = /^event\.(\d{20})\.([a-f0-9]{64})\.json$/.exec(file);
 
-    if (!match || Number(match[1]) > trusted.stageIdentity.sequence) {
+    if (!match || Number(match[1]) > head.sequence) {
       continue;
     }
 
@@ -948,43 +989,50 @@ export async function readFactoryStageEvents(controlDir: string, trusted: StageE
       fail('stage event: duplicate sequence');
     }
 
-    bySequence.set(sequence, { file, hash: match[2]! });
+    bySequence.set(sequence, match[2]!);
   }
 
   const events: FactoryStageEvent[] = [];
   let previousHash: string | null = null;
 
-  for (let sequence = 0; sequence <= trusted.stageIdentity.sequence; sequence += 1) {
-    const name = bySequence.get(sequence);
+  for (let sequence = 0; sequence <= head.sequence; sequence += 1) {
+    const hash = bySequence.get(sequence);
 
-    if (!name) {
+    if (!hash) {
       fail('stage event: missing sequence');
     }
 
-    const { bytes, value } = await regularJson<Omit<FactoryStageEvent, 'eventHash'>>(
-      path.join(dir, name.file), 'stage event',
-    );
+    const event = await readStageEventFile(dir, trusted, sequence, hash);
 
-    if (createHash('sha256').update(bytes).digest('hex') !== name.hash
-      || value.schema !== 1 || value.protocolVersion !== 2 || value.sequence !== sequence
-      || value.taskId !== trusted.task || value.attemptId !== trusted.attempt
-      || value.profile !== trusted.profile || value.catalogHash !== trusted.catalogHash
-      || value.route !== trusted.route || value.routeHash !== trusted.routeHash
-      || value.previousEventHash !== previousHash || !NODE_ID_RE.test(value.node)
-      || !['init', 'pause', 'commit', 'human-rewind', 'rewind-limit', 'no-progress',
-        'loop-ceiling', 'loop-continue'].includes(value.kind)) {
+    if (event.previousEventHash !== previousHash) {
       fail('stage event: content or chain identity mismatch');
     }
 
-    events.push({ ...value, eventHash: name.hash });
-    previousHash = name.hash;
+    events.push(event);
+    previousHash = hash;
   }
 
-  if (previousHash !== trusted.stageIdentity.headEventHash) {
+  if (previousHash !== head.headEventHash) {
     fail('stage event: trusted head mismatch');
   }
 
   return events;
+}
+
+/**
+ * Идёт назад от подтверждённого head по хэшам, не перечисляя файлы каталога.
+ * Граф может закончить чтение на нужном событии: всё выданное уже связано с head.
+ */
+export async function* readFactoryStageEventsNewestFirst(controlDir: string, trusted: StageEventAuthority) {
+  const { dir, head } = await locateStageEvents(controlDir, trusted);
+  let hash: string | null = head.headEventHash;
+
+  for (let sequence = head.sequence; sequence >= 0 && hash !== null; sequence -= 1) {
+    const event: FactoryStageEvent = await readStageEventFile(dir, trusted, sequence, hash);
+
+    yield event;
+    hash = event.previousEventHash;
+  }
 }
 
 /**
