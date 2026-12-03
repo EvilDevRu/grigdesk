@@ -96,6 +96,9 @@ import { listInstalledRunners } from '../../lib/runnersCatalog.ts';
 import { loadRunnerConfig, resolveProjectRunnerState } from '../../lib/runnerState.ts';
 import { parseSandboxRepositories } from '../../lib/sandboxEnv.ts';
 import { restoreTaskStand } from '../../lib/factoryStandRestore.ts';
+import {
+  discardRunnerHandoff, logRunnerHandoffFailure, readRunnerHandoff, runnerHandoffTasks,
+} from '../../lib/factoryRunnerHandoff.ts';
 import { parsePipeline } from '../../lib/pipelineParse.ts';
 import { archiveTaskFiles } from '../../lib/taskArtifacts.ts';
 import { getExecutor } from '../../lib/executors/index.ts';
@@ -1198,12 +1201,17 @@ async function factoryModule(
    * а движок на resume их только проверяет и выходит кодом 73. Владелец стенда берётся
    * из закреплённой попытки — общий стенд GrigDesk не запускает.
    */
-  async function launchRouteAttempt(id: string, { profile, attempt, why, standOwnership }: {
+  async function launchRouteAttempt(id: string, {
+    profile, attempt, why, standOwnership, runnerHandoffHead,
+  }: {
     profile: string;
     attempt: string;
     why: string;
     standOwnership: string;
+    runnerHandoffHead?: string;
   }) {
+    if (!runnerHandoffHead) await discardRunnerHandoff(config.factoryControlDir, id);
+
     const stand = await restoreTaskStand(config, {
       profile,
       task: id,
@@ -1246,6 +1254,7 @@ async function factoryModule(
       const launch = await spawnRouteEngine(config, {
         task: id,
         args: routeResumeArgs(config, { task: id, profile, attempt }),
+        runnerHandoffHead,
         extraEnv: stageAutoCompactEnv(prefs?.read()),
       });
 
@@ -3819,7 +3828,7 @@ async function factoryModule(
   // Автовосстановление отключено, `/launch` открытый прогон отбивает, а resume
   // до сих пор вызывался только из ворот и возврата: прогон, у которого умер
   // оркестратор (перезагрузка машины, OOM), продолжить было нечем.
-  // Автоматики здесь нет и не будет — только по кнопке человека.
+  // Отдельный путь смены исполнителя продолжает только сохранённый переход.
   fastify.post<FactoryRoute>('/api/tasks/:id/resume', async (request, reply) => {
     const id = String(request.params.id).replace(/[^0-9]/g, '');
     if (!id) return reply.code(400).send({ error: 'bad_task_id' });
@@ -3911,6 +3920,8 @@ async function factoryModule(
         return reply.code(409).send({ error: stop.error });
       }
 
+      await discardRunnerHandoff(config.factoryControlDir, id);
+
       return stop;
     }
 
@@ -3945,6 +3956,8 @@ async function factoryModule(
       } : undefined,
     });
     if (!stop.ok) return reply.code(500).send({ error: 'stop_failed', message: stop.message });
+    await discardRunnerHandoff(config.factoryControlDir, id);
+
     return stop;
   });
 
@@ -4033,6 +4046,79 @@ async function factoryModule(
     }
   }
 
+  /**
+   * Один переход использует тот же допуск, что кнопка «Продолжить».
+   * Сверяем завершение прежнего оркестратора и exact cursor под блокировкой задачи.
+   */
+  async function continueRunnerHandoff(id: string) {
+    const handoff = await readRunnerHandoff(config.factoryControlDir, id);
+
+    if (!handoff || factoryState.isDaemonAlive(handoff.pid, id) || factoryAdmission?.isDraining()) return;
+
+    const { registry } = await factoryState.readRegistry(id);
+    const trusted = await factoryState.readTrustedAttempt(id, registry);
+
+    if (trusted.terminal || trusted.attempt !== handoff.attempt || trusted.profile !== handoff.profile
+      || trusted.cursor?.state !== 'ready' || trusted.cursor.node !== handoff.node
+      || trusted.stageIdentity?.headEventHash !== handoff.head || registry.STOPPED_SIGNAL === '1') {
+      await discardRunnerHandoff(config.factoryControlDir, id);
+
+      return;
+    }
+
+    if (factoryState.isDaemonAlive(registry.ORCH_PID, id)
+      || handoff.transport === 'systemd' && (await routeUnitState(id)) !== 'exited') return;
+
+    if (!await discardRunnerHandoff(config.factoryControlDir, id)) return;
+
+    const endHandoff = factoryState.beginHandoff(id);
+
+    try {
+      const launch = await resumeRouteAttempt(id, {
+        profile: handoff.profile,
+        attempt: handoff.attempt,
+        why: 'после смены исполнителя',
+        standOwnership: trusted.standOwnership,
+        runnerHandoffHead: handoff.head,
+      });
+
+      if (!launch.ok) {
+        await logRunnerHandoffFailure(config.stateDir, id, handoff.stage,
+          launch.message || `Не удалось запустить ${handoff.provider}`);
+      }
+    } catch (error) {
+      await logRunnerHandoffFailure(config.stateDir, id, handoff.stage, errorMessage(error));
+      throw error;
+    } finally {
+      endHandoff();
+      fastify.sse?.broadcast?.('state-change', { at: Date.now() });
+    }
+  }
+
+  let handoffSweep: Promise<void> | null = null;
+  let closing = false;
+
+  /**
+   * Один проход за раз, только по номерам с запросами из control.
+   * Ошибка одной попытки оставляет остальные доступными для продолжения.
+   */
+  function scanRunnerHandoffs() {
+    if (closing || handoffSweep) return;
+
+    handoffSweep = runnerHandoffTasks(config.factoryControlDir).then(async (ids) => {
+      await Promise.all(ids.map((id) => withTaskLaunchLock(id, () => continueRunnerHandoff(id))
+        .catch((error: unknown) => fastify.log.warn({ task: id, err: error }, 'Смена исполнителя не завершена'))));
+    }).catch((error: unknown) => {
+      fastify.log.warn({ err: error }, 'Не удалось прочитать запросы смены исполнителя');
+    }).finally(() => {
+      handoffSweep = null;
+    });
+  }
+
+  const handoffTimer = setInterval(scanRunnerHandoffs, 5000);
+  handoffTimer.unref();
+  fastify.addHook('onReady', async () => { scanRunnerHandoffs(); });
+
   // Чтения открытой задачи окном и наблюдателями делят только активное построение.
   // Событие состояния или завершение команды больше не допускает слияния со старым чтением.
   const graphReads = new Map<string, Promise<Awaited<ReturnType<FactoryStateAdapter['getTaskGraph']>>>>();
@@ -4040,9 +4126,15 @@ async function factoryModule(
     if (name === 'state-change' || name === 'arbiter-live') {
       graphReads.clear();
     }
+    if (name === 'state-change') scanRunnerHandoffs();
   });
 
-  fastify.addHook('onClose', async () => stopGraphUpdates?.());
+  fastify.addHook('onClose', async () => {
+    closing = true;
+    clearInterval(handoffTimer);
+    stopGraphUpdates?.();
+    await handoffSweep;
+  });
 
   fastify.get<FactoryRoute>('/api/tasks/:id/graph', async (request, reply) => {
     const id = String(request.params.id).replace(/[^0-9]/g, '');

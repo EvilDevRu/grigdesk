@@ -16,6 +16,7 @@ import type { StallDetails, StallPresentation } from '../../../shared/pipeline/s
 import type { FactoryCleanupAction } from '../../../shared/runtime/factoryOwnership.ts';
 
 import { parseStagesLog } from './stagesParse.ts';
+import { runnerPreflightDetail } from './factoryRunnerHandoff.ts';
 import type { BootstrapStop } from './factoryBootstrapLedger.ts';
 
 // Событие журнала в том минимуме, который нужен разбору: когда и что напечатал движок.
@@ -186,6 +187,21 @@ export function bootstrapStall(stop: BootstrapStop | null | undefined, environme
 // Формулировки движка (lib/core.sh) → человеческая причина и что с ней делать.
 // Порядок не важен: ищем с конца журнала, берём первое совпадение.
 const HALT_RULES: readonly HaltRule[] = [
+  {
+    re: /^([A-Z][A-Z0-9_]*): runner_selection_unavailable — (.+)$/u,
+    build: (match) => {
+      const [, stage, reason = ''] = match;
+      const hint = translate('core.runnerSelectionResumeHint');
+      const detail = runnerPreflightDetail(reason) || reason;
+
+      return {
+        stage: stage ?? null,
+        title: `${stage}: смена исполнителя`,
+        hint,
+        presentation: presentation('смена исполнителя', detail, hint),
+      };
+    },
+  },
   {
     re: /^([A-Z][A-Z0-9_]*): runner_control_(start_failed|unconfirmed) — (.+)$/u,
     build: (match) => {

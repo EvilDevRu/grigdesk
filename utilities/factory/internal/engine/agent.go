@@ -283,8 +283,13 @@ func (e execution) runnerAdmission(primary string) (runner.DispatchRequest, erro
 		return runner.DispatchRequest{}, err
 	}
 	home := runner.FactoryHome(e.request.Environment, executable)
+	var scope []string
+	access := environmentValue(e.request.Environment, "FACTORY_RUNNER_ACCESS_SCOPE")
+	if _, providers, enabled := strings.Cut(access, ":"); enabled {
+		scope = strings.Split(providers, ",")
+	}
 	return runner.DispatchRequest{Factory: executable, FactoryHome: home, Primary: primary,
-		Config: config, Environment: e.request.Environment}, nil
+		Config: config, Environment: e.request.Environment, AccessScope: scope}, nil
 }
 
 func (e execution) loopRole(node string) string {
@@ -352,6 +357,10 @@ func canCloseAgentRefusal(result runner.DispatchResult, err error) bool {
 	var channel *hooks.AgentControlOpenError
 	if errors.As(err, &channel) {
 		return channel.RetrySafe
+	}
+	var selection *runner.SelectionPreflightError
+	if errors.As(err, &selection) && selection.BeforeRun && !result.Run.Valid() {
+		return true
 	}
 	return errors.Is(err, runner.ErrStageSpeedUnavailable) && (!result.Run.Valid() || result.OwnedTreeClosed)
 }

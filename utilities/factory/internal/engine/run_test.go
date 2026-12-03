@@ -188,7 +188,7 @@ const route = {
 };
 if (standEnv) route.stand_env = JSON.parse(standEnv);
 const prompts = {};
-if (transaction === 'read-agent' || transaction === 'read-agent-terminal') {
+if (['read-agent', 'read-agent-terminal', 'read-agent-after-command'].includes(transaction)) {
   const plan = structuredClone(base.ROUTE_DEFINITIONS.feature.route.nodes.find((node) => node.id === 'plan'));
   const failed = transaction === 'read-agent-terminal' ? {stop:'failed'} : stop;
   plan.on = {done:{next:'gate_accept'}, skipped:stop, failed, exhausted:stop};
@@ -196,6 +196,12 @@ if (transaction === 'read-agent' || transaction === 'read-agent-terminal') {
   route.entry = 'plan';
   route.nodes = [plan, gate];
   route.sequence.main = ['plan', 'gate_accept'];
+  if (transaction === 'read-agent-after-command') {
+    verify.on.done = {next:'plan'};
+    route.entry = 'verify';
+    route.nodes.unshift(verify);
+    route.sequence.main.unshift('verify');
+  }
   for (const block of plan.prompt.blocks) prompts[block.file] = 'Фикстура плана.';
 } else if (transaction) {
   const reference = base.ROUTE_DEFINITIONS.debug.route.nodes.find((item) => item.id === 'instrument');

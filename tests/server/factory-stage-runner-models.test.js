@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFile, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -10,6 +10,61 @@ import { codexModelFixture } from '../helpers/factoryStageModelMetadata.mjs';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
 import { writeGlmFactoryCatalogStub } from '../helpers/glmFactoryCatalogFixture.mts';
 import { glmCompatibilityIdentity } from '../../server/src/lib/glm/contract.ts';
+import { routeProviders } from '../../server/src/lib/accessProfiles/pipeline.ts';
+
+test('продолжение учитывает локальную цепочку при расчёте получателей ключей', async (t) => {
+  const fx = await settingsFixture(t);
+  const stateDir = path.join(fx.root, 'state');
+  const attemptDir = path.join(fx.controlDir, 'protocol-v2', 'tasks', `t${fx.task}`, 'attempts', fx.attempt);
+  const pinFile = (await readdir(attemptDir)).find((name) => name.startsWith('route-pin.'));
+  const pin = JSON.parse(await readFile(path.join(attemptDir, pinFile), 'utf8'));
+  const worktree = path.join(fx.root, 'work');
+
+  await writeFile(path.join(attemptDir, 'artifacts', 'profile-contract.tsv'), [
+    'schema\t1', 'repos-mode\tgeneric', 'workspace-mode\tisolated', 'stand-ownership\ttask',
+    'source-branch\tfeature', 'container\tdemo', 'service-host\t127.0.0.1',
+    `repo\tdemo\t${worktree}\t${worktree}\tfeature`, '',
+  ].join('\n'), { mode: 0o400 });
+  await writeFile(fx.config, 'PROJECT_RUNNER_PRIMARY=codex\n');
+  await writeFile(path.join(stateDir, `t${fx.task}.pipeline`), [
+    'CATALOG_PROTOCOL=route-v2', `ATTEMPT_ID=${fx.attempt}`, `PROFILE=${fx.profile}`,
+    `ROUTE=${pin.routeId}`, `ROUTE_HASH=${pin.routeHash}`, `CATALOG_HASH=${pin.catalogHash}`, '',
+  ].join('\n'));
+
+  const config = {
+    stateDir,
+    profilesDir: fx.env.FACTORY_PROFILES_DIR,
+    routesDir: path.join(fx.root, 'routes'),
+    factoryControlDir: fx.controlDir,
+  };
+  const args = [fx.task, 'resume', '--profile', fx.profile, '--attempt', fx.attempt];
+
+  assert.deepEqual(await routeProviders(config, fx.task, args), ['codex']);
+
+  const settings = path.join(attemptDir, 'runner-settings');
+
+  await mkdir(settings, { mode: 0o700 });
+  await writeFile(path.join(settings, 'plan.json'), JSON.stringify({
+    schema: 1,
+    revision: 1,
+    identity: {
+      task: fx.task,
+      profile: fx.profile,
+      attempt: fx.attempt,
+      node: 'plan',
+      stage: 'PLAN',
+    },
+    selection: {
+      primary: 'qwen',
+      parametersFor: 'qwen',
+      model: null,
+      effort: null,
+    },
+    failover: ['kimi'],
+  }), { mode: 0o600 });
+
+  assert.deepEqual(await routeProviders(config, fx.task, args), ['codex', 'kimi', 'qwen']);
+});
 
 // К1/К6: native усилия пересекаются с каталогом раннера, registry чата не участвует.
 test('metadata-only-per-model-options', async (t) => {

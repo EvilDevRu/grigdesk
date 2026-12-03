@@ -207,8 +207,11 @@ Use Go here to rerun a stage. A route's readiness check may repair its own servi
 and retry acceptance. Repeated clicks do not replenish that budget. Old attempts retain their route until explicitly changed.
 
 Executor access is pinned before launch. Pauses and server restarts do not permit switching accounts mid-attempt,
-including fallback executors. To add an executor outside the pinned chain, pause, select the stage executor and resume.
-After completion, profile switching is available again.
+including fallback executors. If you select a new executor for a future stage run while an attempt is
+running, GrigDesk saves the current stage result and resumes the same attempt with the required access
+when it reaches the selected stage. If preparation fails, the card shows the reason. Resolve it and
+select Resume. A manual Stop cancels the pending automatic resume. For an attempt pinned to an older
+engine, pause, select the stage executor and resume. After completion, profile switching is available again.
 A saved diagram without a live process does not prove execution.
 Reaching the round ceiling or making no progress requires a decision. Task environments may be available only during a stop.
 

@@ -1,6 +1,8 @@
 package runner
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
 )
@@ -25,4 +27,39 @@ func preflightFailureMarker(rc int, unavailable []string, incompatible map[strin
 	slices.Sort(names)
 	names = slices.Compact(names)
 	return "[FACTORY_ERROR=" + kind + " RUNNERS=" + strings.Join(names, ",") + "]"
+}
+
+var errProbeAccessScope = errors.New("доступ исполнителя не подготовлен для этого запуска")
+
+var errProbeAccessMode = errors.New("режим доступа GLM отсутствует в окружении этапа")
+
+// providerProbeReason оставляет в диагностике только фиксированные значения.
+// Вывод и аргументы внешнего процесса не становятся частью причины остановки.
+func providerProbeReason(err error) string {
+	switch {
+	case errors.Is(err, errProbeAccessMode):
+		return "access_mode"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	default:
+		return "metadata"
+	}
+}
+
+// preflightFailureDetails дополняет прежний машинный маркер только для блокирующих
+// цепочек. Пригодность резервного исполнителя по-прежнему определяется до этой ветки.
+func preflightFailureDetails(unavailable []string, incompatible map[string]bool, failures map[string]string) string {
+	marker := preflightFailureMarker(1, unavailable, incompatible)
+	names := slices.Clone(unavailable)
+	slices.Sort(names)
+	var details []string
+	for _, name := range slices.Compact(names) {
+		if code := failures[name]; code != "" && !incompatible[name] {
+			details = append(details, name+":"+code)
+		}
+	}
+	if len(details) == 0 {
+		return marker
+	}
+	return marker + " REASONS=" + strings.Join(details, ",")
 }

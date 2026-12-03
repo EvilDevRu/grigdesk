@@ -17,6 +17,7 @@ import type { FactoryEngineProtocol } from './factoryRuntime.ts';
 import { randomUUID } from 'node:crypto';
 import { declaredCredentials } from './executorCredentials.ts';
 import { preparePipelineAccess, routeProviders } from './accessProfiles/pipeline.ts';
+import { runnerPreflightDetail } from './factoryRunnerHandoff.ts';
 import { execFile, spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -101,6 +102,8 @@ const ROUTE_HOST_NAMES = [
   'GRIGDESK_DEEPSEEK_RUNTIME_HOME',
   'FACTORY_HOME',
   'FACTORY_EXTERNAL_CLI_DESCRIPTOR',
+  'FACTORY_RUNNER_ACCESS_SCOPE',
+  'FACTORY_RUNNER_HANDOFF_HEAD',
   'FACTORY_QWEN_CREDENTIAL_NAMES',
   'FACTORY_PROFILES_DIR',
   'FACTORY_CONFIG_ROOT',
@@ -882,14 +885,17 @@ export function routeFailure(output: string | null | undefined): RouteFailure | 
     return null;
   }
 
+  const message = incompatible
+    ? `закреплённый рантайм попытки несовместим с поставкой исполнителей: ${runners.join(', ')}`
+    : unavailable
+      ? `недоступны исполнители профиля: ${runners.join(', ')}`
+      : 'проверка исполнителей профиля не выполнена';
+  const detail = runnerPreflightDetail(text);
+
   return {
     error: String(marker[1]),
     runners,
-    message: incompatible
-      ? `закреплённый рантайм попытки несовместим с поставкой исполнителей: ${runners.join(', ')}`
-      : unavailable
-        ? `недоступны исполнители профиля: ${runners.join(', ')}`
-        : 'проверка исполнителей профиля не выполнена',
+    message: detail ? `${message}. ${detail}` : message,
   };
 }
 
@@ -1249,12 +1255,13 @@ async function prepareRouteExternalCliDescriptor(config: RouteConfig,
  * Обе ветви запуска получают одни секреты без публикации ключей в argv.
  */
 export async function spawnRouteEngine(config: RouteConfig, {
-  task, args, extraEnv = {}, accessProviderIds,
+  task, args, extraEnv = {}, accessProviderIds, runnerHandoffHead,
 }: {
   task: string | number;
   args: string[];
   extraEnv?: Record<string, string>;
   accessProviderIds?: string[];
+  runnerHandoffHead?: string;
 }): Promise<{
   ok: boolean;
   unit: string | null;
@@ -1294,6 +1301,7 @@ export async function spawnRouteEngine(config: RouteConfig, {
   let accessEnv: NodeJS.ProcessEnv = {};
   let rollback = async () => {};
   let environments: Record<string, NodeJS.ProcessEnv> | undefined;
+  let runnerParticipants: string[] | undefined;
   const accessKeys = service ? [...new Set([...(await service.adaptersOf()).values()]
     .flatMap((adapter) => adapter.accessProfiles?.envKeys ?? []))] : [];
 
@@ -1316,6 +1324,7 @@ export async function spawnRouteEngine(config: RouteConfig, {
     // Старые вызовы без access service могут не иметь графа до запуска движка.
     // В таком случае новые динамические ключи не выдаются, прежний запуск сохраняется.
     participants ??= await routeProviders(config, String(task), args).catch(() => []);
+    runnerParticipants = service ? participants : undefined;
 
     if (participants.includes('glm') && process.env.GRIGDESK_GLM_FACTORY_NATIVE_TOOLS === '1') {
       allowedSecrets.push(GLM_SEARCH_KEY_ENV);
@@ -1414,6 +1423,10 @@ export async function spawnRouteEngine(config: RouteConfig, {
   await fs.mkdir(config.stateDir, { recursive: true });
 
   const env = routeLaunchEnv(config, extraEnv);
+  if (runnerHandoffHead) {
+    env.FACTORY_RUNNER_HANDOFF_HEAD = runnerHandoffHead;
+  }
+
 
   if (qwenKeys.length) {
     env.FACTORY_QWEN_CREDENTIAL_NAMES = [...new Set(qwenKeys)].join(',');
@@ -1424,6 +1437,8 @@ export async function spawnRouteEngine(config: RouteConfig, {
   }
 
   if (process.platform === 'darwin') {
+    if (runnerParticipants) env.FACTORY_RUNNER_ACCESS_SCOPE = `detached:${runnerParticipants.join(',')}`;
+
     const attempt = args.indexOf('--attempt');
     const dispatch = args.indexOf('--queue-dispatch-id');
     const launch = await spawnDarwinRouteProcess({
@@ -1489,6 +1504,10 @@ export async function spawnRouteEngine(config: RouteConfig, {
   const haveSystemd = process.platform !== 'win32' && await new Promise<boolean>((res) => {
     execFile('systemd-run', ['--version'], (err) => res(!err));
   });
+
+  if (runnerParticipants) {
+    env.FACTORY_RUNNER_ACCESS_SCOPE = `${haveSystemd ? 'systemd' : 'detached'}:${runnerParticipants.join(',')}`;
+  }
 
   if (!haveSystemd) {
     const out = await fs.open(logFile, 'a');

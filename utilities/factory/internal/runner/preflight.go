@@ -24,6 +24,7 @@ type StageAdmission struct {
 // Результат переносится в dispatcher; одной готовой позиции хватает на цепочку.
 func Preflight(ctx context.Context, input DispatchRequest, stages []StageAdmission) (map[string]bool, error) {
 	ready, incompatible := make(map[string]bool), make(map[string]bool)
+	failures := make(map[string]string)
 	var unavailable []string
 	for _, stage := range stages {
 		input.Stage, input.Selection = stage.Key, stage.Selection
@@ -38,8 +39,12 @@ func Preflight(ctx context.Context, input DispatchRequest, stages []StageAdmissi
 			}
 			if _, seen := ready[id]; !seen {
 				candidate, err := prepareCandidate(input, id)
-				if err == nil {
-					err = probeProvider(ctx, candidate)
+				if errors.Is(err, errProbeAccessScope) {
+					failures[id] = "access_scope"
+				} else if err != nil {
+					failures[id] = "cli"
+				} else if err = probeProvider(ctx, candidate); err != nil {
+					failures[id] = providerProbeReason(err)
 				}
 				ready[id] = err == nil
 				var probeError *AdapterError
@@ -56,7 +61,7 @@ func Preflight(ctx context.Context, input DispatchRequest, stages []StageAdmissi
 		return nil, err
 	}
 	if len(unavailable) > 0 {
-		return nil, errors.New(preflightFailureMarker(1, unavailable, incompatible))
+		return nil, errors.New(preflightFailureDetails(unavailable, incompatible, failures))
 	}
 	return ready, nil
 }
@@ -104,9 +109,16 @@ func probeProvider(ctx context.Context, candidate Candidate) error {
 	result := host.RunProcess(ctx, host.Process{Path: path, Args: args,
 		Env:     candidate.Run.External.withEnvironment(env),
 		Timeout: 8 * time.Second, Limit: 64 * 1024})
-	if candidate.Provider == "glm" && result.RC == 1 &&
-		!result.OutputOverflow && incompatibleGLM(result.Stderr) {
-		return &AdapterError{Code: 4, Marker: "RUNNER_SUPPLY_INCOMPATIBLE=glm"}
+	if candidate.Provider == "glm" && result.RC == 1 && !result.OutputOverflow {
+		if incompatibleGLM(result.Stderr) {
+			return &AdapterError{Code: 4, Marker: "RUNNER_SUPPLY_INCOMPATIBLE=glm"}
+		}
+		if glmProbeCode(result.Stderr) == "glm_factory_mode_unsupported" {
+			return errProbeAccessMode
+		}
+	}
+	if result.RC == 124 {
+		return context.DeadlineExceeded
 	}
 	if result.RC != 0 || result.OutputOverflow || strings.TrimSpace(string(result.Stdout)) == "" {
 		return adapterError(4, "metadata preflight недоступен")
@@ -115,13 +127,21 @@ func probeProvider(ctx context.Context, candidate Candidate) error {
 }
 
 func incompatibleGLM(raw []byte) bool {
+	return slices.Contains([]string{
+		"deepseek_binary_incompatible", "glm_runtime_incompatible", "glm_plugin_missing",
+	}, glmProbeCode(raw))
+}
+
+// glmProbeCode извлекает только машинный код. Сообщение поставщика может содержать
+// закрытые данные и не копируется в карточку или журнал этапа.
+func glmProbeCode(raw []byte) string {
 	var failure struct {
 		Code string `json:"code"`
 	}
-	return jsontext.Value(raw).IsValid() && json.Unmarshal(raw, &failure) == nil &&
-		slices.Contains([]string{
-			"deepseek_binary_incompatible", "glm_runtime_incompatible", "glm_plugin_missing",
-		}, failure.Code)
+	if !jsontext.Value(raw).IsValid() || json.Unmarshal(raw, &failure) != nil {
+		return ""
+	}
+	return failure.Code
 }
 
 // metadataEnvironment передаёт параметры выбранного CLI. Helper GLM получает

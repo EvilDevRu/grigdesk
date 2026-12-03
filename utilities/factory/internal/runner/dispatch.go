@@ -28,6 +28,7 @@ type DispatchRequest struct {
 	SpeedFromProfile             bool
 	Config                       map[string]string
 	Environment                  []string
+	AccessScope                  []string
 	MetadataScope                *state.StageMetadataScope
 	Timeout                      time.Duration
 	IdleTimeout, Ceiling         time.Duration
@@ -73,6 +74,10 @@ func Dispatch(ctx context.Context, input DispatchRequest) (DispatchResult, error
 	var last DispatchResult
 	var unavailable []string
 	if _, err := input.refreshSelection(ctx); err != nil {
+		var selection *SelectionPreflightError
+		if errors.As(err, &selection) {
+			selection.BeforeRun = true
+		}
 		return last, err
 	}
 	chain := input.ProviderChain()
@@ -309,10 +314,24 @@ func (input *DispatchRequest) refreshSelection(ctx context.Context) (bool, error
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
-		return false, fmt.Errorf("новый выбор исполнителя этапа %s недоступен", input.Stage)
+		return false, &SelectionPreflightError{Cause: err}
 	}
 	input.Ready = ready
 	return true, nil
+}
+
+// SelectionPreflightError хранит типизированный итог проверки новой цепочки.
+type SelectionPreflightError struct {
+	Cause     error
+	BeforeRun bool
+}
+
+func (e *SelectionPreflightError) Error() string {
+	return "новый исполнитель недоступен: " + e.Cause.Error()
+}
+
+func (e *SelectionPreflightError) Unwrap() error {
+	return e.Cause
 }
 
 // ProviderChain использует закреплённый выбор попытки и сохраняет порядок failover.
@@ -343,6 +362,9 @@ func (input DispatchRequest) ProviderChain() []string {
 func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 	if !knownProvider(id) {
 		return Candidate{}, fmt.Errorf("неизвестный провайдер")
+	}
+	if req.AccessScope != nil && !slices.Contains(req.AccessScope, id) {
+		return Candidate{}, errProbeAccessScope
 	}
 	values := environmentMap(req.Environment)
 	external, err := readExternalCLI(values["FACTORY_EXTERNAL_CLI_DESCRIPTOR"], id)

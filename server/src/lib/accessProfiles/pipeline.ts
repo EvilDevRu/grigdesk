@@ -4,28 +4,34 @@ import { FactoryStateAdapter } from '../../adapters/factoryState.ts';
 import { RoutesStore } from '../../modules/routes/store.ts';
 import { buildRouteDef, type RouteMachine } from '../routeGraph.ts';
 import { graphForRoute, loadGraph } from '../factoryGraph.ts';
+import { readStageRunnerProjection } from '../factoryStageRunnerSettings.ts';
 import { loadRunnerConfig, resolveRunnerState } from '../runnerState.ts';
 import type { RouteConfig } from '../factoryRouteCli.ts';
 import type { AccessProfileService } from './service.ts';
 
 /**
- * Исполнители берутся из эффективных цепочек агентных этапов, включая резервы.
- * Закреплённая попытка использует свой граф; новый start — проверяемый каталог запуска.
+ * Получатели доступа определяются по цепочкам агентных этапов, включая резервы.
+ * При продолжении учитывается сохранённый выбор каждого узла закреплённой попытки.
  */
 export async function routeProviders(config: RouteConfig, task: string, args: string[]): Promise<string[]> {
   const value = (flag: string) => args.includes(flag) ? args[args.indexOf(flag) + 1] ?? '' : '';
   const profile = value('--profile');
+  const attempt = value('--attempt');
   const factory = new FactoryStateAdapter({
     stateDir: config.stateDir,
     profilesDir: config.profilesDir,
     routesDir: config.routesDir,
     controlDir: config.factoryControlDir,
   });
-  const registry = value('--attempt') ? (await factory.readRegistry(task)).registry : {};
+  const registry = attempt ? (await factory.readRegistry(task)).registry : {};
+  const trusted = attempt ? await factory.readTrustedAttempt(task, registry) : null;
   let graph;
 
-  if (value('--attempt')) {
-    await factory.readTrustedAttempt(task, registry);
+  if (trusted) {
+    if (trusted.attempt !== attempt || trusted.profile !== profile) {
+      throw new Error('Попытка или профиль изменились при подготовке доступа исполнителей.');
+    }
+
     graph = await factory.routeDef(registry);
   } else {
     const store = new RoutesStore({ baseDir: config.routesDir });
@@ -49,17 +55,24 @@ export async function routeProviders(config: RouteConfig, task: string, args: st
   }
 
   const policy = loadRunnerConfig(config.profilesDir, profile);
-  const providers = Object.entries(graph.nodes).flatMap(([node, definition]) => {
+  const chains = await Promise.all(Object.entries(graph.nodes).map(async ([node, definition]) => {
     if (definition[0] !== 'agent') {
       return [];
     }
 
     const stage = graph.runnerKeys[node] ?? graph.keys[node] ?? node.toUpperCase();
+    const settings = trusted ? await readStageRunnerProjection(factory.controlDir, {
+      task,
+      profile,
+      attempt,
+      node,
+      stage,
+    }) : null;
 
-    return resolveRunnerState(policy, registry, stage).chain;
-  });
+    return resolveRunnerState(policy, registry, stage, [], settings).chain;
+  }));
 
-  return [...new Set([...providers, ...value('--runner-primary').split(',')].filter(Boolean))].sort();
+  return [...new Set([...chains.flat(), ...value('--runner-primary').split(',')].filter(Boolean))].sort();
 }
 
 /**

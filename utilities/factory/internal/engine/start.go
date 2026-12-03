@@ -65,6 +65,9 @@ func Launch(ctx context.Context, request LaunchRequest) (code int, failure error
 	if rc, err := e.admit(ctx); err != nil {
 		return rc, err
 	}
+	if err := e.checkRunnerHandoff(); err != nil {
+		return 75, err
+	}
 	if request.Mode != "start" {
 		if err := request.Store.ReconcileUsage(e.attempt.Task, e.attempt.ID); err != nil && request.Log != nil {
 			fmt.Fprintf(request.Log, "factory: usage reconciliation: %v\n", err)

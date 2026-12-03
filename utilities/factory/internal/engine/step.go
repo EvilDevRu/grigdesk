@@ -9,6 +9,7 @@ import (
 
 	"grigdesk.local/tools/utilities/factory/internal/hooks"
 	"grigdesk.local/tools/utilities/factory/internal/host"
+	"grigdesk.local/tools/utilities/factory/internal/runner"
 	"grigdesk.local/tools/utilities/factory/internal/state"
 )
 
@@ -48,8 +49,17 @@ func (e *execution) dispatch(ctx context.Context, cursor state.StageSnapshot) (c
 				return rc, err
 			}
 		case "agent":
+			handoff, err := e.handoffRunner(ctx, cursor, key)
+			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return 130, err
+				}
+				return 75, errors.Join(err, e.project(state.ProjectionField{Key: "STALLED_HUMAN", Value: "1"}))
+			}
+			if handoff {
+				return 0, nil
+			}
 			var rc int
-			var err error
 			cursor, rc, err = e.runAgent(ctx, cursor, node, key)
 			if err != nil {
 				if rc == 130 && errors.Is(err, context.Canceled) {
@@ -57,9 +67,19 @@ func (e *execution) dispatch(ctx context.Context, cursor state.StageSnapshot) (c
 				}
 				var timeout *host.ProcessTimeout
 				var channel *hooks.AgentControlOpenError
+				var selection *runner.SelectionPreflightError
 				switch {
 				case errors.As(err, &timeout):
 					writeRouteLog(e.request, fmt.Sprintf("%s: %s — %s", key, timeout.ReasonCode, timeout))
+				case errors.As(err, &selection):
+					if selection.BeforeRun && err == selection {
+						handoff, handoffErr := e.handoffRunner(ctx, cursor, key)
+						if handoff {
+							return 0, nil
+						}
+						err = errors.Join(err, handoffErr)
+					}
+					writeRouteLog(e.request, fmt.Sprintf("%s: runner_selection_unavailable — %s", key, selection))
 				case errors.As(err, &channel):
 					code := "runner_control_unconfirmed"
 					if channel.RetrySafe {
