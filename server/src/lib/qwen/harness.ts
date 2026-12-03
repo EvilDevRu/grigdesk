@@ -2,6 +2,7 @@ import os from 'node:os';
 import { realpath } from 'node:fs/promises';
 import path from 'node:path';
 
+import { BROWSER_DESCRIPTOR } from '../../../../shared/browser/browserTool.ts';
 import { isRecord, recordOrEmpty } from '../../../../shared/lib/objects.ts';
 
 import { additionalWorkspaceWrite, withinWorkspace } from '../chat/workspaceWrite.ts';
@@ -33,6 +34,7 @@ const FACTORY_STATUS_TOOLS = new Set([
   'mcp__factory-status__stage_progress',
   'mcp__factory-status__stage_result',
 ]);
+const FACTORY_BROWSER_TOOL = `mcp__factory-status__${BROWSER_DESCRIPTOR.name}`;
 // Alpha.2, собранная до перехода native gate на agent/created, блокирует все ходы.
 const EARLY_ALPHA_COMPOSITION =
   'grigdesk-host-web-acp-v5:32fc82885b7724b2fc8714b421f225b8e62ef511fc5f31fc18c563413867b43a';
@@ -64,7 +66,10 @@ export function requireQwenHarnessRuntime(runtime: DeepSeekRuntimeDescriptor) {
  * Один безопасный маршрут связывает сохранённый id GrigDesk, URL сервиса и
  * ключ. Выбор делается до запуска процесса и не зависит от настроек Harness.
  */
-export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatewayLog }) {
+export async function runQwenHarness(input: ExecutorRunInput & {
+  log?: QwenGatewayLog;
+  factoryBrowser?: boolean;
+}) {
   const config = qwenConfig(input.config);
   const runtime = await preparedDeepSeekRuntime(config, input.preparedRuntime);
 
@@ -176,7 +181,10 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
       model: JSON.stringify([provider.id, id]),
       onPermission: async (request) => {
         if (factory) {
-          return { allow: FACTORY_STATUS_TOOLS.has(String(request.tool)) };
+          const tool = String(request.tool);
+
+          return { allow: FACTORY_STATUS_TOOLS.has(tool) || input.factoryBrowser === true
+            && tool === FACTORY_BROWSER_TOOL };
         }
 
         if (mode === 'yolo' && !request.isQuestion

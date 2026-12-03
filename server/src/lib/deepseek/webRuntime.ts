@@ -154,7 +154,8 @@ export async function runDeepSeekWebTurn(options: WebOptions, route?: WebModelRo
     const child = { source: sourceEnv, dshHome: launch.dshHome };
     const childEnv = route ? buildHarnessChildEnv({ ...child, credential: route.credential })
       : buildDeepSeekChildEnv(child);
-    const env = factoryBrowserChildEnv(childEnv, sourceEnv, options.factory === true);
+    // У внешнего маршрута браузерный MCP живёт на хосте, за пределами процесса Harness.
+    const env = factoryBrowserChildEnv(childEnv, sourceEnv, options.factory === true && !route);
     const tools = (options.workTools as { descriptors?: Array<{ name?: unknown; function?: { name?: unknown } }> } | null)?.descriptors;
     const workToolNames = new Set((Array.isArray(tools) ? tools : [])
       .map((entry) => String(entry?.name || entry?.function?.name || '')).filter(Boolean));

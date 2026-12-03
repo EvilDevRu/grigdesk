@@ -18,4 +18,9 @@ Helper задаёт песочницу и поднимает приватный 
 При отказе хода helper сохраняет код исходной причины и, если есть, HTTP-статус.
 Текст сообщения очищается от ключей перед записью в журнал этапа.
 
+Разрешённый узлом браузер на Linux доступен через `grigdesk_browser` в хостовом
+`factory-status` MCP. Движок подключает relay только для активного запуска, а
+песочница Harness получает закрытый IPC без браузерного nonce и control-root.
+[Контракт браузера этапа](../grigdesk/pipeline/browser-transport.md)
+
 [Границы Qwen в GrigDesk](../grigdesk/chat/qwen-integration-boundaries.md)

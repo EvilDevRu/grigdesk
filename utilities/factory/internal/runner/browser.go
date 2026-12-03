@@ -35,7 +35,7 @@ type browserScope struct {
 // Доверенный Node helper получает capability отдельно от окружения провайдера.
 func (run Run) prepareBrowser(provider string, deferred bool) (*browserScope, error) {
 	values := environmentMap(run.Environment)
-	acp := deferred && (provider == "deepseek" || provider == "glm")
+	acp := deferred && (provider == "deepseek" || provider == "glm" || provider == "qwen")
 	cli := provider == "kimi" || (deferred && (provider == "claude" || provider == "codex"))
 	if runtime.GOOS != "linux" || values["FACTORY_ROUTE_BROWSER_POLICY"] != "allow" ||
 		(!acp && !cli) {

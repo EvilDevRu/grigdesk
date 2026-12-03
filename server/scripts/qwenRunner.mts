@@ -128,6 +128,7 @@ export async function runQwenFactory(argv = process.argv.slice(2), env = process
       signal: controller.signal,
       chatKey: `factory:${identity.task}:${identity.stage}:${identity.runId}:${identity.epoch}`,
       factory: true,
+      factoryBrowser: status.browser,
       permissionMode: 'workspace-write',
       mcpServers: [status.mcpServer],
       onPermission: async () => ({ allow: false }),

@@ -11,6 +11,17 @@ func TestBrowserAdapterHost(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("брокер использует Linux identity")
 	}
+	for _, provider := range []string{"deepseek", "qwen"} {
+		t.Run(provider, func(t *testing.T) {
+			testBrowserAdapterHost(t, provider)
+		})
+	}
+}
+
+// Подтверждённый relay передаёт провайдеру канал только после сохранения identity.
+// После завершения можно проверить и отзыв proof, и отсутствие capability FD у провайдера.
+func testBrowserAdapterHost(t *testing.T, provider string) {
+	t.Helper()
 	run := adapterFixture(t)
 	helper := filepath.Join(run.Worktree, "helper.mjs")
 	if err := os.WriteFile(helper, nil, 0600); err != nil {
@@ -43,11 +54,11 @@ esac
 		"FACTORY_PROFILES_DIR="+run.Worktree, "GRIGDESK_BROWSER_HELPER="+helper,
 		"GRIGDESK_BROWSER_NODE="+broker, "GRIGDESK_BROWSER_RELAY_SOCKET="+filepath.Join(run.Worktree, "relay.sock"),
 	)
-	provider := fakeRunnerCLI(t, run.Worktree, "provider", `
+	executable := fakeRunnerCLI(t, run.Worktree, "provider", `
 test "$FACTORY_BROWSER_ENABLED" = 1 && test -f "$FACTORY_STATUS_REQUEST_DIR/../broker-published" || exit 91
 test -n "$FACTORY_BROWSER_NONCE" && test ! -e /proc/self/fd/9 || exit 92
 `+submitFixtureResult)
-	result, refusal := run.invoke("deepseek", invocation{path: provider, cwd: run.Worktree, deferred: true})
+	result, refusal := run.invoke(provider, invocation{path: executable, cwd: run.Worktree, deferred: true})
 	if refusal != nil || result.RC != 0 {
 		t.Fatalf("брокер не разрешил запуск: rc=%d %v", result.RC, refusal)
 	}
@@ -56,5 +67,20 @@ test -n "$FACTORY_BROWSER_NONCE" && test ! -e /proc/self/fd/9 || exit 92
 	process := filepath.Join(run.Store.ControlDir, "runner-processes", "t8101.active")
 	if _, err := os.Stat(process); !os.IsNotExist(err) {
 		t.Fatalf("право на завершившийся запуск осталось: %v", err)
+	}
+}
+
+func TestQwenBrowserPolicyForbid(t *testing.T) {
+	run := adapterFixture(t)
+	run.Environment = append(run.Environment,
+		"FACTORY_ROUTE_BROWSER_POLICY=forbid", "GRIGDESK_BROWSER_HELPER=/несуществующий-helper",
+	)
+	executable := fakeRunnerCLI(t, run.Worktree, "qwen", `
+test -z "$FACTORY_BROWSER_ENABLED" && test -z "$FACTORY_BROWSER_NONCE" || exit 91
+test ! -e "$FACTORY_STATUS_REQUEST_DIR/browser" || exit 92
+`+submitFixtureResult)
+	result, refusal := run.invoke("qwen", invocation{path: executable, cwd: run.Worktree, deferred: true})
+	if refusal != nil || result.RC != 0 {
+		t.Fatalf("запрещённый браузер влияет на запуск этапа: rc=%d %v", result.RC, refusal)
 	}
 }

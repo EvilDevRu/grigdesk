@@ -2,14 +2,16 @@ import { spawn } from 'node:child_process';
 import { realpath } from 'node:fs/promises';
 
 import { createAcpClient } from '../acp/client.ts';
+import { factoryBrowserChildEnv } from '../browser/factoryBrowserEnvironment.ts';
 import { createWorkIpc } from '../executors/workIpc.ts';
 import { factoryStatusEnvironment } from '../factoryProviderRunner.ts';
 import { helperCommand } from '../runtimePaths.ts';
+import { BROWSER_DESCRIPTOR } from '../../../../shared/browser/browserTool.ts';
 import { recordOrEmpty as record } from '../../../../shared/lib/objects.ts';
 
 /**
- * Статусный helper работает на хосте с выданной движком identity.
- * Модель получает только приватный IPC: control-root и ключи API ей не выдаются.
+ * Статусный helper и браузерный nonce остаются на хосте с выданной движком identity.
+ * Песочница получает приватный рабочий IPC с фактически объявленными инструментами.
  */
 export async function createQwenFactoryStatus(env: NodeJS.ProcessEnv) {
   const command = helperCommand('factory-status-mcp', []);
@@ -18,7 +20,7 @@ export async function createQwenFactoryStatus(env: NodeJS.ProcessEnv) {
     env: {
       PATH: env.PATH,
       LANG: env.LANG,
-      ...statusEnv,
+      ...factoryBrowserChildEnv(statusEnv, env, true),
     },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
@@ -39,14 +41,31 @@ export async function createQwenFactoryStatus(env: NodeJS.ProcessEnv) {
     });
     client.notify('notifications/initialized', {});
 
-    const tools = record(await client.request('tools/list', {}));
+    const listed = record(await client.request('tools/list', {})).tools;
+    const descriptors = Array.isArray(listed) ? listed : [];
+    const browser = descriptors.some((tool) => record(tool).name === BROWSER_DESCRIPTOR.name);
     const ipc = await createWorkIpc({
       // У Unix socket предел адреса. Каталог запуска этапа может быть длиннее.
       root: await realpath('/tmp'),
       workTools: {
-        descriptors: tools.tools,
+        descriptors,
+        /**
+         * Снимок остаётся image block рабочего MCP. Остальные ответы браузера
+         * сохраняют проверенные публичные поля, включая код отказа.
+         */
         async invoke(name, input) {
           const result = record(await client.request('tools/call', { name, arguments: input }));
+
+          if (name === BROWSER_DESCRIPTOR.name) {
+            if (input.action === 'screenshot' && result.isError !== true) {
+              return {
+                format: 'grigdesk-work-content-v1',
+                content: result.content,
+              };
+            }
+
+            return result.structuredContent;
+          }
 
           if (result.isError) {
             throw new Error('Qwen: статусный MCP отклонил запрос');
@@ -59,6 +78,7 @@ export async function createQwenFactoryStatus(env: NodeJS.ProcessEnv) {
 
     return {
       mcpServer: { name: 'factory-status', ...ipc.mcpServer },
+      browser,
       /**
        * IPC закрывается после остановки Qwen, затем завершается только свой helper.
        * Статусный процесс не переживает завершившийся или отменённый ход.

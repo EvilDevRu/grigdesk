@@ -6,6 +6,7 @@ import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 
+import { BROWSER_DESCRIPTOR } from '../../shared/browser/browserTool.ts';
 import { contextFill } from '../../shared/chat/chatContext.ts';
 import { runQwenFactory } from '../../server/scripts/qwenRunner.mts';
 import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
@@ -26,6 +27,12 @@ const PNG = Buffer.from(
 );
 const TOKEN_PLAN_URL = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
 const MODEL_STUDIO_WORKSPACE_URL = 'https://llm-fixture.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
+const BROWSER_TOOL = 'mcp__factory-status__grigdesk_browser';
+const TEST_BROWSER_ACTION = {
+  action: 'open',
+  url: 'https://stand.invalid/',
+};
+
 testWithDeepSeekBinary('Qwen workflow запускает трёх критиков и останавливает их вместе с ходом', {
   skip: process.platform !== 'linux',
   timeout: 240_000,
@@ -551,7 +558,17 @@ testWithDeepSeekBinary('Qwen исполнит ход через общий DeepS
     const extraRead = scenario === 'additional' && requests.length === 1;
     const extraWrite = scenario === 'additional' && requests.length === 2;
 
-    if (extraWrite || (requests.length === 1 && scenario !== 'resume')) {
+    if (scenario === 'factory' && requests.length === 1) {
+      const reply = completion({ role: 'assistant', tool_calls: [{
+        index: 0,
+        id: 'call_fixture_browser',
+        type: 'function',
+        function: { name: BROWSER_TOOL, arguments: JSON.stringify(TEST_BROWSER_ACTION) },
+      }] }, 'tool_calls');
+
+      response.write('data: ' + JSON.stringify(reply) + '\n\n');
+    } else if (extraWrite || (scenario === 'factory' && requests.length === 2)
+      || (requests.length === 1 && scenario !== 'resume')) {
       const tool = scenario === 'factory'
         ? { name: 'mcp__factory-status__stage_result', arguments: JSON.stringify({ result: 'done' }) }
         : extraRead ? { name: 'read', arguments: JSON.stringify({ file_path: additionalRead }) }
@@ -692,7 +709,7 @@ testWithDeepSeekBinary('Qwen исполнит ход через общий DeepS
         name: 'stage_result',
         description: 'Подтвердить результат этапа',
         inputSchema: { type: 'object', properties: { result: { type: 'string' } } },
-      }],
+      }, BROWSER_DESCRIPTOR],
       async invoke(name, args) {
         statusCalls.push({ name, args });
 
@@ -704,16 +721,51 @@ testWithDeepSeekBinary('Qwen исполнит ход через общий DeepS
   t.after(() => ipc.close());
   await mkdir(state);
 
-  const factory = await adapter.run({
-    ...input,
-    chatKey: 'qwen-harness-test-factory',
-    cwd: state,
-    factory: true,
-    factoryFilesystem: 'state-only',
-    permissionMode: 'workspace-write',
-    mcpServers: [{ name: 'factory-status', ...ipc.mcpServer }],
-  });
+  const mcpProbe = path.join(state, 'work-mcp-probe.mjs');
 
-  assert.equal(factory.reply, 'Ответ Qwen');
-  assert.deepEqual(statusCalls, [{ name: 'stage_result', args: { result: 'done' } }]);
+  await writeFile(mcpProbe, `
+import { pathToFileURL } from 'node:url';
+
+if (Object.hasOwn(process.env, 'FACTORY_BROWSER_NONCE')) {
+  throw new Error('Приватный nonce браузера попал в песочницу Qwen');
+}
+
+const { main } = await import(pathToFileURL(process.argv[2]));
+await main();
+`);
+
+  for (const factoryBrowser of [false, true]) {
+    requests.length = 0;
+    statusCalls.length = 0;
+
+    const factory = await adapter.run({
+      ...input,
+      chatKey: `qwen-harness-test-factory-${factoryBrowser}`,
+      cwd: state,
+      factory: true,
+      factoryBrowser,
+      factoryFilesystem: 'state-only',
+      permissionMode: 'workspace-write',
+      env: {
+        ...process.env,
+        FACTORY_ROUTE_BROWSER_POLICY: 'allow',
+        FACTORY_BROWSER_ENABLED: '1',
+        FACTORY_BROWSER_NONCE: 'ab'.repeat(32),
+      },
+      mcpServers: [{
+        ...ipc.mcpServer,
+        name: 'factory-status',
+        args: [mcpProbe, ...ipc.mcpServer.args],
+      }],
+    });
+
+    assert.equal(factory.reply, 'Ответ Qwen');
+    assert.deepEqual(statusCalls.map(({ name }) => name), factoryBrowser
+      ? ['grigdesk_browser', 'stage_result'] : ['stage_result']);
+    assert.deepEqual(statusCalls.at(-1)?.args, { result: 'done' });
+
+    if (factoryBrowser) {
+      assert.deepEqual(statusCalls[0].args, TEST_BROWSER_ACTION);
+    }
+  }
 });

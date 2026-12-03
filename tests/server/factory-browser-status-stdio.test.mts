@@ -8,17 +8,19 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 
 import { buildHelper } from '../../server/scripts/sea/helpers.mts';
+import { createAcpClient } from '../../server/src/lib/acp/client.ts';
 import { browserMailboxOnce, writeBrowserReady } from '../../server/src/lib/browser/browserMailbox.ts';
 import type { MailboxContext } from '../../server/src/lib/browser/browserMailbox.ts';
+import { createQwenFactoryStatus } from '../../server/src/lib/qwen/factoryStatus.ts';
 
 const SOURCE = path.resolve(import.meta.dirname, '../..');
 const NONCE = 'ac'.repeat(32);
 
 /**
- * Fixture собирает собственный status helper и запускает изолированный stdio child.
- * Таймауты RPC и cleanup ограничивают ожидания без доступа к рабочему runtime.
+ * Тестовый mailbox привязан к одной вымышленной попытке и приватной папке.
+ * Готовность и окружение одинаковы для собранного helper и хостового канала Qwen.
  */
-async function fixture(t: TestContext, policy: 'allow' | 'forbid') {
+async function mailboxFixture(t: TestContext, policy: 'allow' | 'forbid') {
   const root = await mkdtemp(path.join(os.tmpdir(), 'factory-browser-stdio-'));
   const stateDir = path.join(root, 'state');
   const requestDir = path.join(stateDir, 'logs/runs/t77/CHECK/run-fixture.1/control-requests');
@@ -31,13 +33,8 @@ async function fixture(t: TestContext, policy: 'allow' | 'forbid') {
     epoch: '2',
     nonce: NONCE,
   };
-  const built = await buildHelper({
-    root: SOURCE,
-    manifestPath: path.join(SOURCE, 'server/build/helpers.json'),
-    id: 'factory-status-mcp',
-    outDir: path.join(root, 'server/runtime/helpers'),
-    workDir: path.join(root, 'build'),
-  });
+
+  t.after(() => rm(root, { recursive: true, force: true }));
 
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await mkdir(path.join(root, 'home'), { mode: 0o700 });
@@ -46,27 +43,50 @@ async function fixture(t: TestContext, policy: 'allow' | 'forbid') {
     await writeBrowserReady(context, 'grigdesk');
   }
 
+  const env = {
+    PATH: process.env.PATH || '/usr/bin:/bin',
+    HOME: path.join(root, 'home'),
+    FACTORY_STATE: stateDir,
+    STATE_DIR: stateDir,
+    FACTORY_RUN_TASK: context.task,
+    FACTORY_RUN_STAGE: context.stage,
+    FACTORY_RUN_ID: context.runId,
+    FACTORY_RUN_EPOCH: context.epoch,
+    FACTORY_RUN_ATTEMPT: 'a_' + '7'.repeat(32),
+    FACTORY_STATUS_ENGINE_PROTOCOL: 'go-v1',
+    FACTORY_STATUS_BIN: path.join(SOURCE, 'bin/factory'),
+    FACTORY_STATUS_ENGINE_HOME: path.join(SOURCE, 'engine'),
+    FACTORY_STATUS_MODE: 'request',
+    FACTORY_STATUS_REQUEST_DIR: requestDir,
+    FACTORY_BROWSER_ENABLED: '1',
+    FACTORY_ROUTE_BROWSER_POLICY: policy,
+    FACTORY_BROWSER_NONCE: NONCE,
+  };
+
+  return {
+    root,
+    context,
+    directory,
+    env,
+  };
+}
+
+/**
+ * Собирает status helper и запускает изолированный stdio child.
+ * Таймауты RPC и cleanup ограничивают ожидания без доступа к рабочему runtime.
+ */
+async function fixture(t: TestContext, policy: 'allow' | 'forbid') {
+  const { root, context, directory, env } = await mailboxFixture(t, policy);
+  const built = await buildHelper({
+    root: SOURCE,
+    manifestPath: path.join(SOURCE, 'server/build/helpers.json'),
+    id: 'factory-status-mcp',
+    outDir: path.join(root, 'server/runtime/helpers'),
+    workDir: path.join(root, 'build'),
+  });
   const child = spawn(process.execPath, [built.file], {
     cwd: root,
-    env: {
-      PATH: process.env.PATH || '/usr/bin:/bin',
-      HOME: path.join(root, 'home'),
-      FACTORY_STATE: stateDir,
-      STATE_DIR: stateDir,
-      FACTORY_RUN_TASK: context.task,
-      FACTORY_RUN_STAGE: context.stage,
-      FACTORY_RUN_ID: context.runId,
-      FACTORY_RUN_EPOCH: context.epoch,
-      FACTORY_RUN_ATTEMPT: 'a_' + '7'.repeat(32),
-      FACTORY_STATUS_ENGINE_PROTOCOL: 'go-v1',
-      FACTORY_STATUS_BIN: path.join(SOURCE, 'bin/factory'),
-      FACTORY_STATUS_ENGINE_HOME: path.join(SOURCE, 'engine'),
-      FACTORY_STATUS_MODE: 'request',
-      FACTORY_STATUS_REQUEST_DIR: requestDir,
-      FACTORY_BROWSER_ENABLED: '1',
-      FACTORY_ROUTE_BROWSER_POLICY: policy,
-      FACTORY_BROWSER_NONCE: NONCE,
-    },
+    env,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   let output = '';
@@ -124,7 +144,6 @@ async function fixture(t: TestContext, policy: 'allow' | 'forbid') {
     }
 
     await exited;
-    await rm(root, { recursive: true, force: true });
   });
 
   return {
@@ -249,3 +268,73 @@ test('BR-S02: forbid не публикует descriptor и отвергает ra
     assert.deepEqual(await readdir(f.directory), []);
     assert.equal(f.logs().includes(NONCE), false);
   });
+
+for (const policy of ['allow', 'forbid'] as const) {
+  test(`Браузерный MCP Qwen соблюдает политику ${policy}`, { timeout: 20000 }, async (t) => {
+    const f = await mailboxFixture(t, policy);
+    const status = await createQwenFactoryStatus(f.env);
+    const child = spawn(status.mcpServer.command, status.mcpServer.args, {
+      cwd: f.root,
+      env: {},
+      stdio: ['pipe', 'pipe', 'pipe'],
+    });
+    const client = createAcpClient(child, { requestTimeoutMs: 5000 });
+    const exited = new Promise<void>((resolve) => child.once('close', () => resolve()));
+
+    t.after(async () => {
+      client.close();
+      child.stdin.end();
+      await exited;
+      await status.close();
+    });
+
+    const listed = await client.request('tools/list', {}) as { tools: { name: string }[] };
+    const names = listed.tools.map((tool) => tool.name);
+    const call = (args: Record<string, unknown>) => client.request('tools/call', {
+      name: 'grigdesk_browser',
+      arguments: args,
+    });
+
+    assert.equal(JSON.stringify(status.mcpServer).includes(NONCE), false);
+    assert.equal(status.browser, policy === 'allow');
+    assert.deepEqual(names, policy === 'allow'
+      ? ['stage_progress', 'stage_result', 'grigdesk_browser'] : ['stage_progress', 'stage_result']);
+
+    if (policy === 'forbid') {
+      const result = await call({ action: 'list' }) as { content: { text: string }[] };
+
+      assert.deepEqual(JSON.parse(result.content[0]!.text), { ok: false, error: 'browser_unavailable' });
+      assert.deepEqual(await readdir(f.directory), []);
+
+      return;
+    }
+
+    const args = {
+      action: 'screenshot',
+      tabId: 'tab-one',
+    };
+    const pending = call(args);
+    const image = {
+      type: 'image',
+      mimeType: 'image/jpeg',
+      data: 'AQ==',
+    };
+
+    void pending.catch(() => undefined);
+    await waitRequest(f.directory);
+    await browserMailboxOnce({
+      context: f.context,
+      seen: new Set(),
+      invoke: async (input) => {
+        assert.deepEqual(input, args);
+
+        return {
+          format: 'grigdesk-work-content-v1',
+          content: [image],
+        };
+      },
+    });
+
+    assert.deepEqual(await pending, { content: [image], isError: false });
+  });
+}

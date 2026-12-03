@@ -256,9 +256,9 @@ approval gate, close the task panel, and reopen it. Check the stage and journal,
 the decision, and continue. The journal should show one result for the completed check.
 Once the route finishes, its card shows that it is done.
 
-To check DeepSeek on a Linux build with the Go engine, choose a stage that allows
-browser access. After you continue, the runner can use the GrigDesk browser tool
-while that stage is active.
+To check DeepSeek or Qwen on a Linux build with the Go engine, choose a stage that
+allows browser access. With agent access to the built-in browser enabled, the runner
+can use `grigdesk_browser` while that stage is active. [Browser access](browser.md)
 
 On Linux, a GLM stage with human interaction enabled shows its question in the stage
 window with a waiting status. Answer or skip the question to continue the current turn.
