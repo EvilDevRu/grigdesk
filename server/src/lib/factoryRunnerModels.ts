@@ -1,12 +1,11 @@
 import claude from './executors/claude.ts';
 import codex from './executors/codex.ts';
-import qwen from './executors/qwen.ts';
 import { chatSpeedModes, type ChatSpeed } from '../../../shared/chat/chatSpeed.ts';
-import { isRecord } from '../../../shared/lib/objects.ts';
 import { config } from '../config.ts';
 import { readGlmFactoryCatalog } from './glm/factoryCatalog.ts';
 import { resolveDeepSeekRuntimeAsync } from './deepseek/runtimeProcess.ts';
 import { readDeepSeekCatalog } from './deepseek/catalog.ts';
+import { qwenCatalog, qwenFactoryOptions } from './qwen/catalog.ts';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -68,20 +67,13 @@ export async function collectFactoryRunnerModels(
       }];
     });
   } else if (provider === 'qwen') {
-    const entries = await qwen.catalog!({
+    const entries = await qwenCatalog({
       ...config,
       rootDir: process.env.GRIGDESK_QWEN_CONFIG_ROOT || process.cwd(),
       deepseekBin: cli || config.deepseekBin,
     });
 
-    const available = Array.isArray(entries) ? entries.filter(isRecord) : [];
-
-    models = available.filter((entry) => !entry.nonChat && includes(String(entry.id))).map((entry) => ({
-      id: String(entry.id),
-      label: String(entry.name || entry.id),
-      efforts: [''],
-      aliases: [],
-    }));
+    models = qwenFactoryOptions(entries).filter((entry) => includes(entry.id));
   } else if (provider === 'kimi') {
     models = (ids ?? []).map((id) => ({
       id,

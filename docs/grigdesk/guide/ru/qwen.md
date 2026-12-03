@@ -51,10 +51,18 @@ Qwen в GrigDesk использует общий DeepSeek Harness на серв�
 
 ## Работа в чате
 
-У `qwen4-max` в чате можно выбрать усилие на подключениях QwenCloud, QwenCloud
-Token Plan и Alibaba Model Studio, в том числе на официальных адресах рабочих
-пространств Model Studio из `modelProviders`. `none` отключает рассуждение, а `low`,
-`high` и `xhigh` задают его глубину. Пустой выбор оставляет настройку сервиса по умолчанию.
+На подключениях QwenCloud, QwenCloud Token Plan и Alibaba Model Studio уровни усилия
+доступны в чате и [в окне этапа](pipelines.md#исполнитель-модель-и-effort-этапа).
+Это касается и официальных адресов рабочих пространств Model Studio из `modelProviders`.
+У `qwen3.8-max`, его датированных версий и `qwen3.8-flash` доступны `none`, `low`, `medium`
+и `xhigh`, у `qwen4-max` — `none`, `low`, `high` и `xhigh`. `none` отключает рассуждение.
+Пустой выбор оставляет настройку сервиса по умолчанию.
+
+Для Token Plan QwenCloud и Model Studio в Сингапуре и Китае GrigDesk дополняет живой
+список моделей уровнями из `models.dev`. У новой модели уровни появятся, как только
+справочник опубликует их для этого подключения. Для ручного OpenAI-совместимого
+маршрута уровни можно указать в `modelProviders` через `capabilities.reasoning`.
+[Формат настроек Qwen Code](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/model-providers.md#override-reasoning-capabilities)
 
 Для этих подключений стандартное окно `qwen4-max` содержит 1 000 000 токенов.
 С полным окном одно обращение в чате допускает до 262 144 токенов на рассуждение

@@ -52,10 +52,18 @@ If the console rejects your token, reconnect in **Access**. Select ↻ to refres
 
 ## Chat behavior
 
-In chat, `qwen4-max` offers reasoning effort on QwenCloud, QwenCloud Token Plan,
-and Alibaba Model Studio connections, including official Model Studio workspace
-addresses configured in `modelProviders`. `none` disables reasoning. `low`, `high`,
-and `xhigh` set its depth. Leave effort unset to use the service default.
+Reasoning effort is available in chat and in the [stage dialog](pipelines.md#stage-executor-model-and-effort)
+on QwenCloud, QwenCloud Token Plan, and Alibaba Model Studio connections, including
+official Model Studio workspace addresses configured in `modelProviders`.
+`qwen3.8-max`, its dated snapshots, and `qwen3.8-flash` offer `none`, `low`, `medium`, and `xhigh`.
+`qwen4-max` offers `none`, `low`, `high`, and `xhigh`. `none` disables reasoning.
+Leave effort unset to use the service default.
+
+For QwenCloud Token Plan and Model Studio in Singapore and China, GrigDesk adds levels
+from `models.dev` to the live list. A new model offers levels when that catalog publishes
+them for the connection. For a manual OpenAI-compatible route, declare levels in
+`modelProviders` using `capabilities.reasoning`.
+[Qwen Code configuration](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/model-providers.md#override-reasoning-capabilities)
 
 The standard `qwen4-max` context window on these connections is 1,000,000 tokens.
 With the full window, each chat request allows up to 262,144 tokens for reasoning

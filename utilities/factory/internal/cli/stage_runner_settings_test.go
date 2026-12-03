@@ -88,6 +88,24 @@ func TestViewKeepsFamilyWithoutCatalog(t *testing.T) {
 	}
 }
 
+// TestStageSettingsQwenDefault разрешает менять усилие у модели по умолчанию.
+// Наследуемый id берётся из того же порядка моделей, что использует wrapper.
+func TestStageSettingsQwenDefault(t *testing.T) {
+	service := familySettingsCLI(map[string]string{"PROJECT_RUNNER_PRIMARY": "qwen"})
+	models := []runner.StageModel{
+		{ID: "qwen3.8-max(openai)", Efforts: []string{"", "none", "low", "medium", "xhigh"}},
+		{ID: "qwen4-max(openai)", Efforts: []string{"", "none", "low", "high", "xhigh"}},
+	}
+	view := service.view(state.StageRunnerSettings{}, "qwen", models)
+	effort := "medium"
+	model, got, _, err := validateStageSettingsPair(
+		state.StageRunnerSelection{ParametersFor: "qwen", Effort: &effort}, view, "",
+	)
+	if err != nil || model != models[0].ID || got != effort {
+		t.Fatalf("ожидали наследуемую модель с усилием %q, получили (%q, %q): %v", effort, model, got, err)
+	}
+}
+
 // TestValidateStageSettingsPairFamily закрывает apply с профильным FAMILY: выбор только
 // effort проходит против разрешённого id, а неизвестное семейство отвергается как раньше.
 func TestValidateStageSettingsPairFamily(t *testing.T) {

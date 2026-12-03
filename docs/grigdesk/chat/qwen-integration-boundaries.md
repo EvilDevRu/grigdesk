@@ -7,13 +7,32 @@ Qwen остаётся отдельным исполнителем с собст�
 читает сохранённые декларации `modelProviders` из прежних файлов настроек.
 ID вида `имя(openai)` сохраняются в чатах и маршрутах конвейера.
 
-Для `qwen4-max` на OpenAI-совместимых адресах QwenCloud, QwenCloud Token Plan и
-Alibaba Model Studio чат предлагает `none`, `low`, `high` и `xhigh`. Для Model Studio
-поддерживаются встроенные адреса и официальные региональные адреса рабочих пространств
-из ручного `modelProviders`. Каталог сопоставляет точный ID модели, хост и путь API.
-Чат передаёт выбор в `session/selectModel`, а `llm-pi-ai` отправляет `reasoning_effort`
-в API. Пустой выбор оставляет значение сервиса по умолчанию. У остальных маршрутов
-Qwen шкала скрыта. Конвейер запускает Qwen с настройками сервиса по умолчанию.
+Чат и конвейер разрешают уровни из одной записи модели OpenAI Chat Completions. Если в каталоге
+или ручном `modelProviders` есть `capabilities.reasoning`, декларация имеет приоритет. GrigDesk
+принимает плоские профили `openai-effort` и `dashscope-effort`, массив `efforts` и
+`canDisable: false` для моделей с обязательным рассуждением. Отдельно заданный `disableField`
+выбирает `reasoning_effort` или `enable_thinking`. Пустой выбор использует умолчание сервиса.
+[Контракт Qwen Code](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/model-providers.md#override-reasoning-capabilities)
+
+При автоматическом подключении Token Plan QwenCloud и Alibaba Model Studio в Сингапуре и
+Китае GrigDesk также читает публичный справочник `models.dev`. Используются ступени только
+для точного ID и совпадающего адреса Chat Completions. Список доступных моделей по-прежнему
+определяет подключение. Запрос к справочнику не содержит ключей или данных аккаунта,
+ограничен двумя секундами и кэшируется в процессе на десять минут. [API Models.dev](https://github.com/anomalyco/models.dev#per-provider-index-and-shards)
+
+Без подтверждённых уровней из декларации и справочника действуют паспорта известных моделей
+QwenCloud, QwenCloud Token Plan и Alibaba Model Studio. Для Model Studio подходят встроенные
+адреса и официальные региональные адреса рабочих пространств из ручного `modelProviders`.
+
+- `qwen4-max` предлагает `none`, `low`, `high` и `xhigh`.
+- `qwen3.8-max`, его датированные версии и алиас `qwen3.8-max-latest`, `qwen3.8-flash`, `qwen3.8-omni-flash`,
+  `qwen3.8-2.4t-a95b`, `qwen3.8-27b` и `qwen3.6-flash` предлагают `none`, `low`, `medium` и `xhigh`.
+
+При явном выборе Harness получает проверенный уровень через `session/selectModel`.
+Для плоского формата плагин `llm-pi-ai` передаёт `reasoning_effort`. При объявленном
+переключателе он включает `enable_thinking` и передаёт `reasoning_effort`, а при `none`
+отправляет `enable_thinking: false`. Неподтверждённый явный уровень отклоняется до запроса.
+Незнакомая модель без уровней остаётся доступной с умолчанием сервиса.
 [QwenCloud API](https://docs.qwencloud.com/api-reference/chat/openai-chat) ·
 [Alibaba Model Studio API](https://www.alibabacloud.com/help/en/model-studio/qwen-api-via-openai-chat-completions)
 

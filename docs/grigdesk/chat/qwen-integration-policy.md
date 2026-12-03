@@ -5,6 +5,16 @@ Qwen использует общий DeepSeek Harness в чате и конве�
 и подключиться без ручного JSON. Новые модели появляются при обновлении каталога.
 Существующий `modelProviders` остаётся источником ручных маршрутов.
 
+Подключение запрашивает список без генерации. Документированный каталог Model Studio
+указывает признак рассуждения и пределы токенов. Публичная схема `predictConfig`,
+которую читает `bl model list --enrich`, для проверенных `qwen4-max`, `qwen3.8-max`,
+`qwen3.8-max-0902`, `qwen3.8-flash` и `qwen3.7-plus` содержит переключатель и у части
+моделей бюджет рассуждения. Перечень ступеней `reasoning_effort` опубликован отдельно
+в справке Chat Completions. GrigDesk также читает структурированные уровни для совпадающих
+подключений из `models.dev`. [Список моделей Model Studio](https://docs.modelstudio.console.alibabacloud.com/en/model-studio/list-models) ·
+[Параметры `bl model list`](https://www.alibabacloud.com/help/en/model-studio/cli/config) ·
+[Уровни моделей Qwen](qwen-integration-boundaries.md)
+
 «QwenCloud Token Plan» — самостоятельный вариант с официальным адресом
 подписки Individual и Team. Регион подписки (Сингапур) указан в подсказке.
 У QwenCloud с оплатой по API есть отдельная группа регионов выпуска ключа:

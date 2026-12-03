@@ -147,9 +147,91 @@ test('qwencloud-token-plan-preserves-qwen4-and-full-live-model-list', async (t) 
   assert.deepEqual(urls, ['https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/models']);
   assert.deepEqual(models.map((model) => model.id), ids.map((id) => `${id}(openai)`));
   assert.equal(models[0].context, 1_000_000);
+  assert.deepEqual(models.map(({ efforts }) => efforts), [
+    ['none', 'low', 'high', 'xhigh'], [], ['none', 'low', 'medium', 'xhigh'],
+    ['none', 'low', 'medium', 'xhigh'], [], [],
+  ]);
   assert.ok(models.slice(1).every((model) => model.contextUnverified));
   assert.ok(models.every((model) => !model.family));
   assert.equal(adapter.auth(fixture.config).available, true);
+});
+
+test('Qwen читает заявленные уровни новых моделей и применяет паспорт датированным версиям', async (t) => {
+  const fixture = await cleanInstall(t);
+
+  process.env.GRIGDESK_QWEN_SERVICE = 'qwencloud-token';
+
+  const data = [
+    {
+      id: 'future-model',
+      capabilities: { reasoning: {
+        profile: 'dashscope-effort',
+        efforts: ['low', 'max'],
+        canDisable: false,
+      } },
+    },
+    {
+      id: 'qwen3.8-max',
+      capabilities: { reasoning: { efforts: ['high'] } },
+    },
+    { id: 'qwen3.8-max-2026-12-15' },
+    { id: 'qwen3.8-max-latest' },
+    { id: 'qwen3.8-max-other' },
+    {
+      id: 'undeclared-model',
+      capabilities: { reasoning: { profile: 'openai-effort', efforts: ['ultra'] } },
+    },
+  ];
+  const models = await qwenAdapter().catalog(fixture.config, {
+    fetch: async () => Response.json({ data }),
+  });
+
+  assert.deepEqual(models.map(({ efforts }) => efforts), [
+    ['low', 'max'], ['none', 'high'],
+    ['none', 'low', 'medium', 'xhigh'], ['none', 'low', 'medium', 'xhigh'], [], [],
+  ]);
+});
+
+test('Справочник даёт Effort новой модели только на совпадающем подключении Qwen', async (t) => {
+  const fixture = await cleanInstall(t);
+
+  process.env.GRIGDESK_QWEN_SERVICE = 'qwencloud-token';
+
+  const route = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
+  const available = ['qwen-future', 'qwen-other-route', 'qwen3.8-max'];
+  const fetch = async () => Response.json({ data: available.map((id) => ({ id })) });
+  const models = Object.fromEntries([...available, 'qwen-unavailable'].map((id) => [id, {
+    id,
+    api: { 'chat-completions': {
+      base_url: id === 'qwen-other-route' ? 'https://elsewhere.test/v1' : route,
+    } },
+    capabilities: { reasoning: {
+      supported: true,
+      effort: ['max'],
+      toggle: true,
+    } },
+  }]));
+  const adapter = qwenAdapter();
+  const enriched = await adapter.catalog(fixture.config, {
+    fetch,
+    marketplaceFetch: async (url, init) => {
+      assert.equal(url, 'https://models.dev/experimental/v2.0/providers/alibaba-token-plan.json');
+      assert.equal(init.headers, undefined);
+      assert.equal(init.redirect, 'error');
+
+      return Response.json({ id: 'alibaba-token-plan', models });
+    },
+  });
+
+  assert.deepEqual(enriched.map(({ id }) => id), available.map((id) => `${id}(openai)`));
+  assert.deepEqual(enriched.map(({ efforts }) => efforts), [['none', 'max'], [], ['none', 'max']]);
+
+  const fallback = await adapter.catalog(fixture.config, {
+    fetch,
+    marketplaceFetch: async () => new Response(null, { status: 503 }),
+  });
+
+  assert.deepEqual(fallback.map(({ efforts }) => efforts), [[], [], ['none', 'low', 'medium', 'xhigh']]);
 });
 
 test('qwen-discovery-refusal-is-visible-and-never-switches-service', async (t) => {

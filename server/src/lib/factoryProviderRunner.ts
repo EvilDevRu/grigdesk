@@ -207,10 +207,12 @@ export function emitRunnerEvent(value: Record<string, unknown>): void {
 export function assertFactoryTurnResult(result: {
   deliveryFailure?: boolean;
   turnFailure?: TurnFailureSignal;
-  reply?: string;
+  reply?: unknown;
 }, code: string, fallback: string): void {
   if (result.deliveryFailure) {
-    throw Object.assign(new Error(result.turnFailure?.message || result.reply || fallback), {
+    const reply = typeof result.reply === 'string' ? result.reply : '';
+
+    throw Object.assign(new Error(result.turnFailure?.message || reply || fallback), {
       code: result.turnFailure?.code || code,
       status: result.turnFailure?.status,
     });

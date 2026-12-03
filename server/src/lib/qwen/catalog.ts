@@ -1,12 +1,13 @@
-import { recordOrEmpty } from '../../../../shared/lib/objects.ts';
+import { isRecord, recordOrEmpty } from '../../../../shared/lib/objects.ts';
 
 import { resolveQwenSnapshot } from './discovery.ts';
+import { readQwenMarketplace, type MarketModels, type MarketReasoning } from './marketplace.ts';
 import { classifyQwenModel } from './modelClassification.ts';
 import { qwenModelProvider } from './modelProvider.ts';
 import { QWEN_SERVICES } from './services.ts';
 import type { QwenSnapshot } from './settings.ts';
 
-const QWEN4_MAX_URLS = new Set<string>(QWEN_SERVICES
+const QWEN_REASONING_URLS = new Set<string>(QWEN_SERVICES
   .filter((service) => service.value === 'qwencloud-token'
     || ('group' in service && ['qwencloud-api', 'model-studio'].includes(service.group)))
   .map((service) => service.baseUrl));
@@ -16,20 +17,44 @@ const MODEL_STUDIO_WORKSPACE_REGIONS = new Set([
   'ap-southeast-1', 'cn-beijing', 'cn-hongkong', 'eu-central-1', 'ap-northeast-1', 'us-east-1',
 ]);
 
+interface QwenReasoning {
+  efforts: Readonly<Record<string, string>>;
+  format: 'openai' | 'qwen';
+}
+
+type QwenCatalogOptions = NonNullable<Parameters<typeof resolveQwenSnapshot>[1]> & {
+  marketplaceFetch?: typeof fetch;
+};
+
 export const QWEN4_MAX_CONTEXT_WINDOW = 1_000_000;
-export const QWEN4_MAX_REASONING_EFFORTS = {
+const EFFORT_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const QWEN3_MAX_SNAPSHOT = /^qwen3\.8-max-(?:\d{4}(?:-\d{2}-\d{2})?|latest)$/u;
+const QWEN4_MAX_REASONING_EFFORTS = {
   off: 'none',
   low: 'low',
   high: 'high',
   xhigh: 'xhigh',
 };
+const QWEN3_REASONING_EFFORTS = {
+  off: 'none',
+  low: 'low',
+  medium: 'medium',
+  xhigh: 'xhigh',
+};
+
+const QWEN3_REASONING: QwenReasoning = { efforts: QWEN3_REASONING_EFFORTS, format: 'qwen' };
+const QWEN_REASONING_MODELS = new Map<string, QwenReasoning>([
+  ['qwen4-max', { efforts: QWEN4_MAX_REASONING_EFFORTS, format: 'openai' }],
+  ...['qwen3.8-max', 'qwen3.8-flash', 'qwen3.8-omni-flash', 'qwen3.8-2.4t-a95b',
+    'qwen3.8-27b', 'qwen3.6-flash'].map((id) => [id, QWEN3_REASONING] as const),
+]);
 
 /**
- * Подтверждает маршрут, для которого известны возможности qwen4-max.
- * Рабочая область Model Studio должна использовать официальный региональный API.
+ * Подтверждает API для управления рассуждением в OpenAI Chat Completions.
+ * Рабочая область Model Studio должна использовать официальный региональный адрес.
  */
-export function isQwen4MaxRoute(model: unknown, protocol: string, baseUrl: string): boolean {
-  if (model !== 'qwen4-max' || protocol !== 'openai') {
+function supportsQwenReasoning(protocol: string, baseUrl: string): boolean {
+  if (protocol !== 'openai') {
     return false;
   }
 
@@ -42,7 +67,7 @@ export function isQwen4MaxRoute(model: unknown, protocol: string, baseUrl: strin
 
   const pathname = url.pathname.replace(/\/$/u, '');
 
-  if (QWEN4_MAX_URLS.has(`${url.origin}${pathname}`)) {
+  if (QWEN_REASONING_URLS.has(`${url.origin}${pathname}`)) {
     return true;
   }
 
@@ -53,10 +78,90 @@ export function isQwen4MaxRoute(model: unknown, protocol: string, baseUrl: strin
 }
 
 /**
- * Сохранённые id продолжают адресовать точные маршруты. Публичный каталог
- * дополняет метаданные маршрута паспортным окном и уровнями qwen4-max.
+ * Только паспортный маршрут qwen4-max получает увеличенный бюджет.
+ * Декларация усилия сама по себе не меняет окно и предел вывода.
  */
-export function projectQwenModels(snapshot: QwenSnapshot) {
+export function isQwen4MaxRoute(id: unknown, protocol: string, baseUrl: string): boolean {
+  return id === 'qwen4-max' && supportsQwenReasoning(protocol, baseUrl);
+}
+
+/**
+ * Привязывает объявленные уровни к допустимым значениям Harness.
+ * Явное выключение передаётся через внутренний уровень off.
+ */
+function reasoningOptions(
+  levels: unknown, format: QwenReasoning['format'] | undefined, canDisable: boolean,
+): QwenReasoning | undefined {
+  if (!format || !Array.isArray(levels) || levels.length === 0 || levels.length > EFFORT_LEVELS.length
+    || !levels.every((level) => EFFORT_LEVELS.includes(level)) || new Set(levels).size !== levels.length) {
+    return undefined;
+  }
+
+  return {
+    format,
+    efforts: {
+      ...(canDisable ? { off: 'none' } : {}),
+      ...Object.fromEntries(levels.map((level) => [level, level])),
+    },
+  };
+}
+
+/**
+ * Читает плоские форматы capabilities.reasoning из контракта Qwen Code.
+ * Явная декларация модели может уточнить ступени или формат общего каталога.
+ */
+function declaredReasoning(raw: unknown, fallback?: QwenReasoning): QwenReasoning | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+
+  const { profile, disableField, canDisable, toggleOnly, efforts } = raw;
+  const supportedProfile = profile === 'openai-effort' || profile === 'dashscope-effort';
+  const supportedDisableField = disableField === 'reasoning_effort' || disableField === 'enable_thinking';
+
+  if (toggleOnly === true || (profile !== undefined && !supportedProfile)
+    || (disableField !== undefined && !supportedDisableField)) {
+    return undefined;
+  }
+
+  const format = disableField === 'enable_thinking' ? 'qwen'
+    : disableField === 'reasoning_effort' || profile ? 'openai' : fallback?.format;
+  const levels = efforts === undefined
+    ? Object.keys(fallback?.efforts || {}).filter((id) => id !== 'off') : efforts;
+  const off = canDisable === undefined ? !fallback || 'off' in fallback.efforts : canDisable !== false;
+
+  return reasoningOptions(levels, format, off);
+}
+
+/**
+ * Разрешает возможности в порядке декларация, публичный справочник и паспорт модели.
+ * Для Qwen переключатель в справочнике использует enable_thinking, иначе действует плоский effort.
+ */
+export function qwenReasoning(
+  entry: Record<string, unknown>, protocol: string, baseUrl: string, published?: MarketReasoning,
+) {
+  if (protocol !== 'openai' || entry.wireApi === 'responses') {
+    return undefined;
+  }
+
+  const id = String(entry.id);
+  const preset = QWEN_REASONING_MODELS.get(id) ?? (QWEN3_MAX_SNAPSHOT.test(id) ? QWEN3_REASONING : undefined);
+  const none = published?.effort.includes('none') === true;
+  const toggled = !none && published?.toggle === true;
+  const advertised = published && reasoningOptions(
+    published.effort.filter((level) => level !== 'none'), toggled ? 'qwen' : 'openai', none || toggled,
+  );
+  const fallback = advertised ?? (supportsQwenReasoning(protocol, baseUrl) ? preset : undefined);
+  const declaration = recordOrEmpty(entry.capabilities).reasoning;
+
+  return declaration === undefined ? fallback : declaredReasoning(declaration, fallback);
+}
+
+/**
+ * Сохранённые id продолжают адресовать точные маршруты. Публичный каталог
+ * дополняет метаданные маршрута подтверждёнными уровнями и паспортным окном qwen4-max.
+ */
+export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketModels) {
   return snapshot.models.flatMap((model) => {
     const provider = qwenModelProvider(model);
 
@@ -68,6 +173,9 @@ export function projectQwenModels(snapshot: QwenSnapshot) {
     const declaredContext = Number(generation.contextWindowSize);
     const classification = classifyQwenModel(model.entry.id);
     const nonChat = model.nonChat === true || classification !== null;
+    const published = marketplace?.get(String(model.entry.id));
+    const reasoning = nonChat ? undefined
+      : qwenReasoning(model.entry, provider.protocol, provider.baseUrl, published);
     const qwen4Max = !nonChat && isQwen4MaxRoute(model.entry.id, provider.protocol, provider.baseUrl);
     const context = Number.isSafeInteger(declaredContext) && declaredContext > 0
       ? declaredContext : qwen4Max ? QWEN4_MAX_CONTEXT_WINDOW : 0;
@@ -76,7 +184,7 @@ export function projectQwenModels(snapshot: QwenSnapshot) {
       id: model.id,
       name: String(model.entry.name || model.entry.id),
       ...(context > 0 ? { context } : { contextUnverified: true }),
-      efforts: qwen4Max ? Object.values(QWEN4_MAX_REASONING_EFFORTS) : [],
+      efforts: reasoning ? Object.values(reasoning.efforts) : [],
       ...(recordOrEmpty(generation.modalities).image === true ? { imageInput: true } : {}),
       ...(model.createdAt ? { createdAt: model.createdAt } : {}),
       ...(nonChat ? {
@@ -93,7 +201,27 @@ export function projectQwenModels(snapshot: QwenSnapshot) {
  */
 export async function qwenCatalog(
   config: unknown,
-  discovery: Parameters<typeof resolveQwenSnapshot>[1] = {},
+  discovery: QwenCatalogOptions = {},
 ) {
-  return projectQwenModels(await resolveQwenSnapshot(config, { ...discovery, refresh: true }));
+  const { marketplaceFetch, ...options } = discovery;
+  const snapshot = await resolveQwenSnapshot(config, { ...options, refresh: true });
+  const marketplace = options.fetch && !marketplaceFetch
+    ? undefined : await readQwenMarketplace(snapshot, marketplaceFetch);
+
+  options.signal?.throwIfAborted();
+
+  return projectQwenModels(snapshot, marketplace);
+}
+
+/**
+ * Оба metadata-режима конвейера используют те же уровни, что чат и запуск.
+ * Пустая строка явно оставляет значение сервиса по умолчанию.
+ */
+export function qwenFactoryOptions(entries: Awaited<ReturnType<typeof qwenCatalog>>) {
+  return entries.filter((entry) => !entry.nonChat).map((entry) => ({
+    id: entry.id,
+    label: entry.name,
+    efforts: ['', ...entry.efforts],
+    aliases: [],
+  }));
 }

@@ -1,10 +1,11 @@
 import { promises as fs } from 'node:fs';
 
 import qwen from '../src/lib/executors/qwen.ts';
+import { projectQwenModels, qwenCatalog, qwenFactoryOptions } from '../src/lib/qwen/catalog.ts';
 import { createQwenFactoryStatus } from '../src/lib/qwen/factoryStatus.ts';
 import { resolveQwenSnapshot } from '../src/lib/qwen/discovery.ts';
-import { recordOrEmpty as record } from '../../shared/lib/objects.ts';
 import {
+  assertFactoryTurnResult,
   emitRunnerEvent,
   factoryRunIdentity,
   factoryRunnerErrorEvent,
@@ -40,20 +41,14 @@ async function metadata(argv: readonly string[], env: NodeJS.ProcessEnv): Promis
   const { required } = parseRunnerArguments(argv, LABEL, ['--metadata', '--bin']);
   const mode = required('--metadata');
   const config = runnerConfig(required('--bin'), env);
-  const discovered = await qwen.catalog!(config);
-  const entries = Array.isArray(discovered) ? discovered.map(record).filter((model) => !model.nonChat) : [];
+  const entries = qwenFactoryOptions(await qwenCatalog(config));
 
-  if (!entries?.length) {
+  if (!entries.length) {
     throw new Error(`${LABEL}: каталог моделей недоступен, проверьте доступ в карточке Qwen`);
   }
 
   if (mode === 'options') {
-    process.stdout.write(`${JSON.stringify(entries.map((entry) => ({
-      id: entry.id,
-      label: entry.name || entry.id,
-      efforts: [''],
-      aliases: [],
-    })))}\n`);
+    process.stdout.write(`${JSON.stringify(entries)}\n`);
 
     return;
   }
@@ -85,7 +80,7 @@ export async function runQwenFactory(argv = process.argv.slice(2), env = process
   }
 
   const { required, values } = parseRunnerArguments(argv, LABEL, [
-    '--bin', '--cwd', '--run-dir', '--runtime-home', '--prompt-file', '--model', '--mode',
+    '--bin', '--cwd', '--run-dir', '--runtime-home', '--prompt-file', '--model', '--mode', '--effort',
   ]);
   const args = await validateRunnerPaths({
     bin: required('--bin'),
@@ -104,9 +99,10 @@ export async function runQwenFactory(argv = process.argv.slice(2), env = process
 
   const config = { ...runnerConfig(args.bin, env), qwenRuntimeHome: args.runtimeHome };
   const snapshot = await resolveQwenSnapshot(config);
-  const model = values.get('--model') || snapshot.models[0]?.id;
+  const models = projectQwenModels(snapshot).filter((entry) => !entry.nonChat);
+  const model = values.get('--model') || models[0]?.id;
 
-  if (!model || !snapshot.models.some((entry) => entry.id === model)) {
+  if (!model || !models.some((entry) => entry.id === model)) {
     throw new Error(`${LABEL}: модель отсутствует в каталоге Qwen`);
   }
 
@@ -126,6 +122,7 @@ export async function runQwenFactory(argv = process.argv.slice(2), env = process
       config,
       message: prompt,
       model,
+      effort: values.get('--effort'),
       cwd: args.cwd,
       factoryFilesystem: mode,
       signal: controller.signal,
@@ -143,9 +140,7 @@ export async function runQwenFactory(argv = process.argv.slice(2), env = process
 
     controller.signal.throwIfAborted();
 
-    if (result.deliveryFailure) {
-      throw new Error(`${LABEL}: модель не завершила ход.`);
-    }
+    assertFactoryTurnResult(result, 'qwen_turn_failed', `${LABEL}: модель не завершила ход.`);
 
     await writeRunnerLast(args.runDir, String(result.reply || ''));
     emitRunnerEvent({ event: 'result', stopReason: 'end_turn' });
@@ -167,7 +162,9 @@ export async function main(argv = process.argv.slice(2)): Promise<void> {
     const secrets = Object.entries(process.env).filter(([key]) => /KEY|TOKEN|SECRET/.test(key));
     const message = redactRunnerError(error, secrets.map(([, value]) => value));
 
-    emitRunnerEvent(factoryRunnerErrorEvent(error, 'qwen_wrapper_error', message));
+    const code = String((error as { code?: unknown } | null)?.code || '') || 'qwen_wrapper_error';
+
+    emitRunnerEvent(factoryRunnerErrorEvent(error, code, message));
     process.stderr.write(`${message}\n`);
     process.exitCode = 1;
   }

@@ -59,7 +59,7 @@ func runACPWrapper(
 	args = append(args, "--bin", run.Binary, "--cwd", cwd, "--run-dir", run.Dir,
 		"--runtime-home", filepath.Join(root, "runtime"), "--prompt-file", file,
 		"--model", run.Model, "--mode", mode)
-	if run.Effort != "" && provider != "qwen" {
+	if run.Effort != "" {
 		args = append(args, "--effort", run.Effort)
 	}
 	if run.RuntimeHome != "" && provider == "deepseek" {

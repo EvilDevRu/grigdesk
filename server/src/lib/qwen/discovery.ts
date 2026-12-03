@@ -81,6 +81,12 @@ function automaticModels(body: unknown, baseUrl: string): Record<string, unknown
       model.createdAt = created;
     }
 
+    const capabilities = isRecord(entry.capabilities) ? entry.capabilities : {};
+
+    if (isRecord(capabilities.reasoning)) {
+      model.capabilities = { reasoning: capabilities.reasoning };
+    }
+
     const architecture = isRecord(entry.architecture) ? entry.architecture : {};
     const outputs = architecture.output_modalities;
 

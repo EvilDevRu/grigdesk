@@ -118,7 +118,10 @@ Open a node's Executors tab and select an executor tile. Choose a model and comp
 in the fields below the tiles.
 Choices save immediately. From profile restores current project inheritance independently
 for model, effort and speed. The app explains which selection needs correction, and each
-field label has a tooltip for its source. GLM loads models and effort levels from the Harness
+field label has a tooltip for its source.
+[Qwen](qwen.md) lists effort levels for the selected model and connection. Unset uses the
+service default. `none` disables reasoning.
+GLM loads models and effort levels from the Harness
 selected for the attempt. A `default` profile setting selects the newest base model in that catalog.
 When the profile names a family (`FAMILY`) without an exact ID, the node dialog shows the exact
 catalog ID that the launch will use; From profile returns the same resolution.
@@ -243,7 +246,7 @@ An attempt closed before the main cursor exists also returns its trusted termina
 If a decision is saved but resume fails, exit code 3 keeps the result in stdout:
 retry only resume. Check state before repeating an operation after a connection failure.
 
-A Qwen stop includes the failure reported by its wrapper. Check that reason before retrying
+For a Qwen stop, the stage journal shows the underlying failure when available. Check that reason before retrying
 the stage; a successful later run clears the previous error.
 
 ## Check a run after switching installations

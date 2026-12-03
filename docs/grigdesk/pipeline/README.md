@@ -1,6 +1,6 @@
 # Конвейер
 
-- [Qwen на DeepSeek Harness: каталог, песочница и status IPC](../../engine/qwen.md)
+- [Qwen на DeepSeek Harness: каталог усилий, запуск, песочница, status IPC и причины отказов](../../engine/qwen.md)
 
 Читай при изменении запуска, маршрутов, графа, остановок, триажа и арбитра.
 

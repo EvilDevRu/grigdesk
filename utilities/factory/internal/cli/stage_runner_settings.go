@@ -285,8 +285,8 @@ func (s stageSettingsCLI) view(
 	request.Selection = saved.Selection
 	chain := request.ProviderChain()
 	model, effort := request.InheritedParameters(provider)
-	if provider == "glm" && model == "" {
-		model = runner.DefaultGlmModel(models)
+	if (provider == "glm" || provider == "qwen") && model == "" {
+		model = runner.DefaultCatalogModel(models)
 	}
 	// Редактор показывает тот же точный id, что уйдёт в запуск: FAMILY профиля
 	// разворачивается по каталогу тем же резолвером, что делает Dispatch перед стартом.

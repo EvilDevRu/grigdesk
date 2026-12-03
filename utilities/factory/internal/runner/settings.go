@@ -56,9 +56,9 @@ func checkCandidateSpeed(ctx context.Context, req DispatchRequest, candidate Can
 var ErrStageModelsUnavailable = errors.New("metadata_unavailable")
 var ErrStageSpeedUnavailable = errors.New("speed_unavailable")
 
-// DefaultGlmModel возвращает первую модель в порядке закреплённого Harness.
+// DefaultCatalogModel возвращает первую модель в порядке каталога исполнителя.
 // Пустой каталог оставляет модель неразрешённой.
-func DefaultGlmModel(models []StageModel) string {
+func DefaultCatalogModel(models []StageModel) string {
 	if len(models) == 0 {
 		return ""
 	}
@@ -78,7 +78,7 @@ func resolveCandidateModel(ctx context.Context, req DispatchRequest, candidate *
 		if err != nil {
 			return err
 		}
-		candidate.Model = DefaultGlmModel(models)
+		candidate.Model = DefaultCatalogModel(models)
 		candidate.Run.Model = candidate.Model
 		return nil
 	}
@@ -158,6 +158,10 @@ func stageModels(
 	}
 	if provider == "deepseek" || provider == "glm" {
 		env = append(env, "GRIGDESK_DEEPSEEK_BIN="+candidate.Binary, "GRIGDESK_DEEPSEEK_RUNTIME_MODE=binary")
+	}
+	if provider == "qwen" && req.Worktree != "" {
+		// Каталог читает тот же слой .qwen, что и обёртка запуска.
+		env = append(env, "GRIGDESK_QWEN_CONFIG_ROOT="+req.Worktree)
 	}
 	timeout := 15 * time.Second
 	if provider == "glm" {

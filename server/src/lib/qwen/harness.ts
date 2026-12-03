@@ -10,11 +10,10 @@ import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
 import { runDeepSeekWebTurn } from '../deepseek/webRuntime.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
 import type { ExecutorRunInput } from '../executors/index.ts';
-import {
-  isQwen4MaxRoute, projectQwenModels, QWEN4_MAX_CONTEXT_WINDOW, QWEN4_MAX_REASONING_EFFORTS,
-} from './catalog.ts';
+import { isQwen4MaxRoute, projectQwenModels, qwenReasoning, QWEN4_MAX_CONTEXT_WINDOW } from './catalog.ts';
 import { resolveQwenSnapshot } from './discovery.ts';
 import { startQwenHarness } from './harnessSandbox.ts';
+import { readQwenMarketplace } from './marketplace.ts';
 import { openQwenModelGateway, type QwenGatewayLog } from './modelGateway.ts';
 import { qwenModelProvider } from './modelProvider.ts';
 import { readQwenImages } from './promptImages.ts';
@@ -78,7 +77,11 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
 
   const workspace = await resolveQwenWorkspace(input.cwd, input.extraDirs);
   const snapshot = await resolveQwenSnapshot(config, { signal: input.signal });
-  const models = projectQwenModels(snapshot).filter((entry) => !entry.nonChat);
+  const marketplace = input.effort ? await readQwenMarketplace(snapshot) : undefined;
+
+  input.signal?.throwIfAborted();
+
+  const models = projectQwenModels(snapshot, marketplace).filter((entry) => !entry.nonChat);
   const selected = models.find((entry) => entry.id === (input.model || models[0]?.id));
   const model = selected && snapshot.models.find((entry) => entry.id === selected.id);
   const provider = model && qwenModelProvider(model);
@@ -90,11 +93,19 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
 
   const mode = input.permissionMode || 'default';
   const factory = input.factory === true;
-  const effort = !factory && selected?.efforts.includes(input.effort || '') ? input.effort : undefined;
-  const harnessEffort = effort === 'none' ? 'off' : effort;
+  const id = String(model.entry.id);
+  const capability = qwenReasoning(model.entry, provider.protocol, provider.baseUrl, marketplace?.get(id));
+  const effort = selected.efforts.includes(input.effort || '') ? input.effort : undefined;
+
+  if (input.effort && !effort) {
+    throw new ExecutorRuntimeError('effort_unavailable', 'Qwen: выбранное усилие недоступно для модели.');
+  }
+
   // При пустом выборе сохраняем прежний запрос без параметра: даже native `off`
   // в карте уровней может отправить `none`, если уровень явно не выбран.
-  const reasoningEfforts = harnessEffort ? QWEN4_MAX_REASONING_EFFORTS : undefined;
+  const reasoning = effort ? capability : undefined;
+  const harnessEffort = reasoning && Object.keys(reasoning.efforts).find((level) =>
+    reasoning.efforts[level] === effort);
   const stateOnly = input.factoryFilesystem === 'state-only';
   const readOnly = mode === 'plan' || mode === 'read-only';
 
@@ -120,7 +131,6 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
     return readQwenImages(paths, attachmentsDir, input.signal);
   };
   const promptImages = await readImages(Array.isArray(input.attachmentPaths) ? input.attachmentPaths : []);
-  const id = String(model.entry.id);
   const context = 'context' in selected ? selected.context : 32768;
   let maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS;
 
@@ -210,7 +220,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
             maxTokensField: 'max_tokens',
             supportsStore: false,
             supportsDeveloperRole: false,
-            ...(reasoningEfforts ? { supportsReasoningEffort: true, thinkingFormat: 'openai' } : {}),
+            ...(reasoning ? { supportsReasoningEffort: true, thinkingFormat: reasoning.format } : {}),
           } } : {}),
           retryPolicy: { mode: 'normal', maxRetries: 0 },
           models: [{
@@ -219,7 +229,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
             input: inputTypes,
             contextWindow: context,
             maxTokens: Math.min(context, maxOutputTokens),
-            ...(reasoningEfforts ? { reasoningEfforts } : {}),
+            ...(reasoning ? { reasoningEfforts: reasoning.efforts } : {}),
           }],
         },
       },
