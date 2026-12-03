@@ -95,6 +95,8 @@
 
 Кнопка и права чата GLM, делегирование, планирование, workflow, цели и расписание описаны в статьях
 [RU](ru/deepseek.md#доступ-в-чате-glm), [EN](en/deepseek.md#glm-chat-access).
+Независимое ревью Qwen через workflow, чтение рабочих папок и остановка критиков описаны в
+[RU](ru/qwen.md#независимое-ревью-в-чате) и [EN](en/qwen.md#independent-review-in-chat).
 
 Ошибка незавершённого хода после остановки сервера и проверка доступных действий
 описаны в статье о неполадках. [RU](ru/troubleshooting.md), [EN](en/troubleshooting.md).

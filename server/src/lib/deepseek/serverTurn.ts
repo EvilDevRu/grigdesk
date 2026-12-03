@@ -63,6 +63,7 @@ export interface DeepSeekServerTurnOptions {
   permissionMode?: string;
   factory?: boolean;
   workToolNames?: ReadonlySet<string>;
+  qwenWorkflow?: true;
   startServer?: (options: StartDeepSeekServerOptions) => Promise<DeepSeekServerProcess>;
   onPromptAttempted?: () => void;
   variant?: DeepSeekTurnVariant;
@@ -727,7 +728,10 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
         sink.emit(deepSeekToolStep(name, rawInput, callId));
       }
       if (event.type === 'tool/result') {
-        sink.emit(deepSeekToolResultStep(data));
+        const callId = String(recordOrEmpty(recordOrEmpty(data.message).source).callId || '');
+        const workflow = options.qwenWorkflow && toolContexts.get(callId)?.title === 'workflow';
+
+        sink.emit(deepSeekToolResultStep(data, workflow ? 50_000 : undefined));
         madeProgress = true;
       }
       if (event.type === 'assistant/message') {

@@ -93,6 +93,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
 
   const mode = input.permissionMode || 'default';
   const factory = input.factory === true;
+  const qwenWorkflow = !factory && runtime.capabilities.qwenWorkflow === true;
   const id = String(model.entry.id);
   const capability = qwenReasoning(model.entry, provider.protocol, provider.baseUrl, marketplace?.get(id));
   const effort = selected.efforts.includes(input.effort || '') ? input.effort : undefined;
@@ -153,7 +154,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
     .filter((value): value is string => typeof value === 'string' && path.isAbsolute(value));
   const agentsHome = factory ? undefined : path.join(os.homedir(), '.agents');
   const broker = await openQwenModelGateway({ ...snapshot, models: [model] },
-    mcpServers.some((server) => server.name === 'grigdesk-work'), input.log);
+    mcpServers.some((server) => server.name === 'grigdesk-work'), input.log, qwenWorkflow);
 
   try {
     const result = await runDeepSeekWebTurn({
@@ -204,6 +205,7 @@ export async function runQwenHarness(input: ExecutorRunInput & { log?: QwenGatew
       }),
     }, {
       journalProvider: 'qwen',
+      ...(qwenWorkflow ? { qwenWorkflow: { additionalRoots: extraDirs } } : {}),
       credential: { name: KEY_NAME, value: broker.token },
       promptImages,
       readSteerImages: readImages,

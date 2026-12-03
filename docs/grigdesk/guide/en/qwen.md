@@ -80,8 +80,7 @@ measures usage against 80% of the window. [Chat memory and context](chat-context
 operations. The sandbox exposes the selected work roots and granted MCP tools.
 If a turn fails with `executor.modes(...).catch is not a function`, update and
 restart the GrigDesk server, then resend the message.
-Subagents, automatic chat titles, schedules, and background jobs are not available
-for Qwen. Other models, reduced windows, and pipeline requests use a per-request
+Other models, reduced windows, and pipeline requests use a per-request
 ceiling of 8192 output tokens, including reasoning.
 Models with image support accept PNG, JPEG, GIF, and WebP in messages and follow-ups.
 In the Qwen executor settings, **Allow writing to additional working folders** is on by
@@ -90,3 +89,14 @@ Plan mode forbids writing.
 Host mode has been retired. After switching from Qwen Code, GrigDesk retains the
 visible conversation history and starts a new executor session. Later turns
 continue that session.
+
+## Independent review in chat
+
+With a compatible Harness version, ask Qwen to run several independent reviewers
+using `workflow`. This also works in **Plan** mode. Reviewers use the chat model,
+receive separate assignments, and can read the granted working folders.
+Open the `workflow` call to see the result. Click **Stop**
+to stop the turn and its reviewers.
+
+Update Harness in the Qwen executor's **Overview** tab to get `workflow` support.
+Independent review is available in chat. [Manage Harness](deepseek.md)

@@ -17,6 +17,7 @@ import { requireQwenHarnessRuntime } from '../../server/src/lib/qwen/harness.ts'
 import { readQwenSnapshot } from '../../server/src/lib/qwen/settings.ts';
 import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
 import { qwenAdapter, qwenFixture, QWEN_KEY, sourceSettings } from '../helpers/qwenFixture.mjs';
+import { glmTextReply, glmToolCall } from '../helpers/glmProductionFixture.mts';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGP4z8BA'
@@ -25,6 +26,195 @@ const PNG = Buffer.from(
 );
 const TOKEN_PLAN_URL = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
 const MODEL_STUDIO_WORKSPACE_URL = 'https://llm-fixture.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
+testWithDeepSeekBinary('Qwen workflow запускает трёх критиков и останавливает их вместе с ходом', {
+  skip: process.platform !== 'linux',
+  timeout: 240_000,
+}, async (t) => {
+  const roles = ['requirements', 'architecture', 'reliability'];
+  const childRequests = [];
+  const rootRequests = [];
+  let marker;
+  let readable;
+  let outside;
+  let started = new Set();
+  let disconnected = new Set();
+  let allStarted = Promise.withResolvers();
+  const allDisconnected = Promise.withResolvers();
+  let stop = false;
+  const upstream = createServer(async (request, response) => {
+    let raw = '';
+
+    for await (const chunk of request) {
+      raw += chunk;
+    }
+
+    const payload = JSON.parse(raw);
+    const messages = JSON.stringify(payload.messages.filter((message) => message.role === 'user'));
+    const role = roles.find((candidate) => messages.includes(`CRITIC-${candidate}`));
+    const isContinuation = payload.messages.some((message) => message.role === 'tool');
+    let answer;
+
+    if (role) {
+      childRequests.push({
+        role,
+        payload,
+        messages,
+        isContinuation,
+        auth: request.headers.authorization,
+      });
+      started.add(role);
+
+      if (started.size === roles.length) {
+        allStarted.resolve();
+      }
+
+      if (stop) {
+        response.once('close', () => {
+          disconnected.add(role);
+
+          if (disconnected.size === roles.length) {
+            allDisconnected.resolve();
+          }
+        });
+
+        return;
+      }
+
+      if (role === 'requirements' && !isContinuation) {
+        answer = glmToolCall('read', { file_path: readable }, 'qwen-critic-read');
+      } else if (role === 'architecture' && !isContinuation) {
+        answer = glmToolCall('write', { file_path: marker, content: 'child-write' }, 'qwen-critic-write');
+      } else if (role === 'reliability' && !isContinuation) {
+        answer = glmToolCall('read', { file_path: outside }, 'qwen-critic-outside');
+      } else {
+        answer = glmTextReply(`REVIEW-${role} ${'r'.repeat(180)}`);
+      }
+    } else {
+      rootRequests.push(payload);
+      answer = isContinuation ? glmTextReply('Готово') : glmToolCall('workflow', {
+        meta: { name: 'review-plan', description: 'Три критика' },
+        script: 'return await parallel(args.roles.map(role => '
+          + "() => agent('CRITIC-' + role, { label: role })));",
+        args: { roles },
+      }, 'qwen-workflow');
+    }
+
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+
+    for (const delta of [...answer.deltas, {}]) {
+      const chunk = {
+        id: 'chatcmpl-qwen-review',
+        created: 1,
+        object: 'chat.completion.chunk',
+        model: 'shared-model',
+        choices: [{
+          index: 0,
+          delta,
+          finish_reason: Object.keys(delta).length ? null : answer.finishReason || 'stop',
+        }],
+      };
+
+      response.write(`data: ${JSON.stringify(chunk)}\n\n`);
+    }
+
+    response.end('data: [DONE]\n\n');
+  });
+
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => {
+    upstream.closeAllConnections();
+
+    return new Promise((resolve) => upstream.close(resolve));
+  });
+
+  const settings = sourceSettings(`http://127.0.0.1:${upstream.address().port}/v1`);
+  const fixture = await qwenFixture(t, { settings });
+  const { config: binary, candidate } = await testDeepSeekBinarySelection();
+
+  if (candidate.info.capabilities.qwenWorkflow !== true) {
+    t.skip('Сборка Harness ещё не поддерживает workflow Qwen');
+
+    return;
+  }
+
+  const additional = path.join(fixture.root, 'additional');
+
+  marker = path.join(fixture.workspace, 'review.txt');
+  readable = path.join(additional, 'review.txt');
+  outside = path.join(fixture.root, 'outside.txt');
+
+  await mkdir(additional);
+  await Promise.all([
+    writeFile(marker, 'unchanged'),
+    writeFile(readable, 'REVIEW-FILE'),
+    writeFile(outside, 'OUTSIDE-REVIEW-SCOPE'),
+  ]);
+
+  const config = { ...fixture.config, ...binary };
+  const adapter = qwenAdapter();
+  const preparedRuntime = await adapter.prepareRuntime(config, { signal: AbortSignal.timeout(45_000) });
+  const input = {
+    config,
+    preparedRuntime,
+    model: 'shared-model(openai)',
+    cwd: fixture.workspace,
+    extraDirs: [additional],
+    message: 'ROOT-PRIVATE Проведи ревью.',
+    permissionMode: 'auto',
+    onPermission: async () => ({ allow: true }),
+  };
+  const result = await adapter.run({
+    ...input,
+    chatKey: 'qwen-workflow-success',
+    permissionMode: 'plan',
+    signal: AbortSignal.timeout(45_000),
+  });
+  const serialized = JSON.stringify(result.steps);
+
+  assert.deepEqual([...started].sort(), [...roles].sort(), serialized);
+  assert.ok(rootRequests[0].tools.some((tool) => tool.function.name === 'workflow'));
+  assert.ok(childRequests.every(({ payload, messages, auth }) =>
+    payload.model === 'shared-model' && auth === `Bearer ${QWEN_KEY}` && !messages.includes('ROOT-PRIVATE')));
+
+  const childResult = (role) => childRequests.find((entry) => entry.role === role && entry.isContinuation)
+    ?.payload.messages.find((message) => message.role === 'tool')?.content;
+
+  assert.match(childResult('requirements'), /REVIEW-FILE/u);
+  assert.match(childResult('reliability'), /Путь находится за пределами доступа критика Qwen/u);
+  assert.equal(await readFile(marker, 'utf8'), 'unchanged');
+
+  const workflow = result.steps.find((step) => step.k === 'res' && step.id === 'qwen-workflow');
+
+  assert.equal(workflow?.ok, true, serialized);
+
+  for (const role of roles) {
+    assert.match(workflow.text, new RegExp(`REVIEW-${role}`, 'u'));
+  }
+
+  started = new Set();
+  disconnected = new Set();
+  allStarted = Promise.withResolvers();
+  stop = true;
+
+  const controller = new AbortController();
+  const turn = adapter.run({
+    ...input,
+    chatKey: 'qwen-workflow-stop',
+    signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45_000)]),
+  });
+  const stopped = assert.rejects(turn, (error) => error.stopped === true);
+
+  await Promise.race([allStarted.promise, stopped.then(() => assert.fail('Критики не стартовали'))]);
+  controller.abort();
+  await stopped;
+  await Promise.race([allDisconnected.promise, new Promise((_, reject) => {
+    const timeout = setTimeout(() => reject(new Error('Запросы критиков остались открыты')), 5_000);
+
+    timeout.unref();
+  })]);
+  assert.deepEqual([...disconnected].sort(), [...roles].sort());
+});
 
 test('Qwen различает раннюю сборку Harness и отсутствие плагина', () => {
   const runtime = {

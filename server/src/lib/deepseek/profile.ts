@@ -23,6 +23,7 @@ export interface DeepSeekLaunchFilesOptions {
   toolPermissions?: {
     mode: string;
     workActions: Record<string, Record<string, 'read' | 'broker'>>;
+    qwenWorkflow?: { additionalRoots: readonly string[] };
   };
   transport?: 'acp' | 'web';
   mcpServers?: readonly {
@@ -287,6 +288,7 @@ export async function buildLaunchFiles(
   };
   const hooksJson = `${JSON.stringify(hooksDocument, null, 2)}\n`;
   const route = options.modelRoute;
+  const qwenWorkflow = options.toolPermissions?.qwenWorkflow;
   const writableRoots = options.writableRoots ?? route?.writableRoots ?? [];
 
   for (const root of writableRoots) {
@@ -296,8 +298,9 @@ export async function buildLaunchFiles(
   const routeRows: YamlValue[] = route ? [
     ...[
       'llm-deepseek', 'llm-deepseek-account', 'session-title-llm', 'web-search-deepseek',
-      'schedule', 'goal-round-driver', 'tool-jobs', 'tool-workflow', 'workflow-worker-thread',
-      'subagent-spawn-in-process', 'subagent-fork-in-process',
+      'schedule', 'goal-round-driver', 'tool-jobs',
+      'subagent-fork-in-process',
+      ...qwenWorkflow ? [] : ['subagent-spawn-in-process', 'tool-workflow', 'workflow-worker-thread'],
     ].map((id) => ({ id, disabled: true })),
     ...route.agentsHome ? [{ id: 'skill-filesystem', config: { agentsHome: route.agentsHome } }] : [],
     { id: options.transport === 'web' ? 'agent-default-model' : 'acp', config: {
@@ -324,6 +327,7 @@ export async function buildLaunchFiles(
         presets: {
           'read-only': { sandbox: 'read-only', approval: 'ask' },
           'workspace-write': { sandbox: 'workspace-write', approval: 'ask' },
+          ...(qwenWorkflow ? { 'qwen-review': { sandbox: 'read-only', approval: 'never' } } : {}),
           ...(!options.toolPermissions
             ? {
               'danger-full-access': { sandbox: 'danger-full-access', approval: 'never' },

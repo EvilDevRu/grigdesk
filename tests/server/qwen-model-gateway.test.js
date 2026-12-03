@@ -10,13 +10,18 @@ test('Шлюз Qwen пропускает закреплённое действи
   const envKey = 'GRIGDESK_TEST_QWEN_MODEL_GATEWAY_KEY';
   const key = 'synthetic-upstream-key';
   const seen = [];
-  const target = createServer((request, response) => {
+  const target = createServer(async (request, response) => {
+    let raw = '';
+
+    for await (const chunk of request) {
+      raw += chunk;
+    }
+
     seen.push({
       url: request.url,
       auth: request.headers.authorization,
+      body: JSON.parse(raw),
     });
-
-    request.resume();
 
     if (seen.length === 1) {
       response.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -72,7 +77,13 @@ test('Шлюз Qwen пропускает закреплённое действи
   const init = {
     method: 'POST',
     headers,
-    body: '{"model":"fixture"}',
+    body: JSON.stringify({
+      model: 'fixture',
+      tools: ['workflow', 'read', 'list_subagent_models'].map((name) => ({
+        type: 'function',
+        function: { name },
+      })),
+    }),
   };
   const completed = await fetch(route, init);
 
@@ -81,6 +92,7 @@ test('Шлюз Qwen пропускает закреплённое действи
   assert.equal((await fetch(route, init)).status, 502);
   assert.deepEqual(seen.map((request) => request.url), ['/v1/chat/completions', '/v1/chat/completions']);
   assert.ok(seen.every((request) => request.auth === `Bearer ${key}`));
+  assert.deepEqual(seen[0].body.tools.map((tool) => tool.function.name), ['read']);
 });
 
 test('Шлюз Qwen пишет причины отказа и решает допуск MCP только по запросу с инструментами', async (t) => {

@@ -50,6 +50,7 @@ interface WebModelRoute {
   modelRoute: HarnessModelRoute;
   credential: { name: string; value: string };
   journalProvider: 'qwen';
+  qwenWorkflow?: { additionalRoots: readonly string[] };
   promptImages?: import('./serverTurn.ts').DeepSeekServerTurnOptions['promptImages'];
   readSteerImages?: import('./serverTurn.ts').DeepSeekServerTurnOptions['readSteerImages'];
 }
@@ -111,6 +112,7 @@ export async function runDeepSeekWebTurn(options: WebOptions, route?: WebModelRo
       toolPermissions: {
         mode: selectedMode.mode,
         workActions: deepSeekWorkActions(options.workTools),
+        ...(route?.qwenWorkflow ? { qwenWorkflow: route.qwenWorkflow } : {}),
       },
     } : {}),
     runtime,
@@ -198,6 +200,7 @@ export async function runDeepSeekWebTurn(options: WebOptions, route?: WebModelRo
       permissionMode: options.permissionMode,
       factory: options.factory,
       workToolNames,
+      ...(route?.qwenWorkflow ? { qwenWorkflow: true } : {}),
       startServer: options.startServer,
     });
 

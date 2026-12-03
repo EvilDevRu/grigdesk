@@ -150,7 +150,7 @@ function toolResultText(content: unknown): string {
  * сообщения и в блок tool-result, исход — в `isError` блока. Верхних `toolCallId` и
  * `isError` у сообщения нет: по ним итог не находил свой вызов и всегда выглядел успехом.
  */
-export function deepSeekToolResultStep(data: Record<string, unknown>): ChatStep {
+export function deepSeekToolResultStep(data: Record<string, unknown>, successLimit = 400): ChatStep {
   const message = (data.message && typeof data.message === 'object' ? data.message : {}) as {
     source?: { callId?: unknown } | null;
     content?: unknown;
@@ -167,7 +167,7 @@ export function deepSeekToolResultStep(data: Record<string, unknown>): ChatStep 
     k: 'res',
     id,
     ok,
-    text: cut(text, ok ? 400 : 600),
+    text: cut(text, ok ? successLimit : 600),
     lines: lineCount(text),
     ...(jobId ? { jobId } : {}),
   };

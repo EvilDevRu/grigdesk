@@ -21,6 +21,10 @@ const API_PATHS = new Map([
   ['gemini', /^\/(?:v1beta\/)?models\/[a-z\d._-]+:(?:streamGenerateContent|generateContent)$/iu],
 ]);
 const REQUEST_MAX_BYTES = 48 * 1024 * 1024;
+const DELEGATION_TOOLS = new Set([
+  'workflow', 'subagent', 'subagent_fork', 'list_subagent_models', 'list_agents', 'wait_agent',
+  'send_message', 'interrupt_agent',
+]);
 
 type Provider = NonNullable<ReturnType<typeof qwenModelProvider>> & {
   credential: string;
@@ -71,6 +75,52 @@ function advertisesWorkMcp(payload: unknown): boolean | null {
     || hasWorkPrefix(recordOrNull(tool?.function)?.name)
     || (Array.isArray(tool?.functionDeclarations) && tool.functionDeclarations.map(recordOrNull)
       .some((declaration) => hasWorkPrefix(declaration?.name))));
+}
+
+/**
+ * Старые профили Harness могут рекламировать вложенные инструменты без обработчика.
+ * В каждом API сохраняем обычные инструменты и публикуем только готовый workflow.
+ */
+function filterDelegationTools(payload: unknown, workflow: boolean): boolean {
+  if (!isRecord(payload) || !Array.isArray(payload.tools)) {
+    return false;
+  }
+
+  const allowed = (name: unknown) => typeof name !== 'string' || !DELEGATION_TOOLS.has(name)
+    || (workflow && name === 'workflow');
+  const tools = [];
+  let changed = false;
+
+  for (const item of payload.tools) {
+    const tool = recordOrNull(item);
+
+    if (!allowed(tool?.name ?? recordOrNull(tool?.function)?.name)) {
+      changed = true;
+      continue;
+    }
+
+    if (Array.isArray(tool?.functionDeclarations)) {
+      const declarations = tool.functionDeclarations.filter((value) => allowed(recordOrNull(value)?.name));
+
+      if (declarations.length !== tool.functionDeclarations.length) {
+        changed = true;
+
+        if (declarations.length > 0) {
+          tools.push({ ...tool, functionDeclarations: declarations });
+        }
+
+        continue;
+      }
+    }
+
+    tools.push(item);
+  }
+
+  if (changed) {
+    payload.tools = tools;
+  }
+
+  return changed;
 }
 
 /**
@@ -152,6 +202,7 @@ async function forward(
   target: Target,
   allow: (payload: unknown) => boolean,
   log: QwenGatewayLog | undefined,
+  workflow: boolean,
 ) {
   const abort = new AbortController();
 
@@ -223,7 +274,7 @@ async function forward(
     upstream = await fetch(target.url, {
       method: 'POST',
       headers: target.headers,
-      body,
+      body: filterDelegationTools(payload, workflow) ? JSON.stringify(payload) : body,
       redirect: 'error',
       signal: abort.signal,
     });
@@ -280,6 +331,7 @@ export async function openQwenModelGateway(
   snapshot: QwenSnapshot,
   requireWorkMcp = false,
   log?: QwenGatewayLog,
+  workflow = false,
 ) {
   const token = randomBytes(32).toString('hex');
   const providers = new Map<string, Provider>();
@@ -333,7 +385,7 @@ export async function openQwenModelGateway(
       }
 
       return workMcp !== 'unavailable';
-    }, log).catch((error: unknown) => {
+    }, log, workflow).catch((error: unknown) => {
       log?.warn?.({ code: errorCode(error) }, 'Qwen: шлюз не обработал запрос Harness.');
 
       if (!response.headersSent) {
