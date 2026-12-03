@@ -75,6 +75,20 @@ test('BR12-E: исключение DOM-клика возвращает ошиб�
   }), /stale_page/u);
 });
 
+test('BR12-F: прокрутка скрытой вкладки сдвигает страницу без ссылки на элемент', (t) => {
+  const window = new Window();
+
+  t.after(() => window.happyDOM.close());
+
+  const act = runInNewContext(`(${DOM_ACT_SOURCE})`, { window });
+
+  assert.equal(window.scrollY, 0);
+  assert.equal(act({ action: 'scroll', deltaY: 600 }).ok, true);
+  assert.equal(window.scrollY, 600);
+  assert.equal(act({ action: 'scroll', deltaY: -200 }).ok, true);
+  assert.equal(window.scrollY, 400);
+});
+
 test('BR12: stale refs и отзыв не отправляют click; fill получает text как данные', async () => {
   const calls: unknown[] = [];
   let valid = true;

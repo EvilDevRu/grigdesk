@@ -26,6 +26,7 @@ Control returns after the command. You can select another tab or create one.
 Pause and Revoke access interrupt access; the current effect must finish before manual input returns.
 
 In a hidden tab, an agent can click graph controls, such as a pipeline stage.
+An agent can scroll the page in a hidden tab while you are in Chats.
 
 ## Limits and recovery
 

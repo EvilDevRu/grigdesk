@@ -49,13 +49,13 @@ export const RESOLVE_SOURCE = String.raw`function(ref) {
  * порождает настоящие input-события для реактивных форм.
  */
 export const DOM_ACT_SOURCE = String.raw`function(payload) {
-  const node = globalThis.__grigdeskBrowserNodes?.get(payload.ref);
-  if (!node || !node.isConnected || node.disabled) return { ok: false, code: 'stale_element' };
-
   if (payload.action === 'scroll') {
     window.scrollBy(0, Math.max(-2000, Math.min(2000, payload.deltaY || 0)));
     return { ok: true };
   }
+
+  const node = globalThis.__grigdeskBrowserNodes?.get(payload.ref);
+  if (!node || !node.isConnected || node.disabled) return { ok: false, code: 'stale_element' };
 
   node.scrollIntoView({ block: 'center', inline: 'center', behavior: 'instant' });
 

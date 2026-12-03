@@ -28,7 +28,7 @@
   перерегистрация хоста делает access.clear; история корреляции с зависшим захватом.
 - [Задержка UI и истечение lease: heartbeat зависит от цикла событий SPA](browser-host-ui-stall.md)
 - [ACK продлевал long-poll до таймаута, а пустой JSON DELETE мешал очистке host](browser-poll-deadline.md)
-- [Фоновые вкладки браузера: отсоединённый guest и сохранение фокуса интерфейса](browser-background-focus.md)
+- [Фоновые вкладки браузера: отсоединённый guest, фокус интерфейса и прокрутка](browser-background-focus.md)
 - [Готовность DOM без ожидания ресурсов и снимок скрытой вкладки](browser-ready-capture.md)
 - [Непустой JPEG может быть прежним кадром: native-копия и обязательная перерисовка CDP](browser-capture-freshness.md)
 - [Таймаут не отменяет Chromium: время жизни поверхности и захват без изменения viewport](browser-capture-timeout.md)
