@@ -821,7 +821,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
   const projectWorkspaces = new ChatProjectWorkspaces(config.chatsDir);
   const chatBrowserOwners = createChatBrowserOwnerSource({ history, trustedProject: trustedWorkProject });
-  const removeBrowserOwners = opts.browser?.owners.register('chat', () => chatBrowserOwners.list());
+  const removeBrowserOwners = opts.browser?.owners.register('chat', chatBrowserOwners);
   const storeBroadcasts = new Map<string, { origin: string }>();
 
   /**

@@ -382,21 +382,43 @@ async function build(desktopParent: DesktopParent | null) {
     artifactsDir: config.artifactsDir,
     authority: browserAuthority,
   });
-  const removeTaskOwners = browser.owners.register('task', async () => {
-    const rows: { owner: string; label: string }[] = [];
-
-    for (const task of (await factoryState.listTaskIds()).slice(0, 1000)) {
-      const trusted = await browserAuthority.trusted(task).catch(() => null);
-
-      if (trusted) {
-        rows.push({
-          owner: JSON.stringify(['task', trusted.profile, task, trusted.attempt]),
-          label: `Задача ${task}`,
-        });
-      }
+  /**
+   * Владелец задачи привязан к текущей подтверждённой попытке.
+   * Выбор получателя и команды проверяют один и тот же scope.
+   */
+  async function taskBrowserOwner(task: string) {
+    if (!/^[1-9][0-9]{0,18}$/u.test(task)) {
+      return null;
     }
 
-    return rows;
+    const trusted = await browserAuthority.trusted(task).catch(() => null);
+
+    return trusted ? JSON.stringify(['task', trusted.profile, task, trusted.attempt]) : null;
+  }
+
+  const removeTaskOwners = browser.owners.register('task', {
+    owner: taskBrowserOwner,
+    /**
+     * Варианты для выдачи вкладки строятся из списка задач с верхней границей обхода.
+     * Каждая показанная задача проходит ту же проверку, что и адресный запрос.
+     */
+    async list(limit) {
+      const rows: { owner: string; label: string }[] = [];
+
+      for (const task of (await factoryState.listTaskIds()).slice(0, 1000)) {
+        const owner = await taskBrowserOwner(task);
+
+        if (owner) {
+          rows.push({ owner, label: `Задача ${task}` });
+        }
+
+        if (rows.length >= limit) {
+          break;
+        }
+      }
+
+      return rows;
+    },
   });
 
   fastify.addHook('onClose', () => shutdown.closeStep('browser', async () => {

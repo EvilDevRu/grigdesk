@@ -14,6 +14,11 @@ Signing into a website and permitting an agent to act there are separate decisio
 3. Ask the agent to read or test the page. It sees only its accessible tabs.
 4. Revoke the grant to stop access and check that the conversation is no longer listed.
 
+The recipient list shows the newest saved conversations first among chats.
+If the grant panel is already open, use the refresh button beside the recipient selector.
+A saved, active conversation can open its own tab immediately if its permission mode
+allows it and agent access to the built-in browser is enabled.
+
 ## Result
 
 The agent works within granted tabs and its current permission mode. Snapshots and actions appear in the transcript.

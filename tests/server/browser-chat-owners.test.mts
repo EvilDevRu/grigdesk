@@ -17,7 +17,7 @@ function fixture() {
   const source = createChatBrowserOwnerSource({
     history: {
       heads: async () => [...records.values()],
-      readOne: async (key) => records.get(String(key)) || null,
+      readHead: async (key) => records.get(key) || null,
     },
     trustedProject: async () => project,
   });
@@ -33,11 +33,15 @@ function fixture() {
 
 test('BR-C01: два свободных чата имеют разные canonical scopes с project=null', async () => {
   const f = fixture();
-  const rows = await f.source.list();
+  const rows = await f.source.list(200);
 
   assert.equal(await f.source.owner('free-one'), '["chat",null,"free-one",null]');
   assert.equal(await f.source.owner('free-two'), '["chat",null,"free-two",null]');
   assert.equal(new Set(rows.map((row) => row.owner)).size, 3);
+  assert.deepEqual(await f.source.list(1), [{
+    owner: '["chat","sample","task-chat",null]',
+    label: 'Чат task-chat',
+  }]);
   assert.equal(await f.source.owner('free'), null);
   assert.throws(() => canonicalChatBrowserOwner('sample', 'bad:key'), /browser_owner_forbidden/u);
 });
@@ -49,15 +53,15 @@ test('BR-C02: trusted project refresh, deletion, archive и corruption закр�
   assert.equal(before, '["chat","sample","task-chat",null]');
   f.project('other');
   assert.equal(await f.source.owner('task-chat'), '["chat","other","task-chat",null]');
-  assert.equal((await f.source.list()).some((row) => row.owner === before), false);
+  assert.equal((await f.source.list(200)).some((row) => row.owner === before), false);
   f.project(null);
   assert.equal(await f.source.owner('task-chat'), '["chat",null,"task-chat",null]');
-  assert.equal((await f.source.list()).some((row) => row.owner === before), false);
+  assert.equal((await f.source.list(200)).some((row) => row.owner === before), false);
   f.records.delete('task-chat');
   f.records.get('free-one').archived = true;
   f.records.delete('free-two');
   f.records.set('corrupt', { id: 'corrupt', taskId: { forged: '44' } });
   assert.equal(await f.source.owner('free-one'), null);
   assert.equal(await f.source.owner('free-two'), null);
-  assert.deepEqual(await f.source.list(), []);
+  assert.deepEqual(await f.source.list(200), []);
 });

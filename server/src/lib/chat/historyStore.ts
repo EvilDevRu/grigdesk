@@ -601,15 +601,19 @@ export class ChatHistoryStore {
   }
 
   /**
-   * Одновременные list, delta и search разделяют одну сверку. Обычная ревизия
-   * смотрит только изменённые пути, периодическая проверяет полноту снимка.
+   * Запрос, пришедший во время сверки, дополнительно учитывает накопившиеся записи.
+   * Следующую порцию параллельные запросы разделяют без ожидания тишины на диске.
    */
-  private refreshHeads(): Promise<void> {
+  private async refreshHeads(): Promise<void> {
+    if (this.headsRefresh) {
+      await this.headsRefresh;
+    }
+
     if (!this.headsRefresh) {
       const { full, files } = this.catalogChanges.take();
 
       if (!full && !files.length) {
-        return Promise.resolve();
+        return;
       }
 
       this.headsRefresh = this.readHeads(full, files).finally(() => {
@@ -856,8 +860,44 @@ export class ChatHistoryStore {
   }
 
   /**
-   * Адресный запрос проверяет только файл нужного чата. Его stat замечает
-   * внешнюю замену или запись независимо от времени доставки уведомления ОС.
+   * Адресное чтение замечает запись или замену чата по stat файла.
+   * Проверки доступа получают свежие метаданные без сверки всего каталога.
+   */
+  async readHead(id: string): Promise<ChatHead | null> {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+      return null;
+    }
+
+    await this.ensureMigrated();
+
+    return (await this.findHead(id))?.head ?? null;
+  }
+
+  /**
+   * Обе адресные проекции ищут один и тот же файл по порядку путей хранилища.
+   * При переносе запись обнаруживается в следующей подходящей папке.
+   */
+  private async findHead(id: string): Promise<CatalogHead | null> {
+    for await (const file of this.pathsForId(id)) {
+      try {
+        await this.headOf(file);
+
+        const entry = this.headCache.get(file);
+
+        if (entry?.head?.id === id) {
+          return entry;
+        }
+      } catch {
+        // Файл мог исчезнуть при переносе; продолжаем по остальным месяцам.
+      }
+    }
+
+    return null;
+  }
+
+  /**
+   * Адресный запрос web сохраняет правила подготовки и импорта истории.
+   * После подготовки достаточно проверить файл и актуальную принадлежность задачи.
    */
   async webHead(id: string): Promise<WebChatHead | null> {
     if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
@@ -870,21 +910,9 @@ export class ChatHistoryStore {
       return entry ? this.catalogHead(projectWebChatHead(entry.chat, this.versionOf(entry.json))) : null;
     }
 
-    for await (const file of this.pathsForId(id)) {
-      try {
-        await this.headOf(file);
+    const head = (await this.findHead(id))?.web;
 
-        const head = this.headCache.get(file)?.web;
-
-        if (head?.id === id) {
-          return this.catalogHead(head);
-        }
-      } catch {
-        // Файл мог исчезнуть при переносе; продолжаем по остальным месяцам.
-      }
-    }
-
-    return null;
+    return head ? this.catalogHead(head) : null;
   }
 
   /**

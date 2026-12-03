@@ -28,7 +28,7 @@ export function canonicalChatBrowserOwner(projectId: string | null, key: string)
  * иной canonical owner; grants прежнего проекта ему не наследуются.
  */
 export function createChatBrowserOwnerSource(options: {
-  history: Pick<ChatHistoryStore, 'heads' | 'readOne'>;
+  history: Pick<ChatHistoryStore, 'heads' | 'readHead'>;
   trustedProject(taskId: string | null | undefined): Promise<string | null>;
 }) {
   /**
@@ -44,12 +44,18 @@ export function createChatBrowserOwnerSource(options: {
       throw new Error('browser_owner_forbidden');
     }
 
-    return options.trustedProject(taskId);
+    const id = await options.trustedProject(taskId);
+
+    if (id !== null && !PROFILE_RE.test(id)) {
+      throw new Error('browser_owner_forbidden');
+    }
+
+    return id;
   };
 
   return {
     /**
-     * Прямой вызов перечитывает durable запись и её актуальную архивность.
+     * Прямой вызов сверяет файл конкретного чата и его актуальную архивность.
      * Ошибка task/project authority снимает доступ вместо выбора запасного scope.
      */
     async owner(key: string): Promise<string | null> {
@@ -57,7 +63,7 @@ export function createChatBrowserOwnerSource(options: {
         return null;
       }
 
-      const record = await options.history.readOne(key);
+      const record = await options.history.readHead(key);
 
       if (!record || record.id !== key || record.archived) {
         return null;
@@ -70,16 +76,20 @@ export function createChatBrowserOwnerSource(options: {
       }
     },
     /**
-     * Каталог читает только heads без текста сообщений сохранённых чатов.
+     * Каталог предлагает свежесозданные разговоры первыми и ограничивает выдачу.
      * Trusted project кешируется лишь внутри одного refresh, без переноса полномочий.
      */
-    async list(): Promise<OwnerRow[]> {
+    async list(limit: number): Promise<OwnerRow[]> {
       const rows: OwnerRow[] = [];
       // Проверки одной задачи объединяются только в рамках текущего refresh.
       // Между вызовами task/project authority не кешируется.
       const projects = new Map<string, Promise<string | null | undefined>>();
 
-      for (const head of await options.history.heads()) {
+      for (const head of (await options.history.heads()).toReversed()) {
+        if (rows.length >= limit) {
+          break;
+        }
+
         const key = chatKey(head.id);
 
         if (!key || head.archived) {

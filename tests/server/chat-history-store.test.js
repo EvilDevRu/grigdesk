@@ -5,6 +5,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { ChatCatalogCache } from '../../server/src/lib/chat/catalogCache.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 
 test('ключ старого ответа совпадает с прежним для Unicode, свой id обходится без текста', () => {
@@ -93,6 +94,57 @@ test('readOne отдаёт один чат и молчит про несущес
   assert.equal(await store.readOne(''), null);
 });
 
+test('список чатов учитывает запись во время сверки', { timeout: 5000 }, async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-catalog-overlap-'));
+  const store = new ChatHistoryStore({ chatsDir: path.join(root, 'chats') });
+
+  t.after(async () => {
+    store.closeCatalog();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  const createdAt = Date.UTC(2026, 6, 1);
+
+  await store.saveOne({
+    id: 'existing',
+    messages: [],
+    createdAt,
+  });
+
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const save = ChatCatalogCache.prototype.save;
+  let held = false;
+
+  t.mock.method(ChatCatalogCache.prototype, 'save', async function (...args) {
+    if (!held) {
+      held = true;
+      entered.resolve();
+      await release.promise;
+    }
+
+    return save.apply(this, args);
+  });
+
+  const previous = store.heads();
+  let current;
+
+  try {
+    await entered.promise;
+    await store.saveOne({
+      id: 'new',
+      messages: [],
+      createdAt: createdAt + 1,
+    });
+    current = store.heads();
+  } finally {
+    release.resolve();
+  }
+
+  await previous;
+  assert.deepEqual((await current).map((head) => head.id), ['existing', 'new']);
+});
+
 test('peek читает один чат по id, не поднимая всю историю с диска', async (t) => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-peek-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -137,11 +189,22 @@ test('точечные операции после миграции не чит�
 
   const readFile = t.mock.method(fs, 'readFile');
   const current = await store.readOne('target');
+
   assert.deepEqual(current.messages, saved.chat.messages);
+  assert.equal((await store.readHead('target')).archived, false);
+
+  const readsAfterFirstHead = readFile.mock.callCount();
+
+  assert.equal((await store.readHead('target')).id, 'target');
+  assert.equal(readFile.mock.callCount(), readsAfterFirstHead);
+
   const archived = await store.saveOne({ ...current, draft: 'Новый черновик' }, true);
+
   assert.equal(archived.chat.archived, true);
+  assert.equal((await store.readHead('target')).archived, true);
   assert.equal((await store.readOne('target')).draft, 'Новый черновик');
   assert.equal(await store.remove('target'), true);
+  assert.equal(await store.readHead('target'), null);
   assert.equal(await store.peek('target'), null);
 
   const readNames = readFile.mock.calls.map((call) => path.basename(String(call.arguments[0])));

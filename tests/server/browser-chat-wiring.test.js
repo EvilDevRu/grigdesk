@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 
 import chatModule from '../../server/src/modules/chat/index.ts';
+import { createBrowserAccess } from '../../server/src/lib/browser/browserAccess.ts';
 import { createBrowserOwners } from '../../server/src/lib/browser/browserOwners.ts';
+import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { BROWSER_USAGE_GUIDANCE } from '../../shared/browser/browserTool.ts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -16,7 +18,7 @@ const PROMPT_RULE = 'Для браузерной проверки использ
 
 /**
  * Настоящий chatModule работает с отдельным history и synthetic executor.
- * Browser port наблюдает authority и вызовы без запуска CLI или модели.
+ * Проверка доступа работает штатно, а очередь имитирует ответ native host.
  */
 async function fixture(t, provider = 'claude', help = undefined) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'browser-chat-wiring-'));
@@ -33,30 +35,39 @@ async function fixture(t, provider = 'claude', help = undefined) {
   let available = true;
   let generation = 1;
   let trustedProject = 'sample';
+  const access = createBrowserAccess({
+    generation: () => generation,
+    exists: async (owner) => mode === 'grigdesk' && await owners.exists(owner),
+    /**
+     * Запоминает дошедшую до host команду для проверки выбранного owner.
+     * Открытие возвращает метаданные вкладки для штатной регистрации доступа.
+     */
+    async queue(owner, input) {
+      if (!available) {
+        return { ok: false, error: 'browser_unavailable' };
+      }
+
+      calls.push({ owner, input });
+
+      if (input.action === 'open') {
+        return {
+          ok: true,
+          tabId: 'created',
+          grantEpoch: 1,
+          url: input.url,
+        };
+      }
+
+      return { ok: true, tabs: [] };
+    },
+  });
   const browser = {
     owners,
     routing: { mode: () => mode, set: (value) => {
       mode = value;
     } },
     broker: { generation: () => generation, available: () => available },
-    access: {
-      /**
-       * Fake broker проверяет текущий mode, host и server-owned owner.
-       * Удаление чата запрещает вызов прежнего инструмента из живой closure.
-       */
-      async invoke(owner, input) {
-        if (mode !== 'grigdesk' || !available) {
-          return { ok: false, error: 'browser_unavailable' };
-        }
-        if (!await owners.exists(owner)) {
-          throw new Error('browser_owner_forbidden');
-        }
-
-        calls.push({ owner, input });
-
-        return { ok: true, tabs: [] };
-      },
-    },
+    access,
     close: async () => {},
   };
   const executor = {
@@ -360,6 +371,24 @@ test('BR-C09: удалённый чат и chatModule onClose удаляют own
   await assert.rejects(() => f.browser.owners.resolve(listed.id), /browser_owner_forbidden/u);
   await f.app.close();
   assert.deepEqual(await f.browser.owners.list(), []);
+});
+
+test('Qwen получает доступ к сохранённому разговору до появления его шапки в общем списке', async (t) => {
+  const f = await fixture(t, 'qwen');
+  const chat = await f.chat('44');
+
+  t.mock.method(ChatHistoryStore.prototype, 'heads', async () => []);
+  assert.deepEqual(await f.browser.owners.list(), []);
+  await f.turn(chat);
+
+  const tools = f.runs.at(-1).workTools;
+  const list = await tools.invoke('grigdesk_browser', { action: 'list' });
+  const open = await tools.invoke('grigdesk_browser', { action: 'open', url: 'https://stand.invalid/' });
+
+  assert.equal(list.ok, true, JSON.stringify(list));
+  assert.equal(open.ok, true, JSON.stringify(open));
+  assert.equal(open.tabId, 'created');
+  assert.deepEqual(f.calls.map((call) => call.input.action), ['list', 'open']);
 });
 
 for (const provider of PROVIDERS) {

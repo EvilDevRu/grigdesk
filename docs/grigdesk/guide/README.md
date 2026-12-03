@@ -12,6 +12,9 @@
 Пути к техническим документам репозитория указывайте как код, например `docs/engine/NEW-PROJECT.md`.
 Обе редакции проверяет `bash tests/run-node-tests-safe.sh --test tests/docs/help-guide.test.mts`.
 
+Порядок получателей при выдаче вкладки и открытие собственной вкладки описаны в статье
+«Браузер и доступ агента». [RU](ru/browser.md), [EN](en/browser.md).
+
 Подключение Qwen через Model Studio, QwenCloud Token Plan и региональные API,
 восстановление каталога, окно, автосжатие и лимит вывода `qwen4-max` описаны в статьях
 [RU](ru/qwen.md), [EN](en/qwen.md).

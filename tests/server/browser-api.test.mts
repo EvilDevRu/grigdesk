@@ -31,8 +31,12 @@ async function fixture(t: TestContext) {
   const owners = createBrowserOwners();
   const owner = JSON.stringify(['chat', null, 'own', null]);
   let present = true;
+  let visible = true;
 
-  owners.register('chat', async () => present ? [{ owner, label: 'Чат own' }] : []);
+  owners.register('chat', {
+    list: async () => present && visible ? [{ owner, label: 'Чат own' }] : [],
+    owner: async (key) => present && key === 'own' ? owner : null,
+  });
 
   const broker = createBrowserBroker({ validateOwner: owners.exists });
   const access = createBrowserAccess({
@@ -71,6 +75,9 @@ async function fixture(t: TestContext) {
     owner,
     owners,
     routing,
+    hide: () => {
+      visible = false;
+    },
     remove: () => {
     present = false;
   }
@@ -188,6 +195,8 @@ test('API03: opaque owner не восстанавливает удалённый
   const rows = await f.owners.list();
 
   assert.notEqual(rows[0]!.id, f.owner);
+  f.hide();
+  assert.deepEqual(await f.owners.list(), []);
 
   const grant = Promise.resolve(f.app.inject({
     method: 'POST',
@@ -214,6 +223,34 @@ test('API03: opaque owner не восстанавливает удалённый
   await assert.rejects(() => f.owners.resolve(rows[0]!.id), /browser_owner_forbidden/u);
   await assert.rejects(() => f.access.invoke(f.owner, { action: 'snapshot', tabId: 'human' }),
     /browser_access_denied/u);
+});
+
+test('каталог владельцев показывает чат даже при заполненном списке задач', async () => {
+  const owners = createBrowserOwners();
+  const attempt = 'a_' + 'a'.repeat(32);
+  const tasks = Array.from({ length: 200 }, (_, index) => ({
+    owner: JSON.stringify(['task', 'sample', String(index + 1), attempt]),
+    label: `Задача ${index + 1}`,
+  }));
+  const chat = { owner: JSON.stringify(['chat', null, 'new', null]), label: 'Чат new' };
+
+  owners.register('task', {
+    list: async (limit) => tasks.slice(0, limit),
+    owner: async (key) => tasks[Number(key) - 1]?.owner ?? null,
+  });
+  owners.register('chat', {
+    list: async () => [chat],
+    owner: async (key) => key === 'new' ? chat.owner : null,
+  });
+
+  const choices = await owners.list();
+  const offered = choices.find((choice) => choice.label === chat.label);
+
+  assert.equal(choices.length, 200);
+  assert.ok(offered);
+  assert.equal(await owners.resolve(offered.id), chat.owner);
+  assert.equal(await owners.exists(tasks.at(-1)!.owner), true);
+  assert.equal(await owners.exists(JSON.stringify(['chat', 'sample', 'new', null])), false);
 });
 
 test('API04: heartbeat сохраняет доступ при числе выданных вкладок больше двадцати', async (t) => {
