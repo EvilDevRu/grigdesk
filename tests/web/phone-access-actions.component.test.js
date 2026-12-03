@@ -70,7 +70,7 @@ for (const link of [
 
     h.status.relays = [relay(link, { phoneError: link.state === 'online' ? 'unknown' : link.state })];
     h.issued.includedRelayId = null;
-    await h.click(/Подключить телефон/);
+    await h.click(/Подключить устройство/);
 
     const text = dialogText();
 
@@ -89,7 +89,7 @@ test('PHONE-A5: QR с ретранслятором не предупреждае
     phoneError: null,
   })];
   h.issued.includedRelayId = 'r1';
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   assert.match(dialogText(), /Готов к подключению/);
   assert.doesNotMatch(dialogText(), /вне дома/i);
 });
@@ -98,16 +98,16 @@ test('PHONE-A6: подключение убирает QR, код, таймеры
   const h = await phoneHarness(t);
 
   h.issued.expiresInMs = 3500;
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   h.connected();
   await wait(PROGRESS_WAIT_MS);
   await h.flushPromises();
 
   const dialog = document.querySelector('.phone-connect');
 
-  assert.match(dialog.textContent, /подключён/i);
+  assert.match(dialog.textContent, /Устройство подключено/);
   assert.equal(Boolean(dialog.querySelector('img')), false);
-  assert.equal(Boolean(dialog.querySelector('textarea')), false);
+  assert.equal(Boolean(dialog.querySelector('input[readonly]')), false);
   assert.doesNotMatch(dialog.textContent, /Копировать|осталось/i);
   assert.ok(dialog.querySelector('input'));
 
@@ -123,20 +123,20 @@ test('PHONE-A6: телефон, подключившийся во время с�
   const put = deferred();
   const h = await phoneHarness(t, { answers: { 'PUT /api/devices/access/direct': () => put.promise } });
 
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   await h.dialogClick(/Настроить прямой доступ/);
   await type(h, document.querySelector('.phone-connect select'), '192.0.2.10');
   await h.dialogClick(/Применить сеть и порт/);
   h.connected();
   await wait(PROGRESS_WAIT_MS);
   await h.flushPromises();
-  assert.match(dialogText(), /подключён/i);
+  assert.match(dialogText(), /Устройство подключено/);
 
   const posts = requestsOf(h, 'POST', '/api/devices/phone-pairing').length;
 
   put.resolve(structuredClone(h.status));
   await h.flushPromises();
-  assert.match(dialogText(), /подключён/i, 'успех не затёрт новым QR');
+  assert.match(dialogText(), /Устройство подключено/, 'успех не затёрт новым QR');
   assert.equal(requestsOf(h, 'POST', '/api/devices/phone-pairing').length, posts);
   assert.equal(Boolean(document.querySelector('.phone-qr')), false);
 });
@@ -144,7 +144,7 @@ test('PHONE-A6: телефон, подключившийся во время с�
 test('PHONE-A7: при готовом доступе настройка сети свёрнута, QR сразу', async (t) => {
   const h = await phoneHarness(t);
 
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   assert.ok(document.querySelector('.phone-qr'));
   assert.equal(Boolean(document.querySelector('.phone-connect select')), false);
   await h.dialogClick(/Настроить прямой доступ/);
@@ -171,7 +171,7 @@ test('PHONE-A7: выключение спрашивает общий диало�
     },
   });
 
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   await h.dialogClick(/Настроить прямой доступ/);
   await h.dialogClick(/^\s*Выключить прямой доступ\s*$/);
   assert.equal(requestsOf(h, 'PUT').length, 0);
@@ -209,7 +209,7 @@ test('PHONE-A7: сломанный сохранённый вход можно в
     addresses: [{ host: '192.0.2.10', port: 8145 }],
     error: 'Сохранённая сеть или порт недоступны.',
   };
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   await h.dialogClick(/^\s*Выключить прямой доступ\s*$/);
   [...document.querySelectorAll('.ui-dialog-host .ui-dialog__footer button')]
     .find((button) => !/Отмена|Закрыть|×/.test(button.textContent)).click();
@@ -223,7 +223,7 @@ test('PHONE-A7: смена порта отправляется явно, имя 
     answers: { 'PATCH /api/devices/d12345678': () => ({ device: { id: 'd12345678', name: 'Мой телефон' } }) },
   });
 
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   await h.dialogClick(/Настроить прямой доступ/);
   await type(h, document.querySelector('.phone-connect select'), '192.0.2.10');
   await type(h, document.querySelector('.phone-connect input[type=number]'), '8445');
@@ -241,7 +241,7 @@ test('PHONE-A7: сужение входа «все сети» предупреж
   const h = await phoneHarness(t);
 
   h.status.direct.addresses = ['0.0.0.0:8145'];
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   await h.dialogClick(/Настроить прямой доступ/);
   assert.match(dialogText(), /оставит только выбранную сеть/);
 });
@@ -258,7 +258,7 @@ test('PHONE-A8: choose_address раскрывает выбор сети и вы�
 
     return structuredClone(h.issued);
   };
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   assert.doesNotMatch(dialogText(), /Код истёк/);
   assert.match(dialogText(), /несколько сетей/);
   await type(h, document.querySelector('.phone-connect select'), '192.0.2.20');
@@ -279,7 +279,7 @@ test('PHONE-A8: loopback-вход не выдаёт QR на сеть, где с�
   h.answers['POST /api/devices/phone-pairing'] = () => {
     throw h.apiError(409, { error: 'access_unavailable', message: 'Включите прямой доступ.' });
   };
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   assert.match(dialogText(), /только локально/);
   await type(h, document.querySelector('.phone-connect select'), '192.0.2.10');
   await h.dialogClick(/Обновить код/);
@@ -298,7 +298,7 @@ test('PHONE-A8: без сетей IPv4 есть объяснение и повт
   h.answers['POST /api/devices/phone-pairing'] = () => {
     throw h.apiError(409, { error: 'access_unavailable', message: 'Включите прямой доступ.' });
   };
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   assert.match(dialogText(), /нет подходящих.*IPv4/i);
   assert.match(dialogText(), /Обновить список сетей/);
 });
@@ -309,7 +309,7 @@ test('PHONE-A8: двойное «Обновить код» выпускает о
 
   h.status.relays = [relay(relayLink('offline', null, null))];
   h.issued.includedRelayId = null;
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   h.answers['POST /api/devices/phone-pairing'] = () => post.promise;
 
   const before = requestsOf(h, 'POST', '/api/devices/phone-pairing').length;
@@ -337,7 +337,7 @@ test('PHONE-A9: повторный переход к настройке ретр
   panelToggle.click();
   await h.flushPromises();
   assert.doesNotMatch(document.body.textContent, /Добавить посредника/, 'список свёрнут человеком');
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   await h.dialogClick(/Настроить ретранслятор/);
   assert.match(document.body.textContent, /Добавить посредника/);
 });
@@ -356,7 +356,7 @@ for (const status of ['expired', 'connected', 'error']) {
       },
     });
 
-    await h.click(/Подключить телефон/);
+    await h.click(/Подключить устройство/);
     await wait(PROGRESS_WAIT_MS);
     assert.ok(held);
     h.issued.attemptId = 'attempt-b';

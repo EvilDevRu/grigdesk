@@ -10,7 +10,9 @@ Install the full Android application separately.
 ## What to do
 
 1. Open machines and select the local installation or add a remote one.
-2. Prepare pairing in the server's access/devices section. For phones, use the full application's QR or pairing string.
+2. On the server, choose Connect device in the top bar or in Server access.
+   Use the QR code or click the copy icon next to the pairing string.
+   For direct pairing with the desktop app, choose Connect computer in the device list.
 3. Scan/paste it in the client, verify the machine and confirm.
 4. Wait for connection. After temporary failure, Connect now and inspect route status.
 5. Revoke devices on the server when needed. Revoking the current device disconnects it.

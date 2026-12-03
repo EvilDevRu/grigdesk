@@ -9,15 +9,15 @@
     :disabled="disabled"
     @click="phone.start()"
   >
-    {{ t('settings.connectPhone') }}
+    {{ t('settings.connectDevice') }}
   </UiButton>
   <UiIconButton
     v-else
     variant="link"
     role="rail"
     data-context="topbar-action"
-    :label="t('settings.connectPhone')"
-    v-tooltip="t('settings.connectPhone')"
+    :label="t('settings.connectDevice')"
+    v-tooltip="t('settings.connectDevice')"
     aria-haspopup="dialog"
     :disabled="disabled"
     @click="phone.start()"

@@ -22,7 +22,7 @@ test('PHONE-13: страница доступа не требует старто
   });
 
   assert.equal(h.wrapper.findAll('input').length, 0);
-  assert.match(h.wrapper.text(), /Подключить телефон/);
+  assert.match(h.wrapper.text(), /Подключить устройство/);
   assert.equal(h.writes().length, 0);
 });
 

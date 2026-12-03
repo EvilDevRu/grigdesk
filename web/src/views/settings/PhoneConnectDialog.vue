@@ -1,29 +1,21 @@
 <template>
   <!-- Монтирование при открытии добавляет Teleport после настроек в body.
        Так общий слой dialog рисуется поверх уже открытого окна. -->
-  <UiDialog v-if="phone.open" :open="phone.open" :title="t('settings.connectPhone')"
-    data-role="phone-connect" data-ui-touch class="phone-connect" @update:open="phone.close()">
+  <UiDialog v-if="phone.open" :open="phone.open" :title="t('settings.connectDevice')"
+    data-role="phone-connect" data-ui-workspace class="phone-connect" @update:open="phone.close()">
     <div class="phone-connect__content">
-      <div class="phone-connect__intro">
-        <div class="phone-connect__server">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
-            aria-hidden="true">
-            <rect x="3" y="4" width="18" height="12" rx="2" />
-            <path d="M8 20h8m-4-4v4" />
-          </svg>
-          <strong>{{ phone.status?.name || shell.profile?.name }}</strong>
-        </div>
-        <p>{{ t('settings.phoneInstructions') }}</p>
-      </div>
       <UiInlineMessage v-if="phone.error || phone.progressError" tone="danger">
         {{ phone.error || phone.progressError }}
       </UiInlineMessage>
       <div class="phone-connect__workspace">
         <section class="phone-code" :aria-label="t('settings.phoneCodeTitle')"
           :aria-busy="phone.busy || undefined">
-          <h3>{{ t('settings.phoneCodeTitle') }}</h3>
+          <div class="phone-code__intro">
+            <strong>{{ phone.status?.name || shell.profile?.name }}</strong>
+            <p v-if="phone.progress !== 'connected'">{{ t('settings.phoneInstructions') }}</p>
+          </div>
           <template v-if="phone.progress === 'connected'">
-            <div class="phone-code__stage phone-code__success">
+            <div class="phone-code__success">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"
                 aria-hidden="true">
                 <circle cx="12" cy="12" r="9" />
@@ -34,7 +26,8 @@
             <UiField :label="t('settings.deviceName')">
               <UiInput v-model="deviceName" maxlength="40" :disabled="phone.busy" />
             </UiField>
-            <UiButton :disabled="!deviceName.trim()" :loading="phone.busy" @click="phone.rename(deviceName)">
+            <UiButton data-context="workspace-form-wrap" :disabled="!deviceName.trim()"
+              :loading="phone.busy" @click="phone.rename(deviceName)">
               {{ t('settings.phoneSave') }}
             </UiButton>
           </template>
@@ -60,17 +53,28 @@
               <p class="phone-code__expiry">
                 {{ t('settings.sLeftSingleUse', { seconds: phone.seconds }) }}
               </p>
-              <UiField :label="t('settings.pairingString')">
-                <UiTextarea :model-value="phone.code.text" readonly rows="3" spellcheck="false" />
-              </UiField>
-              <UiButton @click="phone.copy()">
-                {{ phone.copied ? t('settings.phoneCopied') : t('settings.phoneCopy') }}
-              </UiButton>
+              <div class="phone-code__copy">
+                <UiField :label="t('settings.pairingString')">
+                  <UiInput :model-value="phone.code.text" readonly spellcheck="false" />
+                </UiField>
+                <UiIconButton variant="outline" :label="copyLabel" v-tooltip="copyLabel" @click="phone.copy()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path v-if="phone.copied" d="m5 12 4 4L19 6" />
+                    <template v-else>
+                      <rect x="9" y="9" width="12" height="12" rx="2" />
+                      <path d="M5 15a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2" />
+                    </template>
+                  </svg>
+                </UiIconButton>
+              </div>
               <span class="ui-visually-hidden" role="status">
                 {{ phone.copied ? t('settings.phoneCopied') : '' }}
               </span>
+              <p class="phone-connect__note">{{ t('settings.phoneReachability') }}</p>
             </template>
-            <UiButton v-if="!phone.status && !phone.busy" @click="phone.start()">
+            <UiButton v-if="!phone.status && !phone.busy" data-context="workspace-form-wrap"
+              @click="phone.start()">
               {{ t('settings.phoneReloadNetworks') }}
             </UiButton>
           </template>
@@ -84,10 +88,17 @@
           </section>
           <template v-if="phone.status && phone.progress !== 'connected'">
             <section class="phone-connect__section">
-              <h3>{{ t('settings.phoneDirect') }}</h3>
-              <p>{{ phone.status.direct.error || (phone.status.direct.state === 'online'
-                ? t('settings.phoneDirectEnabled') : t('settings.phoneDirectDisabled')) }}</p>
-              <UiDisclosureButton v-if="!directAttention" v-model:open="directOpen" :controls="directControls">
+              <div class="phone-connect__section-heading">
+                <h3>{{ t('settings.phoneDirect') }}</h3>
+                <p v-if="phone.status.direct.state === 'online' && !phone.status.direct.error">
+                  {{ t('settings.phoneDirectEnabled') }}
+                </p>
+              </div>
+              <p v-if="phone.status.direct.error || phone.status.direct.state !== 'online'">
+                {{ phone.status.direct.error || t('settings.phoneDirectDisabled') }}
+              </p>
+              <UiDisclosureButton v-if="!directAttention" v-model:open="directOpen" :controls="directControls"
+                data-context="workspace-form-wrap">
                 {{ t('settings.phoneDirectSettings') }}
               </UiDisclosureButton>
               <div v-if="directAttention || directOpen" :id="directControls" class="phone-direct">
@@ -95,7 +106,8 @@
                 <p v-if="phone.errorCode === 'choose_address'">{{ t('settings.phoneChooseNetworkHint') }}</p>
                 <UiInlineMessage v-if="!phone.status.networks.length" tone="warning">
                   {{ t('settings.phoneNoNetworks') }}
-                  <UiButton variant="text" :disabled="phone.busy" @click="phone.reload()">
+                  <UiButton variant="text" data-context="workspace-form-wrap" :disabled="phone.busy"
+                    @click="phone.reload()">
                     {{ t('settings.phoneReloadNetworks') }}
                   </UiButton>
                 </UiInlineMessage>
@@ -114,17 +126,17 @@
                   </UiField>
                 </div>
                 <p v-if="narrowsWildcard">{{ t('settings.phoneDirectNarrowWarning') }}</p>
-                <div class="phone-direct__actions">
-                  <UiButton tone="accent" :disabled="!network || phone.busy"
+                <UiFormActions align="start">
+                  <UiButton tone="accent" data-context="workspace-form-wrap" :disabled="!network || phone.busy"
                     @click="phone.enable(network, Number(port))">
                     {{ phone.status.direct.state === 'online'
                       ? t('settings.phoneApplyDirect') : t('settings.phoneEnable') }}
                   </UiButton>
-                  <UiButton v-if="directConfigured" tone="danger" variant="text" :disabled="phone.busy"
-                    @click="phone.disable()">
+                  <UiButton v-if="directConfigured" tone="danger" variant="text"
+                    data-context="workspace-form-wrap" :disabled="phone.busy" @click="phone.disable()">
                     {{ t('settings.phoneDisable') }}
                   </UiButton>
-                </div>
+                </UiFormActions>
               </div>
             </section>
           </template>
@@ -147,29 +159,34 @@
           <section v-if="phone.status && phone.progress !== 'connected' && (!phone.code || relayOmitted)"
             class="phone-connect__section">
             <h3>{{ t('settings.phoneCodeAddress') }}</h3>
-            <UiField :label="t('settings.machineAddressOptional')">
-              <UiInput v-model="manual" :placeholder="t('settings.forExampleDeskExample')"
-                :disabled="phone.busy" />
-            </UiField>
-            <UiField v-if="phone.status.relays.length > 1" :label="t('settings.phoneRelay')">
-              <UiSelect v-model="relayId" :disabled="phone.busy">
-                <option value="">{{ t('settings.phoneChooseRelay') }}</option>
-                <option v-for="relay in phone.status.relays" :key="relay.id" :value="relay.id">
-                  {{ relay.name }}
-                </option>
-              </UiSelect>
-            </UiField>
-            <UiButton :disabled="phone.busy" @click="refreshCode">{{ t('settings.phoneRefresh') }}</UiButton>
+            <div class="phone-code-options">
+              <div class="phone-code-options__fields">
+                <UiField :label="t('settings.machineAddressOptional')">
+                  <UiInput v-model="manual" :placeholder="t('settings.forExampleDeskExample')"
+                    :disabled="phone.busy" />
+                </UiField>
+                <UiField v-if="phone.status.relays.length > 1" :label="t('settings.phoneRelay')">
+                  <UiSelect v-model="relayId" :disabled="phone.busy">
+                    <option value="">{{ t('settings.phoneChooseRelay') }}</option>
+                    <option v-for="relay in phone.status.relays" :key="relay.id" :value="relay.id">
+                      {{ relay.name }}
+                    </option>
+                  </UiSelect>
+                </UiField>
+              </div>
+              <UiButton data-context="workspace-form-wrap" :disabled="phone.busy" @click="refreshCode">
+                {{ t('settings.phoneRefresh') }}
+              </UiButton>
+            </div>
           </section>
-          <div class="phone-connect__notes">
-            <p v-if="phone.status?.source === 'saved'">{{ t('settings.phoneSavedConfig') }}</p>
-            <p>{{ t('settings.phoneReachability') }}</p>
-          </div>
+          <p v-if="phone.status?.source === 'saved'" class="phone-connect__note">
+            {{ t('settings.phoneSavedConfig') }}
+          </p>
         </div>
       </div>
     </div>
     <template #footer>
-      <UiButton @click="configureRelay">{{ t('settings.phoneConfigureRelay') }}</UiButton>
+      <UiButton variant="ghost" @click="configureRelay">{{ t('settings.phoneConfigureRelay') }}</UiButton>
       <UiButton variant="solid" tone="accent" @click="phone.close()">{{ t('settings.close') }}</UiButton>
     </template>
   </UiDialog>
@@ -178,8 +195,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, useId, watch } from 'vue';
 
-import { UiButton, UiDialog, UiDisclosureButton, UiField, UiInput, UiNumberInput, UiSelect,
-  UiTextarea, UiInlineMessage, UiSpinner, t } from '../../ui.ts';
+import {
+  UiButton, UiDialog, UiDisclosureButton, UiField, UiFormActions, UiIconButton, UiInlineMessage,
+  UiInput, UiNumberInput, UiSelect, UiSpinner, t, vTooltip,
+} from '../../ui.ts';
 import { phoneRelayReady, usePhoneAccessStore } from '../../stores/phoneAccess.ts';
 import type { PhoneAccessStatus } from '../../stores/phoneAccess.ts';
 import { useShellStore } from '../../stores/shell.ts';
@@ -215,6 +234,7 @@ const narrowsWildcard = computed(() => phone.status?.direct.state === 'online'
 const directAttention = computed(() => phone.status?.direct.state !== 'online' || loopbackOnly.value
   || !phone.status?.networks.length || phone.errorCode === 'choose_address');
 const qrUrl = computed(() => `data:image/svg+xml,${encodeURIComponent(phone.code?.svg ?? '')}`);
+const copyLabel = computed(() => phone.copied ? t('settings.phoneCopied') : t('settings.phoneCopy'));
 
 watch(() => phone.connectedDevice, (device) => deviceName.value = device?.name ?? '');
 watch(() => phone.status, (status) => {
@@ -351,11 +371,11 @@ onBeforeUnmount(phone.close);
 <style scoped>
 .phone-connect__content {
   display: grid;
-  gap: 20px;
+  gap: 12px;
   min-width: 0;
   overflow-wrap: anywhere;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 1.4;
 }
 .phone-connect p,
 .phone-connect__content h3 {
@@ -366,84 +386,99 @@ onBeforeUnmount(phone.close);
   font-size: 13px;
   font-weight: 600;
 }
-.phone-connect__intro {
+.phone-code__intro {
   display: grid;
-  gap: 10px;
+  gap: 4px;
   color: var(--ink-mid);
 }
-.phone-connect__server {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.phone-code__intro strong {
   color: var(--ink);
-}
-.phone-connect__server svg {
-  flex: none;
-  width: 22px;
-  height: 22px;
-  color: var(--accent);
 }
 .phone-connect__workspace {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: 224px minmax(0, 1fr);
   align-items: start;
-  gap: 24px;
+  gap: 20px;
 }
 .phone-code,
 .phone-connect__access,
 .phone-connect__section,
 .phone-direct,
-.phone-connect__notes {
+.phone-code-options__fields {
   display: grid;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 .phone-code {
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--ground);
+  justify-items: start;
 }
 .phone-code__stage {
   display: grid;
   place-items: center;
-  width: 100%;
+  justify-self: center;
+  width: min(100%, 224px);
   aspect-ratio: 1;
   overflow: hidden;
-  border-radius: var(--radius);
+  border-radius: var(--radius-md);
+  background: var(--ground);
 }
 .phone-code__placeholder,
 .phone-code__success {
   display: grid;
   align-content: center;
   justify-items: center;
-  gap: 16px;
+  gap: 8px;
   color: var(--ink-mid);
   text-align: center;
 }
 .phone-code__placeholder svg,
 .phone-code__success svg {
-  width: 40px;
-  height: 40px;
+  width: 28px;
+  height: 28px;
 }
 .phone-code__success {
+  justify-self: start;
+  justify-items: start;
   color: var(--good);
+  text-align: start;
 }
 .phone-code__expiry {
-  min-height: 18px;
+  justify-self: center;
   color: var(--ink-mid);
   font-size: 12px;
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+.phone-code__copy,
+.phone-direct__fields,
+.phone-code-options {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.phone-code__copy {
+  justify-self: stretch;
+}
 .phone-connect__access {
-  gap: 20px;
+  gap: 12px;
+  padding-inline-start: 16px;
+  border-inline-start: 1px solid var(--line);
 }
 .phone-connect__section + .phone-connect__section {
-  padding-top: 16px;
+  padding-top: 12px;
   border-top: 1px solid var(--line);
 }
+.phone-connect__section > :is(h3, p, .ui-disclosure-button) {
+  justify-self: start;
+}
+.phone-connect__section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+.phone-connect__section-heading > p,
 .phone-connect__section > p,
 .phone-direct > p,
 .phone-relay__status {
@@ -460,17 +495,9 @@ onBeforeUnmount(phone.close);
   gap: 4px;
 }
 .phone-direct__fields {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 100px;
-  align-items: end;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) 88px;
 }
-.phone-direct__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.phone-connect__notes {
+.phone-connect__note {
   color: var(--ink-dim);
   font-size: 12px;
 }
@@ -482,14 +509,29 @@ onBeforeUnmount(phone.close);
   background: #fff;
   object-fit: contain;
 }
-@media (max-width: 720px) {
+@media (max-width: 680px) {
   .phone-connect__workspace {
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
+    gap: 16px;
   }
   .phone-code {
     width: min(100%, 320px);
     justify-self: center;
+  }
+  .phone-connect__access {
+    padding-top: 12px;
+    padding-inline-start: 0;
+    border-top: 1px solid var(--line);
+    border-inline-start: 0;
+  }
+}
+@media (max-width: 360px) {
+  .phone-code-options {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+  }
+  .phone-code-options__fields {
+    width: 100%;
   }
 }
 </style>

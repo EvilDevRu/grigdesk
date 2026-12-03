@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { clientBrowser, scaleClientText } from './helpers/client-browser.mjs';
 
-test('PHONE-17: RU/EN, узкий touch и единственная SSE', { timeout: 180000 }, async (t) => {
+test('PHONE-17: RU/EN, компактный desktop, узкий touch и единственная SSE', { timeout: 180000 }, async (t) => {
   const { browser, origin, artifacts } = await clientBrowser(t, {
     artifacts: path.join(process.env.GRIGDESK_TEST_ARTIFACTS_DIR || tmpdir(), 'phone-access-browser'),
     responses: {
@@ -34,9 +34,10 @@ test('PHONE-17: RU/EN, узкий touch и единственная SSE', { time
   for (const locale of ['ru', 'en']) {
     for (const width of [1280, 800, 390, 360]) {
       for (const scale of [1, 1.3]) {
+        const hasTouch = width !== 1280;
         const context = await browser.newContext({
           viewport: { width, height: 900 },
-          hasTouch: true,
+          hasTouch,
           reducedMotion: 'reduce',
         });
         const page = await context.newPage();
@@ -64,7 +65,8 @@ test('PHONE-17: RU/EN, узкий touch и единственная SSE', { time
           }, locale);
           assert.equal(sse, 1, 'Основной UI должен открыть единственный SSE до диалога');
 
-          const caption = locale === 'ru' ? 'Подключить телефон' : /Connect (a |your )?phone/i;
+          const caption = locale === 'ru' ? 'Подключить устройство' : 'Connect device';
+          const pairingLabel = locale === 'ru' ? 'Строка привязки' : 'Pairing string';
 
           if (width <= 600) {
             await page.locator('.phone-nav').getByRole('button', {
@@ -81,6 +83,8 @@ test('PHONE-17: RU/EN, узкий touch и единственная SSE', { time
 
           await dialog.locator('img').waitFor();
           await scaleClientText(page, scale, '[data-role="phone-connect"]');
+          assert.equal(await dialog.getByRole('textbox', { name: pairingLabel }).inputValue(),
+            'GRIGDESK:PHONE:2:SYNTHETIC');
           assert.equal(issued, 1);
           assert.equal(sse, 1);
           assert.match(await dialog.innerText(), /Выбранный сервер/);
@@ -96,12 +100,17 @@ test('PHONE-17: RU/EN, узкий touch и единственная SSE', { time
               viewport: innerWidth,
               overflow: dialog.scrollWidth > dialog.clientWidth + 1,
               minimum: Math.min(...buttons.map((element) => element.getBoundingClientRect().height)),
+              maximum: Math.max(...buttons.map((element) => element.getBoundingClientRect().height)),
             };
           });
 
           assert.ok(geometry.left >= -1 && geometry.right <= geometry.viewport + 1, `${width}/${scale}`);
           assert.equal(geometry.overflow, false);
-          assert.ok(geometry.minimum >= 40, 'Сенсорные действия должны сохранять общий touch-размер');
+          if (hasTouch) {
+            assert.ok(geometry.minimum >= 44, 'Сенсорные действия сохраняют площадку нажатия');
+          } else if (scale === 1) {
+            assert.ok(geometry.maximum <= 32, 'Действия рабочей формы на desktop имеют компактную высоту');
+          }
           await page.screenshot({
             animations: 'disabled',
             path: path.join(artifacts, `${locale}-${width}-${scale}.png`),
@@ -109,7 +118,7 @@ test('PHONE-17: RU/EN, узкий touch и единственная SSE', { time
           await page.keyboard.press('Escape');
           await dialog.waitFor({ state: 'detached' });
           assert.equal(sse, 1);
-          assert.equal(await page.locator('textarea').filter({ hasText: 'GRIGDESK:PHONE:2:' }).count(), 0);
+          assert.equal(await page.getByRole('textbox', { name: pairingLabel }).count(), 0);
           assert.equal(await button.evaluate((element) => document.activeElement === element), true);
         }
         finally {

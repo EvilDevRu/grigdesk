@@ -244,9 +244,9 @@ html:root[data-ui-android] {
   }
 }
 
-/* Узкое окно настроек использует те же площадки, что и сенсорный интерфейс. */
+/* Полноэкранные настройки и привязка устройства сохраняют сенсорные площадки. */
 @media (max-width: 600px) {
-  [data-role='settings-modal'] {
+  :is([data-role='settings-modal'], [data-role='phone-connect']) {
     --workspace-control-h: 44px;
     --control-height: 44px;
     --toolbar-control-h: 44px;

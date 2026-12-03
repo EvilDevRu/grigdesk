@@ -219,7 +219,7 @@ test('I18N-U02: топбар без поиска команд, соседние 
         // Подключение, колокольчик и настройки остаются в основной полосе.
         assert.equal(await actions.getByRole('button').count(), phone ? 3 : 5);
         assert.equal(
-          await actions.getByRole('button', { name: /^(Подключить телефон|Connect phone)$/ }).count(),
+          await actions.getByRole('button', { name: /^(Подключить устройство|Connect device)$/ }).count(),
           phone ? 0 : 1,
         );
         assert.equal(await actions.locator('[data-context="alert-history"]').isVisible(), true);
@@ -227,7 +227,7 @@ test('I18N-U02: топбар без поиска команд, соседние 
         if (phone) {
           await page.locator('.phone-nav').getByRole('button', { name: /^(Разделы|Sections)$/ }).click();
           await page.locator('[data-role="phone-sections"]')
-            .getByRole('button', { name: /^(Подключить телефон|Connect phone)$/ }).waitFor();
+            .getByRole('button', { name: /^(Подключить устройство|Connect device)$/ }).waitFor();
         }
 
         await page.locator('[data-context="topbar-network"]').waitFor();

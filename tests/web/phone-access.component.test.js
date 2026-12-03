@@ -9,13 +9,13 @@ for (const kind of ['local', 'remote']) {
     const h = await phoneHarness(t, { settings: true, kind });
 
     assert.equal(h.requests.some((call) => call.method === 'POST'), false);
-    await h.click(/Подключить телефон/, 0);
+    await h.click(/Подключить устройство/, 0);
     assert.equal(document.querySelectorAll('.ui-dialog').length, 1);
     assert.match(document.querySelector('.ui-dialog').textContent, /Сервер А/);
     assert.equal(h.requests.filter((call) => call.url === '/api/devices/phone-pairing').length, 1);
     assert.ok(h.requests.every((call) => call.owner === 'a'));
     await h.click(/Закрыть/);
-    await h.click(/Подключить телефон/, 1);
+    await h.click(/Подключить устройство/, 1);
     assert.equal(document.querySelectorAll('.ui-dialog').length, 1);
     assert.equal(h.requests.filter((call) => call.url === '/api/devices/phone-pairing').length, 2);
   });
@@ -26,7 +26,7 @@ test('PHONE-10: кнопка доступна без native shell и испол�
 
   h.shell.apply(null);
   await h.flushPromises();
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   assert.match(document.querySelector('.ui-dialog').textContent, /Сервер А/);
 });
 test('PHONE-11: QR сразу, TTL/copy/refresh, подтверждённый success', async (t) => {
@@ -37,17 +37,17 @@ test('PHONE-11: QR сразу, TTL/copy/refresh, подтверждённый su
     configurable: true,
     value: { writeText: async (value) => copied.push(value) },
   });
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
 
   const dialog = document.querySelector('.ui-dialog');
 
   assert.ok(dialog.querySelector('img'));
-  assert.equal(dialog.querySelector('textarea').value, h.issued.text);
+  assert.equal(dialog.querySelector('input[readonly]').value, h.issued.text);
   assert.equal(Boolean(dialog.querySelector('input[required]')), false);
-  assert.match(dialog.textContent, /Android/);
+  assert.match(dialog.textContent, /Добавить сервер/);
   assert.match(dialog.textContent, /скан|встав/i);
   assert.match(dialog.textContent, /600/);
-  assert.doesNotMatch(dialog.textContent, /Телефон подключён/);
+  assert.doesNotMatch(dialog.textContent, /Устройство подключено/);
 
   const issued = h.requests.find((call) => call.url === '/api/devices/phone-pairing');
 
@@ -58,20 +58,20 @@ test('PHONE-11: QR сразу, TTL/copy/refresh, подтверждённый su
   h.connected();
   await new Promise((resolve) => setTimeout(resolve, 2200));
   await h.flushPromises();
-  assert.match(document.querySelector('.ui-dialog').textContent, /подключён/i);
+  assert.match(document.querySelector('.ui-dialog').textContent, /Устройство подключено/);
 });
 test('PHONE-11: истёкший код скрыт, копирование запрещено, обновление явное', async (t) => {
   const h = await phoneHarness(t);
 
   h.issued.expiresInMs = 30;
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   await new Promise((resolve) => setTimeout(resolve, 1100));
   await h.flushPromises();
 
   const dialog = document.querySelector('.ui-dialog');
 
   assert.equal(Boolean(dialog.querySelector('img')), false);
-  assert.equal(dialog.querySelector('textarea')?.value || '', '');
+  assert.equal(dialog.querySelector('input[readonly]')?.value || '', '');
   assert.match(dialog.textContent, /ист[её]к/i);
   assert.equal(h.requests.filter((call) => call.method === 'POST').length, 1);
   h.issued.expiresInMs = 600000;
@@ -105,7 +105,7 @@ for (const completion of ['resolve', 'reject']) {
     h.status.name = 'Сервер Б';
     h.issued.text = 'GRIGDESK:PHONE:2:SYNTHETIC_SECRET_B';
     delete answers['POST /api/devices/phone-pairing'];
-    await h.click(/Подключить телефон/);
+    await h.click(/Подключить устройство/);
 
     if (completion === 'resolve') {
       pending.resolve({ ...h.issued, text: 'GRIGDESK:PHONE:2:STALE_SECRET_A' });
@@ -116,10 +116,10 @@ for (const completion of ['resolve', 'reject']) {
 
     await h.flushPromises();
     assert.match(document.querySelector('.ui-dialog').textContent, /Сервер Б/);
-    assert.equal(document.querySelector('textarea').value, h.issued.text);
+    assert.equal(document.querySelector('input[readonly]').value, h.issued.text);
     assert.doesNotMatch(document.body.textContent, /STALE_SECRET_A|Старый сервер недоступен/);
     await h.click(/Закрыть/);
-    assert.equal(Boolean(document.querySelector('textarea')), false);
+    assert.equal(Boolean(document.querySelector('input[readonly]')), false);
 
     const stored = [...Object.keys(localStorage), ...Object.keys(sessionStorage)]
       .map((key) => localStorage.getItem(key) || sessionStorage.getItem(key)).join(' ');
@@ -147,7 +147,7 @@ test('PHONE-10: выключенный доступ включается явн�
 
     return structuredClone(h.status);
   };
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
   assert.equal(h.requests.filter((call) => call.method === 'POST').length, 0);
   assert.equal(Boolean(document.querySelector('.ui-dialog img')), false);
   assert.doesNotMatch(document.querySelector('.ui-dialog').textContent, /GRIGDESK_CLIENT_LISTEN/);
@@ -187,7 +187,7 @@ test('PHONE-10: server→relay waiting_vpn не требует VPN телефо�
       data: { error: 'relay_unavailable' },
     });
   };
-  await h.click(/Подключить телефон/);
+  await h.click(/Подключить устройство/);
 
   const dialog = document.querySelector('.ui-dialog');
 
@@ -200,8 +200,8 @@ test('PHONE-10: server→relay waiting_vpn не требует VPN телефо�
 test('PHONE-12: потеря авторизации убирает QR и прекращает опрос', async (t) => {
   const h = await phoneHarness(t);
 
-  await h.click(/Подключить телефон/);
-  assert.ok(document.querySelector('textarea'));
+  await h.click(/Подключить устройство/);
+  assert.ok(document.querySelector('input[readonly]'));
   h.auth.authenticated = false;
   await h.flushPromises();
 
