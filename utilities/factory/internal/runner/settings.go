@@ -41,7 +41,7 @@ func checkCandidateSpeed(ctx context.Context, req DispatchRequest, candidate Can
 	if speed == "" || speed == "standard" || !SupportsSpeed(candidate.Provider, speed) || candidate.Model == "" {
 		return ValidateStageSpeed(candidate.Provider, speed, nil)
 	}
-	models, err := stageModels(ctx, req, candidate)
+	models, err := stageModels(ctx, req, candidate, false)
 	if err != nil {
 		return fmt.Errorf("%w: %s: %v", ErrStageSpeedUnavailable, candidate.Provider, err)
 	}
@@ -74,7 +74,7 @@ func DefaultGlmModel(models []StageModel) string {
 // запускается с именем семейства вместо модели, а дальше решает политика резерва.
 func resolveCandidateModel(ctx context.Context, req DispatchRequest, candidate *Candidate) error {
 	if candidate.Provider == "glm" && candidate.Model == "" {
-		models, err := stageModels(ctx, req, *candidate)
+		models, err := stageModels(ctx, req, *candidate, false)
 		if err != nil {
 			return err
 		}
@@ -88,7 +88,7 @@ func resolveCandidateModel(ctx context.Context, req DispatchRequest, candidate *
 	if candidate.Provider != "codex" && candidate.Provider != "claude" {
 		return nil
 	}
-	models, err := stageModels(ctx, req, *candidate)
+	models, err := stageModels(ctx, req, *candidate, false)
 	if err != nil {
 		return fmt.Errorf("%w: %s: %v", ErrStageModelsUnavailable, candidate.Provider, err)
 	}
@@ -101,19 +101,21 @@ func resolveCandidateModel(ctx context.Context, req DispatchRequest, candidate *
 	return nil
 }
 
-// StageModels использует metadata helper из того же runtime, что и адаптер.
-// Каталог не получает prompt, capability FD или секреты запуска узла.
+// StageModels читает каталог редактора из того же runtime, что и адаптер.
+// До подготовки checkout Codex читает флаги машины, запуск перепроверяет флаги узла.
 func StageModels(ctx context.Context, req DispatchRequest, provider string) ([]StageModel, error) {
 	candidate, err := prepareCandidate(req, provider)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrStageModelsUnavailable, err)
 	}
-	return stageModels(ctx, req, candidate)
+	return stageModels(ctx, req, candidate, true)
 }
 
 // stageModels снимает каталог конкретного кандидата в его runtime.
-// Метаданные редактора и admission используют одну проверку режима и привязки.
-func stageModels(ctx context.Context, req DispatchRequest, candidate Candidate) ([]StageModel, error) {
+// Редактор может прочитать флаги Codex до checkout, а admission требует привязки.
+func stageModels(
+	ctx context.Context, req DispatchRequest, candidate Candidate, editor bool,
+) ([]StageModel, error) {
 	provider := candidate.Provider
 	node := candidate.Node
 	if node == "" {
@@ -141,15 +143,18 @@ func stageModels(ctx context.Context, req DispatchRequest, candidate Candidate) 
 	env := metadataEnvironment(provider, candidate.Run.Environment)
 	cwd := filepath.Dir(req.FactoryHome)
 	scoped := false
-	var features codexFeatures
 	if candidate.matchesMetadataScope(req) {
 		env = scopeMetadataEnvironment(req.MetadataScope, provider)
 		probeCwd := stageMetadataWorkingDir(req)
 		scoped = probeCwd != ""
 		if scoped && provider == "codex" {
 			cwd = probeCwd
-			features, _ = probeCodexFeatures(ctx, req, candidate)
 		}
+	}
+	speedProbe := provider == "codex" && (scoped || editor && physicalRunnerDirectory(cwd))
+	var features codexFeatures
+	if speedProbe {
+		features, _ = probeCodexFeatures(ctx, candidate, cwd, env)
 	}
 	if provider == "deepseek" || provider == "glm" {
 		env = append(env, "GRIGDESK_DEEPSEEK_BIN="+candidate.Binary, "GRIGDESK_DEEPSEEK_RUNTIME_MODE=binary")
@@ -201,7 +206,7 @@ func stageModels(ctx context.Context, req DispatchRequest, candidate Candidate) 
 			}
 		}
 	}
-	return applyStageSpeedModes(provider, metadata.Models, scoped, features), nil
+	return applyStageSpeedModes(provider, metadata.Models, scoped || speedProbe, features), nil
 }
 
 // matchesMetadataScope связывает кандидата с точной копией из записи попытки.
@@ -253,16 +258,11 @@ type codexFeatures struct {
 // probeCodexFeatures спрашивает точную копию CLI о флагах ускорения.
 // При дедлайне или отмене host подтверждает закрытие всей сессии вместе с lease.
 func probeCodexFeatures(
-	ctx context.Context, req DispatchRequest, candidate Candidate,
+	ctx context.Context, candidate Candidate, cwd string, env []string,
 ) (codexFeatures, error) {
-	if req.MetadataScope == nil {
-		return codexFeatures{}, fmt.Errorf("speed_unavailable: scope absent")
-	}
-	cwd := codexWorkingDir(Run{Worktree: req.Worktree, Store: req.Store}, req.Filesystem)
 	executable, args := candidate.Run.External.command(candidate.Binary, []string{"features", "list"})
 	result := host.RunProcess(ctx, host.Process{
-		Path: executable, Args: args, Dir: cwd,
-		Env:     scopeMetadataEnvironment(req.MetadataScope, "codex"),
+		Path: executable, Args: args, Dir: cwd, Env: env,
 		Timeout: 5 * time.Second, Limit: 64 * 1024, Owned: true,
 	})
 	if result.Err != nil || result.RC != 0 || result.OutputOverflow || !result.OwnedTreeClosed {

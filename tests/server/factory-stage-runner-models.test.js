@@ -186,9 +186,27 @@ test('скорость фабрики подтверждается отдель�
   await unlink(scope);
 
   const unscoped = cliJson(fx.cli('options', ['--provider', 'codex', ...speed]));
+  const unscopedTerra = unscoped.models.find((item) => item.id === terra.id);
 
-  assert.deepEqual(unscoped.models.find((item) => item.id === terra.id)?.speedModes, ['standard']);
+  assert.deepEqual(unscopedTerra?.speedModes, ['standard', 'ultrafast']);
+  assert.deepEqual(unscoped.models.find((item) => item.id === sol.id)?.speedModes, ['standard']);
   assert.notEqual(unscoped.catalogRevision, after.catalogRevision);
+
+  const saved = cliJson(fx.cli('apply', [...speed, '--payload', JSON.stringify({
+    identity: unscoped.identity,
+    expectedRevision: unscoped.revision,
+    expectedRun: null,
+    catalogRevision: unscoped.catalogRevision,
+    requestId: 'speed-before-checkout',
+    mode: 'next',
+    selection: {
+      ...unscoped.selection,
+      model: terra.id,
+      speed: 'ultrafast',
+    },
+  })]));
+
+  assert.equal(saved.selection.speed, 'ultrafast');
 
   const methods = await fx.methods();
 

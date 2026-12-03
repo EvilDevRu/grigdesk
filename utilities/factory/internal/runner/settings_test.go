@@ -11,8 +11,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"grigdesk.local/tools/utilities/factory/internal/state"
 )
 
 // writeFeatureCLI пишет подмену Codex для проверки metadata.
@@ -31,17 +29,6 @@ func writeFeatureCLI(t *testing.T, script string) (binary, pidFile string) {
 	return binary, pidFile
 }
 
-// probeRequest готовит запрос с валидной записью scope: cwd — временный checkout,
-// окружение — только PATH и HOME, как их отдаёт Store.ReadStageMetadataScope.
-func probeRequest(dir string) DispatchRequest {
-	return DispatchRequest{
-		Filesystem: "workspace-write", Worktree: dir,
-		MetadataScope: &state.StageMetadataScope{MetadataEnvironment: map[string]string{
-			"PATH": os.Getenv("PATH"), "HOME": dir,
-		}},
-	}
-}
-
 // TestCodexFeaturesProbeCutsSpeedOnTimeout доказывает, что дедлайн прерывает пробу.
 // Зависший CLI не переживает дедлайн, оба флага остаются выключенными.
 func TestCodexFeaturesProbeCutsSpeedOnTimeout(t *testing.T) {
@@ -50,9 +37,9 @@ func TestCodexFeaturesProbeCutsSpeedOnTimeout(t *testing.T) {
 	}
 	binary, pidFile := writeFeatureCLI(t, `printf '%s' "$$" >"{pid}"; exec sleep 120`)
 	candidate := Candidate{Provider: "codex", Binary: binary}
-	req := probeRequest(t.TempDir())
+	env := []string{"PATH=" + os.Getenv("PATH")}
 	start := time.Now()
-	flags, err := probeCodexFeatures(t.Context(), req, candidate)
+	flags, err := probeCodexFeatures(t.Context(), candidate, t.TempDir(), env)
 	if err == nil || flags.FastMode || flags.UltrafastMode {
 		t.Fatalf("зависшая проба подтвердила ускорение: %+v %v", flags, err)
 	}
@@ -86,6 +73,7 @@ func TestCodexFeaturesProbeCutsSpeedOnTimeout(t *testing.T) {
 // TestCodexFeaturesProbeParsesExactLines проверяет строгий разбор: три поля,
 // literal true, иначе флаг выключен; отказ CLI тоже не подтверждает ускорение.
 func TestCodexFeaturesProbeParsesExactLines(t *testing.T) {
+	env := []string{"PATH=" + os.Getenv("PATH")}
 	for script, want := range map[string]codexFeatures{
 		`printf 'fast_mode stable true\nultrafast_mode stable true\n'`:       {true, true},
 		`printf 'ultrafast_mode stable true\nfast_mode stable true\n'`:       {true, true},
@@ -96,16 +84,14 @@ func TestCodexFeaturesProbeParsesExactLines(t *testing.T) {
 		`printf ''`:                                                          {false, false},
 	} {
 		binary, _ := writeFeatureCLI(t, script)
-		flags, err := probeCodexFeatures(t.Context(), probeRequest(t.TempDir()),
-			Candidate{Provider: "codex", Binary: binary})
+		flags, err := probeCodexFeatures(t.Context(), Candidate{Provider: "codex", Binary: binary}, t.TempDir(), env)
 		if err != nil || flags != (codexFeatures{want.FastMode, want.UltrafastMode}) {
 			t.Fatalf("%q: %+v %v", script, flags, err)
 		}
 	}
 	for _, script := range []string{`exit 7`, `printf 'fast_mode stable true\n'; exit 3`} {
 		binary, _ := writeFeatureCLI(t, script)
-		flags, err := probeCodexFeatures(t.Context(), probeRequest(t.TempDir()),
-			Candidate{Provider: "codex", Binary: binary})
+		flags, err := probeCodexFeatures(t.Context(), Candidate{Provider: "codex", Binary: binary}, t.TempDir(), env)
 		if err == nil || flags != (codexFeatures{}) {
 			t.Fatalf("%q: отказ CLI подтверждён как флаги: %+v %v", script, flags, err)
 		}
@@ -140,5 +126,41 @@ func TestApplyStageSpeedModes(t *testing.T) {
 			t.Fatalf("%s scoped=%t flags=%+v: %+v, ожидаются режимы %v",
 				tc.provider, tc.scoped, tc.flags, got, tc.want)
 		}
+	}
+}
+
+// TestCodexStageEditorReadsSpeedBeforeCheckout проверяет выбор до подготовки этапа.
+// Редактор читает возможности каждой модели, а допуск запуска требует подтверждённой папки.
+func TestCodexStageEditorReadsSpeedBeforeCheckout(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("фикстура использует shell")
+	}
+	const catalog = `{"schema":1,"models":[` +
+		`{"id":"future-codex-a","efforts":["high"],"speedModes":["standard","fast","ultrafast"]},` +
+		`{"id":"future-codex-b","efforts":["high"],"speedModes":["standard","fast"]},` +
+		`{"id":"future-codex-c","efforts":["high"],"speedModes":["standard"]}]}`
+	req, _ := catalogFixture(t, catalog)
+	binary, _ := writeFeatureCLI(t, `printf 'fast_mode stable true\nultrafast_mode stable true\n'`)
+	req.Worktree = ""
+	req.Environment = append(req.Environment, "GRIGDESK_CODEX_BIN="+binary)
+
+	models, err := StageModels(t.Context(), req, "codex")
+	if err != nil || len(models) != 3 {
+		t.Fatalf("каталог редактора: %+v, %v", models, err)
+	}
+	want := [][]string{{"standard", "fast", "ultrafast"}, {"standard", "fast"}, {"standard"}}
+	for index, model := range models {
+		if !slices.Equal(model.SpeedModes, want[index]) {
+			t.Fatalf("модель %s: скорости %v, ожидаются %v", model.ID, model.SpeedModes, want[index])
+		}
+	}
+
+	candidate, err := prepareCandidate(req, "codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidate.Model, candidate.Run.Speed = models[0].ID, "ultrafast"
+	if err := checkCandidateSpeed(t.Context(), req, candidate); !errors.Is(err, ErrStageSpeedUnavailable) {
+		t.Fatalf("запуск без подтверждённого checkout допустил ускорение: %v", err)
 	}
 }

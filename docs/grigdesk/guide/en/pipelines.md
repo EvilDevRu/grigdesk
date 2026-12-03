@@ -125,6 +125,8 @@ catalog ID that the launch will use; From profile returns the same resolution.
 Codex and Claude support a separate speed choice.
 Standard disables acceleration. Fast and Ultrafast require a confirmed exact model ID and can
 increase limit or credit usage. Aliases remain available for the model and effort settings.
+For Codex, you can select these speeds before the working directory is ready if the CLI
+already advertises them for the model. The pipeline checks them again in the stage's working directory.
 You may close the dialog or open another node while saving continues.
 Reopening shows the choice and pending status; failures name the original task and stage.
 
