@@ -78,21 +78,6 @@ export function compilePipelineView(prefix, { realGraph = false, expose = [] } =
       '../shared/sandbox.ts': (
         'export const sandboxUrl = (port) => `http://sandbox.test:${port}`;'
       ),
-      '../../../shared/pipeline/agentActivity.ts': [
-        'export const agentActivityLabel = () => "";',
-        'export function silenceReason(task, window) {',
-        '  const silence = task?.silence;',
-        '  if (!window || !silence || !Number.isFinite(silence.sec)',
-        '    || silence.sec < window) return null;',
-        '  const stage = String(silence.stage || "").toLowerCase();',
-        '  return {',
-        '    stage: silence.stage,',
-        '    sec: silence.sec,',
-        '    tool: silence.tool || null,',
-        '    text: `${stage}: молчит ${Math.max(1, Math.floor(silence.sec / 60))} мин`,',
-        '  };',
-        '}',
-      ].join('\n'),
       '../ui': (uiFacadeStub(prefix)) +
         "\nexport { vTooltip } from \"./src/services/tooltipDirective.ts\";",
       ...(realGraph ? {} : {

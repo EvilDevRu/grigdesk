@@ -1173,6 +1173,10 @@ const { connected } = useSse((name, data) => {
 
 
   if (name === 'state-change') {
+    if (isRecord(data) && typeof data.manualStopTask === 'string' && /^\d{1,19}$/u.test(data.manualStopTask)) {
+      notifyWatch.stopStarted(data.manualStopTask);
+    }
+
     notifyWatch.check();
     refreshPipelineWidget();
   }

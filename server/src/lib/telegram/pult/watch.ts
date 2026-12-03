@@ -16,7 +16,7 @@
 // переживают рестарт в pult-state.json.
 import { createHash } from 'node:crypto';
 import { waitingReason } from '../../../../../shared/pipeline/pipelineWait.ts';
-import { silenceReason } from '../../../../../shared/pipeline/agentActivity.ts';
+import { silenceNoticeKey, silenceReason } from '../../../../../shared/pipeline/agentActivity.ts';
 import {
   chatSubject,
   clipText,
@@ -733,6 +733,7 @@ export class TelegramPultWatch {
         attempt,
         result: terminal,
         stall: t.stall || null,
+        manualStop: t.manualStop || null,
         // Сырой замер молчания нужен карточке целиком: из него считается и «агент
         // пишет», и «нет событий N мин», а `quiet` — только перешагнутый порог.
         silence: t.silence || null,
@@ -741,7 +742,9 @@ export class TelegramPultWatch {
       };
       summary.tasks.push(taskSummary);
       if (t.daemonAlive) summary.running.push({ task: id });
-      taskSummary.quiet = silenceReason(t, silenceWindow);
+      const quiet = silenceReason(t, silenceWindow);
+
+      taskSummary.quiet = quiet;
 
       let graph: Payload | null = null;
 
@@ -765,7 +768,7 @@ export class TelegramPultWatch {
           sticky: true,
           sig: liveSignature(taskSummary),
           text: liveCard(taskSummary),
-          keyboard: terminal ? null : this._keyboard(() => liveKeyboard(id)),
+          keyboard: terminal && !taskSummary.manualStop ? null : this._keyboard(() => liveKeyboard(id)),
         });
         // Исход прогона — отдельное сообщение: правка живой карточки push не даёт,
         // а «доехало или упало» с телефона ждут именно звонком.
@@ -793,11 +796,9 @@ export class TelegramPultWatch {
           keyboard: this._keyboard(() => stallKeyboard(id, stage)),
         });
       }
-      if (taskSummary.quiet) {
-        const quiet = taskSummary.quiet as Payload;
-
-        summary.silent.push({ task: id, text: String(quiet.text) });
-        desired.set(`silence:${id}:${String(quiet.stage)}`, {
+      if (quiet) {
+        summary.silent.push({ task: id, text: quiet.text });
+        desired.set(`silence:${silenceNoticeKey({ task: id, attempt }, quiet)}`, {
           kind: 'silence',
           subject,
           text: silenceCard({ subject, text: quiet.text }),

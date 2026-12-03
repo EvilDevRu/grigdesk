@@ -22,6 +22,7 @@ import { parseStagesLog } from '../lib/stagesParse.ts';
 import { bootstrapStall, detectStall } from '../lib/stall.ts';
 import { enrichRunnerStall } from '../lib/runnerStall.ts';
 import { readRunSilence } from '../lib/factoryCli.ts';
+import type { ManualStopStatus } from '../../../shared/pipeline/agentActivity.ts';
 import { loadGraph, graphForRoute, computeNodeStatuses, parseLoops } from '../lib/factoryGraph.ts';
 import { buildRouteDef, routeStageKeys } from '../lib/routeGraph.ts';
 import { readLoopProgress } from '../lib/factoryLoopProgress.ts';
@@ -53,6 +54,28 @@ import type { ArbiterConversationStore } from '../lib/arbiterConversationStore.t
 
 // Реестр задачи — плоская провайдерская проекция `tNNNN.pipeline`.
 type Registry = Record<string, string>;
+
+interface ManualStopRequest {
+  attempt: string;
+  orchPid: string;
+  orchStartedAt: string;
+  runs: string;
+  pending: boolean;
+}
+
+/**
+ * Сравнивает заходы, видимые в реестре, для случая, когда Stop не подтвердился,
+ * а оркестратор с тем же PID уже запустил следующий ход.
+ */
+function runningStageIds(registry: Registry): string {
+  const prefix = 'ACTIVE_RUN_';
+
+  return Object.keys(registry)
+    .filter((key) => key.startsWith(prefix) && registry[key] && registry[key.slice(prefix.length)] === 'running')
+    .sort()
+    .map((key) => `${key}=${registry[key]}`)
+    .join('\n');
+}
 
 // Доверенный журнал попытки: единственный источник executable identity.
 type TrustedAttempt = Awaited<ReturnType<typeof readFactoryAttemptLedger>>;
@@ -180,6 +203,10 @@ export class FactoryStateAdapter {
   // Реестр в памяти намеренно: передачу ведёт HTTP-запрос этого процесса, и после
   // рестарта отметка обязана исчезнуть вместе с ним, а не висеть фантомом.
   private readonly _handoffs = new Map<string, number>();
+
+  private readonly _manualStops = new Map<string, ManualStopRequest>();
+
+  private readonly _resumeStarts = new Map<string, { attempt: string; at: number }>();
 
   private readonly _observedOwnershipTasks = new Set<string>();
 
@@ -466,6 +493,77 @@ export class FactoryStateAdapter {
   }
 
   /**
+   * Учитывает принятый сервером Stop до записи результата движком. Запись
+   * принадлежит этому оркестратору, а завершение HTTP не подтверждает остановку.
+   */
+  beginManualStop(task: string, registry: Registry): () => void {
+    const stop = {
+      attempt: registry.ATTEMPT_ID || '',
+      orchPid: registry.ORCH_PID || '',
+      orchStartedAt: registry.ORCH_STARTED_AT_MS || '',
+      runs: runningStageIds(registry),
+      pending: true,
+    };
+
+    this._manualStops.set(task, stop);
+
+    return () => {
+      stop.pending = false;
+    };
+  }
+
+  /**
+   * До запуска старой закреплённой фабрики запоминает границу журналов на стороне
+   * сервера. Новая фабрика сохраняет собственную границу в реестре попытки.
+   */
+  noteManualResume(task: string, attempt: string) {
+    this._manualStops.delete(task);
+    this._resumeStarts.set(task, { attempt, at: Date.now() });
+  }
+
+  /**
+   * Граница для журнала совпадает с попыткой из снимка. Новый прогон того же
+   * тикета получает свою дату от движка.
+   */
+  journalSinceMs(task: string | number, registry: Registry): number {
+    const resume = this._resumeStarts.get(String(task));
+
+    return resume && resume.attempt === registry.ATTEMPT_ID ? resume.at : 0;
+  }
+
+  /**
+   * Подтверждение берётся из реестра движка. Ожидание и неподтверждённый запрос
+   * действуют только для попытки и запуска, к которым относилась команда.
+   */
+  manualStopStatus(task: string | number, registry: Registry, running: boolean): ManualStopStatus | null {
+    const key = String(task);
+    const stop = this._manualStops.get(key);
+    const sameOwner = stop && stop.attempt === registry.ATTEMPT_ID
+      && stop.orchStartedAt === (registry.ORCH_STARTED_AT_MS || '')
+      && (!registry.ORCH_PID || stop.orchPid === registry.ORCH_PID);
+
+    if (this._handoffs.has(key) || registry.HELD_START === '1'
+      || registry.RESULT === 'completed' || registry.RESULT === 'abandoned') {
+      return null;
+    }
+    if (registry.STOPPED_SIGNAL === '1' && registry.STALLED_HUMAN !== '1' && !running) {
+      if (sameOwner && !stop.pending) {
+        this._manualStops.delete(key);
+      }
+
+      return 'stopped';
+    }
+    if (!sameOwner) {
+      return null;
+    }
+    if (!stop.pending && running && stop.runs !== runningStageIds(registry)) {
+      return null;
+    }
+
+    return stop.pending ? 'stopping' : 'unconfirmed';
+  }
+
+  /**
    * У Stop отдельный tri-state порт с проверкой trusted attempt.
    * Признак живости из обычных карточек остаётся проекцией для интерфейса.
    */
@@ -698,6 +796,12 @@ export class FactoryStateAdapter {
     // выглядит обычным «○ стоит», как у доделанной задачи.
     const timeline = await this.readTimeline(task);
     const cleanupAction = await this.cleanupAction(task, trusted, daemonAlive);
+    const stall = await this.summaryStall({ registry, timeline, daemonAlive, trusted, task, cleanupAction });
+    const stateDir = await this.taskStateDir(task);
+    const result = trusted?.terminal || registry.RESULT || null;
+    const terminal = Boolean(trusted?.terminal) || result === 'completed' || result === 'abandoned';
+    const stop = terminal ? null : this.manualStopStatus(task, registry, daemonAlive);
+    const manualStop = stop === 'stopped' && (cleanupAction || stall) ? 'unconfirmed' : stop;
 
     return {
       task,
@@ -711,7 +815,7 @@ export class FactoryStateAdapter {
       // проекция активности. Терминальность несёт trusted attempt-ledger и его
       // RESULT (completed/abandoned/recovered/human-rewind).
       attempt: trusted?.attempt || registry.ATTEMPT_ID || null,
-      result: trusted?.terminal || registry.RESULT || null,
+      result,
       profile: trusted?.profile || registry.PROFILE || null,
       wfStatus: registry.WF_STATUS || null,
       orchPid: registry.ORCH_PID || null,
@@ -724,12 +828,12 @@ export class FactoryStateAdapter {
       stalledHuman: trusted?.bootstrapStop?.state === 'waiting' || registry.STALLED_HUMAN === '1',
       bootstrapStop: trusted?.terminal ? null : trusted?.bootstrapStop || null,
       ...(cleanupAction ? { cleanupAction } : {}),
-      stall: await this.summaryStall({ registry, timeline, daemonAlive, trusted, task, cleanupAction }),
-      // Молчание идущего хода. detectStall сюда не дотягивается по устройству: он
-      // отвечает на «почему конвейер СТОИТ», а зависший агент формально работает —
-      // демон жив, этап running, флага остановки нет. Порог не применяем, отдаём
-      // замер: решение «это уже висяк» одно на всех и живёт в настройках.
-      silence: readRunSilence({ stateDir: await this.taskStateDir(task), task, registry }),
+      stall,
+      manualStop,
+      // Возраст журнала относится только к выполняющемуся заходу. Порог живёт
+      // в настройках, а браузер и пульт получают один и тот же замер.
+      silence: daemonAlive && registry.ORCH_PID && !terminal && !stall && !manualStop
+        ? readRunSilence({ stateDir, task, registry, journalSinceMs: this.journalSinceMs(task, registry) }) : null,
       stages,
       stageMap: map,
       updatedAt: mtime,

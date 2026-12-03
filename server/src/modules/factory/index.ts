@@ -3514,7 +3514,10 @@ async function factoryModule(
     try {
       const dir = await factoryState.taskStateDir(id);
       const { registry } = await factoryState.readRegistry(id);
-      const activity = readActivity({ ...cfg, stateDir: dir, task: id, registry });
+      const running = factoryState.isDaemonAlive(registry.ORCH_PID, id);
+      const paused = !running || Boolean(factoryState.manualStopStatus(id, registry, running));
+      const journalSinceMs = factoryState.journalSinceMs(id, registry);
+      const activity = readActivity({ stateDir: dir, task: id, registry, paused, journalSinceMs });
       const live = readAgentLive({ stateDir: dir, task: id, registry });
       return { ...activity, live };
     } catch (err) { return reply.code(404).send({ error: 'not_found', message: errorMessage(err) }); }
@@ -3868,6 +3871,7 @@ async function factoryModule(
       return reply.code(409).send({ error: 'attempt_terminal', message: `попытка закрыта (${trusted.terminal}) — продолжать нечего` });
     }
     const attempt = trusted.attempt;
+    factoryState.noteManualResume(id, attempt);
     const launch = await resumeRouteAttempt(id, {
       profile: trusted.profile,
       attempt,
@@ -3892,6 +3896,26 @@ async function factoryModule(
     return { ok: true, outcome: 'launched', attempt };
   });
 
+  /**
+   * Публикует ожидание до сигнала и перечитывает состояние после ответа команды.
+   * Результат остановки подтверждает движок в реестре открытой попытки.
+   */
+  async function observeManualStop<T>(id: string, send: (accepted: (registry: Registry) => void) => Promise<T>) {
+    let finish: (() => void) | undefined;
+
+    try {
+      return await send((registry) => {
+        finish = factoryState.beginManualStop(id, registry);
+        fastify.sse?.broadcast?.('state-change', { at: Date.now(), manualStopTask: id });
+      });
+    } finally {
+      if (finish) {
+        finish();
+        fastify.sse?.broadcast?.('state-change', { at: Date.now() });
+      }
+    }
+  }
+
   // «Стоп» — ручная остановка работающего конвейера. Движок получает TERM,
   // сам гасит runner и снимает инструментацию; попытка остаётся открытой,
   // поэтому после остановки карточка показывает обычное «продолжить прогон».
@@ -3911,10 +3935,16 @@ async function factoryModule(
         return stopExpectedDarwinCleanup(id, expected, reply);
       }
 
-      const stop = await stopDarwinOrchestrator(config.factoryControlDir, id,
+      const snapshot = await factoryState.readRegistry(id).catch(() => null);
+      const stop = await observeManualStop(id, (accepted) => stopDarwinOrchestrator(config.factoryControlDir, id,
         () => factoryState.inspectTaskRuntime(ownershipPaths, id),
         async (identity) => (await runRouteDecision(config,
-          routeStopCleanupArgs(config, { ...identity, task: id }, !factoryAdmission?.isDraining()))).ok);
+          routeStopCleanupArgs(config, { ...identity, task: id }, !factoryAdmission?.isDraining()))).ok,
+        (runtime) => {
+          if (snapshot && runtime.identity?.attempt === snapshot.registry.ATTEMPT_ID) {
+            accepted(snapshot.registry);
+          }
+        }));
 
       if (!stop.ok) {
         return reply.code(409).send({ error: stop.error });
@@ -3944,17 +3974,18 @@ async function factoryModule(
     const { registry } = managed;
     const windows = process.platform === 'win32';
 
-    const stop = await stopRouteOrchestrator({
+    const stop = await observeManualStop(id, (accepted) => stopRouteOrchestrator({
       task: id,
       orchPid: Number(registry.ORCH_PID),
       isAlive: () => factoryState.isDaemonAlive(registry.ORCH_PID, id),
       exactPid: windows || request.body?.expectedMobile !== undefined || request.body?.expectedPrelude !== undefined,
+      onStopping: () => accepted(registry),
       kill: windows ? (pid) => {
         if (!factoryState.windowsOrchestrator('stop', pid, id)) {
           throw new Error('Событие остановки Windows недоступно.');
         }
       } : undefined,
-    });
+    }));
     if (!stop.ok) return reply.code(500).send({ error: 'stop_failed', message: stop.message });
     await discardRunnerHandoff(config.factoryControlDir, id);
 

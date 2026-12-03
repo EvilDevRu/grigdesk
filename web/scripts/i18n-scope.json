@@ -3447,6 +3447,11 @@
       ]
     },
     "web/src/views/PipelineView.vue": {
+      "MANUAL_STOP_LABELS[task.manualStop]": [
+        "core.pipelineManualStopping",
+        "core.pipelineManualStopped",
+        "core.pipelineManualStopUnconfirmed"
+      ],
       "action.label": [
         "core.startPipelines",
         "core.stopPipelines"

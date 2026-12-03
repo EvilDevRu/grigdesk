@@ -267,6 +267,30 @@ test('молчание ключуется задача:этап и подчин�
   assert.equal(deletes().length, 1, 'карточка BUILD удалена, а не отредактирована в решено');
 });
 
+test('Stop удаляет предупреждение о тишине и обновляет живую карточку Telegram', async (t) => {
+  const { world, watch, messages, deletes, edits } = await fixture(t);
+  const task = runningTask({ silence: { stage: 'BUILD', sec: 900, epoch: 1 } });
+
+  await watch.check();
+  world.tasks = [task];
+  await watch.check();
+
+  const warning = messages().find(({ body }) => body.text.startsWith('💤'));
+
+  assert.ok(warning);
+
+  world.tasks = [{ ...task, manualStop: 'stopping', silence: null }];
+  await watch.check();
+
+  assert.equal(deletes().length, 1);
+  assert.match(edits().at(-1)?.body.text || '', /Останавливается/u);
+
+  world.tasks = [{ ...task, manualStop: 'stopped', silence: null, daemonAlive: false }];
+  await watch.check();
+
+  assert.match(edits().at(-1)?.body.text || '', /Остановлен вручную/u);
+});
+
 test('затык даёт карточку с кнопкой восстановления по виду затыка', async (t) => {
   const { world, watch, messages } = await fixture(t);
   await watch.check();

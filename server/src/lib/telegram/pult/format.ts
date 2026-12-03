@@ -12,9 +12,12 @@
 // «Что делает агент» карточки НЕ вычисляют: правило одно на всех и живёт в
 // shared/pipeline/agentActivity.ts — там же, откуда его берут плашка конвейера и
 // чип навигации.
-import { activityFromSilence, agentActivityLabel } from '../../../../../shared/pipeline/agentActivity.ts';
-import type { AgentSilence } from '../../../../../shared/pipeline/agentActivity.ts';
+import {
+  activityFromSilence, agentActivityLabel, MANUAL_STOP_LABELS,
+} from '../../../../../shared/pipeline/agentActivity.ts';
+import type { AgentSilence, ManualStopStatus } from '../../../../../shared/pipeline/agentActivity.ts';
 import { contextFill } from '../../../../../shared/chat/chatContext.ts';
+import { translate } from '../../../../../shared/i18n/catalogs.ts';
 
 type Payload = Record<string, unknown>;
 
@@ -48,6 +51,7 @@ export interface PultTask extends Payload {
   title?: unknown;
   result?: unknown;
   daemonAlive?: unknown;
+  manualStop?: ManualStopStatus | null;
   stall?: unknown;
   quiet?: { text?: unknown } | null;
   // Замер молчания приходит из сводки движка и разбирается общим правилом:
@@ -341,6 +345,12 @@ export function taskStatusIcon(task: PultTask | null | undefined): string {
   const icons = TASK_STATUS_ICON as Record<string, string>;
 
   if (task?.stall || task?.graph?.stall) return '🛑';
+  if (task?.manualStop === 'stopping') {
+    return '⏳';
+  }
+  if (task?.manualStop) {
+    return task.manualStop === 'stopped' ? '⏸' : '🛑';
+  }
   if (task?.quiet) return '💤';
   const statusKey = String(current.status || '');
 
@@ -366,7 +376,7 @@ function currentLine(task: PultTask | null | undefined): string {
   }
   const state = (NODE_STATUS_TEXT as Record<string, string>)[String(current.status)]
     || collapseLine(current.status);
-  return `Сейчас: ${current.label || current.nodeId}${state ? ` · ${state}` : ''}`;
+  return `Сейчас: ${current.label || current.nodeId}${state && !task.manualStop ? ` · ${state}` : ''}`;
 }
 
 function progressLine(task: PultTask | null | undefined): string {
@@ -446,6 +456,7 @@ export function taskStatusCard(task: PultTask | null | undefined): string {
   const graph = task?.graph;
   const lines = [
     taskHeading(task),
+    task?.manualStop ? translate(MANUAL_STOP_LABELS[task.manualStop]) : '',
     graph?.route ? `Маршрут: ${line(graph.route, 100)}` : '',
     currentLine(task),
     progressLine(task),
@@ -466,7 +477,11 @@ export function taskStatusCard(task: PultTask | null | undefined): string {
  */
 export function liveCard(task: PultTask | null | undefined): string {
   const result = runResult(task?.result);
-  if (result) return finishedCard(task);
+
+  if (result && !task?.manualStop) {
+    return finishedCard(task);
+  }
+
   return `${taskStatusCard(task)}\n\nКарточка обновляется сама.`;
 }
 
@@ -495,7 +510,7 @@ export function liveSignature(task: PultTask | null | undefined): string {
   return [
     current.nodeId || '', current.status || '', current.done, current.total,
     String(task?.result || ''), task?.stall ? '1' : '0', task?.quiet ? '1' : '0',
-    task?.daemonAlive ? '1' : '0',
+    task?.daemonAlive ? '1' : '0', task?.manualStop || '',
   ].join('|');
 }
 

@@ -376,8 +376,8 @@
             <UiSpinner decorative /> {{ translate('core.pipelineZagruzkaNazvaniya') }}
           </template>
         </span>
-        <span class="daemon" :class="t.readOnly ? 'idle' : (t.stall ? 'stall' : (t.daemonAlive ? 'alive' : 'idle'))">
-          {{ t.readOnly ? translate('core.pipelineTolkoChtenie') : t.holdPending ? translate('core.coreSozdayotsya') : t.held ? translate('core.coreOzhidaetStarta') : t.stall ? (t.stall.kind === 'crashed' ? translate('core.pipelineOborvalas') : translate('core.pipelineVstala')) : (t.daemonAlive ? translate('core.pipelineIdet') : translate('core.pipelineStoit')) }}
+        <span class="daemon" data-role="pipeline-daemon-status" :class="pipelineStatusClass(t)">
+          {{ pipelineStatusLabel(t) }}
         </span>
         <span
           v-if="trackerTimerState(t)"
@@ -1235,7 +1235,7 @@ import {
   uiLocale,
 } from '../ui';
 import { sandboxUrl } from '../shared/sandbox.ts';
-import { agentActivityLabel, silenceReason } from '../../../shared/pipeline/agentActivity.ts';
+import { agentActivityLabel, MANUAL_STOP_LABELS, silenceReason } from '../../../shared/pipeline/agentActivity.ts';
 import { arbiterRunLabel, nodeIsArbitrated } from '../shared/arbiterRun.ts';
 import { arbiterConversationApi } from '../shared/arbiterConversationApi.ts';
 import { buildRewindNote, rewindQuestionsOf } from '../shared/rewindNote.ts';
@@ -1640,6 +1640,45 @@ onUnmounted(() => {
 const projectTasks = computed(() => (activeProject.value === 'all'
   ? tasks.value
   : tasks.value.filter((task) => task.profile === activeProject.value)));
+
+/**
+ * Шапка показывает ручную остановку отдельно от аварии. Причина сбоя
+ * при неподтверждённой остановке остаётся видна в панели этапа.
+ */
+function pipelineStatusLabel(task: PipelineViewTask): string {
+  if (task.readOnly) {
+    return translate('core.pipelineTolkoChtenie');
+  }
+  if (task.manualStop) {
+    return translate(MANUAL_STOP_LABELS[task.manualStop]);
+  }
+  if (task.holdPending) {
+    return translate('core.coreSozdayotsya');
+  }
+  if (task.held) {
+    return translate('core.coreOzhidaetStarta');
+  }
+  if (task.stall) {
+    return task.stall.kind === 'crashed' ? translate('core.pipelineOborvalas') : translate('core.pipelineVstala');
+  }
+
+  return task.daemonAlive ? translate('core.pipelineIdet') : translate('core.pipelineStoit');
+}
+
+/**
+ * Сохраняет цвет активности в шапке и отмечает неподтверждённую остановку,
+ * даже когда движок ещё не записал отдельную причину сбоя.
+ */
+function pipelineStatusClass(task: PipelineViewTask): string {
+  if (task.readOnly || task.manualStop === 'stopped') {
+    return 'idle';
+  }
+  if (task.stall || task.manualStop === 'unconfirmed') {
+    return 'stall';
+  }
+
+  return task.daemonAlive ? 'alive' : 'idle';
+}
 
 const STATUS_IDS = new Set(['all', 'running', 'waiting', 'error', 'inactive']);
 const savedStatus = localStorage.getItem('grigdesk-pipeline-status') || 'all';
@@ -3666,6 +3705,7 @@ async function stopArbiter(task: PipelineViewTask) {
 // (holdPending), старт недоступен: resume упёрся бы в частичную песочницу.
 function canResume(t: PipelineViewTask) {
   return !t.readOnly && !t.daemonAlive && !t.holdPending && !!t.attempt
+    && t.manualStop !== 'stopping'
     && t.cleanupAction?.mode !== 'stop'
     && !['completed', 'abandoned'].includes(t.result || '');
 }
@@ -3717,7 +3757,7 @@ function cardActions(t: PipelineViewTask): PipelineCardAction[] {
       className,
       role: id === 'answer' ? 'pipeline-stall-answer-open' : 'pipeline-compact-action',
       tone: ['stop', 'stopArbiter', 'down', 'close'].includes(id) ? 'danger' : 'accent',
-      disabled: pendingAction !== undefined,
+      disabled: pendingAction !== undefined || t.manualStop === 'stopping',
       loading: pendingAction === id,
       primary: false,
     });
@@ -3906,7 +3946,8 @@ function bulkCandidates(action: BulkAction, scope: BulkScope) {
   const source = scope === 'all' ? tasks.value : projectTasks.value;
   const eligible = action === 'resume' ? canResume : canStop;
 
-  return source.filter((task) => eligible(task) && !pendingCardActions.value.has(task.task));
+  return source.filter((task) => eligible(task) && task.manualStop !== 'stopping'
+    && !pendingCardActions.value.has(task.task));
 }
 
 /**

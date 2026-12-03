@@ -9,7 +9,7 @@
 ## Устройство
 
 - [Владелец (безопасность)](owner-security.md)
-- [Вотчер (lib/telegram/pult/watch.ts): обход, карточки, отмена сети и сохранение остатка при остановке](watcher.md)
+- [Вотчер (lib/telegram/pult/watch.ts): обход, ручной Stop конвейера, карточки и отмена сети](watcher.md)
 - [Гигиена текста](text-sanitization.md)
 - [Грабли, ради которых тут всё так](operational-pitfalls.md)
 - [Действия (lib/telegram/pult/actions.ts)](actions.md)

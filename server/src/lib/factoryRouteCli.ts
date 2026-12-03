@@ -935,7 +935,7 @@ function runCmd(cmd: string, args: string[], { timeout = 70000 } = {}): Promise<
  */
 export async function stopRouteOrchestrator({
   task, orchPid, isAlive, waitMs = 10000, stepMs = 300, exactPid = false,
-  run = runCmd, kill = (pid: number) => process.kill(pid, 'SIGTERM'),
+  run = runCmd, kill = (pid: number) => process.kill(pid, 'SIGTERM'), onStopping,
 }: {
   task: string | number;
   orchPid: string | number;
@@ -945,8 +945,11 @@ export async function stopRouteOrchestrator({
   stepMs?: number;
   run?: (cmd: string, args: string[]) => Promise<CmdResult>;
   kill?: (pid: number) => void;
+  onStopping?: () => void;
 }): Promise<{ ok: boolean; outcome: 'not_running' | 'stopped' | 'stop_sent'; message?: string }> {
   if (!isAlive()) return { ok: true, outcome: 'not_running' };
+
+  onStopping?.();
 
   const viaUnit = exactPid
     ? { ok: false, message: 'Остановка точного PID вместо меняющегося имени юнита.' }

@@ -42,8 +42,12 @@ missing comments means the agent received the ticket without them.
    Leave the explanation empty when returning to a command node.
    If the same environment refusal persists after rebuilding and restarting GrigDesk, Rebind runtime in the stage
    dialog lets the next execution continue this attempt on the current server distribution.
-6. Pause or stop with normal controls. A deliberate stop is not a failure and does not show a red interrupted-pipeline
-   error. After fixing a problem, Resume the same attempt while observing its stated limits.
+6. Select Stop to pause the attempt. The card shows “Stopping”, then “Stopped manually”
+   or “Could not confirm the stop”. After confirmation, use Resume on the same attempt.
+
+“Run may be stalled” appears when the current run has produced no events for a while.
+A manual stop clears the warning. When you resume, the timer starts with the new run.
+If the process exits unexpectedly, the card shows the reason for the interruption.
 
 A short route can reach a gate or show its result immediately. The card opens
 the recorded state of the same attempt.

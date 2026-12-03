@@ -12,7 +12,16 @@ export interface AgentSilence {
   sec?: unknown;
   stage?: unknown;
   tool?: unknown;
+  epoch?: number;
 }
+
+export const MANUAL_STOP_LABELS = {
+  stopping: 'core.pipelineManualStopping',
+  stopped: 'core.pipelineManualStopped',
+  unconfirmed: 'core.pipelineManualStopUnconfirmed',
+} as const;
+
+export type ManualStopStatus = keyof typeof MANUAL_STOP_LABELS;
 
 // То, что читает подпись активности. `journalAgeSec` бывает нечислом ровно тогда,
 // когда журнала нет вовсе, — это отдельное состояние, а не «ноль секунд».
@@ -27,6 +36,7 @@ export interface AgentSilenceReason {
   sec: number;
   tool: string | null;
   text: string;
+  epoch?: number;
 }
 
 /** Молчание в минутах, не меньше единицы: «0 мин» человеку ничего не говорит. */
@@ -84,13 +94,14 @@ export function agentActivityLabel(activity: AgentActivity | null | undefined): 
  * очень долго — и без этой проверки такое видно только постфактум, по сгоревшему лимиту.
  */
 export function silenceReason(
-  task: { silence?: AgentSilence | null } | null | undefined,
+  task: { silence?: AgentSilence | null; manualStop?: unknown; daemonAlive?: unknown } | null | undefined,
   window: number,
 ): AgentSilenceReason | null {
   const silence = task?.silence;
   const sec = Number(silence?.sec);
 
-  if (!window || !silence || !Number.isFinite(sec) || sec < window) {
+  if (task?.manualStop || task?.daemonAlive === false || !window || !silence || !Number.isFinite(sec)
+    || sec < window) {
     return null;
   }
 
@@ -103,5 +114,19 @@ export function silenceReason(
     sec,
     tool: named,
     text: `${stage}: молчит ${minutes(sec)} мин${tool}`,
+    ...(Number.isSafeInteger(silence.epoch) ? { epoch: silence.epoch } : {}),
   };
+}
+
+/**
+ * Ключ предупреждения отличает новый заход того же этапа, даже если наблюдатель
+ * пропустил остановку и паузу между двумя запусками. Старые серверы не отдают эпоху.
+ */
+export function silenceNoticeKey(
+  task: { task?: unknown; attempt?: unknown },
+  quiet: AgentSilenceReason,
+): string {
+  return quiet.epoch === undefined
+    ? `${task.task}:${quiet.stage}`
+    : `${task.task}:${quiet.stage}:${task.attempt ?? ''}:${quiet.epoch}`;
 }

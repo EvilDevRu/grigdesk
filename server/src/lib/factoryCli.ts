@@ -26,6 +26,7 @@ export interface RunSilence {
   stage: string;
   sec: number;
   tool: string | null;
+  epoch?: number;
 }
 
 // Живая активность прогона для карточки задачи.
@@ -130,7 +131,7 @@ const SAFE_RUN = /^[A-Za-z0-9._-]+$/;
  * Ушёл ли раннер хода. Паспорт хода — PID и STARTTIME из его meta.env: launcher берёт их
  * из /proc при старте. Номер без времени старта ничего не доказывает — после перезагрузки
  * машины он мог достаться постороннему процессу.
- * Паспорта нет (launcher ещё не дописал meta.env) — судить не о чем, ход считается живым.
+ * Go записывает META_COMPLETE после выхода раннера и использует его вместо старого паспорта.
  */
 function runnerGone(runDir: string): boolean {
   let meta = '';
@@ -139,6 +140,10 @@ function runnerGone(runDir: string): boolean {
     meta = fs.readFileSync(path.join(runDir, 'meta.env'), 'utf8');
   } catch {
     return false;
+  }
+
+  if (/^META_COMPLETE=1$/m.test(meta)) {
+    return true;
   }
 
   const pid = Number(meta.match(/^PID=(\d+)$/m)?.[1]);
@@ -156,13 +161,15 @@ function runnerGone(runDir: string): boolean {
  * Это общий путь и для Claude, и для Codex; orch.log оставлен только для старых прогонов.
  * liveOnly отбрасывает ход, чей раннер уже умер: так выглядит этап после TERM.
  */
-function activeRunArtifacts({ stateDir, task, registry = {}, liveOnly = false }: {
+function activeRunArtifacts({ stateDir, task, registry = {}, liveOnly = false, journalSinceMs = 0 }: {
   stateDir: string;
   task: string | number;
   registry?: Registry;
   liveOnly?: boolean;
+  journalSinceMs?: number;
 }): ActiveRun | null {
   if (!SAFE_TASK.test(String(task))) return null;
+  const orchStartedAt = Math.max(Number(registry.ORCH_STARTED_AT_MS) || 0, journalSinceMs);
   const candidates: ActiveRun[] = [];
   for (const [key, runId] of Object.entries(registry)) {
     if (!key.startsWith('ACTIVE_RUN_') || !runId) continue;
@@ -184,6 +191,11 @@ function activeRunArtifacts({ stateDir, task, registry = {}, liveOnly = false }:
     const eventsFile = path.join(runDir, 'events.jsonl');
     try {
       const stat = fs.statSync(eventsFile);
+
+      if (liveOnly && orchStartedAt > 0 && (stat.birthtimeMs || stat.mtimeMs) < orchStartedAt) {
+        continue;
+      }
+
       candidates.push({ stage, runDir, eventsFile, mtimeMs: stat.mtimeMs });
     } catch { /* run успел зарегистрироваться, но launcher ещё не создал журнал */ }
   }
@@ -212,17 +224,23 @@ const SILENCE_TAIL_BYTES = 32 * 1024;
  * попадает: после выключения машины и «Продолжить» возраст журнала убитого хода
  * выдавался за молчание нового, ещё не стартовавшего, — «молчит 599 мин».
  */
-export function readRunSilence({ stateDir, task, registry = {}, now = Date.now() }: {
+export function readRunSilence({ stateDir, task, registry = {}, now = Date.now(), journalSinceMs = 0 }: {
   stateDir: string;
   task: string | number;
   registry?: Registry;
   now?: number;
+  journalSinceMs?: number;
 }): RunSilence | null {
+  if (registry.STOPPED_SIGNAL === '1' || registry.STALLED_HUMAN === '1') {
+    return null;
+  }
+
   const active = activeRunArtifacts({
     stateDir,
     task,
     registry,
     liveOnly: true,
+    journalSinceMs,
   });
   if (!active) return null;
   const fileAgeSec = Math.max(0, Math.floor((now - active.mtimeMs) / 1000));
@@ -245,16 +263,25 @@ export function readRunSilence({ stateDir, task, registry = {}, now = Date.now()
     const sec = Number(ev.elapsed_time_seconds) || 0;
     if (sec >= hangingSec) { hangingSec = sec; hangingTool = ev.tool_name || null; }
   }
-  return { stage: active.stage, sec: Math.max(hangingSec, fileAgeSec), tool: hangingTool };
+  const epoch = Number(registry[`ACTIVE_EPOCH_${active.stage}`]);
+
+  return {
+    stage: active.stage,
+    sec: Math.max(hangingSec, fileAgeSec),
+    tool: hangingTool,
+    ...(Number.isSafeInteger(epoch) && epoch > 0 ? { epoch } : {}),
+  };
 }
 
 /**
  * Живая активность прогона: хвост stages.log (человекочитаемый) + свежесть журнала агента.
  */
-export function readActivity({ stateDir, task, registry }: {
+export function readActivity({ stateDir, task, registry, paused = false, journalSinceMs = 0 }: {
   stateDir: string;
   task: string | number;
   registry: Registry;
+  paused?: boolean;
+  journalSinceMs?: number;
 }): RunActivity {
   let tail: Array<{ ts: string; event: string }> = [];
   try {
@@ -267,13 +294,13 @@ export function readActivity({ stateDir, task, registry }: {
   // Старые ACTIVE_DIR/JOURNAL и orch.log нужны для уже созданных legacy-прогонов.
   let journalFresh = false;
   let journalMtimeMs: number | null = null;
-  const silence = readRunSilence({ stateDir, task, registry });
+  const silence = paused ? null : readRunSilence({ stateDir, task, registry, journalSinceMs });
 
   // На protocol v2 каждый ход обязан зарегистрировать ACTIVE_RUN, поэтому его отсутствие —
   // это «сейчас никто не пишет», а не «поищи где-нибудь ещё». Запасные пути тут только
   // навредят: orch.log остаётся от прошлого поколения и превращает штатную паузу у ворот
   // в тревожное «нет событий N мин».
-  const legacy = registry.RUN_PROTOCOL !== '2';
+  const legacy = !paused && registry.STOPPED_SIGNAL !== '1' && registry.RUN_PROTOCOL !== '2';
   const adir = legacy && (registry.ACTIVE_DIR || (registry.JOURNAL ? path.dirname(registry.JOURNAL) : ''));
   if (!silence && adir) {
     try {

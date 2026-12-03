@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
-import { mkdtemp, mkdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 
 import { readActivity, readAgentLive, readRunSilence } from '../../server/src/lib/factoryCli.ts';
 import { readProcessIdentity } from '../../server/src/lib/speech/modelJobsProcess.ts';
@@ -314,6 +315,55 @@ test('a run whose runner is gone is not read as silence', async (t) => {
   assert.equal(silence?.stage, 'SOL_BUILD');
   assert.equal(silence.sec >= 600 * 60, true);
   assert.equal(silence.tool, null);
+});
+
+test('стоп и продолжение отбрасывают старый журнал Go даже без PID и STARTTIME раннера', async (t) => {
+  const stateDir = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-resumed-silence.'));
+
+  t.after(() => rm(stateDir, { recursive: true, force: true }));
+
+  const stageDir = path.join(stateDir, 'logs', 'runs', 't45', 'BUILD');
+  const oldRun = path.join(stageDir, 'old');
+  const oldEvents = path.join(oldRun, 'events.jsonl');
+  const oldTime = new Date(Date.now() - 20 * 60 * 1000);
+  const registry = {
+    RUN_PROTOCOL: '2',
+    BUILD: 'running',
+    ACTIVE_RUN_BUILD: 'old',
+    ACTIVE_EPOCH_BUILD: '1',
+  };
+  const input = { stateDir, task: 45, registry };
+
+  await mkdir(oldRun, { recursive: true });
+  await writeFile(oldEvents, '{}\n');
+  await utimes(oldEvents, oldTime, oldTime);
+  assert.ok(readRunSilence(input)?.sec >= 1200);
+  assert.equal(readRunSilence({ ...input, registry: { ...registry, STOPPED_SIGNAL: '1' } }), null);
+
+  const journal = await stat(oldEvents);
+  const start = String(Math.floor(journal.birthtimeMs || journal.mtimeMs) + 1);
+  const resumed = { ...registry, ORCH_STARTED_AT_MS: start };
+
+  assert.equal(readRunSilence({ ...input, registry: resumed }), null);
+  assert.equal(readRunSilence({ ...input, journalSinceMs: Number(start) }), null);
+  await writeFile(path.join(oldRun, 'meta.env'), 'SOURCE=runtime\nMETA_COMPLETE=1\n');
+  assert.equal(readRunSilence(input), null);
+
+  const newRun = path.join(stageDir, 'new');
+  const newEvents = path.join(newRun, 'events.jsonl');
+
+  // Времена рождения двух файлов на диске должны различаться и при грубых метках ОС.
+  await pause(20);
+  await mkdir(newRun);
+  await writeFile(newEvents, '{}\n');
+
+  const { mtimeMs } = await stat(newEvents);
+
+  assert.deepEqual(readRunSilence({
+    ...input,
+    registry: { ...resumed, ACTIVE_RUN_BUILD: 'new', ACTIVE_EPOCH_BUILD: '2' },
+    now: mtimeMs,
+  }), { stage: 'BUILD', sec: 0, tool: null, epoch: 2 });
 });
 
 /** Хартбит Claude CLI: печатается раз в 30 секунд на КАЖДЫЙ висящий вызов. */

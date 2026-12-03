@@ -156,3 +156,19 @@ test('обычная остановка сохраняет «продолжит�
 
   assert.match(wrapper.get('.sbresume').text(), /продолжить прогон/u);
 });
+
+test('карточка показывает ручную остановку и возвращает «продолжить» после подтверждения', async (t) => {
+  const stopping = { ...HELD_TASK, held: false, daemonAlive: true, manualStop: 'stopping' };
+  const fixtures = [
+    stopping,
+    { ...stopping, task: 8602, daemonAlive: false, manualStop: 'stopped' },
+    { ...stopping, task: 8603, daemonAlive: false, manualStop: 'unconfirmed' },
+  ];
+  const { wrapper } = await mountPipeline(t, { fixtures });
+  const statuses = wrapper.findAll('[data-role="pipeline-daemon-status"]');
+
+  assert.deepEqual(statuses.map((status) => status.text()), [
+    'Останавливается', 'Остановлен вручную', 'Не удалось подтвердить остановку',
+  ]);
+  assert.equal(wrapper.findAll('.sbresume').length, 2);
+});

@@ -16,7 +16,7 @@ import { decodeLiveGraph, decodePipelineTasks, type PipelineNotice,
 import { api, failureText } from '../shared/apiClient.ts';
 import { alertUser, dismissAlert } from '../shared/alerts.ts';
 import { stripEmoji, waitingReason } from '../../../shared/pipeline/pipelineWait.ts';
-import { silenceReason } from '../../../shared/pipeline/agentActivity.ts';
+import { silenceNoticeKey, silenceReason } from '../../../shared/pipeline/agentActivity.ts';
 import {
   pipelineBadgeSummary,
   pipelineTopbarItems,
@@ -31,9 +31,11 @@ const t = localeTranslator(uiLocalePort);
 
 let started = false;
 let checking = false;
+let checkQueued = false;
 const notified = new Set<string>(); // задачи, о которых уже звонили (чтобы не звонить каждую проверку)
-const silenceNotified = new Set<string>(); // то же для молчащих ходов, ключ «задача:этап»
+const silenceNotified = new Set<string>(); // то же для молчащих заходов
 const stallNotified = new Set<string>(); // и для аварий, ключ «задача:вид:этап»
+const stopsDuringCheck = new Set<string>();
 
 export const useNotifyWatchStore = defineStore('notifyWatch', {
   // Три беды плюс обычная работа. waiting — конвейер стоит на воротах и ждёт
@@ -106,15 +108,33 @@ export const useNotifyWatchStore = defineStore('notifyWatch', {
       setInterval(() => this.check(), 120_000);
     },
     /**
-     * silent=true — первичный снимок: заполняем состояние без оповещений
-     * (иначе каждый заход в GrigDesk «оповещал» бы о давно ждущих задачах).
+     * Снимает предупреждение сразу после принятия Stop. Снимок, который уже
+     * читается, может ещё содержать замер того же захода, поэтому пропускаем его.
+     */
+    stopStarted(task: string) {
+      stopsDuringCheck.add(task);
+      this.silent = this.silent.filter((notice) => notice.task !== task);
+
+      for (const key of silenceNotified) {
+        if (key.startsWith(`${task}:`)) {
+          dismissAlert(`silence-${key}`);
+          silenceNotified.delete(key);
+        }
+      }
+    },
+    /**
+     * Первичный снимок заполняем без оповещений. Изменение во время чтения
+     * ставит ещё одну проверку, чтобы Stop успел убрать предупреждение о тишине.
      */
     async check(silent = false) {
       if (checking) {
+        checkQueued = true;
+
         return;
       }
 
       checking = true;
+      stopsDuringCheck.clear();
 
       try {
         // Порог молчания приходит вместе со списком: он общий для всех окон и лежит
@@ -124,6 +144,7 @@ export const useNotifyWatchStore = defineStore('notifyWatch', {
         const stalled: PipelineNotice[] = [];
         const stalledKeys: string[] = [];
         const silentRuns: PipelineNotice[] = [];
+        const silenceKeys = new Set<string>();
         const running: PipelineNotice[] = [];
         const observedByTask: Record<string, TaskObservation> = {};
 
@@ -162,32 +183,6 @@ export const useNotifyWatchStore = defineStore('notifyWatch', {
                 sticky: true,
                 title: messageRef(crashed ? 'core.pipelineCrashed' : 'core.pipelineStalled', { id }),
                 body: (crashed ? t.stall.hint || t.stall.title : t.stall.title) || '',
-                target: { kind: 'pipeline', taskId: id },
-              });
-            }
-          }
-
-          const q = silenceReason(t, silenceWindow!);
-
-          if (q) {
-            silentRuns.push({
-              task: id,
-              taskTitle,
-              stage: q.stage,
-              text: q.text,
-            });
-            // Звоним на переходе и отдельно по каждому этапу: следующий узел, зависший
-            // так же, — это новая беда, а не продолжение старой.
-            const key = `${id}:${q.stage}`;
-
-            if (!silenceNotified.has(key) && !silent) {
-              alertUser({
-                id: `silence-${key}`,
-                scope: `task:${id}`,
-                tone: 'warning',
-                sticky: true,
-                title: messageRef('core.runStalled', { id }),
-                body: q.text,
                 target: { kind: 'pipeline', taskId: id },
               });
             }
@@ -250,6 +245,39 @@ export const useNotifyWatchStore = defineStore('notifyWatch', {
             });
           }
         }
+        // Замер обрабатываем после сетевых чтений графов: за это время сервер мог
+        // принять Stop, и его событие уже отменило предупреждение из старого снимка.
+        for (const task of tasks || []) {
+          const id = String(task.task);
+          const quiet = stopsDuringCheck.has(id) ? null : silenceReason(task, silenceWindow!);
+
+          if (!quiet) {
+            continue;
+          }
+
+          const key = silenceNoticeKey(task, quiet);
+
+          silenceKeys.add(key);
+          silentRuns.push({
+            task: id,
+            taskTitle: String(task.title || '').trim(),
+            stage: quiet.stage,
+            text: quiet.text,
+          });
+
+          if (!silenceNotified.has(key) && !silent) {
+            alertUser({
+              id: `silence-${key}`,
+              scope: `task:${id}`,
+              tone: 'warning',
+              sticky: true,
+              title: messageRef('core.runStalled', { id }),
+              body: quiet.text,
+              target: { kind: 'pipeline', taskId: id },
+            });
+          }
+        }
+
         // Право на звонок возвращается, как только задача ушла с ворот.
         const waitingIds = new Set(waiting.map((entry) => entry.task));
 
@@ -262,8 +290,6 @@ export const useNotifyWatchStore = defineStore('notifyWatch', {
         notified.clear();
         waiting.forEach((w) => notified.add(w.task));
         // Тем же порядком по молчанию: заговорил — забыли, замолчит снова — позвоним.
-        const silenceKeys = new Set(silentRuns.map((entry) => `${entry.task}:${entry.stage}`));
-
         for (const key of silenceNotified) {
           if (!silenceKeys.has(key)) {
             dismissAlert(`silence-${key}`);
@@ -271,7 +297,7 @@ export const useNotifyWatchStore = defineStore('notifyWatch', {
         }
 
         silenceNotified.clear();
-        silentRuns.forEach((x) => silenceNotified.add(`${x.task}:${x.stage}`));
+        silenceKeys.forEach((key) => silenceNotified.add(key));
         // И по авариям: прогон продолжили — забыли, оборвался снова — позвоним снова.
         for (const key of stallNotified) {
           if (!stalledKeys.includes(key)) {
@@ -313,7 +339,14 @@ export const useNotifyWatchStore = defineStore('notifyWatch', {
         this.error = failureText(error) || t('core.coreKonveyerNedostupen');
         markSandboxPipelineSnapshotError(this.error);
       }
-      finally { checking = false; }
+      finally {
+        checking = false;
+
+        if (checkQueued) {
+          checkQueued = false;
+          void this.check();
+        }
+      }
     },
   },
 });

@@ -4,7 +4,9 @@ import { localeTranslator } from '../../../shared/i18n/catalogs.ts';
 import { uiLocalePort } from './uiLocalePort.ts';
 import { isRecord } from '../../../shared/lib/objects.ts';
 import type { StallPresentation } from '../../../shared/pipeline/stallPresentation.ts';
-import type { AgentSilence } from '../../../shared/pipeline/agentActivity.ts';
+import {
+  MANUAL_STOP_LABELS, type AgentSilence, type ManualStopStatus,
+} from '../../../shared/pipeline/agentActivity.ts';
 import type { PipelineGraph } from '../../../shared/pipeline/pipelineWait.ts';
 import type { ArbiterConversationSummary } from '../../../shared/pipeline/arbiterConversation.ts';
 import type { FactoryCleanupAction } from '../../../shared/runtime/factoryOwnership.ts';
@@ -28,6 +30,7 @@ export interface PipelineTask extends Record<string, unknown> {
   held?: boolean;
   holdPending?: boolean;
   result?: string | null;
+  manualStop?: ManualStopStatus | null;
   silence?: AgentSilence | null;
   stall?: {
     kind: string;
@@ -96,6 +99,8 @@ function isPipelineTask(value: unknown): value is PipelineTask {
     && (value.holdPending == null || typeof value.holdPending === 'boolean')
     && (value.attempt == null || ['string', 'number'].includes(typeof value.attempt))
     && (value.result == null || typeof value.result === 'string')
+    && (value.manualStop == null || typeof value.manualStop === 'string'
+      && Object.hasOwn(MANUAL_STOP_LABELS, value.manualStop))
     && (value.silence == null || isRecord(value.silence))
     && (value.stall == null || (isRecord(value.stall)
       && typeof value.stall.kind === 'string' && typeof value.stall.title === 'string'

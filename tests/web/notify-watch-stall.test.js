@@ -42,6 +42,8 @@ async function makeWatch(t) {
     notifications: [],
     dismissed: [],
     failTasks: false,
+    silenceWindow: 0,
+    pauseGraph: null,
   };
   globalThis.__notifyWatchHarness = harness;
   t.after(() => { delete globalThis.__notifyWatchHarness; });
@@ -54,8 +56,11 @@ async function makeWatch(t) {
         '  async get(url) {',
         '    const harness = globalThis.__notifyWatchHarness;',
         '    if (harness.failTasks && url === "/api/tasks?sources=1") throw new Error("нет сети");',
-        '    if (url === "/api/tasks?sources=1") return { tasks: harness.tasks, silenceWindow: 0 };',
+        '    if (url === "/api/tasks?sources=1") {',
+        '      return { tasks: harness.tasks, silenceWindow: harness.silenceWindow };',
+        '    }',
         '    const taskId = url.match(/^\\/api\\/tasks\\/(\\d+)\\/graph$/)?.[1];',
+        '    if (taskId && harness.pauseGraph) await harness.pauseGraph();',
         '    if (taskId && harness.graphs[taskId]) return harness.graphs[taskId];',
         '    return { nodes: {}, pos: {}, keys: {}, statuses: {} };',
         '  },',
@@ -216,6 +221,63 @@ test('снятая авария гасит оповещение', async (t) => {
   }];
   await store.check();
   assert.deepEqual(harness.dismissed, ['stall-8324:crashed:']);
+});
+
+test('Stop снимает предупреждение о тишине, а другой заход того же этапа получает своё', async (t) => {
+  const { store, harness } = await makeWatch(t);
+  const running = {
+    task: 7,
+    attempt: 'a_demo',
+    daemonAlive: true,
+    silence: { stage: 'BUILD', epoch: 1, sec: 900 },
+  };
+
+  harness.silenceWindow = 900;
+  harness.tasks = [running];
+  await store.check();
+
+  assert.equal(harness.notifications[0].tag, 'silence-7:BUILD:a_demo:1');
+  assert.match(resolveLocaleText(harness.notifications[0].title), /Возможно, ход завис/u);
+
+  harness.tasks = [{ ...running, manualStop: 'stopping' }];
+  await store.check();
+
+  assert.equal(store.silent.length, 0);
+  assert.deepEqual(harness.dismissed, ['silence-7:BUILD:a_demo:1']);
+
+  harness.tasks = [{ ...running, silence: { ...running.silence, epoch: 2 } }];
+  await store.check();
+  harness.tasks = [{ ...running, silence: { ...running.silence, epoch: 3 } }];
+  await store.check();
+
+  assert.deepEqual(harness.notifications.map((notice) => notice.tag), [
+    'silence-7:BUILD:a_demo:1', 'silence-7:BUILD:a_demo:2', 'silence-7:BUILD:a_demo:3',
+  ]);
+  assert.deepEqual(harness.dismissed, ['silence-7:BUILD:a_demo:1', 'silence-7:BUILD:a_demo:2']);
+});
+
+test('Stop блокирует предупреждение из уже прочитанного снимка', async (t) => {
+  const { store, harness } = await makeWatch(t);
+  const graphRequested = Promise.withResolvers();
+  const graphResponse = Promise.withResolvers();
+
+  harness.silenceWindow = 900;
+  harness.tasks = [{ task: 7, daemonAlive: true, silence: { stage: 'BUILD', epoch: 1, sec: 901 } }];
+  harness.pauseGraph = () => {
+    graphRequested.resolve();
+
+    return graphResponse.promise;
+  };
+
+  const previous = store.check();
+
+  await graphRequested.promise;
+  store.stopStarted('7');
+  graphResponse.resolve();
+  await previous;
+
+  assert.equal(store.silent.length, 0);
+  assert.equal(harness.notifications.length, 0);
 });
 
 /**

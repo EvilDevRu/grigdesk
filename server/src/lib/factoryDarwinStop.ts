@@ -45,7 +45,8 @@ async function finishStop(runtime: DarwinTaskRuntime, inspect: () => Promise<Dar
  * Ошибка проверки в любой точке означает отказ без успешного ACK.
  */
 export async function stopDarwinOrchestrator(controlRoot: string, task: string,
-  inspect: () => Promise<DarwinTaskRuntime>, finalize: FinishStop): Promise<StopResult> {
+  inspect: () => Promise<DarwinTaskRuntime>, finalize: FinishStop,
+  onStopping?: (runtime: DarwinTaskRuntime) => void): Promise<StopResult> {
   const signal = AbortSignal.timeout(12000);
 
   try {
@@ -75,6 +76,7 @@ export async function stopDarwinOrchestrator(controlRoot: string, task: string,
       return unknown;
     }
 
+    onStopping?.(bound);
     await signalDarwinBuildMember(bound.launch.process, 'TERM', signal);
 
     while (!signal.aborted) {
