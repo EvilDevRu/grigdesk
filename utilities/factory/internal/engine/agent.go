@@ -302,6 +302,8 @@ func (e execution) loopRole(node string) string {
 	return ""
 }
 
+// commitAgent записывает результат агентского узла через квитанцию перехода.
+// Причина хостового исчерпания сохраняется вместе с результатом для повторной проекции.
 func (e execution) commitAgent(
 	ctx context.Context, cursor state.StageSnapshot, key string,
 	result runner.DispatchResult, visit commandVisit, reason string,
@@ -309,6 +311,7 @@ func (e execution) commitAgent(
 	code, verdict := result.Terminal.Result, result.Terminal.Verdict
 	if result.Classification == "exhausted" {
 		code = "exhausted"
+		reason = exhaustedReason(result)
 	}
 	if code == "" {
 		return cursor, 78, fmt.Errorf("терминал агента не принят")
@@ -339,6 +342,28 @@ func (e execution) commitAgent(
 		return cursor, 78, err
 	}
 	return e.replay(ctx, guard)
+}
+
+// exhaustedReason переносит в durable результат последний класс до замены на exhausted.
+// Счётчик отражает реальные запуски, потратившие бюджет отсутствующих результатов.
+func exhaustedReason(result runner.DispatchResult) string {
+	suffix := "последний — " + result.ExhaustedBy
+	if result.NoResultAttempts == 0 {
+		return state.ExhaustedReasonPrefix + suffix
+	}
+
+	count := result.NoResultAttempts
+	unit := "заходов"
+	if count%100 < 11 || count%100 > 14 {
+		switch count % 10 {
+		case 1:
+			unit = "заход"
+		case 2, 3, 4:
+			unit = "захода"
+		}
+	}
+
+	return fmt.Sprintf("%s%d %s без результата, %s", state.ExhaustedReasonPrefix, count, unit, suffix)
 }
 
 func environmentValue(env []string, name string) string {

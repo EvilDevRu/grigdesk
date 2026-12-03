@@ -59,8 +59,10 @@ type Candidate struct {
 
 type DispatchResult struct {
 	Outcome
-	Run      state.RunIdentity
-	Provider string
+	Run              state.RunIdentity
+	Provider         string
+	ExhaustedBy      string
+	NoResultAttempts int
 }
 
 func Providers() []string {
@@ -264,11 +266,13 @@ func Dispatch(ctx context.Context, input DispatchRequest) (DispatchResult, error
 		}
 		switch {
 		case outcome.Classification == "no_result":
-			if noResults[provider] >= input.NoResultRetries {
+			noResults[provider]++
+			if noResults[provider] > input.NoResultRetries {
+				last.ExhaustedBy = outcome.Classification
+				last.NoResultAttempts = noResults[provider]
 				last.Classification = "exhausted"
 				return last, nil
 			}
-			noResults[provider]++
 		case policyAllowsSwitch("started", outcome.Classification, true):
 			position++
 		default:
@@ -291,6 +295,7 @@ func Dispatch(ctx context.Context, input DispatchRequest) (DispatchResult, error
 		return last, fmt.Errorf("%s: %w", preflightFailureMarker(1, unavailable, nil), resolveErr)
 	}
 	if last.Provider != "" {
+		last.ExhaustedBy = last.Classification
 		last.Classification = "exhausted"
 		return last, nil
 	}

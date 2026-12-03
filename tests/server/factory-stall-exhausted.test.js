@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -13,6 +14,7 @@ import { FactoryStateAdapter } from '../../server/src/adapters/factoryState.ts';
 // результат»). Вид остановки при этом остаётся `human`, а исход — `exhausted`.
 test('сводка исчерпанной остановки не предлагает арбитра и называет исход', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-stall-exhausted-'));
+
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const attempt = 'a_0e20a3fdcaca6f2bdc2ede03470c9ee4';
@@ -53,4 +55,111 @@ test('сводка исчерпанной остановки не предлаг
   assert.equal(stall.outcome, 'exhausted');
   assert.equal(stall.comment, reason);
   assert.equal(stall.arbitrable, false, 'без вердикта арбитру разбирать нечего');
+});
+
+// Проверяем текущее событие без проекции, включая остановки прежней сборки Go.
+// Сводка и граф связывают остановку с узлом по подтверждённому хэшу.
+test('сводка и граф находят исчерпание в текущем событии без вердикта', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-exhausted-head-'));
+
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const task = '49';
+  const attempt = 'a_' + '1'.repeat(32);
+  const controlDir = path.join(root, 'control');
+  const results = path.join(controlDir, 'protocol-v2/tasks', 't49', 'attempts', attempt, 'stage-results');
+  const adapter = new FactoryStateAdapter({
+    stateDir: root,
+    profilesDir: root,
+    controlDir,
+  });
+  const identity = {
+    taskId: task,
+    attemptId: attempt,
+    profile: 'demo',
+    route: 'loop',
+    catalogHash: 'a'.repeat(64),
+    routeHash: 'b'.repeat(64),
+  };
+  const reason = 'исчерпан бюджет повторов: 2 захода без результата, последний — no_result';
+  const at = '2026-12-03T15:13:37Z';
+  const registry = {
+    CATALOG_PROTOCOL: 'route-v2',
+    PROFILE: 'demo',
+    ROUTE: 'loop',
+    STALLED_HUMAN: '1',
+    ASTRA_BUILD: 'exhausted',
+    ASTRA_REVIEW: 'failed',
+  };
+
+  await mkdir(results, { recursive: true, mode: 0o700 });
+
+  adapter.readRegistry = async () => ({ registry, mtime: 0 });
+  adapter.routeDef = async () => ({
+    pos: { astra_build: [0, 0], astra_review: [1, 0] },
+    keys: { astra_build: 'ASTRA_BUILD', astra_review: 'ASTRA_REVIEW' },
+    runnerKeys: {},
+    optional: [],
+    nodes: {},
+  });
+
+  for (const comment of [reason, null]) {
+    const raw = JSON.stringify({
+      ...identity,
+      schema: 1,
+      protocolVersion: 2,
+      sequence: 8,
+      previousEventHash: 'c'.repeat(64),
+      kind: 'commit',
+      node: 'astra_build',
+      outcome: 'exhausted',
+      action: { stop: 'human' },
+      reason: comment,
+      at,
+    });
+    const headEventHash = createHash('sha256').update(raw).digest('hex');
+    const file = path.join(results, `event.${'0'.repeat(19)}8.${headEventHash}.json`);
+    const input = {
+      registry,
+      timeline: [],
+      daemonAlive: false,
+      task,
+      trusted: {
+        ...identity,
+        task,
+        attempt,
+        cursor: { state: 'stopped', stop: 'human' },
+        stageIdentity: { sequence: 8, headEventHash },
+      },
+    };
+
+    await writeFile(file, raw, { mode: 0o600 });
+    adapter.readTrustedAttempt = async () => input.trusted;
+
+    const stall = await adapter.summaryStall(input);
+    const graph = await adapter.getTaskGraph(task);
+
+    assert.equal(stall.node, 'astra_build');
+    assert.equal(stall.stage, 'ASTRA_BUILD');
+    assert.equal(stall.outcome, 'exhausted');
+    assert.equal(stall.arbitrable, false);
+    assert.equal(stall.comment, comment);
+    assert.equal(stall.since, at);
+    assert.equal(graph.stall.node, stall.node);
+    assert.equal(graph.stall.title, stall.title);
+    assert.equal(graph.statuses.astra_build, 'stall');
+
+    if (comment) {
+      assert.equal(stall.presentation.attempts, 2);
+      assert.match(stall.title, /кодом 0 без принятого stage-result/);
+      assert.match(stall.hint, /Верните конвейер на этот этап/);
+    }
+
+    await writeFile(file, raw + ' ');
+
+    const untrusted = await adapter.summaryStall(input);
+
+    assert.equal(untrusted.node, null);
+    assert.equal(untrusted.outcome, undefined);
+  }
 });

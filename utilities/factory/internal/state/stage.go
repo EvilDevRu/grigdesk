@@ -331,6 +331,11 @@ func validCommitReason(event record, outcome string) bool {
 		return true
 	}
 	reason := stringField(event, "reason")
+	if outcome == "exhausted" {
+		detail, ok := strings.CutPrefix(reason, ExhaustedReasonPrefix)
+		return ok && strings.TrimSpace(detail) != "" && validReason(reason) &&
+			!strings.ContainsAny(reason, "\n\u2028\u2029")
+	}
 	if outcome == "failed" {
 		diagnostic, evidenceRejection := strings.CutPrefix(reason, EvidenceRejectionPrefix)
 		return evidenceRejection && validReason(reason) && !strings.ContainsRune(reason, '\n') &&

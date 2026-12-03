@@ -35,6 +35,7 @@ import { stallIsArbitrable } from '../lib/factoryArbiter.ts';
 import {
   readFactoryAttemptLedger,
   readFactoryOrphanLedger,
+  readFactoryStageEventsNewestFirst,
   verifyFactoryAttemptEnvironment,
 } from '../lib/factoryAttemptLedger.ts';
 import {
@@ -55,6 +56,29 @@ type Registry = Record<string, string>;
 
 // Доверенный журнал попытки: единственный источник executable identity.
 type TrustedAttempt = Awaited<ReturnType<typeof readFactoryAttemptLedger>>;
+
+/**
+ * Исчерпание принадлежит текущему head, даже когда движок не записал строку остановки.
+ * Предыдущие события и вердикты не описывают результат после возврата курсора.
+ */
+async function readExhaustedStop(controlDir: string | null, trusted: TrustedAttempt | null) {
+  if (!controlDir || trusted?.cursor?.state !== 'stopped' || trusted.cursor.stop !== 'human'
+    || !trusted.stageIdentity || trusted.terminal) {
+    return null;
+  }
+
+  try {
+    for await (const event of readFactoryStageEventsNewestFirst(controlDir, trusted)) {
+      return event.kind === 'commit' && event.outcome === 'exhausted' && event.action?.stop === 'human'
+        ? event
+        : null;
+    }
+  } catch {
+    // При недоступном head остаётся прежняя диагностика по журналу этапов.
+  }
+
+  return null;
+}
 
 // Форма схемы задачи. Узлы, чей провал ведёт маршрут вперёд, есть только у
 // закреплённого бандла — у legacy-графа профиля их нет вовсе.
@@ -735,30 +759,40 @@ export class FactoryStateAdapter {
       return bootstrap;
     }
 
+    const exhausted = cleanupAction ? null : await readExhaustedStop(this.controlDir, trusted);
+    const graph = exhausted ? await this.routeDef(registry).catch(() => null) : null;
     const stall = await enrichRunnerStall({
       stateDir: this.stateDir,
       task,
       registry,
       timeline,
       attempt: trusted?.attempt,
-      stall: detectStall({ registry, timeline, daemonAlive, cleanupAction }),
+      stall: detectStall({
+        registry,
+        timeline,
+        daemonAlive,
+        cleanupAction,
+        exhausted: exhausted && {
+          stage: graph?.keys[exhausted.node] || exhausted.node.toUpperCase(),
+          reason: exhausted.reason,
+          at: exhausted.at,
+        },
+      }),
     });
     if (!stall || trusted?.cursor?.state !== 'stopped') return stall;
 
-    const verdicts = await readNodeVerdicts({
+    const verdicts = exhausted ? {} : await readNodeVerdicts({
       controlDir: this.controlDir ?? undefined,
       task,
       attempt: trusted.attempt,
     });
     const stopVerdict = stopVerdictOf(verdicts, trusted.cursor.stop);
+
     return {
       ...stall,
-      // Узел остановки нужен и в СВОДКЕ, а не только в графе: по нему автоматический
-      // арбитр отличает «эту остановку я уже отдал человеку» от «маршрут встал в другом
-      // месте». Полного `stallNodeId` здесь нет по цене — он требует определения схемы, —
-      // но вердикт остановки уже прочитан строкой выше, и узел лежит прямо в нём.
-      node: stopVerdict?.node || null,
-      arbitrable: stallIsArbitrable(trusted.cursor.stop, stopVerdict, {
+      // Узел нужен сводке и арбитру: head называет исчерпание, а вердикт — развилку агента.
+      node: exhausted?.node || stopVerdict?.node || null,
+      arbitrable: !exhausted && stallIsArbitrable(trusted.cursor.stop, stopVerdict, {
         loop: registry.LOOP_MODE === '1',
       }),
       arbiter: this.arbiterCards?.read(task, trusted.attempt) || null,
@@ -867,6 +901,7 @@ export class FactoryStateAdapter {
     const bootstrap = trusted?.terminal || cleanupAction ? null : bootstrapStall(
       trusted?.bootstrapStop, registry.BOOTSTRAP_ENV_ERROR,
     );
+    const exhausted = cleanupAction || bootstrap ? null : await readExhaustedStop(this.controlDir, trusted);
     const timeline = parseStagesLog(stageLog);
     const detectedStall = bootstrap || await enrichRunnerStall({
       stateDir: this.stateDir,
@@ -879,6 +914,11 @@ export class FactoryStateAdapter {
         timeline,
         daemonAlive: alive,
         cleanupAction,
+        exhausted: exhausted && {
+          stage: def.keys[exhausted.node] || exhausted.node.toUpperCase(),
+          reason: exhausted.reason,
+          at: exhausted.at,
+        },
       }),
     });
 
@@ -891,13 +931,15 @@ export class FactoryStateAdapter {
     // Имя узла остановки берём у журнала, когда строка журнала его не назвала: старые
     // записи движка писали остановку без узла, и подсвечивать на схеме было нечего.
     const cleanupNode = cleanupAction ? trusted?.cursor?.node || bootstrapNode : null;
-    const stallNode = cleanupNode || (bootstrap ? bootstrapNode : null) || stallNodeId(def, statuses, detectedStall?.stage)
+    const exhaustedNode = exhausted && Object.hasOwn(def.pos, exhausted.node) ? exhausted.node : null;
+    const stallNode = cleanupNode || (bootstrap ? bootstrapNode : null) || exhaustedNode
+      || stallNodeId(def, statuses, detectedStall?.stage)
       || (stopVerdict && def.pos[stopVerdict.node] !== undefined ? stopVerdict.node : null);
 
     // Берётся ли за неё арбитр — решает ОДНО правило, общее с его собственным гейтом.
     // Кнопка, за которой стоит отказ, хуже отсутствующей кнопки: остановка `human` без
     // вердикта (исчерпанный бюджет повторов) арбитру не предлагается.
-    const arbitrable = Boolean(cursorStop) && stallIsArbitrable(cursorStop, stopVerdict, {
+    const arbitrable = Boolean(cursorStop) && !exhausted && stallIsArbitrable(cursorStop, stopVerdict, {
       loop: registry.LOOP_MODE === '1',
     });
 

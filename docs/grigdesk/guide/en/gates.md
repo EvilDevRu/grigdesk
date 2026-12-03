@@ -28,6 +28,10 @@ If a profile check rejects an agent's submission, its reason appears in the stop
 and stage log. Review the reason and use Go here to return to the node. If you press
 Stop while the check itself is running, Resume run starts that node again.
 
+When retries run out without a submission, the card shows the stage and the saved reason.
+For new attempts, it shows how many launches exited with code 0 without an accepted
+`stage-result`. Return to that stage and instruct the agent to submit its result.
+
 The node Log shows a reason for each launch. Claude, Codex, DeepSeek, GLM and Kimi support reason recognition.
 Quota failures show an exhausted-quota message or provider explanation; GLM distinguishes insufficient balance or package.
 The same reason appears in stop analysis. Wait for quota recovery or select an available executor before retrying.

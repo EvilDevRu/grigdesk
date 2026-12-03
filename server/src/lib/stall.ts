@@ -62,6 +62,11 @@ function presentation(
 // Она же — единственный признак этой остановки в журналах, написанных до 22.09.2026:
 // движок дописывал причину в строку остановки не всегда, а комментарий писал всегда.
 const EXHAUSTED_COMMENT = 'исчерпан бюджет повторов';
+const EXHAUSTED_FAILURE_KEYS = new Map([
+  ['no_result', 'core.runnerFailureMissingStageResult'],
+  ['limited', 'core.runnerFailureLimitExhausted'],
+  ['provider_unavailable', 'core.runnerFailureProviderUnavailable'],
+]);
 
 /**
  * Причина остановки, у которой нет вердикта агента: узел исчерпал бюджет заходов, и ни один
@@ -85,26 +90,34 @@ function exhaustedCause(stage: string | null, reason: string | null): HaltMatch 
     .replace(/^раннер не зафиксировал результат$/, '')
     .trim();
   const failure = rawDetail.match(/последний — (.+)$/u)?.[1];
-  const lastFailure = failure ? stallFailureLabel(failure) : undefined;
+  const failureKey = failure && EXHAUSTED_FAILURE_KEYS.get(failure);
+  const lastFailure = failureKey ? translate(failureKey) : failure ? stallFailureLabel(failure) : undefined;
   const detail = failure ? rawDetail.replace(/последний — .+$/u, () => `последний — ${lastFailure}`)
     : rawDetail;
   const attempts = rawDetail.match(/(\d+) заход(?:а|ов)? без результата/u)?.[1];
+  const missingResult = failure === 'no_result';
+  const returnToNode = translate('core.runnerFailureReturnForStageResult');
+  const genericHint = 'агент не успел отчитаться в лимит этапа или лежал провайдер; если черновик хода'
+    + ' (.checkpoint.md) записан, он передаётся следующему заходу; «продолжить прогон»'
+    + ' переиграет узел; при повторных таймаутах подними класс времени этапа в профиле';
+  const genericAction = 'Продолжите прогон; при повторных таймаутах увеличьте время этапа в профиле.';
+  const cause = missingResult
+    ? lastFailure
+    : 'Агент мог исчерпать время этапа или столкнуться с отказом провайдера.';
 
   return {
     stage,
     stop: 'human',
     outcome: 'exhausted',
     title: `${named}раннер не получил результат — ${detail || EXHAUSTED_COMMENT}`,
-    hint: 'агент не успел отчитаться в лимит этапа или лежал провайдер; если черновик хода'
-      + ' (.checkpoint.md) записан, он передаётся следующему заходу; «продолжить прогон»'
-      + ' переиграет узел; при повторных таймаутах подними класс времени этапа в профиле',
+    hint: missingResult ? returnToNode : genericHint,
     presentation: {
       ...presentation(
         'агент не вернул результат',
         detail || 'Бюджет заходов исчерпан, результат узла не получен.',
-        'Продолжите прогон; при повторных таймаутах увеличьте время этапа в профиле.',
+        missingResult ? returnToNode : genericAction,
         {
-          cause: 'Агент мог исчерпать время этапа или столкнуться с отказом провайдера.',
+          cause,
           retained: 'Если черновик хода записан, он сохраняется и передаётся следующему заходу.',
         },
       ),
@@ -135,6 +148,11 @@ export interface StallInput {
   logText?: string;
   daemonAlive: boolean;
   cleanupAction?: FactoryCleanupAction | null;
+  exhausted?: {
+    stage: string;
+    reason: string | null;
+    at: string;
+  } | null;
 }
 
 // Ответ классификатора. `kind` отделяет объявленную остановку от молчаливого обрыва.
@@ -589,7 +607,7 @@ const AFTER_FINISH = /^(?:route:\s+)?(?:отложено находок: |выг
  * null — конвейер не стоит: идёт, доделан или ждёт решения на воротах.
  */
 export function detectStall(
-  { registry = {}, timeline, logText, daemonAlive, cleanupAction }: StallInput,
+  { registry = {}, timeline, logText, daemonAlive, cleanupAction, exhausted }: StallInput,
 ): StallInfo | null {
   if (cleanupAction) {
     const title = 'Очистка остановки ещё не подтверждена';
@@ -611,7 +629,7 @@ export function detectStall(
   }
 
   const events = timeline || (logText ? parseStagesLog(logText) : []);
-  const stalled = registry.STALLED_HUMAN === '1';
+  const stalled = Boolean(exhausted) || registry.STALLED_HUMAN === '1';
 
   // Демон жив — конвейер работает или стоит на воротах (у ворот своя кнопка, это не затык).
   if (daemonAlive && !stalled) return null;
@@ -653,6 +671,23 @@ export function detectStall(
     }
   }
   found ??= fallback;
+
+  if (exhausted) {
+    const { stage, at } = exhausted;
+    const reason = typeof exhausted.reason === 'string'
+      && exhausted.reason.startsWith(EXHAUSTED_COMMENT + ': ') ? exhausted.reason : null;
+    const sameStageLog = found?.outcome === 'exhausted' && found.stage === stage ? found : null;
+    const cause = reason || !sameStageLog ? exhaustedCause(stage, reason) : sameStageLog;
+
+    return {
+      kind: 'human',
+      ...cause,
+      fails: null,
+      comment: reason || (sameStageLog ? registry[`${stage}_COMMENT`] || null : null),
+      detail: reason || sameStageLog?.detail || null,
+      since: at,
+    };
+  }
 
   if (stalled) {
     // Пауза у ворот — НЕ затык: «у ворот своя кнопка» (жёлтая плашка «ждёт тебя»

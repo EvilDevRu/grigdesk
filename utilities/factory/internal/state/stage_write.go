@@ -23,6 +23,7 @@ type StageCommit struct {
 type stagePublisher func(*os.Root, string, []byte, fsMode, bool) error
 
 const EvidenceRejectionPrefix = "сторож отверг сдачу — "
+const ExhaustedReasonPrefix = "исчерпан бюджет повторов: "
 
 // EvidenceRejectionReason сохраняет диагноз для replay и однострочного журнала.
 // Управляющие символы заменяются, а длина ограничивается форматом stage ledger.
