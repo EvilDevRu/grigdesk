@@ -84,6 +84,30 @@ function labels(rows) {
   ]);
 }
 
+test('копии из сохранённой истории дают одну строку на id, в том числе после обновления кэша', () => {
+  const projector = createChatTimelineProjector();
+  const newer = {
+    ...clarification,
+    receipt: { acceptedAt: 40, state: 'forwarded', revision: 2 },
+  };
+  const separate = { ...newer, messageId: 'question-two', sequence: 4 };
+  const final = { ...answer, finalAssistantMessageId: answer.assistantMessageId, steps };
+  const messages = [parent, clarification, answer, newer, separate, final];
+
+  for (let pass = 0; pass < 2; pass += 1) {
+    const rows = projector.project(messages, [], false, null);
+    const questions = rows.filter((row) => row.message.kind === 'in-turn');
+    const replies = rows.filter((row) => row.message.assistantMessageId === answer.assistantMessageId);
+
+    assert.deepEqual(questions.map((row) => row.message.messageId), ['question-one', 'question-two']);
+    assert.equal(questions[0].message.receipt.state, 'forwarded');
+    assert.equal(replies.length, 1);
+    assert.equal(replies[0].message.finalAssistantMessageId, answer.assistantMessageId);
+    assert.equal(replies[0].index, 5);
+    assert.equal(new Set(rows.map((row) => row.key)).size, rows.length);
+  }
+});
+
 test('старт, действия и реплики образуют одну хронологию активного хода', () => {
   const messages = [parent, reply, clarification, answer];
   const snapshot = JSON.stringify({

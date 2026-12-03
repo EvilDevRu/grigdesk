@@ -1,3 +1,5 @@
+import { mergeTurnJournalCopies, turnJournalMessageKey }
+  from '../../../../shared/chat/chatMessageIdentity.ts';
 import type { ChatMessage } from '../../shared/chatContracts.ts';
 import { startChatPerformance } from '../../shared/chatPerformance.ts';
 import type { ChatInTurnRun } from '../../stores/chatInTurn.ts';
@@ -299,6 +301,7 @@ function projectTimeline(
 ): ChatTimelineRow[] {
   const rows = messages.map((message, index) => messageRow(message, index, offset));
   const turns = new Map<string, TimelineTurn>();
+  const journalRows = new Map<string, ChatTimelineRow>();
   const activeKey = sending ? (activeRunId || (run?.active ? run.runId : 'live')) : '';
 
   for (const row of rows) {
@@ -316,10 +319,27 @@ function projectTimeline(
       anchor: row.index,
     };
 
-    turn.messages.push(row);
+    const journalKey = turnJournalMessageKey(row.message);
+    const previous = journalKey ? journalRows.get(journalKey) : undefined;
+    let visible = row;
 
-    if (row.steps.length) {
-      turn.steps = row.steps;
+    if (previous) {
+      // Старые снимки могут содержать копии с разными ревизиями и полями финала.
+      // Сохраняем позицию реплики в группе, индекс берём из последней записи.
+      const message = mergeTurnJournalCopies(previous.message, row.message);
+
+      Object.assign(previous, messageRow(message, row.index, offset));
+      visible = previous;
+    } else {
+      turn.messages.push(row);
+
+      if (journalKey) {
+        journalRows.set(journalKey, row);
+      }
+    }
+
+    if (visible.steps.length) {
+      turn.steps = visible.steps;
     }
 
     turns.set(key, turn);

@@ -134,8 +134,8 @@ New answer blocks preserve earlier replies and steering messages in their order.
 In a long turn, the hidden-step count stays at the start of the feed. Steering
 messages keep their place among visible actions. While the turn history syncs,
 messages already shown stay visible even if a later page fails to load.
-Receiving the same block again does not add a copy. You do not need to clear
-a long conversation's history to process new replies.
+When you reload the history, each steering message and reply block appears once.
+If you sent the same text twice, both messages remain in the conversation.
 
 A Bash row with the edit icon and the title "→ 2 files: a.ts, journal.md" is a
 command that wrote files (`cat > … <<EOF`, `tee`, `sed -i`). Codex on Ultrafast often

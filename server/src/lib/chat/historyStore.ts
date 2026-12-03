@@ -35,7 +35,8 @@ import type { WorkdirState } from './workdirTransition.ts';
 
 import { mergeChat } from './mergeChat.ts';
 import type { ChatRecord } from './mergeChat.ts';
-import { messageKey } from './messageIdentity.ts';
+import { mergeTurnJournalCopies, messageKey, turnJournalMessageKey }
+  from '../../../../shared/chat/chatMessageIdentity.ts';
 import { historyStepReuseAck, restoreHistorySteps } from './historyStepReuse.ts';
 import { serializeHistoryChat } from './historySerialization.ts';
 import type { HistoryStepReuseAck } from '../../../../shared/chat/chatHistoryStepReuse.ts';
@@ -272,37 +273,58 @@ function clientChat(value: StoredChat | null | undefined): StoredChat {
 
 /**
  * Серверные receipt и блоки перекрывают копию окна с тем же устойчивым id.
- * Остальные поля сообщения сохраняются: они могут содержать метаданные финала.
+ * Повтор журнала может захватить невидимый префикс окна. Убираем копии после
+ * его границы, сохраняя позиции префикса для ACK и метаданные финала.
  */
 function protectCanonicalMessages(
-  messages: unknown,
-  canonical: unknown,
-): ChatRecord['messages'] {
-  const result = Array.isArray(messages) ? [...messages] : [];
-  const trusted = Array.isArray(canonical) ? canonical : [];
+  messages: NonNullable<ChatRecord['messages']>,
+  canonical: NonNullable<ChatRecord['messages']>,
+  fixedPrefix = 0,
+) {
+  const result: NonNullable<ChatRecord['messages']> = [];
   const positions = new Map<string, number>();
+  let duplicates = 0;
 
-  for (const [index, message] of result.entries()) {
-    positions.set(messageKey(message), index);
+  for (const [index, message] of messages.entries()) {
+    const journalKey = turnJournalMessageKey(message);
+    const previous = journalKey ? positions.get(journalKey) : undefined;
+
+    if (previous !== undefined && index >= fixedPrefix) {
+      result[previous] = mergeTurnJournalCopies(result[previous]!, message);
+      duplicates += 1;
+
+      continue;
+    }
+
+    positions.set(journalKey || messageKey(message), result.length);
+    result.push(message);
   }
 
-  for (const message of trusted) {
+  const trustedRecords = new Map<string, NonNullable<ChatRecord['messages']>[number]>();
+
+  for (const message of canonical) {
     if (!message?.serverCanonical) {
       continue;
     }
 
-    const key = messageKey(message);
+    const journalKey = turnJournalMessageKey(message);
+    const key = journalKey || messageKey(message);
+    const previous = journalKey ? trustedRecords.get(journalKey) : undefined;
+    const trusted = previous ? mergeTurnJournalCopies(previous, message) : message;
     const index = positions.get(key);
 
+    if (journalKey) {
+      trustedRecords.set(journalKey, trusted);
+    }
     if (index === undefined) {
       positions.set(key, result.length);
-      result.push(message);
+      result.push(trusted);
     } else {
-      result[index] = { ...result[index], ...message };
+      result[index] = { ...result[index], ...trusted };
     }
   }
 
-  return result;
+  return { messages: result, duplicates };
 }
 
 function legacySessionState(chat: StoredChat | null | undefined) {
@@ -1623,13 +1645,16 @@ export class ChatHistoryStore {
         c.mobileHistoryAppliedAt = 0;
       }
 
-      c.messages = cleared ? [] : protectCanonicalMessages(
-        c.messages,
+      const protectedHistory = cleared ? { messages: [], duplicates: 0 } : protectCanonicalMessages(
+        c.messages || [],
         [
           ...(prev?.chat.messages || []).filter((message) => message.serverCanonical),
           ...(await this.canonicalMessages?.(String(chat.id), c) || []),
         ],
+        window?.offset,
       );
+
+      c.messages = protectedHistory.messages;
 
       // Идентификаторы старых реплик принадлежат серверу, включая неканоническую историю веба.
       // Кратность одинаковых legacy-реплик сохраняется: один прежний id не назначается двум сообщениям.
@@ -1688,7 +1713,7 @@ export class ChatHistoryStore {
         return {
           written: false,
           restored,
-          dropped,
+          dropped: dropped + protectedHistory.duplicates,
           stale,
           chat: prev.chat,
           stepReuseAck: historyStepReuseAck(chat, prev.chat)
@@ -1707,7 +1732,7 @@ export class ChatHistoryStore {
       return {
         written: true,
         restored,
-        dropped,
+        dropped: dropped + protectedHistory.duplicates,
         stale,
         chat: c,
         stepReuseAck: historyStepReuseAck(chat, c)
@@ -1791,9 +1816,9 @@ export class ChatHistoryStore {
       }
 
       const messages = await project(entry.chat.messages, entry.chat);
-      const protectedMessages = protectCanonicalMessages(
-        messages,
-        await this.canonicalMessages?.(id, entry.chat),
+      const { messages: protectedMessages } = protectCanonicalMessages(
+        messages || [],
+        await this.canonicalMessages?.(id, entry.chat) || [],
       );
 
       if (stableJson(protectedMessages) === stableJson(entry.chat.messages)) {

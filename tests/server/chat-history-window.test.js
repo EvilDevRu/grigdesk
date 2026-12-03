@@ -97,6 +97,53 @@ test('PAGE-SAVE: suffix PUT сохраняет все 61 невидимые за
   assert.equal('historyWindow' in saved, false);
 });
 
+test('повтор журнала хода в частичном PUT не копирует реплики из невидимого префикса', async (t) => {
+  const original = longChat();
+  const runId = 'window-run';
+  const clarification = {
+    role: 'user', kind: 'in-turn', runId, messageId: 'window-question', sequence: 1,
+    text: 'Уточнение', receipt: { state: 'forwarded', revision: 2 }, serverCanonical: true,
+  };
+  const answer = {
+    role: 'assistant', kind: 'assistant-block', runId, assistantMessageId: 'window-answer', sequence: 2,
+    text: 'Промежуточный ответ', revision: 2, serverCanonical: true,
+  };
+  const finalFields = {
+    finalAssistantMessageId: answer.assistantMessageId,
+    steps: [{ k: 'text', text: answer.text }],
+  };
+
+  original.messages.unshift(clarification, answer);
+
+  const fixture = await listFixture(t, [original]);
+  const url = `/api/chat/store/chat/${original.id}?window=1`;
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const view = await jsonRequest(fixture.app, 'GET', url);
+    const before = await readChat(fixture, original);
+    const distinct = { ...clarification, messageId: 'separate-question', sequence: 3 };
+
+    view.chat.messages.push(clarification, { ...answer, ...finalFields }, distinct);
+
+    const ack = await jsonRequest(fixture.app, 'PUT', '/api/chat/store/chat/window', {
+      chat: view.chat,
+      window: view.window,
+    });
+    const saved = await readChat(fixture, original);
+    const clarifications = saved.messages.filter((message) => message.messageId === clarification.messageId);
+    const answers = saved.messages.filter((message) => message.assistantMessageId === answer.assistantMessageId);
+
+    assert.equal(clarifications.length, 1);
+    assert.deepEqual(answers, [{ ...answer, ...finalFields }]);
+    assert.equal(saved.messages.filter((message) => message.messageId === distinct.messageId).length, 1);
+    assert.equal(ack.window.offset, view.window.offset);
+
+    if (attempt > 0) {
+      assert.deepEqual(saved.messages, before.messages);
+    }
+  }
+});
+
 test('PAGE-SAVE-CONFLICT: изменённый prefix даёт 409 без записи', async (t) => {
   const original = longChat();
   const fixture = await listFixture(t, [original]);

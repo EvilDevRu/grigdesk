@@ -46,3 +46,36 @@ export function legacyMessageKey(message: Message): string {
 export function messageKey(message: Message): string {
   return stableMessageKey(message) || legacyMessageKey(message);
 }
+
+/**
+ * Записи журнала можно объединять при повторном чтении того же запуска.
+ * Отдельные отправки с одинаковым текстом сохраняют разные ключи.
+ */
+export function turnJournalMessageKey(message: Message): string {
+  if (typeof message?.runId !== 'string' || !message.runId) {
+    return '';
+  }
+
+  if (message.role === 'user' && message.kind === 'in-turn'
+    && typeof message.messageId === 'string' && message.messageId) {
+    return `in-turn\u0000${message.runId}\u0000${message.messageId}`;
+  }
+
+  return message.role === 'assistant' && typeof message.assistantMessageId === 'string'
+    && message.assistantMessageId ? stableMessageKey(message) : '';
+}
+
+/**
+ * При повторе записи оставляем последнюю ревизию журнала.
+ * Дополнительные поля другой копии могут содержать шаги и сведения о финале.
+ */
+export function mergeTurnJournalCopies<T extends Record<string, unknown>>(first: T, second: T): T {
+  const firstReceipt = first.receipt as { revision?: number } | undefined;
+  const secondReceipt = second.receipt as { revision?: number } | undefined;
+  const previous = Number(firstReceipt?.revision ?? first.revision ?? 0);
+  const incoming = Number(secondReceipt?.revision ?? second.revision ?? 0);
+
+  const preferred = incoming >= previous ? second : first;
+
+  return { ...first, ...second, ...preferred };
+}
