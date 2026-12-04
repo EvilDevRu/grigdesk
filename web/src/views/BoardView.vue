@@ -123,8 +123,7 @@
       </UiTabs>
       <div ref="boardPagesTrack" class="board-pages" @scroll.passive="onBoardPagesScroll">
 
-      <div class="cols"
-           :class="{ solo: !(showRelated && (data?.toReview?.length || data?.created?.length)) }">
+      <div class="cols" :class="{ solo: !(showRelated && relatedCount) }">
         <!-- Мои задачи — основной блок -->
         <section :id="`${boardPagesId}-panel-mine`" class="col primary"
                  :role="phoneBoard && phonePages.length > 1 ? 'tabpanel' : undefined"
@@ -401,7 +400,7 @@
         </section>
 
         <!-- На телефоне пустой контроль сохраняет ширину вкладок и положение остальных страниц. -->
-        <section v-if="showRelated && (phoneBoard || data?.toReview?.length || data?.created?.length)"
+        <section v-if="showRelated && (phoneBoard || relatedCount)"
                  :id="`${boardPagesId}-panel-related`" class="col secondary"
                  :role="phoneBoard && phonePages.length > 1 ? 'tabpanel' : undefined"
                  :aria-labelledby="phoneBoard && phonePages.length > 1 ? `${boardPagesId}-tab-related` : undefined"
@@ -416,10 +415,12 @@
           <UiTabs :model-value="secondaryMode ?? 'review'" class="secondary-tabs" :label="translate('core.taskSvyazannyeZadachi')"
                   @update:model-value="secondaryMode = String($event)">
             <UiTab id="board-review-tab" data-context="board-related-tab"
-                   value="review" controls="board-related-list"> {{ translate('core.boardRelatedPage') }} <span class="cnt">{{ data?.toReview!.length }}</span>
+                   value="review" controls="board-related-list">
+              {{ translate('core.boardRelatedPage') }} <span class="cnt">{{ reviewTasks.length }}</span>
             </UiTab>
             <UiTab id="board-created-tab" data-context="board-related-tab"
-                   value="created" controls="board-related-list"> {{ translate('core.taskPorucheniya') }} <span class="cnt">{{ data?.created!.length }}</span>
+                   value="created" controls="board-related-list">
+              {{ translate('core.taskPorucheniya') }} <span class="cnt">{{ delegatedTasks.length }}</span>
             </UiTab>
           </UiTabs>
           <UiSearchInput
@@ -516,7 +517,8 @@ import TaskFavoriteButton from './board/TaskFavoriteButton.vue';
 import { api } from '../shared/apiClient.ts';
 import { useSse } from '../composables/useSse.ts';
 import {
-  boardTaskListResetKey, matchesBoardTask, selectBoardTasks, unifiedBoardTasks, boardComposition,
+  boardTaskListResetKey, matchesBoardTask, selectBoardDelegations, selectBoardTasks,
+  unifiedBoardTasks, boardComposition,
 } from '../shared/boardTaskList.ts';
 import {
   confirmDialog, UiButton, UiDisclosureButton, UiInlineMessage, UiPaneHeader, UiPressable,
@@ -671,9 +673,12 @@ const taskList = ref<HTMLElement | null>(null);
 const secondaryQuery = ref('');
 const secondaryMode = ref<string | null>(null);
 const relatedList = ref<HTMLElement | null>(null);
+const reviewTasks = computed(() => data.value?.toReview ?? []);
+const delegatedTasks = computed(() => selectBoardDelegations(data.value));
+const relatedCount = computed(() => reviewTasks.value.length + delegatedTasks.value.length);
 const relatedSource = computed(() => secondaryMode.value === 'created'
-  ? data.value?.created || []
-  : data.value?.toReview || []);
+  ? delegatedTasks.value
+  : reviewTasks.value);
 const relatedTasks = computed(() => relatedSource.value
   .filter((task) => !trackers.catalog?.enabledIds || selectedSources.value.includes(
     task.source?.split('@')[0] ?? 'tracker',
@@ -682,9 +687,9 @@ const relatedTasks = computed(() => relatedSource.value
 
 // При первом ответе открываем непустой список. Дальше выбор принадлежит человеку,
 // даже если после обновления в выбранном разделе больше нет задач.
-watch(() => [data.value?.toReview?.length || 0, data.value?.created?.length || 0], ([review, created]) => {
-  if (secondaryMode.value === null && (review || created)) {
-    secondaryMode.value = review ? 'review' : 'created';
+watch(relatedCount, (count) => {
+  if (secondaryMode.value === null && count) {
+    secondaryMode.value = reviewTasks.value.length ? 'review' : 'created';
   }
 }, { immediate: true });
 watch([secondaryMode, secondaryQuery], () => {
@@ -982,7 +987,7 @@ const phonePages = computed<BoardPhonePage[]>(() => {
     pages.push({
       id: 'related',
       label: translate('core.boardRelatedPage'),
-      count: (data.value?.toReview?.length ?? 0) + (data.value?.created?.length ?? 0),
+      count: relatedCount.value,
       loading: false,
     });
   }

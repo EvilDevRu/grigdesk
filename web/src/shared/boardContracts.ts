@@ -14,7 +14,7 @@ export interface BoardTask extends Record<string, unknown> {
   createdAt?: string;
   title?: string;
   group?: string;
-  responsible?: string;
+  responsible?: string | null;
   statusKind?: string;
   statusLabel?: string;
   timerRunning?: boolean;
@@ -22,7 +22,7 @@ export interface BoardTask extends Record<string, unknown> {
   timerStartedAt?: number | string | null;
   overdue?: boolean;
   deadline?: string;
-  responsibleId?: string | number;
+  responsibleId?: string | number | null;
 }
 
 export interface TaskDetail extends Record<string, unknown> {

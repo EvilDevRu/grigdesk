@@ -1,4 +1,5 @@
-import type { BoardTask } from './boardContracts.ts';
+import type { BoardDashboard, BoardTask } from './boardContracts.ts';
+import { isRecord } from '../../../shared/lib/objects.ts';
 import { isTaskSourceId, taskReferenceKey } from '../../../shared/tasks/taskReference.ts';
 
 interface AnalysisRow {
@@ -58,6 +59,33 @@ export function matchesBoardTask(task: BoardTask, query: unknown): boolean {
   const text = normalizeSearch([task.id, task.title, task.group, task.responsible].join(' '));
 
   return terms.every((term) => text.includes(term));
+}
+
+/**
+ * В поручения входят задачи, переданные другому исполнителю. Своя задача может быть
+ * в списке исполнителя или иметь совпадающие ID автора и исполнителя в строке трекера.
+ * Старые строки, в которых поля исполнителя отсутствуют, сохраняются.
+ */
+export function selectBoardDelegations(board: BoardDashboard | null): BoardTask[] {
+  const assigned = new Set(board?.tasks?.map(taskReferenceKey));
+
+  return (board?.created ?? []).filter((task) => {
+    if (assigned.has(taskReferenceKey(task))) {
+      return false;
+    }
+
+    const { creator, creatorId, createdBy, responsible, responsibleId } = task;
+
+    if (responsibleId === undefined) {
+      return responsible === undefined || Boolean(responsible?.trim());
+    }
+
+    const assigneeId = String(responsibleId ?? '').trim();
+    const authorId = creatorId ?? (isRecord(creator) ? creator.id : undefined)
+      ?? (isRecord(createdBy) ? createdBy.id : createdBy);
+
+    return Boolean(assigneeId) && assigneeId !== '0' && assigneeId !== String(authorId ?? '');
+  });
 }
 
 function triageRow(analysisByTask: AnalysisByTask, task: BoardTask) {

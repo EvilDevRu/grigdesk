@@ -96,6 +96,50 @@ for (const width of [390, 1280]) {
   });
 }
 
+test('поручения исключают задачи самому себе и задачи без исполнителя из списка и счётчиков', async (t) => {
+  const sourceA = `fixture-a@${'a'.repeat(64)}`;
+  const sourceB = `fixture-b@${'b'.repeat(64)}`;
+  const own = { id: 11, source: sourceA, title: 'Себе', responsible: 'Автор' };
+  const review = {
+    id: 12,
+    source: sourceA,
+    title: 'Себе на проверку',
+    creator: { id: '7' },
+    responsibleId: 7,
+  };
+  const { wrapper, browser, flushPromises, stores } = await fixture(t, {
+    tasks: [own],
+    toReview: [review],
+    created: [
+      own,
+      review,
+      { id: 21, source: sourceA, title: 'Ещё никому', responsibleId: null },
+      { id: 22, source: sourceA, title: 'Без исполнителя в старом DTO', responsible: null },
+      { id: 11, source: sourceB, title: 'Передать коллеге', responsibleId: '8', creatorId: 7 },
+    ],
+  });
+
+  browser.happyDOM.setWindowSize({ width: 390, height: 844 });
+  await flushPromises();
+
+  assert.equal(wrapper.get('[data-board-page-tab="related"] .board-page-count').text(), '2');
+  assert.equal(wrapper.get('#board-created-tab .cnt').text(), '1');
+  assert.match(wrapper.get('.col.primary .trow').text(), /Себе/u);
+  assert.match(wrapper.get('.related-row').text(), /Себе на проверку/u);
+
+  await wrapper.get('[data-board-page-tab="related"]').trigger('click');
+  await wrapper.get('#board-created-tab').trigger('click');
+  assert.equal(wrapper.findAll('.related-row').length, 1);
+  assert.match(wrapper.get('.related-row').text(), /Передать коллеге/u);
+
+  stores.board().data.created.pop();
+  stores.board().data.toReview.pop();
+  browser.happyDOM.setWindowSize({ width: 1280, height: 900 });
+  await flushPromises();
+  assert.equal(wrapper.find('.col.secondary').exists(), false);
+  assert.equal(wrapper.get('.cols').classes().includes('solo'), true);
+});
+
 test('BOARD-PAGES: CSS оставляет вертикальную прокрутку внутри страницы и desktop-раскладку', async (t) => {
   const { wrapper, browser, flushPromises } = await fixture(t);
   const source = await readFile(webFile('src/views/BoardView.vue'), 'utf8');

@@ -60,6 +60,8 @@ A failed source keeps previously loaded rows marked unavailable while other driv
 Search, Favourites and New sit above the list. Filters contains sorting, sources, project, evaluation mode,
 reset and Evaluate all. The latter queues unevaluated tasks on the default board regardless of search.
 The right column switches between monitoring and assignments with independent search.
+Assignments counts tasks you assigned to other people. Self-assigned tasks appear under My tasks
+according to the tracker's rules. Unassigned tasks remain in the tracker project.
 Phones use tabs or horizontal swipes. The wide-screen loading summary does not duplicate My tasks.
 
 The clock icon in the top bar shows the number of active task timers. It stays visible at `0`
