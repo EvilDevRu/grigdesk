@@ -17,7 +17,7 @@ async function browserHarness() {
 
 /**
  * Монтирует ChatWorkdir с поддельным стором окна; стор задаёт тест.
- * Сеть компонента — только каталог проектов для выбора.
+ * Каталоги проектов и ворктри задаёт тест, без доступа к серверу.
  */
 async function mountWorkdir(t, browser, store) {
   const { mount, flushPromises } = await import(
@@ -29,6 +29,11 @@ async function mountWorkdir(t, browser, store) {
   const Component = await compileVue(webFile('src/views/chat/ChatWorkdir.vue'), {
     stubs: {
       '../../stores/chat.ts': 'export const useChatStore = () => globalThis.__workdirChat;',
+      '../../shared/apiClient.ts': `
+        export const api = {
+          get: (url) => globalThis.__workdirCatalog?.(url) ?? { worktrees: [] },
+        };
+      `,
       '../../actions/projects/index.ts': `
         export const useProjectsStore = () => ({
           activeCatalog: { items: globalThis.__workdirProjects || [], loaded: true },
@@ -48,6 +53,7 @@ async function mountWorkdir(t, browser, store) {
     wrapper.unmount();
     delete globalThis.__workdirChat;
     delete globalThis.__workdirProjects;
+    delete globalThis.__workdirCatalog;
   });
   await flushPromises();
 
@@ -260,6 +266,71 @@ test('после обрыва связи окно предлагает повт�
   buttonByText(browser, 'Повторить').click();
   await flushPromises();
   assert.deepEqual(calls, [{ id: 'chat', transfer: 'resume' }]);
+});
+
+test('в проекте можно найти ворктри по ветке и выбрать его без задачи', async (t) => {
+  const browser = await browserHarness();
+  const { nextTick } = await import('../../web/node_modules/vue/index.mjs');
+  const worktreePath = '/workspace/demo/worktree-1';
+  const read = [];
+  const calls = [];
+  const session = await workdirSession({
+    workdir: { kind: 'project', projectId: 'demo', repoKey: null },
+  });
+
+  globalThis.__workdirProjects = [{
+    id: 'demo',
+    repos: [{ key: 'api', dir: '/workspace/demo/main' }],
+  }];
+  globalThis.__workdirCatalog = async (url) => {
+    read.push(url);
+
+    return { worktrees: [{ repoKey: 'api', path: worktreePath, branch: 'task-1234' }] };
+  };
+
+  const { wrapper, flushPromises } = await mountWorkdir(t, browser, {
+    workdirProtocol: 1,
+    sessions: [session],
+    archived: [],
+    recentWorkdirs: [],
+    previewWorkdir: async () => session.workdirPreview,
+    async proposeWorkdir(_id, candidate) {
+      calls.push(candidate);
+      session.workdir = candidate.workdir;
+
+      return true;
+    },
+  });
+
+  assert.deepEqual(read, []);
+  const trigger = wrapper.get('[data-context="chat-workdir"]');
+
+  await trigger.trigger('click');
+  await flushPromises();
+  assert.deepEqual(read, ['/api/chat/workdir/demo/worktrees']);
+
+  const dialog = browser.document.querySelector('[data-role="workdir-picker"]');
+  const search = dialog.querySelector('input[type="search"]');
+
+  search.value = 'task-1234';
+  search.dispatchEvent(new browser.Event('input', { bubbles: true }));
+  await nextTick();
+
+  const rows = dialog.querySelectorAll('[data-context="workspace-catalog"] .ui-selectable-row__primary');
+
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].textContent, /Ворктри · api · task-1234/u);
+  rows[0].click();
+  await flushPromises();
+
+  assert.deepEqual(calls, [{
+    taskId: null,
+    workdir: { kind: 'project', projectId: 'demo', repoKey: 'api', worktreePath },
+  }]);
+  await trigger.trigger('click');
+  await flushPromises();
+  assert.match(browser.document.querySelector('.workdir-choices .is-selected').textContent, /worktree-1/u);
+  assert.match(browser.document.querySelector('.workdir-choices').textContent, /Основной репозиторий/u);
 });
 
 test('проект из шапки ограничивает список папок репозиториями своего паспорта', async (t) => {

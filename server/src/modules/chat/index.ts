@@ -20,7 +20,7 @@ import { projectDeletionError } from '../projects/errors.ts';
 // Модуль chat — интерактивное обсуждение с CLI-агентом прямо из GrigDesk.
 // Два режима:
 //   • по задаче  — выбранный executor в worktree задачи, контекст через его sessionId;
-//   • без задачи — свободный вопрос в корне репозитория GrigDesk.
+//   • без задачи — свободный вопрос в выбранной рабочей папке.
 // Интерактивные права реализованы Claude executor-ом через permission-prompt-tool
 // (lib/chat/permission-mcp.js): запрос показывается всплывашкой в браузере.
 import fp from 'fastify-plugin';
@@ -144,7 +144,7 @@ import {
 } from '../../lib/chat/titleHook.ts';
 import { normalizeChatWorkdir, sameChatWorkdir } from '../../../../shared/chat/chatWorkdir.ts';
 import {
-  resolveChatWorkdir, resolveWorkdirCapability, resolveWorkdirSource, ChatWorkdirError,
+  projectRepoWorktrees, resolveChatWorkdir, resolveWorkdirCapability, resolveWorkdirSource, ChatWorkdirError,
 } from '../../lib/chat/workdir.ts';
 import type { ResolvedWorkdir } from '../../lib/chat/workdir.ts';
 import {
@@ -1599,6 +1599,30 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       message: failure.message || 'Рабочая папка недоступна.',
     });
   }
+
+  fastify.get<{ Params: { projectId: string; }; }>('/api/chat/workdir/:projectId/worktrees',
+    async (request, reply) => {
+      const id = request.params.projectId;
+
+      if (!PROFILE_RE.test(id) || !(await listProjects(config, prefs)).includes(id)) {
+        const error = new ChatWorkdirError('workdir_unknown_project', 'Проект недоступен.', 404);
+
+        return workdirFailure(reply, error);
+      }
+
+      try {
+        const repos = await projectRepos({
+          config,
+          prefs,
+          id,
+        });
+        const groups = await Promise.all(repos.map((repo) => projectRepoWorktrees(repo)));
+
+        return { worktrees: groups.flat() };
+      } catch (error) {
+        return workdirFailure(reply, error);
+      }
+    });
 
   fastify.post<ChatRoute>('/api/chat/workdir/preview', async (request, reply) => {
     try {

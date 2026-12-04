@@ -61,6 +61,7 @@ import {
   fileLog,
   fetchRemote,
   gitTrackingStatus,
+  listGitWorktrees,
   patchText,
   pullCurrentBranch,
   pushCurrentBranch,
@@ -251,37 +252,20 @@ export function isHiddenReal(abs: string, dirs: readonly string[] = []): boolean
  * Бейдж задачи выводится из имени каталога или ветки и не влияет на доступ.
  */
 async function worktrees(dir: string): Promise<CodeWorktree[]> {
-  const { stdout } = await exec('git', ['-C', dir, 'worktree', 'list', '--porcelain'], {
-    maxBuffer: 4 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
-  });
-  const out: Pick<CodeWorktree, 'path' | 'branch'>[] = [];
-  let cur: Pick<CodeWorktree, 'path' | 'branch'> | null = null;
+  const trees = await listGitWorktrees(dir);
 
-  for (const line of stdout.split('\n')) {
-    if (line.startsWith('worktree ')) {
-      cur = {
-        path: line.slice(9),
-        branch: '',
-      };
-      out.push(cur);
-    } else if (cur && line.startsWith('branch ')) {
-      cur.branch = line.slice(7).replace('refs/heads/', '');
-    } else if (cur && line === 'detached') {
-      cur.branch = '(detached)';
-    }
-  }
-
-  return out.map((w, i) => {
+  return trees.map(({ path: root, branch, main }) => {
     // Бейдж задачи — косметика по конвенциям фабрики: каталог …tNNNN или ветка task-NNNN.
-    const byDir = path.basename(w.path).match(/t\d{3,6}$/);
-    const byBranch = w.branch.match(/^task-(\d{3,6})/);
+    const name = path.basename(root);
+    const byDir = name.match(/t\d{3,6}$/u);
+    const byBranch = branch.match(/^task-(\d{3,6})/u);
 
     return {
-      ...w,
-      main: i === 0,
-      name: i === 0 ? 'основной' : path.basename(w.path),
-      task: byDir ? byDir[0] : (byBranch ? `t${byBranch[1]}` : ''),
+      path: root,
+      branch,
+      main,
+      name: main ? 'основной' : name,
+      task: byDir?.[0] ?? (byBranch ? `t${byBranch[1]}` : ''),
     };
   });
 }

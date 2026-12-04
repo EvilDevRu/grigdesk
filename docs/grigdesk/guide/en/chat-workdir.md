@@ -11,7 +11,9 @@ Projects and task working copies can supply their own roots.
 ## What to do
 
 1. In a conversation without a task, choose a project in the header. Its main repository
-   is selected by default. To choose another repository in that project, open the working folder menu.
+   is selected by default. Open the working folder menu to choose another repository or an
+   existing Git worktree, including one created by a pipeline. Search by path, repository, or
+   branch. You can choose a worktree without linking the conversation to a task.
 2. “No project” switches the conversation to the user's home folder. For another directory,
    pick a recent folder in the working folder menu or press “By path” and enter an absolute path.
    Filesystem root, the entire home directory entered manually, relative paths and `~/` notation are not accepted.
@@ -26,6 +28,7 @@ Projects and task working copies can supply their own roots.
 
 The next ordinary turn starts in the confirmed folder. Selected task working copies take priority;
 clearing the task restores the saved selection.
+Choosing a worktree keeps the project and sets that folder as the conversation's only working root.
 Explicit project selection also determines supervised database access. An ordinary path, even one matching
 a repository directory, does not grant it. SSH is independent of the folder and project:
 the agent sees all open sessions with Agent commands enabled. Every command needs separate confirmation.
@@ -44,6 +47,9 @@ If the original session no longer matches the executor settings, the dialog expl
 The current folder and memory are preserved. You can cancel or explicitly choose “Switch without a summary”.
 An invalid explicit path does not silently switch the conversation.
 Old chats for a deleted project registration keep their roots, but that registration cannot be selected again.
+If the worktree was removed or its path now contains a different repository,
+choose another folder before starting a new turn.
+If Git is temporarily unavailable, the selected folder stays in place. Try again when Git is available.
 
 ## Related articles
 

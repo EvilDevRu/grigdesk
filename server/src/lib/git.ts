@@ -161,6 +161,81 @@ async function git(
   return stdout;
 }
 
+interface GitWorktree {
+  path: string;
+  branch: string;
+  main: boolean;
+  prunable: boolean;
+}
+
+/**
+ * Возвращает физический общий Git-каталог только для корня рабочей копии или bare-репозитория.
+ * Вложенная, обычная или исчезнувшая папка даёт null. Ошибка чтения Git остаётся отказом.
+ */
+export async function gitWorktreeCommonDir(dir: string): Promise<string | null> {
+  try {
+    const cwd = await fs.realpath(dir);
+    const args = [
+      'rev-parse', '--path-format=absolute', '--git-common-dir',
+      '--is-inside-work-tree', '--is-bare-repository', '--show-prefix',
+    ];
+    const output = await git(cwd, args, {
+      timeout: 5000,
+      env: {
+        LC_ALL: 'C',
+        GIT_DIR: undefined,
+        GIT_COMMON_DIR: undefined,
+        GIT_WORK_TREE: undefined,
+      },
+    });
+    // Пустой префикс отличает корень от вложенной папки. Снимаем хвост целиком,
+    // чтобы сохранить пробелы и переводы строк в имени самого Git-каталога.
+    const suffix = ['\ntrue\nfalse\n\n', '\nfalse\ntrue\n\n'].find((end) => output.endsWith(end));
+
+    return suffix ? await fs.realpath(output.slice(0, -suffix.length)) : null;
+  } catch (error) {
+    const failure = error as {
+      code?: number | string;
+      syscall?: string;
+      stderr?: string;
+    };
+
+    if (failure.code === 128 && failure.stderr?.startsWith('fatal: not a git repository ')) {
+      return null;
+    }
+    if (failure.syscall === 'realpath' && (failure.code === 'ENOENT' || failure.code === 'ENOTDIR')) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+/**
+ * Читает деревья в порядке Git, сохраняя пробелы и не-ASCII символы в путях.
+ * Признак prunable позволяет чату исключить устаревшие записи о связанных деревьях.
+ */
+export async function listGitWorktrees(dir: string): Promise<GitWorktree[]> {
+  const output = await git(dir, ['worktree', 'list', '--porcelain', '-z'], {
+    maxBuffer: 4 * 1024 * 1024,
+    timeout: 5000,
+  });
+
+  return output.split('\0\0').filter(Boolean).map((entry, index) => {
+    const [first, ...fields] = entry.split('\0');
+    const root = first!.slice('worktree '.length);
+    const prefix = 'branch refs/heads/';
+    const branch = fields.find((field) => field.startsWith(prefix))?.slice(prefix.length);
+
+    return {
+      path: root,
+      branch: branch ?? (fields.includes('detached') ? '(detached)' : ''),
+      main: index === 0,
+      prunable: fields.some((field) => field === 'prunable' || field.startsWith('prunable ')),
+    };
+  });
+}
+
 export class CodeGitError extends Error {
   readonly code: string;
   readonly status: number;

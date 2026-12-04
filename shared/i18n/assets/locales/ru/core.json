@@ -264,6 +264,8 @@
   "workdirTaskCopies": "Рабочие копии задачи",
   "workdirTaskProject": "Репозитории проекта задачи",
   "workdirProjectRepos": "Репозитории проекта",
+  "workdirProjectWorktree": "Ворктри",
+  "workdirWorktreesUnavailable": "Не удалось загрузить ворктри. Откройте окно снова, чтобы повторить.",
   "workdirChosenDirectory": "Выбранный каталог",
   "workdirHomeFolder": "Домашняя папка",
   "workdirProjectMain": "Основной репозиторий",

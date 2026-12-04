@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,6 +11,8 @@ import {
   sameChatWorkdir,
 } from '../../shared/chat/chatWorkdir.ts';
 import { resolveChatWorkdir, validateWorkdirPath } from '../../server/src/lib/chat/workdir.ts';
+import { gitWorktreeCommonDir } from '../../server/src/lib/git.ts';
+import { chatAppFixture, TEST_MODEL_REF } from './helpers/chat-turns.js';
 
 /**
  * Каждый сценарий работает в отдельных реальных каталогах.
@@ -53,6 +56,176 @@ test('форма выбора строгая, отсутствие поля от
   assert.equal(normalizeChatWorkdir({ kind: 'path', path: 'relative' }), null);
   assert.equal(normalizeChatWorkdir({ kind: 'grigdesk', path: '/tmp' }), null);
   assert.ok(sameChatWorkdir(undefined, { kind: 'grigdesk' }));
+});
+
+test('свободный чат выбирает зарегистрированный ворктри без задачи и запускается в нём', async (t) => {
+  const f = await fixture(t);
+  const copy = path.join(await fs.realpath(f.root), 'рабочая копия');
+  const git = (...args) => execFileSync('git', ['-C', f.first, ...args]);
+
+  git('init', '-q');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init', '--allow-empty');
+  git('worktree', 'add', '-qb', 'task-1234', copy);
+
+  const prefs = f.input.prefs.read();
+  const nested = path.join(f.first, 'module');
+
+  await fs.mkdir(nested);
+  prefs.projects.nested = { repos: [{ key: 'a', dir: nested }], defaultRepoKey: 'a' };
+  execFileSync('git', ['-C', f.second, 'init', '-q']);
+
+  const common = await fs.realpath(path.join(f.first, '.git'));
+  const unrelatedCommon = await fs.realpath(path.join(f.second, '.git'));
+
+  assert.equal(await gitWorktreeCommonDir(f.first), common);
+  assert.equal(await gitWorktreeCommonDir(copy), common);
+  assert.equal(await gitWorktreeCommonDir(f.second), unrelatedCommon);
+  assert.equal(await gitWorktreeCommonDir(nested), null);
+
+  const runs = [];
+  const { app } = await chatAppFixture(t, {
+    prefs,
+    configOverrides: { profilesDir: f.input.config.profilesDir },
+    executor: {
+      id: TEST_MODEL_REF.provider,
+      workdir: { switch: 'resume', roots: 'multi' },
+      async run(options) {
+        runs.push(options);
+
+        return { reply: 'Готово' };
+      },
+    },
+  });
+  const catalogUrl = '/api/chat/workdir/sample/worktrees';
+  const catalog = await app.inject(catalogUrl);
+
+  assert.equal(catalog.statusCode, 200, catalog.body);
+  assert.deepEqual(catalog.json().worktrees, [{
+    repoKey: 'a',
+    path: copy,
+    branch: 'task-1234',
+  }]);
+  assert.equal((await app.inject('/api/chat/workdir/unknown/worktrees')).statusCode, 404);
+
+  const nestedCatalog = await app.inject('/api/chat/workdir/nested/worktrees');
+
+  assert.equal(nestedCatalog.statusCode, 200, nestedCatalog.body);
+  assert.deepEqual(nestedCatalog.json().worktrees, []);
+
+  const chatKey = 'worktree-chat';
+  const stored = await app.inject({
+    method: 'PUT',
+    url: '/api/chat/store/chat',
+    payload: { chat: {
+      id: chatKey,
+      modelRef: TEST_MODEL_REF,
+      messages: [],
+    } },
+  });
+
+  assert.equal(stored.statusCode, 200, stored.body);
+
+  const workdir = {
+    kind: 'project',
+    projectId: 'sample',
+    repoKey: 'a',
+    worktreePath: copy,
+  };
+  const preview = (candidate = workdir) => app.inject({
+    method: 'POST',
+    url: '/api/chat/workdir/preview',
+    payload: { chatKey, candidate: { taskId: null, workdir: candidate } },
+  });
+  const unrelated = await preview({ ...workdir, worktreePath: f.second });
+
+  assert.equal(unrelated.json().error, 'workdir_unknown_worktree');
+
+  const nestedChoice = {
+    kind: 'project',
+    projectId: 'nested',
+    repoKey: 'a',
+  };
+  const nestedTarget = await preview(nestedChoice);
+  const otherBranch = await preview({ ...nestedChoice, worktreePath: copy });
+
+  assert.equal(nestedTarget.json().target.cwd, await fs.realpath(nested));
+  assert.equal(otherBranch.json().error, 'workdir_unknown_worktree');
+
+  const target = await preview();
+
+  assert.equal(target.statusCode, 200, target.body);
+  assert.equal(target.json().target.cwd, copy);
+  assert.deepEqual(target.json().target.extraDirs, []);
+
+  const changed = await app.inject({
+    method: 'POST',
+    url: '/api/chat/workdir/change',
+    payload: {
+      chatKey,
+      workdir,
+      taskId: null,
+      transfer: 'resume',
+      operationId: 'choose-worktree',
+      expectedRevision: target.json().revision,
+      expectedWorkspaceKey: target.json().workspaceKey,
+    },
+  });
+
+  assert.equal(changed.statusCode, 200, changed.body);
+  assert.deepEqual(changed.json().chat.workdir, workdir);
+  assert.equal(changed.json().chat.taskId, null);
+
+  const sent = await app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: {
+      chatKey,
+      modelRef: TEST_MODEL_REF,
+      message: 'Продолжай',
+    },
+  });
+
+  assert.equal(sent.statusCode, 200, sent.body);
+  assert.equal(runs[0]?.cwd, copy);
+
+  // Некорректная переменная имитирует отказ настоящего Git при неизменном дереве.
+  const oldGitConfigCount = process.env.GIT_CONFIG_COUNT;
+
+  process.env.GIT_CONFIG_COUNT = 'invalid';
+
+  try {
+    for (const response of [await app.inject(catalogUrl), await preview()]) {
+      assert.equal(response.statusCode, 503, response.body);
+      assert.equal(response.json().error, 'workdir_worktrees_unavailable');
+    }
+  } finally {
+    if (oldGitConfigCount === undefined) {
+      delete process.env.GIT_CONFIG_COUNT;
+    } else {
+      process.env.GIT_CONFIG_COUNT = oldGitConfigCount;
+    }
+  }
+
+  assert.equal((await preview()).json().target.cwd, copy);
+
+  git('worktree', 'remove', copy);
+
+  assert.deepEqual((await app.inject(catalogUrl)).json().worktrees, []);
+  assert.equal((await preview()).json().error, 'workdir_unknown_worktree');
+
+  const refused = await app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: {
+      chatKey,
+      modelRef: TEST_MODEL_REF,
+      message: 'Попробуй ещё раз',
+    },
+  });
+
+  assert.equal(refused.statusCode, 409, refused.body);
+  assert.equal(refused.json().error, 'workdir_unknown_worktree');
+  assert.equal(runs.length, 1);
 });
 
 test('проект: default, явный ключ, single без расширения до общего предка', async (t) => {

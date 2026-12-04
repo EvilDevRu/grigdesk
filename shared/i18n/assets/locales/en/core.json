@@ -264,6 +264,8 @@
   "workdirTaskCopies": "Task working copies",
   "workdirTaskProject": "Task project repositories",
   "workdirProjectRepos": "Project repositories",
+  "workdirProjectWorktree": "Worktree",
+  "workdirWorktreesUnavailable": "Could not load worktrees. Reopen the picker to try again.",
   "workdirChosenDirectory": "Selected directory",
   "workdirHomeFolder": "Home folder",
   "workdirProjectMain": "Main repository",

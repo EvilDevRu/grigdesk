@@ -5,8 +5,15 @@ export type ChatWorkdir =
     kind: 'project';
     projectId: string;
     repoKey: string | null;
+    worktreePath?: string;
   }
   | { kind: 'path'; path: string; };
+
+export interface ProjectWorktree {
+  repoKey: string;
+  path: string;
+  branch: string;
+}
 
 export interface WorkdirCapability {
   switch: 'resume' | 'reseed';
@@ -38,16 +45,25 @@ export function normalizeChatWorkdir(value: unknown): ChatWorkdir | null {
       ? { kind: 'path', path: input }
       : null;
   }
-  if (source.kind === 'project' && keys.every((key) => ['kind', 'projectId', 'repoKey'].includes(key))) {
+  if (source.kind === 'project'
+    && keys.every((key) => ['kind', 'projectId', 'repoKey', 'worktreePath'].includes(key))) {
     const projectId = typeof source.projectId === 'string' ? source.projectId : '';
     const repoKey = source.repoKey;
+    const hasWorktree = Object.hasOwn(source, 'worktreePath');
+    const worktreePath = hasWorktree ? source.worktreePath : undefined;
+
+    if (hasWorktree && (repoKey === null || typeof worktreePath !== 'string'
+      || !worktreePath.startsWith('/') || worktreePath.length > 4096 || /[\x00-\x1f]/u.test(worktreePath))) {
+      return null;
+    }
 
     if (/^[a-z0-9][a-z0-9_-]{0,40}$/u.test(projectId)
       && (repoKey === null || (typeof repoKey === 'string' && /^[a-z0-9][a-z0-9_-]{0,63}$/u.test(repoKey)))) {
       return {
         kind: 'project',
         projectId,
-        repoKey
+        repoKey,
+        ...(typeof worktreePath === 'string' ? { worktreePath } : {}),
       };
     }
   }
@@ -76,6 +92,10 @@ export function chatWorkdirLabel(value: unknown, homeLabel = 'Домашняя �
     return workdir.path;
   }
   if (workdir?.kind === 'project') {
+    if (workdir.worktreePath) {
+      return workdir.worktreePath;
+    }
+
     return workdir.repoKey ? `${workdir.projectId} · ${workdir.repoKey}` : workdir.projectId;
   }
 

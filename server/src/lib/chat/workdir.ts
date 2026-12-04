@@ -4,12 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { normalizeChatWorkdir } from '../../../../shared/chat/chatWorkdir.ts';
-import type { ChatWorkdir, WorkdirCapability } from '../../../../shared/chat/chatWorkdir.ts';
+import type { ChatWorkdir, ProjectWorktree, WorkdirCapability } from '../../../../shared/chat/chatWorkdir.ts';
 import { projectRepos, readProjectRecord, isProjectArchived, isProjectDeleted } from '../projects.ts';
+import { gitWorktreeCommonDir, listGitWorktrees } from '../git.ts';
 import { listProjects } from '../profiles.ts';
 import { parseSandboxRepositories } from '../sandboxEnv.ts';
 import type { GrigDeskConfig } from '../../config.ts';
-import type { ProjectsPrefsReader } from '../projects.ts';
+import type { ProjectRepoRef, ProjectsPrefsReader } from '../projects.ts';
 
 export interface WorkdirValidation {
   error?: string;
@@ -115,6 +116,59 @@ export async function resolveWorkdirCapability(adapter: {
 }
 
 /**
+ * Каталог и резолвер используют один список связанных деревьев репозитория.
+ * Для каждой подходящей записи проверяем общий Git-каталог самой рабочей копии.
+ * При разрешении сохранённого выбора проверяется только запрошенная копия.
+ */
+export async function projectRepoWorktrees(
+  repo: ProjectRepoRef, selectedPath?: string,
+): Promise<ProjectWorktree[]> {
+  try {
+    const dir = await fs.realpath(repo.dir);
+    const commonDir = await gitWorktreeCommonDir(dir);
+
+    if (!commonDir) {
+      return [];
+    }
+
+    const trees = await listGitWorktrees(dir);
+
+    if (!trees.some((tree) => tree.path === dir && !tree.prunable)) {
+      return [];
+    }
+
+    const worktrees: ProjectWorktree[] = [];
+
+    for (const tree of trees) {
+      if (tree.main || tree.prunable || tree.path === dir || (selectedPath && tree.path !== selectedPath)) {
+        continue;
+      }
+      if (await gitWorktreeCommonDir(tree.path) !== commonDir) {
+        continue;
+      }
+
+      worktrees.push({
+        repoKey: repo.key,
+        path: tree.path,
+        branch: tree.branch,
+      });
+    }
+
+    return worktrees;
+  } catch (error) {
+    const failure = error as NodeJS.ErrnoException;
+
+    if (failure.syscall === 'realpath' && ['ENOENT', 'ENOTDIR'].includes(failure.code ?? '')) {
+      return [];
+    }
+
+    throw new ChatWorkdirError(
+      'workdir_worktrees_unavailable', 'Не удалось проверить список ворктри. Повторите попытку.', 503,
+    );
+  }
+}
+
+/**
  * Источник выбирается одинаково для нового разговора и исторического чтения.
  * Рабочие копии задачи имеют приоритет над доверенным проектом и сохранённой папкой.
  */
@@ -124,7 +178,7 @@ export async function resolveWorkdirSource({ taskId, workdir, factoryState, trus
   factoryState: { readEnv: (id: string) => Promise<unknown> };
   trustedProject: (id: string) => Promise<string | null>;
 }) {
-  let source: string = workdir.kind;
+  let source: string = workdir.kind === 'project' && workdir.worktreePath ? 'project-worktree' : workdir.kind;
   let copies: ResolvedWorkdir['copies'] = [];
   let projectId = workdir.kind === 'project' ? workdir.projectId : '';
   let repoKey = workdir.kind === 'project' ? workdir.repoKey : null;
@@ -234,8 +288,21 @@ export async function resolveChatWorkdir({
       throw new ChatWorkdirError('workdir_unknown_repo', `Репозиторий ${key} отсутствует в проекте.`);
     }
 
-    copies = [main, ...repos.filter((repo) => repo !== main)]
-      .map((repo) => ({ key: repo.key, path: repo.dir }));
+    if (source === 'project-worktree' && workdir.kind === 'project' && workdir.worktreePath) {
+      const [tree] = await projectRepoWorktrees(main, workdir.worktreePath);
+
+      if (!tree) {
+        throw new ChatWorkdirError(
+          'workdir_unknown_worktree', 'Рабочая копия репозитория больше недоступна.',
+        );
+      }
+
+      // Выбранное дерево задаёт один корень: соседние репозитории могут быть на других ветках.
+      copies = [{ key: main.key, path: tree.path }];
+    } else {
+      copies = [main, ...repos.filter((repo) => repo !== main)]
+        .map((repo) => ({ key: repo.key, path: repo.dir }));
+    }
   }
   // Встроенный выбор «Без проекта» работает в домашней папке пользователя.
   // Ручной выбор пути и корни проектов/задач сохраняют запрет всего home.

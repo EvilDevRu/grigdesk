@@ -50,6 +50,9 @@
         <UiInlineMessage v-if="editable && projectId && projects.error" tone="danger">
           {{ projects.error }}
         </UiInlineMessage>
+        <UiInlineMessage v-if="worktreesFailed" tone="warning">
+          {{ t('core.workdirWorktreesUnavailable') }}
+        </UiInlineMessage>
         <template v-if="editable">
           <div v-if="mode === 'catalog'" class="workdir-catalog">
             <div class="workdir-toolbar">
@@ -70,10 +73,10 @@
               <span class="workdir-caption">
                 {{ projectId ? t('core.workdirProjectRepos') : t('core.workdirAvailable') }}
               </span>
-              <UiSpinner v-if="projectId && projects.loading" :label="t('core.loading')" />
+              <UiSpinner v-if="catalogLoading" :label="t('core.loading')" />
             </div>
             <div class="workdir-choices" role="group" :aria-label="t('core.workdirAvailable')"
-                 :aria-busy="Boolean(projectId && projects.loading)">
+                 :aria-busy="catalogLoading">
               <UiSelectableRow
                 v-for="option in choices"
                 :key="option.key"
@@ -91,10 +94,9 @@
                   <span class="workdir-choice-copy">
                     <span class="workdir-choice-heading">
                       <span class="workdir-choice-title">{{ option.title }}</span>
-                      <span v-if="option.additional || (showAccess && option.selected)" class="workdir-caption">
-                        {{ showAccess && option.selected
-                          ? t('core.chatAccessReadWrite')
-                          : t('core.workdirExtraRepo') }}
+                      <span v-if="option.caption" class="workdir-caption">{{ option.caption }}</span>
+                      <span v-if="showAccess && option.selected" class="workdir-caption">
+                        {{ t('core.chatAccessReadWrite') }}
                       </span>
                     </span>
                     <span v-if="option.detail" class="workdir-choice-detail">{{ option.detail }}</span>
@@ -106,8 +108,7 @@
                   </svg>
                 </span>
               </UiSelectableRow>
-              <p v-if="!choices.length && !(projectId && projects.loading)" class="workdir-empty"
-                 role="status">
+              <p v-if="!choices.length && !catalogLoading" class="workdir-empty" role="status">
                 {{ t('core.workdirNoResults') }}
               </p>
             </div>
@@ -226,12 +227,14 @@ import ChatWorkdirPicker from './ChatWorkdirPicker.vue';
 import ProjectIcon from '../projects/ProjectIcon.vue';
 import ProjectSelect from '../projects/ProjectSelect.vue';
 import { loadProjects, useProjectsStore, watchProjects } from '../../actions/projects/index.ts';
+import { api } from '../../shared/apiClient.ts';
 import { NAV_ICONS } from '../../shared/navIcons.ts';
 import { useChatStore } from '../../stores/chat.ts';
 import {
   chatWorkdirLabel, normalizeChatWorkdir, normalizeRecentWorkdirs, sameChatWorkdir,
 } from '../../../../shared/chat/chatWorkdir.ts';
-import type { ChatWorkdir as WorkdirChoice } from '../../../../shared/chat/chatWorkdir.ts';
+import type { ChatWorkdir as WorkdirChoice, ProjectWorktree } from '../../../../shared/chat/chatWorkdir.ts';
+import { isRecord } from '../../../../shared/lib/objects.ts';
 
 interface WorkdirPreview {
   transfer?: string;
@@ -284,6 +287,9 @@ const pathInput = ref('');
 const pathField = ref<InstanceType<typeof UiInput> | null>(null);
 const pathModeButton = ref<InstanceType<typeof UiButton> | null>(null);
 const error = ref('');
+const worktrees = ref<ProjectWorktree[]>([]);
+const worktreesLoading = ref(false);
+const worktreesFailed = ref(false);
 
 const session = computed<WorkdirSession | undefined>(() => (
   chat.sessions.find((entry: WorkdirSession) => entry.id === props.sid)
@@ -322,6 +328,9 @@ const currentWorkdir = computed(() => normalizeChatWorkdir(session.value?.workdi
 const projectId = computed(() => currentWorkdir.value?.kind === 'project'
   ? currentWorkdir.value.projectId : '');
 const project = computed(() => projects.items.find((item) => item.id === projectId.value));
+const catalogLoading = computed(() => (
+  Boolean(projectId.value && (projects.loading || worktreesLoading.value))
+));
 const projectTitle = computed(() => project.value?.title || projectId.value || t('core.chatProjectNone'));
 const defaultRepo = computed(() => {
   const items = project.value?.repos ?? [];
@@ -332,6 +341,7 @@ const needsTransfer = computed(() => ['reseed', 'unavailable'].includes(preview.
 const sourceLabel = computed(() => ({
   'task-copies': t('core.workdirTaskCopies'),
   'task-project': t('core.workdirTaskProject'),
+  'project-worktree': t('core.workdirProjectWorktree'),
   project: t('core.workdirProjectRepos'),
   path: t('core.workdirChosenDirectory'),
   grigdesk: t('core.workdirHomeFolder'),
@@ -348,7 +358,12 @@ const catalogChoices = computed(() => {
   const current = currentWorkdir.value;
   const candidates: WorkdirChoice[] = [
     ...(current ? [current] : []),
-    ...(projectId.value ? projectFolders() : [
+    ...(projectId.value ? [...projectFolders(), ...worktrees.value.map((tree): WorkdirChoice => ({
+      kind: 'project',
+      projectId: projectId.value,
+      repoKey: tree.repoKey,
+      worktreePath: tree.path,
+    }))] : [
       ...normalizeRecentWorkdirs(chat.recentWorkdirs).filter((item) => item.kind === 'path'),
       { kind: 'grigdesk' } as const,
     ]),
@@ -360,14 +375,18 @@ const catalogChoices = computed(() => {
   return unique.map((workdir) => {
     const detail = choiceDetail(workdir);
     const selected = sameChatWorkdir(workdir, current);
+    const additional = !selected && workdir.kind === 'project'
+      && !workdir.worktreePath && additionalPaths.value.has(detail);
+    const caption = additional ? t('core.workdirExtraRepo') : worktreeCaption(workdir);
 
     return {
       key: JSON.stringify(workdir),
       workdir,
       title: choiceTitle(workdir),
       detail,
+      caption,
       selected,
-      additional: !selected && workdir.kind === 'project' && additionalPaths.value.has(detail),
+      additional,
     };
   });
 });
@@ -375,7 +394,7 @@ const choices = computed(() => {
   const query = search.value.trim().toLocaleLowerCase();
 
   return catalogChoices.value.filter((option) => (
-    `${option.title} ${option.detail}`.toLocaleLowerCase().includes(query)
+    `${option.title} ${option.detail} ${option.caption}`.toLocaleLowerCase().includes(query)
   ));
 });
 // Поиск скрывает строки каталога, поэтому совпадающие пути не возвращаются под ним при фильтрации.
@@ -405,7 +424,8 @@ function projectFolders(): WorkdirChoice[] {
     return [];
   }
 
-  const automatic: WorkdirChoice[] = current?.kind === 'project' && current.repoKey === main.key
+  const automatic: WorkdirChoice[] = current?.kind === 'project' && !current.worktreePath
+    && current.repoKey === main.key
     ? []
     : [{
       kind: 'project',
@@ -430,6 +450,9 @@ function projectFolders(): WorkdirChoice[] {
  * Для произвольной папки достаточно последнего сегмента пути.
  */
 function choiceTitle(workdir: WorkdirChoice): string {
+  if (workdir.kind === 'project' && workdir.worktreePath) {
+    return workdir.worktreePath.split('/').filter(Boolean).at(-1) || workdir.worktreePath;
+  }
   if (workdir.kind === 'project') {
     return workdir.repoKey || t('core.workdirProjectMain');
   }
@@ -449,12 +472,32 @@ function choiceDetail(workdir: WorkdirChoice): string {
     return workdir.path;
   }
   if (workdir.kind === 'project') {
+    if (workdir.worktreePath) {
+      return workdir.worktreePath;
+    }
+
     return workdir.repoKey
       ? project.value?.repos.find((repo) => repo.key === workdir.repoKey)?.dir || ''
       : defaultRepo.value?.dir || '';
   }
 
   return t('core.workdirHomeFolderDetail');
+}
+
+/**
+ * Подпись различает одноимённые копии репозиториев и позволяет искать по ветке.
+ * У сохранённого выбора без свежего каталога остаётся метка репозитория.
+ */
+function worktreeCaption(workdir: WorkdirChoice): string {
+  if (workdir.kind !== 'project' || !workdir.worktreePath) {
+    return '';
+  }
+
+  const tree = worktrees.value.find((entry) => (
+    entry.repoKey === workdir.repoKey && entry.path === workdir.worktreePath
+  ));
+
+  return [t('core.workdirProjectWorktree'), workdir.repoKey, tree?.branch].filter(Boolean).join(' · ');
 }
 
 /**
@@ -613,6 +656,46 @@ async function openPicker(): Promise<void> {
 
   await refresh();
 }
+
+// Читаем свежие Git-деревья при каждом открытии и отменяем запрос при смене проекта.
+// Обычные репозитории сразу доступны из уже загруженного паспорта.
+watch(() => pickerOpen.value && editable.value ? projectId.value : '', async (id, _, onCleanup) => {
+  worktrees.value = [];
+  worktreesLoading.value = Boolean(id);
+  worktreesFailed.value = false;
+
+  if (!id) {
+    return;
+  }
+
+  const request = new AbortController();
+
+  onCleanup(() => request.abort());
+
+  try {
+    const value = await api.get(`/api/chat/workdir/${encodeURIComponent(id)}/worktrees`, {
+      signal: request.signal,
+    });
+
+    if (!isRecord(value) || !Array.isArray(value.worktrees)) {
+      throw new Error(t('core.workdirWorktreesUnavailable'));
+    }
+    if (!request.signal.aborted) {
+      worktrees.value = value.worktrees.filter((tree): tree is ProjectWorktree => (
+        isRecord(tree) && typeof tree.repoKey === 'string' && typeof tree.path === 'string'
+        && typeof tree.branch === 'string'
+      ));
+    }
+  } catch {
+    if (!request.signal.aborted) {
+      worktreesFailed.value = true;
+    }
+  } finally {
+    if (!request.signal.aborted) {
+      worktreesLoading.value = false;
+    }
+  }
+});
 
 watch(() => Boolean(chat.workdirProtocol && editable.value && session.value), (enabled, _, onCleanup) => {
   if (!enabled) {

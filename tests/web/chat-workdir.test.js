@@ -345,7 +345,7 @@ test('dirty SSE обновляет папку, но не даёт старой �
   assert.equal(chat.tabLabel(session), '#4567');
 });
 
-test('implicit default: подтверждённое отсутствие даёт grigdesk, ошибка сети сохраняет выбор', async () => {
+test('implicit default: отсутствие даёт grigdesk, ошибка сети или Git сохраняет выбор', async () => {
   const { chat, session } = await fixture();
 
   session.workdirInitializing = true;
@@ -364,6 +364,23 @@ test('implicit default: подтверждённое отсутствие даё
   };
   await assert.rejects(chat._initializeWorkdir(session), /network/u);
   assert.deepEqual(session.workdir, FIRST);
+
+  const worktree = {
+    kind: 'project',
+    projectId: 'demo',
+    repoKey: 'api',
+    worktreePath: '/workspace/worktree',
+  };
+
+  session.workdir = worktree;
+  apiHarness.post = async () => {
+    throw Object.assign(new Error('Git недоступен'), {
+      status: 503, data: { error: 'workdir_worktrees_unavailable' },
+    });
+  };
+  await assert.rejects(chat._initializeWorkdir(session), /Git недоступен/u);
+  assert.deepEqual(session.workdir, worktree);
+  assert.equal(session.workdirInitializing, true);
 });
 
 test('явный проект с цифрой в projectId сохраняется без подмены на grigdesk', async () => {

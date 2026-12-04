@@ -7270,10 +7270,11 @@ export const useChatStore = defineStore('chat', {
           candidate: { taskId: session.taskId || null, workdir: session.workdir },
         });
       } catch (caught) {
-          const error = chatFailure(caught);
+        const error = chatFailure(caught);
         const unavailableDefault = [
           'workdir_missing', 'workdir_unavailable', 'workdir_archived_project',
-          'workdir_unknown_project', 'workdir_unknown_repo', 'workdir_no_repositories', 'bad_workdir',
+          'workdir_unknown_project', 'workdir_unknown_repo', 'workdir_unknown_worktree',
+          'workdir_no_repositories', 'bad_workdir',
         ].includes(error.data?.error);
 
         if (!session.workdirImplicit || !unavailableDefault || session.taskId) {
