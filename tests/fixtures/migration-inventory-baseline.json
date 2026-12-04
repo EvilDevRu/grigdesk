@@ -1726,7 +1726,6 @@
       "tests/web/ui-dialog.component.test.js",
       "tests/web/ui-field-backgrounds.component.test.js",
       "tests/web/ui-file-naming.contract.test.js",
-      "tests/web/ui-floating-dialog.component.test.js",
       "tests/web/ui-form-controls.component.test.js",
       "tests/web/ui-gallery-boundary.contract.test.js",
       "tests/web/ui-geometry.contract.test.js",

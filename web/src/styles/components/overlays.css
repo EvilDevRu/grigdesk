@@ -3,8 +3,7 @@
 }
 
 .ui-tooltip,
-.ui-popover,
-.ui-floating-dialog {
+.ui-popover {
   position: fixed;
   max-width: min(360px, calc(100vw - 20px));
   max-height: min(560px, calc(100dvh - 20px));
@@ -41,8 +40,7 @@
   box-shadow: var(--control-focus-ring);
 }
 
-.ui-popover,
-.ui-floating-dialog {
+.ui-popover {
   min-width: min(260px, calc(100vw - 20px));
   padding: 10px;
   overflow: auto;
@@ -89,12 +87,6 @@
 :is(.ui-popover[role='menu'] .ui-button, .ui-button[data-context='code-popover-action']):focus-visible {
   outline: none;
   box-shadow: none;
-}
-
-.ui-floating-dialog__header {
-  display: grid;
-  gap: 3px;
-  margin-bottom: 8px;
 }
 
 /* Плитка продолжает топбар: её позиция и доступная высота приходят от UiPopover.
@@ -188,15 +180,6 @@
   pointer-events: auto;
 }
 
-.ui-floating-dialog__body {
-  min-width: 0;
-}
-
-.ui-floating-dialog {
-  width: min(420px, calc(100vw - 20px));
-}
-
-.ui-floating-dialog__title,
 .ui-dialog__title {
   margin: 0;
   color: var(--ink);
@@ -214,7 +197,6 @@
   overflow-wrap: anywhere;
 }
 
-.ui-floating-dialog__description,
 .ui-dialog__description {
   margin: 4px 0 0;
   color: var(--ink-mid);

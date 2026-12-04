@@ -13,7 +13,6 @@ export const ALLOWED_TITLE_TAGS = [
   'option',
   'iframe',
   'UiDialog',
-  'UiFloatingDialog',
   'UiTopbarPanel',
   'MiniChart',
   'ProjectAvatar',
