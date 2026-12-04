@@ -11,7 +11,7 @@ import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.m
  * События получает настоящий host gate, а shell возвращает детерминированный ответ helper.
  * Фикстура хранит журнал обеих сессий и использует plugin из выбранного ELF.
  */
-async function fixture(t) {
+async function fixture(t, tool = 'subagent_fork') {
   const scratch = await mkdtemp(path.join(os.tmpdir(), 'glm-alpha-lineage-'));
   const host = path.join(scratch, 'glmGate.mjs');
   const policyFile = path.join(scratch, 'policy.json');
@@ -30,7 +30,11 @@ async function fixture(t) {
     on(event, callback) {
       handlers.set(event, callback);
     },
-    agents: { roots: () => [parent] },
+    provide() {},
+    agents: {
+      list: () => [parent, child],
+      get: (id) => [parent, child].find((entry) => entry.id === id),
+    },
     tools: {
       guard(callback) {
         handlers.set('guard', callback);
@@ -39,8 +43,11 @@ async function fixture(t) {
     sessionProjections: { stateOf: () => ({ lastTurn: 1 }) },
     shell: {
       resolve: (request) => request,
-      /** Возвращает точную привязку вызова или подтверждение подготовки для данного запуска. */
-      async run(request) {
+      /**
+       * Возвращает подтверждение подготовки или точную привязку вызова.
+       * Фикстура заменяет shell, сохраняя проверку ответа в gate.
+       */
+      async execute(request) {
         const input = JSON.parse(request.stdin);
         const output = input.preflight ? { ready: true, ...input.preflight } : {
           ...input.binding,
@@ -50,8 +57,10 @@ async function fixture(t) {
         };
 
         return {
-          exitCode: 0,
-          stdout: { text: JSON.stringify(output) },
+          result: async () => ({
+            exitCode: 0,
+            stdout: { text: JSON.stringify(output) },
+          }),
         };
       },
     },
@@ -61,13 +70,14 @@ async function fixture(t) {
     command: 'fixture',
     launchId: 'fixture-launch',
     policyFile,
+    visibleTools: [tool],
   });
   handlers.get('agent/created')({ agent: parent });
 
   const execution = {
     agent: parent,
     callId: 'parent-call',
-    name: 'subagent_fork',
+    name: tool,
     arguments: { prompt: 'fixture' },
     signal: new AbortController().signal,
   };
@@ -91,8 +101,12 @@ function agent(id, parentSession) {
   const events = [];
 
   return {
-    id: id + '-agent',
+    id,
     events,
+    inbox: {
+      nextTurn: [],
+      nextStep: [],
+    },
     cancel() {},
     session: {
       id,
@@ -102,6 +116,7 @@ function agent(id, parentSession) {
         parentSession,
       },
       inheritedEventCount: parentSession ? 1 : 0,
+      ownEvents: () => events,
       append(type, data) {
         events.push({ type, data });
       },
@@ -110,7 +125,7 @@ function agent(id, parentSession) {
 }
 
 for (const order of ['descriptor', 'created']) {
-  test(`GLM связывает child до первого шага, первым приходит ${order}`, async (t) => {
+  test(`GLM связывает ребёнка после записи в каталог, первым приходит ${order}`, async (t) => {
     const { parent, child, handlers, execution } = await fixture(t);
     const descriptor = {
       type: 'subagent/descriptor',
@@ -133,6 +148,24 @@ for (const order of ['descriptor', 'created']) {
       events[0]();
       assert.equal(links().length, 0);
       events[1]();
+      assert.equal(links().length, 0);
+
+      const catalog = {
+        type: 'subagent/catalog',
+        data: { childId: child.session.id, mode: 'one-shot' },
+      };
+
+      handlers.get('session/event')(child.session, catalog);
+      handlers.get('session/event')(parent.session, {
+        ...catalog,
+        data: { ...catalog.data, mode: 'continuable' },
+      });
+      await Promise.resolve();
+      assert.equal(links().length, 0);
+
+      handlers.get('session/event')(parent.session, catalog);
+      assert.equal(links().length, 0);
+      await Promise.resolve();
       assert.equal(links().length, 1);
       assert.equal(links()[0].data.parentCallId, execution.callId);
       assert.equal(links()[0].data.childSessionId, child.session.id);
@@ -146,3 +179,27 @@ for (const order of ['descriptor', 'created']) {
     });
   });
 }
+
+test('GLM связывает возобновлённого ребёнка после приёма поручения от родителя', async (t) => {
+  const { parent, child, handlers, execution } = await fixture(t, 'send_message');
+  const links = () => parent.events.filter((event) => event.type === 'grigdesk/glm-delegation');
+
+  const deliver = (senderSessionId) => handlers.get('agent/inbox/inserted')({
+    agent: child,
+    message: { source: { kind: 'agent-message', senderSessionId } },
+  });
+
+  child.session.append('subagent/descriptor', { mode: 'continuable' });
+
+  await handlers.get('tools/execute')(execution, async () => {
+    handlers.get('agent/created')({ agent: child });
+    assert.equal(links().length, 0);
+    deliver('другой-агент');
+    assert.equal(links().length, 0);
+    deliver(parent.id);
+    deliver(parent.id);
+    assert.equal(links().length, 1);
+    assert.equal(links()[0].data.parentCallId, execution.callId);
+    assert.equal(await handlers.get('agent/pre-step')({ agent: child }, () => 'proceed'), 'proceed');
+  });
+});

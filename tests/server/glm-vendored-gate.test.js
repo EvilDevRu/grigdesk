@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.mts';
+import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
 
 import { runtimeYaml } from '../helpers/runtimeYaml.mts';
 import { glmSubagentFixture } from '../helpers/glmSubagents.mjs';
@@ -13,7 +15,7 @@ const quote = (value) => `'${String(value).replaceAll("'", `'"'"'`)}'`;
  * Повреждает только явно выбранный seam тестового запуска перед spawn.
  * В положительном контроле helper, registry и инструменты остаются production-кодом ELF.
  */
-function injectFault(fault) {
+function injectFault(fault, gateEntry) {
   return (launchDir, { root, cwd }) => {
     const overlay = path.join(launchDir, 'overlay.yml');
     const rows = runtimeYaml.load(readFileSync(overlay, 'utf8'));
@@ -26,6 +28,24 @@ function injectFault(fault) {
       inserts.splice(inserts.indexOf(gate), 1);
     } else if (fault === 'missing-helper') {
       gate.config.command = '/nonexistent/grigdesk-glm-helper';
+    } else if (fault === 'child-admission') {
+      writeFileSync(plugin, `
+import { appendFileSync } from 'node:fs';
+import { apply as applyGate, inject } from ${JSON.stringify(gateEntry)};
+export { inject };
+export async function apply(ctx, config) {
+  await applyGate(ctx, config);
+  ctx.on('agent/created', ({ agent }) => {
+    if (agent.session.header.origin === 'subagent') {
+      const ready = agent.session.ownEvents().some(({ type, data }) =>
+        type === 'grigdesk/glm-ready' && data.launchId === config.launchId);
+      appendFileSync(${JSON.stringify(path.join(cwd, 'admission.log'))}, String(ready));
+      throw new Error('Тестовый отказ допуска дочернего агента');
+    }
+  }, { global: true });
+}
+`);
+      gate.name = pathToFileURL(plugin).href;
     } else if (fault === 'early-allow' || fault === 'changed-arguments') {
       writeFileSync(plugin, `export const inject = ['tools'];
 export function apply(ctx) {
@@ -83,6 +103,19 @@ for (const fault of ['missing-plugin', 'missing-helper']) {
     assert.equal(await fs.access(f.marker).then(() => true, () => false), false);
   });
 }
+
+test('ELF gate: отказ допуска ребёнка сохраняет итог корневого хода', { timeout: 90_000 }, async (t) => {
+  const { generation } = await testDeepSeekBinarySelection();
+  const entry = pathToFileURL(path.join(generation, 'glmGate.mjs')).href;
+  const f = await glmSubagentFixture(t, 'spawn', { beforeSpawn: injectFault('child-admission', entry) });
+  const result = await f.run();
+
+  assert.equal(await fs.readFile(path.join(f.cwd, 'admission.log'), 'utf8'), 'true');
+  assert.equal(result.reply, 'Ответ корня');
+  assert.ok(result.steps.some((step) => step.k === 'res' && step.id === 'root-delegation' && !step.ok));
+  assert.equal(f.children.length, 0);
+  await assert.rejects(fs.stat(f.marker), { code: 'ENOENT' });
+});
 
 for (const mode of ['root-write', 'spawn']) {
   for (const fault of ['early-allow', 'changed-arguments', 'exit-1', 'killed', 'broken-json', 'timeout']) {

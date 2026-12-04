@@ -126,6 +126,11 @@ In earlier GrigDesk versions, compacting tool output from a previous turn could 
 with a message that the native gate had not confirmed the result. After updating GrigDesk to
 a version with the fix, continue in the same conversation. First verify any actions already taken.
 
+If GLM stops with a message that completion of the GLM tree could not be verified, the server
+could not match a child session to its parent's catalog. Older Harness builds could show this
+error after rejecting a subagent launch. Update Harness to a build with the fix and check the
+actions already recorded in the feed before continuing in the same conversation.
+
 ## Related articles
 
 DeepSeek Harness alpha.2 carries additional settings across process restarts.
