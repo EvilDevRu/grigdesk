@@ -483,7 +483,7 @@
     :title="distributionActionLabel"
     :close-label="t('core.close')"
     size="compact"
-    mobile-sheet
+    :mobile-fullscreen="false"
     @close="distributionConfirmation = null"
   >
     <p v-if="distributionConfirmation">

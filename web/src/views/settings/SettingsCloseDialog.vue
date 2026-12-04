@@ -3,6 +3,8 @@
     :open="open"
     :title="t('settings.saveSettingsChanges')"
     layer="confirm"
+    size="compact"
+    :mobile-fullscreen="false"
     data-role="settings-close-choice"
     @close="reason => reason === 'escape' && emit('choose', 'continue')"
   >

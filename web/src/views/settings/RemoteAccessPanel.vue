@@ -35,7 +35,7 @@
       </article>
       <p v-if="jobs.jobs.some((job) => job.routeUpdateRequired)">{{ t('settings.remoteRouteUpdate') }}</p>
     </div>
-    <UiDialog :open="opened" :title="t('settings.remoteAccess')" size="compact" mobile-sheet
+    <UiDialog :open="opened" :title="t('settings.remoteAccess')" size="compact"
               data-ui-workspace data-role="remote-access-wizard" :busy="busy" @update:open="close">
       <div class="remote-access">
         <p>{{ t('settings.remoteHome') }}: {{ shell.profile?.name ?? t('settings.remoteThisServer') }}</p>

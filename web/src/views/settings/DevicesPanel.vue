@@ -54,14 +54,16 @@
       </div>
     </article>
     <PairDeviceDialog v-model:open="adding" :draft="draft" />
-    <UiDialog :open="!!editing" :title="t('settings.phoneRename')" @update:open="editing = null">
+    <UiDialog :open="!!editing" :title="t('settings.phoneRename')" size="compact"
+              :mobile-fullscreen="false" @update:open="editing = null">
       <UiField :label="t('settings.deviceName')"><UiInput v-model="newName" /></UiField>
       <template #footer>
         <UiButton :disabled="!newName.trim() || mutating" @click="rename">{{ t('settings.phoneSave') }}</UiButton>
         <UiButton @click="editing = null">{{ t('settings.cancel') }}</UiButton>
       </template>
     </UiDialog>
-    <UiDialog :open="!!revoking" :title="t('settings.revoke')" @update:open="revoking = null">
+    <UiDialog :open="!!revoking" :title="t('settings.revoke')" size="compact"
+              :mobile-fullscreen="false" @update:open="revoking = null">
       <p>{{ revoking?.id === status?.currentDeviceId ? t('settings.revokeCurrentDevice', {
         deviceName: revoking?.name ?? '' }) : t('settings.revokeDevice', { deviceName: revoking?.name ?? '' }) }}</p>
       <template #footer>
