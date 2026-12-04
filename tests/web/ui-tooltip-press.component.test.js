@@ -90,3 +90,23 @@ test('TIP-UIT-06: mouseenter и focusin показывают и прячут с�
   await settle();
   assert.equal(shown(), true);
 });
+
+test('прокручиваемая подсказка остаётся открытой при переходе указателя на неё', async (t) => {
+  const wrapper = setup(t, { scrollable: true });
+  const trigger = wrapper.get('button');
+
+  await trigger.trigger('mouseenter');
+  await settle();
+
+  const tooltip = browser.document.querySelector('[role="tooltip"]');
+
+  assert.ok(tooltip?.classList.contains('ui-tooltip--scrollable'));
+  await trigger.trigger('mouseleave');
+  tooltip.dispatchEvent(new browser.MouseEvent('mouseenter'));
+  await settle();
+  assert.equal(shown(), true);
+
+  tooltip.dispatchEvent(new browser.MouseEvent('mouseleave'));
+  await settle();
+  assert.equal(shown(), false);
+});

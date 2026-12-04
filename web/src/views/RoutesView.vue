@@ -26,7 +26,7 @@
       <UiPaneHeader inset="content">
         <template #title><h2>{{ title }}</h2></template>
         <template #meta>
-          <span v-if="hash" class="mono" :title="hash">{{ hash.slice(0, 12) }}</span>
+          <span v-if="hash" class="mono" v-tooltip="hash">{{ hash.slice(0, 12) }}</span>
         </template>
         <template #actions>
           <UiButton v-if="operationId" data-test="route-check-publication" :disabled="saving"
@@ -72,7 +72,7 @@ import { projectsApi } from '../shared/projectsApi.ts';
 import { routesApi } from '../shared/routesApi.ts';
 import { useRoutesStore } from '../stores/routes.ts';
 import {
-  UiButton, UiInlineMessage, UiLoadingState, UiPaneHeader, UiSelectableRow, UiTab, UiTabs, t,
+  UiButton, UiInlineMessage, UiLoadingState, UiPaneHeader, UiSelectableRow, UiTab, UiTabs, t, vTooltip,
 } from '../ui';
 import ProjectSelect from './projects/ProjectSelect.vue';
 import RouteChangeSummary from './routes/RouteChangeSummary.vue';

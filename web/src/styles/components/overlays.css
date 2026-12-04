@@ -23,6 +23,13 @@
   overflow-wrap: anywhere;
 }
 
+.ui-tooltip--scrollable {
+  max-height: var(--ui-tooltip-available-height, min(560px, calc(100dvh - 20px)));
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+
 .ui-tooltip__disabled-trigger {
   display: inline-flex;
   max-width: 100%;

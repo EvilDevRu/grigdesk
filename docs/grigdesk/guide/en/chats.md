@@ -66,6 +66,10 @@ repeat to fit the image. “1:1” shows original size or returns a zoomed image
 The header, arrows and counter stay in place. Arrows select the next image; desktop supports dragging and wheel zoom.
 Android gestures require an updated APK.
 
+While the agent is replying, hover over the details at the bottom of the conversation. The tooltip groups the model,
+full working path, remaining account quotas with reset times, and extra directories. In a short window, move the
+pointer onto the tooltip to scroll it. All extra directories are also available under “+N”.
+
 Claude and Codex can offer a speed for the next turn. Fast and Ultrafast require confirmation from the installed
 executor for that model and consume more quota or credits. Codex Fast availability does not imply Ultrafast.
 Normal disables acceleration and is first in the list. Older chats without an explicit choice may display

@@ -78,3 +78,16 @@ test('TIP-POS-05: якорь относительно поверхности, б
 
   assert.equal(numbers.every(Number.isFinite), true);
 });
+
+test('длинная прокручиваемая подсказка занимает свободное место и оставляет зазор до цели', () => {
+  const result = computeOverlayPlacement({
+    ...base,
+    fitHeight: true,
+    surface: { ...base.surface, height: 500 },
+  });
+
+  assert.equal(result.placement, 'bottom');
+  assert.equal(result.top, base.trigger.bottom + base.offset);
+  assert.equal(result.maxHeight, 163);
+  assert.equal(result.top + result.maxHeight, base.viewport.height - 8);
+});

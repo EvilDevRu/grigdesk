@@ -113,7 +113,7 @@ test('R9: ChatSession обновляет квоты с одним таймеро
     providerId: 'running-provider',
     requestedModelId: 'run-model',
     cwd: '/running/source',
-    extraDirs: ['/running/shared'],
+    extraDirs: ['/running/shared', '/running/extra, with spaces'],
   });
 
   sse('chat-turn-start', {
@@ -164,23 +164,44 @@ test('R9: ChatSession обновляет квоты с одним таймеро
 
   const more = summary.get('[data-role="chat-status-more"]');
 
-  // Дополнительный каталог в строку не входит никогда — его и показывает «+1».
+  // Дополнительные каталоги считаются одной группой, а внутри идут отдельными путями.
   assert.equal(more.text(), '+1');
   assert.equal(summary.findAll('button, [role="button"], [tabindex]').length, 1, 'кнопка в сведениях только «+N»');
-  assert.match(summary.attributes('data-ui-tooltip'), /\/running\/source/);
-  assert.match(summary.attributes('data-ui-tooltip'),
-    /Осталось по аккаунту: Неделя: 65% \(сброс через 2ч\)/u);
-  assert.match(summary.attributes('data-ui-tooltip'), /замер \d{2}:\d{2}/u);
-  assert.match(summary.attributes('data-ui-tooltip'), /\/running\/shared/);
+
+  await summary.trigger('mouseenter');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await flushPromises();
+
+  const tooltip = browser.document.getElementById(summary.attributes('aria-describedby'));
+  const quota = tooltip?.querySelector('.chat-status__quota');
+  const tooltipPaths = Array.from(tooltip?.querySelectorAll('[role="listitem"]') ?? [],
+    (item) => item.textContent.trim());
+
+  assert.equal(tooltip?.getAttribute('role'), 'tooltip');
+  assert.match(tooltip.textContent, /Рабочая папка\s*\/running\/source/u);
+  assert.match(quota.textContent, /Осталось по аккаунту/u);
+  assert.match(quota.textContent, /замер \d{2}:\d{2}/u);
+  assert.match(quota.textContent, /Неделя\s*сброс через 2ч\s*65%/u);
+  assert.deepEqual(tooltipPaths, ['/running/shared', '/running/extra, with spaces']);
 
   await more.trigger('click');
   await flushPromises();
 
   const popover = browser.document.querySelector('[data-role="chat-status-popover"]');
+  const popoverPaths = Array.from(popover?.querySelectorAll('[role="listitem"]') ?? [],
+    (item) => item.textContent.trim());
 
-  assert.match(popover?.textContent || '', /Доп\. каталоги[\s\S]*\/running\/shared/u);
+  assert.match(popover?.textContent || '', /Доп\. каталоги/u);
+  assert.deepEqual(popoverPaths, ['/running/shared', '/running/extra, with spaces']);
+  assert.equal(browser.document.querySelector('[data-role="chat-status-tooltip"]'), null);
   await more.trigger('click');
   await flushPromises();
+
+  await summary.trigger('mouseenter');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  await flushPromises();
+
+  const reopenedTooltip = browser.document.getElementById(summary.attributes('aria-describedby'));
 
   for (const state of ['unavailable', 'unsupported', 'auth_required', 'blocked', 'rate_limited']) {
     providers.applyUsage({ 'running-provider': {
@@ -195,7 +216,7 @@ test('R9: ChatSession обновляет квоты с одним таймеро
     await flushPromises();
     assert.equal(wrapper.find('[data-role="chat-status-usage"]').exists(), false, state);
     assert.equal(summary.findAll('.chat-status__sep').length, 1, state);
-    assert.doesNotMatch(summary.attributes('data-ui-tooltip'), /лимит|устарели|Неделя/iu, state);
+    assert.equal(reopenedTooltip.querySelector('.chat-status__quota'), null, state);
     assert.match(summary.text(), /Модель запуска/);
   }
 
@@ -210,6 +231,7 @@ test('R9: ChatSession обновляет квоты с одним таймеро
   } });
   await flushPromises();
   assert.equal(wrapper.find('[data-role="chat-status-usage"]').exists(), false);
+  assert.equal(reopenedTooltip.querySelector('.chat-status__quota'), null);
 
   providers.applyUsage({ 'running-provider': {
     state: 'ok',
@@ -230,7 +252,7 @@ test('R9: ChatSession обновляет квоты с одним таймеро
   assert.match(wrapper.get('[data-role="chat-status-usage"]').text(), /Неделя:\s*0%/u);
   assert.doesNotMatch(summary.text(), /нет данных|Неизвестное окно/u);
   assert.equal(summary.get('[data-role="chat-status-more"]').text(), '+1', 'пустое окно не считается');
-  assert.match(summary.attributes('data-ui-tooltip'), /Неделя: 0%/u);
+  assert.match(reopenedTooltip.querySelector('.chat-status__quota').textContent, /Неделя\s*0%/u);
 
   await summary.trigger('click');
   await flushPromises();

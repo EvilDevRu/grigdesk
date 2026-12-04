@@ -254,7 +254,7 @@
 - [Несколько окон Electron: UA не наследуется, window.close, связь документов](electron-windows-behavior.md)
 - [Скрытое окно Electron: ready-to-show на каждый документ, модальность при скрытом родителе, выход](electron-hidden-window-startup.md)
 - [Окружение потомков Electron и AppImage: APPDIR в путях, CHROME_DESKTOP, IPC с системным node](electron-child-environment.md)
-- [Подсказки: общая директива controls и чипов источника, лента без справки и запрет native title](tooltips.md)
+- [Подсказки: общая директива, прокрутка UiTooltip и запрет native title](tooltips.md)
 - [Ворота выпуска UI: бюджет тестов, импорты, исключения жестов и общий слой оформления](ui-release-guards.md)
 - [Оповещения: тост в окне и системный канал в фоне](in-app-alerts.md)
 - [Счётчик колокольчика: положение внутри сенсорной кнопки и предел числа](alert-bell-badge.md)

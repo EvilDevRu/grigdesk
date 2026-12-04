@@ -22,6 +22,7 @@ export interface OverlayPlacementInput {
   placement: UiOverlayPlacement;
   offset: number;
   edge?: number;
+  fitHeight?: boolean;
 }
 
 export interface OverlayPlacementResult {
@@ -30,6 +31,7 @@ export interface OverlayPlacementResult {
   top: number;
   anchorX: number;
   anchorY: number;
+  maxHeight?: number;
 }
 
 function axisPlacement(
@@ -83,7 +85,7 @@ function flippedPlacement(placement: UiOverlayPlacement): UiOverlayPlacement {
 export function computeOverlayPlacement(input: OverlayPlacementInput): OverlayPlacementResult {
   const triggerRect = input.trigger;
   const width = input.surface.width;
-  const height = input.surface.height;
+  let height = input.surface.height;
   const edge = input.edge ?? 8;
   const gap = Math.max(0, input.offset);
   let placement = input.placement;
@@ -109,6 +111,14 @@ export function computeOverlayPlacement(input: OverlayPlacementInput): OverlayPl
   if (room[axis] < needed && room[opposite] > room[axis]) {
     placement = flippedPlacement(placement);
     axis = axisPlacement(placement);
+  }
+
+  const maxHeight = input.fitHeight && (axis === 'top' || axis === 'bottom')
+    ? Math.max(0, Math.floor(room[axis] - gap))
+    : undefined;
+
+  if (maxHeight !== undefined) {
+    height = Math.min(height, maxHeight);
   }
 
   let left = alignedCoordinate(
@@ -149,5 +159,6 @@ export function computeOverlayPlacement(input: OverlayPlacementInput): OverlayPl
     top: Math.round(top),
     anchorX: Math.round(triggerRect.left + triggerRect.width / 2 - left),
     anchorY: Math.round(triggerRect.top + triggerRect.height / 2 - top),
+    ...(maxHeight === undefined ? {} : { maxHeight }),
   };
 }

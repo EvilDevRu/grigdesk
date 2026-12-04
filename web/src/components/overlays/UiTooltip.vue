@@ -32,17 +32,19 @@
   >
 
   <Teleport to="body">
-    <Transition name="ui-tooltip">
+    <Transition name="ui-tooltip" :css="!scrollable">
       <span
         v-if="visible"
         :id="tooltipId"
         ref="tooltipElement"
-        :class="['ui-tooltip', surfaceClass]"
+        :class="['ui-tooltip', { 'ui-tooltip--scrollable': scrollable }, surfaceClass]"
         role="tooltip"
         data-state="open"
         :data-placement="actualPlacement"
         :data-ui-layer="layerProps['data-ui-layer']"
         :style="resolvedSurfaceStyle"
+        @mouseenter="onSurfaceEnter"
+        @mouseleave="onSurfaceLeave"
       >
         <slot v-if="slots.tip" name="tip" />
         <slot v-else-if="slots.content" name="content" />
@@ -93,6 +95,7 @@ interface Props {
   offset?: number;
   showDelay?: number;
   hideDelay?: number;
+  scrollable?: boolean;
   surfaceClass?: string | readonly string[] | Record<string, boolean>;
   surfaceStyle?: CSSProperties | CSSProperties[];
 }
@@ -106,6 +109,7 @@ const props = withDefaults(defineProps<Props>(), {
   offset: 9,
   showDelay: 0,
   hideDelay: 80,
+  scrollable: false,
   surfaceClass: '',
   surfaceStyle: undefined,
 });
@@ -239,6 +243,7 @@ const positionStyle = ref<Record<string, string>>({
 let showTimer: ReturnType<typeof setTimeout> | null = null;
 let hideTimer: ReturnType<typeof setTimeout> | null = null;
 let resizeObserver: ResizeObserver | null = null;
+let surfaceHovered = false;
 
 const hasTrigger = computed(() => Boolean(slots.trigger || slots.default));
 const triggerSlotProps: UiOverlayTriggerSlotProps = {
@@ -311,6 +316,7 @@ function showNow(): void {
 
 function hideNow(): void {
   clearTimers();
+  surfaceHovered = false;
   visible.value = false;
 }
 
@@ -343,11 +349,11 @@ function scheduleShow(): void {
 }
 
 /**
- * Tooltip остаётся открыт, пока trigger удерживает hover или focus.
- * Callback повторно проверяет оба флага, закрывая гонку с новым событием.
+ * Наведение на прокручиваемую поверхность продлевает показ после ухода с цели.
+ * Callback повторно проверяет указатель и фокус, закрывая гонку с новым событием.
  */
 function scheduleHide(): void {
-  if (hovered.value || focused.value) {
+  if (hovered.value || focused.value || surfaceHovered) {
     return;
   }
   if (showTimer) {
@@ -364,7 +370,7 @@ function scheduleHide(): void {
     () => {
       hideTimer = null;
 
-      if (!hovered.value && !focused.value) {
+      if (!hovered.value && !focused.value && !surfaceHovered) {
         visible.value = false;
       }
     },
@@ -380,6 +386,20 @@ function onMouseEnter(): void {
 function onMouseLeave(): void {
   hovered.value = false;
   scheduleHide();
+}
+
+function onSurfaceEnter(): void {
+  if (props.scrollable && visible.value) {
+    surfaceHovered = true;
+    scheduleShow();
+  }
+}
+
+function onSurfaceLeave(): void {
+  if (props.scrollable) {
+    surfaceHovered = false;
+    scheduleHide();
+  }
 }
 
 function onFocus(): void {
@@ -409,7 +429,7 @@ function onFocusOut(event: FocusEvent): void {
 
 /**
  * Tooltip переворачивается при дефиците места и затем зажимается в viewport.
- * Одновременно вычисляются CSS anchor-координаты относительно trigger-а.
+ * Прокручиваемая поверхность замеряется целиком и оставляет место для цели наведения.
  */
 function place(): void {
   const trigger = triggerElement.value;
@@ -419,12 +439,16 @@ function place(): void {
     return;
   }
 
+  const height = props.scrollable
+    ? surface.scrollHeight + surface.offsetHeight - surface.clientHeight
+    : surface.offsetHeight;
   const result = computeOverlayPlacement({
     trigger: trigger.getBoundingClientRect(),
-    surface: { width: surface.offsetWidth, height: surface.offsetHeight },
+    surface: { width: surface.offsetWidth, height },
     viewport: { width: window.innerWidth, height: window.innerHeight },
     placement: requestedPlacement.value,
     offset: props.offset,
+    fitHeight: props.scrollable,
   });
 
   actualPlacement.value = result.placement;
@@ -435,6 +459,7 @@ function place(): void {
     visibility: 'visible',
     '--ui-overlay-anchor-x': `${result.anchorX}px`,
     '--ui-overlay-anchor-y': `${result.anchorY}px`,
+    ...(result.maxHeight === undefined ? {} : { '--ui-tooltip-available-height': `${result.maxHeight}px` }),
   };
 }
 

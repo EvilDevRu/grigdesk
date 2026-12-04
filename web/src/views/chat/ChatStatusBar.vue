@@ -10,53 +10,115 @@
           {{ status.phaseLabel }}
         </span>
       </div>
-      <div v-if="status.phase !== 'compact'" ref="summaryEl" class="chat-status__summary"
-           data-role="chat-status-summary" v-tooltip="fullSummary">
-        <span class="chat-status__facts">
-          <span v-if="layout.model" class="chat-status__model" data-role="chat-status-model">
-            <span v-if="layout.kind && shortModelKind" class="chat-status__kind" aria-hidden="true">
-              {{ shortModelKind }}
-            </span>
-            <span class="chat-status__value">{{ status.modelLabel || t('core.chatModelNeVybrana') }}</span>
-          </span>
-          <template v-if="layout.cwd">
-            <span class="chat-status__sep" aria-hidden="true">·</span>
-            <span class="chat-status__cwd" data-role="chat-status-cwd">{{ status.cwdLabel }}</span>
-          </template>
-          <template v-if="shownUsage.length">
-            <span v-if="layout.model" class="chat-status__sep" aria-hidden="true">·</span>
-            <span class="chat-status__usage" :class="usage.tone" data-role="chat-status-usage">
-              <template v-for="(item, index) in shownUsage" :key="item.key">
-                <span v-if="index" class="chat-status__sep" aria-hidden="true">·</span>
-                <span class="chat-status__item">
-                  <span v-if="layout.labels" class="chat-status__value">{{ item.label }}:</span>
-                  <span>{{ item.value }}</span>
+      <UiTooltip v-if="status.phase !== 'compact'" placement="top-end" scrollable :show-delay="300" :hide-delay="200"
+                 :surface-style="summaryTipStyle" :disabled="Boolean(overflowPopover?.surfaceElement)">
+        <template #trigger="{ close }">
+          <div ref="summaryEl" class="chat-status__summary" data-role="chat-status-summary" @pointerdown="close">
+            <span class="chat-status__facts">
+              <span v-if="layout.model" class="chat-status__model" data-role="chat-status-model">
+                <span v-if="layout.kind && shortModelKind" class="chat-status__kind" aria-hidden="true">
+                  {{ shortModelKind }}
+                </span>
+                <span class="chat-status__value">{{ modelLabel }}</span>
+              </span>
+              <template v-if="layout.cwd">
+                <span class="chat-status__sep" aria-hidden="true">·</span>
+                <span class="chat-status__cwd" data-role="chat-status-cwd">{{ status.cwdLabel }}</span>
+              </template>
+              <template v-if="shownUsage.length">
+                <span v-if="layout.model" class="chat-status__sep" aria-hidden="true">·</span>
+                <span class="chat-status__usage" :class="usage.tone" data-role="chat-status-usage">
+                  <template v-for="(item, index) in shownUsage" :key="item.key">
+                    <span v-if="index" class="chat-status__sep" aria-hidden="true">·</span>
+                    <span class="chat-status__item">
+                      <span v-if="layout.labels" class="chat-status__value">{{ item.label }}:</span>
+                      <span>{{ item.value }}</span>
+                    </span>
+                  </template>
+                  <span v-if="usage.stale" class="chat-status__stale">{{ t('core.chatUstareli') }}</span>
                 </span>
               </template>
-              <span v-if="usage.stale" class="chat-status__stale">{{ t('core.chatUstareli') }}</span>
+              <!-- «+N» — сколько сведений не поместилось; по нажатию общая всплывашка
+                   показывает именно их, с подписями и полным путём. -->
+              <UiPopover v-if="overflow.length" ref="overflowPopover" placement="top-end"
+                         :aria-label="t('core.chatNePomestilosVStroku')"
+                         :style="{ width: 'min(320px, calc(100vw - 20px))' }">
+                <template #trigger>
+                  <UiPressable
+                    data-context="chat-status-more"
+                    data-role="chat-status-more"
+                    :aria-label="t('core.chatEscheLengthPokazatChto', { length: overflow.length })"
+                  >
+                    +{{ overflow.length }}
+                  </UiPressable>
+                </template>
+                <dl class="chat-status__overflow" data-role="chat-status-popover">
+                  <div v-for="entry in overflow" :key="entry.key" class="chat-status__overflow-row"
+                       :class="{
+                         [usage.tone]: entry.key.startsWith('usage:'),
+                         'chat-status__overflow-paths': entry.key === 'extra-dirs',
+                       }">
+                    <dt>{{ entry.label }}</dt>
+                    <dd v-if="entry.key === 'extra-dirs'">
+                      <span class="chat-status__paths" role="list">
+                        <span v-for="path in status.extraDirs" :key="path"
+                              class="chat-status__path" role="listitem">
+                          {{ path }}
+                        </span>
+                      </span>
+                    </dd>
+                    <dd v-else>{{ entry.value }}</dd>
+                  </div>
+                </dl>
+                <p v-if="usage.stale && usageItems.length" class="chat-status__overflow-note">
+                  {{ t('core.limitDataIsStale') }}
+                </p>
+              </UiPopover>
             </span>
-          </template>
-          <!-- «+N» — сколько сведений не поместилось; по нажатию общая всплывашка
-               показывает именно их, с подписями и полным путём. -->
-          <UiPopover v-if="overflow.length" placement="top-end" :aria-label="t('core.chatNePomestilosVStroku')"
-                     :style="{ width: 'min(320px, calc(100vw - 20px))' }">
-            <template #trigger>
-              <UiPressable data-context="chat-status-more" data-role="chat-status-more"
-                           :aria-label="t('core.chatEscheLengthPokazatChto', { length: overflow.length })">
-                +{{ overflow.length }}
-              </UiPressable>
-            </template>
-            <dl class="chat-status__overflow" data-role="chat-status-popover">
-              <div v-for="entry in overflow" :key="entry.key" class="chat-status__overflow-row"
-                   :class="{ [usage.tone]: entry.key.startsWith('usage:') }">
-                <dt>{{ entry.label }}</dt>
-                <dd>{{ entry.value }}</dd>
-              </div>
-              <p v-if="usage.stale && usageItems.length" class="chat-status__overflow-note"> {{ t('core.limitDataIsStale') }} </p>
-            </dl>
-          </UiPopover>
-        </span>
-      </div>
+          </div>
+        </template>
+        <template #tip>
+          <span class="chat-status__details" data-role="chat-status-tooltip">
+            <span class="chat-status__overview">
+              <span class="chat-status__caption">{{ t('core.chatOptionModel') }}</span>
+              <span class="chat-status__detail-model">
+                <strong>{{ modelLabel }}</strong>
+                <span v-if="status.modelKind" class="chat-status__meta">{{ status.modelKind }}</span>
+              </span>
+              <template v-if="workingDir">
+                <span class="chat-status__caption">{{ t('core.chatOptionWorkdir') }}</span>
+                <span class="chat-status__path">{{ workingDir }}</span>
+              </template>
+            </span>
+            <span v-if="usageDetails.length" class="chat-status__quota" :class="usage.tone">
+              <span class="chat-status__quota-head">
+                <span class="chat-status__caption">{{ t('core.chatAccountRemaining') }}</span>
+                <span v-if="measuredAt" class="chat-status__meta">
+                  {{ t('core.chatZamerMeasuredat', { measuredAt }) }}
+                </span>
+              </span>
+              <span v-for="item in usageDetails" :key="item.key" class="chat-status__quota-row">
+                <span class="chat-status__period">
+                  <span>{{ item.label }}</span>
+                  <span v-if="item.reset" class="chat-status__meta">{{ item.reset }}</span>
+                </span>
+                <strong class="chat-status__remaining">{{ item.value }}</strong>
+              </span>
+              <span v-if="usage.stale" class="chat-status__quota-stale">
+                {{ t('core.limitDataIsStale') }}
+              </span>
+            </span>
+            <span v-if="status.extraDirs.length" class="chat-status__field">
+              <span class="chat-status__caption">{{ t('core.chatExtraDirectories') }}</span>
+              <span class="chat-status__paths" role="list">
+                <span v-for="path in status.extraDirs" :key="path" class="chat-status__path" role="listitem">
+                  {{ path }}
+                </span>
+              </span>
+            </span>
+          </span>
+        </template>
+      </UiTooltip>
     </div>
   </div>
 </template>
@@ -64,7 +126,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue';
 
-import { UiPopover, UiPressable, UiSpinner, vTooltip, t } from '../../ui';
+import { UiPopover, UiPressable, UiSpinner, UiTooltip, t, uiLocale } from '../../ui';
 import { clockOf, resetIn } from '../../features/providers/providerUsage.ts';
 import type { UsageSummary } from '../../features/providers/providerUsageSummary.ts';
 import type { ChatStatus } from './chatStatus.ts';
@@ -94,9 +156,24 @@ const shortModelKind = computed(() => ({
 const usageItems = computed(() => props.usage.label
   ? []
   : props.usage.items.filter((item) => item.value !== t('core.noData')));
+const modelLabel = computed(() => props.status.modelLabel || t('core.chatModelNeVybrana'));
+const workingDir = computed(() => props.status.cwd || props.status.cwdLabel);
+const usageDetails = computed(() => usageItems.value.map((item) => ({
+  ...item,
+  reset: resetIn(item.resetsAt, Date.now(), uiLocale.value),
+})));
+const measuredAt = computed(() => props.usage.measuredAt
+  ? clockOf(new Date(props.usage.measuredAt), uiLocale.value)
+  : '');
+const summaryTipStyle = {
+  minWidth: 'min(260px, calc(100vw - 20px))',
+  maxWidth: 'min(580px, calc(100vw - 20px))',
+  padding: '10px 12px',
+};
 
 // Ширина блока сведений; пока не измерена — бесконечность, то есть «видно всё».
 const summaryEl = ref<HTMLElement | null>(null);
+const overflowPopover = ref<InstanceType<typeof UiPopover> | null>(null);
 const summaryWidth = ref(Number.POSITIVE_INFINITY);
 const squeeze = reactive({
   cwd: false,
@@ -109,27 +186,11 @@ const layout = computed(() => statusSummaryLayout(summaryWidth.value, usageItems
 const shownUsage = computed(() => usageItems.value.slice(0, layout.value.windows));
 const overflow = computed(() => statusOverflow(layout.value, {
   modelKind: props.status.modelKind,
-  modelLabel: props.status.modelLabel || t('core.chatModelNeVybrana'),
-  cwd: props.status.cwd || props.status.cwdLabel,
+  modelLabel: modelLabel.value,
+  cwd: workingDir.value,
   extraDirs: props.status.extraDirs,
   usageItems: usageItems.value,
 }));
-
-const fullSummary = computed(() => [
-  `${props.status.modelKind} ${props.status.modelLabel}`.trim(),
-  props.status.cwd || props.status.cwdLabel,
-  props.status.extraDirs.length
-                ? t('core.chatDopolnitelnyeKatalogiJoin', { join: props.status.extraDirs.join(', ') })
-                : '',
-  usageItems.value.length ? t('core.chatOstalosPoAkkauntuJoin', { join: usageItems.value.map((item) => {
-    const reset = resetIn(item.resetsAt);
-
-    return `${item.label}: ${item.value}${reset ? ` (${reset})` : ''}`;
-  }).join(' · ') }) : '',
-  usageItems.value.length && props.usage.measuredAt
-    ? t('core.chatZamerMeasuredat', { measuredAt: clockOf(new Date(props.usage.measuredAt)) }) : '',
-  usageItems.value.length && props.usage.stale ? t('core.chatDannyeUstareli') : '',
-].filter(Boolean).join(' · '));
 
 function truncated(selector: string): boolean {
   const element = summaryEl.value?.querySelector(selector);
@@ -304,6 +365,79 @@ onBeforeUnmount(() => {
 .chat-status__usage.warn { color: var(--warn); }
 .chat-status__usage.bad { color: var(--bad); }
 
+.chat-status__details {
+  display: grid;
+  gap: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.chat-status__overview {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 12px;
+}
+.chat-status__field,
+.chat-status__quota,
+.chat-status__paths {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.chat-status__caption {
+  color: var(--ink-mid);
+  font-weight: 600;
+}
+.chat-status__detail-model,
+.chat-status__quota-head,
+.chat-status__period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 1px 8px;
+}
+.chat-status__detail-model strong { font-size: 13px; }
+.chat-status__meta {
+  color: var(--ink-mid);
+  font-size: 11px;
+}
+.chat-status__path {
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.chat-status__paths .chat-status__path {
+  padding-left: 7px;
+  border-left: 2px solid var(--line-2);
+}
+.chat-status__paths { gap: 2px; }
+.chat-status__quota {
+  --chat-status-quota-accent: var(--accent);
+  gap: 4px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--chat-status-quota-accent) 9%, var(--surface));
+}
+.chat-status__quota.warn { --chat-status-quota-accent: var(--warn); }
+.chat-status__quota.bad { --chat-status-quota-accent: var(--bad); }
+.chat-status__quota-head { justify-content: space-between; }
+.chat-status__quota-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 8px;
+}
+.chat-status__remaining {
+  color: color-mix(in srgb, var(--chat-status-quota-accent) 75%, var(--ink));
+}
+.chat-status__quota-stale {
+  color: color-mix(in srgb, var(--warn) 75%, var(--ink));
+  font-size: 11px;
+}
+
 /* Содержимое всплывашки «+N»: подпись слева, значение справа, длинный путь переносится. */
 .chat-status__overflow {
   display: grid;
@@ -324,6 +458,10 @@ onBeforeUnmount(() => {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
+}
+.chat-status__overflow-paths {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
 }
 .chat-status__overflow-row.warn dd { color: var(--warn); }
 .chat-status__overflow-row.bad dd { color: var(--bad); }
