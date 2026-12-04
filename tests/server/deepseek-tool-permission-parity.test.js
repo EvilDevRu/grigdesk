@@ -85,7 +85,7 @@ test('дополнительный корень DeepSeek получает зап
         providerSettings: { writeAdditionalFolders: enabled },
         extraDirs: [extra, attachmentsDir],
         attachmentsDir,
-        onPermission: async () => ({ allow: true }),
+        onPermission: async () => assert.fail('Запись вне выданных корней решает песочница, а не вопрос'),
       });
 
       assert.equal(result.reply, 'finished');
@@ -99,6 +99,39 @@ test('дополнительный корень DeepSeek получает зап
       await assert.rejects(fs.stat(attachment), { code: 'ENOENT' });
     });
   }
+});
+
+test('настоящий auto объявляет результат и показывает дерево агентов без вопросов', {
+  timeout: 900_000,
+}, async (t) => {
+  let report;
+  const fixture = await deepSeekProductionChatFixture(t, {
+    respond: async (_payload, index) => {
+      if (index === 0) {
+        return call('present', { files: [{ path: report, description: 'Отчёт стенда' }] },
+          'present-call');
+      }
+
+      if (index === 1) {
+        return call('list_agents', {}, 'list-agents-call');
+      }
+
+      return { deltas: [{ role: 'assistant', content: 'finished' }] };
+    },
+  }, { outsideTemp: true });
+
+  report = path.join(fixture.cwd, 'report.md');
+  await fs.writeFile(report, 'report');
+
+  const result = await fixture.run({ permissionMode: 'auto', onPermission: async () => {
+    assert.fail('Внутренние инструменты сессии не спрашивают разрешение');
+  } });
+  const serialized = JSON.stringify(fixture.mock.payloads.at(-1).messages);
+
+  assert.equal(result.reply, 'finished');
+  assert.match(serialized, /report\.md/u);
+  assert.match(serialized, /lead/u);
+  assert.doesNotMatch(serialized, /"is_error":true|Действие не разрешено|_requires permission/u);
 });
 
 test('настоящий auto пишет обычный файл без вопросов, readonly не пишет', {
@@ -301,7 +334,7 @@ for (const allow of [false, true]) {
   });
 }
 
-test('две native эскалации требуют двух решений и не расширяют standing sandbox', {
+test('две native эскалации требуют двух решений, запись без эскалации решает песочница', {
   timeout: 900_000,
 }, async (t) => {
   let targets;
@@ -327,7 +360,8 @@ test('две native эскалации требуют двух решений и
 
     return { allow: true };
   } });
-  assert.equal(questions, 3);
+  // Третья запись без sandbox_permissions не спрашивает: standing sandbox отклоняет её сама.
+  assert.equal(questions, 2);
   assert.equal(await fs.readFile(targets[0], 'utf8'), 'outside-0');
   assert.equal(await fs.readFile(targets[1], 'utf8'), 'outside-1');
   await assert.rejects(fs.stat(targets[2]), { code: 'ENOENT' });

@@ -29,12 +29,15 @@
   [kimi-runtime-security.md](kimi-runtime-security.md). У Claude список прочитан из CLI.
 - У DeepSeek список задаёт адаптер GrigDesk: **«Спрашивать»** (`default`), **«Авто»** (`auto`),
   **«Только чтение»** (`read-only`). Auto сам правит обычные файлы и запускает команды
-  в штатной workspace-write песочнице; её расширение требует человека.
+  в штатной workspace-write песочнице по всем выданным корням, включая папку артефактов;
+  её расширение требует человека. `present`, списки дерева агентов и фоновых заданий —
+  внутренние инструменты сессии, доступны без вопроса в любом режиме.
   Default спрашивает перед правками и командами. Native gate обязателен до инструмента.
   Неизвестный ID отвергается через optional `normalizePermissionMode` адаптера до общего
   fallback. Меню и HTTP используют один effective mode текущего провайдера.
   [Полный контракт DeepSeek](deepseek-tool-permissions.md).
-- У Qwen «Авто» передаётся в native `auto` с собственным классификатором CLI.
-  «Спрашивать» использует `default`, «План» — `plan`, «Без подтверждений» — `yolo`.
-  Режим подтверждается до prompt; отказ классификатора не снимает файловую изоляцию
-  и final guard. [Корни и режимы Qwen](qwen-workspace-permissions.md).
+- У Qwen «Спрашивать» — `default`, «Авто» — `auto`, «План» передаётся как `read-only`,
+  «Без подтверждений» — `yolo`: режим `auto`, на котором сервер одобряет каждый запрос
+  native gate, кроме вопроса человеку и расширения `danger-full-access`. Решения принимает
+  тот же native gate Harness по политике DeepSeek; файловая изоляция bwrap и final guard
+  сохраняются после решения. [Qwen на DeepSeek Harness](qwen-integration-boundaries.md).

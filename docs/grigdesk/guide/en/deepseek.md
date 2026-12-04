@@ -73,8 +73,10 @@ In `deepseek chat`, `--add-dir` adds a writable project folder. `--schedule` ena
 scheduled prompts for an open GLM terminal session in workspace-write mode.
 
 In the DeepSeek executor settings, turn on **Allow writing to additional working folders**
-to grant writes to attached folders on the next turn. In Auto, DeepSeek still asks for
-confirmation before using `Write` or `Edit` outside the launch folder.
+to grant writes to attached folders on the next turn. In Auto, `Write` and `Edit` inside the
+granted folders run without a question: the native sandbox decides. A path outside the granted
+folders is returned by the tool with an escalation hint; confirmation stays for protected paths
+(`.git`, `.env`, symlinks) and explicit access escalation.
 
 The executor uses the available models and selected policy.
 Keys saved through the window apply on the server without manual file editing.

@@ -18,13 +18,24 @@
 человеку сохраняют собственные проверки владельца и свой UI. Разрешение задать вопрос
 не дублируется внешней permission-карточкой. Служебные журналы пишутся в runtime home.
 
+Внутренние инструменты сессии не выходят за её пределы и доступны во всех режимах:
+объявление результатов (`present`), дерево агентов и маршруты (`list_agents`,
+`list_subagent_models`, `wait_agent`), собственные фоновые задания (`job_list`,
+`job_output`, `job_kill`) и перечисление ресурсов MCP (`list_mcp_resources`,
+`list_mcp_resource_templates`). Делегирование (`subagent`, `subagent_fork`, `send_message`,
+`interrupt_agent`, `workflow`), чтение ресурса MCP, `cordis_inspect` и проектные MCP
+внутренними не являются: в default и auto их решает человек, read-only запрещает.
+
 В auto `.git`, `.env`/`.env.*`, `.mcp.json`, `.agents`, `.claude`, `.codex` требуют
-подтверждения. Symlink, hardlink, внешний и непроверяемый путь тоже требуют человека.
+подтверждения. Symlink, hardlink и непроверяемый путь тоже требуют человека.
 Path resolver использует компонентную канонизацию через `realpathSync.native` и `lstat`;
 это дополнительная policy, не обещание устранить гонки любых внешних процессов.
 Фактическую границу наружу по-прежнему обеспечивает sandbox DSH.
 При включённой записи в дополнительные папки песочница даёт этим корням право записи.
-Native gate продолжает запрашивать подтверждение `write` и `edit` вне cwd.
+В auto `write` и `edit` вне cwd передаются той же песочнице: путь в выданном корне
+записывается без вопроса, путь вне корней инструмент возвращает с подсказкой расширения
+доступа. Вопрос gate о таком пути бесполезен — решение человека не расширяет права
+песочницы; расширяет их только явная эскалация инструмента.
 [Настройка дополнительных корней](deepseek-write-boundary.md).
 
 Обычный native bash в auto не создаёт внешний approval-запрос. `tool-bash` передаёт
@@ -106,7 +117,8 @@ pending остаётся привязан к своему вызову. Реви
 native session через общий binding, сохранив отображаемую ленту и заметку о смене профиля.
 
 Основные проверки: `toolPermissionPolicy.test.mts`, `toolPermissionPaths.test.mts`,
-`toolPermissionGate.test.mts`, `deepseek-tool-permission-context.test.js`,
+`toolPermissionGate.test.mts` (native registry: `automatic-outside`, `automatic-protected`,
+`automatic-delegation`, `*-present`, `automatic-list-agents`), `deepseek-tool-permission-context.test.js`,
 `deepseek-tool-permission-parity.test.js`, `deepseek-chat.test.js` и
 `chat-model-switch-revert.test.js`. Приёмочные тесты считают реальные эффекты и запросы,
 а не только текст «отказано» в UI; настоящее API модели заменяется loopback fixture.
