@@ -84,6 +84,79 @@ public class StreamingTest {
   }
 
   /**
+   * Сервер молчит до заголовков дольше лимита: запрос завершается отказом за срок, а не
+   * висит вечно. Соединение из пула после фона могло умереть без FIN и выглядело живым.
+   */
+  @Test
+  public void silentHeadersFailWithinDeadline() throws Exception {
+    try (TlsFixture server = new TlsFixture((head, body, output) -> {
+      Thread.sleep(4000);
+      TlsFixture.response(output, 200, "0.1", "{}".getBytes(StandardCharsets.UTF_8));
+    }); Upstream upstream = new Upstream(server.address(), server.pin, TlsFixture.keys("client"),
+      new VersionGate(0, 1), (status, code) -> {}, 3, new Upstream.ResponseTimeouts(1, 2))) {
+      long start = System.nanoTime();
+
+      try (PipeResponse response = upstream.forward(
+        new HttpHead("GET /api/chat/store/list HTTP/1.1", Map.of()),
+        new ByteArrayInputStream(new byte[0]))) {
+        assertEquals(503, response.status);
+        assertTrue(StaticAssets.readText(response.body, 4096).contains("offline"));
+      }
+
+      long elapsed = (System.nanoTime() - start) / 1000000;
+
+      assertTrue("Отказ пришёл за " + elapsed + " мс", elapsed >= 1000 && elapsed < 3500);
+    }
+  }
+
+  /**
+   * Событийный поток, замолчавший дольше предела, закрывается и для WebView: мёртвое
+   * соединение без FIN иначе держало бы работника трубы и слот WebView бесконечно,
+   * а окно видело бы бесконечное «восстановление связи».
+   */
+  @Test
+  public void stalledEventStreamClosesWithinIdleTimeout() throws Exception {
+    try (TlsFixture server = new TlsFixture((head, body, output) -> {
+      output.write(("HTTP/1.1 200 OK\r\nX-GrigDesk-Api: 0.1\r\n"
+        + "Content-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n"
+        + "9\r\ndata: 1\n\n\r\n").getBytes(StandardCharsets.US_ASCII));
+      output.flush();
+      Thread.sleep(4000);
+      output.write("9\r\ndata: 2\n\n\r\n0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+      output.flush();
+    }); Upstream upstream = new Upstream(server.address(), server.pin, TlsFixture.keys("client"),
+      new VersionGate(0, 1), (status, code) -> {}, 3, new Upstream.ResponseTimeouts(1, 2));
+      ClientPipe pipe = new ClientPipe(0, "fixture-secret", ClientPipeTest.assets(), () -> upstream,
+        (head, body) -> PipeResponse.error(404, "unknown"))) {
+      long start = System.nanoTime();
+
+      try (Socket socket = new Socket("127.0.0.1", pipe.port())) {
+        socket.setSoTimeout(6000);
+
+        HttpHead response = ClientPipeTest.send(socket, pipe.port(), "GET /api/events",
+          "Cookie: grigdesk_pipe=fixture-secret\r\n");
+        InputStream body = BodyFraming.input(response, socket.getInputStream());
+
+        assertEquals("data: 1\n\n", new String(body.readNBytes(9), StandardCharsets.US_ASCII));
+
+        StringBuilder rest = new StringBuilder();
+
+        // Обрыв chunked-потока читается как EOF или ошибка разбора — обе означают закрытие.
+        try {
+          rest.append(new String(body.readAllBytes(), StandardCharsets.US_ASCII));
+        } catch (java.io.IOException closedStream) {
+          // Поток закрыт трубой до следующего события.
+        }
+
+        long elapsed = (System.nanoTime() - start) / 1000000;
+
+        assertFalse("Второе событие пришло после предела простоя", rest.toString().contains("data: 2"));
+        assertTrue("Поток закрылся за " + elapsed + " мс", elapsed >= 1000 && elapsed < 3500);
+      }
+    }
+  }
+
+  /**
    * Настоящий TLS-upgrade пропускает исходный бинарный кадр в обе стороны.
    * Текстовое декодирование не вмешивается в содержимое туннеля.
    */

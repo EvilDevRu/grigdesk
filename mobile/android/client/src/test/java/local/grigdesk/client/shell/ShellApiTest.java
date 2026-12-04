@@ -359,6 +359,142 @@ public class ShellApiTest {
 
 
   /**
+   * Запрос трубы во время переподключения ждёт готовности транспорта вместо мгновенного 503:
+   * возврат из фона длится доли секунды, а отказ превращал чтение истории в видимую ошибку.
+   * Ожидание снимается публикацией транспорта; терминальный исход и отключение не ждут.
+   */
+  @Test
+  public void pipeWaitsForTransportWhileReconnecting() throws Exception {
+    Path root = Files.createTempDirectory("grigdesk-await-upstream-");
+    Path file = root.resolve("profiles.json");
+    ProfileStore store = new ProfileStore(file.toFile(), port -> true);
+    String id = store.add("Фикстура", "https://machine.example:443", "1".repeat(64)).getString("id");
+    java.util.concurrent.CountDownLatch creating = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.atomic.AtomicReference<PipeTransport> served =
+      new java.util.concurrent.atomic.AtomicReference<>();
+    java.util.concurrent.CountDownLatch delivered = new java.util.concurrent.CountDownLatch(1);
+    PipeTransport pipe = new PipeTransport() {
+      public PipeResponse forward(HttpHead head, InputStream body) {
+        return PipeResponse.error(500, "unused");
+      }
+      public void upgrade(HttpHead head, java.net.Socket socket, InputStream body,
+        java.util.concurrent.ExecutorService pool) {
+      }
+      public void probe() {
+      }
+      public void close() {
+      }
+    };
+
+    java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+
+    try (ShellApi shell = new ShellApi(store, null, (profile, gate, report) -> {
+      creating.await(5, java.util.concurrent.TimeUnit.SECONDS);
+
+      return new ShellApi.Transport() {
+        public void probe() {
+          report.accept("online", null);
+        }
+        public void close() {
+        }
+        public PipeTransport pipe() {
+          return pipe;
+        }
+      };
+    }, (callback, delay) -> () -> {}, worker::execute, profile -> {}, null, () -> 0.5, 0, 1)) {
+      store.select(id);
+      shell.connect(id, false);
+      assertEquals("connecting", shell.state.snapshot().getString("status"));
+
+      // Создание транспорта задержано: статус уже connecting, транспорта ещё нет.
+      Thread waiter = new Thread(() -> {
+        served.set(shell.awaitUpstream(id));
+        delivered.countDown();
+      }, "pipe-waiter");
+
+      waiter.start();
+      Thread.sleep(150);
+      assertNull(shell.upstream(id));
+      assertEquals("запрос ждёт подключающийся транспорт", 1, delivered.getCount());
+      creating.countDown();
+      assertTrue(delivered.await(5, java.util.concurrent.TimeUnit.SECONDS));
+      assertSame(pipe, served.get());
+      assertSame(pipe, shell.awaitUpstream(id));
+
+      // Ручное отключение снимает ожидание: транспорта нет и он не появится.
+      shell.disconnect(id);
+      assertNull(shell.awaitUpstream(id));
+    } finally {
+      worker.shutdown();
+      worker.awaitTermination(5, java.util.concurrent.TimeUnit.SECONDS);
+      Files.deleteIfExists(file);
+      Files.deleteIfExists(root);
+    }
+  }
+
+  /**
+   * Возврат из фона при включённой фоновой связи сохраняет живой транспорт, но сбрасывает
+   * его свободные соединения: за фоном они могли умереть без FIN. Отсутствующий транспорт
+   * по-прежнему восстанавливается, ручное отключение не трогается.
+   */
+  @Test
+  public void backgroundLinkResumeEvictsIdlePooledConnections() throws Exception {
+    Path root = Files.createTempDirectory("grigdesk-resume-evict-");
+    Path file = root.resolve("profiles.json");
+    ProfileStore store = new ProfileStore(file.toFile(), port -> true);
+    String id = store.add("Фикстура", "https://machine.example:443", "1".repeat(64)).getString("id");
+    java.util.concurrent.atomic.AtomicInteger evictions = new java.util.concurrent.atomic.AtomicInteger();
+    java.util.concurrent.atomic.AtomicInteger creations = new java.util.concurrent.atomic.AtomicInteger();
+    java.util.function.BooleanSupplier link = () -> true;
+
+    try (ShellApi shell = new ShellApi(store, null, (profile, gate, report) -> {
+      creations.incrementAndGet();
+
+      return new ShellApi.Transport() {
+        public void probe() {
+          report.accept("online", null);
+        }
+        public void close() {
+        }
+        public PipeTransport pipe() {
+          return new PipeTransport() {
+            public PipeResponse forward(HttpHead head, InputStream body) {
+              return PipeResponse.error(500, "unused");
+            }
+            public void upgrade(HttpHead head, java.net.Socket socket, InputStream body,
+              java.util.concurrent.ExecutorService pool) {
+            }
+            public void probe() {
+            }
+            public void close() {
+            }
+            public void evict() {
+              evictions.incrementAndGet();
+            }
+          };
+        }
+      };
+    }, (callback, delay) -> () -> {}, Runnable::run, profile -> {}, null, () -> 0.5, 0, 1, null,
+      null, link)) {
+      store.select(id);
+      shell.connect(id, true);
+      assertEquals("online", shell.state.snapshot().getString("status"));
+
+      shell.resume(false);
+      assertEquals("живой транспорт сохранён, его пул сброшен", 1, evictions.get());
+      assertEquals("живой транспорт не пересоздаётся", 1, creations.get());
+
+      shell.disconnect(id);
+      shell.resume(false);
+      assertEquals("ручное отключение не восстанавливает и не трогает пул", 1, evictions.get());
+      assertEquals(1, creations.get());
+    } finally {
+      Files.deleteIfExists(file);
+      Files.deleteIfExists(root);
+    }
+  }
+
+  /**
    * Живой транспорт переносит две неудачи фонового hello без закрытия потоков.
    * Третий отказ даёт offline; успешная проверка между отказами сбрасывает счётчик.
    */

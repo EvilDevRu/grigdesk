@@ -18,6 +18,10 @@ import local.grigdesk.client.pipe.VersionGate;
 import org.json.JSONObject;
 
 public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
+  // Ожидание подключающегося транспорта покрывает relay: внешний dial и ACK до 65 секунд
+  // плюс probe 75; чаще всего соединение готово за доли секунды.
+  private static final long RESUME_WAIT_NANOS = 100_000_000_000L;
+
   public interface Transport {
     void probe() throws Exception;
     void close();
@@ -227,6 +231,38 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
   }
 
   /**
+   * Труба не отказывает запросу, который пришёл во время переподключения машины: возврат
+   * из фона длится доли секунды, а мгновенный 503 превращал чтение истории в видимую ошибку.
+   * Ожидание ограничено сроком probe и снимается готовностью транспорта, любым исходом
+   * подключения, отключением и уходом в фон. Прерванное ожидание возвращает текущий ответ.
+   */
+  public PipeTransport awaitUpstream(String id) {
+    PipeTransport pipe = upstream(id);
+    long deadline = System.nanoTime() + RESUME_WAIT_NANOS;
+
+    while (pipe == null && !Thread.currentThread().isInterrupted() && System.nanoTime() < deadline) {
+      synchronized (this) {
+        if (transports.get(id) != null || closed || suspended || disabled.contains(id)
+          || !state.status(id).equals("connecting")) {
+          break;
+        }
+
+        try {
+          wait(Math.max(1L, (deadline - System.nanoTime()) / 1000000L));
+        } catch (InterruptedException interrupted) {
+          Thread.currentThread().interrupt();
+
+          break;
+        }
+      }
+
+      pipe = upstream(id);
+    }
+
+    return pipe;
+  }
+
+  /**
    * Повторы допускаются только из offline; поколения отбрасывают запоздалые ответы.
    * Jitter и часы планировщика подменяются в JVM-тестах без реального ожидания.
    */
@@ -287,6 +323,9 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
           }
         }, 5000));
       }
+
+      // Ожидающий транспорт запрос трубы просыпается на любом исходе подключения.
+      notifyAll();
     } catch (Exception exception) {
       throw new IllegalStateException(
         ShellLocale.text(locale, "native.connectionStateFailure", "Не удалось обновить состояние связи."),
@@ -343,6 +382,7 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
           }
 
           transports.put(id, transport);
+          notifyAll();
         }
 
         transport.probe();
@@ -373,6 +413,7 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
     }
 
     state.report(id, "offline", "disconnected", null);
+    notifyAll();
   }
 
   /**
@@ -767,26 +808,36 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
     }
 
     transports.clear();
+    notifyAll();
   }
 
   /**
    * Возврат из фона снимает приостановку, сохраняя ручной запрет соединения.
    * Просроченный доступ требует явной разблокировки вместо автоматического probe.
-   * Фоновая связь уже держит соединение; отсутствующее восстанавливается без пересоздания живых.
+   * Фоновая связь уже держит соединение; отсутствующее восстанавливается без пересоздания живых,
+   * а свободные соединения живого пула сбрасываются: за фоном они могли умереть без FIN.
    */
   public synchronized void resume(boolean locked) throws Exception {
     if (backgroundLinkEnabled()) {
       suspended = false;
 
-      if (store.selected != null && !disabled.contains(store.selected)
-        && transports.get(store.selected) == null) {
-        connect(store.selected, false);
+      if (store.selected != null && !disabled.contains(store.selected)) {
+        Transport transport = transports.get(store.selected);
+
+        if (transport == null) {
+          connect(store.selected, false);
+        } else if (transport.pipe() != null) {
+          transport.pipe().evict();
+        }
       }
+
+      notifyAll();
 
       return;
     }
 
     suspended = false;
+    notifyAll();
 
     if (store.selected != null && disabled.contains(store.selected)) {
       return;
@@ -807,6 +858,7 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
   public synchronized void close() {
     closed = true;
     suspend();
+    notifyAll();
     state.changed();
   }
 }

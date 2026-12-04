@@ -1,6 +1,8 @@
 // Каталоги содержат только имена исходного кода, без параметров событий и данных окна.
+// `heartbeat` — служебное событие живости потока: окно доказывает им работу SSE после фона.
 export const WEB_SSE_SIGNALS = [
-  'hello', 'plugin-event', 'state-change', 'providers-update', 'access-profiles', 'provider-install',
+  'hello', 'heartbeat', 'plugin-event', 'state-change', 'providers-update', 'access-profiles',
+  'provider-install',
   'provider-install-v2', 'providers-usage', 'grigdesk-update', 'chat-permission', 'chat-question',
   'chat-permission-done', 'ssh-permission', 'ssh-sessions', 'ssh-audit', 'db-permission',
   'db-sessions', 'db-queries', 'db-audit', 'chat-step', 'chat-progress', 'chat-done', 'chat-orphan',
@@ -12,6 +14,12 @@ export const WEB_SSE_SIGNALS = [
   'showcase-progress', 'showcase-build-progress', 'showcase-voice', 'usage-forecast',
   'studio-changed', 'studio-progress', 'trackers-changed',
 ] as const;
+
+// Причина разрыва SSE различает сетевой отказ, молчание потока и лимит подключения:
+// одинаковое «восстановление связи» на экране требовало разных объяснений в журнале.
+export const WEB_SSE_ERROR_REASONS = ['network', 'connect-timeout', 'stalled'] as const;
+
+export type WebSseErrorReason = typeof WEB_SSE_ERROR_REASONS[number];
 
 export const WEB_REGISTRY_REASONS = [
   'startup', 'mount', 'timer', 'sse', 'reconnect', 'credentials', 'install', 'manual', 'other',

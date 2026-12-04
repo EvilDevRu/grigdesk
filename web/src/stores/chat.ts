@@ -385,6 +385,8 @@ interface ChatLoadRuntime {
   listening: boolean;
   off: Array<() => void>;
   permOff: (() => void) | null;
+  resyncTimer: ReturnType<typeof setTimeout> | null;
+  resyncDelay: number;
 }
 
 const chatLoads = new WeakMap<object, ChatLoadRuntime>();
@@ -463,6 +465,8 @@ function chatLoadRuntimeFor(store: object): ChatLoadRuntime {
     listening: false,
     off: [],
     permOff: null,
+    resyncTimer: null,
+    resyncDelay: 0,
   };
 
   chatLoads.set(key, runtime);
@@ -474,6 +478,7 @@ function chatLoadRuntimeFor(store: object): ChatLoadRuntime {
       runtime.disposed = true;
       runtime.heads.clear();
       clearTimeout(runtime.timer ?? undefined);
+      clearTimeout(runtime.resyncTimer ?? undefined);
       clearTimeout(runtime.snapshotTimer ?? undefined);
       runtime.pullQueue.forEach((entry) => clearTimeout(entry.timer ?? undefined));
       runtime.pullQueue.clear();
@@ -541,6 +546,31 @@ function scheduleChatLoad(
     }
   }, runtime.delay);
   unrefTimer(runtime.timer);
+}
+
+/**
+ * Сверка после переподключения запускается одним hello. Если чтение дельты отказало
+ * (медленный сервер после работы с компьютера, обрыв), новый hello не придёт, пока поток
+ * жив, и история оставалась бы прежней до F5. Пауза растёт до минуты; новый hello
+ * отменяет таймер и возвращает паузу к двум секундам. Успех и dispose завершают повторы.
+ */
+function scheduleReconnectRetry(
+  store: { _afterReconnect(): Promise<void> },
+  runtime: ChatLoadRuntime,
+): void {
+  if (runtime.disposed || runtime.resyncTimer) {
+    return;
+  }
+
+  runtime.resyncDelay = Math.min(runtime.resyncDelay ? runtime.resyncDelay * 2 : 2000, 60000);
+  runtime.resyncTimer = setTimeout(() => {
+    runtime.resyncTimer = null;
+
+    if (!runtime.disposed) {
+      void store._afterReconnect().catch(() => {});
+    }
+  }, runtime.resyncDelay);
+  unrefTimer(runtime.resyncTimer);
 }
 
 // ── Что уже лежит на сервере ──────────────────────────────────────────────────
@@ -5420,6 +5450,7 @@ export const useChatStore = defineStore('chat', {
             this._loadWaiting();
             this._resyncSpeech();
             // История, pending, живые ходы и доставки — строго по порядку (см. _afterReconnect).
+            runtime.resyncDelay = 0;
             this._afterReconnect();
           } else {
             void this.retryLoad();
@@ -8681,11 +8712,18 @@ export const useChatStore = defineStore('chat', {
      * появиться сам чат), затем pending (ответ кладётся в известный чат и пишется в
      * историю до подтверждения), затем живые ходы и сверка неподтверждённых отправок;
      * свои повторы доставки уходят сразу. Повторный hello во время прохода — ещё проход.
+     * Отказ сверки не обрывает проход и получает собственный повтор: живой поток больше
+     * не пришлёт hello, а прежний код оставлял историю без сверки до перезагрузки.
      */
     _afterReconnect(): Promise<void> {
       if (!this.loaded) {
         return this.ensure();
       }
+
+      const runtime = chatLoadRuntimeFor(this);
+
+      clearTimeout(runtime.resyncTimer ?? undefined);
+      runtime.resyncTimer = null;
 
       if (reconnectJob) {
         reconnectAgain = true;
@@ -8699,8 +8737,16 @@ export const useChatStore = defineStore('chat', {
 
           // Повторный hello сразу после успешной дельты разделяет свежий каталог.
           // После первой загрузки сверка всё равно ловит правки за время её передачи.
-          if (Date.now() - chatLoadRuntimeFor(this).resyncedAt > 2000) {
-            await this._resyncStore();
+          if (Date.now() - runtime.resyncedAt > 2000) {
+            try {
+              await this._resyncStore();
+              runtime.resyncDelay = 0;
+            } catch {
+              // Уже запрошенный проход сам назначит повтор, если сверка снова откажет.
+              if (!reconnectAgain) {
+                scheduleReconnectRetry(this, runtime);
+              }
+            }
           }
 
           await this._collectPending();

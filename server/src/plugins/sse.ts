@@ -11,6 +11,9 @@ import type { ServerResponse } from 'node:http';
 
 export interface SsePluginOptions {
   stateDir: string;
+  // Период сердцебиения; окно телефона считает мёртвым поток, молчащий дольше двух периодов.
+  // Тесты сокращают его, сборка использует 25 секунд.
+  heartbeatMs?: number;
 }
 
 type SseListener = (event: string, data?: unknown) => void;
@@ -18,8 +21,13 @@ type SseListener = (event: string, data?: unknown) => void;
 // Один bootId на процесс; переподключение той же вкладки его не меняет.
 const bootId = randomUUID();
 
+/**
+ * Один поток на вкладку: hello при открытии, рассылка именованных событий и сердцебиение.
+ * Каталог состояния наблюдается один раз на процесс; ошибка слушателя не рвёт рассылку.
+ */
 async function ssePlugin(fastify: FastifyInstance, opts: SsePluginOptions): Promise<void> {
   const stateDir = opts.stateDir;
+  const heartbeatMs = opts.heartbeatMs ?? 25000;
   const clients = new Set<ServerResponse>();
   // In-process слушатели тех же событий, что уезжают окнам: телеграм-пульт получает
   // state-change/chat-* без второго watcher-а. Ошибка слушателя не рвёт рассылку.
@@ -82,14 +90,17 @@ async function ssePlugin(fastify: FastifyInstance, opts: SsePluginOptions): Prom
     res.write(`event: hello\ndata: ${JSON.stringify({ at: Date.now(), bootId })}\n\n`);
     clients.add(res);
 
-    // keep-alive пинг раз в 25 с (чтобы прокси не рвали соединение)
+    // Сердцебиение не даёт прокси оборвать соединение и, в отличие от комментария `: ping`,
+    // доходит до окна как именованное событие: EventSource комментарии скрывает, и окно
+    // телефона после фона не могло отличить живой поток от молчащего мёртвого.
+    // Рассылка идёт только этому клиенту: внутренним слушателям служебный сигнал не нужен.
     const ping = setInterval(() => {
       try {
-        res.write(': ping\n\n');
+        res.write(`event: heartbeat\ndata: ${JSON.stringify({ at: Date.now() })}\n\n`);
       } catch {
         /* закроется */
       }
-    }, 25000);
+    }, heartbeatMs);
 
     request.raw.on('close', () => {
       clearInterval(ping);

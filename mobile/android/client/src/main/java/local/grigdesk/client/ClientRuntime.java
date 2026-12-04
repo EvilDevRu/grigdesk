@@ -182,7 +182,8 @@ public final class ClientRuntime implements AutoCloseable {
       if (pipe == null) {
         int port = id == null ? 47100 : profiles.claimPort(id);
 
-        pipe = new ClientPipe(port, secret, assets, () -> id == null ? null : shell.upstream(id),
+        // Запрос во время переподключения машины ждёт готовности транспорта вместо 503.
+        pipe = new ClientPipe(port, secret, assets, () -> id == null ? null : shell.awaitUpstream(id),
           shell, () -> shell.unavailableStatus(id));
         pipes.put(key, pipe);
         reset = id != null && !Integer.valueOf(port).equals(originalPorts.get(id));

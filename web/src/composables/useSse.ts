@@ -8,9 +8,18 @@ import { ref, onMounted, onUnmounted } from 'vue';
 import { api } from '../shared/apiClient.ts';
 import { measureChatPerformance, startChatPerformance } from '../shared/chatPerformance.ts';
 import type { RelayChannel } from '../shared/windowRelay.ts';
-import { WEB_SSE_SIGNALS } from '../../../shared/web-log/webDiagnostics.ts';
+import { WEB_SSE_SIGNALS, type WebSseErrorReason } from '../../../shared/web-log/webDiagnostics.ts';
 import { summarizeWebError } from '../shared/webDiagnostics.ts';
 import { connectionRetryDelay } from '../../../shared/client/connectionRetry.ts';
+
+// Сервер шлёт `heartbeat` каждые 25 секунд. EventSource не показывает комментарии `: ping`,
+// поэтому живость потока доказывает только именованное событие: два пропуска и запас —
+// соединение считается мёртвым и заменяется, пока SSE молчит без ошибки.
+const STALL_TIMEOUT_MS = 70_000;
+// Заголовки потока обязаны прийти не позже обычного GET: зависшее без ответа подключение
+// иначе навсегда оставалось «единственным» источником и блокировало повтор.
+const CONNECT_TIMEOUT_MS = 30_000;
+const WATCHDOG_INTERVAL_MS = 5_000;
 
 // Все именованные события сервера — новые добавлять сюда (иначе подписчик их не увидит).
 // `as const` не украшение: из списка выводится тип имени, и опечатка в ветке подписчика
@@ -42,6 +51,10 @@ let openedAt = 0;
 let lastClosedAt = 0;
 let knownBoot: string | null = null;
 let stableTimer: ReturnType<typeof setTimeout> | null = null;
+let watchdog: ReturnType<typeof setInterval> | null = null;
+// Момент создания текущего источника и последнее доказательство живости потока.
+let connectingAt = 0;
+let lastSignalAt = 0;
 
 // Роль документа в общем потоке desktop: главное окно — источник, окно карточки — зеркало,
 // браузер и Android держат собственный поток вкладки без ретрансляции.
@@ -87,6 +100,7 @@ export function resetSseForTests(): void {
   es?.close();
   es = null;
   accessEnabled = true;
+  stopWatchdog();
 
   if (retry) {
     clearTimeout(retry);
@@ -106,10 +120,70 @@ export function resetSseForTests(): void {
   retries = 0;
   openedAt = 0;
   lastClosedAt = 0;
+  connectingAt = 0;
+  lastSignalAt = 0;
   knownBoot = null;
   closeRelay();
   relayRole = 'off';
   relayFactory = defaultRelayFactory;
+}
+
+/**
+ * Контроль живости принадлежит одному источнику: таймер останавливается вместе с ним.
+ * Один интервал на вкладку не плодит фоновых проверок после закрытия потока.
+ */
+function stopWatchdog(): void {
+  if (watchdog) {
+    clearInterval(watchdog);
+  }
+
+  watchdog = null;
+}
+
+/**
+ * Пока источник не открылся, действует лимит подключения; после `open` живость доказывают
+ * события сервера. Зависший или замолчавший поток закрывается тем же путём, что и сетевой
+ * отказ, поэтому повтор и плашка восстановления остаются едиными для всех причин.
+ * Настенные часы учитывают время в фоне, чтобы первая проверка после пробуждения
+ * сразу обнаружила поток, который молчал дольше лимита.
+ */
+function startWatchdog(source: EventSource): void {
+  stopWatchdog();
+  watchdog = setInterval(() => {
+    if (es !== source) {
+      stopWatchdog();
+
+      return;
+    }
+
+    const now = Date.now();
+
+    if (!connected.value) {
+      if (now - connectingAt >= CONNECT_TIMEOUT_MS) {
+        fail(source, 'connect-timeout');
+      }
+
+      return;
+    }
+
+    if (lastSignalAt && now - lastSignalAt >= STALL_TIMEOUT_MS) {
+      fail(source, 'stalled');
+    }
+  }, WATCHDOG_INTERVAL_MS);
+}
+
+/**
+ * Сеть вернулась — ожидание повтора пропускается, если поток ещё не восстановился.
+ * Живой поток и отозванный доступ событие не трогают, второе соединение не создаётся.
+ */
+function networkReturned(): void {
+  if (accessEnabled && relayRole !== 'mirror' && !connected.value) {
+    reconnectSse();
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', networkReturned);
 }
 
 /**
@@ -153,6 +227,7 @@ export function configureSseRelay(
   closeRelay();
   es?.close();
   es = null;
+  stopWatchdog();
   connected.value = false;
   sseRetryAt.value = 0;
   sseRecovering.value = false;
@@ -264,6 +339,55 @@ function ensureMirror(): void {
 }
 
 /**
+ * Повтор начинается после паузы, растущей до 30 секунд; до истечения срока плашка
+ * показывает обратный отсчёт. Отозванный доступ таймер не создаёт.
+ */
+function scheduleRetry(): void {
+  if (!accessEnabled) {
+    return;
+  }
+
+  const delay = connectionRetryDelay(retries - 1);
+
+  sseRetryAt.value = Date.now() + delay;
+  retry = setTimeout(() => {
+    retry = null;
+    sseRetryAt.value = 0;
+    ensure();
+  }, delay);
+}
+
+/**
+ * Разрыв потока: сетевой отказ, молчание без событий и лимит подключения проходят один путь.
+ * Поздние callbacks закрытого источника не затрагивают новый: чужой `es` игнорируется.
+ */
+function fail(source: EventSource, reason: WebSseErrorReason): void {
+  if (es !== source) {
+    return;
+  }
+
+  connected.value = false;
+  sseRecovering.value = true;
+
+  if (stableTimer) {
+    clearTimeout(stableTimer);
+  }
+
+  stableTimer = null;
+  report('sse.error', {
+    uptimeMs: openedAt ? Math.max(0, performance.now() - openedAt) : 0,
+    retries,
+    reason,
+  });
+  lastClosedAt = performance.now();
+  retries += 1;
+  source.close();
+  es = null;
+  stopWatchdog();
+  scheduleRetry();
+}
+
+/**
  * Поднимает единственное соединение вкладки, если его ещё нет. Повторный вызов
  * безопасен и обязателен: подписчики появляются в разное время, а поток один.
  */
@@ -284,6 +408,9 @@ function ensure(): void {
 
   const source = es;
 
+  connectingAt = Date.now();
+  lastSignalAt = 0;
+
   source.onopen = () => {
     if (es !== source) {
       return;
@@ -293,6 +420,7 @@ function ensure(): void {
     sseRetryAt.value = 0;
     sseRecovering.value = false;
     openedAt = performance.now();
+    lastSignalAt = Date.now();
     report('sse.open', { gapMs: lastClosedAt ? Math.max(0, openedAt - lastClosedAt) : 0, retries });
 
     if (stableTimer) {
@@ -306,41 +434,23 @@ function ensure(): void {
   };
 
   source.onerror = () => {
-    if (es !== source) {
-      return;
-    }
-
-    connected.value = false;
-    sseRecovering.value = true;
-
-    if (stableTimer) {
-      clearTimeout(stableTimer);
-    }
-
-    stableTimer = null;
-    report('sse.error', {
-      uptimeMs: openedAt ? Math.max(0, performance.now() - openedAt) : 0,
-      retries,
-    });
-    lastClosedAt = performance.now();
-    retries += 1;
-    source.close();
-    es = null;
-
-    if (accessEnabled) {
-      const delay = connectionRetryDelay(retries - 1);
-
-      sseRetryAt.value = Date.now() + delay;
-      retry = setTimeout(() => {
-        retry = null;
-        sseRetryAt.value = 0;
-        ensure();
-      }, delay);
-    } // авто-переподключение
+    fail(source, 'network');
   };
 
   for (const name of EVENT_NAMES) {
     source.addEventListener(name, (e: MessageEvent<string>) => {
+      if (es !== source) {
+        return;
+      }
+
+      // Любой байт от источника доказывает живость потока; служебное событие
+      // нужно только для этого и до подписчиков не доходит.
+      lastSignalAt = Date.now();
+
+      if (name === 'heartbeat') {
+        return;
+      }
+
       let data: unknown = null;
 
       try {
@@ -359,6 +469,8 @@ function ensure(): void {
       }
     });
   }
+
+  startWatchdog(source);
 }
 
 /**
@@ -414,6 +526,7 @@ export function reconnectSse(): void {
 
   es?.close();
   es = null;
+  stopWatchdog();
   connected.value = false;
   sseRetryAt.value = 0;
   sseRecovering.value = true;
@@ -437,6 +550,7 @@ export function setSseEnabled(enabled: boolean): void {
 
   es?.close();
   es = null;
+  stopWatchdog();
   closeRelay();
   connected.value = false;
   sseRetryAt.value = 0;

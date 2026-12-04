@@ -919,6 +919,101 @@ test('RESYNC-LITE: сверка после обрыва шлёт только п
   assert.notEqual(known[shown[0].id], undefined, 'показанная строка по-прежнему сверяется');
 });
 
+test('RESYNC-RETRY: отказавшая сверка после hello повторяется сама, пока поток жив', async (t) => {
+  const shown = [sampleChat('resync-retry')];
+  const world = await serverWorld(t, shown);
+  const view = await world.open();
+  const api = view.api;
+  const original = api.post.bind(api);
+  const remoteTitle = 'Переименован с компьютера';
+  let refusing = true;
+  let attempts = 0;
+  let reconcilesDuringRefusal = 0;
+
+  // Отказ затрагивает только дельту каталога. Запрос pending должен дойти до сервера
+  // в том же проходе, пока отказ ещё активен и автоматический повтор не начался.
+  api.post = async (url, body, options) => {
+    if (url === '/api/chat/store/changes') {
+      attempts += 1;
+
+      if (refusing) {
+        throw new TypeError('Нет связи фикстуры');
+      }
+    }
+    if (url === '/api/chat/store/reconcile' && refusing) {
+      reconcilesDuringRefusal += 1;
+    }
+
+    return original(url, body, options);
+  };
+
+  // Возврат из фона: hello пришёл, а первая сверка отказала. Раньше история оставалась
+  // прежней до следующего обрыва: живой поток второго hello не присылает.
+  view.sse('hello', { bootId: 'fixture-boot' });
+  await waitFor(() => attempts === 1);
+  await waitFor(() => reconcilesDuringRefusal === 1, { what: 'сверка pending при отказе каталога' });
+  assert.equal(attempts, 1, 'pending сверяется в первом проходе');
+
+  const { head } = (await world.app.inject(`/api/chat/store/head/${shown[0].id}`)).json();
+  const renamed = await world.app.inject({
+    method: 'PATCH',
+    url: `/api/chat/store/chat/${shown[0].id}`,
+    payload: { patch: { title: remoteTitle }, origin: 'computer-window' },
+  });
+
+  assert.equal(renamed.statusCode, 200);
+  assert.equal(head.title, shown[0].title);
+  assert.equal(view.chat._find(shown[0].id).title, shown[0].title);
+
+  refusing = false;
+  await waitFor(() => attempts === 2, { timeoutMs: 8000, what: 'повтор сверки после отказа' });
+  await waitFor(() => view.chat._find(shown[0].id).title === remoteTitle, {
+    what: 'новый заголовок чата после повтора',
+  });
+
+  // Пережидаем следующий шаг паузы в четыре секунды, чтобы заметить лишний повтор.
+  await new Promise((resolve) => setTimeout(resolve, 4500));
+  assert.equal(attempts, 2, 'успешный повтор снял таймер');
+});
+
+test('RESYNC-HELLO: новый hello начинает паузу сверки заново с двух секунд', async (t) => {
+  const world = await serverWorld(t, [sampleChat('resync-hello')]);
+  const view = await world.open();
+  const api = view.api;
+  const original = api.post.bind(api);
+  const before = view.calls.length;
+  let attempts = 0;
+
+  // Две первые сверки отказывают, чтобы после каждого hello потребовалась пауза.
+  // Третья получает настоящий ответ сервера и завершает цепочку.
+  api.post = async (url, body, options) => {
+    if (url === '/api/chat/store/changes') {
+      attempts += 1;
+
+      if (attempts <= 2) {
+        throw new TypeError('Нет связи фикстуры');
+      }
+    }
+
+    return original(url, body, options);
+  };
+
+  // К чтению живых ходов таймер уже поставлен. Второй hello приходит до его
+  // срабатывания, пока первая пауза ещё не истекла.
+  view.sse('hello', { bootId: 'fixture-boot' });
+  await waitFor(() => view.calls.slice(before).some((call) => call.url === '/api/chat/active' && call.done), {
+    what: 'сверка живых ходов после первого hello',
+  });
+  assert.equal(attempts, 1);
+
+  view.sse('hello', { bootId: 'fixture-boot' });
+  await waitFor(() => attempts === 2, { timeoutMs: 1000, what: 'сверка по второму hello' });
+  await waitFor(() => attempts === 3, { timeoutMs: 3000, what: 'двухсекундный повтор после второго hello' });
+
+  await new Promise((resolve) => setTimeout(resolve, 4500));
+  assert.equal(attempts, 3, 'после успеха запросы сверки прекратились');
+});
+
 test('HEAD-EVENT: шапка в событии chat-store применяется без чтения с сервера', async (t) => {
   const original = sampleChat('head-event');
   const world = await serverWorld(t, [original]);

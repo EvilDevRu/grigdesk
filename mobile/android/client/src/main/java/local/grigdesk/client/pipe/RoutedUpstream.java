@@ -332,6 +332,17 @@ public final class RoutedUpstream implements PipeTransport {
   }
 
   /**
+   * Возврат из фона очищает пулы и рабочего, и дренируемого пути: оба могли потерять
+   * соединения без FIN, а внешний forwarder не видит внутренний простой.
+   */
+  @Override
+  public void evict() {
+    for (Child child : children) {
+      child.pipe.evict();
+    }
+  }
+
+  /**
    * Закрытие сначала делает все результаты probe неактуальными.
    * Затем отменяются активные и дренируемые пути, включая внешние TLS-сокеты.
    */

@@ -20,12 +20,15 @@ import javax.net.ssl.X509KeyManager;
 import local.grigdesk.client.key.PinnedSocketFactory;
 import local.grigdesk.client.key.PinnedTrustManager;
 import okhttp3.Call;
+import okhttp3.Connection;
+import okhttp3.Interceptor;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
 import okhttp3.Request;
 import okhttp3.RequestBody;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 import okio.BufferedSink;
 import org.json.JSONObject;
 
@@ -39,12 +42,25 @@ public final class Upstream implements PipeTransport {
   private static final Set<String> FORBIDDEN = Set.of("cookie", "host", "origin", "connection",
     "proxy-connection", "keep-alive", "transfer-encoding", "upgrade", "x-grigdesk-token",
     "x-grigdesk-internal", "x-grigdesk-window-key", "forwarded", "proxy-authorization");
+  // Заголовки ответа обязаны прийти за срок обычного GET. Соединение из пула могло умереть
+  // в фоне без FIN, и запрос по нему висел вечно, удерживая работника трубы и слот WebView.
+  // Сервер шлёт heartbeat каждые 25 секунд: SSE без байтов дольше двух интервалов мёртв.
+  private static final ResponseTimeouts DEFAULT_TIMEOUTS = new ResponseTimeouts(30, 60);
+
+  /**
+   * Сроки этапов ответа в секундах: ожидание заголовков и простой событийного потока.
+   * Тесты подменяют их короткими значениями, не дожидаясь настоящих минут.
+   */
+  record ResponseTimeouts(int headerSeconds, int streamIdleSeconds) {
+  }
+
   public final VersionGate version;
   private final URI address;
   private final X509KeyManager keys;
   private final OkHttpClient client;
   private static final int PROBE_READ_SECONDS = 10;
   private final int probeTimeoutSeconds;
+  private final ResponseTimeouts timeouts;
   private final PinnedSocketFactory sockets;
   private final LocalWindowSession localSession;
   private final BiConsumer<String, String> listener;
@@ -62,7 +78,7 @@ public final class Upstream implements PipeTransport {
    */
   public Upstream(String address, String pin, X509KeyManager keys, VersionGate version,
     BiConsumer<String, String> listener) {
-    this(address, pin, keys, version, listener, 3);
+    this(address, pin, keys, version, listener, 3, DEFAULT_TIMEOUTS);
   }
 
   /**
@@ -71,7 +87,17 @@ public final class Upstream implements PipeTransport {
    */
   public Upstream(String address, String pin, X509KeyManager keys, VersionGate version,
     BiConsumer<String, String> listener, int probeTimeoutSeconds) {
+    this(address, pin, keys, version, listener, probeTimeoutSeconds, DEFAULT_TIMEOUTS);
+  }
+
+  /**
+   * Сроки этапов ответа передаются явно: фикстура проверяет лимит заголовков и простой SSE
+   * за секунды, сборка использует значения product-уровня.
+   */
+  Upstream(String address, String pin, X509KeyManager keys, VersionGate version,
+    BiConsumer<String, String> listener, int probeTimeoutSeconds, ResponseTimeouts timeouts) {
     this.probeTimeoutSeconds = probeTimeoutSeconds;
+    this.timeouts = timeouts;
     this.address = URI.create(address);
     this.keys = keys;
     this.version = version;
@@ -87,7 +113,7 @@ public final class Upstream implements PipeTransport {
     PinnedTrustManager trust = new PinnedTrustManager(pin);
 
     sockets = new PinnedSocketFactory(keys, trust, probeTimeoutSeconds * 1000);
-    client = httpClient(probeTimeoutSeconds).sslSocketFactory(sockets, trust)
+    client = httpClient(probeTimeoutSeconds, timeouts).sslSocketFactory(sockets, trust)
       .hostnameVerifier((host, session) -> true).build();
   }
 
@@ -100,22 +126,60 @@ public final class Upstream implements PipeTransport {
     this.version = version;
     this.listener = listener;
     probeTimeoutSeconds = 3;
+    timeouts = DEFAULT_TIMEOUTS;
     keys = null;
     sockets = null;
     localSession = new LocalWindowSession(address, key);
-    client = httpClient(probeTimeoutSeconds).build();
+    client = httpClient(probeTimeoutSeconds, timeouts).build();
   }
 
   /**
    * Обе трубы передают HTTP/1.1 потоково и исключают перенаправления и системный proxy.
    * Бюджет чтения добавляется отдельно только для проверки готовности и обмена ключа.
    */
-  private static OkHttpClient.Builder httpClient(int connectSeconds) {
+  private static OkHttpClient.Builder httpClient(int connectSeconds, ResponseTimeouts timeouts) {
     return new OkHttpClient.Builder().protocols(List.of(Protocol.HTTP_1_1))
       .proxy(Proxy.NO_PROXY).followRedirects(false).followSslRedirects(false)
       .retryOnConnectionFailure(false).connectionPool(new okhttp3.ConnectionPool(5, 60, TimeUnit.SECONDS))
       .connectTimeout(connectSeconds, TimeUnit.SECONDS)
-      .readTimeout(0, TimeUnit.MILLISECONDS).writeTimeout(0, TimeUnit.MILLISECONDS);
+      .readTimeout(0, TimeUnit.MILLISECONDS).writeTimeout(0, TimeUnit.MILLISECONDS)
+      .addNetworkInterceptor(chain -> boundHeaders(chain, timeouts));
+  }
+
+  /**
+   * Срок чтения до заголовков ставится на само сокетное соединение: к соединению из пула
+   * OkHttp readTimeout клиента уже не применяет, а мёртвое без FIN соединение смотрится
+   * живым. После заголовков тело читается без общего предела, а SSE получает предел простоя:
+   * сервер шлёт heartbeat каждые 25 секунд, и молчание дольше двух интервалов означает
+   * оборванный поток, который иначе не закрывался бы никогда. При отказе соединение
+   * покидает пул, восстанавливать нечего.
+   */
+  private static Response boundHeaders(Interceptor.Chain chain, ResponseTimeouts timeouts)
+    throws IOException {
+    Connection connection = chain.connection();
+    Socket socket = connection == null ? null : connection.socket();
+
+    if (socket != null) {
+      socket.setSoTimeout(timeouts.headerSeconds() * 1000);
+    }
+
+    Response response = chain.proceed(chain.request());
+    ResponseBody body = response.body();
+    boolean eventStream = response.header("Content-Type", "").startsWith("text/event-stream");
+
+    if (socket != null) {
+      // Сокетный срок в теле не нужен: закрытие TLS с ненулевым сроком ждёт close_notify
+      // ещё один полный срок, а мёртвый сосед его не пришлёт. Простой SSE ограничивает
+      // сторож okio: он закрывает сокет без ожидания и читающий поток получает «timeout».
+      socket.setSoTimeout(chain.readTimeoutMillis());
+    }
+
+    if (body != null) {
+      body.source().timeout().timeout(eventStream ? timeouts.streamIdleSeconds() : 0,
+        TimeUnit.SECONDS);
+    }
+
+    return response;
   }
 
   /**
@@ -535,6 +599,17 @@ public final class Upstream implements PipeTransport {
     }
 
     client.connectionPool().evictAll();
+  }
+
+  /**
+   * Возврат из фона не доверяет свободным соединениям пула: сервер закрывает простой без
+   * FIN за экраном, и следующий запрос по такому соединению ждал бы срока заголовков.
+   */
+  @Override
+  public void evict() {
+    if (!closed) {
+      client.connectionPool().evictAll();
+    }
   }
 
   /**

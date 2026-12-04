@@ -9,4 +9,12 @@ public interface PipeTransport extends AutoCloseable {
   void upgrade(HttpHead head, Socket downstream, InputStream input, ExecutorService pool) throws Exception;
   void probe() throws Exception;
   void close();
+
+  /**
+   * Свободные соединения пула считаются недоверенными: после фона или смены сети сервер мог
+   * закрыть их без FIN, и запрос по такому соединению висел бы до срока заголовков.
+   * Реализация без пула ничего не делает.
+   */
+  default void evict() {
+  }
 }

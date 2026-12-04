@@ -173,6 +173,14 @@ Large history still loads in batches. If repeated concurrent changes prevent a f
 loading eventually shows an error and Retry rather than waiting forever. Local edits remain saved.
 Reading an older reply never hides a newer reply, even if acknowledgement is delayed.
 
+After returning from the background (the app was minimized while you worked on the computer),
+the list and the open conversation catch up on their own: the window re-proves that the event
+stream is alive, and "restoring connection" does not stay on screen after loading. A stream that
+died in the background without an error is detected by its missing heartbeat and replaced; a
+request that arrives while the machine is reconnecting waits for the connection instead of
+becoming a load error. If the server is busy and reconciliation fails, it retries by itself;
+"Connect now" skips the wait. Android needs an updated application package.
+
 ## Related articles
 
 [Memory](chat-context.md) · [Working folder](chat-workdir.md) · [Settings](settings.md) · [DeepSeek](deepseek.md)

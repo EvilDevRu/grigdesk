@@ -9,8 +9,9 @@ import { recordOrNull } from '../lib/objects.ts';
 
 import { isApiRouteTemplate } from './webLogApiRoutes.ts';
 import { WEB_PERFORMANCE_OPERATIONS } from './webPerformance.ts';
-import { WEB_REGISTRY_OUTCOMES, WEB_REGISTRY_REASONS, WEB_SSE_SIGNALS } from './webDiagnostics.ts';
-import type { WebApiTiming, WebRegistryReason } from './webDiagnostics.ts';
+import { WEB_REGISTRY_OUTCOMES, WEB_REGISTRY_REASONS, WEB_SSE_ERROR_REASONS,
+  WEB_SSE_SIGNALS } from './webDiagnostics.ts';
+import type { WebApiTiming, WebRegistryReason, WebSseErrorReason } from './webDiagnostics.ts';
 import type { WebPerformanceBlock, WebPerformanceCounts, WebPerformanceOperation } from './webPerformance.ts';
 
 export const WEB_LOG_LIMITS = {
@@ -153,7 +154,11 @@ export type WebLogData = {
   'api.recovered': ApiAttemptData;
   'sse.open': { gapMs?: number; retries?: number };
   'sse.hello': { boot: string | null; changed: boolean };
-  'sse.error': { uptimeMs?: number; retries?: number };
+  'sse.error': {
+    uptimeMs?: number;
+    retries?: number;
+    reason?: WebSseErrorReason;
+  };
   'sse.fault': {
     signal: string;
     phase: 'parse' | 'subscriber' | 'relay';
@@ -305,7 +310,7 @@ type FieldKind = 'bool' | 'number' | 'count' | 'id' | 'route' | 'api' | 'method'
   | 'store' | 'action' | 'signature' | 'browser' | 'os' | 'sw' | 'tag' | 'category'
   | 'result' | 'authReason' | 'transportReason' | 'visibility' | 'operation' | 'layer'
   | 'performanceOperation' | 'performanceBlock' | 'diagnosticTag'
-  | 'apiPhase' | 'ssePhase' | 'sseSignal' | 'registryReason' | 'registryOutcome'
+  | 'apiPhase' | 'ssePhase' | 'sseSignal' | 'sseReason' | 'registryReason' | 'registryOutcome'
   | 'anomalyKind' | 'actionOutcome'
   | 'surfaceKind' | 'surfacePhase' | 'surfaceOrigin' | 'surfaceTarget' | 'apiOutcome'
   | 'shellOperation' | 'shellPhase';
@@ -394,7 +399,11 @@ const DATA_FIELDS: Record<WebLogEvent, FieldSchema> = {
   'api.recovered': API_ATTEMPT_FIELDS,
   'sse.open': { gapMs: 'number', retries: 'count' },
   'sse.hello': { boot: 'id', changed: 'bool' },
-  'sse.error': { uptimeMs: 'number', retries: 'count' },
+  'sse.error': {
+    uptimeMs: 'number',
+    retries: 'count',
+    reason: 'sseReason',
+  },
   'sse.fault': {
     signal: 'sseSignal',
     phase: 'ssePhase',
@@ -897,6 +906,7 @@ const ENUMS: Partial<Record<FieldKind, readonly string[]>> = {
   apiPhase: ['request', 'headers', 'body', 'parse', 'done'],
   ssePhase: ['parse', 'subscriber', 'relay'],
   sseSignal: WEB_SSE_SIGNALS,
+  sseReason: WEB_SSE_ERROR_REASONS,
   registryReason: WEB_REGISTRY_REASONS,
   registryOutcome: WEB_REGISTRY_OUTCOMES,
   anomalyKind: ['empty-snapshot', 'invalid-snapshot'],
