@@ -440,7 +440,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .term-view { height: 100%; display: flex; flex-direction: column; min-height: 0; }
-.st { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; color: var(--ink-mid); }
+.st { display: inline-flex; align-items: center; gap: 7px; font-size: var(--font-md); color: var(--ink-mid); }
 .st .dot { width: 8px; height: 8px; border-radius: var(--radius-round); background: var(--idle); }
 .st.open .dot { background: var(--good); box-shadow: 0 0 6px color-mix(in srgb, var(--good) 60%, transparent); }
 .st.connecting .dot { background: var(--warn); }

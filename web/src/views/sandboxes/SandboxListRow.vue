@@ -66,7 +66,7 @@ const emit = defineEmits<{ select: [task: string] }>();
   gap: 6px 12px;
   flex-wrap: wrap;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .sandbox-row__step {
@@ -76,7 +76,7 @@ const emit = defineEmits<{ select: [task: string] }>();
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 </style>

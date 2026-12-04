@@ -917,13 +917,13 @@ async function check() {
 
 .showcase__block-head h2 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
 .showcase__count {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-variant-numeric: tabular-nums;
 }
 
@@ -956,7 +956,7 @@ async function check() {
 }
 
 .showcase__empty strong {
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 600;
 }
 
@@ -964,7 +964,7 @@ async function check() {
   max-width: 360px;
   margin: 0 0 8px;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.6;
 }
 

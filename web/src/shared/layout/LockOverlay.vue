@@ -86,7 +86,7 @@ async function unlock(): Promise<void> {
 .session-lock-brand {
   margin: 0;
   color: var(--ink-low);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
   letter-spacing: 0.08em;
 }
@@ -103,7 +103,7 @@ async function unlock(): Promise<void> {
 .session-lock-description {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 14px;
+  font-size: var(--font-lg);
   line-height: 1.6;
 }
 
@@ -115,7 +115,7 @@ async function unlock(): Promise<void> {
   min-width: 0;
   max-width: 100%;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -127,7 +127,7 @@ async function unlock(): Promise<void> {
 .session-lock-note {
   margin: 0;
   color: var(--ink-low);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 

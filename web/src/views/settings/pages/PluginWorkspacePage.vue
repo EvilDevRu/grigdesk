@@ -239,7 +239,7 @@ onMounted(() => {
 }
 .plugins-toolbar h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 .plugins-workspace > #plugins-catalog-panel {

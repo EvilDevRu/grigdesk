@@ -7617,7 +7617,7 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.tree-glyph { flex: none; width: 18px; font-size: 14px; text-align: center; }
+.tree-glyph { flex: none; width: 18px; font-size: var(--font-lg); text-align: center; }
 
 .file-tabs { display: flex; gap: 4px; overflow-x: auto; flex: none; min-width: 0; }
 .file-tab-pair { display: inline-flex; align-items: center; flex: none; }
@@ -7653,14 +7653,14 @@ onBeforeUnmount(() => {
   gap: 6px;
   padding: 3px var(--code-gutter);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
 }
 .git-selection-tools.code-review-controls {
   padding: 6px var(--code-gutter);
   border-block: 1px solid var(--line);
 }
-.selection-caption { flex: 1; color: var(--ink); font-size: 11.5px; }
+.selection-caption { flex: 1; color: var(--ink); font-size: var(--font-sm); }
 .review-toolbar {
   display: flex;
   flex: none;
@@ -7679,8 +7679,8 @@ onBeforeUnmount(() => {
 .review-actions { justify-content: flex-end; }
 .review-button-content { display: inline-flex; align-items: center; gap: 6px; }
 .review-glyph { flex: none; width: 14px; height: 14px; }
-.toolbar-count { min-width: 16px; text-align: center; font-size: 11px; }
-.review-progress { color: var(--ink-mid); font-size: 11px; white-space: nowrap; }
+.toolbar-count { min-width: 16px; text-align: center; font-size: var(--font-sm); }
+.review-progress { color: var(--ink-mid); font-size: var(--font-sm); white-space: nowrap; }
 .code-review-controls {
   display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px;
   min-width: 0; max-height: 30vh; overflow: auto; flex-shrink: 0;
@@ -7695,7 +7695,7 @@ onBeforeUnmount(() => {
   height: 100%; min-width: 0; display: flex; flex-direction: column; min-height: 0;
 }
 .hunk-navigation { display: flex; flex: none; align-items: center; gap: 0; }
-.hunk-navigation [data-action='hunk-position'] { min-width: 44px; text-align: center; font-size: 11px; }
+.hunk-navigation [data-action='hunk-position'] { min-width: 44px; text-align: center; font-size: var(--font-sm); }
 .code-head {
   flex: none;
   min-width: 0;
@@ -7715,7 +7715,7 @@ onBeforeUnmount(() => {
   background: var(--topbar);
 }
 .head-pick { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.head-pick label { flex: none; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em;
+.head-pick label { flex: none; font-size: var(--font-xs); text-transform: uppercase; letter-spacing: .05em;
   color: var(--ink-mid); opacity: .75; }
 /* Проект ужимается последним: его имя короткое и целиком помещается почти всегда,
    а метка рабочей копии длинная и у неё есть подсказка с полным путём. */
@@ -7739,7 +7739,7 @@ onBeforeUnmount(() => {
   .head-pick.tree :deep(.ui-select) { width: 100%; max-width: none; }
   .head-pick + .head-pick { padding-left: 6px; }
 }
-.tlabel { font-size: 12px; color: var(--ink-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tlabel { font-size: var(--font-md); color: var(--ink-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Только корневое «проектов нет»: у состояний внутри панели (`.git-index-state.empty`)
    свои классы, и общий селектор `.empty` раздувал их отступами на 40px. */
 .code-panel > .empty { color: var(--ink-mid); padding: 40px 0; text-align: center; }
@@ -7778,7 +7778,7 @@ onBeforeUnmount(() => {
 .loading-editor .ehead { min-height: var(--code-toolbar-height); }
 .loading-path { width: min(42%, 260px); height: 8px; border-radius: var(--radius-pill); background: var(--line); }
 .loading-editor .ebody { display: grid; place-items: center; background: #0a0c10; }
-.loading-status { color: var(--ink-mid); font-size: 12px; }
+.loading-status { color: var(--ink-mid); font-size: var(--font-md); }
 .loading-split { pointer-events: none; }
 .code-split {
   grid-column: 3; grid-row: 1; position: relative; cursor: col-resize; touch-action: none;
@@ -7804,8 +7804,8 @@ onBeforeUnmount(() => {
 /* Панель */
 .panel { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--line); background: var(--sidebar);
   container: code-panel / inline-size; }
-.perr { color: var(--bad); font-size: 12px; padding: 8px 12px; }
-.pnote { color: var(--ink-mid); font-size: 12px; padding: 8px 12px; }
+.perr { color: var(--bad); font-size: var(--font-md); padding: 8px 12px; }
+.pnote { color: var(--ink-mid); font-size: var(--font-md); padding: 8px 12px; }
 .context-warning { display: flex; flex-direction: column; gap: 3px; }
 .unavailable-repo { color: var(--bad); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .git-footer { order: 20; flex: none; min-width: 0; border-top: 1px solid var(--line);
@@ -7814,17 +7814,17 @@ onBeforeUnmount(() => {
 .git-compose-head { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .commit-disclosure { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0;
   text-align: left; }
-.git-compose-title { color: var(--ink); font-size: 11.5px; font-weight: 650; }
-.git-index-state { min-width: 0; overflow: hidden; color: var(--accent); font-size: 10.5px;
+.git-compose-title { color: var(--ink); font-size: var(--font-sm); font-weight: 650; }
+.git-index-state { min-width: 0; overflow: hidden; color: var(--accent); font-size: var(--font-xs);
   text-overflow: ellipsis; white-space: nowrap; }
 .git-index-state::before { content: '·'; margin-right: 5px; color: var(--ink-low); }
 .git-index-state.empty { color: var(--ink-low); }
-.commit-chevron { margin-left: auto; color: var(--ink-mid); font-size: 10px; }
-.commit-empty-hint { margin: -1px 0 1px; color: var(--ink-mid); font-size: 10.5px; line-height: 16px; }
+.commit-chevron { margin-left: auto; color: var(--ink-mid); font-size: var(--font-xs); }
+.commit-empty-hint { margin: -1px 0 1px; color: var(--ink-mid); font-size: var(--font-xs); line-height: 16px; }
 .git-compose-body { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .git-compose .commit-message { width: 100%; }
 .amend-active-row { display: flex; align-items: center; gap: 5px; min-width: 0;
-  color: var(--warn); font-size: 10.5px; }
+  color: var(--warn); font-size: var(--font-xs); }
 .amend-active-row span { flex: 1; min-width: 0; }
 .git-compose-actions { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .git-compose-actions .commit-action { flex: 1; min-width: 0; }
@@ -7837,7 +7837,7 @@ onBeforeUnmount(() => {
   flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere;
 }
 .git-tracking-note { overflow: hidden; padding: 0; color: var(--ink-mid); text-overflow: ellipsis;
-  font-size: 10.5px; line-height: 1.35; white-space: nowrap; }
+  font-size: var(--font-xs); line-height: 1.35; white-space: nowrap; }
 .git-tracking-note.err { color: var(--bad); }
 .git-panel { order: 10; display: flex; flex: 1; flex-direction: column; min-width: 0;
   min-height: 0; }
@@ -7850,11 +7850,11 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--line); background: var(--sidebar);
 }
 .git-panel-label {
-  color: var(--ink-mid); font-size: 12px; font-weight: 500;
+  color: var(--ink-mid); font-size: var(--font-md); font-weight: 500;
 }
 .git-clean {
   display: flex; align-items: center; gap: 7px; padding: 8px 6px;
-  color: var(--good); font-size: 11.5px;
+  color: var(--good); font-size: var(--font-sm);
 }
 .git-clean svg { width: 15px; height: 15px; flex: none; }
 .scroll { flex: 1; min-width: 0; overflow: auto; padding: 6px 8px; }
@@ -7897,10 +7897,10 @@ onBeforeUnmount(() => {
   background-position: calc(var(--tree-lead) + 5.5px) 0;
   background-size: calc(var(--depth, 0) * var(--tree-step)) 100%;
 }
-.chev { flex: none; width: 12px; font-size: 10px; color: var(--ink-mid); }
+.chev { flex: none; width: 12px; font-size: var(--font-xs); color: var(--ink-mid); }
 .dname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.git-dir-dot { flex: none; color: var(--warn); font-size: 15px; line-height: 1; }
+.git-dir-dot { flex: none; color: var(--warn); font-size: var(--font-xl); line-height: 1; }
 .file-tree .nm.A { color: var(--good); }
 .file-tree .nm.M { color: var(--warn); }
 .file-tree .nm.D { color: var(--bad); }
@@ -7916,20 +7916,20 @@ onBeforeUnmount(() => {
 /* Вес сжатия 999 против 1 у имени: сначала уступает каталог и только когда его уже
    не осталось — само имя. Иначе оба обрезались поровну и не читалось ни одно. */
 .nm-dir { flex: 0 999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  direction: rtl; text-align: left; color: var(--ink-mid); font-size: 11px; font-style: normal; }
+  direction: rtl; text-align: left; color: var(--ink-mid); font-size: var(--font-sm); font-style: normal; }
 .st {
   flex: none; width: 18px; height: 18px; text-align: center; font-family: var(--mono);
-  font-size: 10.5px; font-weight: 700; line-height: 18px; border-radius: var(--radius-sm);
+  font-size: var(--font-xs); font-weight: 700; line-height: 18px; border-radius: var(--radius-sm);
 }
 .st.A { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
 .st.M { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
 .st.D, .st.U { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
 .st.R { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
-.cnt { flex: none; font-size: 11px; display: flex; gap: 5px; transition: opacity .1s; }
+.cnt { flex: none; font-size: var(--font-sm); display: flex; gap: 5px; transition: opacity .1s; }
 .cnt .a { color: var(--good); } .cnt .d { color: var(--bad); }
 /* Итог группы: числа в тех же цветах, что у строк файлов, полоска — пять квадратиков
    GitHub. Заголовок группы задаёт вес шрифта, итог его наследует. */
-.diffstat { flex: none; display: flex; align-items: center; gap: 5px; font-size: 11px; }
+.diffstat { flex: none; display: flex; align-items: center; gap: 5px; font-size: var(--font-sm); }
 .diffstat .a { color: var(--good); } .diffstat .d { color: var(--bad); }
 .diffstat .bar { display: inline-flex; gap: 1px; }
 .diffstat .bar i { width: 7px; height: 7px; border-radius: 1px; background: var(--line); }
@@ -7951,7 +7951,7 @@ onBeforeUnmount(() => {
 
 /* Заголовок группы: капс с разрядкой был вдвое шире строчных букв и в узком доке
    переносил «В рабочем дереве» на вторую строку вместе с кнопками. */
-.subhead { font-size: 11px; font-weight: 650; letter-spacing: .01em;
+.subhead { font-size: var(--font-sm); font-weight: 650; letter-spacing: .01em;
   color: var(--ink-mid); padding: 6px 4px 4px; display: flex; align-items: center; gap: 5px;
   min-width: 0; border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent); }
 .git-tree .subhead {
@@ -7982,11 +7982,11 @@ onBeforeUnmount(() => {
    ширину. Текстовое «Сбросить» рядом с заголовком не оставляло ему места уже при 320 px. */
 .commit-range-summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
   align-items: center; column-gap: 4px; row-gap: 3px; padding: 5px 4px 6px; }
-.commit-range-summary .subtitle { color: var(--ink); font-size: 11.5px; }
+.commit-range-summary .subtitle { color: var(--ink); font-size: var(--font-sm); }
 .commit-range-meta { display: flex; grid-column: 1 / -1; align-items: center; gap: 0 6px;
-  min-width: 0; overflow: hidden; color: var(--ink-mid); font-size: 10.5px; font-weight: 400;
+  min-width: 0; overflow: hidden; color: var(--ink-mid); font-size: var(--font-xs); font-weight: 400;
   white-space: nowrap; }
-.commit-range-meta .cnt, .commit-range-meta .diffstat { flex: none; font-size: 10.5px; }
+.commit-range-meta .cnt, .commit-range-meta .diffstat { flex: none; font-size: var(--font-xs); }
 .commit-range-meta .group-note { flex: 0 1 auto; min-width: 0; overflow: hidden;
   text-overflow: ellipsis; color: var(--ink-low); }
 .commit-range-meta .group-note::before { content: '·'; margin-right: 6px; }
@@ -7995,14 +7995,14 @@ onBeforeUnmount(() => {
 .git-view-toggle svg { width: 15px; height: 15px; fill: currentColor; }
 .git-group-action { flex: none; }
 .commit { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.hash { flex: none; color: var(--accent); font-size: 11px; }
+.hash { flex: none; color: var(--accent); font-size: var(--font-sm); }
 .subj { color: var(--ink-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .history-path { padding: 5px 7px 8px; color: var(--ink-mid); overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; border-bottom: 1px solid var(--line); }
 .file-history-entry { flex-wrap: wrap; }
 .file-history-entry .subj { flex: 1; min-width: 0; }
 .history-old-path { flex-basis: 100%; padding-left: 64px; color: var(--ink-mid);
-  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10.5px; }
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-xs); }
 .code-search { display: flex; align-items: center; min-height: var(--code-toolbar-height);
   box-sizing: border-box; padding: 3px var(--code-gutter); border-bottom: 1px solid var(--line); }
 .code-search :deep(.ui-search-input) { width: 100%; }
@@ -8012,8 +8012,8 @@ onBeforeUnmount(() => {
   gap: 2px; padding-block: 5px; }
 .search-file, .search-location, .search-text { max-width: 100%; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
-.search-location { color: var(--accent); font-size: 10.5px; }
-.search-text { color: var(--ink-mid); font-size: 11px; }
+.search-location { color: var(--accent); font-size: var(--font-xs); }
+.search-text { color: var(--ink-mid); font-size: var(--font-sm); }
 .search-truncated { border-top: 1px solid var(--line); }
 
 /* Просмотр */
@@ -8033,10 +8033,10 @@ onBeforeUnmount(() => {
 .epath { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: baseline;
   font-size: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .epath-dir { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis;
-  font-size: 12.5px; font-style: normal; color: var(--ink-mid); }
-.epath-name { flex: none; font-size: 12.5px; font-weight: 500; }
-.epath.review-title { font-size: 12.5px; }
-.file-view-state { flex: none; color: var(--ink-low); font-size: 12px; }
+  font-size: var(--font-md); font-style: normal; color: var(--ink-mid); }
+.epath-name { flex: none; font-size: var(--font-md); font-weight: 500; }
+.epath.review-title { font-size: var(--font-md); }
+.file-view-state { flex: none; color: var(--ink-low); font-size: var(--font-md); }
 .file-head-actions { display: flex; flex: none; align-items: center; gap: 2px; min-width: 0; }
 .diffhead {
   display: flex; align-items: center; gap: 8px; min-width: 0;
@@ -8049,11 +8049,11 @@ onBeforeUnmount(() => {
 .comparison-identity { display: flex; flex: 1; align-items: center; gap: 8px;
   min-width: 0; }
 .comparison-sides {
-  min-width: 0; color: var(--ink-mid); font-size: 12px; line-height: 16px;
+  min-width: 0; color: var(--ink-mid); font-size: var(--font-md); line-height: 16px;
   white-space: normal;
 }
 .file-navigation { display: inline-flex; flex: none; align-items: center; gap: 1px; }
-.file-position { min-width: 54px; color: var(--ink-mid); font-size: 11px;
+.file-position { min-width: 54px; color: var(--ink-mid); font-size: var(--font-sm);
   font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 .file-head-actions > *, .diff-secondary > * { flex-shrink: 0; }
 .diff-secondary > :deep(.ui-select-wrap) { flex: 1; min-width: 0; max-width: 220px; }
@@ -8067,9 +8067,9 @@ onBeforeUnmount(() => {
 .diff-view-trigger .chevron { margin-left: 5px; }
 .diff-view-mode { color: var(--ink-low); }
 .code-popover-panel { display: grid; gap: 7px; min-width: 0; }
-.code-popover-title { color: var(--ink); font-size: 12.5px; font-weight: 650; }
-.code-popover-label { color: var(--ink-mid); font-size: 11px; }
-.code-popover-note { margin: 0; color: var(--ink-mid); font-size: 11.5px; line-height: 1.4; }
+.code-popover-title { color: var(--ink); font-size: var(--font-md); font-weight: 650; }
+.code-popover-label { color: var(--ink-mid); font-size: var(--font-sm); }
+.code-popover-note { margin: 0; color: var(--ink-mid); font-size: var(--font-sm); line-height: 1.4; }
 .diff-layout-options { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 4px; }
 .diff-view-panel { gap: 9px; }
@@ -8097,22 +8097,22 @@ onBeforeUnmount(() => {
   .epath-dir { display: none; }
   .review-status, .review-actions { gap: 0; }
 }
-.note { font-size: 11px; color: var(--warn); flex: none; }
+.note { font-size: var(--font-sm); color: var(--warn); flex: none; }
 .note.diff-error { color: var(--bad); }
 .grow { flex: 1; }
 .ebody { flex: 1; min-height: 0; position: relative; }
 .editor { position: absolute; inset: 0; }
 :global(.code-blame-after) {
-  color: var(--ink-mid); font-family: var(--mono); font-size: 11px; opacity: .72;
+  color: var(--ink-mid); font-family: var(--mono); font-size: var(--font-sm); opacity: .72;
   cursor: pointer;
 }
 .overlay { position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-mid);
-  font-size: 13px; background: #0a0c10; }
+  font-size: var(--font-base); background: #0a0c10; }
 .editor-empty { display: flex; align-items: center; flex-direction: column; gap: 7px;
   max-width: 360px; padding: 24px; text-align: center; }
 .editor-empty svg { width: 28px; height: 28px; margin-bottom: 2px; color: var(--ink-low); }
-.editor-empty strong { color: var(--ink); font-size: 13px; font-weight: 600; }
-.editor-empty span { color: var(--ink-mid); font-size: 11.5px; }
+.editor-empty strong { color: var(--ink); font-size: var(--font-base); font-weight: 600; }
+.editor-empty span { color: var(--ink-mid); font-size: var(--font-sm); }
 .editor-empty.positive svg { color: var(--good); }
 
 /* Предпросмотр картинки: вписываем целиком, «шахматка» показывает прозрачность. */
@@ -8126,8 +8126,8 @@ onBeforeUnmount(() => {
 }
 .imgwrap img { max-width: 100%; max-height: 100%; object-fit: contain;
   border-radius: var(--radius-md); box-shadow: 0 2px 18px rgba(0, 0, 0, .45); }
-.imgerr { color: var(--bad); font-size: 13px; text-align: center; line-height: 1.6; }
-.imgerr .muted { color: var(--ink-mid); font-size: 12px; }
+.imgerr { color: var(--bad); font-size: var(--font-base); text-align: center; line-height: 1.6; }
+.imgerr .muted { color: var(--ink-mid); font-size: var(--font-md); }
 .note.img-note { color: var(--ink-mid); }
 
 .diff-layout { flex: none; }
@@ -8159,7 +8159,7 @@ onBeforeUnmount(() => {
 
   .code-panel .code-head .head-pick label {
     display: block;
-    font-size: 13px;
+    font-size: var(--font-base);
     text-transform: none;
     letter-spacing: normal;
   }

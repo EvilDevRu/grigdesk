@@ -957,7 +957,7 @@ function pickAudio(files: File[]): void {
 .scene__kicker {
   margin: 0 0 3px;
   color: var(--accent);
-  font-size: 9.5px;
+  font-size: var(--font-xs);
   font-weight: 750;
   letter-spacing: 0.1em;
   line-height: 1.2;
@@ -966,7 +966,7 @@ function pickAudio(files: File[]): void {
 
 .scene__head h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-weight: 660;
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
@@ -978,7 +978,7 @@ function pickAudio(files: File[]): void {
   border: 1px solid color-mix(in srgb, var(--good) 32%, var(--line));
   border-radius: var(--radius-pill);
   color: var(--good);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 
@@ -993,7 +993,7 @@ function pickAudio(files: File[]): void {
   gap: 4px 10px;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -1048,14 +1048,14 @@ function pickAudio(files: File[]): void {
 
 .scene__bindings-head strong,
 .scene__pronunciation-head strong {
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .scene__binding-state,
 .scene__selection {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.4;
 }
 
@@ -1116,13 +1116,13 @@ function pickAudio(files: File[]): void {
 
 .scene__binding-list strong,
 .scene__pronunciation-list strong {
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 .scene__binding-list small,
 .scene__pronunciation-list small {
   color: var(--ink-mid);
-  font-size: 11.5px;
+  font-size: var(--font-sm);
 }
 
 .scene__pronunciation-list li[data-status='stale'],
@@ -1139,7 +1139,7 @@ function pickAudio(files: File[]): void {
 .scene__preview-note,
 .scene__pronunciation-error {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.45;
 }
 
@@ -1180,13 +1180,13 @@ function pickAudio(files: File[]): void {
   border-radius: var(--radius-sm);
   background: var(--ground);
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   text-align: center;
 }
 
 .scene__placeholder strong {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .scene__jump {
@@ -1213,14 +1213,14 @@ function pickAudio(files: File[]): void {
 }
 
 .scene__media-title {
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 650;
 }
 
 .scene__hint {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.45;
 }
 
@@ -1230,7 +1230,7 @@ function pickAudio(files: File[]): void {
   gap: 6px;
   margin: 0;
   padding: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   list-style: none;
 }
 
@@ -1278,7 +1278,7 @@ function pickAudio(files: File[]): void {
 
 .scene__unsaved {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .scene__spacer {

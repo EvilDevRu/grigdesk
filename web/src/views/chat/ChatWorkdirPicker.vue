@@ -51,7 +51,7 @@ const open = defineModel<boolean>('open', { required: true });
 
 .workdir-caption {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 400;
   line-height: 1.5;
 }

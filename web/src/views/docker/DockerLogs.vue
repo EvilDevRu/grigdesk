@@ -234,7 +234,7 @@ onBeforeUnmount(disconnect);
 .docker-logs__status {
   color: var(--ink-mid);
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -259,14 +259,14 @@ onBeforeUnmount(disconnect);
 .docker-logs__empty {
   margin: 8px 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .docker-logs__line {
   margin: 0;
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
   white-space: pre-wrap;
   word-break: break-word;

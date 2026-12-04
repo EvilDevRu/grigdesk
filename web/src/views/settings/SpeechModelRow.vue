@@ -111,7 +111,7 @@ const sizeLabel = computed(() => {
   grid-column: 1 / -1;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .settings-speech-model-copy {
   display: grid;
@@ -119,13 +119,13 @@ const sizeLabel = computed(() => {
   min-width: 0;
 }
 .settings-speech-model-copy strong {
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 500;
 }
 .settings-speech-model-copy small,
 .settings-speech-model-status {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .settings-speech-model-status[data-cached='true'] {
   color: var(--good);

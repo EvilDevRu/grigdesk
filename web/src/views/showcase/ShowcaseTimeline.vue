@@ -146,12 +146,12 @@ function speechWarning(scene: ShowcaseScene): string {
 
 .timeline__order {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
 }
 
 .timeline__title {
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -161,14 +161,14 @@ function speechWarning(scene: ShowcaseScene): string {
 .timeline__meta,
 .timeline__continues {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.5;
 }
 
 .timeline__changed,
 .timeline__check {
   color: var(--warn);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }

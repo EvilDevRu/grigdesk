@@ -166,12 +166,12 @@ function updateSpeed(value: string | number | null) {
   grid-column: 1 / -1;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .executor-field label {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 14px;
 }
 

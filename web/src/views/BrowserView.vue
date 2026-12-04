@@ -1004,7 +1004,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   gap: 6px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -1036,7 +1036,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   gap: 4px 16px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .browser-control__context span {
@@ -1093,7 +1093,7 @@ onBeforeUnmount(() => {
 .browser-empty h2 {
   max-width: 420px;
   margin: 0;
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-weight: 600;
   line-height: 1.5;
 }
@@ -1102,7 +1102,7 @@ onBeforeUnmount(() => {
   max-width: 420px;
   margin: 8px 0 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -1110,7 +1110,7 @@ onBeforeUnmount(() => {
 .browser-empty__shortcut {
   margin-top: 16px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 @container browser-workspace (max-width: 720px) {

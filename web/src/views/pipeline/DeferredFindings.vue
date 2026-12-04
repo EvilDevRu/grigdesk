@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
   flex: 1;
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: .08em;
@@ -177,7 +177,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--warn) 16%, transparent);
   color: var(--warn);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
   font-weight: 650;
   line-height: 16px;
@@ -188,7 +188,7 @@ onBeforeUnmount(() => {
 .deferred-empty {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 
@@ -200,7 +200,7 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 6px;
   color: var(--bad);
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 .deferred-error p {
@@ -234,7 +234,7 @@ onBeforeUnmount(() => {
   padding-top: 1px;
   color: var(--ink-low);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
   line-height: 16px;
   text-align: right;
@@ -249,7 +249,7 @@ onBeforeUnmount(() => {
 .deferred-summary {
   margin: 0;
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -267,14 +267,14 @@ onBeforeUnmount(() => {
   overflow: hidden;
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .deferred-source {
   color: var(--ink-low);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 16px;
   white-space: nowrap;
 }

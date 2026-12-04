@@ -222,7 +222,7 @@ function openBoard(close: (reason: 'action') => void) {
 }
 .board-timers-topbar-count {
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 750;
 }
 .board-timers-popover {
@@ -238,7 +238,7 @@ function openBoard(close: (reason: 'action') => void) {
   gap: 4px;
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 .board-timers-popover-active {
@@ -276,7 +276,7 @@ function openBoard(close: (reason: 'action') => void) {
 .board-timers-popover-title {
   overflow: hidden;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -288,7 +288,7 @@ function openBoard(close: (reason: 'action') => void) {
   gap: 6px;
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .board-timers-popover-project {
   overflow: hidden;
@@ -300,7 +300,7 @@ function openBoard(close: (reason: 'action') => void) {
 .board-timers-popover-time {
   flex: none;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 650;
   white-space: nowrap;
 }

@@ -42,7 +42,7 @@
   --rail-touch-inset: 4px;
   --toolbar-control-h: 28px;
   --pane-header-action-h: 28px;
-  --panel-header-font-size: 13px;
+  --panel-header-font-size: var(--font-base);
   --panel-header-font-weight: 600;
   --panel-header-title-color: var(--ink);
   --panel-header-inset-top: 3px;
@@ -71,6 +71,18 @@
   /* Нижняя панель телефона и прочие крупные поверхности чуть круглее карточки. */
   --radius-sheet: calc(var(--radius-base) + 2px);
 
+  /* Общая шкала кеглей: одна база, ступени производные через calc, роли пере-мапятся
+     контекстами (телефон, шапки панелей). Половинные оптические размеры снапнуты
+     к ближайшей меньшей ступени: текст не растёт, переполнение плотных мест исключено. */
+  --font-base: 13px;
+  --font-xs: calc(var(--font-base) - 3px);
+  --font-sm: calc(var(--font-base) - 2px);
+  --font-md: calc(var(--font-base) - 1px);
+  --font-lg: calc(var(--font-base) + 1px);
+  --font-xl: calc(var(--font-base) + 2px);
+  --font-2xl: calc(var(--font-base) + 3px);
+  --font-3xl: calc(var(--font-base) + 5px);
+
   /* Однострочные поля используют один размер в формах, шапках и выпадающих меню.
      Высота обычных действий по-прежнему зависит от рабочего или сенсорного контекста. */
   --field-height: 32px;
@@ -80,10 +92,10 @@
   /* Рабочие формы рядом с каталогом: одна шкала с компактным каркасом.
      Область подключается явно; переписка, документы и остальные страницы её не наследуют. */
   --workspace-control-h: 32px;
-  --workspace-title-size: 13px;
-  --workspace-entity-title-size: 13px;
-  --workspace-text-size: 13px;
-  --workspace-meta-size: 12px;
+  --workspace-title-size: var(--font-base);
+  --workspace-entity-title-size: var(--font-base);
+  --workspace-text-size: var(--font-base);
+  --workspace-meta-size: var(--font-md);
   --workspace-gap: 12px;
   --workspace-inset: 20px;
   --workspace-row-inset: 7px 10px;
@@ -217,11 +229,11 @@ html:root[data-ui-android] {
   html:root {
     --field-height: 44px;
     --page-gutter: 12px;
-    --workspace-title-size: 16px;
-    --workspace-entity-title-size: 15px;
-    --workspace-text-size: 15px;
-    --workspace-meta-size: 13px;
-    --panel-header-font-size: 12px;
+    --workspace-title-size: var(--font-2xl);
+    --workspace-entity-title-size: var(--font-xl);
+    --workspace-text-size: var(--font-xl);
+    --workspace-meta-size: var(--font-base);
+    --panel-header-font-size: var(--font-md);
     --panel-header-font-weight: 500;
     --panel-header-title-color: var(--ink-mid);
     --panel-header-inset-top: 1px;

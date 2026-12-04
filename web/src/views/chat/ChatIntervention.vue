@@ -95,7 +95,7 @@ const titleId = `chat-intervention-${useId()}`;
   min-width: 0;
   margin: 0;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   line-height: 1.45;
   overflow-wrap: anywhere;
@@ -110,7 +110,7 @@ const titleId = `chat-intervention-${useId()}`;
   border-radius: var(--radius-sm);
   color: var(--ink-mid);
   font-family: var(--mono, monospace);
-  font-size: 11px;
+  font-size: var(--font-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

@@ -310,7 +310,7 @@ onBeforeUnmount(() => {
 }
 
 .browser-connection__intro h3 {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 

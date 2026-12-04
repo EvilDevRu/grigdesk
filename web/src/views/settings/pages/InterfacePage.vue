@@ -339,7 +339,7 @@ onBeforeUnmount(() => {
 }
 .settings-hotkey-row small {
   color: var(--ink-low);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 16px;
 }
 .settings-hotkey-combo {

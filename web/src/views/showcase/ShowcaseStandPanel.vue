@@ -116,14 +116,14 @@ const environmentText = computed(() => {
 
 .stand__facts dt {
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
 
 .stand__facts dd {
   margin: 2px 0 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   overflow-wrap: anywhere;
 }
 
@@ -139,7 +139,7 @@ const environmentText = computed(() => {
 .stand__note {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 

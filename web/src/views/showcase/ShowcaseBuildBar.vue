@@ -422,7 +422,7 @@ function describeJob(job: ShowcaseJob): string {
 .build__note {
   margin-left: auto;
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.45;
 }
 
@@ -436,7 +436,7 @@ function describeJob(job: ShowcaseJob): string {
 
 .build__detail {
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 @media (max-width: 640px) {

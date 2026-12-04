@@ -86,7 +86,7 @@ const listStyle = computed(() => props.routeName === 'chats' && width != null
 .workspace-loading { position: relative; container-type: inline-size;
   height: 100%; min-height: 0; min-width: 0; }
 .connection { position: absolute; z-index: 2; top: 8px; right: 12px; max-width: calc(100% - 24px);
-  padding: 4px 8px; border-radius: var(--radius); background: var(--surface); font-size: 12px; }
+  padding: 4px 8px; border-radius: var(--radius); background: var(--surface); font-size: var(--font-md); }
 .chats { display: flex; height: 100%; min-width: 0; overflow: hidden; }
 .list { display: flex; flex-direction: column; --chat-list-default: 300px;
   width: clamp(220px, var(--chat-list-w, var(--chat-list-default)),

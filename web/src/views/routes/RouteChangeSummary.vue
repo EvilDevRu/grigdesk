@@ -312,7 +312,7 @@ function summarize(change: RouteCompareChange) {
 .route-change-summary__line svg {
   align-self: flex-start;
   margin-block-start: 2px;
-  font-size: 15px;
+  font-size: var(--font-xl);
 }
 
 .route-change-summary [data-change='added'] {

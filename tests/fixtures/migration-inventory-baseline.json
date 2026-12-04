@@ -1782,6 +1782,7 @@
       "web/scripts/chatPerformanceStubs.mjs",
       "web/scripts/check-chat-performance.mjs",
       "web/scripts/check-code-readability.mjs",
+      "web/scripts/check-font-scale.mjs",
       "web/scripts/check-i18n.mjs",
       "web/scripts/check-native-titles.mjs",
       "web/scripts/check-radius-scale.mjs",

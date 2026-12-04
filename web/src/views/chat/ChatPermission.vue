@@ -527,7 +527,7 @@ function chooseById(value: unknown) {
 .p-desc {
   margin-bottom: 10px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -540,7 +540,7 @@ function chooseById(value: unknown) {
 .p-label {
   margin-bottom: 5px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 500;
 }
 
@@ -549,7 +549,7 @@ function chooseById(value: unknown) {
 .p-db-reason {
   margin-top: 6px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -561,7 +561,7 @@ function chooseById(value: unknown) {
 .p-path {
   color: var(--ink);
   font-family: var(--mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-md);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -574,7 +574,7 @@ function chooseById(value: unknown) {
   background: var(--control-background);
   color: var(--ink-mid);
   font-family: var(--mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -605,7 +605,7 @@ function chooseById(value: unknown) {
   display: grid;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -638,7 +638,7 @@ function chooseById(value: unknown) {
   flex: 1 1 240px;
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -677,7 +677,7 @@ function chooseById(value: unknown) {
 .dhead {
   background: var(--surface-2);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .dhead span {
@@ -694,7 +694,7 @@ function chooseById(value: unknown) {
   padding: 1px 10px;
   color: var(--ink-mid);
   font-family: var(--mono, monospace);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

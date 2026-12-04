@@ -4041,12 +4041,12 @@ onUnmounted(() => {
 }
 .meyebrow {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
 }
 .mid {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
 }
 .mtitle {
@@ -4087,7 +4087,7 @@ onUnmounted(() => {
 .err {
   margin: 0;
   color: var(--bad);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -4109,7 +4109,7 @@ onUnmounted(() => {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -4120,7 +4120,7 @@ onUnmounted(() => {
   gap: 3px 6px;
   min-width: 0;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -4136,7 +4136,7 @@ onUnmounted(() => {
 }
 .task-extra h5 {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 .task-checklist-row {
   display: flex;
@@ -4184,7 +4184,7 @@ onUnmounted(() => {
   gap: 8px;
   min-width: 0;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   overflow-wrap: anywhere;
 }
 .task-checklist-heading .context-label {
@@ -4202,7 +4202,7 @@ onUnmounted(() => {
 .task-checklist-saved {
   margin: 8px 0 0;
   color: var(--good);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 .task-tag-editor {
@@ -4244,7 +4244,7 @@ onUnmounted(() => {
 }
 .context-empty {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .task-sectionbar {
   flex: none;
@@ -4284,7 +4284,7 @@ onUnmounted(() => {
 .pane-title {
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   line-height: 20px;
 }
@@ -4345,7 +4345,7 @@ onUnmounted(() => {
 .task-edit-section-title {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
   line-height: 1.5;
   letter-spacing: 0.06em;
@@ -4367,7 +4367,7 @@ onUnmounted(() => {
 .task-edit-count {
   margin-left: auto;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
 }
 .task-edit-people-list {
@@ -4390,7 +4390,7 @@ onUnmounted(() => {
 .task-edit-note {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -4405,7 +4405,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 7px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.4;
 }
 .edit-options-state.bad {
@@ -4419,7 +4419,7 @@ onUnmounted(() => {
   border-left: 2px solid var(--good);
   background: color-mix(in srgb, var(--good) 8%, var(--surface));
   color: var(--good);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.45;
 }
 .desc-box {
@@ -4429,7 +4429,7 @@ onUnmounted(() => {
 .desc {
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   line-height: 1.75;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -4443,7 +4443,7 @@ onUnmounted(() => {
 .brief-empty {
   padding-block: 12px;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.6;
 }
 .tab-scroll {
@@ -4462,10 +4462,10 @@ onUnmounted(() => {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl);
   padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
 .tgitem { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.tgfail { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.tgfail { display: flex; flex-direction: column; gap: 2px; font-size: var(--font-md); }
 .tgfail .tgurl { color: var(--ink-mid); overflow-wrap: anywhere; }
 .tgwhy { color: var(--warn); }
-.tghead { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: 12px; min-width: 0; }
+.tghead { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; font-size: var(--font-md); min-width: 0; }
 .tgchat { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
 .tgat, .tgthread { color: var(--ink-mid); }
 .tghead .tgurl { color: var(--accent); text-decoration: none; margin-left: auto; }
@@ -4474,13 +4474,13 @@ onUnmounted(() => {
   flex-direction: column; gap: 2px; min-width: 0; }
 .tgq.tgtarget { border-left-color: var(--accent); }
 .tgmeta { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
-  font-size: 11px; color: var(--ink-mid); }
+  font-size: var(--font-sm); color: var(--ink-mid); }
 .tgauthor { color: var(--ink); }
 .tgpin { color: var(--accent); }
-.tgtext { font-size: 13px; color: var(--ink); white-space: pre-wrap;
+.tgtext { font-size: var(--font-base); color: var(--ink); white-space: pre-wrap;
   overflow-wrap: anywhere; line-height: 1.5; }
-.tgmedia { font-size: 11px; color: var(--ink-mid); overflow-wrap: anywhere; }
-.tgmore { font-size: 11px; color: var(--ink-mid); }
+.tgmedia { font-size: var(--font-sm); color: var(--ink-mid); overflow-wrap: anywhere; }
+.tgmore { font-size: var(--font-sm); color: var(--ink-mid); }
 
 .triage {
   display: flex;
@@ -4505,12 +4505,12 @@ onUnmounted(() => {
 }
 .triage-summary-title {
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 .triage-ready {
   color: var(--good);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .triage-metrics {
   display: grid;
@@ -4532,7 +4532,7 @@ onUnmounted(() => {
 }
 .triage-metric dt {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.4;
 }
 .triage-metric dd {
@@ -4553,20 +4553,20 @@ onUnmounted(() => {
   flex-basis: 100%;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .tlbl {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .tmuted {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 .triage-progress {
   justify-content: center;
@@ -4578,11 +4578,11 @@ onUnmounted(() => {
 .triage-progress-state,
 .triage-progress-time {
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 .terr {
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 .thead2 [data-role='task-compact-action'] {
@@ -4601,14 +4601,14 @@ onUnmounted(() => {
 }
 .is-empty .triage-summary-title {
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 .triage-empty-hint {
   max-width: 62ch;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.6;
 }
 .triage-findings {
@@ -4630,18 +4630,18 @@ onUnmounted(() => {
   gap: 8px;
   margin: 0 0 9px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 650;
 }
 .triage-risks h5 span {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 400;
 }
 .tsum {
   margin: 0;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -4651,7 +4651,7 @@ onUnmounted(() => {
   border-left: 2px solid var(--warn);
   background: color-mix(in srgb, var(--warn) 7%, transparent);
   color: var(--warn);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -4661,7 +4661,7 @@ onUnmounted(() => {
   margin: 0;
   padding-left: 18px;
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -4677,7 +4677,7 @@ onUnmounted(() => {
 .triage-disabled {
   padding-block: 8px;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 .clarify-head {
   padding-block: 16px 4px;
@@ -4685,14 +4685,14 @@ onUnmounted(() => {
 .clarify-head h5 {
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   line-height: 20px;
 }
 .clarify-head p {
   margin: 6px 0 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 .clarify-list {
@@ -4723,7 +4723,7 @@ onUnmounted(() => {
   background: var(--surface-2);
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .clarify-card.is-answered .clarify-index {
   color: var(--good);
@@ -4734,7 +4734,7 @@ onUnmounted(() => {
 .clarify-question h6 {
   margin: 1px 0 0;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   line-height: 20px;
   overflow-wrap: anywhere;
@@ -4743,7 +4743,7 @@ onUnmounted(() => {
   display: inline-flex;
   margin-top: 5px;
   color: var(--good);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.5;
 }
 .clarify-status.warn {
@@ -4760,7 +4760,7 @@ onUnmounted(() => {
   border-left: 2px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 5%, transparent);
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 .clarify-recommendation-label {
@@ -4789,11 +4789,11 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 4px 8px;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .clarify-answer-head small {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .clarify-text {
   width: 100%;
@@ -4806,7 +4806,7 @@ onUnmounted(() => {
   flex-wrap: wrap;
   gap: 8px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.5;
 }
 .clarify-card-actions {
@@ -4831,7 +4831,7 @@ onUnmounted(() => {
   padding: 0 10px;
   overflow-y: auto;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -4839,11 +4839,11 @@ onUnmounted(() => {
 .triage-private-hint {
   margin: 0 0 10px;
   color: var(--warn);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .attrow { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
 .attchip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line);
-  border-radius: var(--radius-lg); padding: 3px 8px 3px 3px; background: var(--surface-2); font-size: 12px; }
+  border-radius: var(--radius-lg); padding: 3px 8px 3px 3px; background: var(--surface-2); font-size: var(--font-md); }
 .attchip img { width: 26px; height: 26px; object-fit: cover; border-radius: var(--radius-sm); }
 .attname { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-mid); }
 /* ── Таб комментариев ── */
@@ -4878,19 +4878,19 @@ onUnmounted(() => {
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 4px 10px;
-  font-size: 13px;
+  font-size: var(--font-base);
   overflow-wrap: anywhere;
 }
-.comtime { color: var(--ink-mid); font-size: 11.5px; }
-.comtext { margin-top: 4px; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.comtime { color: var(--ink-mid); font-size: var(--font-sm); }
+.comtext { margin-top: 4px; font-size: var(--font-base); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .comatts { margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; }
-.comatt { font-size: 12px; color: var(--ink-mid); border: 1px dashed var(--line); border-radius: var(--radius-lg); padding: 2px 8px; }
-.tnote { font-size: 13px; color: var(--ink); line-height: 1.55; max-height: 360px; overflow-y: auto;
+.comatt { font-size: var(--font-md); color: var(--ink-mid); border: 1px dashed var(--line); border-radius: var(--radius-lg); padding: 2px 8px; }
+.tnote { font-size: var(--font-base); color: var(--ink); line-height: 1.55; max-height: 360px; overflow-y: auto;
   border-top: 1px solid var(--line); padding-top: 8px; }
-.tnote :deep(h3), .tnote :deep(h4), .tnote :deep(h5), .tnote :deep(h6) { margin: 10px 0 4px; font-size: 13px; color: var(--ink); }
+.tnote :deep(h3), .tnote :deep(h4), .tnote :deep(h5), .tnote :deep(h6) { margin: 10px 0 4px; font-size: var(--font-base); color: var(--ink); }
 .tnote :deep(p) { margin: 4px 0; }
 .tnote :deep(ul) { margin: 4px 0; padding-left: 18px; }
-.tnote :deep(code) { font-family: var(--mono, monospace); font-size: 12px; background: var(--surface-2);
+.tnote :deep(code) { font-family: var(--mono, monospace); font-size: var(--font-md); background: var(--surface-2);
   border-radius: var(--radius-sm); padding: 1px 4px; }
 .tnote :deep(pre) { background: var(--surface-2); border-radius: var(--radius-lg); padding: 8px 10px; overflow-x: auto; }
 .tmeta {
@@ -4899,7 +4899,7 @@ onUnmounted(() => {
   gap: 8px 16px;
   margin: 10px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 .tmeta dd {
@@ -4947,7 +4947,7 @@ onUnmounted(() => {
 }
 .tstate {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .cbtns {
   display: flex;
@@ -4981,7 +4981,7 @@ onUnmounted(() => {
   margin-left: auto;
 }
 .convstall { width: 100%; }
-.lmsg { font-size: 12px; color: var(--good); flex-basis: 100%; }
+.lmsg { font-size: var(--font-md); color: var(--good); flex-basis: 100%; }
 /* Форма запуска открывается как ограниченная по высоте панель над постоянными
    действиями: большой delivery contract не выталкивает карточку за viewport. */
 .lform { position: absolute; z-index: 3; left: -1px; right: -1px; bottom: calc(100% + 1px);
@@ -4990,31 +4990,31 @@ onUnmounted(() => {
   scrollbar-gutter: stable; border: 1px solid var(--line-2); border-bottom-color: var(--line);
   border-radius: var(--radius) var(--radius) 0 0; background: var(--surface-2); box-shadow: 0 -18px 48px #0009; }
 .lrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.llbl { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-mid); }
+.llbl { font-size: var(--font-sm); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-mid); }
 .lopt { text-transform: none; letter-spacing: 0; }
 .lrepo { display: grid; grid-template-columns: minmax(90px, auto) 1fr; align-items: center; gap: 10px; }
 .lrepo code { color: var(--ink); overflow-wrap: anywhere; }
-.lhint { font-size: 12px; color: var(--ink-mid); }
+.lhint { font-size: var(--font-md); color: var(--ink-mid); }
 .lhint.suggested { color: var(--good); }
 /* Основание рекомендации — отдельной строкой: в ряд с селектом оно не влезает. */
 .lreason { flex-basis: 100%; }
 .lsummary { display: grid; gap: 5px; padding: 8px 10px; border: 1px solid var(--line);
   border-radius: var(--control-radius); background: var(--ground); }
 .lsummary-row { display: grid; grid-template-columns: minmax(90px, auto) 1fr; gap: 10px;
-  align-items: baseline; font-size: 12.5px; }
+  align-items: baseline; font-size: var(--font-md); }
 .lsummary-row > span { color: var(--ink-mid); }
 .lsummary-row > b { min-width: 0; overflow-wrap: anywhere; font-weight: 550; }
 .lshipwarn { margin: 2px 0 0; padding-top: 6px; border-top: 1px solid var(--line);
-  color: var(--warn); font-size: 11.5px; line-height: 1.4; }
-.lnote { margin: 0; font-size: 11.5px; color: var(--ink-mid); line-height: 1.45; }
+  color: var(--warn); font-size: var(--font-sm); line-height: 1.4; }
+.lnote { margin: 0; font-size: var(--font-sm); color: var(--ink-mid); line-height: 1.45; }
 .lscope-skip { border: 1px dashed var(--line); border-radius: var(--control-radius); padding: 6px 10px; }
 .lscope-skip-title { font-weight: 600; }
 .lscope-skip ul { margin: 4px 0; padding-left: 18px; }
 .ladvanced { margin-top: 2px; border: 1px dashed var(--line); border-radius: var(--control-radius); padding: 7px 10px; }
-.ladvanced summary { color: var(--ink-mid); font-size: 12px; cursor: pointer; user-select: none; }
+.ladvanced summary { color: var(--ink-mid); font-size: var(--font-md); cursor: pointer; user-select: none; }
 .ladvanced[open] summary { margin-bottom: 9px; }
 .ladvanced-body { display: flex; flex-direction: column; gap: 7px; }
-.lerror { margin: 0; color: var(--bad); font-size: 12px; }
+.lerror { margin: 0; color: var(--bad); font-size: var(--font-md); }
 .lbtns { display: flex; gap: 8px; justify-content: flex-end; }
 .comment {
   display: flex;
@@ -5069,7 +5069,7 @@ onUnmounted(() => {
   }
   .mtitle {
     max-height: 70px;
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
   .malerts {
     max-height: 88px;
@@ -5084,7 +5084,7 @@ onUnmounted(() => {
     gap: 6px 14px;
   }
   .context-item {
-    font-size: 11px;
+    font-size: var(--font-sm);
   }
   .task-sectionbar {
     padding-inline: 12px;
@@ -5116,7 +5116,7 @@ onUnmounted(() => {
     flex: 1;
   }
   .desc {
-    font-size: 13.5px;
+    font-size: var(--font-base);
     line-height: 1.65;
   }
   .tg {
@@ -5158,7 +5158,7 @@ onUnmounted(() => {
     min-width: 78px;
   }
   .tclock {
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
   .cbtns {
     display: grid;
@@ -5201,7 +5201,7 @@ onUnmounted(() => {
   }
   .mtitle {
     max-height: 48px;
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
   .mcontext {
     max-height: 46px;

@@ -271,7 +271,7 @@ onBeforeUnmount(() => {
   gap: 6px 12px;
 }
 .setup-heading h4 {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 .setup-group,
@@ -288,14 +288,14 @@ onBeforeUnmount(() => {
   gap: 4px;
 }
 .setup-group-heading h5 {
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 .setup-item {
   gap: 6px;
   padding-block: 12px;
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .setup-item:first-child {
@@ -309,12 +309,12 @@ onBeforeUnmount(() => {
 .setup-group-heading p,
 .setup-item-hint {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .setup-status {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .setup-status[data-status='ready'] {
   color: var(--good);

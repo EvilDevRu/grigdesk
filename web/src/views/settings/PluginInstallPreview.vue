@@ -119,14 +119,14 @@ const warnings = computed(() => props.preview.warnings
   gap: 0.75rem;
 }
 .preview-identity h3 {
-  font-size: 0.9375rem;
+  font-size: var(--font-xl);
 }
 .preview-version {
   padding: 0.15rem 0.5rem;
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
-  font-size: 0.8125rem;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 .preview-id,
@@ -139,7 +139,7 @@ const warnings = computed(() => props.preview.warnings
 .preview-sha,
 .preview-diff code {
   font-family: var(--mono);
-  font-size: 0.8125rem;
+  font-size: var(--font-base);
 }
 .preview-source {
   display: grid;
@@ -165,7 +165,7 @@ const warnings = computed(() => props.preview.warnings
 }
 .preview-sensitive,
 .preview-diff small {
-  font-size: 0.8125rem;
+  font-size: var(--font-base);
 }
 .preview-diff {
   padding: 0.75rem 0;

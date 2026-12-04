@@ -967,7 +967,7 @@ function onNodeActivate(
   gap: 4px 10px; margin: 2px 0 8px; padding: 8px 11px; color: var(--bad);
   background: color-mix(in srgb, var(--bad) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--bad) 38%, transparent); border-radius: var(--radius-lg);
-  font-size: 12px; line-height: 1.35; }
+  font-size: var(--font-md); line-height: 1.35; }
 .graph-stop-stage { font-weight: 700; white-space: nowrap; }
 .graph-stop strong { font-weight: 650; }
 .graph-stop-fails { white-space: nowrap; font-family: var(--mono); opacity: .85; }
@@ -1051,14 +1051,14 @@ function onNodeActivate(
 }
 .nlbl {
   fill: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   font-weight: 600;
   font-family: var(--sans);
 }
 .node-detail {
   overflow: hidden;
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   font-family: var(--sans);
   line-height: 16px;
   white-space: nowrap;
@@ -1071,7 +1071,7 @@ function onNodeActivate(
 .node-arb-resolve, .node-arb-deferred { color: var(--ink-mid); }
 .mk {
   fill: var(--node-state);
-  font-size: 10px;
+  font-size: var(--font-xs);
   font-family: var(--sans);
   font-weight: 750;
   pointer-events: none;
@@ -1139,7 +1139,7 @@ function onNodeActivate(
 .edge-related .e-fail { stroke: var(--warn); opacity: .9; }
 .elbl, .elbl-pass, .elbl-fail, .elbl-cycle {
   fill: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
   font-family: var(--sans);
   paint-order: stroke;
   stroke: var(--ground);
@@ -1194,7 +1194,7 @@ function onNodeActivate(
     display: block;
     margin: 2px 0 6px;
     color: var(--ink-mid);
-    font-size: 12px;
+    font-size: var(--font-md);
     line-height: 1.4;
   }
 }

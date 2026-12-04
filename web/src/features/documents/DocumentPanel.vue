@@ -217,12 +217,12 @@ function formatTime(value: string) {
 .document-shell { min-height: 100%; }
 .document-meta { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px;
   min-height: 36px; padding: 7px max(24px, calc((100% - 872px) / 2)); border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--ground) 94%, transparent);
-  backdrop-filter: blur(8px); color: var(--ink-mid); font-size: 11px; }
+  backdrop-filter: blur(8px); color: var(--ink-mid); font-size: var(--font-sm); }
 .document-meta > span + span::before { content: '·'; margin-right: 8px; color: var(--line-2); }
 .document-meta .source { color: var(--ink); font-weight: 600; }
 .document-meta .path { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .document-body { box-sizing: border-box; width: min(920px, calc(100% - 32px)); margin: 0 auto; padding: 30px 24px 72px;
-  color: var(--ink); font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
+  color: var(--ink); font-size: var(--font-xl); line-height: 1.65; overflow-wrap: anywhere; }
 .plain { white-space: pre-wrap; tab-size: 4; font: 13px/1.62 var(--mono, monospace); }
 .plain code { font: inherit; }
 .numbered { counter-reset: text-line; }
@@ -250,7 +250,7 @@ function formatTime(value: string) {
 @media (max-width: 759px) {
   .document-meta { padding: 7px 14px; }
   .document-meta .size, .document-meta .modified { display: none; }
-  .document-body { width: 100%; padding: 22px 14px 56px; font-size: 14px; }
-  .plain { font-size: 12.5px; }
+  .document-body { width: 100%; padding: 22px 14px 56px; font-size: var(--font-lg); }
+  .plain { font-size: var(--font-md); }
 }
 </style>

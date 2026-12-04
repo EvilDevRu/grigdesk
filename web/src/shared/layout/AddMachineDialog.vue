@@ -169,7 +169,7 @@ async function scan(): Promise<void> {
 .pair-machine-intro {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.7;
 }
 
@@ -211,7 +211,7 @@ async function scan(): Promise<void> {
 
 .pair-machine-scan h2 {
   margin: 0 0 8px;
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 600;
   line-height: 1.6;
 }
@@ -219,7 +219,7 @@ async function scan(): Promise<void> {
 .pair-machine-scan p {
   margin: 0 0 20px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.8;
 }
 
@@ -235,14 +235,14 @@ async function scan(): Promise<void> {
 }
 
 .pair-machine-instructions strong {
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 500;
 }
 
 .pair-machine-instructions p {
   margin: 6px 0 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.8;
 }
 
@@ -251,7 +251,7 @@ async function scan(): Promise<void> {
   align-items: center;
   gap: 14px;
   color: var(--ink-low);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .pair-machine-separator::before, .pair-machine-separator::after {
@@ -264,7 +264,7 @@ async function scan(): Promise<void> {
 .pair-machine-paste-hint {
   margin: -12px 0 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.7;
   text-align: center;
 }
@@ -275,7 +275,7 @@ async function scan(): Promise<void> {
   gap: 7px;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.7;
 }
 

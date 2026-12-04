@@ -269,7 +269,7 @@ onUnmounted(() => {
 .fact {
   flex: none;
   margin-left: 2px;
-  font-size: 11.5px;
+  font-size: var(--font-sm);
   color: color-mix(in srgb, var(--ink-mid) 72%, var(--surface));
   font-variant-numeric: tabular-nums;
   white-space: nowrap;

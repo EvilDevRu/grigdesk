@@ -514,7 +514,7 @@ onBeforeUnmount(() => {
 .docker-containers__caption {
   flex: none;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   white-space: nowrap;
 }
 
@@ -524,13 +524,13 @@ onBeforeUnmount(() => {
 }
 
 .docker-containers__empty strong {
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .docker-containers__empty p {
   margin: 8px 0 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .docker-group {
@@ -556,7 +556,7 @@ onBeforeUnmount(() => {
 .docker-group__title strong {
   display: block;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-base);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -566,7 +566,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   margin-top: 3px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -576,7 +576,7 @@ onBeforeUnmount(() => {
   align-items: center;
   flex: none;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-variant-numeric: tabular-nums;
   gap: 6px;
 }
@@ -621,7 +621,7 @@ onBeforeUnmount(() => {
 .docker-containers__columns {
   padding-block: 6px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .docker-containers__columns > :nth-child(3),
@@ -660,7 +660,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   flex: 0 1 auto;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -671,7 +671,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   margin: 2px 0 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-family: var(--mono);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -685,7 +685,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 4px 8px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .docker-row__health {
@@ -715,7 +715,7 @@ onBeforeUnmount(() => {
   min-height: var(--toolbar-control-h);
   color: var(--accent);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -730,14 +730,14 @@ onBeforeUnmount(() => {
 
 .docker-row__placeholder {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .docker-row__cpu,
 .docker-row__memory {
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-align: right;
   white-space: nowrap;
 }
@@ -746,7 +746,7 @@ onBeforeUnmount(() => {
   display: none;
   color: var(--ink-mid);
   font-family: var(--sans);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .docker-row__actions {

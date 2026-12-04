@@ -496,13 +496,13 @@ onUnmounted(() => {
 }
 .mobile-heading h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 .mobile-heading p,
 .mobile-card p {
   margin: 0.35rem 0 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.55;
 }
 .mobile-icon {
@@ -533,7 +533,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 0.5rem;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 .mobile-relays {
   display: grid;
@@ -585,7 +585,7 @@ onUnmounted(() => {
   border: 1px solid var(--line-2);
   border-radius: var(--radius-md);
   color: var(--ink-mid);
-  font-size: 0.75rem;
+  font-size: var(--font-md);
   line-height: 1.4;
 }
 .mobile-badge[data-state='online'] {
@@ -610,7 +610,7 @@ onUnmounted(() => {
 .mobile-address {
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .mobile-card .mobile-connection-note {
   margin: 0.75rem 0 0;
@@ -623,7 +623,7 @@ onUnmounted(() => {
   margin-top: 0.75rem;
   padding-top: 1rem;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .mobile-relay-remove {
   border-top: 1px solid var(--line);
@@ -638,7 +638,7 @@ onUnmounted(() => {
 .mobile-install pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 0.75rem;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .mobile-skeleton-line,
@@ -687,7 +687,7 @@ onUnmounted(() => {
 .mobile-form-hint {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 .mobile-form-address {

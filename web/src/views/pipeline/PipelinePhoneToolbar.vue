@@ -215,7 +215,7 @@ onUnmounted(() => media.removeEventListener('change', updatePhone));
   margin: 0;
   padding: 4px 10px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 

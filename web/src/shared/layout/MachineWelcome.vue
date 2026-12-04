@@ -122,7 +122,7 @@ const canScan = computed(() => shell.capabilities.includes('scan'));
 .machine-welcome-eyebrow {
   margin: 0 0 10px;
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -140,7 +140,7 @@ const canScan = computed(() => shell.capabilities.includes('scan'));
 .machine-welcome-intro {
   margin: 16px 0 24px;
   color: var(--ink-mid);
-  font-size: 14px;
+  font-size: var(--font-lg);
   line-height: 1.7;
 }
 
@@ -156,7 +156,7 @@ const canScan = computed(() => shell.capabilities.includes('scan'));
   gap: 8px;
   margin: 14px 0 0;
   color: var(--ink-low);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 
@@ -184,7 +184,7 @@ const canScan = computed(() => shell.capabilities.includes('scan'));
 .machine-welcome h2 {
   margin: 0;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -211,13 +211,13 @@ const canScan = computed(() => shell.capabilities.includes('scan'));
   border-radius: var(--radius-round);
   background: var(--surface-2);
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-variant-numeric: tabular-nums;
 }
 
 .machine-welcome h3 {
   margin: 2px 0 6px;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.5;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -227,7 +227,7 @@ const canScan = computed(() => shell.capabilities.includes('scan'));
 .machine-welcome-guide-note {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.7;
 }
 
@@ -235,7 +235,7 @@ const canScan = computed(() => shell.capabilities.includes('scan'));
   margin-top: 24px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 /* На телефоне экран сам задаёт внешние отступы, а инструкция получает всю ширину.

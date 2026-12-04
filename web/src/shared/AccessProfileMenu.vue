@@ -172,7 +172,7 @@ onBeforeUnmount(() => observer?.disconnect());
 .access-profile-hint {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.4;
 }
 .access-profile-measure {

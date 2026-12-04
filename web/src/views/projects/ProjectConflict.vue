@@ -89,7 +89,7 @@ const labels = computed(() => props.conflict.changedFields.map((field) => LABELS
 .sub,
 .fields {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   opacity: 0.85;
 }
 

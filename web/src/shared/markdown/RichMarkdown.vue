@@ -89,7 +89,7 @@ function imageError(event: Event): void {
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   color: var(--md-code-foreground);
 }
@@ -136,7 +136,7 @@ function imageError(event: Event): void {
 
 .rich-md :deep(.md-fence__lang) {
   padding-right: 4px;
-  font-size: 11px;
+  font-size: var(--font-sm);
   color: var(--ink-low);
 }
 
@@ -181,7 +181,7 @@ function imageError(event: Event): void {
 
 .rich-md :deep(.md-diagram__error) {
   margin: 2px 0 8px;
-  font-size: 11px;
+  font-size: var(--font-sm);
   color: var(--ink-mid);
 }
 

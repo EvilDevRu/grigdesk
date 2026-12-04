@@ -863,7 +863,7 @@ onMounted(() => {
 .tracker-settings__catalog h3 {
   margin: 0 0 4px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
 }
 
@@ -873,7 +873,7 @@ onMounted(() => {
 
 .tracker-settings__driver-heading h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 600;
   line-height: 1.5;
 }
@@ -885,7 +885,7 @@ onMounted(() => {
 
 .tracker-settings__section h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 
@@ -893,7 +893,7 @@ onMounted(() => {
 .tracker-settings__version {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 

@@ -130,7 +130,7 @@ useBackStep(() => !navigationVisible.value && sidebarHidden(), () => {
   flex: 1;
   min-width: 0;
   min-height: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.5;
 }
 .settings-sidebar {
@@ -146,7 +146,7 @@ useBackStep(() => !navigationVisible.value && sidebarHidden(), () => {
 .settings-navigation-label {
   margin: 0 8px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .settings-navigation-scroll {
   flex: 1;
@@ -177,7 +177,7 @@ useBackStep(() => !navigationVisible.value && sidebarHidden(), () => {
   gap: 5px 8px;
   margin: 0;
   color: var(--ink-low);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 .settings-page-heading p > span:last-child {
@@ -226,7 +226,7 @@ useBackStep(() => !navigationVisible.value && sidebarHidden(), () => {
 }
 .settings-page-intro h3 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--font-3xl);
   font-weight: 600;
   letter-spacing: normal;
   line-height: 1.3;
@@ -235,7 +235,7 @@ useBackStep(() => !navigationVisible.value && sidebarHidden(), () => {
   max-width: 70ch;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .settings-results {
@@ -249,7 +249,7 @@ useBackStep(() => !navigationVisible.value && sidebarHidden(), () => {
 .settings-results small {
   margin-top: 5px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 .settings-search-empty {
@@ -264,7 +264,7 @@ useBackStep(() => !navigationVisible.value && sidebarHidden(), () => {
 .settings-search-empty p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .settings-sections {

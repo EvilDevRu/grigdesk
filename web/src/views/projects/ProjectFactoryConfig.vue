@@ -428,7 +428,7 @@ onBeforeUnmount(() => {
   align-items: baseline;
   gap: 4px 10px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .factory-config__capabilities code {
@@ -444,7 +444,7 @@ onBeforeUnmount(() => {
 
 .factory-config__group h4 {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -463,14 +463,14 @@ onBeforeUnmount(() => {
 .factory-config__fact {
   display: block;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
 .factory-config__speed-hint {
   grid-column: 1 / -1;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .factory-config__facts {

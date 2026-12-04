@@ -1279,7 +1279,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   height: 100%;
   align-items: center;
   gap: var(--app-topbar-gap);
-  font-size: 12px;
+  font-size: var(--font-md);
   /* Текст центрируется по той же оси, что и иконки: при 1.4 строка 12px
      давала дробный сдвиг глифов вверх, особенно заметный при масштабе экрана. */
   line-height: 1;
@@ -1313,7 +1313,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   background: var(--warn, #e0a33a); box-shadow: 0 0 0 2px var(--surface); }
 /* Шапка всплывашки: короткое имя слева, точка обновления — справа. */
 .ptip-name { color: var(--ink); font-weight: 600; }
-.ptip-off { color: var(--bad); font-size: 11px; }
+.ptip-off { color: var(--bad); font-size: var(--font-sm); }
 /* Точка обновления и переход в настройки живут одной группой у правого края: имя
    слева тянется, а расстояние между индикатором и шестерёнкой не зависит от длины имени. */
 .ptip-actions { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; }
@@ -1328,7 +1328,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 .ptip { display: flex; flex-direction: column; gap: 12px; min-width: 0; text-align: left; }
 .pu { display: flex; flex-direction: column; gap: 14px; }
 .pu-row { display: flex; flex-direction: column; gap: 4px; }
-.pu-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 11.5px; color: var(--ink-mid); }
+.pu-head { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--font-sm); color: var(--ink-mid); }
 .pu-head b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .pu-head b.hot { color: var(--bad); }
 .pu-bar { height: 3px; background: var(--surface-2); overflow: hidden; }
@@ -1339,7 +1339,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   justify-content: space-between;
   align-items: baseline;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   color: var(--ink-mid);
 }
 /* Календарная дата — тише отсчёта: читают её реже, а места в строке занимает больше. */
@@ -1353,13 +1353,13 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 .pu-new {
   flex: none;
   padding: 0 5px; border-radius: var(--radius-pill);
-  font-size: 9.5px; line-height: 14px; letter-spacing: .02em;
+  font-size: var(--font-xs); line-height: 14px; letter-spacing: .02em;
   color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent);
 }
 .pu-state {
   display: flex; flex-direction: column; align-items: flex-start; gap: 5px;
   padding-top: 7px; border-top: 1px solid var(--line);
-  font-size: 11px; line-height: 1.45; color: var(--ink-mid);
+  font-size: var(--font-sm); line-height: 1.45; color: var(--ink-mid);
 }
 /* Итог установки собран из строк (причина, терминал, предупреждения): без переноса
    они слипались в одно предложение без точки. */
@@ -1372,7 +1372,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 .pu-fill.lv-bad { background: var(--bad); }
 .pu-head b.lv-warn { color: var(--warn); }
 .pu-head b.lv-bad { color: var(--bad); }
-.sysnote { font-size: 10.5px; color: var(--ink-mid); padding-top: 8px; border-top: 1px solid var(--line); }
+.sysnote { font-size: var(--font-xs); color: var(--ink-mid); padding-top: 8px; border-top: 1px solid var(--line); }
 .lv-ok { color: var(--ink); } .lv-warn { color: var(--warn); } .lv-bad { color: var(--bad); }
 
 /* scrollbar-gutter: stable — место под полосу прокрутки зарезервировано всегда,
@@ -1422,7 +1422,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
     text-overflow: ellipsis;
     white-space: nowrap;
     color: var(--ink);
-    font-size: 12px;
+    font-size: var(--font-md);
     line-height: 1.4;
   }
 }
@@ -1450,7 +1450,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
   .phone-nav .navitem { flex-direction: column; gap: 3px; min-width: 0; }
   .phone-nav .icwrap { position: relative; }
   .phone-nav :deep(.navigation-count) { position: absolute; left: 16px; top: -4px; }
-  .phone-nav-label { font-size: 11px; line-height: 1.25; }
+  .phone-nav-label { font-size: var(--font-sm); line-height: 1.25; }
   .topbar {
     align-self: start;
     height: var(--app-topbar-h);

@@ -93,7 +93,7 @@ onUnmounted(() => {
 
 .chat-keyboard-layout text {
   font-family: var(--font-mono, monospace);
-  font-size: 10px;
+  font-size: var(--font-xs);
   font-weight: 500;
 }
 </style>

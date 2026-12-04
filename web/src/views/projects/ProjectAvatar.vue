@@ -72,7 +72,7 @@ watch(source, () => {
   width: 20px;
   height: 20px;
   border-radius: var(--radius-sm);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1;
 }
 

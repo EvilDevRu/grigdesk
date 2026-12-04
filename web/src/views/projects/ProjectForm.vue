@@ -446,7 +446,7 @@ defineExpose({ canSave, saveStatus });
 
 .label {
   color: var(--workspace-label-color);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 
@@ -464,7 +464,7 @@ defineExpose({ canSave, saveStatus });
 
 .editor-heading h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
@@ -487,7 +487,7 @@ defineExpose({ canSave, saveStatus });
 
 .hint, .trust {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   color: var(--ink-mid);
 }
@@ -509,7 +509,7 @@ defineExpose({ canSave, saveStatus });
   flex-wrap: wrap;
   gap: 8px;
   align-items: baseline;
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -523,7 +523,7 @@ defineExpose({ canSave, saveStatus });
 
 .warn {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   color: var(--warn);
 }
 
@@ -539,7 +539,7 @@ defineExpose({ canSave, saveStatus });
   align-items: center;
   gap: 6px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   overflow-wrap: anywhere;
 }

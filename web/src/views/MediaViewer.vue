@@ -225,7 +225,7 @@ watch(() => media.value?.src, () => {
 
 .media-viewer__name {
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -233,7 +233,7 @@ watch(() => media.value?.src, () => {
 
 .media-viewer__meta {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .media-viewer__actions {
@@ -254,7 +254,7 @@ watch(() => media.value?.src, () => {
 }
 
 .media-viewer__scale {
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
 }
 
@@ -320,7 +320,7 @@ watch(() => media.value?.src, () => {
   border-radius: var(--radius-pill);
   background: rgb(255 255 255 / 6%);
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   transform: translateX(-50%);
 }
 

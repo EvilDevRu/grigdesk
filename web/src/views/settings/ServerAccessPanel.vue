@@ -156,13 +156,13 @@ onBeforeUnmount(() => generation += 1);
   margin: 0;
 }
 .server-access h3 {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   line-height: 1.5;
 }
 .server-access p {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .server-access__intro {
@@ -186,7 +186,7 @@ onBeforeUnmount(() => generation += 1);
   align-items: center;
   gap: 8px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .server-access__relays {
   display: grid;

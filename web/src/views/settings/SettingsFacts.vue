@@ -28,12 +28,12 @@ defineProps<{ items: readonly { label: string; value: string }[] }>();
 }
 .settings-facts dt {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 .settings-facts dd {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 18px;
   overflow-wrap: anywhere;
 }

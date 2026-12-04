@@ -131,7 +131,7 @@ onBeforeUnmount(() => {
   max-height: 40dvh;
   overflow-y: auto;
   overscroll-behavior: contain;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -154,7 +154,7 @@ onBeforeUnmount(() => {
   gap: 6px;
   margin: 0 0 7px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
 }
 
@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -193,7 +193,7 @@ onBeforeUnmount(() => {
   flex: none;
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .desktop-exit-list__details {
@@ -204,7 +204,7 @@ onBeforeUnmount(() => {
 
 .desktop-exit-list__warning {
   color: var(--warn);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .desktop-exit-remember {

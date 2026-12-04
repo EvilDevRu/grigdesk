@@ -88,6 +88,6 @@ function act(action: MachineAction): void {
 .machine-menu p {
   margin: 0 0 12px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 </style>

@@ -533,7 +533,7 @@ defineExpose({
 
 .shelf-filter-count {
   margin-left: 7px;
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
   opacity: .75;
 }
@@ -547,7 +547,7 @@ defineExpose({
   min-width: 0;
   padding: 0 12px 8px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 17px;
 }
 
@@ -594,7 +594,7 @@ defineExpose({
 .shelf-empty h3 {
   margin: 0;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   line-height: 19px;
 }
@@ -602,7 +602,7 @@ defineExpose({
 .shelf-empty p {
   max-width: 48ch;
   margin: 6px 0 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -633,7 +633,7 @@ defineExpose({
 .shelf-group-head h3 {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
   line-height: 16px;
 }
@@ -648,7 +648,7 @@ defineExpose({
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -690,7 +690,7 @@ defineExpose({
   gap: 4px 8px;
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 16px;
 }
 
@@ -707,7 +707,7 @@ defineExpose({
 
 .shelf-title {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   line-height: 19px;
   overflow-wrap: anywhere;
@@ -716,7 +716,7 @@ defineExpose({
 .shelf-event,
 .shelf-waiting {
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--font-sm);
   line-height: 17px;
   overflow-wrap: anywhere;
 }
@@ -729,7 +729,7 @@ defineExpose({
 
 .shelf-event-label {
   color: var(--warn);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   font-weight: 600;
 }
 
@@ -739,7 +739,7 @@ defineExpose({
 
 .shelf-event-hint {
   color: var(--ink-low);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 16px;
 }
 
@@ -773,13 +773,13 @@ defineExpose({
   align-content: start;
   gap: 4px 10px;
   min-width: 0;
-  font-size: 11.5px;
+  font-size: var(--font-sm);
   line-height: 17px;
 }
 
 .shelf-activity-label {
   color: var(--ink-low);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 16px;
 }
 
@@ -816,7 +816,7 @@ defineExpose({
   gap: 5px 14px;
   min-width: 0;
   color: var(--ink-low);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 16px;
   overflow-wrap: anywhere;
 }
@@ -852,7 +852,7 @@ defineExpose({
   flex: none;
   gap: 8px;
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
   line-height: 16px;
 }

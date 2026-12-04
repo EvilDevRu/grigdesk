@@ -32,5 +32,5 @@ defineExpose({ focus: () => panel.value?.focus() });
 .route-problems li { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .route-problems .error { color: var(--bad); }
 .route-problems .warning { color: var(--warn); }
-.mono { font-family: var(--font-mono); font-size: 11px; }
+.mono { font-family: var(--font-mono); font-size: var(--font-sm); }
 </style>

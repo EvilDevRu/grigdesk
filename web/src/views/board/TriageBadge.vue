@@ -190,10 +190,10 @@ const arc = computed(() => `${((total.value ?? 0) / 5) * CIRC} ${CIRC}`);
 <style scoped>
 .tri { display: inline-flex; flex-direction: column; gap: 5px; align-items: flex-start; }
 .metrics { display: inline-flex; align-items: center; gap: 8px; }
-.info-needed { color: var(--warn); font-size: 11px; line-height: 1.4; }
-.unrated { color: var(--ink-mid); font-size: 12px; }
+.info-needed { color: var(--warn); font-size: var(--font-sm); line-height: 1.4; }
+.unrated { color: var(--ink-mid); font-size: var(--font-md); }
 .chip {
-  font-size: 11px; line-height: 1.2;
+  font-size: var(--font-sm); line-height: 1.2;
   white-space: nowrap;
 }
 .chip.dim { color: var(--ink-mid); }
@@ -204,7 +204,7 @@ const arc = computed(() => `${((total.value ?? 0) / 5) * CIRC} ${CIRC}`);
 .total { width: 18px; height: 18px; flex: none; order: -1; }
 .total .trk { fill: none; stroke: color-mix(in srgb, var(--ink-mid) 30%, transparent); stroke-width: 2.4; }
 .total .arc { fill: none; stroke-width: 2.4; stroke-linecap: round; }
-.total text { font-size: 9.5px; font-weight: 700; }
+.total text { font-size: var(--font-xs); font-weight: 700; }
 .total.t1 .arc, .total.t2 .arc { stroke: var(--good); }
 .total.t1 text, .total.t2 text { fill: var(--good); }
 .total.t3 .arc { stroke: var(--warn); }
@@ -215,7 +215,7 @@ const arc = computed(() => `${((total.value ?? 0) / 5) * CIRC} ${CIRC}`);
   width: 6px; height: 6px; border-radius: var(--radius-round); background: var(--accent);
   display: inline-block; animation: tri-pulse 1.2s ease-in-out infinite;
 }
-.busy { flex-direction: row; align-items: center; color: var(--accent); font-size: 12px; }
+.busy { flex-direction: row; align-items: center; color: var(--accent); font-size: var(--font-md); }
 @keyframes tri-pulse { 0%, 100% { opacity: 0.25; } 50% { opacity: 1; } }
 
 /* Содержимое тултипа: строки с расшифровкой */

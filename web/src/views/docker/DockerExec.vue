@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   flex: 1 1 180px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }

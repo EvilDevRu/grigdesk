@@ -99,9 +99,11 @@
             <div class="catalog-tools">
               <UiTabs v-model="activeSection" class="section-tabs" data-ui-workspace-tabs size="compact"
                 :label="t('core.inboxRazdelyVhodyaschih')">
-                <UiTab class="section-tab" value="review" data-section="review"> {{ t('core.inboxKRazboru') }} <span>{{ reviewItems.length }}</span>
+                <UiTab value="review" data-section="review">
+                  {{ t('core.inboxKRazboru') }} <span class="ui-tab__count">{{ reviewItems.length }}</span>
                 </UiTab>
-                <UiTab class="section-tab" value="history" data-section="history"> {{ t('core.inboxIstoriya') }} <span>{{ historyItems.length }}</span>
+                <UiTab value="history" data-section="history">
+                  {{ t('core.inboxIstoriya') }} <span class="ui-tab__count">{{ historyItems.length }}</span>
                 </UiTab>
               </UiTabs>
               <UiSearchInput v-model="search" :placeholder="t('core.inboxSearchPlaceholder')"
@@ -1374,7 +1376,7 @@ onBeforeUnmount(() => {
 
 .channel-state dt {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .channel-state dd {
@@ -1392,7 +1394,7 @@ onBeforeUnmount(() => {
   padding: 2px 8px;
   border-radius: var(--radius-pill);
   background: var(--surface-2);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .pill.connected,
@@ -1440,7 +1442,7 @@ onBeforeUnmount(() => {
 
 h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--font-2xl);
 }
 
 .inbox-workspace {
@@ -1472,11 +1474,6 @@ h2 {
   width: 100%;
 }
 
-.section-tab span {
-  min-width: 18px;
-  font-size: 11px;
-}
-
 .queue-list {
   flex: 1;
   min-height: 0;
@@ -1505,7 +1502,7 @@ h2 {
   justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 18px;
 }
 
@@ -1529,7 +1526,7 @@ h2 {
 }
 
 .queue-title {
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 19px;
   font-weight: 600;
 }
@@ -1537,7 +1534,7 @@ h2 {
 .queue-source,
 .queue-preview {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 
@@ -1608,7 +1605,7 @@ h2 {
 .meta,
 .selected-count {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -1624,7 +1621,7 @@ h2 {
 .source-description summary {
   width: fit-content;
   cursor: pointer;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .description {
@@ -1653,7 +1650,7 @@ h2 {
 .auto-state {
   margin: 12px 0;
   border-left: 2px solid currentColor;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .auto-state.waiting,
@@ -1681,7 +1678,7 @@ h2 {
   margin: 6px 0 0;
   padding-left: 18px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .blocked-attachments strong {
@@ -1698,14 +1695,14 @@ h2 {
   margin-top: 24px;
   padding-bottom: 10px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   border-bottom: 1px solid var(--line);
 }
 
 .messages-heading h3 {
   margin: 0;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
@@ -1739,13 +1736,13 @@ h2 {
 }
 
 .message-head strong {
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
 .message-head time {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .message-text {
@@ -1757,7 +1754,7 @@ h2 {
   display: grid;
   gap: 6px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .attachment-list {
@@ -1795,7 +1792,7 @@ h2 {
 }
 
 .attachment-note {
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .attachment-transcript {
@@ -1821,7 +1818,7 @@ h2 {
 .action-help {
   flex: 1 1 220px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .section-empty {
@@ -1868,7 +1865,7 @@ h2 {
   }
 
   .item-title {
-    font-size: 18px;
+    font-size: var(--font-3xl);
   }
 
   .actions {

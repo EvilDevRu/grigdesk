@@ -131,7 +131,7 @@ onBeforeUnmount(invalidate);
 .icon-hint {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 16px;
 }
 </style>

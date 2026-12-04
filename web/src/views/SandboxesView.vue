@@ -510,7 +510,7 @@ async function run(payload: { task: string; action: SandboxActionDecl }) {
 .sandboxes__block-head h2 {
   min-width: 0;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -518,7 +518,7 @@ async function run(payload: { task: string; action: SandboxActionDecl }) {
 .sandboxes__note {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -534,7 +534,7 @@ async function run(payload: { task: string; action: SandboxActionDecl }) {
   margin: 0;
   padding: 12px;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   overflow-wrap: anywhere;
 }
 
@@ -563,7 +563,7 @@ async function run(payload: { task: string; action: SandboxActionDecl }) {
   min-width: 0;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   white-space: pre-wrap;
 }
 

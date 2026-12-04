@@ -20,14 +20,14 @@ defineProps<{ heading: string; text?: string }>();
 }
 .settings-empty strong {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 500;
   line-height: 18px;
 }
 .settings-empty p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 16px;
 }
 </style>

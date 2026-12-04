@@ -24,7 +24,7 @@ defineProps<{ heading?: string; description?: string }>();
 }
 .settings-section-heading h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   line-height: 1.5;
 }
@@ -32,7 +32,7 @@ defineProps<{ heading?: string; description?: string }>();
   max-width: 70ch;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .settings-section-content {
@@ -50,7 +50,7 @@ defineProps<{ heading?: string; description?: string }>();
 .settings-section-content > :deep(p) {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }

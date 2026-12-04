@@ -137,10 +137,10 @@ function onLeave() {
   gap: 8px;
   margin-bottom: 8px;
 }
-.title { margin: 0; font-size: 13px; font-weight: 600; }
+.title { margin: 0; font-size: var(--font-base); font-weight: 600; }
 .head-val { display: inline-flex; align-items: baseline; gap: 7px; min-width: 0; }
-.val { font-size: 14px; color: var(--accent); font-weight: 650; }
-.hday { font-size: 11px; color: var(--ink-mid); }
+.val { font-size: var(--font-lg); color: var(--accent); font-weight: 650; }
+.hday { font-size: var(--font-sm); color: var(--ink-mid); }
 
 .plot { position: relative; height: 90px; }
 .svg { width: 100%; height: 90px; display: block; }
@@ -188,8 +188,8 @@ function onLeave() {
   white-space: nowrap;
   min-width: 108px;
 }
-.tday { font-size: 11px; color: var(--ink-mid); margin-bottom: 4px; }
-.trow { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12.5px; }
+.tday { font-size: var(--font-sm); color: var(--ink-mid); margin-bottom: 4px; }
+.trow { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--font-md); }
 .trow b { font-family: var(--mono); }
 .tk { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-mid); }
 .tk::before { content: ''; width: 8px; height: 2px; border-radius: 2px; background: var(--series-color); }

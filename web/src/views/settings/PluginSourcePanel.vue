@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   margin-bottom: 12px;
   container: plugin-source / inline-size;
@@ -247,13 +247,13 @@ onBeforeUnmount(() => {
   gap: 0.5rem;
 }
 .source-heading h3 {
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 .source-version {
   color: var(--accent);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .source-repository {
   display: grid;
@@ -265,13 +265,13 @@ onBeforeUnmount(() => {
 }
 .source-revision {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--font-md);
   color: var(--ink-mid);
 }
 .source-hint,
 .source-checked {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .source-checked {
   min-height: 1.25rem;

@@ -41,7 +41,7 @@ const loop = computed(() => factoryLoopView(props.graph));
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--accent) 5%, transparent);
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.4;
 }
 .loop-heading { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); }

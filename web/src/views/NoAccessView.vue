@@ -82,7 +82,7 @@ defineOptions({ name: 'NoAccessView' });
 
 .no-access-brand {
   color: var(--ink-low);
-  font-size: 12px;
+  font-size: var(--font-md);
   letter-spacing: 0.08em;
 }
 
@@ -95,7 +95,7 @@ defineOptions({ name: 'NoAccessView' });
 .no-access-card p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.7;
 }
 </style>

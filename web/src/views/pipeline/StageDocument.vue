@@ -229,7 +229,7 @@ onBeforeUnmount(() => {
   width: 100%;
   min-width: 0;
   text-align: left;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -244,7 +244,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding-bottom: 24px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
   margin: 28px 0 12px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
-  font-size: 18px;
+  font-size: var(--font-3xl);
   letter-spacing: -.02em;
 }
 
@@ -289,12 +289,12 @@ onBeforeUnmount(() => {
 
 .document-body :deep(h3) {
   margin: 22px 0 10px;
-  font-size: 15px;
+  font-size: var(--font-xl);
 }
 
 .document-body :deep(h4) {
   margin: 22px 0 10px;
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 
 .document-body :deep(ul),
@@ -385,7 +385,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-md);
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .document-body :deep(th),

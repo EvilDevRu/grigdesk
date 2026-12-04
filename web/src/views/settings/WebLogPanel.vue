@@ -159,18 +159,18 @@ onUnmounted(() => {
 }
 .web-log-panel h3 {
   margin: 0 0 4px;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 .web-log-panel p {
   margin: 0;
   line-height: 1.6;
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 .web-log-panel label {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
 }
 .web-log-actions {

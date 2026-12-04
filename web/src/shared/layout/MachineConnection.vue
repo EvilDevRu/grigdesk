@@ -174,7 +174,7 @@ onBeforeUnmount(() => clearInterval(clock));
   justify-content: space-between;
   margin-bottom: 16px;
   color: var(--accent);
-  font-size: 10px;
+  font-size: var(--font-xs);
   font-weight: 600;
   letter-spacing: 1px;
   text-transform: uppercase;
@@ -216,7 +216,7 @@ onBeforeUnmount(() => clearInterval(clock));
 }
 
 .machine-copy strong {
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -227,7 +227,7 @@ onBeforeUnmount(() => clearInterval(clock));
   gap: 7px;
   margin: 20px 0 14px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .machine-safe svg {
@@ -266,14 +266,14 @@ onBeforeUnmount(() => clearInterval(clock));
 
 .machine-recovery-title h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .machine-recovery p {
   margin: 12px 0 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.7;
   color: var(--ink-mid);
   overflow-wrap: anywhere;
@@ -284,7 +284,7 @@ onBeforeUnmount(() => clearInterval(clock));
   align-items: center;
   gap: 8px;
   margin-top: 16px;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 
@@ -303,7 +303,7 @@ onBeforeUnmount(() => clearInterval(clock));
   gap: 9px;
   padding: 12px 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .machine-address {

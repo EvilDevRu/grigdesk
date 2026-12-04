@@ -526,7 +526,7 @@ watch([() => job.value?.outputTail, outputElement, outputOpen], async (current, 
 
 .provider-install-heading {
   margin: 0;
-  font-size: 0.9375rem;
+  font-size: var(--font-xl);
   font-weight: 500;
   line-height: 1.3;
   overflow-wrap: anywhere;
@@ -535,7 +535,7 @@ watch([() => job.value?.outputTail, outputElement, outputOpen], async (current, 
 .provider-install-command {
   color: var(--ink-low);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -608,7 +608,7 @@ watch([() => job.value?.outputTail, outputElement, outputOpen], async (current, 
 .provider-install-status-detail {
   display: block;
   color: var(--ink-mid);
-  font-size: 0.8125rem;
+  font-size: var(--font-base);
   font-weight: 400;
   white-space: pre-line;
 }
@@ -627,7 +627,7 @@ watch([() => job.value?.outputTail, outputElement, outputOpen], async (current, 
   gap: 0.625rem;
   min-height: 1.625rem;
   color: var(--ink-mid);
-  font-size: 0.8125rem;
+  font-size: var(--font-base);
 }
 
 .provider-install-steps [data-state='current'] {
@@ -702,7 +702,7 @@ watch([() => job.value?.outputTail, outputElement, outputOpen], async (current, 
   background: var(--ground);
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--font-md);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -711,7 +711,7 @@ watch([() => job.value?.outputTail, outputElement, outputOpen], async (current, 
 .provider-install-note {
   margin: 0;
   color: var(--ink-low);
-  font-size: 0.75rem;
+  font-size: var(--font-md);
 }
 
 </style>

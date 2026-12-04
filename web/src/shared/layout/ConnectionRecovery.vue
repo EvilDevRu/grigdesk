@@ -142,13 +142,13 @@ onBeforeUnmount(() => clearInterval(clock));
 }
 
 .recovery-copy strong {
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .recovery-copy p, .recovery-copy > span {
   margin: 5px 0 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 

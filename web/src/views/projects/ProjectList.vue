@@ -171,7 +171,7 @@ const visible = computed(() => {
 
 .count {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-variant-numeric: tabular-nums;
 }
 
@@ -244,7 +244,7 @@ const visible = computed(() => {
   align-items: center;
   gap: 5px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .repo-count svg {
@@ -254,11 +254,11 @@ const visible = computed(() => {
 
 .archived {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .warn {
-  font-size: 12px;
+  font-size: var(--font-md);
   color: var(--warn);
   overflow-wrap: anywhere;
 }

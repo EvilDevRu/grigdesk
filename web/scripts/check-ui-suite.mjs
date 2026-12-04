@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import { checkI18n } from './check-i18n.mjs';
+import { checkFontScale } from './check-font-scale.mjs';
 import { checkNativeTitles } from './check-native-titles.mjs';
 import { checkRadiusScale } from './check-radius-scale.mjs';
 import { checkUiBoundary } from './check-ui-boundary.mjs';
@@ -18,6 +19,7 @@ const checks = [
   ['style injection boundary', checkUiStyleInjection],
   ['native title', checkNativeTitles],
   ['radius scale', checkRadiusScale],
+  ['font scale', checkFontScale],
 ];
 
 /**

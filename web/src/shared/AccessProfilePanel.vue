@@ -233,7 +233,7 @@ useSse((name) => store.refreshOnEvent(props.providerId, name));
 .access-profiles-heading h5,
 .access-profile-identity h6 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.5;
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -243,7 +243,7 @@ useSse((name) => store.refreshOnEvent(props.providerId, name));
 .access-profiles-note {
   margin: 2px 0 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .access-profile-card {
@@ -269,13 +269,13 @@ useSse((name) => store.refreshOnEvent(props.providerId, name));
 }
 .access-profile-active {
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--font-sm);
   white-space: nowrap;
 }
 .access-profile-warning {
   margin: 4px 0 0;
   color: var(--warn);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .access-profile-actions,
 .access-profile-tools {

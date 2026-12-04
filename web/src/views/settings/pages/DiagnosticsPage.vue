@@ -174,6 +174,6 @@ watch(() => props.active, load, { immediate: true });
 .settings-diagnostics > p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 </style>

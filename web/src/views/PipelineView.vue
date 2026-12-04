@@ -4288,7 +4288,7 @@ function cardState(g: PipelineViewGraph) {
 .status-count {
   min-width: 1ch;
   color: currentColor;
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1;
   text-align: center;
 }
@@ -4311,7 +4311,7 @@ function cardState(g: PipelineViewGraph) {
   border: 1px dashed var(--line-2);
   border-radius: var(--radius);
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 .ttl {
@@ -4320,7 +4320,7 @@ function cardState(g: PipelineViewGraph) {
   gap: 10px;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   letter-spacing: .14em;
   text-transform: uppercase;
 }
@@ -4370,7 +4370,7 @@ function cardState(g: PipelineViewGraph) {
 .project-count {
   flex: none;
   color: currentColor;
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 500;
 }
 
@@ -4529,7 +4529,7 @@ function cardState(g: PipelineViewGraph) {
 /* Очередь и слоты не входят в графы: у каждого блока собственные loading/error и
    последний удачный снимок. Поэтому визуально это одна операционная полоса, но не
    одна карточка с общим условием отображения. */
-.waitme { margin: 6px 0 0; font-size: 12.5px; color: var(--warn);
+.waitme { margin: 6px 0 0; font-size: var(--font-md); color: var(--warn);
   background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
   border-radius: var(--radius-lg); padding: 6px 10px; }
 .waitme.premature { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
@@ -4539,7 +4539,7 @@ function cardState(g: PipelineViewGraph) {
    модалке узла — лента отвечает на «где стоит и на ком», а не заменяет собой карточку. */
 .sarbnote { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; padding: 6px 10px;
   border-left: 3px solid var(--ink-mid); border-radius: var(--radius-lg); background: var(--surface-2);
-  color: var(--ink-mid); font-size: 12px; }
+  color: var(--ink-mid); font-size: var(--font-md); }
 .sarbnote.human { border-left-color: var(--warn); color: var(--ink);
   background: color-mix(in srgb, var(--warn) 8%, transparent); }
 .sarbicon { flex: none; }
@@ -4556,17 +4556,17 @@ function cardState(g: PipelineViewGraph) {
 .card.stall { border-left-color: var(--bad); }
 
 .head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
-.route { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent);
+.route { font-size: var(--font-sm); text-transform: uppercase; letter-spacing: .06em; color: var(--accent);
   background: color-mix(in srgb, var(--accent) 14%, transparent); padding: 2px 8px; border-radius: var(--radius-pill); }
 .spacer { flex: 1; }
-.daemon { font-size: 12px; white-space: nowrap; }
+.daemon { font-size: var(--font-md); white-space: nowrap; }
 .daemon.alive { color: var(--good); }
 .daemon.idle { color: var(--ink-mid); }
 .daemon.stall { color: var(--bad); font-weight: 600; }
-.tracker-timer { flex: none; font-size: 12px; white-space: nowrap; }
+.tracker-timer { flex: none; font-size: var(--font-md); white-space: nowrap; }
 .tracker-timer.running { color: var(--good); }
 .tracker-timer.stopped { color: var(--ink-mid); }
-.elapsed { font-size: 12px; color: var(--ink-mid); white-space: nowrap; }
+.elapsed { font-size: var(--font-md); color: var(--ink-mid); white-space: nowrap; }
 
 .progress { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .pbar-wrap { flex: 1; height: 6px; background: var(--surface-2); border-radius: var(--radius-pill); overflow: hidden; }
@@ -4575,8 +4575,8 @@ function cardState(g: PipelineViewGraph) {
 .pbar.pk-wait { background: var(--warn); }
 .pbar.pk-stall { background: var(--bad); }
 .pbar.pk-done { background: var(--good); }
-.pnum { font-size: 12px; color: var(--ink-mid); flex: none; }
-.pw { font-size: 12px; color: var(--ink); flex: none; }
+.pnum { font-size: var(--font-md); color: var(--ink-mid); flex: none; }
+.pw { font-size: var(--font-md); color: var(--ink); flex: none; }
 
 .gwrap { min-width: 0; margin: 8px 0; }
 
@@ -4589,7 +4589,7 @@ function cardState(g: PipelineViewGraph) {
   border-top: 1px solid var(--line);
   padding-top: 10px;
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 .strip__context,
@@ -4627,14 +4627,14 @@ function cardState(g: PipelineViewGraph) {
 .sdot.off { background: var(--ink-mid); }
 
 .pipeline-title-static { flex: 1; min-width: 0; overflow: hidden; color: var(--ink);
-  font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  font-size: var(--font-lg); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 
 .outside { margin-top: 4px; }
-.outside .ttl { font-size: 12px; text-transform: uppercase; letter-spacing: .14em; color: var(--ink-mid); margin: 0 0 8px; }
+.outside .ttl { font-size: var(--font-md); text-transform: uppercase; letter-spacing: .14em; color: var(--ink-mid); margin: 0 0 8px; }
 .orow { display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius-xl); padding: 10px 14px; margin-bottom: 8px; }
-.oid { color: var(--ink-mid); font-size: 13px; flex: none; }
-.otimer { color: var(--good); font-size: 15px; flex: none; }
+.oid { color: var(--ink-mid); font-size: var(--font-base); flex: none; }
+.otimer { color: var(--good); font-size: var(--font-xl); flex: none; }
 
 /* Окно узла разделяет чтение результата, настройку и решение человека.
    Шапка и вкладки постоянны; документ получает собственную спокойную поверхность. */
@@ -4658,7 +4658,7 @@ function cardState(g: PipelineViewGraph) {
 }
 .stage-key {
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
 }
 .sheading h3 {
@@ -4677,12 +4677,12 @@ function cardState(g: PipelineViewGraph) {
   flex-wrap: wrap;
   gap: 4px 9px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .shead-model {
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .shead-state {
   min-width: 0;
@@ -4716,18 +4716,18 @@ function cardState(g: PipelineViewGraph) {
 .stage-context-label {
   flex: none;
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 .stage-context-label b {
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .stage-task-title {
   min-width: 0;
   overflow: hidden;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4743,7 +4743,7 @@ function cardState(g: PipelineViewGraph) {
   align-items: center;
   gap: 4px;
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--font-sm);
   text-decoration: none;
   white-space: nowrap;
 }
@@ -4758,7 +4758,7 @@ function cardState(g: PipelineViewGraph) {
 .stage-stand-state {
   max-width: 260px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   overflow-wrap: anywhere;
 }
 .stage-stand-state.building {
@@ -4792,7 +4792,7 @@ function cardState(g: PipelineViewGraph) {
 }
 .stage-readonly {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .stage-tab-panel {
   min-width: 0;
@@ -4808,14 +4808,14 @@ function cardState(g: PipelineViewGraph) {
 .stage-section-heading h4 {
   margin: 0;
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 600;
   letter-spacing: -.025em;
 }
 .stage-section-heading p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .stage-empty {
@@ -4841,14 +4841,14 @@ function cardState(g: PipelineViewGraph) {
 .stage-empty h4 {
   margin: 0;
   color: var(--ink);
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-weight: 550;
 }
 .stage-empty p {
   max-width: 36ch;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.65;
 }
 
@@ -4861,7 +4861,7 @@ function cardState(g: PipelineViewGraph) {
   max-width: 100%;
   padding: 3px 8px;
   border-radius: var(--radius-sm);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
@@ -4881,7 +4881,7 @@ function cardState(g: PipelineViewGraph) {
 .sbadge.stall, .sbadge.skipbad, .sbadge.fail { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
 .sbadge.skip { background: var(--surface-2); color: var(--ink-mid); }
 .smchip { flex: none; padding: 3px 8px; border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink-mid);
-  font-size: 11.5px; line-height: 1.35; white-space: nowrap; }
+  font-size: var(--font-sm); line-height: 1.35; white-space: nowrap; }
 .smchip.failed { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
 /* Разбор арбитра в плашке остановки. Человеческая формулировка стоит выше сырых находок
    по значимости, поэтому у неё акцентная рамка, а не приглушённый вид справки. */
@@ -4892,17 +4892,17 @@ function cardState(g: PipelineViewGraph) {
   padding: 8px 11px; border-radius: var(--radius-lg);
   border-left: 3px solid var(--good);
   background: color-mix(in srgb, var(--good) 8%, transparent);
-  color: var(--ink); font-size: 12.5px; }
+  color: var(--ink); font-size: var(--font-md); }
 /* В модалке плашка стоит первой строкой тела, поэтому верхнего отступа ей не нужно. */
 .sarbrun.sarbnode { margin: 0 0 10px; }
 .sarbspin { width: 9px; height: 9px; flex: none; border-radius: var(--radius-round);
   background: var(--good); animation: sarbpulse 1.1s ease-in-out infinite; }
 .sarbtxt { font-weight: 600; }
-.sarbmeta { margin-left: auto; color: var(--ink-mid); font-size: 10.5px; opacity: .8; }
+.sarbmeta { margin-left: auto; color: var(--ink-mid); font-size: var(--font-xs); opacity: .8; }
 @keyframes sarbpulse { 0%, 100% { opacity: .35; transform: scale(.82); }
   50% { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .sarbspin { animation: none; opacity: .9; } }
-.samodel { margin-left: auto; color: var(--ink-mid); font-size: 10.5px; opacity: .8; }
+.samodel { margin-left: auto; color: var(--ink-mid); font-size: var(--font-xs); opacity: .8; }
 
 /* Находки узла. Свой блок и свой скролл, а не строка внутри `.snotices`: пять
    замечаний по три строки каждое не помещаются в 130px дайджеста, а обрезать здесь
@@ -4910,27 +4910,27 @@ function cardState(g: PipelineViewGraph) {
 .sverdict { min-width: 0; }
 .svhead { display: flex; align-items: baseline; gap: 8px; }
 .svhead .sclbl { margin-bottom: 6px; }
-.svfiles { margin-left: auto; color: var(--ink-mid); font-size: 10.5px; opacity: .75; }
+.svfiles { margin-left: auto; color: var(--ink-mid); font-size: var(--font-xs); opacity: .75; }
 .svlist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
 .svlist li { padding: 8px 11px; border-left: 3px solid var(--warn); border-radius: var(--radius-lg);
-  background: var(--surface-2); color: var(--ink); font-size: 12.5px; line-height: 1.45;
+  background: var(--surface-2); color: var(--ink); font-size: var(--font-md); line-height: 1.45;
   overflow-wrap: anywhere; }
 /* Отложенная находка не требует действия сейчас — она обязана визуально уступать
    блокирующей, иначе список из пяти пунктов читается как пять срочных дел. */
 .svlist li.deferred { border-left-color: var(--line); color: var(--ink-mid); }
-.svanchor { display: block; margin-bottom: 3px; color: var(--ink-mid); font-size: 11px; opacity: .85; }
-.svmore { margin-top: 7px; color: var(--ink-mid); font-size: 11.5px; }
+.svanchor { display: block; margin-bottom: 3px; color: var(--ink-mid); font-size: var(--font-sm); opacity: .85; }
+.svmore { margin-top: 7px; color: var(--ink-mid); font-size: var(--font-sm); }
 /* Остановка на человеке — единственный случай, где блок сам является вызовом. */
 .sverdict.human .sclbl { color: var(--warn); opacity: 1; }
 .snotices { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
 .scomment { margin: 0; padding: 8px 11px; border-left: 3px solid var(--line); border-radius: var(--radius-lg);
-  background: var(--surface-2); color: var(--ink-mid); font-size: 12.5px; line-height: 1.45;
+  background: var(--surface-2); color: var(--ink-mid); font-size: var(--font-md); line-height: 1.45;
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .scomment.failed { color: var(--ink); border-left-color: var(--bad);
   background: color-mix(in srgb, var(--bad) 9%, transparent); }
-.sclbl { display: block; margin-bottom: 2px; color: var(--ink-mid); font-size: 10px; text-transform: uppercase;
+.sclbl { display: block; margin-bottom: 2px; color: var(--ink-mid); font-size: var(--font-xs); text-transform: uppercase;
   letter-spacing: .055em; opacity: .8; }
-.jf { font-size: 11px; color: var(--ink-mid); padding: 2px 8px; border-radius: var(--radius-md);
+.jf { font-size: var(--font-sm); color: var(--ink-mid); padding: 2px 8px; border-radius: var(--radius-md);
   background: var(--surface-2); text-transform: none; letter-spacing: 0; margin-left: auto; }
 .jf.on { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
 
@@ -4989,7 +4989,7 @@ function cardState(g: PipelineViewGraph) {
 }
 .stage-rail-heading {
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
   text-transform: uppercase;
   letter-spacing: .1em;
 }
@@ -5008,7 +5008,7 @@ function cardState(g: PipelineViewGraph) {
   align-items: center;
   gap: 8px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   line-height: 1.4;
 }
@@ -5022,8 +5022,8 @@ function cardState(g: PipelineViewGraph) {
 }
 /* Цепочка — справка, а не выбор: одна мелкая строка чипов, без заливки и веса. */
 .runner-chain { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  font-size: 11px; color: var(--ink-mid); }
-.runner-chain-lbl { text-transform: uppercase; letter-spacing: .06em; font-size: 10px; opacity: .8; }
+  font-size: var(--font-sm); color: var(--ink-mid); }
+.runner-chain-lbl { text-transform: uppercase; letter-spacing: .06em; font-size: var(--font-xs); opacity: .8; }
 .runner-arrow { flex: none; opacity: .7; }
 .runner-hop { min-width: 0; display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: var(--radius-pill); }
@@ -5031,7 +5031,7 @@ function cardState(g: PipelineViewGraph) {
 .runner-hop.reserve { border-style: dashed; }
 .runner-hop.actual { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .runner-current { padding: 7px 9px; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--ink-mid);
-  font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
+  font-size: var(--font-md); line-height: 1.4; overflow-wrap: anywhere; }
 .runner-current.switched { color: var(--warn); }
 .runner-attempts {
   display: flex;
@@ -5041,10 +5041,10 @@ function cardState(g: PipelineViewGraph) {
   border-top: 1px solid var(--line);
 }
 .runner-attempt-title { position: sticky; top: 0; z-index: 1; padding: 0 4px 5px; background: var(--ground);
-  color: var(--ink-mid); font-size: 10px; text-transform: uppercase; letter-spacing: .065em; }
+  color: var(--ink-mid); font-size: var(--font-xs); text-transform: uppercase; letter-spacing: .065em; }
 .runner-attempt { min-height: 27px; display: grid;
   grid-template-columns: 34px 72px minmax(110px, 1fr) auto auto;
-  align-items: center; gap: 8px; padding: 3px 6px; border-radius: var(--radius-md); color: var(--ink-mid); font-size: 11.5px; }
+  align-items: center; gap: 8px; padding: 3px 6px; border-radius: var(--radius-md); color: var(--ink-mid); font-size: var(--font-sm); }
 .runner-attempt:nth-child(odd) { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 .runner-attempt-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runner-attempt-cost { justify-self: end; white-space: nowrap; color: var(--ink-low); }
@@ -5084,7 +5084,7 @@ function cardState(g: PipelineViewGraph) {
 .executor-check {
   flex: none;
   color: var(--accent);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .stage-soon {
   flex: none;
@@ -5092,10 +5092,10 @@ function cardState(g: PipelineViewGraph) {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--accent);
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 .runner-reset { align-self: center; margin-left: auto; }
-.runner-hint { margin: 0; font-size: 11.5px; color: var(--ink-mid); line-height: 1.4; }
+.runner-hint { margin: 0; font-size: var(--font-sm); color: var(--ink-mid); line-height: 1.4; }
 
 /* Живая лента действий */
 .live-dot { width: 8px; height: 8px; border-radius: var(--radius-round); background: var(--bad);
@@ -5103,26 +5103,26 @@ function cardState(g: PipelineViewGraph) {
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 .live-feed { max-height: 280px; overflow-y: auto; background: color-mix(in srgb, var(--ground) 88%, #000);
   border: 1px solid var(--line); border-radius: var(--control-radius); padding: 4px 0; }
-.lf-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 12px; font-size: 12.5px;
+.lf-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 12px; font-size: var(--font-md);
   border-bottom: 1px solid color-mix(in srgb, var(--line) 40%, transparent); }
 .lf-row:last-child { border-bottom: none; }
 .lf-row.run { background: color-mix(in srgb, var(--accent) 6%, transparent); }
-.lf-icon { flex: none; width: 18px; text-align: center; font-size: 13px; line-height: 1.4; }
+.lf-icon { flex: none; width: 18px; text-align: center; font-size: var(--font-base); line-height: 1.4; }
 .lf-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lf-name { font-weight: 600; color: var(--ink); }
 .lf-desc { color: var(--ink-mid); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lf-text { color: var(--ink-mid); font-style: italic; overflow-wrap: anywhere; }
-.lf-sub { font-size: 11px; color: var(--ink-mid); }
-.lf-st { flex: none; width: 16px; text-align: center; font-size: 11px; }
+.lf-sub { font-size: var(--font-sm); color: var(--ink-mid); }
+.lf-st { flex: none; width: 16px; text-align: center; font-size: var(--font-sm); }
 .lf-st.done { color: var(--good); }
 .lf-st.run { color: var(--accent); animation: live-pulse 1s ease-in-out infinite; }
 .lf-st.error { color: var(--bad); }
-.lf-model { font-size: 10.5px; color: var(--ink-mid); margin-top: 6px; text-align: right; }
+.lf-model { font-size: var(--font-xs); color: var(--ink-mid); margin-top: 6px; text-align: right; }
 
 .log { max-height: 180px; overflow: auto; padding: 8px 10px; border: 1px solid var(--line);
   border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ground) 88%, #000); }
-.logline { padding: 2px 0; font-size: 12px; overflow-wrap: anywhere; }
-.small { font-size: 12px; }
+.logline { padding: 2px 0; font-size: var(--font-md); overflow-wrap: anywhere; }
+.small { font-size: var(--font-md); }
 /* Название, навигация и текст документа используют одну ось и меру чтения.
    Колонка занимает свободное место целиком, пока не достигнет комфортной ширины строки. */
 .document-sect {
@@ -5135,23 +5135,23 @@ function cardState(g: PipelineViewGraph) {
 /* Вопросы узла. Номер и формулировка стоят НАД полем, а не сбоку: вопрос агента бывает
    в две строки, и боковая колонка сжимала бы поле ответа до нечитаемого. */
 .rwq { display: flex; flex-direction: column; gap: 10px; margin-bottom: 10px; }
-.rwqhead { color: var(--warn); font-size: 10.5px; text-transform: uppercase;
+.rwqhead { color: var(--warn); font-size: var(--font-xs); text-transform: uppercase;
   letter-spacing: .055em; }
 .rwqitem { display: flex; flex-direction: column; gap: 4px; }
 .rwqlbl { display: flex; align-items: baseline; gap: 6px;
-  color: var(--ink); font-size: 12px; line-height: 1.4; }
+  color: var(--ink); font-size: var(--font-md); line-height: 1.4; }
 .rwqnum { flex: none; min-width: 15px; color: var(--warn); font-weight: 600; }
 .rwqsum { flex: 1; min-width: 0; }
-.rwqfree { margin-bottom: 4px; color: var(--ink-mid); font-size: 11.5px; }
+.rwqfree { margin-bottom: 4px; color: var(--ink-mid); font-size: var(--font-sm); }
 /* Сводка решений арбитра в воротах. Приглушённая: это справка перед решением человека,
    а не само решение — акцент здесь принадлежит кнопкам «Принять»/«Отклонить». */
 .gwal { margin-bottom: 12px; padding-bottom: 10px;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
-.gwalh { margin-bottom: 6px; color: var(--ink-mid); font-size: 10.5px;
+.gwalh { margin-bottom: 6px; color: var(--ink-mid); font-size: var(--font-xs);
   text-transform: uppercase; letter-spacing: .055em; }
 .gwrow { display: flex; align-items: baseline; gap: 7px; margin-bottom: 4px;
-  font-size: 12px; line-height: 1.4; }
-.gwtag { flex: none; padding: 1px 6px; border-radius: var(--radius-sm); font-size: 10px;
+  font-size: var(--font-md); line-height: 1.4; }
+.gwtag { flex: none; padding: 1px 6px; border-radius: var(--radius-sm); font-size: var(--font-xs);
   background: color-mix(in srgb, var(--ink-mid) 18%, transparent); color: var(--ink-mid); }
 /* Решение о границе задачи проверяют пристальнее снятого технического тупика. */
 .gwrow.deferred .gwtag { background: color-mix(in srgb, var(--warn) 20%, transparent);
@@ -5186,11 +5186,11 @@ function cardState(g: PipelineViewGraph) {
   display: block;
   margin-top: 4px;
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 
-.gate-lbl { font-size: 12.5px; color: var(--ink); }
-.gate-hint { margin: 0; color: var(--ink-mid); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.gate-lbl { font-size: var(--font-md); color: var(--ink); }
+.gate-hint { margin: 0; color: var(--ink-mid); font-size: var(--font-md); line-height: 1.5; overflow-wrap: anywhere; }
 .gbtns { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .sactions-context {
@@ -5198,7 +5198,7 @@ function cardState(g: PipelineViewGraph) {
   align-items: center;
   gap: 7px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .stage-footer-dot {
   width: 5px;
@@ -5282,7 +5282,7 @@ function cardState(g: PipelineViewGraph) {
     gap: 16px;
   }
   .stage-section-heading h4 {
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
   .runner-attempt {
     grid-template-columns: 28px minmax(0, 1fr) auto;
@@ -5314,7 +5314,7 @@ function cardState(g: PipelineViewGraph) {
   }
   .sheading h3 {
     max-height: 70px;
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
   .stage-context {
     max-height: 72px;
@@ -5326,7 +5326,7 @@ function cardState(g: PipelineViewGraph) {
     gap: 6px 14px;
   }
   .shead-executor {
-    font-size: 11px;
+    font-size: var(--font-sm);
     gap: 4px 6px;
   }
   .stage-navigation {
@@ -5341,7 +5341,7 @@ function cardState(g: PipelineViewGraph) {
   }
   .sheading h3 {
     max-height: 48px;
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
   .stage-context {
     max-height: 46px;

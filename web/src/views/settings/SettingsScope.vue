@@ -18,7 +18,7 @@ withDefaults(defineProps<{ scope?: string }>(), { scope: undefined });
   align-items: center;
   gap: 4px 10px;
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 /* Область — тихая метка рядом с фразой о сохранении, а не ещё одна строка текста. */
@@ -28,7 +28,7 @@ withDefaults(defineProps<{ scope?: string }>(), { scope: undefined });
   border: 1px solid var(--line-2);
   border-radius: var(--radius-pill);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 500;
   line-height: 18px;
 }

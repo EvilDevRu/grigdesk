@@ -706,7 +706,7 @@ onBeforeUnmount(() => {
 /* Сообщение о завершённой операции — тихий статус, а не самая яркая строка страницы. */
 .settings-system > p[role='status'] {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .settings-system-actions {
   display: flex;
@@ -717,12 +717,12 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 6px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .settings-startup-note {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 </style>

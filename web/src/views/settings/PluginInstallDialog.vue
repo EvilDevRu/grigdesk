@@ -744,7 +744,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 0.75rem;
+  font-size: var(--font-md);
 }
 .install-steps li {
   display: flex;
@@ -792,7 +792,7 @@ onBeforeUnmount(() => {
   padding: 0.75rem 1rem;
   border-top: 1px solid var(--line);
   overflow: auto;
-  font-size: 0.8125rem;
+  font-size: var(--font-base);
 }
 .install-content {
   display: flex;
@@ -834,14 +834,14 @@ onBeforeUnmount(() => {
   height: 1.125rem;
 }
 .install-stage-copy h3 {
-  font-size: 0.9375rem;
+  font-size: var(--font-xl);
   line-height: 1.4;
   font-weight: 600;
 }
 .install-stage-copy p {
   margin-top: 0.25rem;
   color: var(--ink-mid);
-  font-size: 0.8125rem;
+  font-size: var(--font-base);
   line-height: 1.5;
 }
 .install-stage-heading[data-tone='success'] .install-stage-icon {
@@ -908,7 +908,7 @@ onBeforeUnmount(() => {
   display: grid;
   gap: 0.35rem;
   color: var(--ink-mid);
-  font-size: 0.8125rem;
+  font-size: var(--font-base);
 }
 .install-job-source code {
   height: 1.25rem;
@@ -954,7 +954,7 @@ onBeforeUnmount(() => {
   width: 3rem;
   margin-left: auto;
   color: var(--ink-low);
-  font-size: 0.75rem;
+  font-size: var(--font-md);
   text-align: right;
 }
 .install-progress-area {
@@ -967,7 +967,7 @@ onBeforeUnmount(() => {
 .install-percent {
   text-align: right;
   color: var(--ink-mid);
-  font-size: 0.75rem;
+  font-size: var(--font-md);
   font-variant-numeric: tabular-nums;
 }
 .install-package-title {
@@ -978,7 +978,7 @@ onBeforeUnmount(() => {
 }
 .install-package-title h4 {
   margin: 0;
-  font-size: 0.9375rem;
+  font-size: var(--font-xl);
   font-weight: 600;
 }
 .install-package-title span {
@@ -987,12 +987,12 @@ onBeforeUnmount(() => {
   background: var(--surface-2);
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--font-md);
 }
 .install-package-id,
 .install-package-sha {
   font-family: var(--mono);
-  font-size: 0.75rem;
+  font-size: var(--font-md);
   color: var(--ink-mid);
 }
 .install-package-summary dl {
@@ -1002,7 +1002,7 @@ onBeforeUnmount(() => {
   margin: 1rem 0 0;
   padding-top: 0.75rem;
   border-top: 1px solid var(--line);
-  font-size: 0.8125rem;
+  font-size: var(--font-base);
 }
 .install-package-summary dt {
   color: var(--ink-mid);

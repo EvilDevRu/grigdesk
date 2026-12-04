@@ -487,7 +487,7 @@ onBeforeUnmount(() => {
 }
 .settings-process-metrics dt {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 .settings-process-metrics dd {
@@ -521,7 +521,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
 }
 .settings-process-toolbar h4 {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   line-height: 20px;
 }
@@ -556,7 +556,7 @@ onBeforeUnmount(() => {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 500;
   line-height: 18px;
 }
@@ -575,7 +575,7 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 4px 14px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 .settings-process-pid {
@@ -597,13 +597,13 @@ onBeforeUnmount(() => {
 }
 .settings-processes h5 {
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   line-height: 20px;
 }
 .settings-processes p {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 @container settings-processes (max-width: 480px) {
@@ -626,7 +626,7 @@ onBeforeUnmount(() => {
     gap: 6px;
   }
   .settings-process-metrics dt {
-    font-size: 11px;
+    font-size: var(--font-sm);
   }
 }
 </style>

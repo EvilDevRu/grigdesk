@@ -101,7 +101,7 @@ onUnmounted(() => observer?.disconnect());
   overflow: hidden;
 }
 .chat-in-turn-reply__body.faded { mask-image: linear-gradient(#000 75%, transparent); }
-.chat-in-turn-reply__draft { display: block; font-size: 11px; color: var(--ink-mid); }
+.chat-in-turn-reply__draft { display: block; font-size: var(--font-sm); color: var(--ink-mid); }
 .text { overflow-wrap: anywhere; }
 .text :deep(p) { margin: 0 0 4px; }
 .text :deep(:first-child) { margin-top: 0; }
@@ -113,7 +113,7 @@ onUnmounted(() => observer?.disconnect());
 }
 .text :deep(ul), .text :deep(ol) { margin: 4px 0; padding-left: 20px; }
 .text :deep(a) { color: var(--accent); text-decoration: underline; }
-.text :deep(code) { font-size: 12px; background: var(--surface-2); }
+.text :deep(code) { font-size: var(--font-md); background: var(--surface-2); }
 .text :deep(pre) { padding: 6px 8px; background: var(--ground); overflow-x: auto; }
 .text :deep(blockquote) { margin: 4px 0; padding-left: 10px; border-left: 2px solid var(--line); }
 .text :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }

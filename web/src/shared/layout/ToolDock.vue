@@ -226,7 +226,7 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
     var(--panel-header-inset-bottom) var(--page-gutter);
   border-bottom: 1px solid var(--line); background: var(--topbar); color: var(--ink);
 }
-:deep(.code-loading-head strong) { flex: none; font-size: 13px; font-weight: 650; }
+:deep(.code-loading-head strong) { flex: none; font-size: var(--font-base); font-weight: 650; }
 :deep(.code-loading-grow) { flex: 1; }
 :deep(.code-loading-navigator) {
   width: var(--tool-dock-action-size); height: var(--tool-dock-action-size);
@@ -234,7 +234,7 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
   color: var(--ink-mid);
 }
 :deep(.code-loading-navigator svg) { width: 16px; height: 16px; }
-:deep(.code-panel-loading.compact .code-loading-head strong) { font-size: 12.5px; letter-spacing: .01em; }
+:deep(.code-panel-loading.compact .code-loading-head strong) { font-size: var(--font-md); letter-spacing: .01em; }
 :deep(.code-loading-layout) {
   flex: 1; min-width: 0; min-height: 0; display: grid;
   grid-template-columns: 44px minmax(0, min(var(--code-loading-nav-width, 320px), 42%)) 8px minmax(0, 1fr);
@@ -265,7 +265,7 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
 :deep(.code-loading-editor-head span) { width: min(42%, 260px); height: 8px; border-radius: var(--radius-pill); background: var(--line); }
 :deep(.code-loading-editor-body) {
   flex: 1; min-height: 0; display: grid; place-items: center; background: #0a0c10;
-  color: var(--ink-mid); font-size: 12px;
+  color: var(--ink-mid); font-size: var(--font-md);
 }
 :deep(.code-loading-panel) { grid-column: 2; grid-row: 1; }
 :deep(.code-loading-layout.compact .code-loading-panel) { border-right: 0; }

@@ -737,7 +737,7 @@ onBeforeUnmount(() => {
 .settings-speech > p {
   margin: 10px 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .settings-speech > .settings-section,

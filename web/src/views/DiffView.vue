@@ -18,5 +18,5 @@ const taskId = computed(() => String(route.query.task || '').replace(/[^0-9]/g, 
 </script>
 
 <style scoped>
-.tlabel { font-size: 12px; color: var(--ink-mid); }
+.tlabel { font-size: var(--font-md); color: var(--ink-mid); }
 </style>

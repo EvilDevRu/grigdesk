@@ -663,7 +663,7 @@ function seekTo(startMs: number): void {
 
 .film__title-row h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--font-3xl);
   font-weight: 600;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
@@ -679,7 +679,7 @@ function seekTo(startMs: number): void {
 .film__meta {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -723,7 +723,7 @@ function seekTo(startMs: number): void {
 .film__block-head h3,
 .film__manual h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
@@ -751,13 +751,13 @@ function seekTo(startMs: number): void {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 
 .film__analysis-copy {
   margin: 8px 0 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.6;
 }
 
@@ -770,7 +770,7 @@ function seekTo(startMs: number): void {
 
 .film__empty-copy h3 {
   margin: 0;
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 600;
 }
 
@@ -778,7 +778,7 @@ function seekTo(startMs: number): void {
   max-width: 440px;
   margin: 6px 0 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.6;
 }
 
@@ -830,7 +830,7 @@ function seekTo(startMs: number): void {
   flex-direction: column;
   gap: 5px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .film__brief-list {
@@ -839,7 +839,7 @@ function seekTo(startMs: number): void {
   gap: 6px;
   margin: 0;
   padding-left: 18px;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.5;
 }
 

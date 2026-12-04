@@ -236,7 +236,7 @@ function openPipeline(close: (reason: 'action') => void) {
   display: inline-flex;
   align-items: baseline;
   gap: 3px;
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 750;
 }
 .pipeline-topbar-slash {
@@ -277,12 +277,12 @@ function openPipeline(close: (reason: 'action') => void) {
 }
 .pipeline-topbar-popover-summary dt {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .pipeline-topbar-popover-summary dd {
   order: -1;
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 .pipeline-topbar-popover-summary .running dd {
@@ -311,14 +311,14 @@ function openPipeline(close: (reason: 'action') => void) {
   flex-direction: column;
   gap: 2px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .pipeline-topbar-popover-progress-copy small {
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .pipeline-topbar-popover-progress strong {
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .pipeline-topbar-popover-attention {
   display: flex;
@@ -334,7 +334,7 @@ function openPipeline(close: (reason: 'action') => void) {
   align-items: center;
   justify-content: space-between;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .pipeline-topbar-popover-attention-head strong {
   color: var(--ink-mid);
@@ -371,7 +371,7 @@ function openPipeline(close: (reason: 'action') => void) {
   gap: 5px;
   overflow: hidden;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
   line-height: 1.35;
   text-overflow: ellipsis;
@@ -390,7 +390,7 @@ function openPipeline(close: (reason: 'action') => void) {
   gap: 5px;
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .pipeline-topbar-popover-state {
   flex: none;
@@ -414,7 +414,7 @@ function openPipeline(close: (reason: 'action') => void) {
 .pipeline-topbar-popover-more {
   flex: none;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   text-align: right;
 }
 .pipeline-topbar-popover-ok {
@@ -425,11 +425,11 @@ function openPipeline(close: (reason: 'action') => void) {
 }
 .pipeline-topbar-popover-ok strong {
   color: var(--good);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .pipeline-topbar-popover-ok small {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .pipeline-topbar-popover-footer {
   display: flex;

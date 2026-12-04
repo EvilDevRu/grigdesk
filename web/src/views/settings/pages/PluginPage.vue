@@ -1151,7 +1151,7 @@ watch([
   padding: 4px 12px;
   background: var(--surface-2);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 400;
   line-height: 18px;
 }
@@ -1164,7 +1164,7 @@ watch([
   min-width: 0;
 }
 .settings-plugin-name {
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 500;
   line-height: 18px;
 }
@@ -1175,7 +1175,7 @@ watch([
   gap: 3px 8px;
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -1275,7 +1275,7 @@ watch([
 .settings-plugin-description,
 .settings-plugin-title > p {
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 20px;
   overflow-wrap: anywhere;
 }
@@ -1284,13 +1284,13 @@ watch([
 }
 .settings-plugin-content > h4 {
   padding: 14px 0 6px;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 .settings-plugin-content > p:not(.settings-plugin-description) {
   padding-block: 8px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 .settings-plugin-empty {
@@ -1300,13 +1300,13 @@ watch([
   padding: 24px;
 }
 .settings-plugin-empty h4 {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 500;
 }
 .settings-plugin-empty p,
 .settings-plugin-sidebar > p {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 .settings-plugin-sidebar > p {
@@ -1325,7 +1325,7 @@ watch([
   padding: 0 0 16px;
 }
 .settings-plugin[data-single='true'] .settings-plugin-title h4 {
-  font-size: 18px;
+  font-size: var(--font-3xl);
 }
 .settings-plugin[data-single='true'] .settings-plugin-content {
   padding: 0;

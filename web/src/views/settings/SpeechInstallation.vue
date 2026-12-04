@@ -140,7 +140,7 @@ const statusLabel = computed(() => {
 .speech-installation p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .speech-installation-actions {
@@ -153,6 +153,6 @@ const statusLabel = computed(() => {
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 </style>

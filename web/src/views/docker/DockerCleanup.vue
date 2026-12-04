@@ -283,14 +283,14 @@ async function clean(): Promise<void> {
 
 .docker-cleanup__head h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
 .docker-cleanup__head p {
   margin: 4px 0 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 
@@ -298,7 +298,7 @@ async function clean(): Promise<void> {
   display: block;
   margin-top: 4px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 
@@ -306,7 +306,7 @@ async function clean(): Promise<void> {
   margin: 0;
   padding: 24px 16px;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.5;
   text-align: center;
 }
@@ -321,7 +321,7 @@ async function clean(): Promise<void> {
   padding: 8px;
   background: transparent;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
   text-align: left;
 }
@@ -334,7 +334,7 @@ async function clean(): Promise<void> {
 
 .docker-usage__description strong {
   display: block;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
@@ -342,7 +342,7 @@ async function clean(): Promise<void> {
   display: block;
   margin-top: 3px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 
@@ -352,7 +352,7 @@ async function clean(): Promise<void> {
 
 .docker-usage .docker-usage__num {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-align: right;
   white-space: nowrap;
 }
@@ -386,7 +386,7 @@ async function clean(): Promise<void> {
 .docker-cleanup__note {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 
@@ -408,11 +408,11 @@ async function clean(): Promise<void> {
 
 .docker-cleanup__selection {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .docker-cleanup__total {
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
@@ -470,7 +470,7 @@ async function clean(): Promise<void> {
     margin-bottom: 4px;
     color: var(--ink-mid);
     font-family: var(--sans);
-    font-size: 12px;
+    font-size: var(--font-md);
     white-space: normal;
   }
 }

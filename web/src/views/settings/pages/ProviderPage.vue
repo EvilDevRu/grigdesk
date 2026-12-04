@@ -1154,7 +1154,7 @@ watch(showNative, async (open) => {
 }
 .settings-provider-list :deep(.settings-section-heading h4) {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .settings-provider-install-actions {
   display: grid;
@@ -1175,7 +1175,7 @@ watch(showNative, async (open) => {
 .settings-provider-editor > p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .settings-provider-empty {
@@ -1185,25 +1185,25 @@ watch(showNative, async (open) => {
 }
 .settings-provider-empty h4 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 500;
 }
 .settings-provider-empty p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 .settings-provider-title h4 {
   flex: 1 1 140px;
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   line-height: 1.4;
 }
 .settings-provider-status {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .settings-provider-facts dt {
   color: var(--ink-mid);
@@ -1230,12 +1230,12 @@ watch(showNative, async (open) => {
   gap: 6px;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
 .settings-provider-model strong {
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
 }
 .settings-provider-model code, .settings-provider-model span {

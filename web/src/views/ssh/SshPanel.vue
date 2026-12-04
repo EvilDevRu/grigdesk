@@ -1731,7 +1731,7 @@ defineExpose({ exportState, importState });
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1789,7 +1789,7 @@ defineExpose({ exportState, importState });
 }
 
 .ssh-project-heading__name {
-  font-size: 12.5px;
+  font-size: var(--font-md);
   font-weight: 600;
 }
 
@@ -1802,7 +1802,7 @@ defineExpose({ exportState, importState });
 .ssh-server-total {
   flex: none;
   color: var(--ink-low);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
   font-weight: 400;
 }
@@ -1855,13 +1855,13 @@ defineExpose({ exportState, importState });
   flex-wrap: wrap;
   gap: 4px 8px;
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .ssh-current-label {
   flex: none;
   color: var(--good);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 15px;
 }
 
@@ -1870,7 +1870,7 @@ defineExpose({ exportState, importState });
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   line-height: 18px;
   text-overflow: ellipsis;
@@ -1880,7 +1880,7 @@ defineExpose({ exportState, importState });
 .ssh-connection__separator {
   flex: none;
   color: var(--ink-low);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 15px;
 }
 
@@ -1890,7 +1890,7 @@ defineExpose({ exportState, importState });
   max-width: 45%;
   overflow: hidden;
   color: var(--ink-mid);
-  font-size: 11.5px;
+  font-size: var(--font-sm);
   line-height: 16px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1906,7 +1906,7 @@ defineExpose({ exportState, importState });
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--good) 14%, transparent);
   color: var(--good);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   font-variant-numeric: tabular-nums;
   font-weight: 600;
   line-height: 15px;
@@ -1924,7 +1924,7 @@ defineExpose({ exportState, importState });
   overflow: hidden;
   color: var(--ink-low);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 15px;
   text-align: left;
   text-overflow: ellipsis;
@@ -1950,13 +1950,13 @@ defineExpose({ exportState, importState });
 
 .ssh-catalog-empty strong {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
 .ssh-catalog-empty span {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 17px;
   overflow-wrap: anywhere;
 }
@@ -1983,7 +1983,7 @@ defineExpose({ exportState, importState });
 .ssh-chooser__current {
   margin-left: 8px;
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .ssh-chooser .ssh-agent-access-icon {
@@ -2056,7 +2056,7 @@ defineExpose({ exportState, importState });
   gap: 2px 6px;
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 15px;
+  font-size: var(--font-xl);
   overflow-wrap: anywhere;
 }
 
@@ -2163,7 +2163,7 @@ defineExpose({ exportState, importState });
 .ssh-tab__copy > small {
   max-width: 25ch;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2180,7 +2180,7 @@ defineExpose({ exportState, importState });
 .ssh-live-label {
   flex: none;
   color: var(--good);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -2214,7 +2214,7 @@ defineExpose({ exportState, importState });
 
 .ssh-console__title {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ssh-terminal-stage {
@@ -2272,13 +2272,13 @@ defineExpose({ exportState, importState });
 
 .ssh-console__empty strong {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 500;
 }
 
 .ssh-console__empty > :last-child {
   max-width: 40ch;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 20px;
 }
 
@@ -2294,7 +2294,7 @@ defineExpose({ exportState, importState });
   padding: 8px 12px;
   border-top: 1px solid var(--line);
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ssh-session-tools p {
@@ -2362,7 +2362,7 @@ defineExpose({ exportState, importState });
 .ssh-audit article time,
 .ssh-audit__output {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ssh-approvals {
@@ -2385,12 +2385,12 @@ defineExpose({ exportState, importState });
 
 .ssh-approvals__heading h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .ssh-approvals__heading small {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ssh-approvals__icon,
@@ -2418,7 +2418,7 @@ defineExpose({ exportState, importState });
 .ssh-count,
 .ssh-audit__decision {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ssh-badge,
@@ -2437,7 +2437,7 @@ defineExpose({ exportState, importState });
   margin: 0;
   overflow: auto;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2473,7 +2473,7 @@ defineExpose({ exportState, importState });
     padding: 8px 12px;
     border-bottom: 1px solid var(--line);
     color: var(--ink-mid);
-    font-size: 12px;
+    font-size: var(--font-md);
     overflow-wrap: anywhere;
   }
 

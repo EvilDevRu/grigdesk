@@ -65,7 +65,7 @@
   min-height: 112px;
   max-height: 220px;
   padding: 10px 11px;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.5;
 }
 
@@ -75,16 +75,16 @@
 }
 
 .ui-textarea[data-role='task-clarification'] {
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .ui-textarea[data-role='task-comment'] {
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 
 .ui-textarea[data-role='task-launch-note'] {
   min-height: 72px;
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 /* SQL остаётся обычным общим textarea, но код требует моноширинного ритма и
@@ -93,7 +93,7 @@
   min-height: 104px;
   max-height: 220px;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-input::placeholder,
@@ -104,7 +104,7 @@
 }
 
 .ui-input[data-role='verification-code'] {
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.2em;
 }
@@ -197,7 +197,7 @@
   padding-right: 26px;
   padding-left: 8px;
   background-position: right 8px center;
-  font-size: 11.5px;
+  font-size: var(--font-sm);
 }
 
 .ui-select option,
@@ -251,7 +251,7 @@ button.ui-select--icon-only {
   border-radius: var(--radius-sm);
   background-color: transparent;
   background-position: right 6px center;
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .ui-select[data-context='pipeline-phone-filter'] .ui-select__label {
@@ -283,7 +283,7 @@ button.ui-select--icon-only {
   padding: 4px;
   overflow: hidden;
   border-radius: var(--control-radius);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .ui-select-panel {
@@ -352,7 +352,7 @@ button.ui-select--icon-only {
 .ui-select-group-nav__count {
   margin-inline-start: 4px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -445,7 +445,7 @@ button.ui-select--icon-only {
 
 .ui-select-option__description {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-select-option[data-active],
@@ -503,7 +503,7 @@ button.ui-select--icon-only {
 .ui-select-group {
   padding: 8px 8px 4px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
 }
 
@@ -551,7 +551,7 @@ button.ui-select--icon-only {
 
 .ui-field__label {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
 }
 
@@ -573,7 +573,7 @@ button.ui-select--icon-only {
 .ui-field__hint,
 .ui-field__error {
   margin: 0;
-  font-size: 11.5px;
+  font-size: var(--font-sm);
   line-height: 1.4;
 }
 
@@ -664,7 +664,7 @@ button.ui-select--icon-only {
 .ui-file-picker__summary {
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -704,7 +704,7 @@ button.ui-select--icon-only {
 
 .ui-file-picker__copy strong {
   overflow: hidden;
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-weight: 660;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -712,7 +712,7 @@ button.ui-select--icon-only {
 
 .ui-file-picker__copy small {
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.45;
 }
 
@@ -777,7 +777,7 @@ button.ui-select--icon-only {
   border-color: var(--line-2);
   border-radius: var(--radius-lg);
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 
@@ -816,7 +816,7 @@ button.ui-select--icon-only {
   max-height: 84px;
   padding: 5px 9px;
   border-radius: var(--radius-lg);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.45;
 }
 
@@ -834,7 +834,7 @@ button.ui-select--icon-only {
   padding-top: 0;
   padding-bottom: 0;
   border-radius: var(--radius-sm);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .ui-select[data-context='chat-session-toolbar'],
@@ -845,7 +845,7 @@ button.ui-select--icon-only {
   border-radius: 0;
   background-position: right 4px center;
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   text-overflow: ellipsis;
 }
 
@@ -909,7 +909,7 @@ html[data-ui-touch] .ui-select[data-context='chat-session-toolbar']::after {
    Внешние поля контейнера отделяют его от верхней границы без роста самой формы. */
 html:root .ui-search-input[data-size='compact'] > .ui-input {
   border-radius: var(--radius-sm);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 /* Раскрытые настройки телефона занимают равные колонки вместо ширины значения.
@@ -922,7 +922,7 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
   }
 
   .phone-chat-options .ui-select[data-context='chat-session-toolbar'] {
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
 
   .ui-dialog[data-ui-chat-options] .ui-select[data-context='chat-session-toolbar']::after {
@@ -936,7 +936,7 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
 .ui-number-input[data-context='settings-field'],
 .ui-textarea[data-context='settings-field'],
 .ui-select[data-context='settings-field'] {
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 
 .ui-textarea[data-role='settings-textarea'] {
@@ -950,21 +950,21 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
   padding-right: 32px;
   padding-left: 11px;
   background-position: right 11px center;
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 
 .plugrow .ui-select.inp[data-context='settings-field'] {
   padding-right: 31px;
   padding-left: 11px;
   background-position: right 11px center;
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 .ui-input.pvsetinput[data-context='settings-field'],
 .ui-number-input.pvsetinput[data-context='settings-field'] {
   padding: 0 9px;
   border-radius: var(--radius-lg);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .ui-input.pvsetinput[data-context='settings-field']:focus,
@@ -1036,7 +1036,7 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
   background: transparent;
   color: var(--ink);
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--font-lg);
   line-height: 1.45;
   outline: none;
 }
@@ -1050,16 +1050,16 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
 
 @media (max-width: 600px) {
   .ui-input, .ui-textarea, .ui-select {
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
   html:root .ui-select-popup .ui-input[data-context='select-search'] {
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
   .ui-textarea[data-role='chat-composer'] {
     height: auto;
     max-height: min(160px, 28vh);
     padding-inline: 12px;
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
 }
 
@@ -1089,7 +1089,7 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
 }
 
 .ui-workspace :is(.ui-input, .ui-textarea) {
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 20px;
 }
 
@@ -1102,18 +1102,18 @@ html:root .ui-search-input[data-size='compact'] > .ui-input {
 @media (max-width: 600px) {
   html:root :is(.ui-workspace, [data-ui-workspace], [data-role='settings-modal'])
     :is(.ui-input, .ui-number-input, .ui-textarea, .ui-select) {
-    font-size: 16px;
+    font-size: var(--font-2xl);
     line-height: 1.4;
   }
 
   html:root .ui-field__label,
   html:root .ui-select-option__description,
   html:root .ui-select-group {
-    font-size: 13px;
+    font-size: var(--font-base);
   }
 
   html:root .ui-select[data-context='code-head-select'] {
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
 
   html:root .ui-select[data-context='code-head-select'] .ui-select__label {

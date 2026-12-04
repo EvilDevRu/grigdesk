@@ -29,7 +29,7 @@ withDefaults(defineProps<{
   gap: 6px;
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.4;
 }
 

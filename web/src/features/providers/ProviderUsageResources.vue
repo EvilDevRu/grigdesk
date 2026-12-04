@@ -346,7 +346,7 @@ function updateConfirmation(resource: UsageResource, control: UsageControl, open
   justify-content: space-between;
   gap: 12px;
   color: var(--ink-mid);
-  font-size: 11.5px;
+  font-size: var(--font-sm);
 }
 
 /* Значение держится одной строкой у правого края, переносится подпись слева. */
@@ -386,7 +386,7 @@ function updateConfirmation(resource: UsageResource, control: UsageControl, open
 
 .usage-resource-note,
 .usage-control-error {
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 1.45;
 }
 
@@ -410,7 +410,7 @@ function updateConfirmation(resource: UsageResource, control: UsageControl, open
   gap: 6px;
   width: 100%;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .usage-number-field {

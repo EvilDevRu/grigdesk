@@ -317,14 +317,14 @@ defineExpose({ focus });
 
 .repo-heading h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
 .repo-count {
   margin-left: 6px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 400;
 }
 
@@ -338,7 +338,7 @@ defineExpose({ focus });
 
 .repo-columns {
   margin-bottom: 4px;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   color: var(--workspace-label-color);
 }
@@ -387,7 +387,7 @@ defineExpose({ focus });
   grid-row: 2;
   min-width: 0;
   color: var(--warn);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -395,7 +395,7 @@ defineExpose({ focus });
   margin: 0;
   padding: 8px 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 @container project-detail (max-width: 660px) {

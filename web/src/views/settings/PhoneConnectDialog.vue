@@ -374,7 +374,7 @@ onBeforeUnmount(phone.close);
   gap: 12px;
   min-width: 0;
   overflow-wrap: anywhere;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.4;
 }
 .phone-connect p,
@@ -383,7 +383,7 @@ onBeforeUnmount(phone.close);
 }
 .phone-connect__content h3 {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 .phone-code__intro {
@@ -445,7 +445,7 @@ onBeforeUnmount(phone.close);
 .phone-code__expiry {
   justify-self: center;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
@@ -499,7 +499,7 @@ onBeforeUnmount(phone.close);
 }
 .phone-connect__note {
   color: var(--ink-dim);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .phone-qr {
   display: block;

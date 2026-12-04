@@ -96,9 +96,9 @@ const sliderIndex = computed({
 /* Без своей коробки: панель чата — строка состояния, а не набор форм */
 .eff { display: inline-flex; align-items: center; gap: 8px; height: 28px; background: none; border: none;
   padding: 0; user-select: none; flex: none; }
-.cap { font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-mid); opacity: .75; flex: none; }
+.cap { font-size: var(--font-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-mid); opacity: .75; flex: none; }
 .eff-slider { width: 78px; flex: none; }
-.val { font-size: 12px; font-weight: 600; color: var(--accent); flex: none; }
+.val { font-size: var(--font-md); font-weight: 600; color: var(--accent); flex: none; }
 
 /* Только индикатор: курсор не обещает клика, но значение остаётся читаемым —
    человек обязан видеть, каким усилием уйдёт ход. */
@@ -112,5 +112,5 @@ const sliderIndex = computed({
    До трёх уровней в ряду: каждый остаётся отдельной площадкой для касания. */
 .eff.eff--expanded { display: grid; height: auto; min-width: 0; gap: 8px; }
 .eff-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.eff-hint { margin: 0; color: var(--ink-mid); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.eff-hint { margin: 0; color: var(--ink-mid); font-size: var(--font-md); line-height: 1.5; overflow-wrap: anywhere; }
 </style>

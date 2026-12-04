@@ -52,7 +52,7 @@ const gaps = computed(() => (props.gaps ?? []).filter(Boolean));
   border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--surface-2) 28%, transparent);
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.45;
 }
 

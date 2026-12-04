@@ -291,17 +291,17 @@ onBeforeUnmount(() => controller.abort());
 .devices-count,
 .device-revoked {
   color: var(--ink-dim);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .devices-heading h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 .devices-panel p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
@@ -324,7 +324,7 @@ onBeforeUnmount(() => controller.abort());
   min-width: 0;
 }
 .device-name strong {
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   overflow-wrap: anywhere;
 }

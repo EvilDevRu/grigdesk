@@ -66,7 +66,7 @@ const mismatchKeys = computed(() => props.detail.profile.mismatch
 
 .facts dt {
   color: var(--workspace-label-color);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 
@@ -95,7 +95,7 @@ const mismatchKeys = computed(() => props.detail.profile.mismatch
 
 .hint, .warn {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   color: var(--ink-mid);
 }

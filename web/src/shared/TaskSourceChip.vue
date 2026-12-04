@@ -33,6 +33,6 @@ const reason = computed(() => driver.value?.reason
   align-items: center;
   gap: 4px;
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 </style>

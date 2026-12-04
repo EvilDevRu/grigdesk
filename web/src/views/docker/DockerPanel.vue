@@ -386,7 +386,7 @@ onBeforeUnmount(() => {
   padding-left: 16px;
   border-left: 1px solid var(--line);
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 
@@ -401,7 +401,7 @@ onBeforeUnmount(() => {
   margin: 0;
   color: var(--ink);
   font-variant-numeric: tabular-nums;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
@@ -416,7 +416,7 @@ onBeforeUnmount(() => {
 
 .docker-tab__count {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-variant-numeric: tabular-nums;
 }
 

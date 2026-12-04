@@ -274,13 +274,13 @@ onBeforeUnmount(() => {
   align-items: center;
   margin: 0;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
 .docker-storage__head h3 span {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
 }
 
@@ -288,7 +288,7 @@ onBeforeUnmount(() => {
 .docker-storage__note {
   margin: 6px 0 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 
@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 24px 16px;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   text-align: center;
 }
 
@@ -333,7 +333,7 @@ onBeforeUnmount(() => {
   display: block;
   overflow: hidden;
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -345,7 +345,7 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   gap: 4px 12px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
   max-width: 100%;
   overflow: hidden;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -373,7 +373,7 @@ onBeforeUnmount(() => {
 .docker-item__size {
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   white-space: nowrap;
 }
 

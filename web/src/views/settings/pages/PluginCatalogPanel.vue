@@ -446,7 +446,7 @@ onMounted(async () => {
   display: grid;
   gap: 12px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 .catalog-tools {
   display: grid;
@@ -461,7 +461,7 @@ onMounted(async () => {
   justify-content: space-between;
   gap: 4px 12px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .catalog-layout {
   display: grid;
@@ -493,7 +493,7 @@ onMounted(async () => {
   gap: 6px 12px;
 }
 .catalog-card-heading h4 {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   line-height: 20px;
 }
@@ -504,12 +504,12 @@ onMounted(async () => {
 }
 .catalog-origin {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .catalog-facts {
   display: grid;
   gap: 6px;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .catalog-facts > div {
   display: grid;
@@ -533,7 +533,7 @@ onMounted(async () => {
 .catalog-note, .catalog-empty {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 .catalog-empty {

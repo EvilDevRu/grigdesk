@@ -701,7 +701,7 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 7px;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
 }
 
@@ -754,7 +754,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   overflow: hidden;
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
   line-height: 17px;
   text-overflow: ellipsis;
@@ -764,7 +764,7 @@ onBeforeUnmount(() => {
 .repo-count {
   flex: none;
   color: var(--ink-low);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .branch {
@@ -774,7 +774,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 16px;
 }
 
@@ -824,7 +824,7 @@ onBeforeUnmount(() => {
   width: 14px;
   text-align: center;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
 }
 
@@ -869,7 +869,7 @@ onBeforeUnmount(() => {
   min-width: 0;
   overflow: hidden;
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
   line-height: 18px;
   text-overflow: ellipsis;
@@ -896,7 +896,7 @@ onBeforeUnmount(() => {
   padding: 6px 12px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 16px;
 }
 
@@ -941,7 +941,7 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--line);
   background: var(--ground);
   color: var(--ink-low);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 16px;
 }
 
@@ -982,7 +982,7 @@ onBeforeUnmount(() => {
   padding: 24px;
   color: var(--ink-mid);
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 
@@ -998,7 +998,7 @@ onBeforeUnmount(() => {
 .state strong,
 .diff-search-empty strong {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 

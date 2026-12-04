@@ -266,14 +266,14 @@ async function dismissAll() {
 }
 
 .attention-task {
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
 }
 
 .attention-reason {
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   overflow-wrap: anywhere;
 }
 

@@ -693,7 +693,7 @@ onBeforeUnmount(resetPreview);
 .voice__pace-note,
 .voice__preview-note {
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.45;
 }
 
@@ -714,7 +714,7 @@ onBeforeUnmount(resetPreview);
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
 }
 
 .voice__capabilities span[data-state='yes'] {
@@ -760,7 +760,7 @@ onBeforeUnmount(resetPreview);
 .voice__kicker {
   margin: 0;
   color: var(--accent);
-  font-size: 9.5px;
+  font-size: var(--font-xs);
   font-weight: 750;
   letter-spacing: 0.1em;
   line-height: 1.2;
@@ -769,7 +769,7 @@ onBeforeUnmount(resetPreview);
 
 .voice__head h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-weight: 660;
   letter-spacing: -0.01em;
 }
@@ -797,7 +797,7 @@ onBeforeUnmount(resetPreview);
   border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--bad) 6%, var(--surface));
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.45;
   list-style: none;
 }
@@ -819,7 +819,7 @@ onBeforeUnmount(resetPreview);
   max-width: 720px;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 
@@ -893,13 +893,13 @@ onBeforeUnmount(resetPreview);
 }
 
 .voice__engine-line strong {
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 .voice__engine-state {
   flex: none;
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
 }
 
 .voice__engine-state[data-status='warning'] {
@@ -913,14 +913,14 @@ onBeforeUnmount(resetPreview);
 .voice__reason,
 .voice__install {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.45;
 }
 
 .voice__install {
   padding-top: 4px;
   border-top: 1px solid var(--line);
-  font-size: 11.5px;
+  font-size: var(--font-sm);
 }
 
 .voice__job {
@@ -932,7 +932,7 @@ onBeforeUnmount(resetPreview);
   border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
   border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .voice__job[data-state='failed'],
@@ -966,7 +966,7 @@ onBeforeUnmount(resetPreview);
   border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--accent) 9%, var(--surface-2));
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 700;
 }
 
@@ -979,7 +979,7 @@ onBeforeUnmount(resetPreview);
 
 .voice__package-about {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.4;
 }
 
@@ -988,7 +988,7 @@ onBeforeUnmount(resetPreview);
   align-items: center;
   gap: 6px;
   color: var(--good);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .voice__package-done i {

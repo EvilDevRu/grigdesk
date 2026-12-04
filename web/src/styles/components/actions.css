@@ -39,7 +39,7 @@
   min-height: var(--control-height);
   padding: 8px 10px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button[data-context='connection-action'] > .ui-button__content {
@@ -63,7 +63,7 @@
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button[data-context='connection-trigger'][aria-expanded='true'],
@@ -157,7 +157,7 @@
 .ui-disclosure-button[data-context='studio-inspector-section'] {
   padding-right: 0;
   padding-left: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-disclosure-button[data-context='studio-next-operation'] {
@@ -168,7 +168,7 @@
   border-radius: var(--radius-md);
   background: var(--ground);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-disclosure-button[data-context='studio-next-operation']:hover:not(:disabled),
@@ -202,7 +202,7 @@
   background: transparent;
   cursor: ns-resize;
   touch-action: none;
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 
 /* Строка рабочего каталога: выбранная сущность заметна и мышью, и с клавиатуры.
@@ -239,7 +239,7 @@
   min-height: var(--toolbar-control-h);
   padding: 0 7px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-icon-button[data-context='workspace-toolbar'][data-role], .ui-button[data-context='project-repo-action'] {
@@ -261,7 +261,7 @@
   min-height: var(--control-height);
   padding: 0 10px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 /* Длинные названия операций переносятся; короткая кнопка сохраняет высоту поля. */
@@ -336,7 +336,7 @@
 }
 
 .ui-button[data-context='workspace-save'] {
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 /* Выбор версии должен читаться целиком даже в узкой карточке с крупным текстом.
@@ -399,7 +399,7 @@
   height: var(--toolbar-control-h);
   min-height: var(--toolbar-control-h);
   padding: 0 7px;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button:hover:not(:disabled):not([aria-disabled='true']),
@@ -858,7 +858,7 @@
   padding: 3px 8px;
   border-radius: var(--radius-md);
   color: var(--ink);
-  font-size: 12.5px;
+  font-size: var(--font-md);
   cursor: pointer;
 }
 
@@ -897,7 +897,7 @@
   padding: 3px 8px;
   border-radius: var(--radius-md);
   color: var(--ink);
-  font-size: 12px;
+  font-size: var(--font-md);
   cursor: pointer;
 }
 
@@ -976,7 +976,7 @@
   min-height: 30px;
   padding: 0 10px;
   border-radius: var(--radius-lg);
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 .ui-icon-button[data-context='code-commit'] {
@@ -994,7 +994,7 @@
   min-height: 30px;
   padding: 0 8px;
   border-radius: var(--radius-lg);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-icon-button[data-context='code-editor-action'] {
@@ -1025,7 +1025,7 @@
   min-height: 30px;
   padding: 0 9px;
   border-radius: var(--radius-lg);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button[data-context='code-popover-choice'] {
@@ -1034,7 +1034,7 @@
   min-height: 30px;
   padding: 0 8px;
   border-radius: var(--radius-lg);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 /* Служебные кнопки заголовка группы мельче строчной: они вторичны, а место в узкой
@@ -1073,7 +1073,7 @@
 .ui-pressable[data-context='code-group-toggle']::before {
   content: '▾';
   flex: none;
-  font-size: 10px;
+  font-size: var(--font-xs);
   color: var(--ink-mid);
 }
 
@@ -1089,7 +1089,7 @@
   min-height: 24px;
   padding: 0 7px;
   border-radius: var(--radius-md);
-  font-size: 11px;
+  font-size: var(--font-sm);
   color: var(--ink-mid);
 }
 
@@ -1173,7 +1173,7 @@
   border-radius: var(--radius-pill);
   background: var(--warn);
   color: var(--ground);
-  font-size: 9.5px;
+  font-size: var(--font-xs);
   font-weight: 700;
   line-height: 15px;
   white-space: nowrap;
@@ -1271,7 +1271,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   border-radius: var(--radius);
   background: var(--surface);
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   text-align: center;
   white-space: normal;
 }
@@ -1312,7 +1312,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.4;
   text-align: left;
   white-space: normal;
@@ -1382,7 +1382,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
 
 .ui-button[data-context='analysis-attention-topbar'] {
   color: var(--warn);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 650;
 }
 
@@ -1449,7 +1449,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   border-radius: var(--radius-lg);
   background: var(--surface-2);
   color: var(--ink);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .ui-button[data-context='topbar-popover-action']:hover:not(:disabled),
@@ -1468,7 +1468,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   border-radius: 0;
   background: transparent;
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: var(--font-sm);
 }
 
 .ui-pressable[data-context='topbar-metrics'],
@@ -1526,7 +1526,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   border-color: transparent;
   background: transparent;
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 1.45;
   text-align: left;
   text-decoration: underline;
@@ -1547,7 +1547,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   border-radius: var(--control-radius);
   background: transparent;
   color: inherit;
-  font-size: 13.5px;
+  font-size: var(--font-base);
   transition:
     border-color var(--control-motion-duration) var(--control-motion-easing),
     background var(--control-motion-duration) var(--control-motion-easing);
@@ -1566,7 +1566,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   border: 0;
   background: transparent;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1617,7 +1617,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
 
 .ui-command-button {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 /* Панель конвейера использует плотность toolbar, а не кнопок формы.
@@ -1635,7 +1635,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   padding: 0 8px;
   border: 0;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button[data-context='pipeline-project'] {
@@ -1705,7 +1705,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
 
 .ui-button[data-role='pipeline-task-id'] {
   flex: none;
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-weight: 650;
 }
 
@@ -1713,7 +1713,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   flex: 1;
   justify-content: flex-start;
   overflow: hidden;
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   text-align: left;
 }
@@ -1739,7 +1739,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   height: var(--toolbar-control-h);
   min-height: var(--toolbar-control-h);
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 /* Телефонная панель оставляет фильтры и меню в одной строке вокруг схемы.
@@ -1770,20 +1770,20 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
     height: auto;
     min-height: 44px;
     padding: 10px;
-    font-size: 13px;
+    font-size: var(--font-base);
     line-height: 1.4;
     white-space: normal;
   }
 
   .ui-button[data-role='pipeline-task-id'] {
     min-height: 44px;
-    font-size: 13px;
+    font-size: var(--font-base);
   }
 
   .ui-button[data-role='pipeline-title'] {
     min-height: 44px;
     padding-block: 6px;
-    font-size: 15px;
+    font-size: var(--font-xl);
     line-height: 1.45;
   }
 }
@@ -1792,7 +1792,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   height: var(--control-height);
   min-height: var(--control-height);
   padding: 0 12px;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button[data-context='task-footer-action'] {
@@ -1800,7 +1800,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   min-height: var(--control-height);
   padding: 6px 10px;
   border-radius: var(--control-radius);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
   line-height: 1.3;
   white-space: normal;
@@ -1809,7 +1809,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
 .ui-disclosure-button[data-role='task-note-disclosure'],
 .ui-disclosure-button[data-role='task-analysis-disclosure'] {
   width: 100%;
-  font-size: 12.5px;
+  font-size: var(--font-md);
   text-align: left;
 }
 
@@ -1833,7 +1833,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   border-bottom: 2px solid transparent;
   border-radius: 0;
   background: transparent;
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 .ui-tab:is([data-context='task-modal-tab'], [data-context='pipeline-stage-tab'])[aria-selected='true'] {
@@ -1855,7 +1855,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
 .ui-button[data-role='pipeline-section-disclosure'] {
   width: 100%;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
   letter-spacing: 0.08em;
   line-height: 1.3;
@@ -1901,7 +1901,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   border-radius: var(--radius-md);
   background: var(--row-bg, var(--surface));
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-icon-button[data-context='chat-list-action']:hover:not(:disabled) {
@@ -1958,7 +1958,7 @@ html[data-ui-touch] .ui-icon-button[data-role][data-context='chat-list-action']:
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   opacity: 0.5;
   transition:
     opacity var(--control-motion-duration) var(--control-motion-easing),
@@ -2026,7 +2026,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
 
 .ui-button[data-context='chat-context'] .ctx-meter-cap {
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   font-weight: 400;
   text-transform: uppercase;
   letter-spacing: .05em;
@@ -2034,7 +2034,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
 }
 
 .ui-button[data-context='chat-context'] .ctx-meter-value {
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -2116,7 +2116,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   flex: 0 0 auto;
   max-width: min(240px, 45%);
   padding: 0 9px;
-  font-size: 12.5px;
+  font-size: var(--font-md);
 }
 
 .ui-button[data-context='chat-workdir'] .ui-button__trailing > svg {
@@ -2140,13 +2140,13 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   }
 
   .ui-dialog[data-ui-chat-options] .ui-button[data-context='chat-context'] .ctx-meter-value {
-    font-size: 18px;
+    font-size: var(--font-3xl);
   }
 
   .ui-button[data-context='chat-effort-level'] {
     min-height: 44px;
     padding-inline: 8px;
-    font-size: 14px;
+    font-size: var(--font-lg);
   }
 
   .phone-chat-options .ui-button[data-context='chat-workdir'] {
@@ -2156,7 +2156,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
     background: var(--surface-2);
-    font-size: 16px;
+    font-size: var(--font-2xl);
   }
 }
 
@@ -2175,7 +2175,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   border: 0;
   background: transparent;
   color: var(--ink-mid);
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 
 .ui-icon-button[data-context='chat-pending-remove']:hover:not(:disabled) {
@@ -2281,10 +2281,10 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
 /* Настройки используют те же primitives, но навигация и компактные служебные
    действия сохраняют собственную плотность и двухстрочную геометрию. */
 .ui-button[data-role='settings-action'] {
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 .ui-button[data-role='settings-action'][data-context='workspace-form-wrap'] {
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 /* Строка гармошки вмещает сводку исполнителя и остаётся одной кнопкой.
@@ -2302,7 +2302,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   min-height: 24px;
   padding: 0 8px;
   border-radius: var(--radius-lg);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .speech-field-actions .ui-button[data-role='settings-action'],
@@ -2310,14 +2310,14 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   height: 30px;
   min-height: 30px;
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button.speech-cancel[data-role='settings-compact-action'] {
   height: 24px;
   min-height: 24px;
   padding: 0 8px;
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .ui-button.mcpbtn[data-role='settings-compact-action'] {
@@ -2325,7 +2325,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   min-height: 24px;
   padding: 0 9px;
   border-radius: var(--radius-lg);
-  font-size: 11px;
+  font-size: var(--font-sm);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -2334,7 +2334,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   height: var(--control-height);
   min-height: var(--control-height);
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button.plugin-save[data-role='settings-action'] {
@@ -2343,7 +2343,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   height: 32px;
   min-height: 32px;
   padding: 0 12px;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button.plugin-save[data-role='settings-action']:hover:not(:disabled) {
@@ -2366,7 +2366,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   min-height: 26px;
   padding: 0 11px;
   border-radius: var(--radius-lg);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .ui-button.upd[data-role='settings-action']:hover:not(:disabled) {
@@ -2388,7 +2388,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   border-color: var(--line);
   border-radius: var(--radius-sm);
   background: var(--ground);
-  font-size: 11.5px;
+  font-size: var(--font-sm);
   line-height: 1.4;
   white-space: normal;
   user-select: all;
@@ -2407,7 +2407,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   border: 0;
   border-radius: var(--radius-xl);
   color: #fff;
-  font-size: 16px;
+  font-size: var(--font-2xl);
 }
 
 .ui-icon-button[data-context='chat-send']:disabled,
@@ -2501,7 +2501,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
 /* Общий skin навигационных ссылок и pressable оболочки. Раскладка остаётся в shell. */
 .shell [data-ui-shell-nav] {
   color: var(--ink-mid);
-  font-size: 14px;
+  font-size: var(--font-lg);
   text-align: left;
   cursor: pointer;
 }
@@ -2639,7 +2639,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   padding: 0 6px;
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-variant-numeric: tabular-nums;
   line-height: 1;
   transition:
@@ -2675,7 +2675,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   color: var(--ink-mid);
 }
 .ui-pressable[data-context='topbar-network'] .flag {
-  font-size: 14px;
+  font-size: var(--font-lg);
   line-height: 1;
 }
 
@@ -2885,7 +2885,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
 
 @media (max-width: 600px) {
   .ui-action-link[data-context='tool-menu-item'] {
-    font-size: 15px;
+    font-size: var(--font-xl);
   }
 }
 
@@ -2916,7 +2916,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   margin-block: max(0px, calc((var(--toolbar-control-h) - var(--pane-header-action-h)) / 2));
   padding: 4px 7px;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -2961,7 +2961,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--ui-action-tone);
-  font-size: 15px;
+  font-size: var(--font-xl);
   text-align: left;
   white-space: normal;
 }
@@ -3029,7 +3029,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   width: 100%;
   min-height: 44px;
   padding: 8px;
-  font-size: 15px;
+  font-size: var(--font-xl);
 }
 
 .ui-pressable.resource-trigger .lv-ok { color: var(--ink); }
@@ -3048,7 +3048,7 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
   padding: 7px 10px;
   border: 0;
   border-radius: var(--radius-sm);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   text-align: left;
   white-space: normal;

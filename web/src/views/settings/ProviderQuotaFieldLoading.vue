@@ -22,13 +22,13 @@ import { t, UiSkeleton } from '../../ui';
 .quota-field-copy {
   display: grid;
   gap: 2px;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 18px;
 }
 .quota-field-copy small {
   max-width: 78ch;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 16px;
 }
 </style>

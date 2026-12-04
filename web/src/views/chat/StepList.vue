@@ -468,14 +468,14 @@ function toolLabel(name: string | undefined) {
 </script>
 
 <style scoped>
-.steps { display: flex; flex-direction: column; gap: 2px; font-size: 12.5px; }
+.steps { display: flex; flex-direction: column; gap: 2px; font-size: var(--font-md); }
 .summary-disclosure {
   align-self: flex-start;
 }
 .activity-summary { color: var(--ink-low); }
 
 .sum {
-  font-size: 12px;
+  font-size: var(--font-md);
   color: var(--ink-low);
 }
 .list { display: flex; flex-direction: column; gap: 2px; }
@@ -505,23 +505,23 @@ function toolLabel(name: string | undefined) {
   width: 15px;
   color: var(--ink-mid);
   text-align: center;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
-.head .nm { flex: none; color: var(--ink-mid); font-weight: 500; font-size: 12px; }
+.head .nm { flex: none; color: var(--ink-mid); font-weight: 500; font-size: var(--font-md); }
 .head .ttl { color: var(--ink-low); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
-  font-family: var(--mono, monospace); font-size: 11.5px; }
-.head.think .ttl { font-family: inherit; font-size: 12px; }
-.head .stat { flex: none; font-size: 11px; color: var(--ink-mid); opacity: .85; }
-.head .mark { flex: none; color: var(--good); font-size: 11px; }
+  font-family: var(--mono, monospace); font-size: var(--font-sm); }
+.head.think .ttl { font-family: inherit; font-size: var(--font-md); }
+.head .stat { flex: none; font-size: var(--font-sm); color: var(--ink-mid); opacity: .85; }
+.head .mark { flex: none; color: var(--good); font-size: var(--font-sm); }
 .head .mark.bad { color: var(--bad); }
 .head .mark.run { color: var(--accent); }
 
 .body-wrap { padding: 2px 0 6px 26px; display: flex; flex-direction: column; gap: 4px; }
-.path { font-size: 11px; color: var(--ink-mid); font-family: var(--mono, monospace); word-break: break-all; }
+.path { font-size: var(--font-sm); color: var(--ink-mid); font-family: var(--mono, monospace); word-break: break-all; }
 .changes, .change { display: flex; flex-direction: column; gap: 4px; }
 .change + .change { margin-top: 4px; }
 .body { margin: 0; padding: 7px 10px; background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius-lg);
-  font-size: 11.5px; line-height: 1.45; color: var(--ink-mid); white-space: pre-wrap; word-break: break-word;
+  font-size: var(--font-sm); line-height: 1.45; color: var(--ink-mid); white-space: pre-wrap; word-break: break-word;
   max-height: 260px; overflow: auto; }
 .body.command { color: var(--ink); overflow-wrap: anywhere; }
 .step.think .body { margin-left: 26px; }
@@ -545,18 +545,18 @@ function toolLabel(name: string | undefined) {
   object-fit: contain;
 }
 .step-image-missing {
-  font-size: 11.5px;
+  font-size: var(--font-sm);
   color: var(--ink-low);
 }
 
 /* Дифф правки — две колонки: слева было, справа стало */
 .diff { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: auto; max-height: 320px; background: var(--ground); }
 .dhead, .drow { display: grid; grid-template-columns: 1fr 1fr; }
-.dhead { position: sticky; top: 0; z-index: 1; background: var(--surface-2); font-size: 10.5px;
+.dhead { position: sticky; top: 0; z-index: 1; background: var(--surface-2); font-size: var(--font-xs);
   text-transform: uppercase; letter-spacing: .04em; color: var(--ink-mid); }
 .dhead span { padding: 3px 10px; }
 .dhead span + span, .drow .dcell + .dcell { border-left: 1px solid var(--line); }
-.dcell { font-family: var(--mono, monospace); font-size: 11.5px; line-height: 1.5; padding: 0 10px;
+.dcell { font-family: var(--mono, monospace); font-size: var(--font-sm); line-height: 1.5; padding: 0 10px;
   white-space: pre-wrap; word-break: break-word; color: var(--ink-mid); min-width: 0; }
 .dcell.del { background: color-mix(in srgb, var(--bad) 14%, transparent); color: color-mix(in srgb, var(--bad) 85%, var(--ink)); }
 .dcell.add { background: color-mix(in srgb, var(--good) 14%, transparent); color: color-mix(in srgb, var(--good) 85%, var(--ink)); }
@@ -570,7 +570,7 @@ function toolLabel(name: string | undefined) {
    и общий селектор давал служебной строке двойной сдвиг относительно соседних. */
 .step > .note {
   padding: 2px 4px 2px 26px;
-  font-size: 11.5px;
+  font-size: var(--font-sm);
   line-height: 1.45;
   color: var(--ink-low);
   white-space: pre-line;

@@ -196,7 +196,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 10px 6px 12px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .alert-history-list {
@@ -256,7 +256,7 @@ onBeforeUnmount(() => {
 }
 
 .alert-history-title {
-  font-size: 12.5px;
+  font-size: var(--font-md);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -270,7 +270,7 @@ onBeforeUnmount(() => {
   display: -webkit-box;
   overflow: hidden;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -278,7 +278,7 @@ onBeforeUnmount(() => {
 
 .alert-history-meta {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   opacity: 0.8;
 }
 

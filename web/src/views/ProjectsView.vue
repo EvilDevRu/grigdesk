@@ -670,7 +670,7 @@ function retryProject(): void {
 
 .welcome h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--font-xl);
   font-weight: 600;
 }
 
@@ -678,7 +678,7 @@ function retryProject(): void {
   max-width: 340px;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .chat-short {

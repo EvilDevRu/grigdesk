@@ -1538,18 +1538,18 @@ onMounted(refresh);
 .db-panel__summary,
 .db-activity-label {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 400;
 }
 
 .db-running-label {
   color: var(--warn);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .db-panel h3 {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
   line-height: 18px;
 }
@@ -1617,7 +1617,7 @@ onMounted(refresh);
   margin: 0;
   padding: 9px 10px 5px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
   line-height: 16px;
 }
@@ -1635,7 +1635,7 @@ onMounted(refresh);
 
 .db-profile__heading strong {
   flex: 1;
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
 }
 
@@ -1644,7 +1644,7 @@ onMounted(refresh);
   overflow: hidden;
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 17px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1653,7 +1653,7 @@ onMounted(refresh);
 .db-profile__meta,
 .db-selected__meta {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 17px;
   overflow-wrap: anywhere;
 }
@@ -1662,7 +1662,7 @@ onMounted(refresh);
   flex: none;
   gap: 4px;
   color: var(--good);
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 
 .db-live-badge i,
@@ -1701,21 +1701,21 @@ onMounted(refresh);
 .db-selected__project {
   margin: 0;
   color: var(--ink-low);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 15px;
 }
 
 .db-selected__heading strong {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 18px;
 }
 
 .db-selected__address {
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 16px;
   overflow-wrap: anywhere;
 }
@@ -1739,7 +1739,7 @@ onMounted(refresh);
   gap: 6px;
   margin: 0;
   color: var(--ink-low);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 15px;
 }
 
@@ -1755,14 +1755,14 @@ onMounted(refresh);
   gap: 8px;
   padding: 20px 10px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
 
 .db-catalog-empty strong {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
@@ -1850,7 +1850,7 @@ onMounted(refresh);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
   line-height: 14px;
 }
 
@@ -1885,7 +1885,7 @@ onMounted(refresh);
   gap: 6px 12px;
   margin-bottom: 4px;
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 
 .db-query-row.is-running .db-query-row__meta {
@@ -1901,7 +1901,7 @@ onMounted(refresh);
   display: block;
   overflow: hidden;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 17px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1918,7 +1918,7 @@ onMounted(refresh);
   margin: 0;
   padding: 12px 0;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 17px;
 }
 
@@ -1988,7 +1988,7 @@ onMounted(refresh);
   padding: 8px 10px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .db-session-summary__identity {
@@ -2011,7 +2011,7 @@ onMounted(refresh);
   gap: 6px;
   padding: 16px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-align: center;
 }
 
@@ -2020,7 +2020,7 @@ onMounted(refresh);
 }
 
 .db-tab__copy strong {
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 15px;
 }
 
@@ -2029,7 +2029,7 @@ onMounted(refresh);
   align-items: baseline;
   gap: 4px;
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
   line-height: 13px;
 }
 
@@ -2038,13 +2038,13 @@ onMounted(refresh);
   align-items: center;
   gap: 8px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .db-console__title > span {
   color: var(--accent);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .db-console__context {
@@ -2055,7 +2055,7 @@ onMounted(refresh);
 .db-live-label {
   gap: 5px;
   color: var(--good);
-  font-size: 11px;
+  font-size: var(--font-sm);
   white-space: nowrap;
 }
 
@@ -2066,7 +2066,7 @@ onMounted(refresh);
   flex: none;
   padding: 3px 5px;
   border-radius: var(--radius-sm);
-  font-size: 10px;
+  font-size: var(--font-xs);
   font-weight: 400;
   line-height: 13px;
 }
@@ -2119,7 +2119,7 @@ onMounted(refresh);
   display: block;
   margin-top: 2px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 16px;
   overflow-wrap: anywhere;
 }
@@ -2141,7 +2141,7 @@ onMounted(refresh);
   min-width: 0;
   padding: 6px 4px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .db-schema__list svg {
@@ -2167,7 +2167,7 @@ onMounted(refresh);
   overflow: auto;
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 17px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -2198,7 +2198,7 @@ onMounted(refresh);
 .db-schema__empty strong,
 .db-result-state strong {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 500;
 }
 
@@ -2206,7 +2206,7 @@ onMounted(refresh);
 .db-result-state small {
   max-width: 32ch;
   color: var(--ink-low);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 17px;
 }
 
@@ -2237,12 +2237,12 @@ onMounted(refresh);
   flex: none;
   color: var(--ink-low);
   font-family: var(--mono);
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 
 .db-query-editor__actions > small {
   color: var(--ink-low);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   line-height: 16px;
 }
 
@@ -2275,7 +2275,7 @@ onMounted(refresh);
 
 .db-result-count {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .db-result-state__pulse {
@@ -2299,7 +2299,7 @@ onMounted(refresh);
   min-width: 100%;
   border-collapse: collapse;
   font-family: var(--mono);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .db-result-table th,
@@ -2338,7 +2338,7 @@ onMounted(refresh);
 .db-agent-access strong {
   display: block;
   overflow: hidden;
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2355,7 +2355,7 @@ onMounted(refresh);
 .db-audit article header,
 .db-audit article small {
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 
 .db-audit article header strong {

@@ -65,7 +65,7 @@ const statusLabel = computed(() => {
   place-items: center;
   padding: 4px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
   text-align: center;
 }

@@ -143,7 +143,7 @@ void load();
 
 .settings-vpn-gate-note {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.6;
 }
 

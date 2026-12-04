@@ -251,7 +251,7 @@ async function disconnect(): Promise<void> {
 
 .connection-machine-copy strong {
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -263,7 +263,7 @@ async function disconnect(): Promise<void> {
   align-items: center;
   gap: 6px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .connection-check {

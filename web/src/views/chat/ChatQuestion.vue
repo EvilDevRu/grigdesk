@@ -652,7 +652,7 @@ function submitStructured(action: string) {
   gap: 6px;
   margin-bottom: 5px;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   overflow-wrap: anywhere;
 }
 
@@ -664,7 +664,7 @@ function submitStructured(action: string) {
   height: 18px;
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 
 .q-text {
@@ -675,7 +675,7 @@ function submitStructured(action: string) {
   min-width: 0;
   margin-bottom: 10px;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 500;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -687,7 +687,7 @@ function submitStructured(action: string) {
 
 .q-prompt {
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -695,7 +695,7 @@ function submitStructured(action: string) {
 
 .q-required {
   color: var(--bad);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 400;
 }
 
@@ -704,7 +704,7 @@ function submitStructured(action: string) {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 400;
 }
 
@@ -712,7 +712,7 @@ function submitStructured(action: string) {
 .q-rule {
   margin: 6px 0 10px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
   overflow-wrap: anywhere;
 }
@@ -734,7 +734,7 @@ function submitStructured(action: string) {
 
 .q-progress {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .q-act {

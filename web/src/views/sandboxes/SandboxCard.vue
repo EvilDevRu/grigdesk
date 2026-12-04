@@ -482,7 +482,7 @@ async function copyPath(value: string) {
   flex-wrap: wrap;
   gap: 4px 12px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -495,7 +495,7 @@ async function copyPath(value: string) {
 .sandbox-card__hint {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -511,7 +511,7 @@ async function copyPath(value: string) {
 
 .sandbox-card__port {
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .sandbox-card__tools {
@@ -545,7 +545,7 @@ async function copyPath(value: string) {
 
 .sandbox-repo__name {
   min-width: 0;
-  font-size: 12px;
+  font-size: var(--font-md);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -555,7 +555,7 @@ async function copyPath(value: string) {
   min-width: 0;
   color: var(--ink-mid);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -607,7 +607,7 @@ async function copyPath(value: string) {
   background: var(--sidebar);
   color: var(--ink);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

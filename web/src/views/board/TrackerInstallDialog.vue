@@ -612,14 +612,14 @@ onUnmounted(() => {
 }
 
 .driver-job__stage {
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 
 .driver-job__progress {
   display: flex;
   align-items: center;
   gap: 12px;
-  font-size: 12px;
+  font-size: var(--font-md);
   font-variant-numeric: tabular-nums;
 }
 
@@ -648,14 +648,14 @@ onUnmounted(() => {
 }
 
 .driver-install h3 {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 500;
 }
 
 .driver-install__note,
 .driver-source__copy small {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 
@@ -683,7 +683,7 @@ onUnmounted(() => {
 }
 
 .driver-source__title {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 500;
 }
 
@@ -698,7 +698,7 @@ onUnmounted(() => {
 .driver-job__version,
 .driver-job__status {
   color: var(--accent);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .driver-job__status[data-status='done'] {
@@ -715,7 +715,7 @@ onUnmounted(() => {
   gap: 6px;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .driver-job__details dd {
@@ -731,7 +731,7 @@ onUnmounted(() => {
   display: grid;
   gap: 8px;
   margin-top: 12px;
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .driver-steps {
@@ -752,7 +752,7 @@ onUnmounted(() => {
   align-items: center;
   gap: 7px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .driver-steps li.is-current {
@@ -787,7 +787,7 @@ onUnmounted(() => {
     justify-content: space-between;
     gap: 12px;
     color: var(--ink-mid);
-    font-size: 12px;
+    font-size: var(--font-md);
   }
 
   .driver-steps__mobile strong {

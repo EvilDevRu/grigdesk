@@ -26,7 +26,7 @@ defineProps<{ record?: PluginInstallInfo }>();
   display: grid;
   gap: 6px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.5;
 }
 

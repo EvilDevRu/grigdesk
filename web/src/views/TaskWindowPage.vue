@@ -103,7 +103,7 @@ function closeWindow(): void {
   padding-inline: 12px 4px;
   color: var(--ink-mid);
   background: var(--bg);
-  font-size: 12px;
+  font-size: var(--font-md);
   -webkit-app-region: drag;
   user-select: none;
 }

@@ -241,7 +241,7 @@ function isRunning(state: ShowcaseJob['state']): boolean {
 
 .row__title {
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-base);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -256,7 +256,7 @@ function isRunning(state: ShowcaseJob['state']): boolean {
   border-radius: var(--radius-pill);
   background: var(--ground);
   color: var(--ink-mid);
-  font-size: 10.5px;
+  font-size: var(--font-xs);
   white-space: nowrap;
 }
 
@@ -287,7 +287,7 @@ function isRunning(state: ShowcaseJob['state']): boolean {
 .row__job {
   overflow: hidden;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -299,7 +299,7 @@ function isRunning(state: ShowcaseJob['state']): boolean {
 .row__chevron {
   flex: none;
   color: var(--ink-mid);
-  font-size: 18px;
+  font-size: var(--font-3xl);
   line-height: 1;
 }
 </style>

@@ -121,7 +121,7 @@ function attach() {
 
 .stand-picker h3 {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
 }
 
@@ -132,7 +132,7 @@ function attach() {
   flex-wrap: wrap;
   margin: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   overflow-wrap: anywhere;
 }
 
@@ -147,6 +147,6 @@ function attach() {
 .stand-picker__error {
   margin: 0;
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 </style>

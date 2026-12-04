@@ -289,7 +289,7 @@ async function changeAddress(profile: MachineProfile | null): Promise<void> {
 .connections-heading p {
   margin: 0;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.7;
 }
 
@@ -303,14 +303,14 @@ async function changeAddress(profile: MachineProfile | null): Promise<void> {
 
 .machines-heading h2 {
   margin: 0;
-  font-size: 11px;
+  font-size: var(--font-sm);
   letter-spacing: 1px;
   font-weight: 600;
   text-transform: uppercase;
 }
 
 .machines-heading > span {
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .machines-list {
@@ -349,13 +349,13 @@ async function changeAddress(profile: MachineProfile | null): Promise<void> {
 }
 
 .machine-list-copy strong {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 
 .machine-list-copy > span, .machines-hint {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 1.7;
 }
 
@@ -390,7 +390,7 @@ async function changeAddress(profile: MachineProfile | null): Promise<void> {
 
 .connections-empty p, .connections-detail, .connections-local p, .connection-versions p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.8;
   color: var(--ink-mid);
   overflow-wrap: anywhere;
@@ -415,7 +415,7 @@ async function changeAddress(profile: MachineProfile | null): Promise<void> {
   margin: 0;
   text-align: center;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
   line-height: 1.7;
 }
 

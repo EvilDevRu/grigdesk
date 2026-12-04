@@ -696,13 +696,13 @@ watch(analysisFailure, async (message) => {
 .ac-model {
   margin-left: auto;
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .ac h3, .ac h4, .ac p {
   margin: 0;
 }
 .ac h3 {
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 600;
   letter-spacing: -.025em;
 }
@@ -712,7 +712,7 @@ watch(analysisFailure, async (message) => {
 }
 .ac-status, .ac-author, .ac-automatic {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .ac-status {
   display: flex;
@@ -732,7 +732,7 @@ watch(analysisFailure, async (message) => {
   border-radius: var(--radius-lg);
   background: var(--surface-2);
   color: var(--ink-mid);
-  font-size: 16px;
+  font-size: var(--font-2xl);
 }
 .ac-avatar[data-author="arbiter"] {
   background: color-mix(in srgb, var(--accent) 12%, var(--surface));
@@ -754,7 +754,7 @@ watch(analysisFailure, async (message) => {
   gap: 12px;
   padding: 0 12px 12px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .ac-source-content .ac-author {
   display: block;
@@ -772,7 +772,7 @@ watch(analysisFailure, async (message) => {
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--bad) 8%, transparent);
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .ac-decisions {
   position: sticky;
@@ -791,7 +791,7 @@ watch(analysisFailure, async (message) => {
   flex-direction: column;
   gap: 10px;
   color: var(--bad);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .ac-decision-heading {
   display: flex;
@@ -799,7 +799,7 @@ watch(analysisFailure, async (message) => {
   gap: 10px;
 }
 .ac-decision-heading h4 {
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
 }
 .ac-decision-icon {
@@ -810,11 +810,11 @@ watch(analysisFailure, async (message) => {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   color: var(--ink-mid);
-  font-size: 18px;
+  font-size: var(--font-3xl);
 }
 .ac-notice, .ac-decision-empty {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .ac-compatibility {
   display: flex;
@@ -829,7 +829,7 @@ watch(analysisFailure, async (message) => {
   border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--warn) 7%, transparent);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .ac-empty {
   display: flex;
@@ -852,13 +852,13 @@ watch(analysisFailure, async (message) => {
   font-size: 22px;
 }
 .ac-empty h4 {
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 550;
 }
 .ac-empty p {
   max-width: 47ch;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .ac-start {
   display: flex;
@@ -880,7 +880,7 @@ watch(analysisFailure, async (message) => {
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 .ac-messages li[data-author="human"] {
   align-self: flex-end;
@@ -900,7 +900,7 @@ watch(analysisFailure, async (message) => {
 }
 .ac-message-meta time, .ac-message-state {
   color: var(--ink-mid);
-  font-size: 10px;
+  font-size: var(--font-xs);
 }
 .ac-messages li[data-author="arbiter"] .ac-author {
   color: var(--accent);
@@ -912,7 +912,7 @@ watch(analysisFailure, async (message) => {
 }
 .ac-messages li[data-author="system"] {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .ac-thinking p {
   display: flex;
@@ -920,7 +920,7 @@ watch(analysisFailure, async (message) => {
   gap: 6px;
   margin-top: 5px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .ac-author {
   font-weight: 600;
@@ -939,7 +939,7 @@ watch(analysisFailure, async (message) => {
 }
 .ac-composer label, .ac-question label, .ac-history label {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .ac-proposal {
   padding: 12px;
@@ -948,13 +948,13 @@ watch(analysisFailure, async (message) => {
   background: var(--surface);
 }
 .ac-proposal h4, .ac-question h4 {
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   line-height: 1.5;
 }
 .ac-proposal p {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 .ac-question {
   padding: 16px;
@@ -969,7 +969,7 @@ watch(analysisFailure, async (message) => {
 }
 .ac-question-hint {
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 .ac-question-options {
   display: grid;
@@ -983,7 +983,7 @@ watch(analysisFailure, async (message) => {
   gap: 4px;
 }
 .ac-option-recommendation {
-  font-size: 10px;
+  font-size: var(--font-xs);
   font-weight: 600;
 }
 .ac-question-custom {
@@ -1015,7 +1015,7 @@ watch(analysisFailure, async (message) => {
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   color: var(--ink-mid);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 @media (max-width: 980px) {
   .ac-layout {

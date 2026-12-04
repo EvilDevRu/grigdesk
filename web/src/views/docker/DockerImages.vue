@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
 
 .docker-images__caption {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .docker-images__filters {
@@ -183,7 +183,7 @@ onBeforeUnmount(() => {
   margin: 0;
   padding: 28px 16px;
   color: var(--ink-mid);
-  font-size: 13px;
+  font-size: var(--font-base);
   text-align: center;
 }
 
@@ -214,7 +214,7 @@ onBeforeUnmount(() => {
 .docker-image__main strong {
   display: block;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--font-base);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -226,7 +226,7 @@ onBeforeUnmount(() => {
   margin-top: 4px;
   gap: 4px 12px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .docker-image__id {
@@ -238,7 +238,7 @@ onBeforeUnmount(() => {
   max-width: 100%;
   overflow: hidden;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -249,14 +249,14 @@ onBeforeUnmount(() => {
 
 .docker-image__size {
   font-family: var(--mono);
-  font-size: 13px;
+  font-size: var(--font-base);
   text-align: right;
   white-space: nowrap;
 }
 
 .docker-image__tag {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   text-align: right;
   white-space: nowrap;
 }

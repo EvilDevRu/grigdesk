@@ -146,7 +146,7 @@ watch(
   border: 1px solid var(--line);
   border-left: 3px solid var(--bad);
   border-radius: var(--radius-lg);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
 }
 
@@ -182,7 +182,7 @@ watch(
   padding: 0 7px;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: var(--font-sm);
   color: var(--ink-mid);
   line-height: 15px;
 }

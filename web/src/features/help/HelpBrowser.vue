@@ -351,7 +351,7 @@ watch(() => [article.value?.id, article.value?.markdown, props.fragment, props.s
   margin: 0 0 6px;
   padding: 4px 10px;
   color: var(--ink-low);
-  font-size: 11px;
+  font-size: var(--font-sm);
   font-weight: 600;
   line-height: 18px;
   letter-spacing: .04em;
@@ -361,14 +361,14 @@ watch(() => [article.value?.id, article.value?.markdown, props.fragment, props.s
   margin: 0;
   padding: 4px 10px 12px;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .help-index-footer {
   padding: 10px 18px;
   border-top: 1px solid var(--line);
   color: var(--ink-low);
-  font-size: 11px;
+  font-size: var(--font-sm);
 }
 
 .help-reading {
@@ -380,7 +380,7 @@ watch(() => [article.value?.id, article.value?.markdown, props.fragment, props.s
 
 .help-section {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
 }
 
 .help-reading-body {
@@ -408,7 +408,7 @@ watch(() => [article.value?.id, article.value?.markdown, props.fragment, props.s
   margin-inline: auto;
   overflow-wrap: anywhere;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 1.8;
 }
 
@@ -428,14 +428,14 @@ watch(() => [article.value?.id, article.value?.markdown, props.fragment, props.s
   margin: 28px 0 12px;
   padding-top: 24px;
   border-top: 1px solid var(--line);
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 600;
   line-height: 1.4;
 }
 
 .help-article :deep(h3) {
   margin: 24px 0 10px;
-  font-size: 14px;
+  font-size: var(--font-lg);
   line-height: 1.5;
 }
 
@@ -445,7 +445,7 @@ watch(() => [article.value?.id, article.value?.markdown, props.fragment, props.s
 
 .help-article :deep(h1 + p) {
   color: var(--ink-mid);
-  font-size: 14px;
+  font-size: var(--font-lg);
 }
 
 .help-article :deep(ul),

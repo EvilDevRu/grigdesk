@@ -196,7 +196,7 @@ const barWidth = (value: number | undefined) => `${Math.max(0, Math.min(100, val
   gap: 9px;
   margin: 0 0 12px;
   color: var(--ink);
-  font-size: 14px;
+  font-size: var(--font-lg);
   font-weight: 600;
   line-height: 20px;
 }
@@ -254,7 +254,7 @@ const barWidth = (value: number | undefined) => `${Math.max(0, Math.min(100, val
 .pu-name {
   min-width: 0;
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -282,7 +282,7 @@ const barWidth = (value: number | undefined) => `${Math.max(0, Math.min(100, val
 .resource-memory-hint,
 .resource-swap-disabled {
   color: var(--ink-mid);
-  font-size: 12px;
+  font-size: var(--font-md);
   line-height: 18px;
   overflow-wrap: anywhere;
 }
@@ -360,7 +360,7 @@ const barWidth = (value: number | undefined) => `${Math.max(0, Math.min(100, val
   grid-row: 1 / 3;
   align-self: center;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--font-base);
 }
 
 .resource-disk-name {
@@ -392,7 +392,7 @@ const barWidth = (value: number | undefined) => `${Math.max(0, Math.min(100, val
 }
 
 .resource-disks .pu-head b {
-  font-size: 16px;
+  font-size: var(--font-2xl);
   font-weight: 600;
   line-height: 22px;
   white-space: normal;
@@ -436,7 +436,7 @@ const barWidth = (value: number | undefined) => `${Math.max(0, Math.min(100, val
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--warn) 8%, var(--surface));
   color: var(--warn);
-  font-size: 13px;
+  font-size: var(--font-base);
   line-height: 20px;
 }
 

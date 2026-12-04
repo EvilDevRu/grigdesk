@@ -64,10 +64,10 @@ watchUsageForecast();
 .usage-forecast {
   display: flex; flex-direction: column; gap: 6px;
   padding-top: 7px; border-top: 1px solid var(--line);
-  font-size: 11px; line-height: 1.45; color: var(--ink-mid);
+  font-size: var(--font-sm); line-height: 1.45; color: var(--ink-mid);
 }
 .usage-forecast-title {
-  font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-low);
+  font-size: var(--font-xs); letter-spacing: .04em; text-transform: uppercase; color: var(--ink-low);
 }
 .usage-forecast-row { display: flex; flex-direction: column; gap: 2px; }
 .usage-forecast-head,
@@ -75,9 +75,9 @@ watchUsageForecast();
   display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline;
   gap: 2px 8px; min-width: 0; overflow-wrap: anywhere;
 }
-.usage-forecast-head { font-size: 11.5px; }
+.usage-forecast-head { font-size: var(--font-sm); }
 .usage-forecast-head b { color: var(--ink); }
-.usage-forecast-sub { font-size: 10.5px; color: var(--ink-mid); }
+.usage-forecast-sub { font-size: var(--font-xs); color: var(--ink-mid); }
 .usage-forecast-value { margin-left: auto; text-align: right; font-variant-numeric: tabular-nums; }
 .usage-forecast .is-bad { color: var(--bad); }
 .usage-forecast .is-warn { color: var(--warn); }
