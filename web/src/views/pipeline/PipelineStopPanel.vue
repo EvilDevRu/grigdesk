@@ -145,7 +145,7 @@ watch(
   background: var(--surface-2);
   border: 1px solid var(--line);
   border-left: 3px solid var(--bad);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   font-size: 12px;
   line-height: 18px;
 }
@@ -181,7 +181,7 @@ watch(
 .stop-tag {
   padding: 0 7px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 11px;
   color: var(--ink-mid);
   line-height: 15px;

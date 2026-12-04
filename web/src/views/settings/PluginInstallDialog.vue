@@ -770,7 +770,7 @@ onBeforeUnmount(() => {
   width: 1.375rem;
   height: 1.375rem;
   border: 1px solid var(--line-2);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   font-variant-numeric: tabular-nums;
 }
 [data-current='true'] .install-step-number,
@@ -932,7 +932,7 @@ onBeforeUnmount(() => {
   gap: 0.75rem;
   min-height: 2.5rem;
   padding: 0.375rem 0.5rem;
-  border-radius: 0.5rem;
+  border-radius: var(--radius-lg);
   color: var(--ink-mid);
 }
 .install-stage-list [data-state='current'] {
@@ -983,7 +983,7 @@ onBeforeUnmount(() => {
 }
 .install-package-title span {
   padding: 0.1rem 0.5rem;
-  border-radius: 0.375rem;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
   color: var(--ink-mid);
   font-family: var(--mono);

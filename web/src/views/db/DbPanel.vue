@@ -1671,7 +1671,7 @@ onMounted(refresh);
   flex: none;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--good);
 }
 
@@ -1847,7 +1847,7 @@ onMounted(refresh);
   min-width: 20px;
   height: 20px;
   padding-inline: 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink-mid);
   font-size: 10px;
@@ -2065,7 +2065,7 @@ onMounted(refresh);
 .db-untrusted-badge {
   flex: none;
   padding: 3px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-size: 10px;
   font-weight: 400;
   line-height: 13px;
@@ -2283,7 +2283,7 @@ onMounted(refresh);
   height: 14px;
   border: 2px solid var(--line);
   border-top-color: var(--accent);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   animation: db-spin 0.8s linear infinite;
 }
 

@@ -176,7 +176,7 @@ async function scan(): Promise<void> {
 .pair-machine-scan {
   padding: 24px 18px 18px;
   border: 1px solid var(--line);
-  border-radius: 16px;
+  border-radius: var(--radius-sheet);
   background: var(--sidebar);
   text-align: center;
 }
@@ -189,7 +189,7 @@ async function scan(): Promise<void> {
   height: 108px;
   margin: 0 auto 20px;
   border: 2px solid color-mix(in srgb, var(--accent) 80%, var(--line));
-  border-radius: 16px;
+  border-radius: var(--radius-sheet);
   color: var(--ink-mid);
 }
 

@@ -253,7 +253,7 @@ function isRunning(state: ShowcaseJob['state']): boolean {
   gap: 6px;
   padding: 1px 8px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--ground);
   color: var(--ink-mid);
   font-size: 10.5px;
@@ -263,7 +263,7 @@ function isRunning(state: ShowcaseJob['state']): boolean {
 .row__state i {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: currentcolor;
 }
 

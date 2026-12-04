@@ -3299,7 +3299,7 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
 /* Ты — справа, пузырь с акцентом; роль ясна по стороне, лейблы не нужны */
 .msg.user { align-self: flex-end; align-items: flex-end; max-width: min(78%, 720px); }
 .msg.user .text { display: flow-root; background: color-mix(in srgb, var(--accent) 18%, transparent);
-  padding: 9px 13px; border-radius: 14px 14px 4px 14px; }
+  padding: 9px 13px; border-radius: var(--radius-sheet) var(--radius-sheet) var(--radius-md) var(--radius-sheet); }
 /* Время запроса — внутри нижнего правого угла пузыря, как в Telegram: часы и минуты
    не спорят с текстом, полная дата доступна по наведению. */
 .m-meta {
@@ -3376,8 +3376,8 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
 .text.md :deep(a:hover) { color: color-mix(in srgb, var(--accent) 75%, white); }
 .text.md :deep(blockquote) { margin: 6px 0 8px; padding: 2px 0 2px 10px;
   border-left: 2px solid var(--line); color: var(--ink-mid); }
-.text.md :deep(code) { background: var(--surface-2); border-radius: 4px; padding: 1px 5px; font-size: 12px; }
-.text.md :deep(pre) { background: var(--ground); border: 1px solid var(--line); border-radius: 8px;
+.text.md :deep(code) { background: var(--surface-2); border-radius: var(--radius-sm); padding: 1px 5px; font-size: 12px; }
+.text.md :deep(pre) { background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius-lg);
   padding: 10px 12px; overflow-x: auto; margin: 6px 0 8px; }
 .text.md :deep(pre code) { background: none; padding: 0; }
 .text.md :deep(table) { display: block; max-width: 100%; overflow-x: auto;
@@ -3385,7 +3385,7 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
 .text.md :deep(th), .text.md :deep(td) { border: 1px solid var(--line); padding: 5px 8px; text-align: left; }
 .text.md :deep(th) { background: var(--surface-2); }
 .text.md :deep(hr) { border: 0; border-top: 1px solid var(--line); margin: 10px 0; }
-.text.md :deep(img) { display: block; max-width: min(100%, 760px); height: auto; border-radius: 8px; margin: 6px 0 8px;
+.text.md :deep(img) { display: block; max-width: min(100%, 760px); height: auto; border-radius: var(--radius-lg); margin: 6px 0 8px;
   cursor: zoom-in; }
 /* md-текст не pre-wrap (маркдаун сам управляет блоками) */
 .msg.assistant .text.md { white-space: normal; }
@@ -3405,14 +3405,14 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
    реплика: её не говорил ни агент, ни человек. Поэтому по центру, без пузыря и подписи. */
 .msg.note { align-self: center; max-width: 90%; }
 .msg.note .text { font-size: 12.5px; color: var(--ink-mid); background: var(--surface-2);
-  border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; text-align: center; }
+  border: 1px solid var(--line); border-radius: var(--radius-xl); padding: 6px 12px; text-align: center; }
 
 /* Вложения в сообщениях: картинка открывается в общем viewer-е, файл — как оригинал. */
 .m-delivery { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px;
   font-size: 12px; color: var(--ink-mid); margin-bottom: 4px; }
 .m-atts { display: flex; gap: 8px; flex-wrap: wrap; }
 .msg.user .m-atts { justify-content: flex-end; }
-.m-file { font-size: 12.5px; color: var(--ink-mid); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; display: inline-block; }
+.m-file { font-size: 12.5px; color: var(--ink-mid); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 6px 10px; display: inline-block; }
 .m-atts a { text-decoration: none; }
 
 /* Единая подложка отделяет всю панель ввода от ленты без вложенной карточки.
@@ -3427,8 +3427,8 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
 .cs-input:focus-within { border-top-color: var(--line-2); }
 /* Чипы вложений до отправки */
 .pend { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
-.chip { display: flex; align-items: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 4px 6px; }
-.chip img { width: 30px; height: 30px; object-fit: cover; border-radius: 5px; }
+.chip { display: flex; align-items: center; gap: 6px; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 4px 6px; }
+.chip img { width: 30px; height: 30px; object-fit: cover; border-radius: var(--radius-sm); }
 .chip .nm {
   display: inline-block;
   font-size: 11.5px;
@@ -3443,20 +3443,20 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
 .speech-interim { margin-bottom: 6px; font-style: italic; }
 .speech-note { margin-top: 6px; }
 .speech-prompt { display: grid; gap: 9px; margin-bottom: 8px; padding: 11px 12px; border: 1px solid var(--line-2);
-  border-radius: 11px; background: color-mix(in srgb, var(--accent) 8%, var(--surface)); font-size: 13px; }
+  border-radius: var(--radius); background: color-mix(in srgb, var(--accent) 8%, var(--surface)); font-size: 13px; }
 .speech-prompt p { margin: 3px 0 0; color: var(--ink-mid); line-height: 1.4; }
 .speech-actions { display: flex; flex-wrap: wrap; gap: 7px; }
 
 /* Меню команд и навыков: якорится над композером */
 .cs-input .col { position: relative; }
 .cmd-menu { position: absolute; bottom: calc(100% + 8px); left: 0; right: 0; z-index: 6;
-  background: var(--surface); border: 1px solid var(--line-2); border-radius: 12px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line-2); border-radius: var(--radius); overflow: hidden;
   max-height: min(440px, 55vh); overflow-y: auto;
   box-shadow: 0 10px 30px rgba(0, 0, 0, .45); }
 .cmd-head { display: flex; align-items: center; gap: 7px; padding: 7px 14px 4px; font-size: 11px;
   text-transform: uppercase; letter-spacing: .06em; color: var(--ink-mid); border-top: 1px solid var(--line); }
 .cmd-head:first-child { border-top: none; }
-.cmd-head .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; }
+.cmd-head .dot { width: 8px; height: 8px; border-radius: var(--radius-round); flex: none; }
 .c-cmd { font-family: var(--mono, monospace); font-size: 13px; color: var(--accent); flex: none; }
 .c-desc { font-size: 12.5px; color: var(--ink-mid); }
 .c-hint { margin-left: auto; font-size: 11px; color: var(--ink-mid); flex: none; }
@@ -3465,7 +3465,7 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
 .cs { position: relative; }
 .drop-overlay { position: absolute; inset: 0; z-index: 5; background: color-mix(in srgb, var(--ground) 65%, transparent);
   display: grid; place-items: center; pointer-events: none; }
-.drop-box { border: 2px dashed var(--accent); border-radius: 14px; padding: 18px 28px; font-size: 14px;
+.drop-box { border: 2px dashed var(--accent); border-radius: var(--radius-sheet); padding: 18px 28px; font-size: 14px;
   color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
 
 /* Ввод и действия лежат на общей поверхности нижней панели без отдельной карточки.
@@ -3500,7 +3500,7 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
   display: grid; place-items: center; cursor: row-resize; touch-action: none; outline: none; }
 /* Ручка ярче и толще, чем у дока: она лежит поверх уже нарисованной границы блока,
    и `--line-2` на `--line` неотличим (проверено замером пикселей). */
-.cs-resize span { width: 46px; height: 3px; border-radius: 999px;
+.cs-resize span { width: 46px; height: 3px; border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--ink-mid) 42%, transparent); transition: background .12s; }
 .cs-resize:hover span, .cs-resize:focus-visible span { background: var(--accent); }
 

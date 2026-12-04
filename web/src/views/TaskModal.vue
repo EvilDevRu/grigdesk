@@ -4106,7 +4106,7 @@ onUnmounted(() => {
 .tag {
   max-width: 100%;
   padding: 3px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink);
   font-size: 11px;
@@ -4127,7 +4127,7 @@ onUnmounted(() => {
 .task-avatar {
   width: 20px;
   height: 20px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   object-fit: cover;
   align-self: center;
 }
@@ -4459,7 +4459,7 @@ onUnmounted(() => {
    ссылка из чужого чата раздвинула бы модалку (та же грабля, что была в чате).
    Ветка скроллится внутри себя: переписка не должна вытеснять описание. */
 .tg { flex: none; min-width: 0; max-height: 360px; overflow-y: auto;
-  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-xl);
   padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
 .tgitem { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .tgfail { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
@@ -4520,7 +4520,7 @@ onUnmounted(() => {
   margin: 4px 0 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
 }
 .triage-metric {
@@ -4572,7 +4572,7 @@ onUnmounted(() => {
   justify-content: center;
   gap: 10px;
   padding: 28px 12px;
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: var(--surface);
 }
 .triage-progress-state,
@@ -4719,7 +4719,7 @@ onUnmounted(() => {
   place-items: center;
   width: 22px;
   height: 22px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink-mid);
   font-family: var(--mono);
@@ -4843,8 +4843,8 @@ onUnmounted(() => {
 }
 .attrow { display: flex; gap: 8px; flex-wrap: wrap; width: 100%; }
 .attchip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line);
-  border-radius: 8px; padding: 3px 8px 3px 3px; background: var(--surface-2); font-size: 12px; }
-.attchip img { width: 26px; height: 26px; object-fit: cover; border-radius: 5px; }
+  border-radius: var(--radius-lg); padding: 3px 8px 3px 3px; background: var(--surface-2); font-size: 12px; }
+.attchip img { width: 26px; height: 26px; object-fit: cover; border-radius: var(--radius-sm); }
 .attname { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-mid); }
 /* ── Таб комментариев ── */
 .comtab {
@@ -4884,15 +4884,15 @@ onUnmounted(() => {
 .comtime { color: var(--ink-mid); font-size: 11.5px; }
 .comtext { margin-top: 4px; font-size: 13.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .comatts { margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; }
-.comatt { font-size: 12px; color: var(--ink-mid); border: 1px dashed var(--line); border-radius: 7px; padding: 2px 8px; }
+.comatt { font-size: 12px; color: var(--ink-mid); border: 1px dashed var(--line); border-radius: var(--radius-lg); padding: 2px 8px; }
 .tnote { font-size: 13px; color: var(--ink); line-height: 1.55; max-height: 360px; overflow-y: auto;
   border-top: 1px solid var(--line); padding-top: 8px; }
 .tnote :deep(h3), .tnote :deep(h4), .tnote :deep(h5), .tnote :deep(h6) { margin: 10px 0 4px; font-size: 13px; color: var(--ink); }
 .tnote :deep(p) { margin: 4px 0; }
 .tnote :deep(ul) { margin: 4px 0; padding-left: 18px; }
 .tnote :deep(code) { font-family: var(--mono, monospace); font-size: 12px; background: var(--surface-2);
-  border-radius: 4px; padding: 1px 4px; }
-.tnote :deep(pre) { background: var(--surface-2); border-radius: 8px; padding: 8px 10px; overflow-x: auto; }
+  border-radius: var(--radius-sm); padding: 1px 4px; }
+.tnote :deep(pre) { background: var(--surface-2); border-radius: var(--radius-lg); padding: 8px 10px; overflow-x: auto; }
 .tmeta {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -4988,7 +4988,7 @@ onUnmounted(() => {
   display: flex; flex-direction: column; gap: 8px; max-height: min(560px, 62dvh);
   margin: 0; padding: 14px 16px 16px; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-gutter: stable; border: 1px solid var(--line-2); border-bottom-color: var(--line);
-  border-radius: 12px 12px 0 0; background: var(--surface-2); box-shadow: 0 -18px 48px #0009; }
+  border-radius: var(--radius) var(--radius) 0 0; background: var(--surface-2); box-shadow: 0 -18px 48px #0009; }
 .lrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .llbl { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-mid); }
 .lopt { text-transform: none; letter-spacing: 0; }
@@ -4999,7 +4999,7 @@ onUnmounted(() => {
 /* Основание рекомендации — отдельной строкой: в ряд с селектом оно не влезает. */
 .lreason { flex-basis: 100%; }
 .lsummary { display: grid; gap: 5px; padding: 8px 10px; border: 1px solid var(--line);
-  border-radius: 9px; background: var(--ground); }
+  border-radius: var(--control-radius); background: var(--ground); }
 .lsummary-row { display: grid; grid-template-columns: minmax(90px, auto) 1fr; gap: 10px;
   align-items: baseline; font-size: 12.5px; }
 .lsummary-row > span { color: var(--ink-mid); }
@@ -5007,10 +5007,10 @@ onUnmounted(() => {
 .lshipwarn { margin: 2px 0 0; padding-top: 6px; border-top: 1px solid var(--line);
   color: var(--warn); font-size: 11.5px; line-height: 1.4; }
 .lnote { margin: 0; font-size: 11.5px; color: var(--ink-mid); line-height: 1.45; }
-.lscope-skip { border: 1px dashed var(--line); border-radius: 9px; padding: 6px 10px; }
+.lscope-skip { border: 1px dashed var(--line); border-radius: var(--control-radius); padding: 6px 10px; }
 .lscope-skip-title { font-weight: 600; }
 .lscope-skip ul { margin: 4px 0; padding-left: 18px; }
-.ladvanced { margin-top: 2px; border: 1px dashed var(--line); border-radius: 9px; padding: 7px 10px; }
+.ladvanced { margin-top: 2px; border: 1px dashed var(--line); border-radius: var(--control-radius); padding: 7px 10px; }
 .ladvanced summary { color: var(--ink-mid); font-size: 12px; cursor: pointer; user-select: none; }
 .ladvanced[open] summary { margin-bottom: 9px; }
 .ladvanced-body { display: flex; flex-direction: column; gap: 7px; }
@@ -5180,7 +5180,7 @@ onUnmounted(() => {
   .lform {
     max-height: 60dvh;
     padding: 12px 12px 14px;
-    border-radius: 10px 10px 0 0;
+    border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   }
   .lrow {
     align-items: stretch;

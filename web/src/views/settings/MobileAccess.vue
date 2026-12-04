@@ -583,7 +583,7 @@ onUnmounted(() => {
   gap: 0.4rem;
   padding: 0.2rem 0.5rem;
   border: 1px solid var(--line-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   color: var(--ink-mid);
   font-size: 0.75rem;
   line-height: 1.4;
@@ -604,7 +604,7 @@ onUnmounted(() => {
   width: 0.375rem;
   height: 0.375rem;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: currentColor;
 }
 .mobile-address {
@@ -644,7 +644,7 @@ onUnmounted(() => {
 .mobile-skeleton-line,
 .mobile-skeleton-button {
   display: block;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface-2);
 }
 .mobile-skeleton-line {

@@ -316,7 +316,7 @@ async function changeAddress(profile: MachineProfile | null): Promise<void> {
 .machines-list {
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius-sheet);
   background: var(--sidebar);
 }
 
@@ -336,7 +336,7 @@ async function changeAddress(profile: MachineProfile | null): Promise<void> {
   flex: none;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--ink-mid);
 }
@@ -374,7 +374,7 @@ async function changeAddress(profile: MachineProfile | null): Promise<void> {
 .connections-empty-icon {
   width: 64px;
   height: 64px;
-  border-radius: 18px;
+  border-radius: var(--radius-sheet);
 }
 
 .connections-empty-icon svg {

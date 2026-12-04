@@ -222,7 +222,7 @@ async function disconnect(): Promise<void> {
   right: -3px;
   bottom: -2px;
   padding: 2px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--topbar);
 }
 
@@ -237,7 +237,7 @@ async function disconnect(): Promise<void> {
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 7px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
   color: var(--ink-mid);
 }

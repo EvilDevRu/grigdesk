@@ -73,7 +73,7 @@ function requestPreview(): void {
 </script>
 
 <style scoped>
-.route-prompt-preview { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.route-prompt-preview { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px; }
 .route-prompt-preview label { display: grid; gap: 6px; }
 .route-prompt-preview pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere;
   background: var(--surface-2); padding: 10px; }

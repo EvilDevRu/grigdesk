@@ -1012,7 +1012,7 @@ onBeforeUnmount(() => {
   flex: none;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--idle);
 }
 

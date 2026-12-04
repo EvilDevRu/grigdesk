@@ -705,7 +705,7 @@ function seekTo(startMs: number): void {
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 
@@ -744,7 +744,7 @@ function seekTo(startMs: number): void {
 .film__analysis {
   padding: 32px 20px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 .film__analysis-head {
@@ -798,7 +798,7 @@ function seekTo(startMs: number): void {
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 

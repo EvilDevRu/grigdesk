@@ -242,7 +242,7 @@ onBeforeUnmount(() => {
 .patch-file { border-bottom: 1px solid var(--line); }
 .patch-file-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 12px;
   position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: left; }
-.patch-status { flex: none; width: 18px; height: 18px; border-radius: 5px;
+.patch-status { flex: none; width: 18px; height: 18px; border-radius: var(--radius-sm);
   font-weight: 700; line-height: 18px; text-align: center; }
 .patch-status.A, .patch-count .add { color: var(--good); }
 .patch-status.A { background: color-mix(in srgb, var(--good) 12%, transparent); }

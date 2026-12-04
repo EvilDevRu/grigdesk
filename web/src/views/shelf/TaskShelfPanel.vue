@@ -645,7 +645,7 @@ defineExpose({
   min-width: 20px;
   height: 20px;
   padding-inline: 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink-mid);
   font-size: 10px;

@@ -966,7 +966,7 @@ function onNodeActivate(
 .graph-stop { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: baseline;
   gap: 4px 10px; margin: 2px 0 8px; padding: 8px 11px; color: var(--bad);
   background: color-mix(in srgb, var(--bad) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--bad) 38%, transparent); border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--bad) 38%, transparent); border-radius: var(--radius-lg);
   font-size: 12px; line-height: 1.35; }
 .graph-stop-stage { font-weight: 700; white-space: nowrap; }
 .graph-stop strong { font-weight: 650; }

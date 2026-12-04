@@ -1784,6 +1784,7 @@
       "web/scripts/check-code-readability.mjs",
       "web/scripts/check-i18n.mjs",
       "web/scripts/check-native-titles.mjs",
+      "web/scripts/check-radius-scale.mjs",
       "web/scripts/check-routes-editor.mjs",
       "web/scripts/check-tooltips-browser.mjs",
       "web/scripts/check-ui-boundary.mjs",

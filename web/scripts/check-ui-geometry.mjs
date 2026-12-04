@@ -313,7 +313,13 @@ const BASE_GEOMETRY_AUDIT = `(() => {
   const expectedHeight = touch ? 44 : 36;
   const toolbarHeight = touch ? 44 : 28;
   const dockHeight = touch ? 44 : 30;
-  const expectedRadius = parseFloat(rootStyle.getPropertyValue('--control-radius'));
+  // --control-radius может быть calc-производной шкалы, поэтому числовое значение
+  // снимается с пробного элемента: computed style подставляет var и возвращает px.
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;visibility:hidden;border-radius:var(--control-radius);';
+  document.body.appendChild(probe);
+  const expectedRadius = parseFloat(getComputedStyle(probe).borderTopLeftRadius);
+  probe.remove();
   const describe = (element) => {
     const marker = [...element.attributes]
       .find((attribute) => attribute.name.startsWith('data-geometry'));

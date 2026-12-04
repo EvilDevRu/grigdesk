@@ -340,7 +340,7 @@ onBeforeUnmount(() => {
    означает, что о возможности тянуть человек не узнает вовсе. Токен ярче и полоска
    толще, чем у них (там `--line-2`, 2px): здесь ручка лежит ПОВЕРХ уже нарисованной
    границы, а `--line-2` на `--line` — почти та же краска (замер: разницы нет вовсе). */
-.lsplit span { width: 3px; height: 46px; border-radius: 999px;
+.lsplit span { width: 3px; height: 46px; border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--ink-mid) 42%, transparent); transition: background .12s; }
 .lsplit:hover span, .lsplit:focus-visible span { background: var(--accent); }
 

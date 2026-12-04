@@ -1390,7 +1390,7 @@ onBeforeUnmount(() => {
 .channel-label,
 .decision {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
   font-size: 12px;
 }

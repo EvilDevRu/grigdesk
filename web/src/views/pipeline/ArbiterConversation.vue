@@ -729,7 +729,7 @@ watch(analysisFailure, async (message) => {
   flex: none;
   width: 28px;
   height: 28px;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
   color: var(--ink-mid);
   font-size: 16px;
@@ -826,7 +826,7 @@ watch(analysisFailure, async (message) => {
 }
 .ac-consequences {
   padding: 10px 12px;
-  border-radius: 7px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--warn) 7%, transparent);
   color: var(--ink-mid);
   font-size: 11px;
@@ -907,7 +907,7 @@ watch(analysisFailure, async (message) => {
 }
 .ac-messages li[data-author="human"] .ac-message-body {
   padding: 8px 12px;
-  border-radius: 10px 2px 10px 10px;
+  border-radius: var(--radius-xl) 2px var(--radius-xl) var(--radius-xl);
   background: var(--surface-2);
 }
 .ac-messages li[data-author="system"] {

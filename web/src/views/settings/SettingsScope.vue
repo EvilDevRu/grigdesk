@@ -26,7 +26,7 @@ withDefaults(defineProps<{ scope?: string }>(), { scope: undefined });
   flex: none;
   padding: 0 8px;
   border: 1px solid var(--line-2);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--ink-mid);
   font-size: 11px;
   font-weight: 500;

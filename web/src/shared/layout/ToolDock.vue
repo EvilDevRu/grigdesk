@@ -208,7 +208,7 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
 }
 .dock-resizer { position: absolute; z-index: 2; left: -5px; top: 0; bottom: 0; width: 10px;
   display: grid; place-items: center; cursor: col-resize; touch-action: none; outline: none; }
-.dock-resizer span { width: 2px; height: 46px; border-radius: 999px; background: var(--line-2); }
+.dock-resizer span { width: 2px; height: 46px; border-radius: var(--radius-pill); background: var(--line-2); }
 .dock-resizer:hover span, .dock-resizer:focus-visible span { background: var(--accent); }
 
 /* Синхронный каркас Code живёт в базовом chunk и занимает финальную геометрию,
@@ -239,7 +239,7 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
   flex: 1; min-width: 0; min-height: 0; display: grid;
   grid-template-columns: 44px minmax(0, min(var(--code-loading-nav-width, 320px), 42%)) 8px minmax(0, 1fr);
   overflow: hidden;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); user-select: none;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); user-select: none;
 }
 :deep(.code-loading-layout.compact) {
   grid-template-rows: minmax(0, 1fr); border: 0; border-radius: 0;
@@ -248,21 +248,21 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
   grid-column: 1; grid-row: 1; display: flex; flex-direction: column; gap: 2px; align-items: center;
   padding: 8px 0; background: var(--sidebar); border-right: 1px solid var(--line);
 }
-:deep(.code-loading-rail span) { width: 34px; height: 34px; border-radius: 8px; background: var(--surface-2); }
+:deep(.code-loading-rail span) { width: 34px; height: 34px; border-radius: var(--radius-lg); background: var(--surface-2); }
 :deep(.code-loading-panel) { min-width: 0; min-height: 0; background: var(--sidebar); border-right: 1px solid var(--line); }
 :deep(.code-loading-tree) { display: flex; flex-direction: column; gap: 11px; padding: 15px 17px; }
-:deep(.code-loading-tree span) { height: 8px; border-radius: 999px; background: var(--line); opacity: .78; }
+:deep(.code-loading-tree span) { height: 8px; border-radius: var(--radius-pill); background: var(--line); opacity: .78; }
 :deep(.code-loading-split) {
   grid-column: 3; grid-row: 1; display: grid; place-items: center;
   background: var(--sidebar); border-right: 1px solid var(--line);
 }
-:deep(.code-loading-split span) { width: 2px; height: 34px; border-radius: 999px; background: var(--line-2); }
+:deep(.code-loading-split span) { width: 2px; height: 34px; border-radius: var(--radius-pill); background: var(--line-2); }
 :deep(.code-loading-editor) { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 :deep(.code-loading-editor-head) {
   min-height: 37px; display: flex; align-items: center; padding: 7px 12px;
   border-bottom: 1px solid var(--line); background: var(--topbar);
 }
-:deep(.code-loading-editor-head span) { width: min(42%, 260px); height: 8px; border-radius: 999px; background: var(--line); }
+:deep(.code-loading-editor-head span) { width: min(42%, 260px); height: 8px; border-radius: var(--radius-pill); background: var(--line); }
 :deep(.code-loading-editor-body) {
   flex: 1; min-height: 0; display: grid; place-items: center; background: #0a0c10;
   color: var(--ink-mid); font-size: 12px;

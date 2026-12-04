@@ -42,7 +42,7 @@ const statusLabel = computed(() => {
   aspect-ratio: 11 / 8;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   cursor: zoom-in;
 }
 .attachment-thumbnail img,

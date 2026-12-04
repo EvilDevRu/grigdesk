@@ -1309,7 +1309,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 /* Точка обновления привязана к рисунку, а не к большой площадке нажатия.
    Обёртка сохраняет это положение при изменении размера и пропорций логотипа. */
 .prov-mark { position: relative; display: inline-flex; }
-.updot { position: absolute; top: -2px; right: -3px; width: 6px; height: 6px; border-radius: 50%;
+.updot { position: absolute; top: -2px; right: -3px; width: 6px; height: 6px; border-radius: var(--radius-round);
   background: var(--warn, #e0a33a); box-shadow: 0 0 0 2px var(--surface); }
 /* Шапка всплывашки: короткое имя слева, точка обновления — справа. */
 .ptip-name { color: var(--ink); font-weight: 600; }
@@ -1318,7 +1318,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
    слева тянется, а расстояние между индикатором и шестерёнкой не зависит от длины имени. */
 .ptip-actions { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; }
 /* Та же точка, что и в плашке настроек: обновление ручное, поэтому это индикатор. */
-.ptip-upd { flex: none; width: 7px; height: 7px; border-radius: 50%;
+.ptip-upd { flex: none; width: 7px; height: 7px; border-radius: var(--radius-round);
   background: var(--warn, #e0a33a); }
 /* Ссылка на состояние вендора идёт за текстом одной строкой, а не отдельным блоком.
    Цвет нейтральный: тревожный тон блока — про НАШУ беду с лимитами, а слова вендора о
@@ -1352,7 +1352,7 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 .pu-name { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
 .pu-new {
   flex: none;
-  padding: 0 5px; border-radius: 999px;
+  padding: 0 5px; border-radius: var(--radius-pill);
   font-size: 9.5px; line-height: 14px; letter-spacing: .02em;
   color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent);
 }

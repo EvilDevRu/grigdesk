@@ -712,7 +712,7 @@ onBeforeUnmount(resetPreview);
 .voice__capabilities span {
   padding: 3px 7px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--ink-mid);
   font-size: 10.5px;
 }
@@ -794,7 +794,7 @@ onBeforeUnmount(resetPreview);
   margin: 0;
   padding: 8px 11px;
   border: 1px solid color-mix(in srgb, var(--bad) 42%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--bad) 6%, var(--surface));
   color: var(--ink-mid);
   font-size: 12px;
@@ -855,7 +855,7 @@ onBeforeUnmount(resetPreview);
   min-width: 0;
   padding: 10px 11px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: var(--radius);
   background: color-mix(in srgb, var(--ground) 58%, transparent);
 }
 
@@ -863,7 +863,7 @@ onBeforeUnmount(resetPreview);
   width: 8px;
   height: 8px;
   margin-top: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--ink-mid);
 }
 
@@ -930,7 +930,7 @@ onBeforeUnmount(resetPreview);
   flex-wrap: wrap;
   padding: 10px 12px;
   border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
   font-size: 13px;
 }
@@ -953,7 +953,7 @@ onBeforeUnmount(resetPreview);
   gap: 10px;
   padding: 10px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: var(--radius);
   background: color-mix(in srgb, var(--ground) 58%, transparent);
 }
 
@@ -963,7 +963,7 @@ onBeforeUnmount(resetPreview);
   height: 34px;
   place-items: center;
   border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--accent) 9%, var(--surface-2));
   color: var(--accent);
   font-size: 13px;
@@ -994,7 +994,7 @@ onBeforeUnmount(resetPreview);
 .voice__package-done i {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: currentcolor;
 }
 

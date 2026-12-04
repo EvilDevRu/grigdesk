@@ -158,7 +158,7 @@ onBeforeUnmount(() => clearInterval(clock));
 .machine-connection {
   padding: 18px;
   border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--line));
-  border-radius: 16px;
+  border-radius: var(--radius-sheet);
   background: color-mix(in srgb, var(--accent) 7%, var(--ground));
 }
 
@@ -198,7 +198,7 @@ onBeforeUnmount(() => clearInterval(clock));
   flex: none;
   width: 44px;
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--ink-mid);
 }
@@ -253,7 +253,7 @@ onBeforeUnmount(() => clearInterval(clock));
   margin: 24px 0 20px;
   padding: 18px;
   border: 1px solid color-mix(in srgb, var(--warn) 38%, var(--line));
-  border-radius: 14px;
+  border-radius: var(--radius-sheet);
   background: color-mix(in srgb, var(--warn) 8%, var(--ground));
   color: var(--warn);
 }

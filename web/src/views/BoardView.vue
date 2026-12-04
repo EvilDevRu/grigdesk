@@ -125,7 +125,7 @@
 
       <div class="cols" :class="{ solo: !(showRelated && relatedCount) }">
         <!-- Мои задачи — основной блок -->
-        <section :id="`${boardPagesId}-panel-mine`" class="col primary"
+        <section :id="`${boardPagesId}-panel-mine`" class="ui-card col primary"
                  :role="phoneBoard && phonePages.length > 1 ? 'tabpanel' : undefined"
                  :aria-labelledby="phoneBoard && phonePages.length > 1 ? `${boardPagesId}-tab-mine` : undefined"
                  :inert="phoneBoard && activeBoardPage !== 'mine' ? true : undefined">
@@ -401,7 +401,7 @@
 
         <!-- На телефоне пустой контроль сохраняет ширину вкладок и положение остальных страниц. -->
         <section v-if="showRelated && (phoneBoard || relatedCount)"
-                 :id="`${boardPagesId}-panel-related`" class="col secondary"
+                 :id="`${boardPagesId}-panel-related`" class="ui-card col secondary"
                  :role="phoneBoard && phonePages.length > 1 ? 'tabpanel' : undefined"
                  :aria-labelledby="phoneBoard && phonePages.length > 1 ? `${boardPagesId}-tab-related` : undefined"
                  :inert="phoneBoard && activeBoardPage !== 'related' ? true : undefined">
@@ -1106,7 +1106,7 @@ onUnmounted(() => {
 .tile { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 12px 16px; display: flex; flex-direction: column; gap: 7px; }
 .thead { min-height: 36px; display: flex; align-items: center; gap: 9px; }
-.tico { width: 27px; height: 27px; border-radius: 8px; display: grid; place-items: center; flex: none; }
+.tico { width: 27px; height: 27px; border-radius: var(--radius-lg); display: grid; place-items: center; flex: none; }
 .tico svg { width: 15px; height: 15px; }
 .t-accent .tico { color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); }
 .t-good .tico { color: var(--good); background: color-mix(in srgb, var(--good) 15%, transparent); }
@@ -1131,8 +1131,8 @@ onUnmounted(() => {
   font-size: 10.5px; line-height: 1.1;
 }
 .month-completed strong { color: var(--good); font-size: 16px; font-weight: 700; }
-.bar { height: 7px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
-.bar .fill { display: block; height: 100%; background: var(--good); border-radius: 999px; transition: width .3s; }
+.bar { height: 7px; background: var(--surface-2); border-radius: var(--radius-pill); overflow: hidden; }
+.bar .fill { display: block; height: 100%; background: var(--good); border-radius: var(--radius-pill); transition: width .3s; }
 .bar .fill.over { background: linear-gradient(90deg, var(--good), var(--accent)); }
 .mfoot { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; }
 .mfoot .over { color: var(--good); font-weight: 600; }
@@ -1164,7 +1164,7 @@ onUnmounted(() => {
   display: grid;
   place-items: center;
   flex: none;
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--good) 13%, transparent);
   color: var(--good);
 }
@@ -1179,7 +1179,7 @@ onUnmounted(() => {
   width: 8px;
   height: 8px;
   border: 2px solid var(--surface);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--good);
   animation: active-timer-pulse 1.6s ease-in-out infinite;
 }
@@ -1212,7 +1212,7 @@ onUnmounted(() => {
   place-items: center;
   flex: none;
   box-sizing: border-box;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--good) 15%, transparent);
   color: var(--good);
   font-size: 11.5px;
@@ -1251,7 +1251,7 @@ onUnmounted(() => {
   width: 6px;
   height: 6px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--good);
   box-shadow: 0 0 6px color-mix(in srgb, var(--good) 65%, transparent);
 }
@@ -1301,15 +1301,12 @@ onUnmounted(() => {
 /* Основной блок «Мои задачи» — в карточке, чтобы визуально доминировал */
 .col.primary {
   flex: 2 1 720px; container: board-primary / inline-size;
-  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px;
+  padding: 18px;
 }
 .col.secondary {
   flex: 1 1 280px;
   gap: 14px;
   padding: 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
 }
 .related-heading { min-height: var(--control-height); }
 .related-heading svg {
@@ -1361,7 +1358,7 @@ onUnmounted(() => {
   font-variant-numeric: tabular-nums;
   color: var(--ink-mid);
   background: var(--surface-2);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   padding: 2px 7px;
   white-space: nowrap;
 }
@@ -1373,7 +1370,7 @@ onUnmounted(() => {
 }
 .filter-count {
   min-width: 18px; height: 18px; display: inline-grid; place-items: center; padding: 0 4px;
-  border-radius: 999px; background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-radius: var(--radius-pill); background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--accent); font-size: 10px; font-weight: 700; line-height: 1;
 }
 .filterbar {
@@ -1409,7 +1406,7 @@ onUnmounted(() => {
 }
 .batch-count {
   min-width: 20px; height: 20px; display: inline-grid; place-items: center; box-sizing: border-box;
-  border-radius: 999px; background: color-mix(in srgb, #000 18%, transparent); padding: 0 5px;
+  border-radius: var(--radius-pill); background: color-mix(in srgb, #000 18%, transparent); padding: 0 5px;
   font-size: 10px; line-height: 1;
 }
 .search {
@@ -1422,7 +1419,7 @@ onUnmounted(() => {
 .faverror {
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   margin: 2px 0 4px; padding: 7px 10px; border: 1px solid color-mix(in srgb, var(--bad) 45%, var(--line));
-  border-radius: 8px; color: var(--bad); font-size: 12px;
+  border-radius: var(--radius-lg); color: var(--bad); font-size: 12px;
 }
 .tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .scroller {
@@ -1485,7 +1482,7 @@ onUnmounted(() => {
 .task-state.overdue { color: var(--bad); }
 .shelf-mark { color: var(--warn); }
 .task-triage { min-width: 0; }
-.tstat { width: 8px; height: 8px; border-radius: 50%; flex: none; box-shadow: 0 0 6px color-mix(in srgb, currentColor 0%, transparent); }
+.tstat { width: 8px; height: 8px; border-radius: var(--radius-round); flex: none; box-shadow: 0 0 6px color-mix(in srgb, currentColor 0%, transparent); }
 .tstat.on-shelf { outline: 1px solid var(--warn); outline-offset: 3px; }
 /* Задача на конвейере: точка чуть крупнее и «дышит» — видно с первого взгляда */
 .tstat.conv { width: 9px; height: 9px; animation: convpulse 2s ease-in-out infinite; }
@@ -1495,7 +1492,7 @@ onUnmounted(() => {
    человек приходит сюда именно с неё, и цвет должен совпасть. */
 .newbadge {
   flex: none; font-size: 11px; font-weight: 500; line-height: 1.5;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); padding: 1px 6px;
 }
 .ttime {

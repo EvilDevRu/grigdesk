@@ -84,7 +84,7 @@ function metricLabel(title: TrackerLabel, item: TrackerWidgetValue): string {
 .tracker-widgets { min-width: 0; }
 .stats, .charts-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .stats h3 { grid-column: 1 / -1; }
-.tile { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.tile { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius-lg); }
 .tval { display: block; font-size: 1.5rem; }
 @media (max-width: 400px) {
   .stats, .charts-grid { grid-template-columns: minmax(0, 1fr); }

@@ -347,7 +347,7 @@ onBeforeUnmount(() => {
 
 .document-body :deep(code) {
   padding: 2px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   font: .87em var(--mono);
 }
@@ -358,7 +358,7 @@ onBeforeUnmount(() => {
   padding: 16px;
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--ground);
   line-height: 1.65;
 }
@@ -372,7 +372,7 @@ onBeforeUnmount(() => {
 .document-body :deep(img) {
   max-width: 100%;
   height: auto;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 .document-body :deep(table) {
@@ -382,7 +382,7 @@ onBeforeUnmount(() => {
   margin: 20px 0;
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   border-collapse: separate;
   border-spacing: 0;
   font-size: 12px;

@@ -139,6 +139,6 @@ const tripoPaths = [
 
 <style scoped>
 svg { display: block; flex: none; }
-.fb { display: inline-grid; place-items: center; border-radius: 50%; border: 1.5px solid currentColor;
+.fb { display: inline-grid; place-items: center; border-radius: var(--radius-round); border: 1.5px solid currentColor;
   font-weight: 700; line-height: 1; }
 </style>

@@ -344,7 +344,7 @@ function mcpState(server: McpServer): McpState {
   flex: none;
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--ink-mid);
 }
 
@@ -358,7 +358,7 @@ function mcpState(server: McpServer): McpState {
 }
 
 .mcpdot.warn {
-  background: var(--warn, #e0a33a);
+  background: var(--warn);
 }
 
 /* Аккаунтный коннектор: локальной проверки нет, поэтому и цвета тревоги нет. */
@@ -391,7 +391,7 @@ function mcpState(server: McpServer): McpState {
 }
 
 .mcpst.warn {
-  color: var(--warn, #e0a33a);
+  color: var(--warn);
 }
 
 .mcpst.idle {

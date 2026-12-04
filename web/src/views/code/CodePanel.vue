@@ -7750,7 +7750,7 @@ onBeforeUnmount(() => {
 .lay { flex: 1; min-width: 0; min-height: 0; display: grid;
   grid-template-columns: var(--code-rail-width, 44px) minmax(0, min(var(--code-nav-width, 320px), 42%))
     8px minmax(0, 1fr);
-  border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+  border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; background: var(--surface); }
 
 /* В доке и на route дерево остаётся слева, как на полной странице.
    Верхняя граница clamp не отдаёт навигатору больше 42% узкой рабочей области. */
@@ -7773,10 +7773,10 @@ onBeforeUnmount(() => {
 .lay.code-narrow.narrow-navigator .editorwrap { display: none; }
 .lay.code-narrow.narrow-editor .panel { display: none; }
 .code-loading { user-select: none; }
-.loading-rail-item { width: 34px; height: 34px; border-radius: 8px; background: var(--surface-2); }
+.loading-rail-item { width: 34px; height: 34px; border-radius: var(--radius-lg); background: var(--surface-2); }
 .loading-panel { gap: 0; }
 .loading-editor .ehead { min-height: var(--code-toolbar-height); }
-.loading-path { width: min(42%, 260px); height: 8px; border-radius: 999px; background: var(--line); }
+.loading-path { width: min(42%, 260px); height: 8px; border-radius: var(--radius-pill); background: var(--line); }
 .loading-editor .ebody { display: grid; place-items: center; background: #0a0c10; }
 .loading-status { color: var(--ink-mid); font-size: 12px; }
 .loading-split { pointer-events: none; }
@@ -7784,7 +7784,7 @@ onBeforeUnmount(() => {
   grid-column: 3; grid-row: 1; position: relative; cursor: col-resize; touch-action: none;
   display: grid; place-items: center; background: var(--sidebar); border-right: 1px solid var(--line);
 }
-.code-split span { width: 2px; height: 34px; border-radius: 999px; background: var(--line-2); }
+.code-split span { width: 2px; height: 34px; border-radius: var(--radius-pill); background: var(--line-2); }
 .code-split:hover span, .code-split:focus-visible span { background: var(--accent); }
 .code-split:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
@@ -7797,7 +7797,7 @@ onBeforeUnmount(() => {
 .rail-badge {
   position: absolute; top: -2px; right: -3px; min-width: 16px; height: 16px;
   display: inline-grid; place-items: center; box-sizing: border-box; padding: 0 4px;
-  border: 1px solid var(--line-2); border-radius: 999px; background: var(--surface-2);
+  border: 1px solid var(--line-2); border-radius: var(--radius-pill); background: var(--surface-2);
   color: var(--ink-mid); font-size: 9px; font-weight: 750; line-height: 1;
 }
 
@@ -7919,7 +7919,7 @@ onBeforeUnmount(() => {
   direction: rtl; text-align: left; color: var(--ink-mid); font-size: 11px; font-style: normal; }
 .st {
   flex: none; width: 18px; height: 18px; text-align: center; font-family: var(--mono);
-  font-size: 10.5px; font-weight: 700; line-height: 18px; border-radius: 5px;
+  font-size: 10.5px; font-weight: 700; line-height: 18px; border-radius: var(--radius-sm);
 }
 .st.A { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
 .st.M { color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
@@ -8125,7 +8125,7 @@ onBeforeUnmount(() => {
   background-size: 18px 18px; background-position: 0 0, 9px 9px;
 }
 .imgwrap img { max-width: 100%; max-height: 100%; object-fit: contain;
-  border-radius: 6px; box-shadow: 0 2px 18px rgba(0, 0, 0, .45); }
+  border-radius: var(--radius-md); box-shadow: 0 2px 18px rgba(0, 0, 0, .45); }
 .imgerr { color: var(--bad); font-size: 13px; text-align: center; line-height: 1.6; }
 .imgerr .muted { color: var(--ink-mid); font-size: 12px; }
 .note.img-note { color: var(--ink-mid); }

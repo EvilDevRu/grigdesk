@@ -1145,7 +1145,7 @@ async function del(r: ListRow) {
 .scope { flex: 0 1 auto; min-width: 0; }
 .filter-toggle { position: relative; flex: none; }
 .filter-count { position: absolute; top: -3px; right: -3px; display: inline-grid; place-items: center;
-  min-width: 14px; height: 14px; padding: 0 3px; border-radius: 7px; background: var(--accent);
+  min-width: 14px; height: 14px; padding: 0 3px; border-radius: var(--radius-lg); background: var(--accent);
   color: var(--surface); font-size: 9.5px; font-weight: 700; line-height: 1;
   box-shadow: 0 0 0 2px var(--surface); }
 .filterbar {
@@ -1155,7 +1155,7 @@ async function del(r: ListRow) {
   margin-top: 4px;
   padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
   container-type: inline-size;
 }
@@ -1187,7 +1187,7 @@ async function del(r: ListRow) {
   display: block;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
 }
 .filter-state-dot--unread { background: var(--accent); }
 .filter-state-dot--waiting { background: var(--warn); }
@@ -1209,7 +1209,7 @@ async function del(r: ListRow) {
 }
 .filter-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 6px 2px 0; }
 .filter-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--surface-2);
+  border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-2);
   font-size: 11.5px; color: var(--ink-mid); }
 .filter-empty { margin: 0 0 8px; }
 
@@ -1244,7 +1244,7 @@ async function del(r: ListRow) {
   flex: none;
   width: 32px;
   height: 32px;
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--accent) 9%, transparent);
   color: var(--accent);
 }
@@ -1321,7 +1321,7 @@ async function del(r: ListRow) {
    кнопки действий закрывают конец названия и время, не отличаясь от самой строки. */
 .row { position: relative; display: flex; align-items: center; gap: 9px;
   padding: 4px calc(var(--page-gutter) - var(--chat-list-row-inset));
-  min-height: var(--chat-list-row-h); border-radius: 10px; --row-bg: var(--surface); background: var(--row-bg); }
+  min-height: var(--chat-list-row-h); border-radius: var(--radius-xl); --row-bg: var(--surface); background: var(--row-bg); }
 .row-hit { display: flex; flex: 1; align-items: center; gap: 9px; width: 100%; min-width: 0; text-align: left; }
 
 .row:hover { --row-bg: var(--surface-2); }
@@ -1344,7 +1344,7 @@ async function del(r: ListRow) {
 .ava > .project-avatar {
   width: calc(100% - 4px);
   height: calc(100% - 4px);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
 }
 .ava > .project-avatar.has-image {
   background: var(--surface-2);
@@ -1358,7 +1358,7 @@ async function del(r: ListRow) {
   border: 2px solid color-mix(in srgb, var(--live-ring-color) 24%, transparent);
   border-top-color: var(--live-ring-color);
   border-right-color: color-mix(in srgb, var(--live-ring-color) 68%, transparent);
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   pointer-events: none;
   animation: chat-live-spin .85s linear infinite;
 }
@@ -1370,7 +1370,7 @@ async function del(r: ListRow) {
   }
 }
 /* «Непрочитано» — точка на аватаре: не двигает разметку строки и не спорит с кольцом работы */
-.udot { position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: 50%;
+.udot { position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: var(--radius-round);
   background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
 
 .mid { display: block; flex: 1; min-width: 0; }
@@ -1378,7 +1378,7 @@ async function del(r: ListRow) {
 .name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ago { flex: none; font-size: 11px; }
 /* Модель чата — мелкой подписью рядом с названием; при нехватке места жертвуем ею, а не названием */
-.mdl { flex: none; font-size: 10.5px; color: var(--ink-mid); border: 1px solid var(--line); border-radius: 5px;
+.mdl { flex: none; font-size: 10.5px; color: var(--ink-mid); border: 1px solid var(--line); border-radius: var(--radius-sm);
   padding: 0 5px; max-width: 92px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mdl.brand {
   color: color-mix(in srgb, var(--prov) 48%, var(--ink));
@@ -1387,7 +1387,7 @@ async function del(r: ListRow) {
 }
 /* «Ждёт ответа» — чип на месте подписи модели: тёплый, заметный, но не кричащий */
 .wchip { flex: none; font-size: 10.5px; font-weight: 600; color: var(--warn, #e0a33a); line-height: 1.6;
-  border: 1px solid color-mix(in srgb, var(--warn, #e0a33a) 55%, transparent); border-radius: 5px; padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--warn, #e0a33a) 55%, transparent); border-radius: var(--radius-sm); padding: 0 5px;
   background: color-mix(in srgb, var(--warn, #e0a33a) 14%, transparent); white-space: nowrap; }
 /* Неотправленный текст — как в телеграме: пометка цветом, дальше сам текст */
 .dr { color: var(--warn, #e0a33a); margin-right: 4px; }

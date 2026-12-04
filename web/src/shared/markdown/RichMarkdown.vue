@@ -87,7 +87,7 @@ function imageError(event: Event): void {
   overflow-x: auto;
   background: var(--ground);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.5;
@@ -116,7 +116,7 @@ function imageError(event: Event): void {
   gap: 2px;
   padding-left: 8px;
   background: var(--ground);
-  border-radius: 7px;
+  border-radius: var(--radius-lg);
   opacity: 0;
   transition: opacity 120ms ease;
 }
@@ -167,7 +167,7 @@ function imageError(event: Event): void {
   padding: 12px;
   background: var(--ground);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 
 .rich-md :deep(.md-diagram > img.md-diagram__image) {
@@ -192,7 +192,7 @@ function imageError(event: Event): void {
   color: var(--ink);
   background: color-mix(in srgb, var(--md-alert-tone, var(--accent)) 8%, transparent);
   border-left: 3px solid var(--md-alert-tone, var(--accent));
-  border-radius: 0 8px 8px 0;
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
 }
 
 .rich-md :deep(.md-alert--tip) {

@@ -563,7 +563,7 @@ onBeforeUnmount(() => {
 .settings-process-status > span {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: currentColor;
 }
 .settings-process-status[data-running='true'] {

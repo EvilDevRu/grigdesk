@@ -369,7 +369,7 @@ function updateConfirmation(resource: UsageResource, control: UsageControl, open
 .usage-resource-bar {
   height: 5px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
 }
 

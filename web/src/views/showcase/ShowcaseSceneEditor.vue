@@ -935,7 +935,7 @@ function pickAudio(files: File[]): void {
   gap: 12px;
   padding: 16px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--surface);
 }
 
@@ -976,7 +976,7 @@ function pickAudio(files: File[]): void {
   flex: none;
   padding: 2px 8px;
   border: 1px solid color-mix(in srgb, var(--good) 32%, var(--line));
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   color: var(--good);
   font-size: 10.5px;
   white-space: nowrap;
@@ -1026,7 +1026,7 @@ function pickAudio(files: File[]): void {
   gap: 9px;
   padding: 11px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--surface-2) 32%, transparent);
 }
 
@@ -1101,7 +1101,7 @@ function pickAudio(files: File[]): void {
   min-width: 0;
   padding: 7px 8px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--surface) 64%, transparent);
 }
 
@@ -1177,7 +1177,7 @@ function pickAudio(files: File[]): void {
   max-height: 220px;
   padding: 16px;
   border: 1px solid var(--line-2);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--ground);
   color: var(--ink-mid);
   font-size: 12.5px;
@@ -1208,7 +1208,7 @@ function pickAudio(files: File[]): void {
   min-width: 0;
   padding: 11px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: color-mix(in srgb, var(--surface) 62%, transparent);
 }
 
@@ -1242,7 +1242,7 @@ function pickAudio(files: File[]): void {
   flex-wrap: wrap;
   padding: 8px 10px;
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--control-radius);
   background: color-mix(in srgb, var(--surface) 54%, transparent);
 }
 
@@ -1251,7 +1251,7 @@ function pickAudio(files: File[]): void {
   height: 8px;
   flex: none;
   align-self: center;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--ink-mid);
 }
 

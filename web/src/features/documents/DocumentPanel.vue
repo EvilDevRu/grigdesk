@@ -228,7 +228,7 @@ function formatTime(value: string) {
 .numbered { counter-reset: text-line; }
 .text-line { display: block; min-height: 1.62em; padding: 0 8px 0 52px; margin: 0 -8px; position: relative; }
 .text-line::before { content: attr(data-line); position: absolute; left: 0; width: 38px; text-align: right; color: var(--ink-mid); opacity: .65; }
-.text-line.selected { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: 4px; }
+.text-line.selected { background: color-mix(in srgb, var(--accent) 16%, transparent); border-radius: var(--radius-sm); }
 .markdown :deep(h1), .markdown :deep(h2), .markdown :deep(h3),
 .markdown :deep(h4), .markdown :deep(h5), .markdown :deep(h6) { line-height: 1.25; margin: 1.45em 0 .55em; scroll-margin-top: 52px; }
 .markdown :deep(h1) { margin-top: 0; font-size: 2em; }
@@ -238,15 +238,15 @@ function formatTime(value: string) {
 .markdown :deep(ul), .markdown :deep(ol) { padding-left: 1.6em; }
 .markdown :deep(a) { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 .markdown :deep(blockquote) { border-left: 3px solid var(--line-2); padding: 2px 0 2px 14px; color: var(--ink-mid); }
-.markdown :deep(code) { border-radius: 4px; padding: 1px 5px; background: var(--surface-2); font: .9em var(--mono, monospace); }
-.markdown :deep(pre) { overflow: auto; border: 1px solid var(--line); border-radius: 9px; padding: 14px;
+.markdown :deep(code) { border-radius: var(--radius-sm); padding: 1px 5px; background: var(--surface-2); font: .9em var(--mono, monospace); }
+.markdown :deep(pre) { overflow: auto; border: 1px solid var(--line); border-radius: var(--control-radius); padding: 14px;
   background: var(--surface); line-height: 1.5; }
 .markdown :deep(pre code) { padding: 0; background: none; }
 .markdown :deep(table) { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; margin-bottom: 1em; }
 .markdown :deep(th), .markdown :deep(td) { border: 1px solid var(--line); padding: 6px 9px; text-align: left; }
 .markdown :deep(th) { background: var(--surface-2); }
 .markdown :deep(hr) { border: 0; border-top: 1px solid var(--line); margin: 1.6em 0; }
-.markdown :deep(img) { display: block; max-width: 100%; height: auto; margin: 10px auto; border-radius: 8px; }
+.markdown :deep(img) { display: block; max-width: 100%; height: auto; margin: 10px auto; border-radius: var(--radius-lg); }
 @media (max-width: 759px) {
   .document-meta { padding: 7px 14px; }
   .document-meta .size, .document-meta .modified { display: none; }

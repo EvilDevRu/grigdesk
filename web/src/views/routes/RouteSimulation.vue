@@ -221,9 +221,9 @@ function step(): void {
 </script>
 
 <style scoped>
-.route-simulation { border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.route-simulation { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 12px; }
 .route-simulation__controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
 .route-simulation__controls label { display: grid; gap: 5px; }
-.route-simulation__decision { border: 1px solid var(--line); border-radius: 6px; padding: 10px; }
+.route-simulation__decision { border: 1px solid var(--line); border-radius: var(--radius-md); padding: 10px; }
 .bad { color: var(--bad); }
 </style>

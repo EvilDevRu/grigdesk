@@ -769,7 +769,7 @@ onUnmounted(() => {
   height: 24px;
   place-items: center;
   border: 1px solid currentColor;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
 }
 
 .driver-steps__mobile {

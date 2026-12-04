@@ -38,7 +38,7 @@ const loop = computed(() => factoryLoopView(props.graph));
   margin-top: 10px;
   padding: 9px 12px;
   border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--accent) 5%, transparent);
   color: var(--ink-mid);
   font-size: 12px;
@@ -50,7 +50,7 @@ const loop = computed(() => factoryLoopView(props.graph));
 .loop-stage { font-variant-numeric: tabular-nums; }
 .loop-activity { display: inline-flex; align-items: baseline; gap: 7px; margin-left: auto; }
 .active .loop-activity { color: var(--ink); }
-.loop-dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--accent); }
+.loop-dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: var(--radius-round); background: var(--accent); }
 @media (max-width: 720px) {
   .loop-activity { flex-basis: 100%; margin-left: 0; }
 }

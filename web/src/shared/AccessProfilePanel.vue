@@ -254,7 +254,7 @@ useSse((name) => store.refreshOnEvent(props.providerId, name));
   min-width: 0;
   padding: 9px 12px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface-2) 35%, transparent);
 }
 .access-profile-card.is-active {
@@ -292,7 +292,7 @@ useSse((name) => store.refreshOnEvent(props.providerId, name));
   margin: 0;
   padding: 24px 16px;
   border: 1px dashed var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   color: var(--ink-mid);
   text-align: center;
 }

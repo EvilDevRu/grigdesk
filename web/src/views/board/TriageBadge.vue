@@ -212,7 +212,7 @@ const arc = computed(() => `${((total.value ?? 0) / 5) * CIRC} ${CIRC}`);
 .total.t4 .arc, .total.t5 .arc { stroke: var(--bad); }
 .total.t4 text, .total.t5 text { fill: var(--bad); }
 .busy .dot {
-  width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+  width: 6px; height: 6px; border-radius: var(--radius-round); background: var(--accent);
   display: inline-block; animation: tri-pulse 1.2s ease-in-out infinite;
 }
 .busy { flex-direction: row; align-items: center; color: var(--accent); font-size: 12px; }

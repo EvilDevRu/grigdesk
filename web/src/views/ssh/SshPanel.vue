@@ -1728,7 +1728,7 @@ defineExpose({ exportState, importState });
   min-width: 20px;
   height: 18px;
   padding-inline: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--ink-mid);
   font-size: 11px;
@@ -1903,7 +1903,7 @@ defineExpose({ exportState, importState });
   gap: 4px;
   margin-left: auto;
   padding: 1px 6px 1px 5px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--good) 14%, transparent);
   color: var(--good);
   font-size: 10.5px;
@@ -1916,7 +1916,7 @@ defineExpose({ exportState, importState });
   flex: none;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: currentColor;
 }
 
@@ -2200,7 +2200,7 @@ defineExpose({ exportState, importState });
   flex: none;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: currentColor;
 }
 

@@ -99,7 +99,7 @@ const environmentText = computed(() => {
   min-width: 0;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: color-mix(in srgb, var(--ground) 52%, transparent);
 }
 

@@ -520,7 +520,7 @@ function toolLabel(name: string | undefined) {
 .path { font-size: 11px; color: var(--ink-mid); font-family: var(--mono, monospace); word-break: break-all; }
 .changes, .change { display: flex; flex-direction: column; gap: 4px; }
 .change + .change { margin-top: 4px; }
-.body { margin: 0; padding: 7px 10px; background: var(--ground); border: 1px solid var(--line); border-radius: 8px;
+.body { margin: 0; padding: 7px 10px; background: var(--ground); border: 1px solid var(--line); border-radius: var(--radius-lg);
   font-size: 11.5px; line-height: 1.45; color: var(--ink-mid); white-space: pre-wrap; word-break: break-word;
   max-height: 260px; overflow: auto; }
 .body.command { color: var(--ink); overflow-wrap: anywhere; }
@@ -535,7 +535,7 @@ function toolLabel(name: string | undefined) {
   overflow: hidden;
   background: var(--ground);
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   cursor: zoom-in;
 }
 .step-image img {
@@ -550,7 +550,7 @@ function toolLabel(name: string | undefined) {
 }
 
 /* Дифф правки — две колонки: слева было, справа стало */
-.diff { border: 1px solid var(--line); border-radius: 8px; overflow: auto; max-height: 320px; background: var(--ground); }
+.diff { border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: auto; max-height: 320px; background: var(--ground); }
 .dhead, .drow { display: grid; grid-template-columns: 1fr 1fr; }
 .dhead { position: sticky; top: 0; z-index: 1; background: var(--surface-2); font-size: 10.5px;
   text-transform: uppercase; letter-spacing: .04em; color: var(--ink-mid); }

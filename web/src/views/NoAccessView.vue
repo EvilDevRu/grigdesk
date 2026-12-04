@@ -1,7 +1,7 @@
 <template>
   <ConnectionRecovery v-if="shell.unavailable" full />
   <main v-else class="no-access" data-ui-touch>
-    <section class="no-access-card">
+    <section class="ui-card no-access-card">
       <span class="no-access-symbol" aria-hidden="true"><MachineGlyph name="offline" /></span>
       <span class="no-access-brand">GrigDesk</span>
       <h1>{{ t('core.noAccess') }}</h1>
@@ -67,9 +67,6 @@ defineOptions({ name: 'NoAccessView' });
   gap: 18px;
   width: min(100%, 360px);
   padding: 28px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
   text-align: center;
 }
 

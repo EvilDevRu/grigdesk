@@ -168,7 +168,7 @@ function onLeave() {
   position: absolute;
   width: 7px;
   height: 7px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   transform: translate(-50%, -50%);
   pointer-events: none;
   border: 1.5px solid var(--surface);
@@ -181,7 +181,7 @@ function onLeave() {
   z-index: 5;
   background: var(--ground);
   border: 1px solid var(--line-2);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 7px 9px;
   box-shadow: 0 8px 22px #000a;
   pointer-events: none;

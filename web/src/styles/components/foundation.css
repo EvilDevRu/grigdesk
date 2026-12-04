@@ -137,5 +137,13 @@
 
 .ui-video {
   background: #000;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
+}
+
+/* Общая поверхность карточки: рамка, скругление и фон по шкале.
+   Тени, внутренние отступы и обрезки остаются локальными правилам потребителя. */
+.ui-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
 }

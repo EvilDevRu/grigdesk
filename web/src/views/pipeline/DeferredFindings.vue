@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
   gap: 10px;
   padding: 14px;
   border: 1px solid var(--line);
-  border-radius: 11px;
+  border-radius: var(--radius);
   background: var(--ground);
 }
 
@@ -174,7 +174,7 @@ onBeforeUnmount(() => {
   flex: none;
   min-width: 20px;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--warn) 16%, transparent);
   color: var(--warn);
   font-size: 10.5px;

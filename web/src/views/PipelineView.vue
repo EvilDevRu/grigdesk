@@ -4265,7 +4265,7 @@ function cardState(g: PipelineViewGraph) {
   flex: none;
   width: 5px;
   height: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--ink-mid);
 }
 
@@ -4531,14 +4531,14 @@ function cardState(g: PipelineViewGraph) {
    одна карточка с общим условием отображения. */
 .waitme { margin: 6px 0 0; font-size: 12.5px; color: var(--warn);
   background: color-mix(in srgb, var(--warn) 12%, transparent); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent);
-  border-radius: 8px; padding: 6px 10px; }
+  border-radius: var(--radius-lg); padding: 6px 10px; }
 .waitme.premature { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); border-color: color-mix(in srgb, var(--bad) 30%, transparent); }
 .waitme .pm { color: var(--bad); }
 
 /* Признак разбора в ленте: одна строка вместо четырёх абзацев. Полный текст живёт в
    модалке узла — лента отвечает на «где стоит и на ком», а не заменяет собой карточку. */
 .sarbnote { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; padding: 6px 10px;
-  border-left: 3px solid var(--ink-mid); border-radius: 8px; background: var(--surface-2);
+  border-left: 3px solid var(--ink-mid); border-radius: var(--radius-lg); background: var(--surface-2);
   color: var(--ink-mid); font-size: 12px; }
 .sarbnote.human { border-left-color: var(--warn); color: var(--ink);
   background: color-mix(in srgb, var(--warn) 8%, transparent); }
@@ -4557,7 +4557,7 @@ function cardState(g: PipelineViewGraph) {
 
 .head { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
 .route { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 14%, transparent); padding: 2px 8px; border-radius: 999px; }
+  background: color-mix(in srgb, var(--accent) 14%, transparent); padding: 2px 8px; border-radius: var(--radius-pill); }
 .spacer { flex: 1; }
 .daemon { font-size: 12px; white-space: nowrap; }
 .daemon.alive { color: var(--good); }
@@ -4569,8 +4569,8 @@ function cardState(g: PipelineViewGraph) {
 .elapsed { font-size: 12px; color: var(--ink-mid); white-space: nowrap; }
 
 .progress { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-.pbar-wrap { flex: 1; height: 6px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
-.pbar { height: 100%; border-radius: 999px; transition: width .3s; }
+.pbar-wrap { flex: 1; height: 6px; background: var(--surface-2); border-radius: var(--radius-pill); overflow: hidden; }
+.pbar { height: 100%; border-radius: var(--radius-pill); transition: width .3s; }
 .pbar.pk-run { background: var(--accent); }
 .pbar.pk-wait { background: var(--warn); }
 .pbar.pk-stall { background: var(--bad); }
@@ -4622,7 +4622,7 @@ function cardState(g: PipelineViewGraph) {
 .chunk.warn { color: var(--warn); }
 .chunk.halted { color: var(--bad); }
 .chunk.building { color: var(--accent); }
-.sdot { width: 8px; height: 8px; border-radius: 50%; }
+.sdot { width: 8px; height: 8px; border-radius: var(--radius-round); }
 .sdot.on { background: var(--good); }
 .sdot.off { background: var(--ink-mid); }
 
@@ -4632,7 +4632,7 @@ function cardState(g: PipelineViewGraph) {
 .outside { margin-top: 4px; }
 .outside .ttl { font-size: 12px; text-transform: uppercase; letter-spacing: .14em; color: var(--ink-mid); margin: 0 0 8px; }
 .orow { display: flex; align-items: center; gap: 12px; background: var(--surface); border: 1px solid var(--line);
-  border-radius: 10px; padding: 10px 14px; margin-bottom: 8px; }
+  border-radius: var(--radius-xl); padding: 10px 14px; margin-bottom: 8px; }
 .oid { color: var(--ink-mid); font-size: 13px; flex: none; }
 .otimer { color: var(--good); font-size: 15px; flex: none; }
 
@@ -4785,7 +4785,7 @@ function cardState(g: PipelineViewGraph) {
   min-width: 17px;
   height: 17px;
   padding: 0 3px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink-mid);
   font: 10px var(--mono);
@@ -4834,7 +4834,7 @@ function cardState(g: PipelineViewGraph) {
   width: 32px;
   height: 32px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   color: var(--ink-mid);
   font-size: 26px;
 }
@@ -4860,13 +4860,13 @@ function cardState(g: PipelineViewGraph) {
   gap: 6px;
   max-width: 100%;
   padding: 3px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 /* Точка статуса: цвет и слово читаются одним знаком, как у узлов на графе. */
-.sbadge::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: 50%;
+.sbadge::before { content: ''; flex: none; width: 5px; height: 5px; border-radius: var(--radius-round);
   background: currentColor; }
 .sbadge.run { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
 .sbadge.done { background: color-mix(in srgb, var(--good) 18%, transparent); color: var(--good); }
@@ -4880,7 +4880,7 @@ function cardState(g: PipelineViewGraph) {
 .sbadge.pending, .sbadge.idle { background: var(--surface-2); color: var(--ink-mid); }
 .sbadge.stall, .sbadge.skipbad, .sbadge.fail { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
 .sbadge.skip { background: var(--surface-2); color: var(--ink-mid); }
-.smchip { flex: none; padding: 3px 8px; border-radius: 6px; background: var(--surface-2); color: var(--ink-mid);
+.smchip { flex: none; padding: 3px 8px; border-radius: var(--radius-md); background: var(--surface-2); color: var(--ink-mid);
   font-size: 11.5px; line-height: 1.35; white-space: nowrap; }
 .smchip.failed { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); }
 /* Разбор арбитра в плашке остановки. Человеческая формулировка стоит выше сырых находок
@@ -4889,13 +4889,13 @@ function cardState(g: PipelineViewGraph) {
    красный и жёлтый здесь означали бы обратное. Вертится только точка: полоса прогресса
    обещала бы известную длительность, а ход арбитра длится сколько потребуется. */
 .sarbrun { display: flex; align-items: center; gap: 8px; margin-top: 8px;
-  padding: 8px 11px; border-radius: 8px;
+  padding: 8px 11px; border-radius: var(--radius-lg);
   border-left: 3px solid var(--good);
   background: color-mix(in srgb, var(--good) 8%, transparent);
   color: var(--ink); font-size: 12.5px; }
 /* В модалке плашка стоит первой строкой тела, поэтому верхнего отступа ей не нужно. */
 .sarbrun.sarbnode { margin: 0 0 10px; }
-.sarbspin { width: 9px; height: 9px; flex: none; border-radius: 50%;
+.sarbspin { width: 9px; height: 9px; flex: none; border-radius: var(--radius-round);
   background: var(--good); animation: sarbpulse 1.1s ease-in-out infinite; }
 .sarbtxt { font-weight: 600; }
 .sarbmeta { margin-left: auto; color: var(--ink-mid); font-size: 10.5px; opacity: .8; }
@@ -4912,7 +4912,7 @@ function cardState(g: PipelineViewGraph) {
 .svhead .sclbl { margin-bottom: 6px; }
 .svfiles { margin-left: auto; color: var(--ink-mid); font-size: 10.5px; opacity: .75; }
 .svlist { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 7px; }
-.svlist li { padding: 8px 11px; border-left: 3px solid var(--warn); border-radius: 8px;
+.svlist li { padding: 8px 11px; border-left: 3px solid var(--warn); border-radius: var(--radius-lg);
   background: var(--surface-2); color: var(--ink); font-size: 12.5px; line-height: 1.45;
   overflow-wrap: anywhere; }
 /* Отложенная находка не требует действия сейчас — она обязана визуально уступать
@@ -4923,14 +4923,14 @@ function cardState(g: PipelineViewGraph) {
 /* Остановка на человеке — единственный случай, где блок сам является вызовом. */
 .sverdict.human .sclbl { color: var(--warn); opacity: 1; }
 .snotices { min-width: 0; display: flex; flex-direction: column; gap: 7px; }
-.scomment { margin: 0; padding: 8px 11px; border-left: 3px solid var(--line); border-radius: 8px;
+.scomment { margin: 0; padding: 8px 11px; border-left: 3px solid var(--line); border-radius: var(--radius-lg);
   background: var(--surface-2); color: var(--ink-mid); font-size: 12.5px; line-height: 1.45;
   white-space: pre-wrap; overflow-wrap: anywhere; }
 .scomment.failed { color: var(--ink); border-left-color: var(--bad);
   background: color-mix(in srgb, var(--bad) 9%, transparent); }
 .sclbl { display: block; margin-bottom: 2px; color: var(--ink-mid); font-size: 10px; text-transform: uppercase;
   letter-spacing: .055em; opacity: .8; }
-.jf { font-size: 11px; color: var(--ink-mid); padding: 2px 8px; border-radius: 6px;
+.jf { font-size: 11px; color: var(--ink-mid); padding: 2px 8px; border-radius: var(--radius-md);
   background: var(--surface-2); text-transform: none; letter-spacing: 0; margin-left: auto; }
 .jf.on { color: var(--good); background: color-mix(in srgb, var(--good) 12%, transparent); }
 
@@ -5026,11 +5026,11 @@ function cardState(g: PipelineViewGraph) {
 .runner-chain-lbl { text-transform: uppercase; letter-spacing: .06em; font-size: 10px; opacity: .8; }
 .runner-arrow { flex: none; opacity: .7; }
 .runner-hop { min-width: 0; display: inline-flex; align-items: baseline; gap: 5px; padding: 2px 8px;
-  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: 999px; }
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent); border-radius: var(--radius-pill); }
 .runner-hop small { color: var(--ink-mid); font: 10px/1.4 var(--mono); opacity: .75; overflow-wrap: anywhere; }
 .runner-hop.reserve { border-style: dashed; }
 .runner-hop.actual { color: var(--ink); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
-.runner-current { padding: 7px 9px; border-radius: 8px; background: var(--surface-2); color: var(--ink-mid);
+.runner-current { padding: 7px 9px; border-radius: var(--radius-lg); background: var(--surface-2); color: var(--ink-mid);
   font-size: 12px; line-height: 1.4; overflow-wrap: anywhere; }
 .runner-current.switched { color: var(--warn); }
 .runner-attempts {
@@ -5044,7 +5044,7 @@ function cardState(g: PipelineViewGraph) {
   color: var(--ink-mid); font-size: 10px; text-transform: uppercase; letter-spacing: .065em; }
 .runner-attempt { min-height: 27px; display: grid;
   grid-template-columns: 34px 72px minmax(110px, 1fr) auto auto;
-  align-items: center; gap: 8px; padding: 3px 6px; border-radius: 6px; color: var(--ink-mid); font-size: 11.5px; }
+  align-items: center; gap: 8px; padding: 3px 6px; border-radius: var(--radius-md); color: var(--ink-mid); font-size: 11.5px; }
 .runner-attempt:nth-child(odd) { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
 .runner-attempt-model { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .runner-attempt-cost { justify-self: end; white-space: nowrap; color: var(--ink-low); }
@@ -5089,7 +5089,7 @@ function cardState(g: PipelineViewGraph) {
 .stage-soon {
   flex: none;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--accent);
   font-size: 10px;
@@ -5098,11 +5098,11 @@ function cardState(g: PipelineViewGraph) {
 .runner-hint { margin: 0; font-size: 11.5px; color: var(--ink-mid); line-height: 1.4; }
 
 /* Живая лента действий */
-.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--bad);
+.live-dot { width: 8px; height: 8px; border-radius: var(--radius-round); background: var(--bad);
   animation: live-pulse 1.2s ease-in-out infinite; display: inline-block; }
 @keyframes live-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 .live-feed { max-height: 280px; overflow-y: auto; background: color-mix(in srgb, var(--ground) 88%, #000);
-  border: 1px solid var(--line); border-radius: 9px; padding: 4px 0; }
+  border: 1px solid var(--line); border-radius: var(--control-radius); padding: 4px 0; }
 .lf-row { display: flex; align-items: flex-start; gap: 8px; padding: 5px 12px; font-size: 12.5px;
   border-bottom: 1px solid color-mix(in srgb, var(--line) 40%, transparent); }
 .lf-row:last-child { border-bottom: none; }
@@ -5120,7 +5120,7 @@ function cardState(g: PipelineViewGraph) {
 .lf-model { font-size: 10.5px; color: var(--ink-mid); margin-top: 6px; text-align: right; }
 
 .log { max-height: 180px; overflow: auto; padding: 8px 10px; border: 1px solid var(--line);
-  border-radius: 8px; background: color-mix(in srgb, var(--ground) 88%, #000); }
+  border-radius: var(--radius-lg); background: color-mix(in srgb, var(--ground) 88%, #000); }
 .logline { padding: 2px 0; font-size: 12px; overflow-wrap: anywhere; }
 .small { font-size: 12px; }
 /* Название, навигация и текст документа используют одну ось и меру чтения.
@@ -5151,7 +5151,7 @@ function cardState(g: PipelineViewGraph) {
   text-transform: uppercase; letter-spacing: .055em; }
 .gwrow { display: flex; align-items: baseline; gap: 7px; margin-bottom: 4px;
   font-size: 12px; line-height: 1.4; }
-.gwtag { flex: none; padding: 1px 6px; border-radius: 5px; font-size: 10px;
+.gwtag { flex: none; padding: 1px 6px; border-radius: var(--radius-sm); font-size: 10px;
   background: color-mix(in srgb, var(--ink-mid) 18%, transparent); color: var(--ink-mid); }
 /* Решение о границе задачи проверяют пристальнее снятого технического тупика. */
 .gwrow.deferred .gwtag { background: color-mix(in srgb, var(--warn) 20%, transparent);
@@ -5177,7 +5177,7 @@ function cardState(g: PipelineViewGraph) {
   width: 26px;
   height: 26px;
   flex: none;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--warn) 10%, transparent);
   color: var(--warn);
   font-size: 24px;
@@ -5203,7 +5203,7 @@ function cardState(g: PipelineViewGraph) {
 .stage-footer-dot {
   width: 5px;
   height: 5px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--ink-mid);
 }
 .stage-footer-dot.done {

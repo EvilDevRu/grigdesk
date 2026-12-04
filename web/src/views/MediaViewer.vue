@@ -289,7 +289,7 @@ watch(() => media.value?.src, () => {
   display: block;
   max-width: 100%;
   max-height: 100%;
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   box-shadow: 0 30px 90px rgb(0 0 0 / 80%);
   transform-origin: center;
 }
@@ -317,7 +317,7 @@ watch(() => media.value?.src, () => {
   bottom: 16px;
   left: 50%;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgb(255 255 255 / 6%);
   color: var(--ink-mid);
   font-size: 12px;

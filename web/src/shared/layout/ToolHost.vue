@@ -647,7 +647,7 @@ onBeforeUnmount(() => {
   background: var(--sidebar); box-shadow: inset 1px 0 0 var(--line);
 }
 .rail-mark { display: grid; justify-items: center; align-content: center; gap: 1px; }
-.runtime-dot { position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: 50%;
+.runtime-dot { position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: var(--radius-round);
   background: var(--good); box-shadow: 0 0 0 2px var(--sidebar); }
 .runtime-dot.connecting { background: var(--warn); }
 .tool-placeholder { grid-row: 2; grid-column: 2; z-index: 20; min-width: 0; min-height: 0;

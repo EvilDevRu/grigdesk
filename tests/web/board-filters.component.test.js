@@ -114,7 +114,7 @@ test('BOARD-FILTERS-04: раскладка зависит от контейне�
   assert.match(globalStyles, /--control-height:\s*36px;/);
   assert.doesNotMatch(globalStyles, /--control-height-touch:/,
     'адаптив меняет раскладку всей панели, а не высоту отдельных контролов');
-  assert.match(globalStyles, /--control-radius:\s*9px;/);
+  assert.match(globalStyles, /--control-radius:\s*calc\(var\(--radius-base\) - 3px\);/);
   assert.match(source, /\.cols\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap;[^}]*min-width:\s*0;/s);
   assert.match(source, /\.col\.primary\s*\{[^}]*container:\s*board-primary\s*\/\s*inline-size;/s);
   assert.match(source, /\.filterbar\s*\{[^}]*flex-wrap:\s*wrap;[^}]*min-width:\s*0;[^}]*max-width:\s*100%;/s);

@@ -1,7 +1,7 @@
 import { computed } from 'vue';
 
 import type { ProjectSummary } from '../../../shared/runtime/projectsContracts.ts';
-import { t } from '../services/locale.ts';
+import { t } from '../ui.ts';
 
 export type ConnectionProject = Pick<ProjectSummary, 'id' | 'title' | 'icon' | 'archivedAt'>;
 export interface ConnectionProjectIdentity {

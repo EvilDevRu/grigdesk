@@ -377,9 +377,9 @@ test('раскладка чата: JS и CSS считают одни и те ж�
   assert.match(list, /\.cl \{ width: var\(--chat-list-w, 300px\)/);
   assert.match(list, /@media \(min-width: 900px\) and \(max-width: 1099px\) \{ \.cl \{ width: var\(--chat-list-w, 232px\); \} \}/);
   assert.match(list, /\.mdl\.brand \{\s*color: color-mix\(in srgb, var\(--prov\)/);
-  assert.match(list, /\.ava > \.project-avatar \{[^}]*border-radius: 50%;/);
+  assert.match(list, /\.ava > \.project-avatar \{[^}]*border-radius: var\(--radius-round\);/);
   assert.match(list, /\.ava\.live::before \{[^}]*--live-ring-color: var\(--prov, var\(--accent\)\)/);
-  assert.match(list, /\.ava\.live::before \{[^}]*border-radius: 50%;[^}]*animation: chat-live-spin/);
+  assert.match(list, /\.ava\.live::before \{[^}]*border-radius: var\(--radius-round\);[^}]*animation: chat-live-spin/);
   assert.match(list, /@keyframes chat-live-spin \{ to \{ transform: rotate\(360deg\); \} \}/);
   assert.match(
     list,

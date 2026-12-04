@@ -73,7 +73,7 @@
   height: auto;
   min-height: max(32px, var(--toolbar-control-h));
   padding: 4px 8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
   line-height: 1.4;
   text-align: left;
@@ -723,7 +723,7 @@
     width: 100%;
     height: auto;
     max-height: calc(var(--app-viewport-height, 100dvh) - max(12px, env(safe-area-inset-top)));
-    border-radius: 14px 14px 0 0;
+    border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
     border-bottom: 0;
   }
 

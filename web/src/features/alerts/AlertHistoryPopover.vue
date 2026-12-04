@@ -235,7 +235,7 @@ onBeforeUnmount(() => {
   width: 8px;
   height: 8px;
   margin-top: 4px;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--row-tone);
 }
 

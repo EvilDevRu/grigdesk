@@ -465,7 +465,7 @@ async function copyPath(value: string) {
   width: 6px;
   height: 6px;
   flex: none;
-  border-radius: 50%;
+  border-radius: var(--radius-round);
   background: var(--idle);
 }
 

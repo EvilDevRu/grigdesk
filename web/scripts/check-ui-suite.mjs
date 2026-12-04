@@ -2,6 +2,7 @@
 
 import { checkI18n } from './check-i18n.mjs';
 import { checkNativeTitles } from './check-native-titles.mjs';
+import { checkRadiusScale } from './check-radius-scale.mjs';
 import { checkUiBoundary } from './check-ui-boundary.mjs';
 import { checkUiDependencyBoundary } from './check-ui-dependency-boundary.mjs';
 import { checkUiFileNaming } from './check-ui-file-naming.mjs';
@@ -16,6 +17,7 @@ const checks = [
   ['gallery boundary', checkUiGalleryBoundary],
   ['style injection boundary', checkUiStyleInjection],
   ['native title', checkNativeTitles],
+  ['radius scale', checkRadiusScale],
 ];
 
 /**
