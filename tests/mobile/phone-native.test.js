@@ -12,19 +12,19 @@ const javaDigests = {
   'mobile/android/client/src/test/java/local/grigdesk/client/pipe/PhoneDirectFixture.java':
     'fced48eb0fa7225ceba6e6d1d3126571de365934304eac838fd41113c1440899',
   'mobile/android/client/src/test/java/local/grigdesk/client/pipe/PhonePairingTest.java':
-    '58b672e61606baabbc5a6c2fbdf83dc3dbca64678b8b1ab33f8ba86148987629',
+    '15f5bf965f869ab3d3f9c1ba42daa6496fa7c7c70762f63cbdf9db0e7427fe43',
   'mobile/android/client/src/test/java/local/grigdesk/client/pipe/PhoneRelayFixture.java':
     'fa24c7a2a6ce8ab13fb128cdac51cbd275e95e93edc8e5562144adbc78b12f8c',
   'mobile/android/client/src/test/java/local/grigdesk/client/pipe/PhoneRouteRecoveryTest.java':
-    '8c7be484c3fc4b187316a5ed02fdf6e3a58f9e49fef8c252f396b405418df2c2',
+    '83680fd40503140a2dab5e7b52af785f9ef1f3d13db557b68399d33e561a9049',
   'mobile/android/client/src/test/java/local/grigdesk/client/pipe/RoutedUpstreamTest.java':
     '244324f125172ec54ff4251b4e19c9ebe290790de4eec40e2451e69e203ecaf7',
   'mobile/android/client/src/test/java/local/grigdesk/client/pipe/UpstreamTest.java':
-    'ad54b9c70829815054a4dcac353716b654235e93c3999de7ff66368911f36c8c',
+    'aa57b2405db899da44507240309dce3b50da8e82b72caae4a25b2c8f24a9d9dc',
   'mobile/android/client/src/test/java/local/grigdesk/client/shell/PhonePairingPayloadTest.java':
     'a60645c3a32d2828cf74a870965d410115c59522df0309b59389bd27c4cf2ca4',
   'mobile/android/client/src/test/java/local/grigdesk/client/shell/ProfileStoreTest.java':
-    'ca916d6745bdb885174ea41a5252e81fc1b0805d93d5b9afe6aa882645f37e47',
+    'd1b7008408957982166923d0854b4e1695eb741913ce2584daa0c6be1927e2af',
   'mobile/android/client/src/test/java/local/grigdesk/client/shell/ShellLocaleTest.java':
     '57750c31cd0f82e20ba5f09a24a14255613660f94a0b1162a6777c8819bd5b23',
 };
