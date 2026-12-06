@@ -2,6 +2,10 @@ import type { UiLayerName, UiLayerRootProps } from '../../types/uiLayers';
 
 /**
  * Единственная карта уровней. Consumers выбирают смысл слоя, а не z-index.
+ * Фиксированные поверхности шелла (рельса инструмента, меню дока, плашка
+ * восстановления) стоят на той же числовой оси CSS-токенами --z-tools,
+ * --z-dock и --z-recovery в styles/tokens.css: числа парные с этой картой,
+ * менять их можно только вместе и всегда ниже dialog.
  */
 export const UI_LAYER_PRIORITIES = Object.freeze({
   tools: 70,

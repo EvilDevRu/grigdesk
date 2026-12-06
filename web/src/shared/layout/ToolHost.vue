@@ -641,7 +641,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .tool-rail {
-  grid-row: 2; grid-column: 3; z-index: 70; min-height: 0;
+  grid-row: 2; grid-column: 3; z-index: var(--z-tools); min-height: 0;
   display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0;
   overflow-y: auto; overflow-x: hidden; scrollbar-width: none;
   background: var(--sidebar); box-shadow: inset 1px 0 0 var(--line);
@@ -650,7 +650,7 @@ onBeforeUnmount(() => {
 .runtime-dot { position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; border-radius: var(--radius-round);
   background: var(--good); box-shadow: 0 0 0 2px var(--sidebar); }
 .runtime-dot.connecting { background: var(--warn); }
-.tool-placeholder { grid-row: 2; grid-column: 2; z-index: 20; min-width: 0; min-height: 0;
+.tool-placeholder { grid-row: 2; grid-column: 2; z-index: var(--z-tool-page); min-width: 0; min-height: 0;
   display: grid; place-items: center; padding: var(--page-gutter); background: var(--ground); color: var(--ink-mid);
   text-align: center; line-height: 1.55; }
 @media (max-width: 899px) { .tool-rail { display: none; } }

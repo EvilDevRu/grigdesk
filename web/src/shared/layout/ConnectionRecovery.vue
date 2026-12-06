@@ -105,7 +105,7 @@ onBeforeUnmount(() => clearInterval(clock));
 <style scoped>
 .connection-recovery {
   position: fixed;
-  z-index: 30;
+  z-index: var(--z-recovery);
   top: calc(var(--app-topbar-h) + 10px);
   left: 50%;
   width: min(560px, calc(100% - 24px));

@@ -38,6 +38,15 @@ heap 1024 МиБ на Node worker и 4096 МиБ общего RSS с дочер�
 микро до 9 px, display от 17 px и fluid-`clamp` с диапазоном от 17 px. Файлы с неперенесёнными
 кеглями перечислены в `LEGACY_FONT_FILES` сторожа. Шкала — в [типографике](type-scale.md).
 
+Сторож `check-z-order.mjs` держит ось z: teleported-слои живут на `--ui-layer-z`,
+фиксированные поверхности шелла — на токенах `--z-tools`/`--z-dock`/`--z-recovery`,
+локальный стек внутри панелей — литеральный до 6. Сырые z-index ≥ 10 вне токенов
+запрещены. Ось описана в [стеке Escape](escape-stack.md); парность чисел с картой
+приоритетов закреплена тестом `z-axis-pairing`. Ловушки стека — fixed/sticky
+с z ≥ 10 внутри чужого stacking context (transform/filter/isolation/contain у предка) —
+на каждом viewport ловит рантайм-аудит геометрического прогона; логика аудита общая
+с тестом `z-stack-audit` через `scripts/lib/trapped-z-audit.mjs`.
+
 ## Контекстное оформление
 
 Рамка и тень `UiVideo` просмотрщика находятся в общем слое по

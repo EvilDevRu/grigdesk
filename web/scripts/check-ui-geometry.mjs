@@ -7,6 +7,8 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
+import { TRAPPED_Z_AUDIT } from './lib/trapped-z-audit.mjs';
+
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = path.resolve(SCRIPT_DIR, '..');
 const VIEWPORTS = [340, 360, 600, 759, 760, 899, 900, 1200, 1500];
@@ -304,6 +306,10 @@ async function waitForExpression(cdp, expression, timeout = PAGE_TIMEOUT_MS) {
   throw new Error(`Не выполнено browser-условие: ${expression}`);
 }
 
+/**
+ * Рантайм-аудит оси z живёт в lib/trapped-z-audit.mjs: чистое строковое выражение,
+ * общее с юнит-тестом z-stack-audit и свободное от побочных эффектов импорта.
+ */
 const BASE_GEOMETRY_AUDIT = `(() => {
   const errors = [];
   const viewportWidth = window.innerWidth;
@@ -578,6 +584,12 @@ const BASE_GEOMETRY_AUDIT = `(() => {
     if (Math.abs(actionHeight - 28) > tolerance || Math.abs(footerHeight - 30) > tolerance) {
       errors.push('topbar popover: неверные высоты ' + actionHeight + ', ' + footerHeight);
     }
+  }
+
+  // Ось z: рантайм-аудит ловит fixed/sticky элементы, пойманные чужим stacking
+  // context; выражение живёт в TRAPPED_Z_AUDIT и покрыто тестом z-stack-audit.
+  for (const trappedMessage of ${TRAPPED_Z_AUDIT}) {
+    errors.push(trappedMessage);
   }
 
   return {

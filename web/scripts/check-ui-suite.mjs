@@ -4,6 +4,7 @@ import { checkI18n } from './check-i18n.mjs';
 import { checkFontScale } from './check-font-scale.mjs';
 import { checkNativeTitles } from './check-native-titles.mjs';
 import { checkRadiusScale } from './check-radius-scale.mjs';
+import { checkZOrder } from './check-z-order.mjs';
 import { checkUiBoundary } from './check-ui-boundary.mjs';
 import { checkUiDependencyBoundary } from './check-ui-dependency-boundary.mjs';
 import { checkUiFileNaming } from './check-ui-file-naming.mjs';
@@ -20,6 +21,7 @@ const checks = [
   ['native title', checkNativeTitles],
   ['radius scale', checkRadiusScale],
   ['font scale', checkFontScale],
+  ['z order', checkZOrder],
 ];
 
 /**

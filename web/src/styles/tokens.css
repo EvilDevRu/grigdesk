@@ -83,6 +83,15 @@
   --font-2xl: calc(var(--font-base) + 3px);
   --font-3xl: calc(var(--font-base) + 5px);
 
+  /* Ось z: teleported-слои получают --ui-layer-z из services/layers/priorities.ts
+     (tools 70, dock 80, dialog 100, confirm 400, session-lock 500). Фиксированные
+     поверхности шелла стоят на той же числовой оси токенами и обязаны оставаться
+     ниже dialog: смена чисел в priorities.ts требует синхронной правки здесь. */
+  --z-tool-page: 20;
+  --z-recovery: 30;
+  --z-tools: 70;
+  --z-dock: 80;
+
   /* Однострочные поля используют один размер в формах, шапках и выпадающих меню.
      Высота обычных действий по-прежнему зависит от рабочего или сенсорного контекста. */
   --field-height: 32px;

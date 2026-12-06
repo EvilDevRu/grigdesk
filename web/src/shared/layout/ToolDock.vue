@@ -176,9 +176,9 @@ defineExpose({ focusHeader: () => expandButton.value?.focus?.() });
 <style scoped>
 .tool-surface { min-width: 0; min-height: 0; background: var(--ground); overflow: hidden; }
 .tool-surface.is-hidden { display: none; }
-.tool-surface.is-page { grid-row: 2; grid-column: 2; z-index: 20; padding: var(--page-gutter); }
+.tool-surface.is-page { grid-row: 2; grid-column: 2; z-index: var(--z-tool-page); padding: var(--page-gutter); }
 .tool-surface.is-dock {
-  position: fixed; z-index: 80; top: var(--app-topbar-h); right: var(--app-rail-w); bottom: 0;
+  position: fixed; z-index: var(--z-dock); top: var(--app-topbar-h); right: var(--app-rail-w); bottom: 0;
   --tool-dock-action-end: 7px;
   --tool-dock-action-gap: 4px;
   --tool-dock-header-control-size: max(var(--toolbar-control-h), var(--tool-dock-action-size));
