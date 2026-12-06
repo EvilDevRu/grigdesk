@@ -20,6 +20,12 @@ if (args[0] === 'runners') {
 }
 
 const root = process.env.GRIGDESK_HOME;
+
+// Маркер раннего отказа: движок выходит до записи реестра, как код 73 от занятого стенда.
+if (fs.existsSync(path.join(root, 'factory-early-exit'))) {
+  process.exit(73);
+}
+
 const registry = fs.readFileSync(path.join(root, 'seed.pipeline'), 'utf8');
 const value = (flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : '';
 

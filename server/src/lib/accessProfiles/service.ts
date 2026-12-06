@@ -116,6 +116,32 @@ export function attemptView(attempt: PrivateAttempt): AccessAttempt {
   };
 }
 
+type PipelineLedger = Awaited<ReturnType<AccessProfileService['pipelineLedger']>>;
+
+/**
+ * Неподтверждённое закрепление без attempt остаётся, когда юнит запуска умер до реестра
+ * или сервер оборвался до подтверждения. Тот dispatch больше не существует, а новый запуск
+ * уже доказал отсутствие живого прогона. Журнал той же попытки возвращает её ID: закрепление
+ * привязывается к ней и сохраняет прежний доступ. Отсутствующий или закрытый журнал разрешает
+ * замену; живая чужая попытка и нечитаемый журнал возвращают отказ.
+ */
+function unsealedPinResolution(
+  existing: PipelineAccess,
+  attempt: string | null,
+  ledger: PipelineLedger,
+  absent: boolean,
+): { kind: 'seal'; attempt: string } | { kind: 'replace' } | { kind: 'busy' } {
+  if (ledger && ledger.attempt === attempt
+    && (!ledger.queueDispatchId || ledger.queueDispatchId === existing.launchId)) {
+    return { kind: 'seal', attempt: ledger.attempt };
+  }
+
+  const closed = (!ledger && absent) || Boolean(ledger?.terminal)
+    || ledger?.cursor?.state === 'stopped';
+
+  return closed ? { kind: 'replace' } : { kind: 'busy' };
+}
+
 /**
  * Один сервис на каталог состояния используется также не-HTTP потребителями.
  * Реестр остаётся capability-oriented и не знает названий поставщиков.
@@ -401,7 +427,7 @@ export class AccessProfileService {
       const existing = await readPrivate<PipelineAccess>(file);
 
       if (existing) {
-        const ledger = await this.pipelineLedger(task);
+        const { ledger, absent } = await this.pipelineLedgerState(task);
         const sameAttempt = !attempt || !existing.attempt || existing.attempt === attempt;
         const sameLaunch = !launchId || !existing.launchId || existing.launchId === launchId;
 
@@ -418,7 +444,20 @@ export class AccessProfileService {
           return this.store.credentials(provider, existing.secretRef);
         }
 
-        if (!ledger || ledger.attempt !== existing.attempt
+        if (!existing.attempt) {
+          const resolution = unsealedPinResolution(existing, attempt, ledger, absent);
+
+          if (resolution.kind === 'seal') {
+            existing.attempt = resolution.attempt;
+            await writeDurableFile(file, JSON.stringify(existing));
+
+            return this.store.credentials(provider, existing.secretRef);
+          }
+
+          if (resolution.kind === 'busy') {
+            throw accessError(409, 'access_busy', 'Другая попытка уже использует этот доступ.');
+          }
+        } else if (!ledger || ledger.attempt !== existing.attempt
           || !ledger.terminal && ledger.cursor?.state !== 'stopped') {
           throw accessError(409, 'access_busy', 'Другая попытка уже использует этот доступ.');
         }
@@ -452,11 +491,29 @@ export class AccessProfileService {
    * Непроверенная проекция не разрешает освободить или перепривязать доступ.
    */
   async pipelineLedger(task: string) {
-    return new FactoryStateAdapter({
+    return (await this.pipelineLedgerState(task)).ledger;
+  }
+
+  /**
+   * Отсутствующий реестр (ENOENT) означает «попытки не было»; любой другой отказ чтения —
+   * неизвестность, которая не разрешает заменить закрепление. Различение нужно только
+   * неподтверждённому закреплению: у него нет попытки, которую можно сверить с журналом.
+   */
+  async pipelineLedgerState(task: string): Promise<{
+    ledger: Awaited<ReturnType<FactoryStateAdapter['readTrustedAttempt']>> | null;
+    absent: boolean;
+  }> {
+    const factory = new FactoryStateAdapter({
       stateDir: String(this.config.stateDir),
       controlDir: String(this.config.factoryControlDir),
       profilesDir: String(this.config.profilesDir),
-    }).readTrustedAttempt(task).catch(() => null);
+    });
+
+    try {
+      return { ledger: await factory.readTrustedAttempt(task), absent: false };
+    } catch (error) {
+      return { ledger: null, absent: (error as { code?: unknown } | null)?.code === 'ENOENT' };
+    }
   }
 
   /**

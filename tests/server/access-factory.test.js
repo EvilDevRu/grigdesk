@@ -139,6 +139,133 @@ test('AP20_pipeline_pin: systemd и detached сохраняют выбранны
   }
 });
 
+/**
+ * Движок вышел до реестра (код 73 от занятого стенда): сервер обязан снять
+ * предварительное закрепление вместе с маркером запуска, а закрепление без
+ * попытки, пережившее обрыв сервера, — заменить или привязать к журналу той же попытки.
+ */
+test('AP21_orphan_pin: ранний выход движка освобождает закрепление, сирота без попытки не запирает задачу',
+  async (t) => {
+    const cleanups = [];
+    let ledger;
+    let f;
+
+    t.after(async () => {
+      await f?.app.close();
+      await ledger?.app.close();
+
+      for (const cleanup of cleanups) {
+        await cleanup();
+      }
+    });
+    ledger = await factoryDecisionFixture({ after: (cleanup) => cleanups.push(cleanup) }, {
+      after: { state: 'stopped', sequence: 9 },
+    });
+
+    const root = path.dirname(ledger.adapter.stateDir);
+    const vendor = await vendorServer(t);
+    const env = { DEEPSEEK_API_KEY: OLD_KEY };
+    const attempt = 'a_0123456789abcdef0123456789abcdef';
+
+    await fs.writeFile(path.join(root, '.env'), `DEEPSEEK_API_KEY=${OLD_KEY}\n`, { mode: 0o600 });
+    await fs.rename(path.join(root, 'state/t7.pipeline'), path.join(root, 'seed.pipeline'));
+    await fs.mkdir(path.join(root, 'lib/runners'), { recursive: true });
+    await fs.writeFile(path.join(root, 'lib/runners/deepseek.sh'), '# Исполнитель фикстуры\n');
+    await fs.writeFile(path.join(root, 'profiles/demo/graph.json'), JSON.stringify({
+      capabilities: [],
+      default_route: 'feature',
+      routes: { feature: { pos: { build: [0, 0] }, edges: [] } },
+    }));
+    await fs.writeFile(path.join(root, 'profiles/demo/profile.sh'), [
+      'PROFILE_TRIAGE_REPOS=""',
+      `profile_repositories() { printf 'demo\\t${root}/worktree\\t${root}/worktree\\n'; }`,
+      '',
+    ].join('\n'));
+    await fs.writeFile(path.join(root, 'bin/systemctl'), '#!/bin/sh\n'
+      + `if test -f '${root}/factory-capture.json'; then echo active; else echo inactive; exit 3; fi\n`,
+    { mode: 0o700 });
+
+    f = await profileFixture(t, {
+      root,
+      env,
+      vendor,
+      adapters: [...apiAdapters(env, vendor), syntheticAdapter()],
+      config: {
+        stateDir: ledger.adapter.stateDir,
+        factoryBin: path.join(root, 'bin/factory'),
+        factoryControlDir: path.join(root, 'control'),
+        factoryConfigRoot: path.join(root, 'config'),
+        routesDir: path.join(root, 'routes'),
+        installationBin: path.join(root, 'bin'),
+        profilesDir: path.join(root, 'profiles'),
+        ticketsDir: path.join(root, 'tickets'),
+        accessFactoryFixture: true,
+      },
+    });
+
+    await executable(root, 'factory', 'factory-engine.mjs');
+    await executable(root, 'systemd-run', 'factory-systemd.mjs');
+    await fs.writeFile(path.join(root, 'bin/systemd.json'), 'true');
+
+    const worker = await serverWorker(t, f);
+    const boot = await worker('boot', { provider: 'deepseek' });
+    const pinFile = path.join(f.app.accessProfiles.store.directory('deepseek'), 'pipelines/7.json');
+    const readPin = async () => JSON.parse(await fs.readFile(pinFile, 'utf8'));
+
+    assert.equal(boot.ready, true, JSON.stringify(boot));
+
+    // Ранний отказ: юнит вышел до реестра — закрепление снято вместе с маркером запуска.
+    await fs.writeFile(path.join(root, 'factory-early-exit'), '');
+
+    const failed = await worker('factory-http-launch');
+
+    assert.equal(failed.result.status, 500, JSON.stringify(failed.result));
+    assert.equal(failed.result.body.outcome, 'invalid');
+    await assert.rejects(fs.stat(pinFile), { code: 'ENOENT' });
+
+    // Сирота без попытки (сервер оборвался до подтверждения) заменяется новым запуском.
+    const manifest = await f.app.accessProfiles.manifest('deepseek');
+    const activeProfile = manifest.profiles.find((item) => item.id === manifest.activeProfileId);
+
+    await fs.mkdir(path.dirname(pinFile), { recursive: true, mode: 0o700 });
+    await fs.writeFile(pinFile, JSON.stringify({
+      task: '7',
+      attempt: null,
+      launchId: 'orphan-dispatch',
+      profileId: activeProfile.id,
+      secretRef: activeProfile.secretRef,
+    }), { mode: 0o600 });
+    await fs.rm(path.join(root, 'factory-early-exit'));
+
+    const launched = await worker('factory-http-launch');
+
+    assert.equal(launched.result.status, 200, JSON.stringify(launched.result));
+    assert.equal(launched.result.body.outcome, 'launched');
+    assert.equal(launched.capture.env.DEEPSEEK_API_KEY, OLD_KEY);
+
+    const sealed = await readPin();
+
+    assert.equal(sealed.attempt, attempt);
+    assert.notEqual(sealed.launchId, 'orphan-dispatch');
+
+    // Живая попытка журнала не даёт заменить неподтверждённое закрепление чужим запуском.
+    await worker('factory-pause');
+    await fs.writeFile(pinFile, JSON.stringify({ ...sealed, attempt: null }), { mode: 0o600 });
+    await assert.rejects(
+      f.app.accessProfiles.pinPipeline('deepseek', '7', null, 'another-dispatch'),
+      { code: 'access_busy', statusCode: 409 },
+    );
+
+    // Возобновление той же попытки привязывает закрепление к журналу и сохраняет прежний доступ.
+    const resumed = await worker('factory-launch', {
+      args: ['7', 'resume', '--profile', 'demo', '--attempt', attempt],
+    });
+
+    assert.equal(resumed.capture.env.DEEPSEEK_API_KEY, OLD_KEY);
+    assert.equal((await readPin()).attempt, attempt);
+    await worker('factory-pause');
+  });
+
 test('закреплённый доступ выбирает свою копию CLI для каталога скорости', { timeout: 120_000 }, async (t) => {
   const fx = await codexModelFixture(t);
   const root = path.join(fx.root, 'pinned');

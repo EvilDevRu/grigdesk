@@ -1256,6 +1256,8 @@ async function prepareRouteExternalCliDescriptor(config: RouteConfig,
 /**
  * Доступы маршрута закрепляются до первой границы запуска и переживают паузу.
  * Обе ветви запуска получают одни секреты без публикации ключей в argv.
+ * После spawn результат несёт discardAccess: вызывающий снимает закрепления
+ * своего dispatch, если юнит доказуемо вышел до подтверждения identity.
  */
 export async function spawnRouteEngine(config: RouteConfig, {
   task, args, extraEnv = {}, accessProviderIds, runnerHandoffHead,
@@ -1274,6 +1276,7 @@ export async function spawnRouteEngine(config: RouteConfig, {
   message?: string;
   failure?: RouteFailure | null;
   failedBeforeSpawn?: true;
+  discardAccess?: () => Promise<void>;
 }> {
   const logFile = path.join(config.stateDir, `t${task}.launch.log`);
   // launch.log переиспользуется задачей. Typed-ошибку разрешено брать только из
@@ -1534,8 +1537,14 @@ export async function spawnRouteEngine(config: RouteConfig, {
       });
     });
     await out.close();
+
     if (exited) {
+      // Дочерний процесс вышел, не оставив движка: закрепления этого dispatch снимаются
+      // здесь же, иначе вызывающий получит отказ без шанса на rollback.
+      await rollback();
+
       const output = await readLogSince(logFile, logOffset, { lines: 10, limit: 2000 });
+
       return {
         ok: false,
         unit: null,
@@ -1546,7 +1555,15 @@ export async function spawnRouteEngine(config: RouteConfig, {
         failure: routeFailure(output),
       };
     }
-    return { ok: true, unit: null, logFile, logOffset, exited: null };
+
+    return {
+      ok: true,
+      unit: null,
+      logFile,
+      logOffset,
+      exited: null,
+      discardAccess: rollback,
+    };
   }
 
   const unit = routeUnitName(task);
@@ -1578,5 +1595,13 @@ export async function spawnRouteEngine(config: RouteConfig, {
       message: `юнит не зарегистрирован: ${started.message}`,
     };
   }
-  return { ok: true, unit, logFile, logOffset, exited: null };
+
+  return {
+    ok: true,
+    unit,
+    logFile,
+    logOffset,
+    exited: null,
+    discardAccess: rollback,
+  };
 }

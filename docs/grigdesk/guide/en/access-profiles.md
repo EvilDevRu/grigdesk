@@ -29,6 +29,8 @@ Restore sign-in affects the chosen profile without activating an inactive one.
 To delete the active profile, first select another. Switching is available only when the executor has no active
 conversations or unfinished pipelines. Work, approval waits, background work and sleep count as activity;
 a paused pipeline also holds access. Disabled buttons explain why and update automatically when work ends.
+A launch that never happened (the engine exited before creating an attempt, for example because the stand
+was busy) does not hold the pin: the task can be launched again right away with the currently selected profile.
 
 "Sign-in required" appears when an executor call was rejected for authorization.
 A later successful quota check with the same connection clears the mark automatically:
