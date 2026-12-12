@@ -23,6 +23,7 @@ import {
   DSH_TURN_FAILURE_RULES,
   dshTurnFailure,
 } from '../../server/src/lib/deepseek/turnFailureRules.ts';
+import { QWEN_TURN_FAILURE_RULES } from '../../server/src/lib/qwen/turnFailureRules.ts';
 
 // Реестр видов сбоя — единственное место, где ядро знает об ошибке исполнителя.
 // Вендорные коды объявляет адаптер, поэтому таблицы общих правил и правила
@@ -220,6 +221,7 @@ test('таблицы правил заморожены, а порядок вид
     'usage_limit',
     'context_overflow',
     'policy',
+    'upstream_timeout',
     'bad_request',
     'rate_limited',
     'overloaded',
@@ -420,12 +422,44 @@ test('DSH: виды по правилам адаптера', () => {
   assert.equal(quotaWords.kind, 'usage_limit', 'слова лимита сильнее кода частоты');
 });
 
+test('Таймаут вложения с HTTP 400 продолжает только Qwen', () => {
+  const error = {
+    code: 'invalid_parameter_error',
+    param: null,
+    message: 'Download multimodal file timed out',
+    type: 'invalid_request_error',
+  };
+  const messages = [
+    `400: ${JSON.stringify(error)}`,
+    `400 data: ${JSON.stringify({ error, id: 'chatcmpl-fixture' })}`,
+  ];
+
+  for (const message of messages) {
+    // В потоке HTTP-статус может остаться только в тексте ошибки.
+    const signal = { code: 'INVALID_REQUEST', message };
+
+    assert.deepEqual(classifyTurnFailure(signal, QWEN_TURN_FAILURE_RULES), {
+      kind: 'upstream_timeout',
+      ruleId: 'qwen.media-timeout',
+      continuable: true,
+    });
+    assert.deepEqual(classifyTurnFailure(signal, DSH_TURN_FAILURE_RULES), {
+      kind: 'bad_request',
+      ruleId: 'common.bad-request-words',
+      continuable: false,
+    });
+  }
+
+  assert.equal(classifyTurnFailure({ status: 400, message: 'bad request' }, QWEN_TURN_FAILURE_RULES).kind,
+    'bad_request');
+});
+
 test('правила всех исполнителей: id уникальны, виды известны, у каждого есть признак', () => {
   const all = [
     ...COMMON_TURN_FAILURE_RULES,
     ...CLAUDE_TURN_FAILURE_RULES,
     ...CODEX_TURN_FAILURE_RULES,
-    ...DSH_TURN_FAILURE_RULES,
+    ...QWEN_TURN_FAILURE_RULES,
   ];
   const seen = new Set();
 
@@ -456,6 +490,7 @@ test('декларации адаптеров: свои таблицы, Kimi к�
     codex: CODEX_TURN_FAILURE_RULES,
     deepseek: DSH_TURN_FAILURE_RULES,
     glm: DSH_TURN_FAILURE_RULES,
+    qwen: QWEN_TURN_FAILURE_RULES,
   };
 
   for (const [id, rules] of Object.entries(declared)) {

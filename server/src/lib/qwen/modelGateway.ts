@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
-import { Readable } from 'node:stream';
+import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { ReadableStream } from 'node:stream/web';
 
@@ -21,6 +21,10 @@ const API_PATHS = new Map([
   ['gemini', /^\/(?:v1beta\/)?models\/[a-z\d._-]+:(?:streamGenerateContent|generateContent)$/iu],
 ]);
 const REQUEST_MAX_BYTES = 48 * 1024 * 1024;
+// Предел чтения тела ответа 400: диагностика ищет сообщение, а не забирает весь ответ.
+const DIAGNOSTIC_BODY_MAX_BYTES = 64 * 1024;
+const MULTIMODAL_TIMEOUT_MARKER = 'Download multimodal file timed out';
+const BASE64_MARKER = ';base64,';
 const DELEGATION_TOOLS = new Set([
   'workflow', 'subagent', 'subagent_fork', 'list_subagent_models', 'list_agents', 'wait_agent',
   'send_message', 'interrupt_agent',
@@ -41,8 +45,11 @@ type Target = {
 
 type TargetCheck = { target: Target } | { refusal: string };
 
+type ImageStats = { count: number; bytes: number };
+
 export interface QwenGatewayLog {
   warn?: (fields: Record<string, unknown>, message: string) => void;
+  debug?: (fields: Record<string, unknown>, message: string) => void;
 }
 
 /**
@@ -53,6 +60,97 @@ function errorCode(error: unknown): string {
   const code = (error as { cause?: { code?: unknown } } | null)?.cause?.code;
 
   return typeof code === 'string' ? code : (error as Error | null)?.name || 'Error';
+}
+
+/**
+ * Длина исходных байтов строки Base64 по её размеру: заполнение '=' отбрасывается
+ * с конца, декодирование не выполняется и буферы не выделяются.
+ */
+function base64ByteLength(text: string, from: number): number {
+  let end = text.length;
+
+  while (end > from && text.charCodeAt(end - 1) === 61) {
+    end -= 1;
+  }
+
+  return Math.floor((end - from) * 3 / 4);
+}
+
+/**
+ * Находит встроенные байты изображения в одной части запроса. OpenAI передаёт
+ * кадр data-URL в image_url, Anthropic — в source.data, Gemini — в inline_data;
+ * ссылки на внешние файлы байтов не содержат и не учитываются.
+ */
+function embeddedBase64(record: Record<string, unknown>): { text: string; from: number } | null {
+  if (record.type === 'image_url') {
+    const url = typeof record.image_url === 'string' ? record.image_url
+      : recordOrNull(record.image_url)?.url;
+
+    if (typeof url === 'string') {
+      const marker = url.indexOf(BASE64_MARKER);
+
+      if (url.startsWith('data:') && marker >= 0) {
+        return { text: url, from: marker + BASE64_MARKER.length };
+      }
+    }
+  }
+
+  const source = recordOrNull(record.source);
+
+  if (record.type === 'image' && source?.type === 'base64' && typeof source.data === 'string') {
+    return { text: source.data, from: 0 };
+  }
+
+  const inline = recordOrNull(record.inline_data) ?? recordOrNull(record.inlineData);
+
+  if (inline && typeof inline.data === 'string') {
+    return { text: inline.data, from: 0 };
+  }
+
+  return null;
+}
+
+/**
+ * Обходит дерево запроса и собирает встроенные изображения: в фактически
+ * отправленный ход попадают и кадры истории, и результаты read_image.
+ */
+function collectImageStats(node: unknown, stats: ImageStats): void {
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      collectImageStats(item, stats);
+    }
+
+    return;
+  }
+
+  const record = recordOrNull(node);
+
+  if (!record) {
+    return;
+  }
+
+  const embedded = embeddedBase64(record);
+
+  if (embedded) {
+    stats.count += 1;
+    stats.bytes += base64ByteLength(embedded.text, embedded.from);
+  }
+
+  for (const value of Object.values(record)) {
+    collectImageStats(value, stats);
+  }
+}
+
+/**
+ * Считает число кадров и суммарный размер их исходных байтов в отправленном
+ * запросе: диагностика ищет причину таймаута загрузки при накоплении кадров.
+ */
+function embeddedImageStats(payload: unknown): ImageStats {
+  const stats: ImageStats = { count: 0, bytes: 0 };
+
+  collectImageStats(payload, stats);
+
+  return stats;
 }
 
 /**
@@ -192,6 +290,46 @@ function targetCheck(
 }
 
 /**
+ * Ответ 400 с сообщением о таймауте загрузки раскрывает в журнале число и
+ * суммарный размер встроенных изображений фактически отправленного запроса.
+ * Для диагностики буферизуются первые байты тела с жёстким пределом, а клиент
+ * получает исходный статус, заголовки и тело целиком без повторного запроса.
+ */
+function timeoutDiagnosticsTap(payload: unknown, log: QwenGatewayLog | undefined) {
+  const chunks: Buffer[] = [];
+  let taken = 0;
+
+  return new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      const room = DIAGNOSTIC_BODY_MAX_BYTES - taken;
+
+      if (room > 0) {
+        const piece = chunk.subarray(0, room);
+
+        chunks.push(piece);
+        taken += piece.length;
+      }
+
+      callback(null, chunk);
+    },
+    flush(callback) {
+      const body = Buffer.concat(chunks, taken).toString('utf8');
+
+      if (body.includes(MULTIMODAL_TIMEOUT_MARKER)) {
+        const { count, bytes } = embeddedImageStats(payload);
+
+        log?.warn?.(
+          { images: count, imageBytes: bytes },
+          'Qwen: сервис моделей сообщил о таймауте загрузки изображения.',
+        );
+      }
+
+      callback();
+    },
+  });
+}
+
+/**
  * Тело ограничено до отправки провайдеру. Отмена ACP закрывает входящий сокет,
  * а его закрытие прерывает исходящий HTTP и поток ответа модели. Каждый отказ
  * пишется в журналом с причиной и кодом ошибки: заголовки с токенами туда не входят.
@@ -269,12 +407,14 @@ async function forward(
   }
 
   let upstream: Response;
+  const requestBody = filterDelegationTools(payload, workflow) ? JSON.stringify(payload) : body;
+  const fetchStarted = performance.now();
 
   try {
     upstream = await fetch(target.url, {
       method: 'POST',
       headers: target.headers,
-      body: filterDelegationTools(payload, workflow) ? JSON.stringify(payload) : body,
+      body: requestBody,
       redirect: 'error',
       signal: abort.signal,
     });
@@ -286,6 +426,33 @@ async function forward(
     response.writeHead(502).end();
 
     return;
+  }
+
+  const ms = Math.round(performance.now() - fetchStarted);
+  const status = upstream.status;
+  const isError = status >= 400;
+
+  if (isError ? log?.warn : upstream.ok && log?.debug) {
+    const { count, bytes: imageBytes } = embeddedImageStats(payload);
+    const fields = {
+      api: target.api,
+      status,
+      ms,
+      requestBytes: Buffer.byteLength(requestBody),
+      images: count,
+      imageBytes,
+    };
+
+    if (isError) {
+      const requestId = upstream.headers.get('x-request-id');
+
+      log?.warn?.(
+        { ...fields, ...(requestId ? { requestId } : {}) },
+        'Qwen: сервис моделей вернул ошибку.',
+      );
+    } else {
+      log?.debug?.(fields, 'Qwen: ответ сервиса моделей.');
+    }
   }
 
   const headers: Record<string, string> = {};
@@ -306,9 +473,15 @@ async function forward(
     return;
   }
 
+  const stream = Readable.fromWeb(upstream.body as ReadableStream<Uint8Array>);
+
   try {
-    await pipeline(Readable.fromWeb(upstream.body as ReadableStream<Uint8Array>), response,
-      { signal: abort.signal });
+    // Ответ 400 дополнительно проходит диагностику таймаута загрузки кадров.
+    if (upstream.status === 400) {
+      await pipeline(stream, timeoutDiagnosticsTap(payload, log), response, { signal: abort.signal });
+    } else {
+      await pipeline(stream, response, { signal: abort.signal });
+    }
   } catch (error) {
     if (!abort.signal.aborted) {
       log?.warn?.(

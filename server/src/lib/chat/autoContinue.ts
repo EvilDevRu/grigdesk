@@ -5,6 +5,7 @@
 // запрос не повторяется ни при каком значении признаков.
 import type { ChatStep } from './streamSteps.ts';
 import type {
+  ContinuableKind,
   TurnFailureKind,
   TurnFailureRule,
   TurnFailureSignal,
@@ -71,7 +72,7 @@ export interface AutoContinueOptions {
   isEnabled: () => boolean;
   signal?: AbortSignal | null;
   rules?: readonly TurnFailureRule[] | null;
-  delaysMs?: Partial<Record<ContinuableKindKey, readonly number[]>>;
+  delaysMs?: Partial<Record<ContinuableKind, readonly number[]>>;
   maxContinuations?: number;
   continueMessage: string;
   run: (input: { message: string; sessionId: string }) => Promise<ContinueRunResult>;
@@ -83,8 +84,6 @@ export interface AutoContinueOptions {
   onSummary: (summary: ContinueSummary) => void;
   log?: { warn: (fields: Record<string, unknown>, message: string) => void };
 }
-
-type ContinuableKindKey = 'rate_limited' | 'overloaded' | 'server_error' | 'network';
 
 export type AutoContinueResult = ContinueRunResult & {
   failureKind?: TurnFailureKind | 'unknown';
@@ -483,7 +482,7 @@ export async function continueAfterFailures(
       streak = 0;
     }
 
-    const delay = autoContinueDelay(kind as ContinuableKindKey, streak, options.delaysMs);
+    const delay = autoContinueDelay(kind, streak, options.delaysMs);
 
     if (delay === null || continued >= limit) {
       return finish(out, 'exhausted');
@@ -548,7 +547,7 @@ export async function continueAfterFailures(
     }
 
     const attempt = streak + 1;
-    const budget = autoContinueBudget(kind as ContinuableKindKey, options.delaysMs);
+    const budget = autoContinueBudget(kind, options.delaysMs);
     const note: ChatStep = {
       k: 'note',
       level: 'warn',

@@ -8,6 +8,7 @@ import { isRecord, recordOrEmpty } from '../../../../shared/lib/objects.ts';
 import { additionalWorkspaceWrite, withinWorkspace } from '../chat/workspaceWrite.ts';
 import { preparedDeepSeekRuntime, requireDeepSeekToolPermissions } from '../deepseek/preparedRuntime.ts';
 import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
+import { DSH_TRANSIENT_RETRY_POLICY } from '../deepseek/turnFailureRules.ts';
 import { runDeepSeekWebTurn } from '../deepseek/webRuntime.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
 import type { ExecutorRunInput } from '../executors/index.ts';
@@ -231,7 +232,7 @@ export async function runQwenHarness(input: ExecutorRunInput & {
             supportsDeveloperRole: false,
             ...(reasoning ? { supportsReasoningEffort: true, thinkingFormat: reasoning.format } : {}),
           } } : {}),
-          retryPolicy: { mode: 'normal', maxRetries: 0 },
+          retryPolicy: DSH_TRANSIENT_RETRY_POLICY,
           models: [{
             id,
             name: String(model.entry.name || id),

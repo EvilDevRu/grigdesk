@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
+import { readdirSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
+import { zstdDecompressSync } from 'node:zlib';
 
 import { BROWSER_DESCRIPTOR } from '../../shared/browser/browserTool.ts';
 import { contextFill } from '../../shared/chat/chatContext.ts';
@@ -13,12 +15,17 @@ import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 
 import { createWorkIpc } from '../../server/src/lib/executors/workIpc.ts';
 import { ExecutorRuntimeError } from '../../server/src/lib/executors/errors.ts';
+import { chatHomeFor } from '../../server/src/lib/deepseek/env.ts';
+import { inspectSessionJournal } from '../../server/src/lib/deepseek/journal.ts';
+import { DSH_TRANSIENT_RETRY_POLICY } from '../../server/src/lib/deepseek/turnFailureRules.ts';
+import { buildGlmRoute } from '../../server/src/lib/glm/contract.ts';
 import { projectQwenModels } from '../../server/src/lib/qwen/catalog.ts';
 import { requireQwenHarnessRuntime } from '../../server/src/lib/qwen/harness.ts';
 import { readQwenSnapshot } from '../../server/src/lib/qwen/settings.ts';
 import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
 import { qwenAdapter, qwenFixture, QWEN_KEY, sourceSettings } from '../helpers/qwenFixture.mjs';
 import { glmTextReply, glmToolCall } from '../helpers/glmProductionFixture.mts';
+import { runtimeYaml } from '../helpers/runtimeYaml.mts';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAF0lEQVR4nGP4z8BA'
@@ -613,6 +620,97 @@ testWithDeepSeekBinary('Qwen3.8 Flash продолжает сессию с па�
   assert.equal(resumed.sessionId, truncated.sessionId);
   assert.equal(resumed.contextWindow, 1_000_000);
   assert.equal(resumed.reply, 'Ответ Qwen3.8 Flash');
+});
+
+testWithDeepSeekBinary('Qwen повторяет два пустых 502 внутри одного хода Harness', {
+  skip: process.platform !== 'linux',
+  timeout: 240_000,
+}, async (t) => {
+  const requests = [];
+  const upstream = createServer(async (request, response) => {
+    let raw = '';
+
+    for await (const chunk of request) {
+      raw += chunk;
+    }
+
+    requests.push(JSON.parse(raw));
+
+    if (requests.length <= 2) {
+      response.writeHead(502).end();
+
+      return;
+    }
+
+    const chunk = {
+      id: 'chatcmpl-fixture-retry',
+      object: 'chat.completion.chunk',
+      model: 'shared-model',
+      choices: [{
+        index: 0,
+        delta: { role: 'assistant', content: 'Ответ после повтора' },
+        finish_reason: 'stop',
+      }],
+    };
+
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    response.end(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`);
+  });
+
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => new Promise((resolve) => upstream.close(resolve)));
+
+  const settings = sourceSettings(`http://127.0.0.1:${upstream.address().port}/v1`);
+  const fixture = await qwenFixture(t, { settings });
+  const { config: binary } = await testDeepSeekBinarySelection();
+  const config = { ...fixture.config, ...binary };
+  const chatKey = 'qwen-retry-fixture';
+  const home = chatHomeFor(path.join(config.qwenRuntimeHome, 'harness'), chatKey);
+  const turns = path.join(home, 'turns');
+  const signal = AbortSignal.timeout(90_000);
+  const adapter = qwenAdapter();
+  const preparedRuntime = await adapter.prepareRuntime(config, { signal });
+  let rows;
+
+  const result = await adapter.run({
+    config,
+    preparedRuntime,
+    chatKey,
+    model: 'shared-model(openai)',
+    cwd: fixture.workspace,
+    message: 'Проверка повтора',
+    permissionMode: 'auto',
+    signal,
+    onRunMetadata: () => {
+      if (rows) {
+        return;
+      }
+
+      const [launch] = readdirSync(turns);
+
+      rows = runtimeYaml.load(readFileSync(path.join(turns, launch, 'overlay.yml'), 'utf8'));
+    },
+  });
+  const plugin = rows.find((row) => Array.isArray(row.insert))
+    ?.insert.find((row) => row.id === 'llm-pi-ai');
+  const [provider] = Object.values(plugin.config.providers);
+
+  assert.deepEqual(provider.retryPolicy, buildGlmRoute('coding-plan').retryPolicy);
+  assert.equal(requests.length, 3);
+  assert.equal(result.stopReason, 'completed');
+  assert.equal(result.deliveryFailure, undefined);
+  assert.equal(result.reply, 'Ответ после повтора');
+
+  const journal = await inspectSessionJournal(home, fixture.workspace, result.sessionId);
+
+  assert.equal(journal.state, 'readable');
+
+  const raw = await readFile(journal.file);
+  const content = journal.file.endsWith('.zstd') ? zstdDecompressSync(raw) : raw;
+  const retries = content.toString('utf8').match(/"llm\/retry"/gu);
+
+  assert.equal(retries?.length, 2);
 });
 
 testWithDeepSeekBinary('Qwen исполнит ход через общий DeepSeek Harness и выбранный модельный маршрут', {

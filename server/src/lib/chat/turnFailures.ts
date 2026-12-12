@@ -8,6 +8,7 @@ export const TURN_FAILURE_KINDS = Object.freeze([
   'usage_limit',
   'context_overflow',
   'policy',
+  'upstream_timeout',
   'bad_request',
   'rate_limited',
   'overloaded',
@@ -18,7 +19,7 @@ export const TURN_FAILURE_KINDS = Object.freeze([
 export type TurnFailureKind = typeof TURN_FAILURE_KINDS[number];
 
 // Что можно продолжать автоматически: сбой временный и повтор той же сессии осмыслен.
-export type ContinuableKind = 'rate_limited' | 'overloaded' | 'server_error' | 'network';
+export type ContinuableKind = 'upstream_timeout' | 'rate_limited' | 'overloaded' | 'server_error' | 'network';
 
 // Сигнал сбоя от адаптера. Пустые поля не кладутся: отсутствие кода — это отсутствие
 // знания, а не код, поэтому правила проверяют признаки по отдельности.
@@ -58,6 +59,7 @@ export const AUTO_CONTINUE_MAX_PER_TURN = 10;
 // Значения растут, чтобы временный сбой поставщика успел пройти, а не долбить его сразу.
 export const AUTO_CONTINUE_DELAYS_MS: Readonly<Record<ContinuableKind, readonly number[]>> =
   Object.freeze({
+    upstream_timeout: Object.freeze([15_000, 60_000, 180_000]),
     network: Object.freeze([10_000, 60_000, 180_000]),
     server_error: Object.freeze([30_000, 120_000, 300_000]),
     overloaded: Object.freeze([60_000, 180_000, 300_000]),
@@ -72,6 +74,7 @@ export const TURN_FAILURE_LABELS: Readonly<Record<TurnFailureKind | 'unknown', s
     usage_limit: 'исчерпан лимит использования',
     context_overflow: 'контекст разговора переполнен',
     policy: 'поставщик отказал по своей политике',
+    upstream_timeout: 'поставщик не успел обработать запрос',
     bad_request: 'поставщик отклонил запрос',
     rate_limited: 'поставщик ограничил частоту запросов',
     overloaded: 'модель перегружена',
@@ -80,7 +83,7 @@ export const TURN_FAILURE_LABELS: Readonly<Record<TurnFailureKind | 'unknown', s
     unknown: 'причина не распознана',
   });
 
-const CONTINUABLE = new Set<string>(['rate_limited', 'overloaded', 'server_error', 'network']);
+const CONTINUABLE = new Set(Object.keys(AUTO_CONTINUE_DELAYS_MS));
 
 // Длинная простыня поставщика не должна ни тормозить регулярки, ни прятать фамильную
 // часть сообщения за пределом обзора — поэтому частичный текст не разрешает продолжение.

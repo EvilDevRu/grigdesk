@@ -52,6 +52,10 @@ If the console rejects your token, reconnect in **Access**. Select ↻ to refres
 
 ## Chat behavior
 
+Harness retries temporary service failures, and the chat shows a pause and
+automatically resumes the turn in the same session when needed. If retries run out
+and the session is still available, the error card offers **Continue turn**.
+
 Reasoning effort is available in chat and in the [stage dialog](pipelines.md#stage-executor-model-and-effort)
 on QwenCloud, QwenCloud Token Plan, and Alibaba Model Studio connections, including
 official Model Studio workspace addresses configured in `modelProviders`.

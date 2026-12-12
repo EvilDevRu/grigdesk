@@ -10,12 +10,12 @@ import {
 import { prepareDeepSeekChatRuntime, preparedDeepSeekRuntime } from '../deepseek/preparedRuntime.ts';
 import { probeDeepSeekRuntime, resolveDeepSeekRuntimeAsync } from '../deepseek/runtimeProcess.ts';
 import { readHarnessSkillCommands } from '../deepseek/skillCommands.ts';
-import { DSH_TURN_FAILURE_RULES } from '../deepseek/turnFailureRules.ts';
 import { projectQwenModels, qwenCatalog } from '../qwen/catalog.ts';
 import { qwenDiscoveryStatus } from '../qwen/discovery.ts';
 import { requireQwenHarnessRuntime, runQwenHarness } from '../qwen/harness.ts';
 import { requireQwenSandbox } from '../qwen/harnessSandbox.ts';
 import { qwenConfig, readQwenSnapshot, qwenCredentials } from '../qwen/settings.ts';
+import { QWEN_TURN_FAILURE_RULES } from '../qwen/turnFailureRules.ts';
 import { qwenUsage } from '../qwen/usage.ts';
 import { qwenCloudConnection } from '../qwen/cloudConnection.ts';
 import { resolveQwenWorkspace } from '../qwen/workspace.ts';
@@ -199,7 +199,7 @@ const adapter: ExecutorAdapter = {
     authProfileId: (config) => readQwenSnapshot(config).fingerprint,
     securityProfile: (_config, settings) => `qwen-harness-v1:ssh=${settings?.blockDirectSsh !== false}`,
   },
-  turnFailureRules: DSH_TURN_FAILURE_RULES,
+  turnFailureRules: QWEN_TURN_FAILURE_RULES,
   compaction: { kind: 'summary' },
   run: runQwenHarness,
 };

@@ -8,6 +8,7 @@ import {
   createContinueGate,
   deliveryFailureView,
 } from '../../server/src/lib/chat/autoContinue.ts';
+import { QWEN_TURN_FAILURE_RULES } from '../../server/src/lib/qwen/turnFailureRules.ts';
 
 // Петля автопродолжения: решения принимаются по результату адаптера, а не по ленте UI.
 // Таймеры и барьеры здесь управляемые — реальные минуты ожидания в тестах не нужны.
@@ -299,6 +300,42 @@ test('четыре сбоя без продвижения: три продолж
   assert.equal(result.autoContinued, 3);
   assert.equal(result.autoContinueOutcome, 'exhausted');
   assert.equal(notes.length, 3, 'три заметки паузы');
+});
+
+test('Qwen продолжает таймаут вложения в той же сессии после пауз 15, 60 и 180 с', async () => {
+  const delays = [];
+  const timedOut = failure({
+    signal: {
+      code: 'INVALID_REQUEST',
+      status: 400,
+      message: 'Download multimodal file timed out',
+    },
+  });
+  const scope = {
+    ...idleScope(),
+    wait: async (ms) => {
+      delays.push(ms);
+
+      return 'elapsed';
+    },
+  };
+  const { result, calls, notes } = await run(
+    { scope, extra: { rules: QWEN_TURN_FAILURE_RULES } },
+    timedOut,
+    [timedOut, timedOut, success()],
+  );
+
+  assert.deepEqual(delays, [15_000, 60_000, 180_000]);
+  assert.deepEqual(calls, Array.from({ length: 3 }, () => ({
+    sessionId: 's1',
+    message: AUTO_CONTINUE_PROMPT,
+  })));
+  assert.equal(result.autoContinueOutcome, 'recovered');
+  assert.deepEqual(notes.map((step) => step.text.split(' попрошу')[0]), [
+    'Сбой хода: поставщик не успел обработать запрос. Через 15 с',
+    'Сбой хода: поставщик не успел обработать запрос. Через 1 мин',
+    'Сбой хода: поставщик не успел обработать запрос. Через 3 мин',
+  ]);
 });
 
 test('реальная работа между сбоями сбрасывает серию пауз только по madeProgress', async () => {

@@ -205,6 +205,7 @@
 - [Gemini: отдельные точки подключения чата и Factory, offline-защита и внешние контракты](gemini-integration-boundaries.md)
 - [GigaCode временно отключён: сохранённые исходники и граница проверки](gigacode-cli-contract.md)
 - [Qwen на DeepSeek Harness: уровни усилия, права, независимые критики, память и лимит вывода](qwen-integration-boundaries.md)
+- [Сбои моделей Qwen: повторы Harness, автопродолжение таймаута вложений и журнал шлюза](qwen-turn-failures.md)
 - [Песочница Qwen передаёт чату CLI установки и адрес сервера](qwen-sandbox-cli.md)
 - [Подключение QwenCloud Individual, действия со ссылкой входа и выбор ключа модели](qwencloud-browser-connection.md)
 - [Подключение Qwen, региональные API и восстановление каталога после временного отказа](qwen-integration-policy.md) — включая обрыв чтения ответа.

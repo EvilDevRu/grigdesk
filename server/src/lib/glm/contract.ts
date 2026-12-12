@@ -3,6 +3,7 @@ import {
   glmCompatibilityHash,
   type GlmCompatibilityRuntime,
 } from '../../../../shared/node/glmCompatibility.ts';
+import { DSH_TRANSIENT_RETRY_POLICY } from '../deepseek/turnFailureRules.ts';
 
 export { canonicalGlmJson };
 
@@ -118,11 +119,7 @@ export function buildGlmRoute(mode: GlmAccessMode): Record<string, unknown> {
     apiKeyEnv: 'GRIGDESK_GLM_ROUTE_KEY',
     // Harness помечает кодом RATE_LIMIT и частоту, и окончательные отказы Z.ai по HTTP 429.
     // Передаём их чату сразу, чтобы он прочитал бизнес-код и сам решил, нужен ли повтор.
-    retryPolicy: {
-      mode: 'normal',
-      maxRetries: 10,
-      retryableCodes: ['EMPTY_RESPONSE', 'SERVER', 'TIMEOUT', 'TRANSPORT'],
-    },
+    retryPolicy: DSH_TRANSIENT_RETRY_POLICY,
     // У glm-4.7 и glm-5-turbo нет reasoning_effort на wire: все уровни дают одно и то же
     // thinking enabled, поэтому выбор уровня не предлагается — только high.
     modelOverrides: {

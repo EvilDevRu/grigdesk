@@ -60,7 +60,8 @@ export interface DeepSeekLaunchFiles {
   version: string;
 }
 
-export type YamlValue = string | number | boolean | null | YamlValue[] | { [key: string]: YamlValue };
+export type YamlValue = string | number | boolean | null
+  | readonly YamlValue[] | { [key: string]: YamlValue };
 
 // Вариант профиля другого исполнителя на той же сборке DSH. Без варианта overlay и hooks
 // DeepSeek не меняются ни на байт.
@@ -123,7 +124,8 @@ function yamlLines(value: YamlValue, indent = 0): string[] {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
         return [`${prefix}- ${yamlScalar(entry as string | number | boolean | null)}`];
       }
-      const pairs = Object.entries(entry);
+
+      const pairs = Object.entries<YamlValue>(entry);
       return pairs.flatMap(([key, child], index) => {
         const itemPrefix = index === 0 ? `${prefix}- ` : `${prefix}  `;
         if (child && typeof child === 'object') {

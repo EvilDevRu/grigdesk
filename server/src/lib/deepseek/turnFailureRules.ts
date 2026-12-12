@@ -3,6 +3,14 @@
 // не знало про DSH, а внутренние повторы самого DSH оставались нетронутыми.
 import type { TurnFailureRule, TurnFailureSignal } from '../chat/turnFailures.ts';
 
+// Общая политика запроса GLM и Qwen. Лимит частоты и окончательный отказ
+// валидации сразу доходят до обработчика хода.
+export const DSH_TRANSIENT_RETRY_POLICY = Object.freeze({
+  mode: 'normal',
+  maxRetries: 10,
+  retryableCodes: Object.freeze(['EMPTY_RESPONSE', 'SERVER', 'TIMEOUT', 'TRANSPORT']),
+});
+
 export const DSH_TURN_FAILURE_RULES: readonly TurnFailureRule[] = Object.freeze([
   {
     id: 'dsh.auth',
