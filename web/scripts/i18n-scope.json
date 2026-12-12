@@ -3447,6 +3447,9 @@
       ]
     },
     "web/src/views/PipelineView.vue": {
+      "START_REFUSED_LABELS[reason]": [
+        "core.pipelineStaleExecution"
+      ],
       "MANUAL_STOP_LABELS[task.manualStop]": [
         "core.pipelineManualStopping",
         "core.pipelineManualStopped",

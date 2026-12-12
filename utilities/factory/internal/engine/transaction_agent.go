@@ -94,6 +94,11 @@ func (e execution) runTransactionAgent(
 		return cursor, 130, err
 	}
 	if err != nil {
+		// Осознанная передача незакрытого исполнения человеку, как в runAgent:
+		// метка отличает такой холд от смерти дерева прежнего запуска при resume.
+		if markErr := e.markHumanHold(visit); markErr != nil {
+			return cursor, 75, errors.Join(err, markErr)
+		}
 		return cursor, 75, err
 	}
 	commit, cancel := context.WithTimeout(context.WithoutCancel(ctx), transactionCleanupTimeout)

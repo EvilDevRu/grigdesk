@@ -1641,6 +1641,19 @@ const projectTasks = computed(() => (activeProject.value === 'all'
   ? tasks.value
   : tasks.value.filter((task) => task.profile === activeProject.value)));
 
+// Причины отказа запуска, у которых есть человеческая формулировка.
+// Неизвестный код из реестра показывается как есть: машинная причина честнее догадки.
+const START_REFUSED_LABELS: Record<string, string> = {
+  stale_execution: 'core.pipelineStaleExecution',
+};
+
+/**
+ * Переводит известную причину отказа запуска и оставляет неизвестный код как есть.
+ */
+function startRefusedLabel(reason: string): string {
+  return START_REFUSED_LABELS[reason] ? translate(START_REFUSED_LABELS[reason]) : reason;
+}
+
 /**
  * Шапка показывает ручную остановку отдельно от аварии. Причина сбоя
  * при неподтверждённой остановке остаётся видна в панели этапа.
@@ -1658,6 +1671,9 @@ function pipelineStatusLabel(task: PipelineViewTask): string {
   if (task.held) {
     return translate('core.coreOzhidaetStarta');
   }
+  if (task.startRefused) {
+    return translate('core.pipelineZapuskOtklonen', { reason: startRefusedLabel(task.startRefused) });
+  }
   if (task.stall) {
     return task.stall.kind === 'crashed' ? translate('core.pipelineOborvalas') : translate('core.pipelineVstala');
   }
@@ -1673,7 +1689,7 @@ function pipelineStatusClass(task: PipelineViewTask): string {
   if (task.readOnly || task.manualStop === 'stopped') {
     return 'idle';
   }
-  if (task.stall || task.manualStop === 'unconfirmed') {
+  if (task.stall || task.manualStop === 'unconfirmed' || task.startRefused) {
     return 'stall';
   }
 

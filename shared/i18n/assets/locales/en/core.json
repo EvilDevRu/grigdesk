@@ -2671,6 +2671,8 @@
   "pipelineVstala": "🛑 stalled",
   "pipelineIdet": "● running",
   "pipelineStoit": "○ idle",
+  "pipelineZapuskOtklonen": "⛔ start refused: {reason}",
+  "pipelineStaleExecution": "previous run outcome unconfirmed",
   "pipelineTaymerBitriks24PoEtoy": "Bitrix24 timer for this task",
   "pipelineZhdetTebya": "⏳ waiting for you:",
   "pipelinePrezhdevremennoHvostNeDodelan": "(premature — the tail is unfinished)",

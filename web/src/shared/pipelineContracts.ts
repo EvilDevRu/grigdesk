@@ -24,6 +24,9 @@ export interface PipelineTask extends Record<string, unknown> {
   arbitrating?: import('../../../shared/pipeline/factoryGraphContracts.ts').ArbiterRun | null;
   attempt?: string | number | null;
   daemonAlive?: boolean;
+  // Отказ запуска из реестра движка: движок отказал resume поверх незакрытого
+  // исполнения и погас. Карточка показывает причину вместо вечного «запускается».
+  startRefused?: string | null;
   cleanupAction?: FactoryCleanupAction;
   // Создание без старта: held — конвейер готов и ждёт ручного запуска,
   // holdPending — попытка создана, стенд ещё поднимается.
@@ -95,6 +98,7 @@ function isPipelineTask(value: unknown): value is PipelineTask {
     && (value.source == null || isTaskSourceId(value.source))
     && (value.title == null || typeof value.title === 'string')
     && (value.daemonAlive == null || typeof value.daemonAlive === 'boolean')
+    && (value.startRefused == null || typeof value.startRefused === 'string')
     && (value.held == null || typeof value.held === 'boolean')
     && (value.holdPending == null || typeof value.holdPending === 'boolean')
     && (value.attempt == null || ['string', 'number'].includes(typeof value.attempt))

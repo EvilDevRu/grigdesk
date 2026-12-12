@@ -49,6 +49,14 @@ missing comments means the agent received the ticket without them.
 A manual stop clears the warning. When you resume, the timer starts with the new run.
 If the process exits unexpectedly, the card shows the reason for the interruption.
 
+If a run died in the middle of a stage (a tree crash, an abrupt runner abort), the next
+Resume heals the orphaned execution itself: the engine proves from the process-control
+records that the previous executor is gone, closes that execution honestly and continues
+the attempt without a manual Go here. While the previous executor is still alive or its
+death cannot be proven, the launch is refused, and the card shows
+“start refused: previous run outcome unconfirmed” instead of a never-ending “running”
+state. In that case wait for the old executor to finish or stop it, then press Resume again.
+
 A short route can reach a gate or show its result immediately. The card opens
 the recorded state of the same attempt.
 

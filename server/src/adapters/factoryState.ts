@@ -77,6 +77,28 @@ function runningStageIds(registry: Registry): string {
     .join('\n');
 }
 
+/**
+ * Причина отказа запуска из реестра движка. Маркер осмыслен, только когда
+ * оркестратора уже нет и попытка не закрыта: prepare нового запуска стирает
+ * маркер, поэтому связка описывает последнее событие открытой попытки.
+ * Свежий ORCH_STARTED_AT_MS подтверждает, что проекция писана запуском,
+ * дошедшим до подготовки, а не осталась от древнего состояния задачи.
+ */
+export function startRefusedReason(
+  registry: Registry,
+  { terminal, live }: { terminal: boolean; live: boolean },
+): string | null {
+  if (terminal || live || !registry.START_REFUSED) {
+    return null;
+  }
+
+  const stamp = Number(registry.ORCH_STARTED_AT_MS || NaN);
+
+  return /^\d+$/.test(registry.ORCH_STARTED_AT_MS || '') && stamp > 0
+    ? registry.START_REFUSED
+    : null;
+}
+
 // Доверенный журнал попытки: единственный источник executable identity.
 type TrustedAttempt = Awaited<ReturnType<typeof readFactoryAttemptLedger>>;
 
@@ -820,6 +842,11 @@ export class FactoryStateAdapter {
       wfStatus: registry.WF_STATUS || null,
       orchPid: registry.ORCH_PID || null,
       daemonAlive,
+      // Отказ запуска: движок отказал resume/start поверх незакрытого исполнения
+      // и погас. Маркер пишет сама фабрика, prepare следующего запуска его стирает,
+      // поэтому связка «маркер + нет оркестратора + попытка открыта» честно
+      // описывает последнее событие задачи вместо вечного «запускается».
+      startRefused: startRefusedReason(registry, { terminal, live: daemonAlive }),
       // Создание без старта: 1 — конвейер готов и ждёт ручного запуска, pending —
       // попытка создана, стенд ещё поднимается. Витрина отличает это от обрыва.
       held: registry.HELD_START === '1',

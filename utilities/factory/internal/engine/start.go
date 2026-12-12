@@ -251,6 +251,7 @@ func (e *execution) prepare(ctx context.Context) (int, error) {
 		{Key: "ORCH_PID", Value: strconv.Itoa(os.Getpid())}, {Key: "STALLED_HUMAN", Value: "0"},
 		{Key: "ORCH_STARTED_AT_MS", Value: strconv.FormatInt(time.Now().UnixMilli(), 10)},
 		{Key: "STOPPED_SIGNAL", Value: "0"}, {Key: "HELD_START", Value: hold},
+		{Key: "START_REFUSED", Value: ""},
 		{Key: "CATALOG_HASH", Value: e.attempt.CatalogHash}, {Key: "ROUTE_HASH", Value: e.attempt.RouteHash},
 		{Key: "QUEUE_DISPATCH_ID", Value: e.attempt.QueueDispatchID},
 		{Key: "RUNNER_OVERRIDE_PRIMARY", Value: e.attempt.RunnerPrimaryOverride},

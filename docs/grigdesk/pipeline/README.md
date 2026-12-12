@@ -16,6 +16,7 @@
 - [Задача: постановка и триаж](../guide/ru/tasks.md)
 
 - [Восстановление сохранённого перехода](pending-transition-recovery.md) — host receipt, runtime gap, exact human projection и журнал для карточки.
+- [Самолечение осиротевшего исполнения при resume](lost-runner-resume.md) — различение холда и смерти дерева, проверка живости по control и /proc, runner_lost и «запуск отклонён» в карточке.
 
 ## Устройство
 

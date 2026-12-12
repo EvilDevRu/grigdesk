@@ -779,6 +779,19 @@ boot считается monotonic clock, допустимое восстанов
 повторно закрывает старый визит и требует второго нажатия —
 [разбор и регрессия](../grigdesk/pipeline/human-stop-cleanup.md).
 
+Go-движок пишет `human_intervention_started` ещё в одном случае: при осознанном отказе
+поверх незакрытого исполнения живого оркестратора (guard рабочего дерева, отказ
+исполнителя вне закрываемых классов). Метка с `reasonCode=manual_resume_required`
+отличает такой холд от смерти дерева при resume: холд с меткой остаётся отказом 75,
+открытое исполнение без метки движок проверяет на живость исполнителя
+(записи `control/runs/<task>/<STAGE>.active` и `control/runner-processes` плюс цензура
+среды `FACTORY_RUN_*` по `/proc`) и при доказанной смерти дозаписывает честное
+`node_execution_finished` со `status=interrupted` и `reasonCode=runner_lost`,
+после чего обычный resume продолжается без отказа. Отказ запуска при этом оставляет
+в проекции `START_REFUSED=stale_execution` — карточка показывает «запуск отклонён»
+вместо вечного «запускается». Детали и границы —
+[самолечение осиротевшего исполнения](../grigdesk/pipeline/lost-runner-resume.md).
+
 Stage ledger остаётся authority перехода cursor. Lifecycle ссылается на exact
 `stageEventHash` и stable `transitionId`; writable start/resume вызывает
 `runtime_lifecycle_reconcile_routing_v2`, который после полной проверки stage chain

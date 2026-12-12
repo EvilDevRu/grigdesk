@@ -2691,6 +2691,8 @@
   "pipelineVstala": "🛑 встала",
   "pipelineIdet": "● идёт",
   "pipelineStoit": "○ стоит",
+  "pipelineZapuskOtklonen": "⛔ запуск отклонён: {reason}",
+  "pipelineStaleExecution": "исполнение прошлого запуска не подтверждено",
   "pipelineTaymerBitriks24PoEtoy": "Таймер Битрикс24 по этой задаче",
   "pipelineZhdetTebya": "⏳ ждёт тебя:",
   "pipelinePrezhdevremennoHvostNeDodelan": "(преждевременно — хвост не доделан)",

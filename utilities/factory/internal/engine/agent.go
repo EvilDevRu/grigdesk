@@ -62,6 +62,11 @@ func (e execution) runAgent(
 		(filesystem == "state-only" || errors.As(err, &timeout)) {
 		if ctx.Err() != nil && request.AfterInvoke != nil {
 			if guardErr := request.AfterInvoke(result); guardErr != nil {
+				// Рабочее дерево изменилось во время остановки: движок жив и
+				// осознанно передаёт исполнение человеку, помечая холд в lifecycle.
+				if markErr := e.markHumanHold(visit); markErr != nil {
+					return cursor, 75, errors.Join(guardErr, markErr)
+				}
 				return cursor, 75, guardErr
 			}
 		}
@@ -73,6 +78,12 @@ func (e execution) runAgent(
 		return cursor, 130, err
 	}
 	if err != nil {
+		// Движок жив и осознанно передаёт незакрытое исполнение человеку.
+		// Метка в lifecycle сохраняет это решение: resume по холду с меткой
+		// отказывает и без проверки живости, как раньше.
+		if markErr := e.markHumanHold(visit); markErr != nil {
+			return cursor, 75, errors.Join(err, markErr)
+		}
 		return cursor, 75, err
 	}
 	reason, rc, err := e.checkAgentEvidence(ctx, cursor, key, &result)
@@ -450,7 +461,8 @@ func (e execution) recordClosedAgent(
 }
 
 // beginAgentVisit защищает текущий узел от повтора поверх незавершённого выполнения.
-// Повтор с тем же cursor допустим после подтверждённого закрытия процессом хоста.
+// Повтор с тем же cursor допустим после подтверждённого закрытия процессом хоста
+// либо после честного закрытия потерянного исполнения прежнего запуска.
 func (e execution) beginAgentVisit(cursor state.StageSnapshot, key string) (commandVisit, int, error) {
 	a := e.attempt
 	visit := commandVisit{node: cursor.CurrentNode, key: key, ordinal: cursor.Sequence}
@@ -461,8 +473,10 @@ func (e execution) beginAgentVisit(cursor state.StageSnapshot, key string) (comm
 	pin := false
 	prior := make(map[string]bool)
 	open := make(map[string]bool)
+	started := make(map[string]state.LifecycleEvent)
 	resumed := false
 	pendingResult := false
+	held := heldVisits(history)
 	for _, event := range history {
 		row := event.Data
 		if row["kind"] == "route_selected" {
@@ -482,6 +496,7 @@ func (e execution) beginAgentVisit(cursor state.StageSnapshot, key string) (comm
 		switch row["kind"] {
 		case "node_execution_started":
 			open[execution] = true
+			started[execution] = event
 			resumed = true
 		case "node_execution_finished":
 			details, _ := row["details"].(map[string]any)
@@ -499,7 +514,9 @@ func (e execution) beginAgentVisit(cursor state.StageSnapshot, key string) (comm
 		return visit, 75, fmt.Errorf("результат предыдущего запуска уже записан, переход требует решения человека")
 	}
 	if len(open) != 0 {
-		return visit, 75, fmt.Errorf("исход предыдущего запуска не подтверждён")
+		if rc, err := e.resolveOpenExecutions(visit, open, held, started); rc != 0 || err != nil {
+			return visit, rc, err
+		}
 	}
 	id, err := host.CurrentIdentity()
 	if err != nil {
