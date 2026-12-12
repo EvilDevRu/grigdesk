@@ -217,12 +217,19 @@
               </UiSelect>
               <p v-if="phoneLayout" class="option-help">{{ modeHint }}</p>
             </div>
+            <div v-if="reasoningOff" class="session-option reasoning-option">
+              <ChatReasoningToggle :model-value="reasoningActive" :expanded="phoneLayout"
+                                   :disabled="frozen" :hint="reasoningHint"
+                                   @update:model-value="setReasoning" />
+            </div>
             <div v-if="effortLevels.length" class="session-option effort-option">
               <span class="option-label">{{ t('core.chatOptionEffort') }}</span>
               <EffortSlider :model-value="effortValue" :levels="effortLevels"
                             :hints="currentModel?.effortHints || {}"
-                            :expanded="phoneLayout"
-                            :disabled="frozen" @update:model-value="chat.setEffort(sid, $event)" />
+                            :expanded="phoneLayout" allow-default
+                            :default-label="t('core.chatEffortDefaultShort')"
+                            :disabled="frozen || effortLocked"
+                            @update:model-value="chat.setEffort(sid, $event)" />
             </div>
           </div>
         </Teleport>
@@ -883,6 +890,9 @@ import type {
   ChatAttachment, HistoryAttachment, ChatMessage, ContextCache,
 } from '../../shared/chatContracts.ts';
 import type { ProviderModelEntry } from '../../../../shared/chat/providersContracts.ts';
+import {
+  isReasoningOff, reasoningDepthEfforts, reasoningOffEffort, reasoningResumeEffort,
+} from '../../../../shared/chat/reasoning.ts';
 
 import { useDictationController } from '../../features/speech/provider.ts';
 import { useChatStore, CONTEXT_WINDOW } from '../../stores/chat.ts';
@@ -893,6 +903,7 @@ import { useBoardStore } from '../../stores/board.ts';
 import { useTrackersStore } from '../../stores/trackers.ts';
 import { useProvidersStore } from '../../stores/providers.ts';
 import EffortSlider from './EffortSlider.vue';
+import ChatReasoningToggle from './ChatReasoningToggle.vue';
 import StepList from './StepList.vue';
 import ChatAttachmentThumbnail from './ChatAttachmentThumbnail.vue';
 import ChatInTurnReply from './ChatInTurnReply.vue';
@@ -1192,6 +1203,84 @@ onUnmounted(() => {
 const modelId = computed(() => current.value.id);
 const effortValue = computed(() => sess.value?.effort || '');
 const currentModel = computed(() => current.value.model);
+
+const allEffortLevels = computed(() => currentModel.value?.efforts || []);
+const reasoningOff = computed(() => reasoningOffEffort(currentModel.value));
+const effortLevels = computed(() => reasoningDepthEfforts(currentModel.value));
+const reasoningActive = computed(() => Boolean(reasoningOff.value)
+  && !isReasoningOff(effortValue.value, currentModel.value));
+// Глубину блокирует только выключенное рассуждение. У модели без тумблера
+// (Kimi always_thinking, Codex без none) слайдер обязан оставаться рабочим.
+const effortLocked = computed(() => Boolean(reasoningOff.value) && !reasoningActive.value);
+const reasoningHint = computed(() => reasoningOff.value ? t('core.chatReasoningHint') : '');
+
+// Последнее допустимое усилие помнит окно и localStorage: включение после
+// выключения возвращает глубину, а при отсутствии памяти — умолчание сервиса.
+const LAST_EFFORT_PREFIX = 'grigdesk-chat-last-effort:';
+const lastEfforts = ref<Record<string, string>>({});
+const lastEffortKey = computed(() => `${props.sid}:${modelId.value}`);
+
+/**
+ * Чтение сохранённой глубины терпит запрет localStorage в песочнице и тестах.
+ * Значение всё равно сверяется с текущим каталогом перед отправкой.
+ */
+function storedEffort(key: string): string {
+  try {
+    return localStorage.getItem(LAST_EFFORT_PREFIX + key) || '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Глубина хранится рядом с разговором и моделью: после F5 включение
+ * возвращает прежний уровень, но чужая модель его не получает.
+ */
+function rememberEffort() {
+  const value = effortValue.value;
+
+  if (value && value !== reasoningOff.value && effortLevels.value.includes(value)) {
+    lastEfforts.value = { ...lastEfforts.value, [lastEffortKey.value]: value };
+
+    try {
+      localStorage.setItem(LAST_EFFORT_PREFIX + lastEffortKey.value, value);
+    } catch {
+      // Запрет хранилища не мешает ходу: остаётся память текущего окна.
+    }
+  }
+}
+
+watch(lastEffortKey, (key) => {
+  const stored = storedEffort(key);
+
+  if (stored) {
+    lastEfforts.value = { ...lastEfforts.value, [key]: stored };
+  }
+}, { immediate: true });
+
+/**
+ * Тумблер меняет только параметр следующего хода. Выключение запоминает
+ * текущую глубину, включение возвращает её или оставляет сервисное умолчание.
+ */
+function setReasoning(enabled: boolean) {
+  if (!reasoningOff.value || frozen.value) {
+    return;
+  }
+
+  if (!enabled) {
+    rememberEffort();
+    chat.setEffort(props.sid, reasoningOff.value, { rememberDefault: false });
+
+    return;
+  }
+
+  const remembered = lastEfforts.value[lastEffortKey.value] || storedEffort(lastEffortKey.value);
+
+  chat.setEffort(props.sid, reasoningResumeEffort(currentModel.value, remembered));
+}
+
+watch([effortValue, allEffortLevels, reasoningOff], rememberEffort, { immediate: true });
+
 const currentModelHidden = computed(() => Boolean(current.value.provider)
   && !isSelectableModelProvider(current.value.provider));
 const fmtTokens = (value: unknown) => Math.max(0, Number(value) || 0).toLocaleString(uiLocale.value);
@@ -1264,7 +1353,6 @@ const provGroups = computed(() => prov.providers
   .map((p) => ({ ...p, models: prov.visibleModels(p, modelId.value) }))
   .filter((p) => p.models.length));
 const FALLBACK_MODELS = ['opus', 'sonnet', 'haiku', 'fable']; // пока реестр не загрузился
-const effortLevels = computed(() => currentModel.value?.efforts || []);
 const speedModes = computed(() => chatSpeedModes(current.value.provider?.chatSpeed, currentModel.value));
 const speedHint = computed(() => speedModes.value.some((mode) => mode !== 'standard')
   ? t('core.chatSpeedCostHint') : t('core.chatSpeedUnavailableHint'));
@@ -1418,6 +1506,7 @@ async function onModelChange(e: Event) {
   // снова окажется K3 и визуально успешный reset отменит саму смену модели.
   const select = e.target as HTMLSelectElement;
   const nextModelId = select.value;
+  const wasOff = Boolean(reasoningOff.value) && effortValue.value === reasoningOff.value;
 
   const hasTurns = sess.value?.messages.some((message) => (
     message.role === 'user' || message.role === 'assistant'
@@ -1430,11 +1519,22 @@ async function onModelChange(e: Event) {
   }
 
   chat.setModel(props.sid, nextModelId);
+
+  // Выключенное рассуждение переносится на новую модель только её собственным
+  // уровнем: none у Qwen и off у DeepSeek значат одно, но проверяются отдельно.
+  if (wasOff) {
+    const nextOff = reasoningOffEffort(prov.modelOf(nextModelId).model);
+
+    if (nextOff) {
+      chat.setEffort(props.sid, nextOff);
+    }
+  }
 }
 
 // Реестр загружается асинхронно и может обновиться уже после открытия чата.
-// Когда он принёс достоверный список, старое неподдерживаемое значение не сохраняем.
-watch(effortLevels, (levels) => {
+// Сверяемся с полным списком: сохранённые none/off старых чатов остаются
+// выключенным рассуждением, а не стираются как неизвестная ступень.
+watch(allEffortLevels, (levels) => {
   if (!messagesReady.value) {
     return;
   }
@@ -3506,7 +3606,8 @@ html[data-ui-touch] .touch-keyboard-hint { display: inline; }
    полное название есть в подсказке по ховеру. Порог — по ширине чата: на 1440 рядом с
    широким списком шапка уже, чем на планшете без списка. */
 @container chat (max-width: 899px) {
-  .cs .sel .lbl, .bar :deep(.eff .cap), .bar :deep(.ctx-meter-cap) { display: none; }
+  .cs .sel .lbl, .bar :deep(.eff .cap), .bar :deep(.reasoning .lbl),
+  .bar :deep(.ctx-meter-cap) { display: none; }
 }
 
 /* ── Шапка уже 640 px: строка последнего хода уходит ───────────────────────────

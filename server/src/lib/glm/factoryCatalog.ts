@@ -6,6 +6,7 @@ import { recordOrEmpty } from '../../../../shared/lib/objects.ts';
 import { buildHarnessChildEnv } from '../deepseek/env.ts';
 import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
 import { startDeepSeekServer } from '../deepseek/serverRuntime.ts';
+import { glmReasoningFor } from './contract.ts';
 import { glmAccessError } from './env.ts';
 import { assertGlmGenerationAdmission, describeGlmGenerationAsync } from './generation.ts';
 import { buildGlmLaunchFiles } from './profile.ts';
@@ -30,10 +31,14 @@ function factoryModels(value: unknown) {
       throw glmAccessError('glm_catalog_unavailable', 'Некорректная модель или уровень в каталоге GLM');
     }
 
+    const capability = glmReasoningFor(id, levels as string[]);
+
     return {
       id: JSON.stringify(['zai', id]),
       name: id,
-      efforts: levels as string[],
+      efforts: capability.efforts,
+      ...('reasoningOff' in capability ? { reasoningOff: capability.reasoningOff } : {}),
+      ...('reasoningAlways' in capability ? { reasoningAlways: capability.reasoningAlways } : {}),
     };
   });
   const supported = models.filter((model) => model.efforts.length > 0);

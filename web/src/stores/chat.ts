@@ -7736,10 +7736,10 @@ export const useChatStore = defineStore('chat', {
     },
 
     /**
-     * Сохраняет выбранный effort и значение по умолчанию новых разговоров.
-     * Набор допустимых уровней по прежнему определяет вызывающий интерфейс.
+     * Сохраняет выбранный effort и, если нужно, значение по умолчанию новых разговоров.
+     * Выключение тумблера — выбор одного чата, поэтому общий default не переписывает.
      */
-    setEffort(id: string, e: string) {
+    setEffort(id: string, e: string, { rememberDefault = true }: { rememberDefault?: boolean } = {}) {
       if (!this.isChatMessagesLoaded(id)) {
         return;
       }
@@ -7754,7 +7754,7 @@ export const useChatStore = defineStore('chat', {
       selectionStateFor(this).change(id, 'effort', s, { ...s, effort: e });
       s.effort = e;
 
-      if (s.purpose !== 'route-editor') {
+      if (rememberDefault && s.purpose !== 'route-editor') {
         this.defEffort = e;
       }
 

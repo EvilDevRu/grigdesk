@@ -34,6 +34,7 @@ const adapter: ExecutorAdapter = {
     medium: 'Средняя глубина рассуждения.',
     high: 'Высокая глубина рассуждения. Уровень по умолчанию у qwen4-max.',
     xhigh: 'Максимальная глубина рассуждения.',
+    max: 'Самая высокая глубина, доступная модели; дольше и дороже.',
   },
   bin: (config) => selectedDeepSeekBinary(qwenConfig(config)),
   distributionInstallGroup: deepSeekDeliveryGroup,

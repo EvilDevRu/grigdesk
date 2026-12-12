@@ -74,7 +74,9 @@
       "agent",
       "executor",
       "model",
-      "permissions"
+      "permissions",
+      "reasoning",
+      "effort"
     ]
   },
   {

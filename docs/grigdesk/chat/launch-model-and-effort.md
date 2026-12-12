@@ -7,6 +7,12 @@
   «игнор», а падение CLI с ошибкой валидации (`It must be one of: low, medium, high, max`). Замены
   нет: окно отправляет уровень, только если он есть в списке модели, иначе пустой (умолчание
   исполнителя); сервер (`resolveRequestedEffort`) на чужой уровень отвечает 400 `unsupported_effort`.
+- Выключение рассуждения — тоже проверенный уровень каталога (`none`/`off`), но шапка
+  показывает его тумблером. Qwen при `none` отправляет `enable_thinking:false` и не
+  передаёт `reasoning_effort`; Claude при `off` не передаёт `--effort`, выключает
+  `alwaysThinkingEnabled:false`/`MAX_THINKING_TOKENS=0` и на CLI 2.1.166+ добавляет
+  `--thinking disabled`; DeepSeek и GLM передают `off` в ACP, Codex — `none` в
+  `model_reasoning_effort`. [Тумблер «Рассуждения»](reasoning-toggle.md).
 - **Команды и навыки**: ввод «/» в композере открывает меню CLI-команд, ввод «$» —
   меню нативных навыков Codex (фильтр по мере набора,
   ↑/↓ + Enter/Tab, Esc, клик). Меню двух секций: «GrigDesk» (клиентские, на сервер не ходят:

@@ -16,6 +16,7 @@ const RETRY_MS = 60_000;
 export interface MarketReasoning {
   effort: unknown[];
   toggle: boolean;
+  default?: string;
 }
 
 // Справочник публикует рассуждение и входные модальности отдельно: модель без
@@ -59,7 +60,7 @@ function marketImageInput(model: Record<string, unknown>): boolean | undefined {
  */
 function publishedEntry(id: string, model: Record<string, unknown>, chat: Record<string, unknown>,
   baseUrl: string): MarketModel | undefined {
-  if (!id.startsWith('qwen') || model.id !== id || chat.base_url !== baseUrl) {
+  if (model.id !== id || chat.base_url !== baseUrl) {
     return undefined;
   }
 
@@ -74,9 +75,14 @@ function publishedEntry(id: string, model: Record<string, unknown>, chat: Record
     ?? recordOrEmpty(model.capabilities).reasoning);
 
   if (reasoning.supported === true && Array.isArray(reasoning.effort)) {
+    const preset = recordOrEmpty(reasoning.default);
+    const fallback = preset.type === 'effort' && typeof preset.value === 'string'
+      ? preset.value : undefined;
+
     entry.reasoning = {
       effort: reasoning.effort,
       toggle: reasoning.toggle === true,
+      ...(fallback ? { default: fallback } : {}),
     };
   }
 

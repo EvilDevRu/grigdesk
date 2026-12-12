@@ -16,7 +16,7 @@ import {
   claudeCatalogCacheKey,
   claudeOauthMetadata,
 } from './_claudeCatalog.ts';
-import { npmLatest } from './_npmLatest.ts';
+import { npmLatest, parseVersion } from './_npmLatest.ts';
 import type { ProviderInstallationContext } from './index.ts';
 import { npmInstallCommand } from '../providerInstall/commands.ts';
 import { withRetry } from '../retry.ts';
@@ -192,6 +192,14 @@ const CLAUDE_EFFORT_BASES: Readonly<Record<string, string>> = Object.freeze({
   ultracode: 'xhigh',
 });
 const CLAUDE_INVALID_EFFORT = '__grigdesk_invalid_effort__';
+// `--thinking disabled` появился в 2.1.166. На более старом CLI остаётся
+// документированный MAX_THINKING_TOKENS=0 — он действует в пределах запуска.
+const CLAUDE_THINKING_FLAG_VERSION: readonly [number, number, number] = [2, 1, 166];
+// Эти модели рассуждают всегда: ни настройка, ни переменная не выключают рассуждение.
+const CLAUDE_ALWAYS_THINKING = [
+  /^claude-fable-/u,
+  /^claude-(?:opus|sonnet|haiku)-5-5(?:\[1m\])?$/u,
+];
 
 interface ClaudeEffortProbe {
   success: boolean;
@@ -201,6 +209,76 @@ interface ClaudeEffortProbe {
 
 function claudeEffortDepth(effort: string): string {
   return Object.hasOwn(CLAUDE_EFFORT_BASES, effort) ? CLAUDE_EFFORT_BASES[effort] ?? effort : effort;
+}
+
+/**
+ * Возможность выключения рассуждения у конкретной модели и подключения.
+ * Официальный Anthropic принимает alwaysThinkingEnabled/MAX_THINKING_TOKENS=0,
+ * сторонний base URL CLI не выключает; модели 5.5 и Fable рассуждают всегда.
+ */
+export function claudeReasoningMetadata(
+  model: { id?: unknown; effortUnverified?: unknown } | null | undefined,
+  baseUrl?: unknown,
+) {
+  const id = String(model?.id || '');
+
+  if (!id.startsWith('claude-') || model?.effortUnverified === true) {
+    return {};
+  }
+
+  if ((typeof baseUrl === 'string' && baseUrl.trim())
+    || CLAUDE_ALWAYS_THINKING.some((pattern) => pattern.test(id))) {
+    return { reasoningAlways: true };
+  }
+
+  return { reasoningOff: 'off' };
+}
+
+/**
+ * Версия CLI нужна только для выбора синтаксиса выключения. Кэш на минуту
+ * не запускает `--version` на каждый ход; неизвестная версия оставляет env-путь.
+ */
+const claudeVersionCache = new Map<string, { until: number; value: Promise<string | null> }>();
+
+/**
+ * Версия установленного CLI решает, какой синтаксис выключения безопасен.
+ * Минутный кэш не запускает `--version` на каждый ход; без ответа остаётся env-путь.
+ */
+function claudeCliVersion(config: ClaudeConfig): Promise<string | null> {
+  const bin = String(config.claudeBin || '');
+  const previous = claudeVersionCache.get(bin);
+
+  if (previous && previous.until > Date.now()) {
+    return previous.value;
+  }
+
+  const entry = {
+    until: Date.now() + 60_000,
+    value: exec(bin, ['--version'], { timeout: 10_000 }),
+  };
+
+  claudeVersionCache.set(bin, entry);
+
+  return entry.value;
+}
+
+/**
+ * Флаг `--thinking disabled` появился в CLI 2.1.166; на старом бинаре ход
+ * обходится MAX_THINKING_TOKENS=0, поэтому версия решает только форму запуска.
+ */
+export function claudeThinkingDisabledArgs(version: string | null | undefined): string[] {
+  const parsed = parseVersion(version);
+  const threshold = CLAUDE_THINKING_FLAG_VERSION;
+
+  if (!parsed) {
+    return [];
+  }
+
+  const atLeast = parsed[0] > threshold[0]
+    || parsed[0] === threshold[0] && (parsed[1] > threshold[1]
+      || parsed[1] === threshold[1] && parsed[2] >= threshold[2]);
+
+  return atLeast ? ['--thinking', 'disabled'] : [];
 }
 
 /**
@@ -1116,10 +1194,12 @@ export function claudeProviderSettingsArgs(settings: ClaudeSettings = {}, {
   directSshPolicy = true,
   nativeSettings,
   readOnlyDirs = [],
+  thinkingOff = false,
 }: {
   directSshPolicy?: boolean;
   nativeSettings?: PreparedNativeSettings;
   readOnlyDirs?: readonly string[];
+  thinkingOff?: boolean;
 } = {}) {
   const blockDirectSsh = directSshPolicy && settings.blockDirectSsh !== false;
   const hookCommand = directCommandHook({
@@ -1136,6 +1216,9 @@ export function claudeProviderSettingsArgs(settings: ClaudeSettings = {}, {
     // Ключ документации Claude Code. Всегда присылаем явно: умолчание CLI — трейлер
     // писать, а правило проекта требует обратного, поэтому пустой выбор тоже запрещает.
     includeCoAuthoredBy: settings.coAuthoredBy === true,
+    // Выключение рассуждения живёт в настройках ЭТОГО запуска, а не в
+    // пользовательском settings.json: следующий ход с глубиной снова думает.
+    ...(thinkingOff ? { alwaysThinkingEnabled: false } : {}),
     ...(hookCommand && {
       hooks: {
         PreToolUse: [{
@@ -1222,14 +1305,17 @@ export function buildClaudeUntrustedArgs({ model, effort, providerSettings = {} 
     '--disable-slash-commands',
     '--setting-sources', '',
     '--no-session-persistence',
-    ...claudeProviderSettingsArgs(providerSettings, { directSshPolicy: false }),
+    ...claudeProviderSettingsArgs(providerSettings, {
+      directSshPolicy: false,
+      thinkingOff: effort === 'off',
+    }),
   ];
 
   if (model) {
     args.push('--model', model);
   }
 
-  if (effort) {
+  if (effort && effort !== 'off') {
     args.push('--effort', claudeEffortDepth(effort));
   }
 
@@ -1444,11 +1530,13 @@ export async function runClaudeUntrusted({
   const limitMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : UNTRUSTED_TIMEOUT_MS;
   const cwd = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-inbox-model-'));
   await fs.chmod(cwd, 0o500);
+
   try {
     return await new Promise<ReturnType<typeof claudeUntrustedResult>>((resolve, reject) => {
       const untrustedEnv = {
         ...process.env,
         ...(env || {}),
+        ...(effort === 'off' ? { MAX_THINKING_TOKENS: '0' } : {}),
         CLAUDE_CODE_SAFE_MODE: '1',
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
       };
@@ -1717,6 +1805,7 @@ export default {
     },
   },
   effortHints: {
+    off: 'Рассуждение выключено: быстрые ответы без размышления.',
     low: 'Экономное усилие для простых задач; быстрее и дешевле.',
     medium: 'Баланс тщательности, скорости и расхода для повседневной работы.',
     high: 'Тщательная работа над сложными задачами, кодом и вызовами инструментов.',
@@ -1945,6 +2034,8 @@ export default {
       effortUnverified?: unknown;
       capabilities?: unknown;
       effortGates?: unknown;
+      reasoningOff?: unknown;
+      reasoningAlways?: unknown;
     } | null | undefined,
     ladder: readonly string[] | null | undefined,
     discoveredEfforts?: readonly string[] | null,
@@ -1956,8 +2047,12 @@ export default {
       return [];
     }
 
+    const off = model?.reasoningAlways !== true && model?.reasoningOff === 'off';
+    const withoutOff = (levels: string[]) => levels.filter((level) => level !== 'off');
+    const withOff = (levels: string[]) => off ? ['off', ...withoutOff(levels)] : levels;
+
     if (!Array.isArray(ladder) || !ladder.length) {
-      return null;
+      return off ? ['off'] : null;
     }
 
     const caps = (Array.isArray(model?.capabilities) ? model.capabilities : null) as string[] | null;
@@ -1965,12 +2060,13 @@ export default {
     if (!caps) {
       const ordinary = ladder.filter((level) => !Object.hasOwn(CLAUDE_EFFORT_BASES, level));
 
-      return ordinary.length === ladder.length ? null : ordinary;
+      return off ? withOff(ordinary) : ordinary.length === ladder.length ? null : ordinary;
     }
 
-    // Модель без `effort` вовсе не принимает флаг — слайдер ей не показываем.
+    // Модель без `effort` вовсе не принимает флаг — слайдер ей не показываем,
+    // но выключение рассуждения от этого не зависит.
     if (!caps.includes('effort')) {
-      return [];
+      return off ? ['off'] : [];
     }
 
     // Какие ступени вообще требуют отдельного разрешения, знает не эта модель, а весь
@@ -1979,11 +2075,11 @@ export default {
     const gated = (Array.isArray(model?.effortGates) ? model.effortGates : []) as string[];
     const allowed = ladder.filter((level) => !gated.includes(level) || caps.includes(`${level}_effort`));
 
-    return allowed.filter((level) => {
+    return withOff(allowed.filter((level) => {
       const base = claudeEffortDepth(level);
 
       return base === level || (allowed.includes(base) && discoveredEfforts?.includes(level) === true);
-    });
+    }));
   },
 
   /**
@@ -2085,9 +2181,11 @@ export default {
       claudeCatalog(config),
       readClaudeFastModels(config),
     ]);
+    const baseUrl = accessEnvironment().ANTHROPIC_BASE_URL;
 
     return (models || []).map((model) => ({
       ...model,
+      ...claudeReasoningMetadata(model, baseUrl),
       chatSpeedModes: fast.has(String(model.id)) ? ['standard', 'fast'] : ['standard'],
     }));
   },
@@ -2158,7 +2256,7 @@ export default {
    * и размышлений в чате, как в VS Code).
    * Возвращает { reply, sessionId, contextTokens, cost, actualModel, steps } или бросает Error.
    */
-  run({
+  async run({
     config, env, message, cwd, extraDirs = [], model, effort, sessionId, permissionMode, systemInstructions,
     mcpConfig, permissionPromptTool, providerSettings, nativeSettings, log, onProgress, onStep, signal,
     workspaceAccess, workTools, onSessionCreated, onRunMetadata, attachmentsDir, pluginDocsDirs = [],
@@ -2194,11 +2292,19 @@ export default {
     onInTurnReceipt?: (event: InTurnReceiptEvent) => void | Promise<void>;
     onAssistantMessage?: (event: InTurnAssistantEvent) => void | Promise<void>;
   }) {
+    const thinkingOff = effort === 'off';
+    const version = thinkingOff ? await claudeCliVersion(config) : null;
+    const thinkingArgs = thinkingOff ? claudeThinkingDisabledArgs(version) : [];
+    const runEnv = thinkingOff
+      ? { ...(env ?? process.env), MAX_THINKING_TOKENS: '0' }
+      : env;
+    const effectiveEffort = thinkingOff ? undefined : effort;
     const args = [
       '-p', String(message ?? ''),
       '--output-format', 'stream-json',
       '--verbose',
       '--permission-mode', permissionMode || 'default',
+      ...thinkingArgs,
     ];
 
     if (systemInstructions) {
@@ -2240,6 +2346,7 @@ export default {
     const providerArgs = claudeProviderSettingsArgs(providerSettings, {
       nativeSettings,
       readOnlyDirs: readOnlyDirsOf(attachmentsDir, pluginDocsDirs),
+      thinkingOff,
     });
     if (scopedPermissions) {
       const settingsAt = providerArgs.lastIndexOf('--settings');
@@ -2274,7 +2381,9 @@ export default {
     }
     if (permissionPromptTool) args.push('--permission-prompt-tool', permissionPromptTool);
     if (model) args.push('--model', model);
-    if (effort) args.push('--effort', effort);
+    if (effectiveEffort) {
+      args.push('--effort', effectiveEffort);
+    }
     if (sessionId) args.push('--resume', sessionId);
     for (const d of readableRoots) {
       if (d !== cwd) args.push('--add-dir', d);
@@ -2294,7 +2403,7 @@ export default {
           bin: config.claudeBin,
           args: streamArgs,
           cwd,
-          env,
+          env: runEnv,
           sessionId: sessionId || null,
           nativeSettings,
           log,
@@ -2346,7 +2455,12 @@ export default {
       // только он знает, что агент не работает, а ждёт ответа человека (это время не в счёт).
       // signal — и кнопка «стоп», и тот самый лимит: Node убивает процесс, мы отличаем
       // остановку по коду ошибки (ABORT_ERR) и возвращаем понятный текст, а не «код null».
-      const child = execFile(config.claudeBin, args, { cwd, env, maxBuffer: 64 * 1024 * 1024, signal }, (err, stdout, stderr) => {
+      const child = execFile(config.claudeBin, args, {
+        cwd,
+        env: runEnv,
+        maxBuffer: 64 * 1024 * 1024,
+        signal,
+      }, (err, stdout, stderr) => {
         // Подстраховка: финальная строка могла остаться в буфере без \n.
         if (!state.resultEv) {
           for (const line of (buf + '\n' + (stdout || '')).split('\n')) {

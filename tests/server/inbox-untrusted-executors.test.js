@@ -30,7 +30,10 @@ function assertUntrustedIsolation(args, effort) {
     assert.equal(args.includes(flag), false, flag);
   }
 
-  assert.deepEqual(JSON.parse(valueAfter('--settings')), { fastMode: false });
+  assert.deepEqual(JSON.parse(valueAfter('--settings')), {
+    fastMode: false,
+    includeCoAuthoredBy: false,
+  });
   assert.equal(args.includes('--effort'), !!effort);
 
   if (effort) {

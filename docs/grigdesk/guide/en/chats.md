@@ -13,6 +13,19 @@ It appears automatically after successful setup and model loading.
 Effort depends on the model. Context size appears separately from the name;
 an unknown size does not mean access was denied.
 
+## Reasoning and depth
+
+When the model and connection confirm that reasoning can be turned off, the conversation
+header shows a Reasoning toggle next to effort. Turning it off applies to the next turn and
+is saved in the conversation. Turning it back on restores the previous depth or the service
+default. The ↺ button next to the slider leaves the Default setting.
+
+The toggle does not appear for models with mandatory reasoning or for an executor without
+a chat model catalog. Kimi's `always_thinking` profile keeps only depth; Tripo's 3D
+generation is unrelated to the toggle. Saved `none`/`off` values in older chats open as
+turned-off reasoning. Changing the model removes an unsupported value while keeping the
+depth when the new model accepts it.
+
 An executor card carries its own settings in an expandable panel. For Claude there is a
 “Co-Authored-By in commits” toggle: the project rule is to keep co-authorship trailers out
 of commits, so the toggle is off by default. Turn it on deliberately — a clean commit

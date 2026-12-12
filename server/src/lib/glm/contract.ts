@@ -39,6 +39,33 @@ export function glmImageInput(model: string): boolean {
 
   return GLM_IMAGE_MODELS.has(name);
 }
+
+const GLM_DEPTH_ONLY = /^glm-5\.(?:3|4)(?:-|$)/u;
+
+/**
+ * Уровни ACP и отдельный признак выключения. У 5.3/5.3-Flash/5.4 в Coding Plan
+ * `none` может означать низкую глубину, а не выключение, поэтому такие модели
+ * сохраняют только ступени и не получают тумблер. GLM-5.2 выключается уровнем off.
+ */
+export function glmReasoningFor(name: string, levels: readonly string[]) {
+  const depthOnly = GLM_DEPTH_ONLY.test(name);
+  const normalized = levels.filter((level) => level !== 'none' || !depthOnly);
+
+  if (depthOnly) {
+    return {
+      efforts: normalized.filter((level) => level !== 'off'),
+      reasoningAlways: true as const,
+    };
+  }
+
+  const off = normalized.includes('off') ? 'off'
+    : normalized.includes('none') ? 'none' : undefined;
+
+  return {
+    efforts: normalized,
+    ...(off ? { reasoningOff: off } : {}),
+  };
+}
 // Ревизии отвязанного этапа фабрики отдельны от чата: смена Factory профиля или политики
 // не меняет отпечаток, допуск и память обычного чата GLM.
 export const GLM_FACTORY_PROFILE_REVISION = 'grigdesk-glm-factory-profile-v3';

@@ -108,8 +108,8 @@ function isModel(value: unknown): value is ProviderModelEntry {
   return isRecord(value) && typeof value.id === 'string'
     && (value.distribution == null || isProviderDistribution(value.distribution))
     && (value.installation == null || isProviderInstallationMetadata(value.installation))
-    && fields(value, ['name', 'family'], ['context'],
-      ['extra', 'hidden', 'unknown', 'contextRuntimeOnly', 'contextUnverified'])
+    && fields(value, ['name', 'family', 'defaultEffort', 'reasoningOff'], ['context'],
+      ['extra', 'hidden', 'unknown', 'contextRuntimeOnly', 'contextUnverified', 'reasoningAlways'])
     && ['efforts', 'aliases', 'modelRefAliases'].every((key) => value[key] == null
       || (Array.isArray(value[key]) && value[key].every((item) => typeof item === 'string')));
 }

@@ -5522,5 +5522,10 @@
   "routeStageInstructions": "Stage instructions",
   "routeTransitionsAdded": "{stage} · added transitions {count}",
   "routeTransitionsRemoved": "{stage} · removed transitions {count}",
-  "routeTransitionsChanged": "{stage} · changed transitions {count}"
+  "routeTransitionsChanged": "{stage} · changed transitions {count}",
+  "chatReasoning": "Reasoning",
+  "chatReasoningOn": "On",
+  "chatReasoningOff": "Off",
+  "chatReasoningHint": "Turns reasoning off for the next turn. Turning it on restores the last effort or the service default.",
+  "chatEffortDefaultShort": "Default"
 }

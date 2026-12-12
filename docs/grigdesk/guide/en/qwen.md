@@ -59,9 +59,12 @@ and the session is still available, the error card offers **Continue turn**.
 Reasoning effort is available in chat and in the [stage dialog](pipelines.md#stage-executor-model-and-effort)
 on QwenCloud, QwenCloud Token Plan, and Alibaba Model Studio connections, including
 official Model Studio workspace addresses configured in `modelProviders`.
-`qwen3.8-max`, its dated snapshots, and `qwen3.8-flash` offer `none`, `low`, `medium`, and `xhigh`.
-`qwen4-max` offers `none`, `low`, `high`, and `xhigh`. `none` disables reasoning.
-Leave effort unset to use the service default.
+`qwen3.8-max`, its dated snapshots, and `qwen3.8-flash` offer `low`, `medium`, and `xhigh`;
+`qwen4-max` offers `low`, `high`, and `xhigh`. The Reasoning toggle turns them off.
+A third-party model on the same connection, such as `deepseek-v4.1-flash-1017`, offers
+`low`, `high`, `max`, and the same toggle when the catalog confirms the provider, ID, and
+Chat Completions URL. `none`/`off` remain service levels for older chats. Leave effort
+unset to use the service default; ↺ next to the slider returns to it.
 
 For QwenCloud Token Plan and Model Studio in Singapore and China, GrigDesk adds levels
 from `models.dev` to the live list. A new model offers levels when that catalog publishes

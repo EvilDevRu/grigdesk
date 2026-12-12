@@ -763,6 +763,8 @@ export function parseCodexModelList(value: unknown) {
       tier: 10_000 - group.index,
       efforts: efforts.length ? efforts : null,
       defaultEffort: exact.defaultReasoningEffort || null,
+      // none — не общая ступень Codex, а возможность конкретной модели из model/list.
+      ...(efforts.includes('none') ? { reasoningOff: 'none' } : {}),
       description: exact.description || '',
       inputModalities: Array.isArray(exact.inputModalities) ? exact.inputModalities : ['text', 'image'],
       isDefault: group.entries.some((entry) => entry.isDefault === true),

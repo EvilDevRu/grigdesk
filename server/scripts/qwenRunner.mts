@@ -1,9 +1,8 @@
 import { promises as fs } from 'node:fs';
 
 import qwen from '../src/lib/executors/qwen.ts';
-import { projectQwenModels, qwenCatalog, qwenFactoryOptions } from '../src/lib/qwen/catalog.ts';
+import { qwenCatalog, qwenFactoryOptions } from '../src/lib/qwen/catalog.ts';
 import { createQwenFactoryStatus } from '../src/lib/qwen/factoryStatus.ts';
-import { resolveQwenSnapshot } from '../src/lib/qwen/discovery.ts';
 import {
   assertFactoryTurnResult,
   emitRunnerEvent,
@@ -98,8 +97,9 @@ export async function runQwenFactory(argv = process.argv.slice(2), env = process
   }
 
   const config = { ...runnerConfig(args.bin, env), qwenRuntimeHome: args.runtimeHome };
-  const snapshot = await resolveQwenSnapshot(config);
-  const models = projectQwenModels(snapshot).filter((entry) => !entry.nonChat);
+  // Тот же каталог, что у чата и metadata: справочник добавляет подтверждённые
+  // уровни сторонних моделей, поэтому запуск не расходится с показанным списком.
+  const models = (await qwenCatalog(config)).filter((entry) => !entry.nonChat);
   const model = values.get('--model') || models[0]?.id;
 
   if (!model || !models.some((entry) => entry.id === model)) {

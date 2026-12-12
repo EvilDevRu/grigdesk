@@ -47,6 +47,9 @@ export interface CatalogModel {
   tier?: number;
   efforts?: string[] | null;
   effortHints?: Record<string, string>;
+  defaultEffort?: string;
+  reasoningOff?: string;
+  reasoningAlways?: boolean;
   aliases?: string[];
   modelRefAliases?: string[];
   capabilities?: unknown[];

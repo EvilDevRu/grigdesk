@@ -5544,5 +5544,10 @@
   "routeStageInstructions": "Инструкция этапа",
   "routeTransitionsAdded": "{stage} · добавлено переходов {count}",
   "routeTransitionsRemoved": "{stage} · удалено переходов {count}",
-  "routeTransitionsChanged": "{stage} · изменено переходов {count}"
+  "routeTransitionsChanged": "{stage} · изменено переходов {count}",
+  "chatReasoning": "Рассуждения",
+  "chatReasoningOn": "Вкл",
+  "chatReasoningOff": "Выкл",
+  "chatReasoningHint": "Выключает рассуждение на следующий ход. При включении вернётся последнее усилие или умолчание сервиса.",
+  "chatEffortDefaultShort": "По умолчанию"
 }

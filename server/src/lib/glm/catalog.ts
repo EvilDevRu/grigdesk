@@ -14,7 +14,7 @@ import { resolveDeepSeekRuntimeAsync } from '../deepseek/runtimeProcess.ts';
 import { glmRuntimeConfig } from './generation.ts';
 import type { DeepSeekRuntimeConfig } from '../deepseek/runtimeProcess.ts';
 import {
-  GLM_ACP_EFFORT_CONFIG, GLM_ACP_MODEL_CONFIG, glmImageInput, glmZaiModelName,
+  GLM_ACP_EFFORT_CONFIG, GLM_ACP_MODEL_CONFIG, glmImageInput, glmReasoningFor, glmZaiModelName,
 } from './contract.ts';
 import type { GlmAccessMode } from './contract.ts';
 import { assertGlmRuntimeHome, buildGlmChildEnv } from './env.ts';
@@ -27,6 +27,8 @@ export interface GlmCatalogEntry {
   name: string;
   tier: number;
   efforts: string[];
+  reasoningOff?: string;
+  reasoningAlways?: boolean;
   // Зрение модели не вычисляет UI: запись каталога объявляет входы, а vision-инструмент
   // выбирает первую модель с image в этом поле.
   inputModalities: string[];
@@ -70,15 +72,20 @@ export function parseGlmCatalog(created: unknown, perModel: Record<string, unkno
   const models = choices(find(created, GLM_ACP_MODEL_CONFIG)).filter((entry) => glmZaiModelName(entry.value));
 
   return models.map((entry, index) => {
-    const efforts = choices(find(perModel[entry.value], GLM_ACP_EFFORT_CONFIG))
+    const levels = choices(find(perModel[entry.value], GLM_ACP_EFFORT_CONFIG))
       .map((choice) => choice.value)
       .filter(Boolean);
+    const reasoning = glmReasoningFor(entry.name, levels);
 
     return {
       id: entry.value,
       name: entry.name,
       tier: (models.length - index) * 10,
-      efforts: efforts.length > 1 ? efforts : [],
+      efforts: reasoning.efforts.length > 1 ? reasoning.efforts : [],
+      ...(reasoning.efforts.length > 1 && 'reasoningOff' in reasoning
+        ? { reasoningOff: reasoning.reasoningOff } : {}),
+      ...(reasoning.efforts.length > 1 && 'reasoningAlways' in reasoning
+        ? { reasoningAlways: reasoning.reasoningAlways } : {}),
       inputModalities: glmImageInput(entry.value) ? ['text', 'image'] : ['text'],
       contextRuntimeOnly: true,
     };

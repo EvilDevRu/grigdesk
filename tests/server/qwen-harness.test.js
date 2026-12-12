@@ -21,6 +21,7 @@ import { ExecutorRuntimeError } from '../../server/src/lib/executors/errors.ts';
 import { qwenTurnAttachments } from '../../server/src/lib/qwen/attachments.ts';
 import {
   projectQwenModels,
+  qwenReasoning,
   resolveQwenImageInput,
 } from '../../server/src/lib/qwen/catalog.ts';
 import { buildLaunchFiles } from '../../server/src/lib/deepseek/profile.ts';
@@ -1134,3 +1135,139 @@ test('«Голый» листинг qwen4-max получает image в overlay 
   assert.deepEqual(plugin.config.providers['grigdesk-qwen-fixture'].retryPolicy,
     buildGlmRoute('coding-plan').retryPolicy);
 });
+
+test('уровни сторонней модели из справочника становятся reasoningEfforts Harness', () => {
+  const route = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
+  const id = 'deepseek-v4.1-flash-1017';
+  const entry = {
+    id,
+    baseUrl: route,
+    envKey: 'QWEN_TEST_KEY',
+  };
+  const snapshot = {
+    automatic: true,
+    fingerprint: 'marketplace-third-party',
+    envKeys: [],
+    models: [{
+      id: `${id}(openai)`,
+      authType: 'openai',
+      entry,
+    }],
+  };
+  const published = new Map([[id, {
+    reasoning: { effort: ['low', 'high', 'max'], toggle: true },
+    image: true,
+  }]]);
+  const [projected] = projectQwenModels(snapshot, published);
+
+  assert.deepEqual(projected.efforts, ['none', 'low', 'high', 'max']);
+  assert.equal(projected.reasoningOff, 'none');
+
+  const capability = qwenReasoning(entry, 'openai', route, published.get(id));
+  const model = qwenHarnessModel({
+    id: projected.id,
+    name: projected.name,
+    imagesEnabled: true,
+    context: 32768,
+    maxTokens: 8192,
+    reasoning: capability,
+  });
+
+  assert.deepEqual(model.reasoningEfforts, {
+    off: 'none',
+    low: 'low',
+    high: 'high',
+    max: 'max',
+  });
+});
+
+testWithDeepSeekBinary(
+  'сторонняя модель Qwen шлёт глубину low/high/max и выключает рассуждение переключателем',
+  { skip: process.platform !== 'linux', timeout: 120_000 },
+  async (t) => {
+    const baseUrl = 'http://127.0.0.1:9/v1';
+    const settings = sourceSettings(baseUrl);
+
+    settings.modelProviders.openai = [{
+      id: 'deepseek-v4.1-flash-1017',
+      name: 'DeepSeek V4.1 Flash 1017',
+      envKey: 'QWEN_TEST_KEY',
+      baseUrl,
+      capabilities: {
+        reasoning: {
+          profile: 'openai-effort',
+          disableField: 'enable_thinking',
+          efforts: ['low', 'high', 'max'],
+          canDisable: true,
+        },
+      },
+    }];
+
+    const fixture = await qwenFixture(t, { settings });
+    const { config: binary } = await testDeepSeekBinarySelection();
+    const config = { ...fixture.config, ...binary };
+    const adapter = qwenAdapter();
+    const requests = [];
+    const fetchLocal = globalThis.fetch;
+
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+      if (String(url) !== `${baseUrl}/chat/completions`) {
+        return fetchLocal(url, options);
+      }
+
+      const payload = JSON.parse(Buffer.from(options.body).toString('utf8'));
+
+      requests.push(payload);
+
+      const chunk = {
+        id: 'chatcmpl-deepseek',
+        object: 'chat.completion.chunk',
+        model: payload.model,
+        usage: {
+          prompt_tokens: 10,
+          completion_tokens: 5,
+          total_tokens: 15,
+        },
+        choices: [{
+          index: 0,
+          delta: { role: 'assistant', content: 'Ответ сторонней модели' },
+          finish_reason: 'stop',
+        }],
+      };
+
+      return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+        headers: { 'content-type': 'text/event-stream' },
+      });
+    });
+
+    const signal = AbortSignal.timeout(90_000);
+    const preparedRuntime = await adapter.prepareRuntime(config, { signal });
+    let sessionId;
+
+    for (const effort of ['low', 'high', 'max', 'none', '']) {
+      const result = await adapter.run({
+        config,
+        preparedRuntime,
+        chatKey: 'qwen-deepseek-effort',
+        model: 'deepseek-v4.1-flash-1017(openai)',
+        cwd: fixture.workspace,
+        message: 'Проверка глубины',
+        permissionMode: 'auto',
+        signal,
+        sessionId,
+        effort,
+      });
+
+      assert.equal(result.reply, 'Ответ сторонней модели');
+      sessionId = result.sessionId;
+    }
+
+    assert.deepEqual(requests.map((request) => request.reasoning_effort), [
+      'low', 'high', 'max', undefined, undefined,
+    ]);
+    assert.deepEqual(requests.map((request) => request.enable_thinking), [
+      true, true, true, false, undefined,
+    ]);
+    assert.ok(requests.every((request) => request.model === 'deepseek-v4.1-flash-1017'));
+  },
+);

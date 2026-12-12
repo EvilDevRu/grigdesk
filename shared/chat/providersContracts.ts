@@ -92,6 +92,11 @@ export interface ProviderModelEntry {
   family?: string;
   efforts?: string[];
   effortHints?: Record<string, string>;
+  defaultEffort?: string;
+  // Явное выключение рассуждения и запрет на него. Шапка не выводит тумблер
+  // из имени ступени: она верит подтверждённой возможности записи каталога.
+  reasoningOff?: string;
+  reasoningAlways?: boolean;
   context?: number;
   contextRuntimeOnly?: boolean;
   contextUnverified?: boolean;

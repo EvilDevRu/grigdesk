@@ -25,6 +25,7 @@ function uiFacadeStub(prefix) {
     ['UiSkeleton', 'src/components/feedback/UiSkeleton.vue'],
     ['UiSpinner', 'src/components/primitives/UiSpinner.vue'],
     ['UiTextarea', 'src/components/primitives/UiTextarea.vue'],
+    ['UiToggleButton', 'src/components/composites/UiToggleButton.vue'],
     ['UiTooltip', 'src/components/overlays/UiTooltip.vue'],
     ['UiPopover', 'src/components/overlays/UiPopover.vue'],
   ];
@@ -69,7 +70,8 @@ function effortSliderStub() {
   return [
     'export default {',
     '  name: "EffortSlider",',
-    '  props: ["modelValue", "levels", "hints", "disabled", "hint", "expanded"],',
+    '  props: ["modelValue", "levels", "hints", "disabled", "hint", "expanded",',
+    '    "allowDefault", "defaultLabel"],',
     '  emits: ["update:modelValue"],',
     '  template: `<span class="eff eff-stub"></span>`,',
     '};',

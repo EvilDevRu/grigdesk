@@ -3,7 +3,13 @@
        v-tooltip="expanded ? '' : hint || effortTooltip">
     <template v-if="expanded">
       <div class="eff-options" role="group" :aria-label="t('core.chatOptionEffort')"
-           :style="{ gridTemplateColumns: `repeat(${Math.min(levels.length, 3)}, minmax(0, 1fr))` }">
+           :style="{ gridTemplateColumns: `repeat(${Math.min(levels.length + (allowDefault ? 1 : 0), 3)},
+             minmax(0, 1fr))` }">
+        <UiButton v-if="allowDefault" variant="outline"
+                  :tone="!model ? 'accent' : 'neutral'" :pressed="!model" :disabled="disabled"
+                  data-context="chat-effort-default" @click="model = ''">
+          {{ defaultLabel }}
+        </UiButton>
         <UiButton v-for="level in levels" :key="level" variant="outline"
                   :tone="model === level ? 'accent' : 'neutral'"
                   :pressed="model === level" :disabled="disabled"
@@ -21,6 +27,9 @@
                         :unselected="idx < 0"
                         thin ticks :disabled="disabled" :label="t('core.chatOptionEffort')" />
       <span class="val">{{ model || '—' }}</span>
+      <UiButton v-if="allowDefault && model" class="eff-reset" variant="ghost"
+                :aria-label="defaultLabel" v-tooltip="defaultLabel" :disabled="disabled"
+                data-context="chat-effort-default" @click="model = ''">↺</UiButton>
     </template>
   </div>
 </template>
@@ -43,6 +52,9 @@ const props = defineProps({
   hint: { type: String, default: '' },
   // В настройках телефона уровни выбираются отдельными сенсорными кнопками.
   expanded: { type: Boolean, default: false },
+  // Явное возвращение к «по умолчанию»: пустой выбор оставляет значение сервиса.
+  allowDefault: { type: Boolean, default: false },
+  defaultLabel: { type: String, default: '' },
 });
 
 const model = defineModel({ type: String, default: '' });
@@ -98,6 +110,7 @@ const sliderIndex = computed({
   padding: 0; user-select: none; flex: none; }
 .cap { font-size: var(--font-xs); text-transform: uppercase; letter-spacing: .05em; color: var(--ink-mid); opacity: .75; flex: none; }
 .eff-slider { width: 78px; flex: none; }
+.eff-reset { width: 22px; height: 22px; min-width: 22px; padding: 0; font-size: var(--font-xs); }
 .val { font-size: var(--font-md); font-weight: 600; color: var(--accent); flex: none; }
 
 /* Только индикатор: курсор не обещает клика, но значение остаётся читаемым —

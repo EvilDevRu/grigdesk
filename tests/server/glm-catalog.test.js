@@ -219,3 +219,32 @@ test('реестр моделей берёт efforts модели из ката�
   assert.deepEqual(byId[pair('glm-5.2')], ['off', 'high', 'max']);
   assert.deepEqual(byId[pair('glm-4.7')], []);
 });
+
+test('GLM: off у 5.2 — выключение, none у 5.3/5.4 — не выключение', () => {
+  const names = ['glm-5.2', 'glm-5.2-flash', 'glm-5.3', 'glm-5.3-flash', 'glm-5.4'];
+  const created = [{
+    id: 'model',
+    options: [{ group: 'zai', options: names.map((name) => ({ value: pair(name), name })) }],
+  }];
+  const perModel = {
+    [pair('glm-5.2')]: [modelOption('glm-5.2'), effortOption(['', 'off', 'high', 'max'])],
+    [pair('glm-5.2-flash')]: [modelOption('glm-5.2-flash'), effortOption(['', 'none', 'high', 'max'])],
+    [pair('glm-5.3')]: [modelOption('glm-5.3'), effortOption(['', 'none', 'low', 'high', 'max'])],
+    [pair('glm-5.3-flash')]: [modelOption('glm-5.3-flash'), effortOption(['', 'none', 'low', 'high', 'max'])],
+    [pair('glm-5.4')]: [modelOption('glm-5.4'), effortOption(['', 'none', 'low', 'high', 'max'])],
+  };
+  const byId = new Map(parseGlmCatalog(created, perModel).map((model) => [model.id, model]));
+
+  assert.deepEqual(byId.get(pair('glm-5.2')).efforts, ['off', 'high', 'max']);
+  assert.equal(byId.get(pair('glm-5.2')).reasoningOff, 'off');
+  assert.deepEqual(byId.get(pair('glm-5.2-flash')).efforts, ['none', 'high', 'max']);
+  assert.equal(byId.get(pair('glm-5.2-flash')).reasoningOff, 'none');
+
+  for (const name of ['glm-5.3', 'glm-5.3-flash', 'glm-5.4']) {
+    const model = byId.get(pair(name));
+
+    assert.deepEqual(model.efforts, ['low', 'high', 'max'], `${name}: глубина без none`);
+    assert.equal(model.reasoningAlways, true, `${name}: тумблер не обещан`);
+    assert.equal(model.reasoningOff, undefined, `${name}: none не стал выключением`);
+  }
+});

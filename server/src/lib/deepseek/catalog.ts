@@ -40,6 +40,7 @@ export interface DeepSeekCatalogModel {
   name: string;
   tier: number;
   efforts: string[];
+  reasoningOff?: string;
   inputModalities: string[];
   contextRuntimeOnly: true;
   seed?: boolean;
@@ -105,6 +106,9 @@ export function parseDeepSeekConfigOptions(options: unknown): DeepSeekCatalogRes
       name: entry.name,
       tier: (rawModels.length - index) * 10,
       efforts: [...efforts],
+      // Выключение приходит отдельной ступенью ACP; тумблер шапки использует
+      // именно её и не добавляет off моделям, которые его не объявили.
+      ...(efforts.includes('off') ? { reasoningOff: 'off' } : {}),
       inputModalities: deepSeekImageInput(entry.value) ? ['text', 'image'] : ['text'],
       contextRuntimeOnly: true,
     })),
@@ -124,6 +128,7 @@ export function deepSeekSeedModels(): DeepSeekCatalogModel[] {
     name: 'DeepSeek-V4-Flash',
     tier: 100,
     efforts: ['off', 'low', 'high', 'max'],
+    reasoningOff: 'off',
     inputModalities: ['text'],
     contextRuntimeOnly: true,
     seed: true,

@@ -194,13 +194,25 @@ export async function ensureContainedKimiHome(
   return { runtimeHome, trustedHome, configPath, emptyFile, emptyMcp };
 }
 
+/**
+ * Каталог закреплённой версии Kimi: always_thinking исключает выключение,
+ * поэтому такие модели получают только объявленную глубину и явный флаг.
+ */
 export function kimiSeedModels() {
-  return KIMI_MODELS.map((model) => ({
-    id: model.id,
-    family: model.wireModel,
-    name: model.name,
-    context: model.context,
-    tier: model.tier,
-    efforts: [...model.efforts],
-  }));
+  return KIMI_MODELS.map((model) => {
+    const alwaysThinking = model.capabilities.includes('always_thinking');
+
+    return {
+      id: model.id,
+      family: model.wireModel,
+      name: model.name,
+      context: model.context,
+      tier: model.tier,
+      // always_thinking исключает выключение: остаётся только объявленная глубина.
+      efforts: model.efforts.filter((effort) => !alwaysThinking || !['off', 'none'].includes(effort)),
+      ...(alwaysThinking ? { reasoningAlways: true } : {}),
+      ...('defaultEffort' in model && model.defaultEffort
+        ? { defaultEffort: model.defaultEffort } : {}),
+    };
+  });
 }

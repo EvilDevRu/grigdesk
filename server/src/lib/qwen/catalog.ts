@@ -20,6 +20,8 @@ const MODEL_STUDIO_WORKSPACE_REGIONS = new Set([
 interface QwenReasoning {
   efforts: Readonly<Record<string, string>>;
   format: 'openai' | 'qwen';
+  // Сервисное умолчание глубины. Пустое поле оставляет выбор за API.
+  defaultEffort?: string;
 }
 
 type QwenCatalogOptions = NonNullable<Parameters<typeof resolveQwenSnapshot>[1]> & {
@@ -58,9 +60,17 @@ const QWEN3_REASONING_EFFORTS = {
   xhigh: 'xhigh',
 };
 
-const QWEN3_REASONING: QwenReasoning = { efforts: QWEN3_REASONING_EFFORTS, format: 'qwen' };
+const QWEN3_REASONING: QwenReasoning = {
+  efforts: QWEN3_REASONING_EFFORTS,
+  format: 'qwen',
+  defaultEffort: 'xhigh',
+};
 const QWEN_REASONING_MODELS = new Map<string, QwenReasoning>([
-  ['qwen4-max', { efforts: QWEN4_MAX_REASONING_EFFORTS, format: 'openai' }],
+  ['qwen4-max', {
+    efforts: QWEN4_MAX_REASONING_EFFORTS,
+    format: 'openai',
+    defaultEffort: 'high',
+  }],
   ...['qwen3.8-max', 'qwen3.8-flash', 'qwen3.8-omni-flash', 'qwen3.8-2.4t-a95b',
     'qwen3.8-27b', 'qwen3.6-flash'].map((id) => [id, QWEN3_REASONING] as const),
 ]);
@@ -172,7 +182,19 @@ export function qwenReasoning(
   );
   const fallback = levels ?? (supportsQwenReasoning(protocol, baseUrl) ? preset : undefined);
   const declaration = recordOrEmpty(entry.capabilities).reasoning;
-  return declaration === undefined ? fallback : declaredReasoning(declaration, fallback);
+  const resolved = declaration === undefined ? fallback : declaredReasoning(declaration, fallback);
+
+  if (!resolved) {
+    return undefined;
+  }
+
+  // Справочник объявляет сервисное умолчание отдельным полем. Оно допустимо,
+  // только когда такая ступень действительно осталась в списке модели.
+  const publishedDefault = advertised?.default;
+  const defaultEffort = publishedDefault && resolved.efforts[publishedDefault] === publishedDefault
+    ? publishedDefault : resolved.defaultEffort;
+
+  return { ...resolved, ...(defaultEffort ? { defaultEffort } : {}) };
 }
 
 /**
@@ -225,6 +247,8 @@ export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketMo
     const published = marketplace?.get(String(model.entry.id));
     const reasoning = nonChat ? undefined
       : qwenReasoning(model.entry, provider.protocol, provider.baseUrl, published);
+    const reasoningOff = reasoning?.efforts.off;
+    const defaultEffort = reasoning?.defaultEffort;
     const imageInput = resolveQwenImageInput(model.entry, {
       automatic: snapshot.automatic,
       published,
@@ -239,6 +263,10 @@ export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketMo
       name: String(model.entry.name || model.entry.id),
       ...(context > 0 ? { context } : { contextUnverified: true }),
       efforts: reasoning ? Object.values(reasoning.efforts) : [],
+      // Явное выключение и сервисное умолчание едут рядом со ступенями: шапка
+      // показывает тумблер отдельно от глубины, не угадывая смысл none/off.
+      ...(reasoningOff ? { reasoningOff } : {}),
+      ...(defaultEffort ? { defaultEffort } : {}),
       // imageInput — прежний признак карточки; inputModalities — общий выбор vision-модели.
       ...(imageInput
         ? { imageInput: true, inputModalities: ['text', 'image'] }

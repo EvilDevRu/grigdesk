@@ -238,6 +238,57 @@ test('Справочник даёт Effort новой модели только 
 });
 
 test('Сторонняя модель получает Effort по точному провайдеру, id и адресу Chat Completions', async (t) => {
+  const fixture = await cleanInstall(t);
+
+  process.env.GRIGDESK_QWEN_SERVICE = 'qwencloud-token';
+
+  const route = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
+  const ids = ['deepseek-v4.1-flash-1017', 'deepseek-other-route', 'deepseek-id-mismatch'];
+  const fetch = async () => Response.json({ data: ids.map((id) => ({ id })) });
+  const published = {
+    id: 'alibaba-token-plan',
+    models: {
+      'deepseek-v4.1-flash-1017': {
+        id: 'deepseek-v4.1-flash-1017',
+        api: { 'chat-completions': { base_url: route } },
+        modalities: { input: ['text', 'image/png'] },
+        capabilities: {
+          reasoning: {
+            supported: true,
+            toggle: true,
+            default: { type: 'effort', value: 'high' },
+            effort: ['low', 'high', 'max'],
+          },
+        },
+      },
+      'deepseek-other-route': {
+        id: 'deepseek-other-route',
+        api: { 'chat-completions': { base_url: 'https://elsewhere.test/v1' } },
+        capabilities: { reasoning: { supported: true, effort: ['low', 'high', 'max'] } },
+      },
+      'deepseek-id-mismatch': {
+        id: 'another-model',
+        api: { 'chat-completions': { base_url: route } },
+        capabilities: { reasoning: { supported: true, effort: ['low', 'high', 'max'] } },
+      },
+    },
+  };
+  const models = await qwenAdapter().catalog(fixture.config, {
+    fetch,
+    marketplaceFetch: async () => Response.json(published),
+  });
+  const byId = new Map(models.map((model) => [model.id, model]));
+
+  assert.deepEqual(byId.get('deepseek-v4.1-flash-1017(openai)').efforts,
+    ['none', 'low', 'high', 'max']);
+  assert.equal(byId.get('deepseek-v4.1-flash-1017(openai)').reasoningOff, 'none');
+  assert.equal(byId.get('deepseek-v4.1-flash-1017(openai)').defaultEffort, 'high');
+  assert.deepEqual(byId.get('deepseek-v4.1-flash-1017(openai)').inputModalities, ['text', 'image']);
+  // Чужой адрес и чужой id не доказывают возможность, даже если имя провайдера совпало.
+  assert.deepEqual(byId.get('deepseek-other-route(openai)').efforts, []);
+  assert.deepEqual(byId.get('deepseek-id-mismatch(openai)').efforts, []);
+});
+
 test('Qwen различает явный image, явный текст и молчание живого листинга', async (t) => {
   const fixture = await cleanInstall(t);
 
