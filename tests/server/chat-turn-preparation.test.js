@@ -9,6 +9,7 @@ import {
   turnBody,
   waitFor,
 } from './helpers/chat-turns.js';
+import { captureOperationalEvents } from './helpers/operational-logs.js';
 
 /**
  * Итог и конец хода должны появиться до старта следующего сообщения из очереди.
@@ -21,6 +22,106 @@ async function finishedTurn(app, events, turnId) {
 
   return pending.find((entry) => entry.turnId === turnId);
 }
+
+test('служебный журнал различает запрос остановки, остановку исполнителем и итог хода', async (t) => {
+  const control = controlledExecutor();
+  const { app, events, drain } = await chatAppFixture(t, { executor: control.executor });
+  const logged = captureOperationalEvents(t, 'chat.turn.');
+  const chatKey = 'private-chat-identifier';
+
+  await saveChat(app, chatKey);
+
+  /**
+   * Возвращает управление после реального входа в адаптер. Остановку можно вызвать
+   * сразу после этого, не гоняясь за SSE или таймером.
+   */
+  const start = async (suffix) => {
+    const turnId = `diagnostic-turn-${suffix}`;
+    const next = control.runs.length + 1;
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/chat',
+      payload: turnBody(chatKey, turnId, 'private-user-message'),
+    });
+
+    assert.equal(response.statusCode, 202, response.body);
+
+    const runs = await control.waitForRuns(next);
+
+    return { turnId, run: runs.at(-1) };
+  };
+
+  const cancelled = await start('cancelled');
+  const stopped = await app.inject({
+    method: 'POST',
+    url: '/api/chat/stop',
+    payload: { chatKey },
+  });
+
+  assert.equal(stopped.json().ok, true);
+  await finishedTurn(app, events, cancelled.turnId);
+
+  const native = await start('adapter');
+
+  native.run.release('private-agent-reply', { stopped: true });
+  await finishedTurn(app, events, native.turnId);
+
+  const completed = await start('completed');
+
+  completed.run.release('private-agent-reply');
+  await finishedTurn(app, events, completed.turnId);
+
+  const failed = await start('failed');
+
+  failed.run.fail('private-error-message');
+  await finishedTurn(app, events, failed.turnId);
+
+  const interrupted = await start('shutdown');
+
+  await drain();
+  await finishedTurn(app, events, interrupted.turnId);
+
+  const requests = logged.filter((entry) => entry.event === 'chat.turn.stop_requested');
+  const starts = logged.filter((entry) => entry.event === 'chat.turn.start');
+  const terminal = logged.filter((entry) => entry.event === 'chat.turn.end');
+
+  assert.deepEqual(requests.map((entry) => entry.source), ['user_stop', 'server_shutdown']);
+  assert.deepEqual(starts.map((entry) => entry.startedAt), terminal.map((entry) => entry.startedAt));
+  assert.deepEqual(terminal.map((entry) => [entry.outcome, entry.stopRequestedBy]), [
+    ['stopped', 'user_stop'],
+    ['stopped', undefined],
+    ['completed', undefined],
+    ['failed', undefined],
+    ['stopped', 'server_shutdown'],
+  ]);
+  assert.equal(terminal[3].phase, 'execution');
+  assert.equal(terminal[3].failureKind, 'unknown');
+  assert.ok(terminal.every((entry) => entry.provider === 'test-provider'));
+  assert.doesNotMatch(JSON.stringify(logged), /private-|diagnostic-turn-|runId|sessionId/);
+});
+
+test('отказ неизвестной модели пишет причину и размер каталога без присланного имени', async (t) => {
+  const control = controlledExecutor();
+  const { app } = await chatAppFixture(t, { executor: control.executor });
+  const logged = captureOperationalEvents(t, 'chat.model.refused');
+
+  const rejected = await app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: {
+      modelRef: { provider: 'test-provider', model: 'private-model-name' },
+      message: 'private-prompt',
+    },
+  });
+
+  assert.equal(rejected.json().error, 'unknown_model');
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].reason, 'unknown_model');
+  assert.equal(logged[0].provider, 'test-provider');
+  assert.equal(logged[0].modelCount, 1);
+  assert.doesNotMatch(JSON.stringify(logged), /private-/);
+});
 
 test('сбой подготовки закрывается до следующего запуска и сохраняет порядок очереди', async (t) => {
   const control = controlledExecutor();
@@ -101,6 +202,7 @@ test('явный отказ подготовки тоже сообщает о з
 
   const { app, events } = await chatAppFixture(t, { executor: control.executor });
   const turnId = 'turn-preparation-refused';
+  const logged = captureOperationalEvents(t, 'chat.turn.');
 
   await saveChat(app, 'refused-chat');
   await app.inject({
@@ -115,6 +217,9 @@ test('явный отказ подготовки тоже сообщает о з
   assert.equal(failed.reply, 'Не удалось подготовить runtime исполнителя');
   assert.equal(control.runs.length, 0);
   assert.equal(events.filter((entry) => entry.event === 'chat-done').length, 1);
+  assert.deepEqual(logged.map(({ event, outcome, phase }) => [event, outcome, phase]), [
+    ['chat.turn.end', 'failed', 'runtime'],
+  ]);
 });
 
 test('синхронный ход получает понятную ошибку доступа при подготовке', async (t) => {

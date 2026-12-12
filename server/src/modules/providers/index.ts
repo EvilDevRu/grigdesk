@@ -17,6 +17,7 @@ import { getProviderAdapters, isChatExecutor, supportsScopedWorkspace } from '..
 import { normalizeExecutorType } from '../../../../shared/chat/executorTypes.ts';
 import type { ExecutorAdapter } from '../../lib/executors/index.ts';
 import { getModelsRegistry, invalidateModelsRegistry } from '../../lib/modelsRegistry.ts';
+import { writeOperationalEvent } from '../../lib/operationalLog.ts';
 import { parseInTurnCapability } from '../../../../shared/chat/chatInTurnContracts.ts';
 import { isOutdated, parseVersion } from '../../lib/executors/_npmLatest.ts';
 import { applyProviderSetting, resolveProviderSettings } from '../../lib/providerSettings.ts';
@@ -271,7 +272,7 @@ async function providersModule(
    * Собирает карточки из общих источников адаптеров и моделей без чтения MCP.
    * Возможности объявляет исполнитель; подменённые источники изолируют офлайн-стенд.
    */
-  async function buildRegistry(_previous: unknown, context: { isCurrent: () => boolean }) {
+  async function buildRegistry(context: { isCurrent: () => boolean }) {
     const executors = await adaptersOf();
     const models = await modelsOf(config);
     const fileNames = await envFileNames(config.envPath);
@@ -479,8 +480,80 @@ async function providersModule(
     return providers;
   }
 
+  type ProviderCatalog = Awaited<ReturnType<typeof buildRegistry>>;
+  type CatalogState = 'not_installed' | 'access_unavailable' | 'ready' | 'no_models';
+
+  const coldCatalog: ProviderCatalog = [];
+  let coldGeneration: number | null = null;
+  let lastCatalog = new Map<string, { state: CatalogState; models: Set<string> }>();
+  let failedCatalogWithSnapshot: boolean | null = null;
+
+  /**
+   * Отмечает изменения каталога, который получает окно. Сами идентификаторы моделей
+   * нужны только для сравнения двух снимков и в журнал не попадают.
+   */
+  function logCatalogChanges(providers: ProviderCatalog): void {
+    const updated = new Map<string, { state: CatalogState; models: Set<string> }>();
+
+    for (const provider of providers) {
+      if (!provider.chatEnabled) {
+        continue;
+      }
+
+      const models = new Set(provider.models.map((model) => model.id));
+      const state = !provider.installed ? 'not_installed' : !provider.available ? 'access_unavailable'
+        : models.size ? 'ready' : 'no_models';
+      const previous = lastCatalog.get(provider.id);
+      const removed = previous ? [...previous.models].filter((id) => !models.has(id)).length : 0;
+
+      updated.set(provider.id, { state, models });
+
+      if (previous?.state !== state || previous.models.size !== models.size || removed > 0) {
+        writeOperationalEvent('providers.catalog.changed', removed || state === 'no_models' ? 40 : 30, {
+          provider: provider.id,
+          state,
+          modelCount: models.size,
+          removedModelCount: removed,
+        });
+      }
+    }
+
+    for (const [provider, previous] of lastCatalog) {
+      if (!updated.has(provider)) {
+        writeOperationalEvent('providers.catalog.changed', 40, {
+          provider,
+          state: 'removed',
+          modelCount: 0,
+          removedModelCount: previous.models.size,
+        });
+      }
+    }
+
+    lastCatalog = updated;
+  }
+
   // Снимок ответа /api/providers: probe — подпроцессы, и гонять их на каждый запрос незачем.
-  const registryCache = createUsageReadCache(buildRegistry, { maxAgeMs: CACHE_MS });
+  const registryCache = createUsageReadCache<ProviderCatalog>(async (previous, context) => {
+    try {
+      const providers = await buildRegistry(context);
+
+      if (context.isCurrent()) {
+        logCatalogChanges(providers);
+        failedCatalogWithSnapshot = null;
+      }
+
+      return providers;
+    } catch (error) {
+      const retainedSnapshot = previous !== null;
+
+      if (context.isCurrent() && failedCatalogWithSnapshot !== retainedSnapshot) {
+        failedCatalogWithSnapshot = retainedSnapshot;
+        writeOperationalEvent('providers.catalog.build_failed', 40, { retainedSnapshot });
+      }
+
+      throw error;
+    }
+  }, { maxAgeMs: CACHE_MS });
 
   /**
    * Защищает выход HTTP и декоратора после ожидания общей загрузки реестра.
@@ -493,7 +566,7 @@ async function providersModule(
     for (;;) {
       const version = registryCache.version();
       const providers = await (background
-        ? registryCache.readStale(REGISTRY_READ_BUDGET_MS, [], () => {
+        ? registryCache.readStale(REGISTRY_READ_BUDGET_MS, coldCatalog, () => {
           fastify.sse?.broadcast?.('providers-update', {});
         })
         : registryCache.read());
@@ -516,6 +589,11 @@ async function providersModule(
       }));
 
       if (version === registryCache.version()) {
+        if (providers === coldCatalog && coldGeneration !== version) {
+          coldGeneration = version;
+          writeOperationalEvent('providers.catalog.cold', 30, { budgetMs: REGISTRY_READ_BUDGET_MS });
+        }
+
         return consume(current);
       }
     }

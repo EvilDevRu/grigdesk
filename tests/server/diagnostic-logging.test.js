@@ -6,6 +6,7 @@ import {
   DiagnosticLoggingPolicy,
   serverLogLevel,
 } from '../../server/src/lib/diagnosticLogging.ts';
+import { captureOperationalEvents } from './helpers/operational-logs.js';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
@@ -34,8 +35,10 @@ test('одна глобальная настройка обновляет диа
   });
 
   assert.equal(await policy.level(), 'off');
+  assert.equal(policy.enabled(), false);
   assert.equal(app.log.level, 'silent');
   await policy.set('errors');
+  assert.equal(policy.enabled(), true);
   assert.equal(app.log.level, 'error');
   await policy.set('decisions');
   assert.equal(app.log.level, 'info');
@@ -43,8 +46,26 @@ test('одна глобальная настройка обновляет диа
   assert.equal(app.log.level, 'debug');
   factoryDebug.show = async () => { throw new Error('settings unavailable'); };
   await assert.rejects(policy.level(), /settings unavailable/u);
+  assert.equal(policy.enabled(), false);
   assert.equal(app.log.level, 'silent');
   await policy.clear();
   assert.equal(app.log.level, 'silent');
   stop();
+});
+
+test('отказ каталога настроек остаётся в служебном журнале при выключенной диагностике', async (t) => {
+  const logged = captureOperationalEvents(t, 'diagnostics.config_failed');
+  let source = 'invalid_global';
+  const policy = new DiagnosticLoggingPolicy({ show: async () => ({ effective: 'off', source }) });
+
+  t.after(() => policy.close());
+
+  assert.equal(await policy.level(), 'off');
+  assert.equal(await policy.level(), 'off');
+  source = 'global';
+  await policy.level();
+  source = 'invalid_global';
+  await policy.level();
+
+  assert.deepEqual(logged.map((event) => event.reason), ['invalid_global', 'invalid_global']);
 });

@@ -132,6 +132,8 @@ export async function chatAppFixture(t, {
   // Паузы автопродолжения для интеграционных проверок: короткие значения вместо
   // боевых минут, чтобы тест ждал событие, а не реальное время.
   autoContinueDelaysMs = null,
+  // Признак включённой диагностики: от него зависит дополнительная запись причины сбоя.
+  diagnosticLogging = null,
 } = {}) {
   const root = givenRoot || await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-turns-'));
 
@@ -205,6 +207,7 @@ export async function chatAppFixture(t, {
     modelsRegistry,
     executorResolver: async () => executor,
     ...(autoContinueDelaysMs ? { autoContinueDelaysMs } : {}),
+    ...(diagnosticLogging ? { diagnosticLogging } : {}),
     backgroundStopGraceMs,
     shutdownGraceMs,
     shutdownInterruptMs,

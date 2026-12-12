@@ -22,6 +22,9 @@ Do not include keys, pairing QR codes or full private conversations.
    verify an unknown result at its destination first.
 5. For unsupported features, update server and window consistently. Retry help after restoring connection.
 6. Enable diagnostics, reproduce once and save a limited log with event time.
+   With diagnostics on, the server log records the failing turn's executor, model and
+   original error code (for example `MAX_OUTPUT_TOKENS`); with it off, only the usual
+   outcome record remains.
 
 Chat errors have a separate Error card with the complete reason; long paths/messages wrap.
 When the server stops during a turn, the card says that the final reply is unavailable.

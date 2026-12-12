@@ -18,7 +18,7 @@
 - [Остановка до выхода ОС: независимые сторожа worker, потеря launcher, код 75 и поэтапный журнал](shutdown-watchdogs.md)
 - [Изоляция исходящих интеграций: буферизованный HTTP, DNS для потоков и восстановление](isolated-statistics-fetch.md)
 - [Предел попыток happy-eyeballs: переключение между IPv4 и IPv6 в сервере и Harness](network-family-attempt-timeout.md)
-- [Ротация stdout/stderr, gzip-архивы и чтение всех частей журнала окна](log-rotation.md)
+- [Ротация stdout/stderr, служебные события при выключенной диагностике и журнал окна](log-rotation.md)
 - [Сжатие HTTP-ответов: выбор кодека, исключения для файлов и привязок, тумблер без перезапуска](http-compression.md)
 - [Времена HTTP, ожидания, цикл событий, CPU и GC](runtime-performance.md)
 - [Готовность API и отдельные фазы подготовки пакета, чатов и триажа](startup-phases.md)

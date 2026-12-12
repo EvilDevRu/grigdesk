@@ -1467,6 +1467,7 @@ async function build(desktopParent: DesktopParent | null) {
     internalToken,
     prefs,
     speechRuntime,
+    diagnosticLogging,
     taskExists: companionTaskExists,
     permissionQueue,
     sshBroker,

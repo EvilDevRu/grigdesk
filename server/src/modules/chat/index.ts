@@ -87,7 +87,9 @@ import {
   deliveryFailureView,
 } from '../../lib/chat/autoContinue.ts';
 import type { AutoContinueResult, ContinueSummary } from '../../lib/chat/autoContinue.ts';
-import { AUTO_CONTINUE_DELAYS_MS } from '../../lib/chat/turnFailures.ts';
+import { AUTO_CONTINUE_DELAYS_MS, classifyTurnFailure } from '../../lib/chat/turnFailures.ts';
+import { writeOperationalEvent } from '../../lib/operationalLog.ts';
+import type { DiagnosticLoggingPolicy } from '../../lib/diagnosticLogging.ts';
 import type { ContinuableKind } from '../../lib/chat/turnFailures.ts';
 import {
   chatAttachmentsBlock,
@@ -421,6 +423,8 @@ interface ChatModuleOptions {
   // Паузы автопродолжения: боевые берутся из реестра, тесты подставляют короткие,
   // чтобы не ждать реальные минуты.
   autoContinueDelaysMs?: Partial<Record<ContinuableKind, readonly number[]>>;
+  // Включённая диагностика добавляет к обычному исходу хода запись причины сбоя.
+  diagnosticLogging?: Pick<DiagnosticLoggingPolicy, 'enabled'>;
 }
 
 interface ModelTarget {
@@ -468,11 +472,79 @@ interface RunningTurn extends ChatContextUsage {
   finished: Promise<void>;
   finish: () => void;
   interruptedBy?: 'server_shutdown';
+  stopRequestedBy?: TurnStopSource;
   abandon?: () => Promise<void>;
   // Id принятого хода: окно после F5 узнаёт по нему своё сообщение в работе.
   turnId?: string;
   // Идентификатор конкретного исполнения: уточнения адресуются ему, а не «чату вообще».
   runId: string;
+}
+
+type TurnStopSource = 'user_stop' | 'session_closed' | 'server_shutdown';
+
+/**
+ * Первый запрос остановки определяет её источник. Он попадает в журнал и в том случае,
+ * когда исполнитель не вернул итог и сервер не дошёл до завершения хода.
+ */
+function requestRunStop(run: RunningTurn, source: TurnStopSource): void {
+  if (!run.stopRequestedBy) {
+    run.stopRequestedBy = source;
+    writeOperationalEvent('chat.turn.stop_requested', 30, {
+      provider: run.snapshot.providerId,
+      startedAt: run.startedAt,
+      source,
+    });
+  }
+
+  run.ac.abort();
+}
+
+/**
+ * До регистрации запуска нет активного хода. Отказ всё равно имеет собственный итог
+ * с этапом, на котором сервер отказался обращаться к исполнителю.
+ */
+function logTurnPreparationFailure(
+  provider: string,
+  phase: 'access' | 'preparation' | 'runtime' | 'native_settings' | 'session_profile',
+): void {
+  writeOperationalEvent('chat.turn.end', 40, {
+    provider,
+    outcome: 'failed',
+    phase,
+  });
+}
+
+// Код сбоя — контрактное значение адаптера, а не текст ошибки. Допускаем только
+// буквенно-цифровой вид с точкой, двоеточием, дефисом и подчёркиванием.
+const TURN_FAILURE_CODE_RE = /^[A-Za-z][A-Za-z0-9_.:-]{0,79}$/u;
+
+/**
+ * Код сбоя для журнала: посторонняя строка из сообщения не должна попасть в поле.
+ * Отсутствие или неподходящий вид дают `unknown`, а не выдуманный код.
+ */
+function safeTurnFailureCode(value: unknown): string {
+  return typeof value === 'string' && TURN_FAILURE_CODE_RE.test(value) ? value : 'unknown';
+}
+
+/**
+ * Причина сбоя хода пишется один раз, в момент завершения хода и только при включённой
+ * диагностике. Поля контрактные: исполнитель, модель, исходный код ошибки и начало хода
+ * для сопоставления с chat.turn.end. Текст ошибки и данные разговора сюда не попадают.
+ */
+function logTurnFailure({
+  provider, model, code, startedAt,
+}: {
+  provider: string;
+  model: string;
+  code: string;
+  startedAt: number;
+}): void {
+  writeOperationalEvent('chat.turn.failure', 40, {
+    provider,
+    model,
+    code,
+    startedAt,
+  });
 }
 
 // Куда уходит итог хода. Синхронный запуск отвечает на свой HTTP-запрос и паркует итог
@@ -1307,10 +1379,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     if (!activeRuns.size) return;
     fastify.log.info({ count: activeRuns.size }, 'чат: остановка сервера — жду завершения ходов');
     await settleRuns(shutdownGraceMs);
+
     for (const [chatKey, run] of activeRuns) {
       run.interruptedBy = 'server_shutdown';
       dropPending(chatKey!, 'Сервер останавливается — ход прерван');
-      run.ac.abort();
+      requestRunStop(run, 'server_shutdown');
     }
     if (activeRuns.size) {
       fastify.log.info({ count: activeRuns.size }, 'чат: ходы прерваны остановкой сервера');
@@ -1971,8 +2044,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       });
     }
     if (busy) {
+      const run = activeRuns.get(chatKey);
+
       dropPending(chatKey, 'Сессия агента погашена');
-      activeRuns.get(chatKey)?.ac?.abort();
+
+      if (run) {
+        requestRunStop(run, 'session_closed');
+      }
     }
     await liveSessions.close(chatKey, force ? 'погашена человеком вместе с ходом' : 'погашена человеком');
     fastify.log.info({ chatKey, forced: busy }, 'чат: живая сессия погашена человеком');
@@ -2108,8 +2186,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       };
     }
     dropPending(chatKey, 'Ход остановлен пользователем');
-    run.ac?.abort();
-    fastify.log.info({ chatKey }, 'чат: ход остановлен пользователем');
+    requestRunStop(run, 'user_stop');
     return { ok: true };
   }
 
@@ -2801,7 +2878,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     }
 
     const requestedRef = normalizeModelRef(opts.modelRef);
+
     if (record?.modelRef && requestedRef && !sameModelRef(record.modelRef, requestedRef)) {
+      writeOperationalEvent('chat.model.refused', 40, { reason: 'stale_chat_model' });
+
       return {
         ok: false,
         error: 'stale_chat_model',
@@ -2815,7 +2895,19 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       : (requestedRef
         ? resolveModelRef(requestedRef, registry)
         : resolveLegacyModel(opts.model, registry));
+
     if (!resolution.ok) {
+      if (resolution.error === 'unknown_provider' || resolution.error === 'unknown_model'
+        || resolution.error === 'ambiguous_model') {
+        const provider = (record ? normalizeModelRef(record.modelRef) : requestedRef)?.provider;
+        const registered = provider && Object.hasOwn(registry, provider);
+
+        writeOperationalEvent('chat.model.refused', 40, {
+          reason: resolution.error,
+          ...(registered ? { provider, modelCount: registry[provider]?.length ?? 0 } : {}),
+        });
+      }
+
       const messages: Record<string, string> = {
         invalid_model_ref: 'ссылка на модель повреждена',
         missing_model: 'модель чата не выбрана',
@@ -3580,6 +3672,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         throw error;
       }
 
+      if (!channel.runId) {
+        logTurnPreparationFailure(input.target.provider, 'preparation');
+      }
+
       fastify.log.error({ err: error }, 'чат: ошибка подготовки или завершения хода');
 
       return await channel.refuse(500, {
@@ -3689,6 +3785,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       executor = accessReservation.adapter;
     } catch (error) {
       const failure = error as Error & { statusCode?: number; code?: string };
+
+      logTurnPreparationFailure(target.provider, 'access');
 
       return channel.refuse(failure.statusCode ?? 503, {
         error: failure.code ?? 'access_unavailable',
@@ -3959,6 +4057,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         const code = error instanceof ExecutorRuntimeError ? error.code : 'executor_unavailable';
         const status = code === 'invalid_permission_mode' ? 400 : code === 'mode_unavailable' ? 409 : 503;
 
+        logTurnPreparationFailure(executor.id, 'runtime');
+
         return channel.refuse(status, {
           error: status === 503 ? 'executor_unavailable' : code,
           message: error instanceof ExecutorRuntimeError
@@ -3972,6 +4072,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         executor, config, cwd, currentPrefs.providerSettings, undefined, preparedRuntime,
       );
     } catch (error) {
+      logTurnPreparationFailure(executor.id, 'native_settings');
+
       if (error instanceof NativeSettingsError) {
         return channel.refuse(error.statusCode, {
           error: error.code,
@@ -4015,6 +4117,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         ) ?? [];
       } catch (error) {
         const code = (error as { code?: unknown })?.code;
+
+        logTurnPreparationFailure(executor.id, 'session_profile');
 
         return channel.refuse(503, {
           error: 'executor_unavailable',
@@ -4183,6 +4287,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         at: Date.now(),
       });
       await channel.closeAbandoned();
+      writeOperationalEvent('chat.turn.abandoned', 40, {
+        provider: executor.id,
+        startedAt: runRec.startedAt,
+        reason: 'server_shutdown',
+      });
       fastify.sse.broadcast('chat-orphan', {
         chatKey,
         ...(channel.turnId ? { turnId: channel.turnId } : {}),
@@ -4193,6 +4302,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       await fs.rm(path.join(pendingDir, `${abandonedId}.json`), { force: true }).catch(() => {});
       abandonedId = null;
     };
+
+    let outcome: 'completed' | 'stopped' | 'failed' | 'delivery_failed' | 'skipped' = 'failed';
+    let phase = 'preparation';
+    let failureKind: string | undefined;
+    // Исходный код последнего сбоя: адаптер объявляет его в turnFailure или в ошибке хода.
+    let failureCode = 'unknown';
 
     channel.runId = runId;
 
@@ -4659,9 +4774,14 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       // Тип шире результата адаптера: после петли у хода появляются поля цепочки
       // (вид сбоя, число начатых продолжений, исход) — их читает итог.
+      phase = 'execution';
+      writeOperationalEvent('chat.turn.start', 30, { provider: executor.id, startedAt: runRec.startedAt });
+
       let out: ExecutorRunResult & Partial<AutoContinueResult> = await runTurn();
 
       if (scheduledOwner && out.scheduleSkipped) {
+        outcome = 'skipped';
+
         return channel.settled();
       }
       // Пустой ход (ноль шагов, ноль стоимости) = CLI умер на старте и НИЧЕГО не сделал.
@@ -4839,6 +4959,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         });
         const recovered = out.autoContinueOutcome === 'recovered';
 
+        failureKind = out.failureKind ?? classifyTurnFailure(out.turnFailure, executor.turnFailureRules).kind;
+        failureCode = safeTurnFailureCode(out.turnFailure?.code);
         out = {
           ...out,
           reply: view.reply,
@@ -4851,6 +4973,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           delete (out as Record<string, unknown>).interruptedBy;
         }
       }
+
+      phase = 'finalization';
+
       if (chatKey && !summaryWorkspace) {
         // Выжимку прежнего сжатия старое окно и пульт вклеивают в сообщение сами: успешный
         // обычный ход её потребил. Чистим той же записью, а не второй на каждый ход.
@@ -4906,6 +5031,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       if (chatKey && out?.sessionId) lastSession.set(chatKey, out.sessionId);
       // Ход всё-таки закончился после слива остановки: настоящий ответ важнее записи «на память».
       await discardAbandoned();
+      outcome = out.stopped ? 'stopped' : out.deliveryFailure ? 'delivery_failed' : 'completed';
       // Клиент не дождался (перезагрузка/закрытие вкладки) или ход принят без
       // HTTP-соединения — ответ в pending, окно подберёт его по событию или при загрузке.
       if (channel.detached() && chatKey) {
@@ -4926,11 +5052,21 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // effort — что реально ушло в запуск. По этой тройке в UI видно любой рассинхрон.
       return { ...out, model: model || null, effort: runEffort || null };
     } catch (errValue) {
+      const err = errValue as ChatFailure;
+      const turnFailure = isRecord(err.turnFailure) ? err.turnFailure : null;
+
+      outcome = err?.stopped ? 'stopped' : 'failed';
+      failureKind = outcome === 'failed'
+        ? classifyTurnFailure(err, executor.turnFailureRules).kind
+        : undefined;
+      failureCode = outcome === 'failed'
+        ? safeTurnFailureCode(turnFailure?.code ?? err?.code)
+        : 'unknown';
+
       if (scheduledOwner && !scheduleDispatchAttempted) {
         return channel.settled();
       }
 
-      const err = errValue as ChatFailure;
       let seedReset = false;
 
       if (chatKey && !summaryWorkspace && !plan && !slash) {
@@ -5077,6 +5213,29 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         ...(err.sessionResetFailed ? { sessionResetFailed: true } : {}),
       });
     } finally {
+      const isFailure = outcome === 'failed' || outcome === 'delivery_failed';
+      const logLevel = isFailure ? 40 : 30;
+
+      // Причина сбоя — только при включённой диагностике и ровно один раз на ход, даже
+      // если внутри были попытки автопродолжения. При выключенной остаётся chat.turn.end.
+      if (isFailure && opts.diagnosticLogging?.enabled()) {
+        logTurnFailure({
+          provider: executor.id,
+          model,
+          code: failureCode,
+          startedAt: runRec.startedAt,
+        });
+      }
+
+      writeOperationalEvent('chat.turn.end', logLevel, {
+        provider: executor.id,
+        outcome,
+        startedAt: runRec.startedAt,
+        durationMs: Math.max(0, Date.now() - runRec.startedAt),
+        ...(outcome === 'failed' ? { phase } : {}),
+        ...(failureKind ? { failureKind } : {}),
+        ...(runRec.stopRequestedBy ? { stopRequestedBy: runRec.stopRequestedBy } : {}),
+      });
       // Исполнитель отпустил запуск: недописанная реплика уже не продолжится. Закрываем её
       // для всех исполнителей сразу, иначе окно держало бы «Пишет…» до перезагрузки.
       // До finish(): слив остановки сразу после него сверяет activeRuns, лишнее ожидание

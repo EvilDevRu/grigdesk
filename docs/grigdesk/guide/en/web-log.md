@@ -20,6 +20,15 @@ Check the selected machine. Diagnostics need enough detail for reproduction but 
 
 The saved material helps diagnose interface/connection failures. The general level controls diagnostic volume.
 
+Even with diagnostics off, the server log records turn outcomes, stop requests accepted
+by the server and changes to the executor catalog. Use these records to compare the time
+of a stopped turn or missing model with the executor's state. The records omit chat content.
+
+With diagnostics on, a failed turn adds one record with the executor, model and original
+error code (for example `MAX_OUTPUT_TOKENS`). It appears when the turn ends; retries of
+auto-continuation do not add separate records. The error text and private conversations
+are not included.
+
 ## Limits and recovery
 
 The selected server retains the current and previous 13 UTC days.

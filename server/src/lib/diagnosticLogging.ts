@@ -2,6 +2,7 @@ import { diagnosticLevel, DIAGNOSTIC_TIMER_LIMIT_MS } from '../../../shared/web-
 
 import type { DiagnosticLevel } from '../../../shared/web-log/diagnosticLogging.ts';
 import type { FactoryDebugSettings, FactoryDebugView } from './factoryDebug.ts';
+import { writeOperationalEvent } from './operationalLog.ts';
 
 const SERVER_LOG_LEVEL: Record<DiagnosticLevel, 'silent' | 'error' | 'info' | 'debug'> = {
   off: 'silent',
@@ -29,6 +30,8 @@ export class DiagnosticLoggingPolicy {
   private readonly listeners = new Set<(level: DiagnosticLevel) => void>();
 
   private current: DiagnosticLevel | null = null;
+
+  private configFailure: 'invalid_global' | 'settings_unavailable' | null = null;
 
   private tail: Promise<unknown> = Promise.resolve();
 
@@ -59,6 +62,7 @@ export class DiagnosticLoggingPolicy {
 
         return view;
       } catch (error) {
+        this.reportConfigFailure('settings_unavailable');
         this.publishLevel('off');
 
         throw error;
@@ -77,6 +81,8 @@ export class DiagnosticLoggingPolicy {
       throw new Error('Некорректный уровень диагностического логирования.');
     }
 
+    this.reportConfigFailure(view.source === 'invalid_global' ? 'invalid_global' : null);
+
     if (this.expiryTimer) {
       clearTimeout(this.expiryTimer);
       this.expiryTimer = null;
@@ -90,6 +96,27 @@ export class DiagnosticLoggingPolicy {
     }
 
     this.publishLevel(level);
+  }
+
+  /**
+   * Включена ли подробная диагностика прямо сейчас. Ответ синхронный: уровень прочитан
+   * при старте, обновляется настройкой и периодическим чтением, поэтому в CLI не ходим.
+   * Пока уровень не прочитан, диагностика считается выключенной.
+   */
+  enabled(): boolean {
+    return this.current !== null && this.current !== 'off';
+  }
+
+  /**
+   * Причина отказа нужна и при выключенном логгере. Регулярное чтение настройки
+   * публикует её один раз до восстановления или смены причины.
+   */
+  private reportConfigFailure(reason: 'invalid_global' | 'settings_unavailable' | null): void {
+    if (reason && reason !== this.configFailure) {
+      writeOperationalEvent('diagnostics.config_failed', 40, { reason });
+    }
+
+    this.configFailure = reason;
   }
 
   /**

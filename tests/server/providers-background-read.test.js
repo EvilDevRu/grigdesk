@@ -8,6 +8,7 @@ import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 
 import providersModule from '../../server/src/modules/providers/index.ts';
 import { createUsageReadCache } from '../../server/src/lib/providerUsage.ts';
+import { captureOperationalEvents } from './helpers/operational-logs.js';
 
 const require = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = require('fastify');
@@ -24,10 +25,12 @@ async function fixture(t) {
   let pending = null;
   let builds = 0;
   let version = '1.0.0';
+  let models = [];
   const adapter = {
     id: 'background-fixture',
     name: 'Fixture',
     bin: () => '/bin/true',
+    run: async () => ({}),
     latestVersion: async () => '',
     auth: async () => ({
       mode: 'none',
@@ -55,7 +58,7 @@ async function fixture(t) {
     getModelsRegistry: async (_config, options) => {
       modelReads.push(!!options?.refresh);
 
-      return {};
+      return { [adapter.id]: models };
     },
   });
   t.after(async () => {
@@ -69,6 +72,9 @@ async function fixture(t) {
     events,
     modelReads,
     builds: () => builds,
+    setModels(ids) {
+      models = ids.map((id) => ({ id }));
+    },
     hold() {
       let finish;
 
@@ -87,6 +93,7 @@ async function fixture(t) {
 
 test('холодный /api/providers: p95 < 1,5 с, один сбор для вкладок и поздний SSE', async (t) => {
   const own = await fixture(t);
+  const logged = captureOperationalEvents(t, 'providers.catalog.');
   const release = own.hold();
 
   t.after(release);
@@ -105,11 +112,62 @@ test('холодный /api/providers: p95 < 1,5 с, один сбор для в
   t.diagnostic(`недоступная проба: p95=${Math.round(p95)} мс, запросов=20`);
   assert.ok(p95 < 1500, `p95=${p95}`);
   assert.equal(own.builds(), 1);
+  assert.equal(logged.filter((event) => event.event === 'providers.catalog.cold').length, 1);
   release();
   await setImmediate();
   await setImmediate();
   assert.deepEqual(own.events, ['providers-update']);
   assert.equal((await own.app.inject('/api/providers')).json().providers[0].version, '2.0.0');
+});
+
+test('журнал готового каталога различает исчезновение модели и недоступность исполнителя', async (t) => {
+  const own = await fixture(t);
+  const logged = captureOperationalEvents(t, 'providers.catalog.');
+
+  own.setModels(['private-model-old']);
+  await own.app.inject('/api/providers?wait=1');
+  own.setModels(['private-model-new']);
+  await own.app.inject('/api/providers?refresh=1');
+  await own.app.inject('/api/providers?refresh=1');
+
+  own.adapter.auth = async () => ({
+    mode: 'none',
+    label: 'не подключён',
+    available: false,
+  });
+  await own.app.inject('/api/providers?refresh=1');
+
+  assert.deepEqual(logged.map(({ state, modelCount, removedModelCount }) => [
+    state, modelCount, removedModelCount,
+  ]), [
+    ['ready', 1, 0],
+    ['ready', 1, 1],
+    ['access_unavailable', 1, 0],
+  ]);
+  assert.doesNotMatch(JSON.stringify(logged), /private-model/);
+});
+
+test('сбой фоновой пробы журналируется один раз и сохраняет прежний снимок', async (t) => {
+  let now = Date.now();
+
+  t.mock.method(Date, 'now', () => now);
+
+  const own = await fixture(t);
+  const logged = captureOperationalEvents(t, 'providers.catalog.build_failed');
+  const ready = (await own.app.inject('/api/providers?wait=1')).json();
+
+  now += 61_000;
+  own.adapter.probe = async () => {
+    throw new Error('private-probe-error');
+  };
+
+  const stale = (await own.app.inject('/api/providers')).json();
+
+  assert.deepEqual(stale, ready);
+  assert.equal((await own.app.inject('/api/providers?wait=1')).statusCode, 500);
+  assert.equal((await own.app.inject('/api/providers?wait=1')).statusCode, 500);
+  assert.deepEqual(logged.map((entry) => entry.retainedSnapshot), [true]);
+  assert.doesNotMatch(JSON.stringify(logged), /private-probe-error/);
 });
 
 test('wait ждёт холодный общий сбор без refresh каталога и сохраняет быстрый обычный GET', async (t) => {
