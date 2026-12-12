@@ -503,9 +503,6 @@
                                :heading="t('core.error')" data-context="chat-turn-error">
                 <span class="chat-error-reason">{{ m.interruptedBy === 'server_shutdown'
                   ? t('core.chatInterruptedByServerShutdown') : m.text }}</span>
-                <template #actions>
-                  <HelpArticleLink variant="ghost" data-role="chat-error-help" />
-                </template>
               </UiInlineMessage>
               <div v-else class="text"><span v-if="m.text" class="m-copy">{{ m.text }}</span>
 <span

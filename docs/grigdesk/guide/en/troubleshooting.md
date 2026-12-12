@@ -28,10 +28,10 @@ Do not include keys, pairing QR codes or full private conversations.
 
 Chat errors have a separate Error card with the complete reason; long paths/messages wrap.
 When the server stops during a turn, the card says that the final reply is unavailable.
+A cut by the CLI itself names the network, quota or model output limit as the reason.
 Any available steps stay with that turn. In an idle chat, use “Continue turn” on the last
-interrupted turn to resume work.
-Troubleshooting beneath it opens this article over the chat while preserving the draft,
-without retrying the operation or sending an agent message.
+interrupted turn to resume work. The card has no separate help button: the reason and the
+continue action stay in the feed, and this article opens from the general help section.
 
 For source builds, E0 `factory_source_lock_invalid` can concern temporary test HOME permissions.
 The corrected builder creates it privately regardless of terminal settings.

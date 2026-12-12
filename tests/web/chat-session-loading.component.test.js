@@ -291,20 +291,22 @@ test('HELP-ERR1: ошибка истории открывает troubleshooting 
   assert.equal(state.calls.some((call) => call.method === 'POST' && call.url === '/api/chat'), false);
 });
 
-test('HELP-ERR2: ошибка подготовки в ленте открывает troubleshooting без отправки модели', async (t) => {
+test('HELP-ERR2: карточка ошибки хода сохраняет причину без кнопки справки', async (t) => {
   const original = sampleChat('turn-error-help', {
     draft: 'ПРЕЖНИЙ ТЕКСТ',
     messages: [{ role: 'error', text: 'Не удалось подготовить исполнителя' }],
   });
   const state = await fixture(t, { chats: [original] });
-  const help = mountHelpForError(t);
 
   assert.equal(state.wrapper.get('textarea').element.value, 'ПРЕЖНИЙ ТЕКСТ');
-  await state.wrapper.get('[data-role="chat-error-help"]').trigger('click');
-  await drain();
-  assert.equal(help.help.articleId, 'troubleshooting');
-  assert.match(document.querySelector('[data-role="help-dialog"]').textContent, /Разбор неполадки/u);
-  assert.equal(state.wrapper.get('textarea').element.value, 'ПРЕЖНИЙ ТЕКСТ');
+
+  const card = state.wrapper.get('[data-context="chat-turn-error"]');
+
+  assert.match(card.text(), /Не удалось подготовить исполнителя/u);
+  assert.equal(state.wrapper.find('[data-role="chat-error-help"]').exists(), false,
+    'в карточке ошибки хода нет кнопки «Как решить проблему»');
+  assert.equal(card.find('.ui-inline-message__actions').exists(), false,
+    'у карточки ошибки хода нет ряда действий');
   assert.equal(state.calls.some((call) => call.method === 'POST' && call.url === '/api/chat'), false);
 });
 

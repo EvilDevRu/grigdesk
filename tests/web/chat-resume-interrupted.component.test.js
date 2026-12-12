@@ -150,6 +150,10 @@ test('обрыв CLI: у плашки ошибки есть «Продолжит
   assert.ok(button.exists(), 'у оборванного CLI хода нет кнопки продолжения');
   assert.ok(wrapper.find('.msg.error .m-resume').exists(), 'кнопка стоит в плашке самой ошибки');
   assert.equal(button.attributes('data-size'), 'compact', 'кнопка продолжения не растягивает ленту');
+  assert.match(wrapper.get('.chat-error-reason').text(), /weekly limit/,
+    'карточка сохраняет исходный текст причины');
+  assert.equal(wrapper.find('[data-role="chat-error-help"]').exists(), false,
+    'в карточке ошибки хода нет кнопки «Как решить проблему»');
 
   await button.trigger('click');
   await flushPromises();
