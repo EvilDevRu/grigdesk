@@ -67,7 +67,9 @@ export function windowOptions(
     frame: false,
     show: false,
     autoHideMenuBar: false,
-    backgroundColor: '#0b0d11',
+    // Фон первого кадра совпадает с --ground: окно инструмента рисует каркас
+    // уже до загрузки документа, без светлой или чужой подложки.
+    backgroundColor: '#0a0c10',
     icon,
     webPreferences: secureWebPreferences(packaged),
   };

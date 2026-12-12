@@ -135,6 +135,22 @@ export function createToolWindowCoordinator(options: CoordinatorOptions) {
   }
 
   /**
+   * Передача подтверждена: каркас в доке снимается, док закрывается.
+   * Основной сигнал — подтверждённое открытие окна; init-ack страхует поздние случаи.
+   */
+  function finishTransfer(id: string) {
+    if (dock.runtime[id]?.transferring !== true) {
+      return;
+    }
+
+    dock.setRuntime(id, { transferring: false });
+
+    if (dock.isOpen && dock.activeTool === id) {
+      dock.close();
+    }
+  }
+
+  /**
    * Возврат подтверждается после восстановления единственного локального владельца.
    * Повтор того же номера получает сохранённый ответ без повторного mount.
    */
@@ -230,6 +246,7 @@ export function createToolWindowCoordinator(options: CoordinatorOptions) {
       init(id);
     } else if (message.type === 'init-ack') {
       entry.initialized = true;
+      finishTransfer(id);
       pump(id);
     } else if (message.type === 'consumed' && entry.sent === seq) {
       entry.queue.shift();
@@ -326,9 +343,12 @@ export function createToolWindowCoordinator(options: CoordinatorOptions) {
 
         publish();
         dock.windowOwners[id] = true;
+        // Вместо закрытия дока остаётся каркас инструмента с подписью передачи.
+        // Каркас — не панель: соединений и очередей он не создаёт (см. tool-windows.md).
+        dock.setExpanded(false, { persist: false });
+        dock.setRuntime(id, { transferring: true });
         await panels.unmount(id);
         dock.setMounted(id, false);
-        dock.close();
 
         let result = await native.open(id);
 
@@ -345,11 +365,14 @@ export function createToolWindowCoordinator(options: CoordinatorOptions) {
         if (result.opened === false) {
           entries.delete(id);
           delete dock.windowOwners[id];
+          dock.setRuntime(id, { transferring: false });
           await panels.mount(id, entry.state);
           dock.open(id);
 
           return;
         }
+
+        finishTransfer(id);
 
         if (result.instance) {
           entry.instance = result.instance;
@@ -459,6 +482,7 @@ export function createToolWindowCoordinator(options: CoordinatorOptions) {
       entries.delete(value.id);
       delete dock.windowOwners[value.id];
       delete contexts[value.id];
+      dock.setRuntime(value.id, { transferring: false });
       publish();
     }
   }

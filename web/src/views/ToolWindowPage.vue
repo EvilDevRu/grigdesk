@@ -37,7 +37,17 @@
                ref="panel" v-bind="item.panelProps || {}" :active="true" :compact="false"
                presentation="page" :intents="intents"
                @consume-intent="consume" @context="receiver?.context($event)" />
-    <component :is="panelLoading(id)" v-else-if="!error" :label="t('core.toolWaiting')" />
+    <div v-else-if="!error" class="tool-window-boot">
+      <UiLoadingState v-if="link !== 'ready'" variant="inline"
+        :label="t('core.toolConnecting', { name: item?.label || t('core.tool') })" />
+      <div v-if="link === 'stale'" class="tool-window-stale">
+        <UiInlineMessage tone="neutral">{{ t('core.toolMainUnresponsive') }}</UiInlineMessage>
+        <UiButton data-context="tool-window-control" @click="closeWindow">
+          {{ t('core.closeTool') }}
+        </UiButton>
+      </div>
+      <component :is="panelLoading(id)" :label="t('core.toolWaiting')" />
+    </div>
   </main>
 </template>
 
@@ -47,7 +57,10 @@ import { panelLoading } from '../shared/tools/panelLoading.ts';
 import { toolWindowText } from '../shared/tools/toolWindowMessages.ts';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import {
+  UiButton,
   UiIconButton,
+  UiInlineMessage,
+  UiLoadingState,
   t,
   vTooltip,
 } from '../ui.ts';
@@ -76,11 +89,40 @@ const panelReady = ref(false);
 const error = ref('');
 const panel = ref<ToolPanelHandle | null>(null);
 const intents = ref<Record<string, unknown>[]>([]);
+// Живой статус связи с главным документом: connecting до init, ready после,
+// stale — когда главный документ не подтвердил init за отведённый срок.
+const link = ref<'connecting' | 'ready' | 'stale'>('connecting');
 const pendingCommands = new Map<number, { seq: number; epoch: string }>();
 let intentId = 0;
 let receiver: ReturnType<typeof createToolWindowReceiver> | null = null;
 let saved: ToolWindowState = {};
+let staleTimer: ReturnType<typeof setTimeout> | null = null;
+let documentTitle = document.title;
 const readyTimer = setInterval(() => receiver?.ready(), 1000);
+
+/**
+ * Пояснение появляется, когда окно живо и регулярно повторяет ready, а главный
+ * документ так и не подтвердил init. Поздний init снимает stale обычным порядком:
+ * импорт снимка он не блокирует.
+ */
+function armStaleTimer() {
+  clearStaleTimer();
+
+  staleTimer = setTimeout(() => {
+    staleTimer = null;
+
+    if (!initialized.value) {
+      link.value = 'stale';
+    }
+  }, 5000);
+}
+
+function clearStaleTimer() {
+  if (staleTimer) {
+    clearTimeout(staleTimer);
+    staleTimer = null;
+  }
+}
 
 /**
  * Состояние импортируется после единственного mount registry-панели.
@@ -97,6 +139,8 @@ async function importState(state: ToolWindowState) {
 
   saved = state;
   initialized.value = true;
+  link.value = 'ready';
+  clearStaleTimer();
   await nextTick();
 
   const transfersState = ['code', 'shelf', 'ssh', 'db', 'docker'].includes(id.value);
@@ -143,6 +187,13 @@ watch(() => props.ready && auth.authenticated, (ready) => {
     },
   });
   setCodeWindowAction((action) => receiver?.mainAction(action));
+  armStaleTimer();
+}, { immediate: true });
+
+// Заголовок окна называет инструмент и приложение; прежнее значение документа
+// возвращается при unmount, чтобы документ выглядел так, будто окна не было.
+watch(() => item.value?.label, (label) => {
+  document.title = t('core.toolWindowTitle', { name: label || t('core.tool') });
 }, { immediate: true });
 
 /**
@@ -180,6 +231,8 @@ function closeWindow() {
 }
 
 onBeforeUnmount(() => {
+  clearStaleTimer();
+  document.title = documentTitle;
   clearInterval(readyTimer);
   receiver?.dispose();
   setCodeWindowAction(null);
@@ -212,6 +265,25 @@ onBeforeUnmount(() => {
   flex: none;
   gap: 4px;
   -webkit-app-region: no-drag;
+}
+/* Область до init: подпись подключения и пояснение stale занимают свою строку,
+   каркас инструмента занимает остаток страницы и не вытесняет их. */
+.tool-window-boot {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.tool-window-boot > :last-child {
+  flex: 1;
+  min-height: 0;
+}
+.tool-window-stale {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
 }
 .tool-window-page > :deep(.panel) {
   flex: 1;

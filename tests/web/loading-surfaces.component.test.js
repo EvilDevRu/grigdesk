@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { mountSurface, propCases, portCases } from './fixtures/loading/component.mjs';
 import { settingsHarness } from './helpers/settings-harness.js';
@@ -431,6 +432,8 @@ test('LOAD-SURFACE-tool-window: до init свой каркас, затем од
 
   assert.equal(h.control.mounts, 0);
   assert.equal(h.wrapper.find('[data-window-ready]').exists(), false);
+  assert.match(h.wrapper.text(), /Подключаем «Полка»/,
+    'живой статус называет инструмент до init');
   await h.control.options.importState({ search: 'Синтетическая строка' });
   await h.flushPromises();
   assert.equal(h.control.mounts, 1);
@@ -438,7 +441,22 @@ test('LOAD-SURFACE-tool-window: до init свой каркас, затем од
   assert.equal(h.wrapper.findAll('[data-window-ready]').length, 1);
   assert.ok(h.wrapper.get('.tool-window-titlebar').element === header);
   assert.equal(h.wrapper.find('[data-ui-loading]').exists(), false);
+  assert.equal(h.wrapper.text().includes('Подключаем «Полка»'), false,
+    'после init живой статус снят');
   assert.ok(pending > 0, 'окно выбирает лёгкий каркас Полки до init');
+});
+
+test('LOAD-SURFACE-app-boot: первый кадр документа — статический каркас без скриптов', async () => {
+  const html = await readFile(new URL('../../web/index.html', import.meta.url), 'utf8');
+  const start = html.indexOf('<div id="app">');
+  const end = html.indexOf('<script type="module"');
+  const boot = start >= 0 && end > start ? html.slice(start, end) : '';
+
+  assert.ok(boot, 'каркас живёт внутри #app до module-скрипта');
+  assert.equal((boot.match(/<script/g) ?? []).length, 0, 'каркас не содержит скриптов');
+  assert.match(boot, /boot-skeleton/);
+  assert.match(boot, /ui-skeleton/);
+  assert.match(html, /background:\s*#0a0c10/, 'фон первого кадра совпадает с --ground');
 });
 
 const { mountResolvingDocument } = await import('./fixtures/loading/resolution.mjs');

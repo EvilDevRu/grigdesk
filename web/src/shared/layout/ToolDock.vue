@@ -14,7 +14,8 @@
     </div>
     <div v-if="mode === 'dock'" class="dock-actions" role="group" :aria-label="t('core.panelControls')">
       <UiIconButton v-if="detachable" role="embedded" data-context="tool-dock-detach"
-                    :label="t('core.detachTool')" v-tooltip.bottom="t('core.detachTool')" @click="emit('detach')">
+                    :label="t('core.detachTool')" v-tooltip.bottom="t('core.detachTool')"
+                    :disabled="transferring" @click="emit('detach')">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M6 18 18 6 M9 6h9v9" />
@@ -51,6 +52,7 @@ import { UiIconButton, vTooltip } from '../../ui';
 
 const props = defineProps({
   detachable: { type: Boolean, default: false },
+  transferring: { type: Boolean, default: false },
   mode: { type: String, default: 'hidden' },
   workspace: { type: Boolean, default: false },
   label: { type: String, required: true },

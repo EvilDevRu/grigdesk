@@ -38,8 +38,11 @@ test('TW-U01: desktop windows показывает «Открепить»; пе�
   assert.equal(host.dock.isOpen, false);
 });
 
-test('TW-U02: tool document имеет одну registry-панель, шапку и не закрывается по Escape', async (t) => {
-  const host = await hostFixture(t);
+/**
+ * Общий монтаж документа окна инструмента с настоящей страницей и фальш-каналом.
+ * Возвращает документ, канал ready/init, счётчик закрытий и имя исходника страницы.
+ */
+async function toolDocumentFixture(t, host) {
   const filename = webFile('src/views/ToolWindowPage.vue');
   const present = await access(filename).then(() => true, () => false);
 
@@ -64,8 +67,6 @@ test('TW-U02: tool document имеет одну registry-панель, шапк�
       this.onmessage = null;
     }
   };
-  host.browser.location.href = 'http://grigdesk.test/?surface=tool&id=code&instance='
-    + instance + '#/surface';
   t.after(() => {
     globalThis.BroadcastChannel = originalChannel;
   });
@@ -94,6 +95,9 @@ test('TW-U02: tool document имеет одну registry-панель, шапк�
   window.close = () => {
     closes += 1;
   };
+  t.after(() => {
+    window.close = originalClose;
+  });
 
   const child = mount(component, {
 
@@ -119,30 +123,48 @@ test('TW-U02: tool document имеет одну registry-панель, шапк�
 
   t.after(() => {
     child.unmount();
-    window.close = originalClose;
   });
   await flushPromises();
-  assert.equal(child.findAll('[data-panel="code"]').length, 0, 'До init панель не монтируется');
 
   const channel = channels.find(item => item.posted.some(message => message.type === 'ready'));
+  const deliver = async (data) => {
+    channel.onmessage({ data });
+    await flushPromises();
+  };
+  const init = () => ({
 
-  assert.ok(channel, 'Child публикует ready до получения init');
-  channel.onmessage({
-    data: {
+    version: 1,
+    type: 'init',
+    target: { kind: 'tool', id: 'code' },
+    instance,
 
-      version: 1,
-      type: 'init',
-      target: { kind: 'tool', id: 'code' },
-      instance,
+    scope,
+    coordinatorEpoch: 'coordinator-aaaaaaaa',
+    seq: 0,
+    state: snapshot,
 
-      scope,
-      coordinatorEpoch: 'coordinator-aaaaaaaa',
-      seq: 0,
-      state: snapshot,
-
-    }
   });
-  await flushPromises();
+
+  return {
+    child,
+    channel,
+    deliver,
+    init,
+    flushPromises,
+    filename,
+    closes: () => closes,
+  };
+}
+
+test('TW-U02: tool document имеет одну registry-панель, шапку и не закрывается по Escape', async (t) => {
+  const host = await hostFixture(t);
+  const doc = await toolDocumentFixture(t, host);
+  const { child } = doc;
+
+  assert.equal(child.findAll('[data-panel="code"]').length, 0, 'До init панель не монтируется');
+
+  assert.ok(doc.channel, 'Child публикует ready до получения init');
+  await doc.deliver(doc.init());
   assert.equal(child.findAll('[data-panel="code"]').length, 1);
   assert.deepEqual(host.imports, [['code', snapshot]], 'Init передаёт снимок смонтированной панели');
   assert.equal(child.find('[data-panel="code"]').text(), 'page');
@@ -163,15 +185,80 @@ test('TW-U02: tool document имеет одну registry-панель, шапк�
   });
   await child.trigger('keydown', { key: 'Escape', code: 'Escape' });
   assert.equal(escaped, 1);
-  assert.equal(closes, 0);
+  assert.equal(doc.closes(), 0);
 
-  const source = await readFile(filename, 'utf8');
+  const source = await readFile(doc.filename, 'utf8');
   const app = await readFile(webFile('src/App.vue'), 'utf8');
 
   assert.match(source, /(?:-webkit-)?app-region:\s*drag/);
   assert.match(source, /(?:-webkit-)?app-region:\s*no-drag/);
   assert.match(app, /ToolWindowPage/);
   assert.match(app, /TaskWindowPage/);
+});
+
+test('TW-U04: передача держит каркас «Открепляем «Код»…» и блокирует кнопку до открытия окна', async (t) => {
+  const host = await hostFixture(t);
+
+  host.dock.open('code');
+  await host.settle();
+
+  let releaseOpen = () => {};
+  const f = await coordinatorFixture(t, {
+    pinia: host.pinia,
+    router: host.router,
+    native: {
+      open: () => new Promise((resolve) => {
+        releaseOpen = () => resolve({ opened: true, instance });
+      }),
+    },
+  });
+
+  const button = detachButton(host.wrapper);
+
+  assert.ok(button, 'В шапке Кода отсутствует подписанная кнопка «Открепить»');
+  await button.trigger('click');
+  await tick();
+  await host.settle();
+
+  const dock = host.wrapper.get('[data-ui-tool-dock]');
+
+  assert.ok(dock.find('.tool-transfer').exists(), 'док показывает область передачи');
+  assert.match(dock.text(), /Открепляем «Код»/);
+  assert.equal(dock.findAll('[data-panel="code"]').length, 0, 'панель уже не принадлежит доку');
+  assert.equal(host.dock.isOpen, true, 'док не закрывается во время передачи');
+  assert.ok('disabled' in detachButton(host.wrapper).attributes(),
+    'кнопка «Открепить» заблокирована на время передачи');
+
+  releaseOpen();
+  await tick();
+  await f.ready();
+  await host.settle();
+
+  assert.equal(host.dock.isOpen, false, 'док закрывается после подтверждённого открытия окна');
+  assert.equal(host.wrapper.find('[data-ui-tool-dock]').exists(), false);
+});
+
+test('TW-U05: 5 с без init показывают пояснение; поздний init снимает stale', async (t) => {
+  const host = await hostFixture(t);
+  const doc = await toolDocumentFixture(t, host);
+  const { child } = doc;
+
+  assert.equal(child.text().includes('Главное окно не отвечает'), false,
+    'пояснение не показывается до истечения срока');
+
+  await new Promise((resolve) => setTimeout(resolve, 5200));
+
+  assert.match(child.text(), /Главное окно не отвечает/);
+  assert.ok(child.findAll('button').some((button) => /Закрыть/.test(
+    button.text() + ' ' + button.attributes('aria-label'),
+  )), 'пояснение доступно с рабочей кнопкой «Закрыть»');
+  assert.ok(child.find('.ui-inline-message').exists());
+
+  await doc.deliver(doc.init());
+
+  assert.equal(child.findAll('[data-panel="code"]').length, 1, 'stale не блокирует поздний init');
+  assert.equal(child.find('.ui-inline-message').exists(), false, 'пояснение снято после init');
+  assert.equal(child.find('[data-ui-loading]').exists(), false);
 });
 
 test('TW-U03: return восстанавливает док один раз; обычное close оставляет док скрытым', async (t) => {

@@ -73,6 +73,22 @@ The model receives a bounded patch of allowed paths without tools or a session. 
 recognized renames from them are excluded; arbitrary public copies are not traced to their origin.
 Commit groups do not have this action.
 
+## Separate window
+
+Detach opens the tool in its own window via Detach in the dock header. While the window
+opens, the column keeps the Code skeleton with a “Detaching “Code”…” label, and the Detach
+button is disabled during the transfer. Once the window is open the dock closes; pressing
+the same rail icon raises the existing window without reloading it.
+
+From the first frame the new window shows its own header — the title “Code — GrigDesk”
+with minimize, maximize and close actions — and the tool skeleton, then the content with
+the transferred selection. The window can be dragged by its header. Return to column
+brings the tool back; a narrow main window visibly refuses and the panel stays in the window.
+
+If the main document does not respond for more than 5 seconds, the window shows a calm
+explanation with a working Close button. Closing the window normally does not reopen the
+column: the next time you open the tool, it starts fresh.
+
 ## Test another branch on the main environment
 
 1. Select the repository's main working copy and click the branch button.

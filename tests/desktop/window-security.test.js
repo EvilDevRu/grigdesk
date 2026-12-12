@@ -50,7 +50,7 @@ test('DW-12: окно получает безопасные опции', () => {
   assert.equal(options.frame, false);
   assert.equal(options.titleBarOverlay, undefined);
   assert.equal(options.autoHideMenuBar, false);
-  assert.equal(options.backgroundColor, '#0b0d11');
+  assert.equal(options.backgroundColor, '#0a0c10');
   assert.equal(options.icon, '/app/icon.png');
   assert.deepEqual(options.webPreferences, {
     partition: LOCAL_PARTITION,

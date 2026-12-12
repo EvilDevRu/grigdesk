@@ -21,7 +21,7 @@
   <template v-for="item in tools" :key="item.id">
     <PerformanceBoundary kind="tool" :target="() => item.id"
       :identity="() => modeOf(item.id) === 'dock' ? item.id : null">
-    <ToolDock v-if="dock.mounted[item.id] && !dock.windowOwners[item.id]"
+    <ToolDock v-if="dockVisible(item.id)"
     :data-perf-surface="modeOf(item.id) === 'hidden' ? undefined
     : modeOf(item.id) === 'page' ? 'route'
     : 'tool'"
@@ -30,7 +30,8 @@
     :data-perf-key="modeOf(item.id) === 'page' ? route.fullPath
     : item.id"
               :ref="(value) => setDockRef(item.id, value)" :mode="modeOf(item.id)"
-              :detachable="canDetach(item.id)" @detach="detach(item.id)"
+              :detachable="canDetach(item.id)" :transferring="transferringOf(item.id)"
+              @detach="detach(item.id)"
               :label="item.label" :width="dock.width" :min-width="minWidth" :max-width="maxWidth"
               :workspace="route.meta.layout === 'workspace'"
               :expanded="expandedOf(item.id)" :expanded-width="contentWidth"
@@ -39,7 +40,13 @@
       <UiInlineMessage v-if="dock.runtime[item.id]?.transferError" tone="danger">
         {{ dock.runtime[item.id]?.transferError }}
       </UiInlineMessage>
-      <component :is="item.component" :ref="(value: unknown) => setPanelRef(item.id, value)"
+      <!-- Во время передачи окну панель не принадлежит: док показывает каркас
+           инструмента и подпись «Открепляем…», а не исчезает вместе с панелью. -->
+      <div v-if="transferringOf(item.id)" class="tool-transfer">
+        <UiLoadingState variant="inline" :label="t('core.toolDetaching', { name: item.label })" />
+        <component :is="panelLoading(item.id)" />
+      </div>
+      <component v-else :is="item.component" :ref="(value: unknown) => setPanelRef(item.id, value)"
                  v-bind="item.panelProps || {}"
                  :active="presentedTool === item.id" :compact="compactOf(item.id)"
                  :presentation="modeOf(item.id)" :intents="dock.intents[item.id] || []"
@@ -88,6 +95,7 @@ import { t } from '../../ui.ts';
 
 import type { ToolMeta } from '../tools/catalog.ts';
 import { isRecord } from '../../../../shared/lib/objects.ts';
+import { panelLoading } from '../tools/panelLoading.ts';
 
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -103,7 +111,7 @@ import { useHotkeysStore } from '../../stores/hotkeys.ts';
 import ToolDock from './ToolDock.vue';
 import NavigationCount from './NavigationCount.vue';
 import { shelfNavBadge } from '../navBadges.ts';
-import { UiButton, UiIconButton, UiInlineMessage, useUiLayer, vTooltip } from '../../ui';
+import { UiButton, UiIconButton, UiInlineMessage, UiLoadingState, useUiLayer, vTooltip } from '../../ui';
 import { pluginRuntimeAccessFor, refreshPluginCatalogFor } from '../../pluginRuntime/bootstrap.ts';
 import { resolvePluginRouteState } from '../tools/pluginRouteState.ts';
 import { openSettings } from '../settingsNavigation.ts';
@@ -260,8 +268,29 @@ function isFocusHandle(value: unknown): value is FocusHandle {
     && (value.focusHeader == null || typeof value.focusHeader === 'function');
 }
 
+/**
+ * Режим поверхности определяет и геометрию, и render-site панели.
+ * Передача окну удерживает режим дока: каркас не должен прыгать по сетке.
+ */
 function modeOf(id: string): 'dock' | 'page' | 'hidden' | 'placeholder' {
+  if (transferringOf(id)) {
+    return 'dock';
+  }
+
   return presentedTool.value === id ? presentation.value : 'hidden';
+}
+
+/**
+ * Передача окну держит док с каркасом до подтверждения нового владельца.
+ * Флаг живёт в runtime дока; скрыть каркас может только сам человек.
+ */
+function transferringOf(id: string): boolean {
+  return dock.runtime[id]?.transferring === true
+    && dock.isOpen && dock.activeTool === id;
+}
+
+function dockVisible(id: string): boolean {
+  return transferringOf(id) || (!!dock.mounted[id] && !dock.windowOwners[id]);
 }
 
 function expandedOf(id: string) {
@@ -654,4 +683,19 @@ onBeforeUnmount(() => {
   display: grid; place-items: center; padding: var(--page-gutter); background: var(--ground); color: var(--ink-mid);
   text-align: center; line-height: 1.55; }
 @media (max-width: 899px) { .tool-rail { display: none; } }
+/* Область передачи: подпись «Открепляем…» занимает свою строку,
+   каркас инструмента растягивается на остаток тела дока. */
+.tool-transfer {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.tool-transfer > :first-child {
+  flex: none;
+}
+.tool-transfer > :last-child {
+  flex: 1;
+  min-height: 0;
+}
 </style>

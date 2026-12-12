@@ -6,6 +6,13 @@
   <UiDesktopContextMenu v-if="desktopDocument" />
   <DesktopExitHost v-if="currentDesktopMode() === 'main'" />
 
+  <!-- Исключение из гейта оболочки: окно инструмента обязано показать шапку и каркас
+       с первого кадра, а не пустой документ. target и подпись встроенного инструмента
+       известны синхронно из URL, до готовности сессии страница не открывает соединений
+       (см. docs/grigdesk/web/tool-windows.md). Гейт главного документа не меняется. -->
+  <ToolWindowPage v-if="surfaceDocument && surfaceTarget?.kind === 'tool'"
+                  :target="surfaceTarget" :ready="surfaceStarted" />
+
   <template v-if="shell.initialized">
     <ConnectionsView v-if="showMachines" />
     <NoAccessView v-else-if="!shell.present && auth.ready && !auth.authenticated" />
@@ -17,9 +24,7 @@
         :data-workspace-ready="auth.authenticated && shell.status === 'online' ? '' : undefined"
         :inert="shell.present && (shell.status === 'locked' || shell.appLocked) ? true : undefined"
       >
-      <ToolWindowPage v-if="surfaceDocument && surfaceTarget?.kind === 'tool'"
-                      :target="surfaceTarget" :ready="surfaceStarted" />
-      <TaskWindowPage v-else-if="surfaceDocument" :target="surfaceTarget" :ready="surfaceStarted" />
+      <TaskWindowPage v-if="surfaceDocument" :target="surfaceTarget" :ready="surfaceStarted" />
       <AppShell v-else :active="auth.authenticated && (!shell.present || shell.status === 'online')">
         <MachineWelcome v-if="!workspaceStarted && shell.present && !shell.profile" />
         <div v-else-if="!workspaceStarted" class="workspace-waiting">
