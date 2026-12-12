@@ -785,6 +785,18 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
   }
 
   /**
+   * Сброс пула закрывает простаивающие TLS-соединения и пишет close_notify в сеть.
+   * Поток возврата из фона остаётся на интерфейсе: сеть выполняет работник, как при закрытии.
+   */
+  private void evictTransport(Transport transport) {
+    PipeTransport pipe = transport.pipe();
+
+    if (pipe != null) {
+      worker.accept(pipe::evict);
+    }
+  }
+
+  /**
    * Фон закрывает транспорт, но сохраняет выбранную машину и ручное отключение.
    * Возврат создаёт новые соединения только после проверки срока аутентификации ключа.
    * Включённая фоновая связь не закрывает транспорт: события продолжают доходить до документа.
@@ -816,6 +828,7 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
    * Просроченный доступ требует явной разблокировки вместо автоматического probe.
    * Фоновая связь уже держит соединение; отсутствующее восстанавливается без пересоздания живых,
    * а свободные соединения живого пула сбрасываются: за фоном они могли умереть без FIN.
+   * Сброс уходит работнику: закрытие TLS пишет в сеть и на Android запрещено в потоке интерфейса.
    */
   public synchronized void resume(boolean locked) throws Exception {
     if (backgroundLinkEnabled()) {
@@ -826,8 +839,8 @@ public final class ShellApi implements ClientPipe.Shell, AutoCloseable {
 
         if (transport == null) {
           connect(store.selected, false);
-        } else if (transport.pipe() != null) {
-          transport.pipe().evict();
+        } else {
+          evictTransport(transport);
         }
       }
 

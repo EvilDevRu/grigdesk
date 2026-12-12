@@ -43,8 +43,12 @@ SSE и upgrade трубы. Операции удалённой машины вы
 транспорты обычным порядком. Возврат в окно с живым транспортом не пересоздаёт его, но
 сбрасывает свободные соединения пула OkHttp (`evict`): за фоном и сменой сети сервер мог
 закрыть их без FIN, и следующий запрос по такому соединению ждал бы срока заголовков.
+Сброс выполняет работник оболочки, а не поток возврата из фона: закрытие простаивающего
+TLS пишет close_notify в сеть, и на Android это запрещено в потоке интерфейса —
+прямой вызов ронял приложение с `NetworkOnMainThreadException`.
 Отсутствующий транспорт восстанавливается, ручное отключение не трогается —
-`ShellApiTest.backgroundLinkResumeEvictsIdlePooledConnections`.
+`ShellApiTest.backgroundLinkResumeEvictsIdlePooledConnections` и
+`ShellApiTest.backgroundLinkResumeEvictsOnWorkerNotCallerThread`.
 После завершения процесса окно заново создаёт WebView и
 восстанавливает соединение. Срок фона и подтверждение определяет
 [управляемая блокировка](app-lock.md).

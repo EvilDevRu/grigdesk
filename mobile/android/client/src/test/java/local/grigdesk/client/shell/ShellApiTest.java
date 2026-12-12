@@ -495,6 +495,74 @@ public class ShellApiTest {
   }
 
   /**
+   * Сброс пула при возврате из фона выполняется работником, а не потоком вызова resume.
+   * Закрытие простаивающего TLS пишет close_notify в сеть: вызов из главного потока
+   * на Android давал NetworkOnMainThreadException и падение «Не удалось восстановить
+   * состояние приложения» при каждом возврате из фона с включённой фоновой связью.
+   */
+  @Test
+  public void backgroundLinkResumeEvictsOnWorkerNotCallerThread() throws Exception {
+    Path root = Files.createTempDirectory("grigdesk-resume-thread-");
+    Path file = root.resolve("profiles.json");
+    ProfileStore store = new ProfileStore(file.toFile(), port -> true);
+    String id = store.add("Фикстура", "https://machine.example:443", "1".repeat(64)).getString("id");
+    java.util.concurrent.atomic.AtomicReference<String> evictThread =
+      new java.util.concurrent.atomic.AtomicReference<>();
+    java.util.concurrent.CountDownLatch evicted = new java.util.concurrent.CountDownLatch(1);
+    java.util.concurrent.ExecutorService workerPool =
+      java.util.concurrent.Executors.newSingleThreadExecutor();
+    java.util.function.BooleanSupplier link = () -> true;
+
+    try (ShellApi shell = new ShellApi(store, null, (profile, gate, report) -> new ShellApi.Transport() {
+      public void probe() {
+        report.accept("online", null);
+      }
+      public void close() {
+      }
+      public PipeTransport pipe() {
+        return new PipeTransport() {
+          public PipeResponse forward(HttpHead head, InputStream body) {
+            return PipeResponse.error(500, "unused");
+          }
+          public void upgrade(HttpHead head, java.net.Socket socket, InputStream body,
+            java.util.concurrent.ExecutorService pool) {
+          }
+          public void probe() {
+          }
+          public void close() {
+          }
+          public void evict() {
+            evictThread.set(Thread.currentThread().getName());
+            evicted.countDown();
+          }
+        };
+      }
+    }, (callback, delay) -> () -> {}, workerPool::execute, profile -> {}, null, () -> 0.5, 0, 1, null,
+      null, link)) {
+      store.select(id);
+      shell.connect(id, true);
+
+      long deadline = System.currentTimeMillis() + 5000;
+
+      while (!"online".equals(shell.state.snapshot().optString("status"))
+        && System.currentTimeMillis() < deadline) {
+        java.util.concurrent.TimeUnit.MILLISECONDS.sleep(20);
+      }
+
+      assertEquals("online", shell.state.snapshot().getString("status"));
+      shell.resume(false);
+
+      assertTrue("сброс пула доехал до работника", evicted.await(5, java.util.concurrent.TimeUnit.SECONDS));
+      assertNotEquals("сброс выполняется вне потока возврата из фона",
+        Thread.currentThread().getName(), evictThread.get());
+    } finally {
+      workerPool.shutdownNow();
+      Files.deleteIfExists(file);
+      Files.deleteIfExists(root);
+    }
+  }
+
+  /**
    * Живой транспорт переносит две неудачи фонового hello без закрытия потоков.
    * Третий отказ даёт offline; успешная проверка между отказами сбрасывает счётчик.
    */
