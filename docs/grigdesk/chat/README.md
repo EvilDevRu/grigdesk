@@ -175,7 +175,7 @@
 - [Режимы прав (--permission-mode)](permission-modes.md)
 - [DeepSeek: три режима, native gate alpha.2, внутренние инструменты и подтверждения перед эффектом](deepseek-tool-permissions.md)
 - [Штатная песочница Harness: расширение доступа и отсутствие оценки опасности команд](deepseek-native-sandbox.md)
-- [Лишние вопросы auto: старый ELF, неполный список внутренних инструментов, папка артефактов и приватный tmp](deepseek-auto-runtime-update.md)
+- [Лишние вопросы в «Авто»: запись Qwen в папку артефактов, исправление в DSH 0.2.4 и проверка GLM](deepseek-auto-runtime-update.md)
 - [Спрос ВИСИТ, пока не ответишь (без короткого UI-таймаута)](pending-question-lifetime.md)
 - [Хранилище истории: chats/, слияние, tombstone позднего mobile pending и legacy-миграция](history-storage.md)
 - [История для нового процесса исполнителя: свежий снимок и граница текущего хода](executor-history-replay.md)

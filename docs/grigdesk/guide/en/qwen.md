@@ -86,6 +86,9 @@ Models with image support accept PNG, JPEG, GIF, and WebP in messages and follow
 In the Qwen executor settings, **Allow writing to additional working folders** is on by
 default. Turn it off to keep additional folders outside the launch folder read-only.
 Plan mode forbids writing.
+If Qwen in Auto mode asks to confirm an ordinary write to the current turn's artifact
+folder with the toggle enabled, update Harness to DSH 0.2.4 or later.
+[Manage Harness](deepseek.md).
 Host mode has been retired. After switching from Qwen Code, GrigDesk retains the
 visible conversation history and starts a new executor session. Later turns
 continue that session.
