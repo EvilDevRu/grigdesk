@@ -146,12 +146,14 @@ test('qwencloud-token-plan-preserves-qwen4-and-full-live-model-list', async (t) 
 
   assert.deepEqual(urls, ['https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/models']);
   assert.deepEqual(models.map((model) => model.id), ids.map((id) => `${id}(openai)`));
-  assert.equal(models[0].context, 1_000_000);
+  assert.deepEqual(models.map(({ context }) => context), [
+    1_000_000, undefined, undefined, 1_000_000, undefined, undefined,
+  ]);
   assert.deepEqual(models.map(({ efforts }) => efforts), [
     ['none', 'low', 'high', 'xhigh'], [], ['none', 'low', 'medium', 'xhigh'],
     ['none', 'low', 'medium', 'xhigh'], [], [],
   ]);
-  assert.ok(models.slice(1).every((model) => model.contextUnverified));
+  assert.ok(models.filter((model) => model.context === undefined).every((model) => model.contextUnverified));
   assert.ok(models.every((model) => !model.family));
   assert.equal(adapter.auth(fixture.config).available, true);
 });

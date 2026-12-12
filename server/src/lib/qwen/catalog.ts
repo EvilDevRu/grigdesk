@@ -26,7 +26,23 @@ type QwenCatalogOptions = NonNullable<Parameters<typeof resolveQwenSnapshot>[1]>
   marketplaceFetch?: typeof fetch;
 };
 
-export const QWEN4_MAX_CONTEXT_WINDOW = 1_000_000;
+interface QwenTokenLimits {
+  context: number;
+  maxOutputTokens: number;
+  maxOutputTokensWithoutThinking?: number;
+}
+
+const QWEN_TOKEN_LIMITS = new Map<string, QwenTokenLimits>([
+  ['qwen4-max', {
+    context: 1_000_000,
+    maxOutputTokens: 262_144,
+    maxOutputTokensWithoutThinking: 131_072,
+  }],
+  ['qwen3.8-flash', {
+    context: 1_000_000,
+    maxOutputTokens: 131_072,
+  }],
+]);
 const EFFORT_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const QWEN3_MAX_SNAPSHOT = /^qwen3\.8-max-(?:\d{4}(?:-\d{2}-\d{2})?|latest)$/u;
 const QWEN4_MAX_REASONING_EFFORTS = {
@@ -78,11 +94,13 @@ function supportsQwenReasoning(protocol: string, baseUrl: string): boolean {
 }
 
 /**
- * Только паспортный маршрут qwen4-max получает увеличенный бюджет.
- * Декларация усилия сама по себе не меняет окно и предел вывода.
+ * Окно и бюджет из спецификации модели действуют на подтверждённом API.
+ * Одноимённая модель стороннего сервиса сохраняет собственные ограничения.
  */
-export function isQwen4MaxRoute(id: unknown, protocol: string, baseUrl: string): boolean {
-  return id === 'qwen4-max' && supportsQwenReasoning(protocol, baseUrl);
+export function qwenTokenLimits(id: string, protocol: string, baseUrl: string): QwenTokenLimits | undefined {
+  const limits = QWEN_TOKEN_LIMITS.get(id);
+
+  return limits && supportsQwenReasoning(protocol, baseUrl) ? limits : undefined;
 }
 
 /**
@@ -159,7 +177,7 @@ export function qwenReasoning(
 
 /**
  * Сохранённые id продолжают адресовать точные маршруты. Публичный каталог
- * дополняет метаданные маршрута подтверждёнными уровнями и паспортным окном qwen4-max.
+ * дополняет метаданные маршрута подтверждёнными уровнями и паспортным окном модели.
  */
 export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketModels) {
   return snapshot.models.flatMap((model) => {
@@ -176,9 +194,10 @@ export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketMo
     const published = marketplace?.get(String(model.entry.id));
     const reasoning = nonChat ? undefined
       : qwenReasoning(model.entry, provider.protocol, provider.baseUrl, published);
-    const qwen4Max = !nonChat && isQwen4MaxRoute(model.entry.id, provider.protocol, provider.baseUrl);
+    const limits = nonChat ? undefined
+      : qwenTokenLimits(String(model.entry.id), provider.protocol, provider.baseUrl);
     const context = Number.isSafeInteger(declaredContext) && declaredContext > 0
-      ? declaredContext : qwen4Max ? QWEN4_MAX_CONTEXT_WINDOW : 0;
+      ? declaredContext : limits?.context ?? 0;
 
     return [{
       id: model.id,

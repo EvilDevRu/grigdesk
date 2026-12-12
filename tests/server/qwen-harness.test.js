@@ -520,6 +520,101 @@ testWithDeepSeekBinary('Qwen передаёт выбранный эффорт и
   assert.ok(requests.every((request) => !Object.hasOwn(request, 'thinking_budget')));
 });
 
+testWithDeepSeekBinary('Qwen3.8 Flash продолжает сессию с паспортным окном и бюджетом вывода', {
+  skip: process.platform !== 'linux', timeout: 120_000,
+}, async (t) => {
+  const settings = sourceSettings(MODEL_STUDIO_WORKSPACE_URL);
+  const [model] = settings.modelProviders.openai;
+
+  model.id = 'qwen3.8-flash';
+
+  const fixture = await qwenFixture(t, { settings });
+  const { config: binary } = await testDeepSeekBinarySelection();
+  const config = { ...fixture.config, ...binary };
+  const adapter = qwenAdapter();
+  const fetchLocal = globalThis.fetch;
+  const requests = [];
+
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (String(url) !== `${MODEL_STUDIO_WORKSPACE_URL}/chat/completions`) {
+      assert.equal(new URL(url).hostname, '127.0.0.1');
+
+      return fetchLocal(url, options);
+    }
+
+    const payload = JSON.parse(Buffer.from(options.body).toString('utf8'));
+    const outputTokens = Math.min(payload.max_tokens, 12_000);
+    const finishReason = outputTokens < 12_000 ? 'length' : 'stop';
+
+    requests.push([payload.model, payload.reasoning_effort, payload.max_tokens, finishReason]);
+
+    const chunk = {
+      id: 'chatcmpl-flash',
+      object: 'chat.completion.chunk',
+      model: payload.model,
+      usage: {
+        prompt_tokens: 29_000,
+        completion_tokens: outputTokens,
+        total_tokens: 29_000 + outputTokens,
+      },
+      choices: [{
+        index: 0,
+        delta: { role: 'assistant', content: 'Ответ Qwen3.8 Flash' },
+        finish_reason: finishReason,
+      }],
+    };
+
+    return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+  });
+
+  const signal = AbortSignal.timeout(90_000);
+  const preparedRuntime = await adapter.prepareRuntime(config, { signal });
+  const input = {
+    config,
+    preparedRuntime,
+    chatKey: 'qwen-flash-limits',
+    model: 'qwen3.8-flash(openai)',
+    cwd: fixture.workspace,
+    permissionMode: 'auto',
+    effort: 'medium',
+    signal,
+  };
+  const truncated = await adapter.run({ ...input, message: 'Длинный ответ' });
+
+  delete model.generationConfig;
+  await fixture.writeSettings(settings);
+
+  const resumed = await adapter.run({
+    ...input,
+    message: 'Продолжай',
+    sessionId: truncated.sessionId,
+  });
+  const contextPercent = [truncated, resumed].map((result) => contextFill({
+    tokens: result.contextTokens,
+    window: result.contextWindow,
+  }).pct);
+
+  assert.deepEqual({
+    requests,
+    contextPercent,
+    stopReason: resumed.stopReason,
+  }, {
+    requests: [
+      ['qwen3.8-flash', 'medium', 8_192, 'length'],
+      ['qwen3.8-flash', 'medium', 131_072, 'stop'],
+    ],
+    contextPercent: [100, 4],
+    stopReason: 'completed',
+  });
+  assert.equal(truncated.turnFailure.code, 'MAX_OUTPUT_TOKENS');
+  assert.ok(truncated.sessionId);
+  assert.equal(resumed.sessionId, truncated.sessionId);
+  assert.equal(resumed.contextWindow, 1_000_000);
+  assert.equal(resumed.reply, 'Ответ Qwen3.8 Flash');
+});
+
 testWithDeepSeekBinary('Qwen исполнит ход через общий DeepSeek Harness и выбранный модельный маршрут', {
   skip: process.platform !== 'linux', timeout: 900_000,
 }, async (t) => {

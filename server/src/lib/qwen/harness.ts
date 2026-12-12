@@ -11,7 +11,7 @@ import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
 import { runDeepSeekWebTurn } from '../deepseek/webRuntime.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
 import type { ExecutorRunInput } from '../executors/index.ts';
-import { isQwen4MaxRoute, projectQwenModels, qwenReasoning, QWEN4_MAX_CONTEXT_WINDOW } from './catalog.ts';
+import { projectQwenModels, qwenReasoning, qwenTokenLimits } from './catalog.ts';
 import { resolveQwenSnapshot } from './discovery.ts';
 import { startQwenHarness } from './harnessSandbox.ts';
 import { readQwenMarketplace } from './marketplace.ts';
@@ -24,7 +24,6 @@ import { resolveQwenWorkspace } from './workspace.ts';
 const KEY_NAME = 'GRIGDESK_QWEN_ROUTE_KEY';
 // Запасной бюджет одного обращения и отдельный потолок стоимости фабрики.
 const DEFAULT_MAX_OUTPUT_TOKENS = 8192;
-const QWEN4_MAX_OUTPUT_TOKENS = { thinking: 262_144, noThinking: 131_072 };
 const APIS = new Map([
   ['openai', 'openai-completions'],
   ['anthropic', 'anthropic-messages'],
@@ -138,14 +137,14 @@ export async function runQwenHarness(input: ExecutorRunInput & {
   };
   const promptImages = await readImages(Array.isArray(input.attachmentPaths) ? input.attachmentPaths : []);
   const context = 'context' in selected ? selected.context : 32768;
+  const limits = qwenTokenLimits(id, provider.protocol, provider.baseUrl);
   let maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS;
 
-  // При полном окне qwen4-max бюджет API покрывает рассуждение и ответ.
-  // При уменьшенном вручную окне прежний потолок оставляет место для входа.
-  if (!factory && context >= QWEN4_MAX_CONTEXT_WINDOW
-    && isQwen4MaxRoute(id, provider.protocol, provider.baseUrl)) {
-    maxOutputTokens = effort === 'none'
-      ? QWEN4_MAX_OUTPUT_TOKENS.noThinking : QWEN4_MAX_OUTPUT_TOKENS.thinking;
+  // Паспортный бюджет применяется в чате с полным окном.
+  // При уменьшенном вручную окне резервный потолок оставляет место для входа.
+  if (!factory && limits && context >= limits.context) {
+    maxOutputTokens = (effort === 'none' ? limits.maxOutputTokensWithoutThinking : undefined)
+      ?? limits.maxOutputTokens;
   }
 
   const mcpServers = (Array.isArray(input.mcpServers) ? input.mcpServers : []).filter(isRecord)

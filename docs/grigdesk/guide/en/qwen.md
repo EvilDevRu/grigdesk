@@ -65,23 +65,25 @@ them for the connection. For a manual OpenAI-compatible route, declare levels in
 `modelProviders` using `capabilities.reasoning`.
 [Qwen Code configuration](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/model-providers.md#override-reasoning-capabilities)
 
-The standard `qwen4-max` context window on these connections is 1,000,000 tokens.
-With the full window, each chat request allows up to 262,144 tokens for reasoning
-and the answer, or up to 131,072 with `none`. Manual settings can reduce the window.
-If a response reaches the output limit, the chat shows the reason and keeps the text received so far.
+The standard context window for `qwen4-max` and `qwen3.8-flash` on these connections
+is 1,000,000 tokens. With the full window, each chat request to `qwen4-max` allows up to
+262,144 tokens for reasoning and the answer, or up to 131,072 with `none`.
+`qwen3.8-flash` allows up to 131,072 answer tokens at any effort level.
+A manually reduced window, other routes, and pipeline requests use a ceiling of
+8192 output tokens per request. If a response reaches the limit, the chat shows the
+reason and keeps the text received so far. Select **Continue turn** to resume the same session.
 
 Harness automatically condenses older history before a model request and keeps
-recent messages. With the full window and default settings, the threshold is about
-672,000 input tokens with `xhigh` and 800,000 with `none`. The GrigDesk context bar
-measures usage against 80% of the window. [Chat memory and context](chat-context.md)
+recent messages. With the full window, the threshold for `qwen4-max` is about 672,000
+input tokens with `xhigh` and 800,000 with `none`. For `qwen3.8-flash` it is about
+800,000 at any effort level. The GrigDesk context bar measures usage against 80% of
+the window. [Chat memory and context](chat-context.md)
 
 **Ask** requests human approval. **Auto** applies Harness permissions.
 **Without confirmations** approves permitted actions. **Plan** allows read-only
 operations. The sandbox exposes the selected work roots and granted MCP tools.
 If a turn fails with `executor.modes(...).catch is not a function`, update and
 restart the GrigDesk server, then resend the message.
-Other models, reduced windows, and pipeline requests use a per-request
-ceiling of 8192 output tokens, including reasoning.
 Models with image support accept PNG, JPEG, GIF, and WebP in messages and follow-ups.
 In the Qwen executor settings, **Allow writing to additional working folders** is on by
 default. Turn it off to keep additional folders outside the launch folder read-only.
