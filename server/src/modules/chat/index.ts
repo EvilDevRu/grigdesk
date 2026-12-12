@@ -1616,9 +1616,14 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           prefs,
           id,
         });
-        const groups = await Promise.all(repos.map((repo) => projectRepoWorktrees(repo)));
+        const groups = await Promise.allSettled(repos.map((repo) => projectRepoWorktrees(repo)));
+        const available = groups.filter((group) => group.status === 'fulfilled');
 
-        return { worktrees: groups.flat() };
+        if (!available.length && groups[0]?.status === 'rejected') {
+          return workdirFailure(reply, groups[0].reason);
+        }
+
+        return { worktrees: available.flatMap((group) => group.value) };
       } catch (error) {
         return workdirFailure(reply, error);
       }

@@ -118,7 +118,7 @@ export async function resolveWorkdirCapability(adapter: {
 /**
  * Каталог и резолвер используют один список связанных деревьев репозитория.
  * Для каждой подходящей записи проверяем общий Git-каталог самой рабочей копии.
- * При разрешении сохранённого выбора проверяется только запрошенная копия.
+ * Каталог пропускает сбой отдельной копии. Для выбранной копии сбой остаётся отказом.
  */
 export async function projectRepoWorktrees(
   repo: ProjectRepoRef, selectedPath?: string,
@@ -143,7 +143,16 @@ export async function projectRepoWorktrees(
       if (tree.main || tree.prunable || tree.path === dir || (selectedPath && tree.path !== selectedPath)) {
         continue;
       }
-      if (await gitWorktreeCommonDir(tree.path) !== commonDir) {
+
+      const treeCommonDir = await gitWorktreeCommonDir(tree.path).catch((error: unknown) => {
+        if (selectedPath) {
+          throw error;
+        }
+
+        return null;
+      });
+
+      if (treeCommonDir !== commonDir) {
         continue;
       }
 

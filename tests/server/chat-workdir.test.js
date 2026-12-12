@@ -228,6 +228,46 @@ test('свободный чат выбирает зарегистрирован�
   assert.equal(runs.length, 1);
 });
 
+test('каталог сохраняет исправный ворктри при сбое соседней копии и репозитория', async (t) => {
+  const f = await fixture(t);
+  const root = await fs.realpath(f.root);
+  const broken = path.join(root, 'a-broken');
+  const healthy = path.join(root, 'z-healthy');
+  const oldGitDir = path.join(root, 'old-repo', '.git');
+  const git = (...args) => execFileSync('git', ['-C', f.first, ...args]);
+
+  git('init', '-q');
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'init', '--allow-empty');
+  git('worktree', 'add', '-qb', 'broken', broken);
+  git('worktree', 'add', '-qb', 'healthy', healthy);
+
+  // Git видит регистрацию, но файл .git в копии ссылается на каталог до переезда.
+  await fs.writeFile(path.join(broken, '.git'), `gitdir: ${path.join(oldGitDir, 'worktrees', 'a-broken')}\n`);
+  await fs.writeFile(path.join(f.second, '.git'), `gitdir: ${oldGitDir}\n`);
+
+  const { app } = await chatAppFixture(t, {
+    prefs: f.input.prefs.read(),
+    configOverrides: { profilesDir: f.input.config.profilesDir },
+  });
+  const catalog = await app.inject('/api/chat/workdir/sample/worktrees');
+
+  assert.equal(catalog.statusCode, 200, catalog.body);
+  assert.deepEqual(catalog.json().worktrees, [{
+    repoKey: 'a',
+    path: healthy,
+    branch: 'healthy',
+  }]);
+  await assert.rejects(resolveChatWorkdir({
+    ...f.input,
+    workdir: {
+      kind: 'project',
+      projectId: 'sample',
+      repoKey: 'a',
+      worktreePath: broken,
+    },
+  }), { code: 'workdir_worktrees_unavailable', statusCode: 503 });
+});
+
 test('проект: default, явный ключ, single без расширения до общего предка', async (t) => {
   const f = await fixture(t);
   const result = await resolveChatWorkdir({

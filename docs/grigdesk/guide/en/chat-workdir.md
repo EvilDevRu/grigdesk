@@ -49,6 +49,8 @@ An invalid explicit path does not silently switch the conversation.
 Old chats for a deleted project registration keep their roots, but that registration cannot be selected again.
 If the worktree was removed or its path now contains a different repository,
 choose another folder before starting a new turn.
+If Git cannot read an individual worktree or repository, the menu shows the other verified worktrees.
+Reopen the menu to refresh the list.
 If Git is temporarily unavailable, the selected folder stays in place. Try again when Git is available.
 
 ## Related articles
