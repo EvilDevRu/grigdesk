@@ -89,9 +89,13 @@ function automaticModels(body: unknown, baseUrl: string): Record<string, unknown
 
     const architecture = isRecord(entry.architecture) ? entry.architecture : {};
     const outputs = architecture.output_modalities;
+    const inputs = architecture.input_modalities;
 
-    if (Array.isArray(architecture.input_modalities) && architecture.input_modalities.includes('image')) {
-      model.generationConfig = { modalities: { image: true } };
+    // Сервис различает три состояния: явный image, явные модальности без него и
+    // молчание. Только для молчания каталог не ставит признак и оставляет решение
+    // публичному справочнику models.dev.
+    if (Array.isArray(inputs)) {
+      model.generationConfig = { modalities: { image: inputs.includes('image') } };
     }
 
     if (Array.isArray(outputs) && !outputs.includes('text')) {

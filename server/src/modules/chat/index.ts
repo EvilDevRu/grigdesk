@@ -39,8 +39,10 @@ import { isRecord, recordOrEmpty } from '../../../../shared/lib/objects.ts';
 import { BROWSER_USAGE_GUIDANCE } from '../../../../shared/browser/browserTool.ts';
 
 import {
-  createWorkTools, getExecutor, withBrowserToolPolicy, withHelpToolPolicy,
+  createWorkTools, getExecutor, withBrowserToolPolicy, withReadToolPolicy,
 } from '../../lib/executors/index.ts';
+import { resolveCatalogVisionModel } from '../../lib/chat/visionModel.ts';
+import { chatVisionRoots } from '../../lib/chat/visionRoots.ts';
 import { createChatBrowserOwnerSource } from '../../lib/chat/browserOwners.ts';
 import type { BrowserService } from '../../lib/browser/browserService.ts';
 import { ExecutorRuntimeError } from '../../lib/executors/errors.ts';
@@ -354,6 +356,9 @@ interface ChatExecutor {
   workToolPolicy?: ExecutorAdapter['workToolPolicy'];
   // Канал ввода в активный ход объявляет сам адаптер; отсутствие — честное «не умею».
   inTurnInput?: ExecutorAdapter['inTurnInput'];
+  // Одноразовый вход нужен vision-инструменту и подсказке [Вложения].
+  untrustedInput?: ExecutorAdapter['untrustedInput'];
+  runUntrusted?: ExecutorAdapter['runUntrusted'];
   scheduledTurnsEnabled?: ExecutorAdapter['scheduledTurnsEnabled'];
   workToolsTransport?: string;
   autoCompactEnv?: string;
@@ -3694,6 +3699,18 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   }
 
   /**
+   * Подсказка [Вложения] упоминает grigdesk_vision только у исполнителей с одноразовым
+   * входом изображений. Kimi такого входа не объявляет, и подсказка вела бы к отказу.
+   */
+  function visionHintAvailable(executor: {
+    runUntrusted?: unknown;
+    untrustedInput?: { images?: boolean };
+  } | null) {
+    return Boolean(executor && executor.untrustedInput?.images === true
+      && typeof executor.runUntrusted === 'function');
+  }
+
+  /**
    * Один ход выбранного исполнителя: cwd и доп-каталоги из резолвера workspace, промпт,
    * права, живая сессия или разовый запуск, лента и прогресс в SSE. Куда уходит итог,
    * решает канал: ответом на запрос или записью в pending (принятый ход, оборванный сокет).
@@ -3770,7 +3787,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // Kimi получает private staging только из перечисленных файлов. Весь каталог
       // вложений в его mount namespace не попадает.
       if (target.provider !== 'kimi') extraDirs.push(attachDir);
-      attachBlock = chatAttachmentsBlock(attachPaths);
     }
 
     // Target уже разрешён строго по сохранённому modelRef до взятия locks. Никакого
@@ -3793,6 +3809,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         message: failure.message,
       });
     }
+
+    attachBlock = attachPaths.length
+      ? chatAttachmentsBlock(attachPaths, { vision: visionHintAvailable(executor) })
+      : '';
 
     try {
 
@@ -3945,12 +3965,33 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       });
     }
 
+    // Настройки скорости вычисляются до регистрации vision-порта: живой IPC хранит
+    // замыкание первого запроса, и прежнее позднее присваивание оставляло пустой снимок.
+    const scheduledSettings = scheduledOwner && settingsFingerprint(savedSettings);
+    const { nativeSettings: _container, ...localSettings } = savedSettings;
+    const localRunSettings = {
+      ...localSettings,
+      blockDirectDb: fastify.pluginEnabled?.('db') === true,
+      strictUnknownDbClient: (fastify.pluginSettings?.('db') as { strictClientPolicy?: unknown } | null)
+        ?.strictClientPolicy === true,
+    };
+    let providerSettings: Record<string, unknown>;
+
+    try {
+      providerSettings = applyChatSpeed(executor, info?.model, target.record?.speed, localRunSettings);
+    } catch (error) {
+      return channel.refuse(409, {
+        error: 'unsupported_speed',
+        message: error instanceof Error ? error.message : 'Не удалось выбрать скорость чата.',
+      });
+    }
+
     const browserOwner = !routeProfile && chatKey && target.record
       ? await chatBrowserOwners.owner(chatKey) : null;
     const browserIntent = Boolean(browserOwner && opts.browser?.routing.mode() === 'grigdesk');
-    const previousWorkPolicy = opts.help
-      ? withHelpToolPolicy(executor.workToolPolicy?.(permissionMode))
-      : executor.workToolPolicy?.(permissionMode);
+    // Инструменты чтения (справка и разбор изображения) разрешены во всех режимах:
+    // отсутствующий сервис справки сам отсекается enabled-проверкой реестра.
+    const previousWorkPolicy = withReadToolPolicy(executor.workToolPolicy?.(permissionMode));
     const workToolPolicy = browserIntent
       ? withBrowserToolPolicy(previousWorkPolicy, permissionMode) : previousWorkPolicy;
     const workToolScopeKey = JSON.stringify([
@@ -3962,9 +4003,30 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       browserOwner,
       browserIntent ? 'grigdesk-browser-v1' : 'legacy',
       opts.browser?.broker.generation() ?? 0,
+      // Vision читает файлы из текущей рабочей области: смена папки должна дать
+      // новый scope, иначе живой MCP сохранит корни прежнего разговора.
+      executor.id,
+      workspace.cwd,
+      workspace.extraDirs,
+      // Настройки провайдера попадают в замыкание vision-порта: их смена должна
+      // дать новый scope, иначе живой MCP сохранит прежний снимок настроек.
+      settingsFingerprint(savedSettings),
+      target.record?.speed || 'standard',
     ]);
     const workToolsValue = createWorkTools({
       helpInvoke: opts.help ? (input: unknown) => opts.help!.invoke(input) : undefined,
+      visionProvider: executor.id,
+      visionConfig: config,
+      visionProviderSettings: () => providerSettings,
+      visionRoots: () => chatVisionRoots({
+        artifactRuns,
+        chatId: String(target.record?.id || chatKey || id || ''),
+        cwd: workspace.cwd,
+        extraDirs: workspace.extraDirs,
+        attachmentsDir: attachDir,
+        executorImageRoots: executor.imageRoots?.(config) || [],
+      }),
+      resolveVisionModel: (provider: string) => resolveCatalogVisionModel(provider, config),
       projectId: workProjectId,
       chatKey,
       permissionMode,
@@ -4005,25 +4067,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       });
     }
     const runEffort = resolvedEffort.effort;
-
-    const scheduledSettings = scheduledOwner && settingsFingerprint(savedSettings);
-    const { nativeSettings: _container, ...localSettings } = savedSettings;
-    const localRunSettings = {
-      ...localSettings,
-      blockDirectDb: fastify.pluginEnabled?.('db') === true,
-      strictUnknownDbClient: (fastify.pluginSettings?.('db') as { strictClientPolicy?: unknown } | null)
-        ?.strictClientPolicy === true,
-    };
-    let providerSettings: Record<string, unknown>;
-
-    try {
-      providerSettings = applyChatSpeed(executor, info?.model, target.record?.speed, localRunSettings);
-    } catch (error) {
-      return channel.refuse(409, {
-        error: 'unsupported_speed',
-        message: error instanceof Error ? error.message : 'Не удалось выбрать скорость чата.',
-      });
-    }
 
     let nativeSettings: ExecutorRunInput['nativeSettings'];
     let preparedRuntime: ExecutorRunInput['preparedRuntime'];
@@ -4634,7 +4677,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
               const paths = images.map((image) => image.path);
               const text = images.length
-                ? chatAttachmentsBlock(paths) + (input.text || 'Посмотри вложения.')
+                ? chatAttachmentsBlock(paths, { vision: visionHintAvailable(executor) })
+                  + (input.text || 'Посмотри вложения.')
                 : input.text;
 
               return port.deliver({

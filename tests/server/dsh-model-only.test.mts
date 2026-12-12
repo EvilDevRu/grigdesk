@@ -591,3 +591,82 @@ testWithDeepSeekBinary('DSH-MODEL: чрезмерное размышление �
   assert.equal(f.mock.payloads.length, 1);
   await assert.rejects(fs.access(f.launches[0].cwd), { code: 'ENOENT' });
 });
+
+test('DSH-MODEL: закрытая сборка GLM получает единственный preset без инструментов', async () => {
+  let overlay: any[] = [];
+  const route = {
+    runtime: {
+      metadata: {
+        capabilities: {
+          glmNativeGate: true
+        }
+      }
+    },
+    childEnv: () => ({}),
+    startServer: async (launch: any) => {
+      overlay = JSON.parse(await fs.readFile(launch.overlayPath, 'utf8'));
+
+      throw new Error('stop');
+    }
+  };
+
+  await assert.rejects(invoke({
+    ...input,
+    model: '["zai","glm-5.3-flash"]'
+  }, route), {
+    code: 'model_run_failed'
+  });
+
+  const presets = overlay.find((row) => row.id === 'agent-presets');
+
+  assert.deepEqual(presets.config, {
+    default: 'grigdesk-glm',
+    includeUserRoot: false
+  });
+
+  const preset = overlay.find((row) => row.id === 'preset-grigdesk-glm');
+
+  assert.equal(preset.config.id, 'grigdesk-glm');
+  assert.deepEqual(preset.config.plugins.map((plugin: any) => plugin.id), ['persona']);
+
+  const guard = overlay.find((row) => row.insert).insert
+    .find((row: any) => row.id === 'grigdesk-model-only-guard');
+
+  assert.equal(typeof guard.config.proofPath, 'string');
+});
+
+test('DSH-MODEL: обычная сборка сохраняет собственный preset из корней запуска', async () => {
+  let overlay: any[] = [];
+  const route = {
+    runtime: {
+      metadata: {
+        capabilities: {
+          glmNativeGate: false
+        }
+      }
+    },
+    childEnv: () => ({}),
+    startServer: async (launch: any) => {
+      overlay = JSON.parse(await fs.readFile(launch.overlayPath, 'utf8'));
+
+      throw new Error('stop');
+    }
+  };
+
+  await assert.rejects(invoke({
+    ...input,
+    model: '["deepseek-official","deepseek-v4-flash"]'
+  }, route), {
+    code: 'model_run_failed'
+  });
+
+  const presets = overlay.find((row) => row.id === 'agent-presets');
+
+  assert.equal(presets.config.default, 'grigdesk-model-only');
+  assert.equal(presets.config.includeShippedRoot, false);
+  assert.equal(presets.config.includeUserRoot, false);
+  assert.equal(presets.config.roots.length, 1);
+  assert.equal(presets.config.roots[0].trust, 'system');
+  assert.equal(typeof presets.config.roots[0].path, 'string');
+  assert.equal(overlay.some((row) => row.id === 'preset-grigdesk-glm'), false);
+});

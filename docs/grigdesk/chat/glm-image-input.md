@@ -3,8 +3,16 @@
 ## Действующий контракт
 
 Общий чат передаёт GLM текст с путями загруженных вложений. Адаптер не посылает байты
-изображений в web-RPC: `session/prompt` содержит только текстовый блок. Ввод в активный
-ход объявлен только для текста, без `inTurnInput.images`.
+изображений в web-RPC обычного хода: `session/prompt` содержит только текстовый блок.
+Ввод в активный ход объявлен только для текста, без `inTurnInput.images`.
+
+Для недоверенного одноразового вызова объявлен отдельный вход:
+`untrustedInput` GLM теперь принимает `{ text: true, images: true }`, `maxImages: 20`
+и `mediaTypes` png/jpeg/gif/webp. `runGlmModelOnly` передаёт картинки в model-only
+транспорт DSH как `{ type: 'image', mediaType, data: base64 }`; запрос идёт без
+инструментов, cwd, MCP и сессии. Этим входом пользуется `grigdesk_vision` и триаж
+входящих — [контракт инструмента](vision-tool.md). Текстовая модель по-прежнему
+получает отказ `unsupported_media`: capability транспорта не добавляет ей зрение.
 
 Политика `grigdesk-glm-policy-v4` разрешает штатный инструмент Harness `read_image`
 в `GLM_NATIVE_TOOLS` с типом действия `read`. Разрешение действует и в native gate чата,
@@ -15,13 +23,23 @@ GrigDesk не определяет поддержку изображений з�
 В каталоге pi-ai закреплённой generation из моделей `zai` изображения принимает
 `glm-5.3-flash` (`input: ['text', 'image']`). У `glm-4.7`, `glm-5-turbo`, `glm-5.2`,
 `glm-5.2-highspeed`, `glm-5.3` и `glm-5.3-highspeed` объявлен только текст.
-Для них Harness возвращает понятный отказ `model does not declare image input`,
+
+`glm-5.4` в этом каталоге отсутствует, и DSH синтезирует её из `glm-5.3` с текстовыми
+входами. Публичный справочник `models.dev` (`zai`, `zhipuai`, `zai-coding-plan`) объявляет
+у `glm-5.4` `attachment: true` и `input: text,image,video,pdf`. Поэтому маршрут `llm-pi-ai`
+задаёт `modelOverrides['glm-5.4'].input = ['text', 'image']`. Список vision-моделей
+`glmImageInput` синхронизирован с моделями справочника: `glm-5.4`, `glm-5.3-flash`,
+`glm-5.3-flashx`, `glm-5.3-flashx-legal` и `glm-5v-turbo`.
+Для текстовых моделей Harness возвращает понятный отказ `model does not declare image input`,
 который агент может сообщить человеку. Разрешённый инструмент не добавляет модели зрение.
+Живой каталог GLM объявляет те же входы полем `inputModalities`: vision-модель выбирается
+по нему, а не по имени в UI.
 
 Общий блок `[Вложения]` предлагает подходящий инструмент чтения изображений:
-`Read` или `read_image`, доступный в окружении. Файл остаётся на диске в
-`<chatsDir>/attachments/`; модель открывает переданный путь через `read_image`,
-а не получает байты в исходном `session/prompt`.
+`Read` или `read_image`, доступный в окружении, а при отказе — `grigdesk_vision`
+с `action=describe`. Файл остаётся на диске в `<chatsDir>/attachments/`; модель
+открывает переданный путь через `read_image` либо получает описание от vision-модели,
+а не байты в исходном `session/prompt` обычного хода.
 
 ## Чтение и запись
 

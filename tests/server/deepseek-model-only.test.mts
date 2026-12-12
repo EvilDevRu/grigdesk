@@ -122,7 +122,7 @@ for (const mismatch of [null, 'provider', 'model', 'reasoningEffort', 'showcase-
     });
 
     assert.equal(adapter.untrustedInput?.text, true);
-    assert.equal(adapter.untrustedInput?.images, false);
+    assert.equal(adapter.untrustedInput?.images, true);
 
     if (mismatch === 'showcase-timeout') {
       const value = await runUntrusted({
@@ -211,6 +211,46 @@ test('DeepSeek model-only: отсутствующий ключ и media не з�
     images: [{}]
   }), {
     code: 'unsupported_media'
+  });
+  assert.equal(started, false);
+});
+
+// Однопиксельный PNG проходит общий валидатор model-only. Проверка зрения должна
+// отклонить текстовую модель до ключа, metadata и запуска процесса.
+const MODEL_ONLY_PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489'
+  + '0000000d4944415478da63f8cfc0f01f00050001ff8993f6c60000000049454e44ae426082',
+  'hex',
+).toString('base64');
+
+test('DeepSeek model-only: текстовая модель с картинкой отклоняется до процесса', async () => {
+  let started = false;
+  const call = (model: string) => adapter.runUntrusted({
+    config: {
+      deepseekBin: '/missing'
+    },
+    model,
+    message: 'Опиши изображение.',
+    images: [{
+      mediaType: 'image/png',
+      data: MODEL_ONLY_PNG
+    }],
+    env: {},
+    startServer: async () => {
+      started = true;
+
+      throw new Error('must not spawn');
+    },
+  });
+
+  await assert.rejects(call('["deepseek-official","deepseek-v4-flash"]'), {
+    code: 'unsupported_media'
+  });
+  await assert.rejects(call('["deepseek-official","deepseek-v4-flash-vision-exp"]'), {
+    code: 'deepseek_api_key_missing'
+  });
+  await assert.rejects(call('["deepseek-official","deepseek-flash"]'), {
+    code: 'deepseek_api_key_missing'
   });
   assert.equal(started, false);
 });

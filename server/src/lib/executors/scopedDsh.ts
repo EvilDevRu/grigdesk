@@ -11,6 +11,7 @@ import type { WorkToolsPort } from './workIpc.ts';
 import { waitForDshOperation } from '../deepseek/abortableOperation.ts';
 import { runDeepSeekServerTurn } from '../deepseek/serverTurn.ts';
 import type { DeepSeekServerTurnOptions, DeepSeekTurnVariant } from '../deepseek/serverTurn.ts';
+import type { DeepSeekPromptImage } from '../deepseek/serverClient.ts';
 import { startDeepSeekServer } from '../deepseek/serverRuntime.ts';
 import type { DeepSeekRuntimeDescriptor } from '../deepseek/runtimeProcess.ts';
 import { glmMcpToolName } from '../glm/policy.ts';
@@ -88,6 +89,47 @@ export interface ModelOnlyDshOptions {
   timeoutMs?: number;
 }
 
+// Тот же закрытый набор, что у остальных model-only исполнителей: формат проверяется
+// до metadata и процессов, а не после запуска модели.
+const MODEL_ONLY_MEDIA_TYPES = Object.freeze([
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+const MODEL_ONLY_MAX_IMAGES = 20;
+
+/**
+ * Изображения проверяются до metadata и процессов: непустой массив не превращается
+ * в текст и не теряется молча. Данные остаются base64, как их ждёт prompt DSH.
+ */
+function normalizeModelOnlyImages(value: unknown): DeepSeekPromptImage[] {
+  if (value === undefined) {
+    return [];
+  }
+
+  if (!Array.isArray(value) || value.length > MODEL_ONLY_MAX_IMAGES) {
+    throw modelOnlyError('unsupported_media');
+  }
+
+  return value.map((image) => {
+    const candidate = isRecord(image) ? image : {};
+    const mediaType = candidate.mediaType;
+    const data = candidate.data;
+
+    if (typeof mediaType !== 'string' || !MODEL_ONLY_MEDIA_TYPES.includes(mediaType)
+      || typeof data !== 'string' || !data || !/^[A-Za-z0-9+/]+={0,2}$/u.test(data)) {
+      throw modelOnlyError('unsupported_media');
+    }
+
+    return {
+      type: 'image' as const,
+      mediaType,
+      data,
+    };
+  });
+}
+
 /**
  * Ошибки model-only используют только фиксированный текст и код.
  * Сырой upstream error не раскрывает выбранные файлы, ключи и служебные URL.
@@ -106,9 +148,9 @@ export function validateModelOnlyInput(options: ModelOnlyDshOptions) {
   if (options.signal?.aborted) {
     throw modelOnlyError('model_run_aborted');
   }
-  if (options.images !== undefined && (!Array.isArray(options.images) || options.images.length)) {
-    throw modelOnlyError('unsupported_media');
-  }
+
+  const images = normalizeModelOnlyImages(options.images);
+
   if (typeof options.message !== 'string' || options.message.length > 131072
     || typeof options.model !== 'string' || !options.model) {
     throw modelOnlyError('model_input_invalid');
@@ -133,7 +175,7 @@ export function validateModelOnlyInput(options: ModelOnlyDshOptions) {
     throw modelOnlyError('model_timeout_invalid');
   }
 
-  return timeout;
+  return { timeout, images };
 }
 
 const PUBLIC_MODEL_ONLY_CODES = new Set([
@@ -149,7 +191,7 @@ export type ModelOnlyDshRoute = ScopedDshRoute | ((signal: AbortSignal) => Promi
  * Общий metadata probe не убивается: отменяется только ожидание этого caller.
  */
 export async function runModelOnlyDsh(options: ModelOnlyDshOptions, prepare: ModelOnlyDshRoute) {
-  const timeout = validateModelOnlyInput(options);
+  const { timeout, images } = validateModelOnlyInput(options);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   const signal = options.signal
@@ -168,7 +210,7 @@ export async function runModelOnlyDsh(options: ModelOnlyDshOptions, prepare: Mod
       effort: options.effort,
       signal,
       workspaceAccess: null,
-    }, route, true);
+    }, route, true, images);
 
     signal.throwIfAborted();
 
@@ -205,7 +247,12 @@ export async function runScopedDsh(options: ScopedDshOptions, route: ScopedDshRo
  * Единственный владелец одноразового профиля и cleanup для двух закрытых входов.
  * modelOnly задаётся только обёрткой, а не данными пользователя.
  */
-async function runIsolatedDsh(options: ScopedDshOptions, route: ScopedDshRoute, modelOnly: boolean) {
+async function runIsolatedDsh(
+  options: ScopedDshOptions,
+  route: ScopedDshRoute,
+  modelOnly: boolean,
+  promptImages: readonly DeepSeekPromptImage[] = [],
+) {
   options.signal?.throwIfAborted();
 
   if (!options.model) {
@@ -237,26 +284,42 @@ async function runIsolatedDsh(options: ScopedDshOptions, route: ScopedDshRoute, 
     const overlayPath = path.join(directory, 'overlay.json');
     const nonce = randomUUID();
     const allowed = (tools?.descriptors ?? []).map((tool) => glmMcpToolName('grigdesk-work', tool.name));
+    // Закрытая сборка GLM принимает единственный preset `grigdesk-glm` и отвергает
+    // пользовательские корни. Для неё персона подменяется в его же строке.
+    const closedGlmPreset = modelOnly && route.runtime.metadata?.capabilities.glmNativeGate === true;
+    const personaRow = {
+      id: 'persona',
+      name: '@deepseek-ai/dsh-persona',
+      config: {
+        prefix: 'Return the requested text. Do not use tools.',
+        complete: true,
+        includeRuntimeContext: false,
+      },
+    };
 
     await Promise.all([fs.mkdir(home), fs.mkdir(preset, { recursive: true })]);
     await Promise.all([
-      fs.writeFile(path.join(preset, 'agent.cordis.yml'), JSON.stringify(modelOnly ? [{
-        id: 'persona',
-        name: '@deepseek-ai/dsh-persona',
-        config: {
-          prefix: 'Return the requested text. Do not use tools.',
-          complete: true,
-          includeRuntimeContext: false,
-        },
-      }] : []) + '\n', { mode: 0o600 }),
+      fs.writeFile(path.join(preset, 'agent.cordis.yml'),
+        JSON.stringify(modelOnly ? [personaRow] : []) + '\n', { mode: 0o600 }),
       fs.writeFile(guardPath, modelOnly ? MODEL_ONLY_GUARD : GUARD_SOURCE, { mode: 0o600 }),
       fs.writeFile(overlayPath, JSON.stringify([
-        { id: 'agent-presets', config: {
+        { id: 'agent-presets', config: closedGlmPreset ? {
+          default: 'grigdesk-glm',
+          includeUserRoot: false,
+        } : {
           default: profileId,
           includeShippedRoot: false,
           includeUserRoot: false,
-          roots: [{ path: presetRoot, trust: 'system' }],
+          roots: [{
+            path: presetRoot,
+            trust: 'system',
+          }],
         } },
+        ...(closedGlmPreset ? [{ id: 'preset-grigdesk-glm', config: {
+          id: 'grigdesk-glm',
+          order: 1,
+          plugins: [personaRow],
+        } }] : []),
         { id: 'session-title-llm', disabled: true },
         { id: 'agent-instructions', disabled: true },
         { id: 'sandbox-policy', config: { mode: 'read-only', workspaceRoot: cwd } },
@@ -414,6 +477,7 @@ async function runIsolatedDsh(options: ScopedDshOptions, route: ScopedDshRoute, 
       },
       sessionId: null,
       permissionMode: 'auto',
+      ...(modelOnly && promptImages.length ? { promptImages } : {}),
       workToolNames: new Set((tools?.descriptors ?? []).map((tool) => tool.name)),
       startServer: start,
     });

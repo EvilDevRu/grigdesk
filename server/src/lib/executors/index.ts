@@ -159,8 +159,9 @@ import type {
 //                              start/think/text/tool/res/note. Каждый executor сам
 //                              разбирает свой CLI-поток и показывает только
 //                              опубликованное provider-ом резюме рассуждений.
-//   untrustedInput?          — capability отдельного model-only transport для текста,
-//                              пришедшего извне: { text, images, maxImages, mediaTypes }.
+//   untrustedInput?          — capability отдельного model-only transport для текста
+//                              и изображений, пришедших извне:
+//                              { text, images, maxImages, mediaTypes }.
 //   runUntrusted?(opts)      — одноразовый ход без coding tools, cwd, project rules,
 //                              MCP, сессии и файловых путей. Изображения приходят как
 //                              [{ mediaType, data: base64 }]. Обычный run() НЕ является
@@ -212,8 +213,12 @@ import type { Studio3dProvider } from '../studio3d/provider.ts';
 import type { ExternalCliDefinition } from '../providerInstall/inventoryTypes.ts';
 
 import { createWorkToolRegistry } from './work-tools/index.ts';
+import { createExecutorVisionInvoke } from './work-tools/vision.ts';
+import type { VisionExecutorResolver, VisionInvoke } from './work-tools/vision.ts';
 
-export { withBrowserToolPolicy, withHelpToolPolicy } from './work-tools/index.ts';
+export {
+  withBrowserToolPolicy, withHelpToolPolicy, withReadToolPolicy,
+} from './work-tools/index.ts';
 
 import { executorLoaders, type ExecutorLoader } from './registryTable.ts';
 import { externalCliAdapter } from '../providerInstall/externalCliAdapter.ts';
@@ -445,7 +450,12 @@ export interface ExecutorAdapter {
   session?: Record<string, unknown>;
   compaction?: Record<string, unknown>;
   usageActions?: Record<string, (input: Record<string, unknown>) => Promise<unknown>>;
-  untrustedInput?: { text?: boolean };
+  untrustedInput?: {
+    text?: boolean;
+    images?: boolean;
+    maxImages?: number;
+    mediaTypes?: readonly string[];
+  };
   // Старые ленты адаптера содержат текстовые дельты без id вместо готовых блоков.
   // Окно склеивает только такие соседние шаги, сохраняя новые блоки с id отдельно.
   legacyTextStepDeltas?: boolean;
@@ -483,8 +493,9 @@ export interface ExecutorAdapter {
 }
 
 /**
- * Все рабочие порты принимаются и передаются registry явно, включая чтение справки.
- * Аргументы модели не назначают проект, чат, живую сессию или scope SSH/БД/browser.
+ * Все рабочие порты принимаются и передаются registry явно, включая чтение справки
+ * и разбор изображения. Аргументы модели не назначают проект, чат, живую сессию,
+ * провайдера vision или scope SSH/БД/browser.
  */
 export function createWorkTools({
   projectId = null,
@@ -498,7 +509,24 @@ export function createWorkTools({
   browserOwner,
   browserInvoke,
   helpInvoke,
+  visionProvider,
+  visionRoots,
+  resolveVisionModel,
+  visionConfig,
+  visionProviderSettings,
+  visionInvoke,
+  visionExecutorResolver,
+  visionTimeoutMs,
 }: Record<string, unknown> = {}) {
+  const visionSettings = visionProviderSettings as (() => Record<string, unknown>) | undefined;
+  const invokeVision = (visionInvoke as VisionInvoke | undefined)
+    ?? createExecutorVisionInvoke({
+      executorResolver: (visionExecutorResolver as VisionExecutorResolver | undefined)
+        ?? getExecutor as unknown as VisionExecutorResolver,
+      config: visionConfig,
+      providerSettings: visionSettings,
+    });
+
   return createWorkToolRegistry({
     projectId,
     chatKey,
@@ -510,6 +538,11 @@ export function createWorkTools({
     browserOwner,
     browserInvoke,
     helpInvoke,
+    visionProvider,
+    visionRoots,
+    resolveVisionModel,
+    visionInvoke: invokeVision,
+    visionTimeoutMs,
     workToolPolicy: workToolPolicy as import('../../../../shared/chat/chatPermissionModes.ts').WorkToolPolicy,
   });
 }

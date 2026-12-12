@@ -1,7 +1,7 @@
 import { isRecord, recordOrEmpty } from '../../../../shared/lib/objects.ts';
 
 import { resolveQwenSnapshot } from './discovery.ts';
-import { readQwenMarketplace, type MarketModels, type MarketReasoning } from './marketplace.ts';
+import { readQwenMarketplace, type MarketModel, type MarketModels } from './marketplace.ts';
 import { classifyQwenModel } from './modelClassification.ts';
 import { qwenModelProvider } from './modelProvider.ts';
 import { QWEN_SERVICES } from './services.ts';
@@ -156,7 +156,7 @@ function declaredReasoning(raw: unknown, fallback?: QwenReasoning): QwenReasonin
  * Для Qwen переключатель в справочнике использует enable_thinking, иначе действует плоский effort.
  */
 export function qwenReasoning(
-  entry: Record<string, unknown>, protocol: string, baseUrl: string, published?: MarketReasoning,
+  entry: Record<string, unknown>, protocol: string, baseUrl: string, published?: MarketModel,
 ) {
   if (protocol !== 'openai' || entry.wireApi === 'responses') {
     return undefined;
@@ -164,15 +164,46 @@ export function qwenReasoning(
 
   const id = String(entry.id);
   const preset = QWEN_REASONING_MODELS.get(id) ?? (QWEN3_MAX_SNAPSHOT.test(id) ? QWEN3_REASONING : undefined);
-  const none = published?.effort.includes('none') === true;
-  const toggled = !none && published?.toggle === true;
-  const advertised = published && reasoningOptions(
-    published.effort.filter((level) => level !== 'none'), toggled ? 'qwen' : 'openai', none || toggled,
+  const advertised = published?.reasoning;
+  const none = advertised?.effort.includes('none') === true;
+  const toggled = !none && advertised?.toggle === true;
+  const levels = advertised && reasoningOptions(
+    advertised.effort.filter((level) => level !== 'none'), toggled ? 'qwen' : 'openai', none || toggled,
   );
-  const fallback = advertised ?? (supportsQwenReasoning(protocol, baseUrl) ? preset : undefined);
+  const fallback = levels ?? (supportsQwenReasoning(protocol, baseUrl) ? preset : undefined);
   const declaration = recordOrEmpty(entry.capabilities).reasoning;
-
   return declaration === undefined ? fallback : declaredReasoning(declaration, fallback);
+}
+
+/**
+ * Объявленный вход изображений записи каталога: true и false — явный ответ ручных
+ * modelProviders или сервиса, undefined — молчание, при котором решает справочник.
+ */
+export function declaredQwenImageInput(entry: Record<string, unknown>): boolean | undefined {
+  const image = recordOrEmpty(recordOrEmpty(entry.generationConfig).modalities).image;
+
+  return typeof image === 'boolean' ? image : undefined;
+}
+
+/**
+ * Единое разрешение зрения Qwen для каталога, чата и одноразового вызова.
+ * Явная запись generationConfig приоритетнее справочника; при молчании
+ * автоматического листинга вход изображений подтверждает models.dev, а ручной
+ * каталог без объявления остаётся текстовым.
+ */
+export function resolveQwenImageInput(entry: Record<string, unknown>, {
+  automatic, published,
+}: {
+  automatic: boolean;
+  published?: MarketModel;
+}): boolean {
+  const declared = declaredQwenImageInput(entry);
+
+  if (declared !== undefined) {
+    return declared;
+  }
+
+  return automatic && published?.image === true;
 }
 
 /**
@@ -194,6 +225,10 @@ export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketMo
     const published = marketplace?.get(String(model.entry.id));
     const reasoning = nonChat ? undefined
       : qwenReasoning(model.entry, provider.protocol, provider.baseUrl, published);
+    const imageInput = resolveQwenImageInput(model.entry, {
+      automatic: snapshot.automatic,
+      published,
+    });
     const limits = nonChat ? undefined
       : qwenTokenLimits(String(model.entry.id), provider.protocol, provider.baseUrl);
     const context = Number.isSafeInteger(declaredContext) && declaredContext > 0
@@ -204,7 +239,10 @@ export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketMo
       name: String(model.entry.name || model.entry.id),
       ...(context > 0 ? { context } : { contextUnverified: true }),
       efforts: reasoning ? Object.values(reasoning.efforts) : [],
-      ...(recordOrEmpty(generation.modalities).image === true ? { imageInput: true } : {}),
+      // imageInput — прежний признак карточки; inputModalities — общий выбор vision-модели.
+      ...(imageInput
+        ? { imageInput: true, inputModalities: ['text', 'image'] }
+        : { inputModalities: ['text'] }),
       ...(model.createdAt ? { createdAt: model.createdAt } : {}),
       ...(nonChat ? {
         nonChat: true,

@@ -8,6 +8,7 @@ import {
   GLM_PROFILE_REVISION,
   buildGlmRoute,
   glmCompatibilityIdentity,
+  glmImageInput,
   parseGlmAccessMode,
   selectGlmServiceKey,
 } from '../../server/src/lib/glm/contract.ts';
@@ -24,6 +25,29 @@ test('режимы доступа — только api и coding-plan, оста�
 test('маршрут coding-plan не задаёт baseURL, маршрут api задаёт https://api.z.ai/api/paas/v4', () => {
   assert.equal(Object.hasOwn(buildGlmRoute('coding-plan'), 'baseURL'), false);
   assert.equal(buildGlmRoute('api').baseURL, 'https://api.z.ai/api/paas/v4');
+});
+
+test('изображения объявлены у glm-5.4 и vision-семейства, glm-5.3 остаётся текстовой', () => {
+  for (const model of [
+    'glm-5.4', '["zai","glm-5.4"]', 'glm-5.3-flash', 'glm-5.3-flashx', 'glm-5.3-flashx-legal',
+    'glm-5v-turbo',
+  ]) {
+    assert.equal(glmImageInput(model), true, model);
+  }
+
+  for (const model of [
+    'glm-5.3', '["zai","glm-5.3"]', 'glm-5.3-highspeed', 'glm-5.2', 'glm-5.2-highspeed', 'glm-4.7', '',
+  ]) {
+    assert.equal(glmImageInput(model), false, model);
+  }
+});
+
+test('маршрут задаёт image вход маршрута для glm-5.4 и не трогает glm-5.3', () => {
+  for (const mode of ['api', 'coding-plan']) {
+    assert.deepEqual(buildGlmRoute(mode).modelOverrides['glm-5.4'],
+      { input: ['text', 'image'] });
+    assert.equal(buildGlmRoute(mode).modelOverrides['glm-5.3'], undefined);
+  }
 });
 
 test('маршрут задаёт ключ GLM и повторы Harness для временных ошибок кроме RATE_LIMIT', () => {

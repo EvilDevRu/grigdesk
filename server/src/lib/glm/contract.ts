@@ -16,13 +16,28 @@ export const GLM_POLICY_REVISION = 'grigdesk-glm-policy-v6';
 export const GLM_GOAL_ROUND_LIMIT = 16;
 
 /**
+ * Модели GLM с изображениями по публичному справочнику models.dev (провайдеры
+ * zai, zhipuai и zai-coding-plan, проверено 06.12.2026): glm-5.4, glm-5.3-flash,
+ * glm-5.3-flashx, glm-5.3-flashx-legal и glm-5v-turbo. Список закреплён рядом с
+ * каталогом: политика и отпечаток запуска собираются синхронно и не зависят от сети.
+ */
+const GLM_IMAGE_MODELS = new Set([
+  'glm-5.4',
+  'glm-5.3-flash',
+  'glm-5.3-flashx',
+  'glm-5.3-flashx-legal',
+  'glm-5v-turbo',
+]);
+
+/**
  * Каталог чата передаёт пару провайдер/модель, overlay — имя модели маршрута.
- * Возможность изображения соответствует семействам закреплённого каталога Z.ai.
+ * Возможность изображения соответствует публичному справочнику models.dev и
+ * закреплённому каталогу Z.ai.
  */
 export function glmImageInput(model: string): boolean {
   const name = /^\["zai","([^"]+)"\]$/u.exec(model)?.[1] ?? model;
 
-  return /^glm-5\.3-flash(?:x(?:-legal)?)?$/u.test(name);
+  return GLM_IMAGE_MODELS.has(name);
 }
 // Ревизии отвязанного этапа фабрики отдельны от чата: смена Factory профиля или политики
 // не меняет отпечаток, допуск и память обычного чата GLM.
@@ -125,6 +140,9 @@ export function buildGlmRoute(mode: GlmAccessMode): Record<string, unknown> {
     modelOverrides: {
       'glm-4.7': { reasoningEfforts: { high: 'high' } },
       'glm-5-turbo': { reasoningEfforts: { high: 'high' } },
+      // Установленный каталог pi-ai синтезирует glm-5.4 из glm-5.3 и наследует
+      // текстовые входы. models.dev объявляет изображения, поэтому маршрут задаёт их явно.
+      'glm-5.4': { input: ['text', 'image'] },
     },
   };
 }

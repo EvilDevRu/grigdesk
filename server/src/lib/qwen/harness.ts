@@ -12,13 +12,15 @@ import { DSH_TRANSIENT_RETRY_POLICY } from '../deepseek/turnFailureRules.ts';
 import { runDeepSeekWebTurn } from '../deepseek/webRuntime.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
 import type { ExecutorRunInput } from '../executors/index.ts';
-import { projectQwenModels, qwenReasoning, qwenTokenLimits } from './catalog.ts';
+import { qwenTurnAttachments } from './attachments.ts';
+import {
+  declaredQwenImageInput, projectQwenModels, qwenReasoning, qwenTokenLimits, resolveQwenImageInput,
+} from './catalog.ts';
 import { resolveQwenSnapshot } from './discovery.ts';
 import { startQwenHarness } from './harnessSandbox.ts';
 import { readQwenMarketplace } from './marketplace.ts';
 import { openQwenModelGateway, type QwenGatewayLog } from './modelGateway.ts';
 import { qwenModelProvider } from './modelProvider.ts';
-import { readQwenImages } from './promptImages.ts';
 import { qwenConfig } from './settings.ts';
 import { resolveQwenWorkspace } from './workspace.ts';
 
@@ -38,6 +40,29 @@ const FACTORY_BROWSER_TOOL = `mcp__factory-status__${BROWSER_DESCRIPTOR.name}`;
 // Alpha.2, собранная до перехода native gate на agent/created, блокирует все ходы.
 const EARLY_ALPHA_COMPOSITION =
   'grigdesk-host-web-acp-v5:32fc82885b7724b2fc8714b421f225b8e62ef511fc5f31fc18c563413867b43a';
+
+/**
+ * Запись модели в маршрут llm-pi-ai. Входы совпадают с карточкой каталога:
+ * overlay хода и vision-выбор не расходятся в поддержке изображений, а бюджет
+ * вывода остаётся ограничен окном модели.
+ */
+export function qwenHarnessModel(input: {
+  id: string;
+  name: string;
+  imagesEnabled: boolean;
+  context: number;
+  maxTokens: number;
+  reasoning?: { efforts: Readonly<Record<string, string>> };
+}) {
+  return {
+    id: input.id,
+    name: input.name,
+    input: input.imagesEnabled ? ['text', 'image'] : ['text'],
+    contextWindow: input.context,
+    maxTokens: Math.min(input.context, input.maxTokens),
+    ...(input.reasoning ? { reasoningEfforts: input.reasoning.efforts } : {}),
+  };
+}
 
 /**
  * Каталог можно прочитать отдельно, но рабочий запуск требует встроенного
@@ -82,7 +107,11 @@ export async function runQwenHarness(input: ExecutorRunInput & {
 
   const workspace = await resolveQwenWorkspace(input.cwd, input.extraDirs);
   const snapshot = await resolveQwenSnapshot(config, { signal: input.signal });
-  const marketplace = input.effort ? await readQwenMarketplace(snapshot) : undefined;
+  // Справочник нужен и для уровней усилия, и для зрения моделей с «голым» листингом.
+  // Его недоступность не блокирует ход: readQwenMarketplace возвращает пустую карту.
+  const marketplace = input.effort || snapshot.models.some((entry) =>
+    declaredQwenImageInput(entry.entry) === undefined)
+    ? await readQwenMarketplace(snapshot) : undefined;
 
   input.signal?.throwIfAborted();
 
@@ -100,7 +129,8 @@ export async function runQwenHarness(input: ExecutorRunInput & {
   const factory = input.factory === true;
   const qwenWorkflow = !factory && runtime.capabilities.qwenWorkflow === true;
   const id = String(model.entry.id);
-  const capability = qwenReasoning(model.entry, provider.protocol, provider.baseUrl, marketplace?.get(id));
+  const published = marketplace?.get(id);
+  const capability = qwenReasoning(model.entry, provider.protocol, provider.baseUrl, published);
   const effort = selected.efforts.includes(input.effort || '') ? input.effort : undefined;
 
   if (input.effort && !effort) {
@@ -119,9 +149,10 @@ export async function runQwenHarness(input: ExecutorRunInput & {
     throw new Error('Qwen: выбранный режим недоступен в DeepSeek Harness.');
   }
 
-  const generation = recordOrEmpty(model.entry.generationConfig);
-  const imagesEnabled = recordOrEmpty(generation.modalities).image === true;
-  const inputTypes = imagesEnabled ? ['text', 'image'] : ['text'];
+  const imagesEnabled = resolveQwenImageInput(model.entry, {
+    automatic: snapshot.automatic,
+    published,
+  });
   const attachmentsDir = typeof input.attachmentsDir === 'string' ? input.attachmentsDir : undefined;
   const attachmentRoot = attachmentsDir && await realpath(attachmentsDir).catch(() => undefined);
   const extraDirs = workspace.extraDirs.filter((directory) => directory !== attachmentRoot);
@@ -129,14 +160,12 @@ export async function runQwenHarness(input: ExecutorRunInput & {
   const writeExtraDirs = !readOnly && !stateOnly
     && (factory || additionalWorkspaceWrite(recordOrEmpty(input.providerSettings), true));
   const readOnlyExtraDirs = extraDirs.filter((directory) => !withinWorkspace(workspace.cwd, directory));
-  const readImages = (paths: readonly string[]) => {
-    if (paths.length && !imagesEnabled) {
-      throw new Error('Qwen: выберите модель с поддержкой изображений.');
-    }
-
-    return readQwenImages(paths, attachmentsDir, input.signal);
-  };
-  const promptImages = await readImages(Array.isArray(input.attachmentPaths) ? input.attachmentPaths : []);
+  const { promptImages, readSteerImages } = await qwenTurnAttachments({
+    imagesEnabled,
+    paths: Array.isArray(input.attachmentPaths) ? input.attachmentPaths : [],
+    root: attachmentsDir,
+    signal: input.signal,
+  });
   const context = 'context' in selected ? selected.context : 32768;
   const limits = qwenTokenLimits(id, provider.protocol, provider.baseUrl);
   let maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS;
@@ -216,7 +245,7 @@ export async function runQwenHarness(input: ExecutorRunInput & {
       ...(qwenWorkflow ? { qwenWorkflow: { additionalRoots: extraDirs } } : {}),
       credential: { name: KEY_NAME, value: broker.token },
       promptImages,
-      readSteerImages: readImages,
+      readSteerImages,
       modelRoute: {
         provider: provider.id,
         model: id,
@@ -233,14 +262,14 @@ export async function runQwenHarness(input: ExecutorRunInput & {
             ...(reasoning ? { supportsReasoningEffort: true, thinkingFormat: reasoning.format } : {}),
           } } : {}),
           retryPolicy: DSH_TRANSIENT_RETRY_POLICY,
-          models: [{
+          models: [qwenHarnessModel({
             id,
             name: String(model.entry.name || id),
-            input: inputTypes,
-            contextWindow: context,
-            maxTokens: Math.min(context, maxOutputTokens),
-            ...(reasoning ? { reasoningEfforts: reasoning.efforts } : {}),
-          }],
+            imagesEnabled,
+            context,
+            maxTokens: maxOutputTokens,
+            reasoning,
+          })],
         },
       },
     });

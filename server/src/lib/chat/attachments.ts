@@ -138,17 +138,26 @@ export async function resolveLegacyChatAttachment(
 
 /**
  * Блок вложений в prompt агента: пути файлов, которые он откроет сам. Одна формулировка
- * для обычного хода и уточнения, чтобы агент видел приложенное одинаково.
+ * для обычного хода и уточнения, чтобы агент видел приложенное одинаково. Инструмент
+ * разбора упоминается только у исполнителя с одноразовым входом изображений.
  */
-export function chatAttachmentsBlock(paths: readonly string[]): string {
+export function chatAttachmentsBlock(
+  paths: readonly string[],
+  { vision = true }: { vision?: boolean } = {},
+): string {
   if (!paths.length) {
     return '';
   }
 
   const list = paths.map((file) => `- ${file}`).join('\n');
+  const fallback = vision
+    ? 'Если read_image недоступен или отказал, вызови grigdesk_vision с action=describe '
+      + 'и путём из списка — он опишет картинку текстом:'
+    : 'Если инструмент чтения изображений недоступен, сообщи об этом человеку.';
 
   return '[Вложения]\nПользователь приложил файлы. Изображения открой подходящим инструментом '
-    + `чтения изображений (Read или read_image — что доступно в этом окружении):\n${list}\n[/Вложения]\n\n`;
+    + `чтения изображений (Read или read_image — что доступно в этом окружении). ${fallback}\n`
+    + `${list}\n[/Вложения]\n\n`;
 }
 
 /**

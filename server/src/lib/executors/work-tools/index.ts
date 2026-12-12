@@ -1,5 +1,6 @@
 import browser from './browser.ts';
 import help from './help.ts';
+import vision from './vision.ts';
 import { browserActions } from '../../../../../shared/browser/browserActions.ts';
 
 import supervisedDb from './supervisedDb.ts';
@@ -16,7 +17,7 @@ export interface WorkToolRegistration {
 }
 
 const REGISTRATIONS = Object.freeze([
-  supervisedSsh, supervisedDb, browser, help,
+  supervisedSsh, supervisedDb, browser, help, vision,
 ]) as readonly WorkToolRegistration[];
 
 /**
@@ -48,21 +49,26 @@ export function withBrowserToolPolicy(base: WorkToolPolicy | undefined, mode: st
 }
 
 /**
- * Справка остаётся доступной в read-only профиле, не расширяя остальные действия.
- * Новая ревизия входит в отпечаток живой сессии через существующий контракт.
+ * Инструменты чтения остаются доступными в read-only профиле: справка и разбор
+ * изображения ничего не меняют на диске. Новая ревизия входит в отпечаток живой
+ * сессии, поэтому старый профиль не получает скрытое расширение действий.
  */
-export function withHelpToolPolicy(base: WorkToolPolicy | undefined): WorkToolPolicy | undefined {
+export function withReadToolPolicy(base: WorkToolPolicy | undefined): WorkToolPolicy | undefined {
   if (!base) {
     return undefined;
   }
 
   return {
-    revision: Math.max(3, base.revision), allowedActions: {
+    revision: Math.max(4, base.revision), allowedActions: {
       ...base.allowedActions,
       grigdesk_help: ['index', 'search', 'read'],
+      grigdesk_vision: ['describe'],
     }
   };
 }
+
+// Прежнее имя остаётся для вызывающих, которым важен только профиль чтения.
+export const withHelpToolPolicy = withReadToolPolicy;
 
 /**
  * Один реестр владеет descriptor, dispatch и очисткой результата рабочих tools.

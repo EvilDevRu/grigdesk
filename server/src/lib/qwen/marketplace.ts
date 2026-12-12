@@ -18,7 +18,14 @@ export interface MarketReasoning {
   toggle: boolean;
 }
 
-export type MarketModels = ReadonlyMap<string, MarketReasoning>;
+// Справочник публикует рассуждение и входные модальности отдельно: модель без
+// reasoning всё равно может принимать изображения, поэтому запись хранит оба признака.
+export interface MarketModel {
+  reasoning?: MarketReasoning;
+  image?: boolean;
+}
+
+export type MarketModels = ReadonlyMap<string, MarketModel>;
 
 const cache = new Map<string, { until: number; models: Promise<MarketModels> }>();
 const noModels: MarketModels = new Map();
@@ -29,8 +36,56 @@ const fetchMetadata: typeof fetch = (url, init) => isolatedFetchWithLimits(url, 
 });
 
 /**
+ * В документе v2.0 входы перечислены MIME-типами (`image/png`) у части провайдеров
+ * и простым именем `image` у других. Отсутствие списка — молчание справочника,
+ * а не объявление «только текст».
+ */
+function marketImageInput(model: Record<string, unknown>): boolean | undefined {
+  const input = recordOrEmpty(model.modalities).input;
+
+  if (!Array.isArray(input)) {
+    return undefined;
+  }
+
+  return input.some((item) => item === 'image'
+    || (typeof item === 'string' && item.startsWith('image/')));
+}
+
+/**
+ * Точное совпадение держит подпись справочника за своим провайдером и адресом:
+ * сторонняя модель того же подключения получает объявленные уровни наравне с qwen,
+ * а запись с чужим id или base_url не попадает в каталог вовсе. Префикс имени
+ * больше не решает, потому что подключение Qwen обслуживает и сторонние модели.
+ */
+function publishedEntry(id: string, model: Record<string, unknown>, chat: Record<string, unknown>,
+  baseUrl: string): MarketModel | undefined {
+  if (!id.startsWith('qwen') || model.id !== id || chat.base_url !== baseUrl) {
+    return undefined;
+  }
+
+  const entry: MarketModel = {};
+  const image = marketImageInput(model);
+
+  if (image !== undefined) {
+    entry.image = image;
+  }
+
+  const reasoning = recordOrEmpty(recordOrEmpty(chat.capabilities).reasoning
+    ?? recordOrEmpty(model.capabilities).reasoning);
+
+  if (reasoning.supported === true && Array.isArray(reasoning.effort)) {
+    entry.reasoning = {
+      effort: reasoning.effort,
+      toggle: reasoning.toggle === true,
+    };
+  }
+
+  return entry.reasoning || entry.image !== undefined ? entry : undefined;
+}
+
+/**
  * Загружает публичный справочник одного провайдера без ключа, редиректа и списка моделей аккаунта.
- * Используются только уровни модели на совпадающем адресе Chat Completions.
+ * Используются объявленные уровни модели и входные модальности на совпадающем адресе Chat Completions.
  */
 async function readModels(provider: string, baseUrl: string, fetcher: typeof fetch): Promise<MarketModels> {
   const url = `https://models.dev/experimental/v2.0/providers/${provider}.json`;
@@ -41,17 +96,15 @@ async function readModels(provider: string, baseUrl: string, fetcher: typeof fet
     throw new Error('Неверный каталог уровней Qwen.');
   }
 
-  const models = new Map<string, MarketReasoning>();
+  const models = new Map<string, MarketModel>();
 
   for (const [id, item] of Object.entries(document.models)) {
     const model = recordOrEmpty(item);
     const chat = recordOrEmpty(recordOrEmpty(model.api)['chat-completions']);
-    const reasoning = recordOrEmpty(recordOrEmpty(chat.capabilities).reasoning
-      ?? recordOrEmpty(model.capabilities).reasoning);
+    const entry = publishedEntry(id, model, chat, baseUrl);
 
-    if (id.startsWith('qwen') && model.id === id && chat.base_url === baseUrl
-      && reasoning.supported === true && Array.isArray(reasoning.effort)) {
-      models.set(id, { effort: reasoning.effort, toggle: reasoning.toggle === true });
+    if (entry) {
+      models.set(id, entry);
     }
   }
 

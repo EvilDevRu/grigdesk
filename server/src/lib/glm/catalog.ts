@@ -13,7 +13,9 @@ import { ensurePrivateDir } from '../deepseek/env.ts';
 import { resolveDeepSeekRuntimeAsync } from '../deepseek/runtimeProcess.ts';
 import { glmRuntimeConfig } from './generation.ts';
 import type { DeepSeekRuntimeConfig } from '../deepseek/runtimeProcess.ts';
-import { GLM_ACP_EFFORT_CONFIG, GLM_ACP_MODEL_CONFIG, glmZaiModelName } from './contract.ts';
+import {
+  GLM_ACP_EFFORT_CONFIG, GLM_ACP_MODEL_CONFIG, glmImageInput, glmZaiModelName,
+} from './contract.ts';
 import type { GlmAccessMode } from './contract.ts';
 import { assertGlmRuntimeHome, buildGlmChildEnv } from './env.ts';
 import { buildGlmLaunchFiles } from './profile.ts';
@@ -25,6 +27,9 @@ export interface GlmCatalogEntry {
   name: string;
   tier: number;
   efforts: string[];
+  // Зрение модели не вычисляет UI: запись каталога объявляет входы, а vision-инструмент
+  // выбирает первую модель с image в этом поле.
+  inputModalities: string[];
   contextRuntimeOnly: true;
 }
 
@@ -74,6 +79,7 @@ export function parseGlmCatalog(created: unknown, perModel: Record<string, unkno
       name: entry.name,
       tier: (models.length - index) * 10,
       efforts: efforts.length > 1 ? efforts : [],
+      inputModalities: glmImageInput(entry.value) ? ['text', 'image'] : ['text'],
       contextRuntimeOnly: true,
     };
   });

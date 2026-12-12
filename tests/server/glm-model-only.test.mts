@@ -9,7 +9,7 @@ import { createPluginRuntimeServices } from '../../server/src/modules/plugins/ru
 import { describeGlmGenerationAsync } from '../../server/src/lib/glm/generation.ts';
 import { glmCompatibilityIdentity } from '../../server/src/lib/glm/contract.ts';
 import { ensureGlmTestRuntime } from '../helpers/glmTestRuntime.mts';
-import { startGlmLoopback } from '../helpers/glmLoopback.mts';
+import { glmRequestMessages, startGlmLoopback } from '../helpers/glmLoopback.mts';
 import { writeGlmEgressGuard } from '../helpers/glmEgressGuard.mts';
 
 for (const transport of ['core', 'showcase-timeout']) {
@@ -62,7 +62,7 @@ for (const transport of ['core', 'showcase-timeout']) {
       }) as unknown as Record<string, any>;
 
       assert.equal(adapter.untrustedInput?.text, true);
-      assert.equal(adapter.untrustedInput?.images, false);
+      assert.equal(adapter.untrustedInput?.images, true);
 
       const receipts: unknown[] = [];
       const core = createPluginRuntimeServices({
@@ -136,6 +136,76 @@ for (const transport of ['core', 'showcase-timeout']) {
     });
   }
 }
+
+testWithDeepSeekBinary('GLM model-only: картинка уходит байтами и возвращает описание', async (t) => {
+  const selected = await ensureGlmTestRuntime();
+  const generation = await describeGlmGenerationAsync(selected.config);
+  const identity = glmCompatibilityIdentity(generation.runtime, 'api');
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'glm-model-image-'));
+  const image = Buffer.from(
+    '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489'
+    + '0000000d4944415478da63f8cfc0f01f00050001ff8993f6c60000000049454e44ae426082',
+    'hex',
+  ).toString('base64');
+  const mock = await startGlmLoopback({
+    expectedKey: 'synthetic-api',
+    prefix: '/api/paas/v4',
+    respond: async () => ({
+      kind: 'stream',
+      deltas: [{
+        role: 'assistant',
+        content: 'На картинке красный круг.',
+      }],
+    }),
+  });
+
+  t.after(async () => {
+    await mock.stop();
+    await fs.rm(root, {
+      recursive: true,
+      force: true,
+    });
+  });
+
+  const adapter = createGlmAdapter({
+    env: {
+      PATH: process.env.PATH,
+      HOME: root,
+      GRIGDESK_GLM_API_MODE: 'api',
+      ZAI_API_KEY: 'synthetic-api',
+    },
+    admission: [{
+      mode: 'api',
+      compatibility: identity,
+    }],
+    catalog: [{
+      id: '["zai","glm-5.3-flash"]',
+      efforts: ['high'],
+    }],
+    modelEndpoint: mock.endpoint,
+    egressGuard: await writeGlmEgressGuard(root),
+  }) as unknown as Record<string, any>;
+
+  const value = await adapter.runUntrusted({
+    config: selected.config,
+    model: '["zai","glm-5.3-flash"]',
+    effort: 'high',
+    message: 'Опиши изображение.',
+    images: [{
+      mediaType: 'image/png',
+      data: image,
+    }],
+    providerSettings: {},
+    timeoutMs: 30000,
+  });
+
+  assert.equal(value.reply, 'На картинке красный круг.');
+  assert.equal(mock.requests.length, 1);
+  assert.equal(mock.requests[0]!.authorizationMatches, true);
+  assert.equal(glmRequestMessages(mock.requests[0]!.payload).length > 0, true);
+  assert.equal(JSON.stringify(mock.requests[0]!.payload).includes(image), true);
+  mock.assertComplete();
+});
 
 test('GLM model-only: setup-only не объявляет capability', () => {
   const setup = createGlmAdapter({
@@ -335,3 +405,59 @@ for (const mode of ['api', 'coding-plan'] as const) {
     assert.equal(spawned, false);
   });
 }
+
+// Однопиксельный PNG проходит общий валидатор model-only. Проверка зрения должна
+// отклонить текстовую модель до runtime и процесса, а vision-модель — пропустить.
+const MODEL_ONLY_PNG = Buffer.from(
+  '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489'
+  + '0000000d4944415478da63f8cfc0f01f00050001ff8993f6c60000000049454e44ae426082',
+  'hex',
+).toString('base64');
+
+test('GLM model-only: текстовая модель с картинкой отклоняется до runtime', async () => {
+  let spawned = false;
+  const adapter = createGlmAdapter({
+    env: {
+      GRIGDESK_GLM_API_MODE: 'api',
+      ZAI_API_KEY: 'synthetic-api',
+    },
+    admission: [{
+      mode: 'api',
+      compatibility: '0'.repeat(64),
+    }],
+    catalog: [{
+      id: '["zai","glm-5.3"]',
+      efforts: ['high'],
+    }, {
+      id: '["zai","glm-5.3-flash"]',
+      efforts: ['high'],
+    }],
+    spawn: () => {
+      spawned = true;
+
+      throw new Error('Процесс не должен запускаться');
+    },
+  }) as unknown as Record<string, any>;
+  const input = {
+    config: { deepseekBin: '/missing' },
+    model: '["zai","glm-5.3"]',
+    message: 'Опиши изображение.',
+    images: [{
+      mediaType: 'image/png',
+      data: MODEL_ONLY_PNG,
+    }],
+  };
+
+  await assert.rejects(adapter.runUntrusted(input), {
+    code: 'unsupported_media',
+  });
+  await assert.rejects(adapter.runUntrusted({
+    ...input,
+    model: '["zai","glm-5.3-flash"]',
+  }), (error: Error & { code?: string }) => {
+    assert.notEqual(error.code, 'unsupported_media');
+
+    return true;
+  });
+  assert.equal(spawned, false);
+});

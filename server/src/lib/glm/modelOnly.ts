@@ -8,7 +8,7 @@ import type { GlmRuntimeDeps } from './runtime.ts';
 import { resolveDeepSeekRuntimeAsync } from '../deepseek/runtimeProcess.ts';
 import { assertGlmGenerationAdmission, describeGlmGenerationAsync, glmRuntimeConfig } from './generation.ts';
 import { buildGlmChildEnv, glmAccessError, resolveGlmAccess } from './env.ts';
-import { buildGlmRoute, GLM_DEFAULT_EFFORT } from './contract.ts';
+import { buildGlmRoute, GLM_DEFAULT_EFFORT, glmImageInput } from './contract.ts';
 
 export interface GlmModelOnlyOptions extends ModelOnlyDshOptions {
   config: DeepSeekRuntimeConfig;
@@ -48,6 +48,12 @@ export async function runGlmModelOnly(options: GlmModelOnlyOptions, deps: GlmRun
     if (!Array.isArray(pair) || pair.length !== 2 || pair[0] !== 'zai'
       || typeof pair[1] !== 'string' || !pair[1] || deps.catalog && !entry) {
       throw glmAccessError('glm_model_mismatch', 'Модель отсутствует в каталоге GLM.');
+    }
+
+    // Capability транспорта не добавляет зрение текстовой модели: картинки
+    // принимает только объявленное семейство каталога Z.ai.
+    if (Array.isArray(options.images) && options.images.length && !glmImageInput(options.model)) {
+      throw glmAccessError('unsupported_media', 'Выбранная модель GLM не принимает изображения.');
     }
 
     const effort = input.effort;

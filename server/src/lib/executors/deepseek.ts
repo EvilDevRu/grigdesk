@@ -45,6 +45,15 @@ type DeepSeekConfig = DeepSeekRuntimeConfig & {
 };
 
 const DEEPSEEK_EFFORTS = Object.freeze(['off', 'low', 'high', 'max']);
+// Одноразовый вход DeepSeek принимает байты изображений тем же model-only транспортом.
+// Зрение конкретной модели проверяет каталог, а не capability транспорта.
+const DEEPSEEK_UNTRUSTED_MEDIA_TYPES = Object.freeze([
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+const DEEPSEEK_UNTRUSTED_MAX_IMAGES = 20;
 
 /**
  * Недоступная поставка исправляется явной установкой отдельного ELF.
@@ -106,7 +115,12 @@ const deepSeekAdapter = {
       };
     },
   },
-  untrustedInput: Object.freeze({ text: true, images: false }),
+  untrustedInput: Object.freeze({
+    text: true,
+    images: true,
+    maxImages: DEEPSEEK_UNTRUSTED_MAX_IMAGES,
+    mediaTypes: DEEPSEEK_UNTRUSTED_MEDIA_TYPES,
+  }),
   runUntrusted: runDeepSeekModelOnly,
   effortHints: {
     off: 'Рассуждение выключено: быстрые ответы без этапа обдумывания.',

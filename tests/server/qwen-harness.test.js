@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { zstdDecompressSync } from 'node:zlib';
@@ -13,14 +14,23 @@ import { contextFill } from '../../shared/chat/chatContext.ts';
 import { runQwenFactory } from '../../server/scripts/qwenRunner.mts';
 import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
 
+import { chatAttachmentsBlock } from '../../server/src/lib/chat/attachments.ts';
+import { createWorkTools } from '../../server/src/lib/executors/index.ts';
 import { createWorkIpc } from '../../server/src/lib/executors/workIpc.ts';
 import { ExecutorRuntimeError } from '../../server/src/lib/executors/errors.ts';
+import { qwenTurnAttachments } from '../../server/src/lib/qwen/attachments.ts';
+import {
+  projectQwenModels,
+  resolveQwenImageInput,
+} from '../../server/src/lib/qwen/catalog.ts';
+import { buildLaunchFiles } from '../../server/src/lib/deepseek/profile.ts';
 import { chatHomeFor } from '../../server/src/lib/deepseek/env.ts';
 import { inspectSessionJournal } from '../../server/src/lib/deepseek/journal.ts';
 import { DSH_TRANSIENT_RETRY_POLICY } from '../../server/src/lib/deepseek/turnFailureRules.ts';
 import { buildGlmRoute } from '../../server/src/lib/glm/contract.ts';
-import { projectQwenModels } from '../../server/src/lib/qwen/catalog.ts';
-import { requireQwenHarnessRuntime } from '../../server/src/lib/qwen/harness.ts';
+import { qwenHarnessModel, requireQwenHarnessRuntime } from '../../server/src/lib/qwen/harness.ts';
+import { resolveQwenSnapshot } from '../../server/src/lib/qwen/discovery.ts';
+import { readQwenMarketplace } from '../../server/src/lib/qwen/marketplace.ts';
 import { readQwenSnapshot } from '../../server/src/lib/qwen/settings.ts';
 import { testDeepSeekBinarySelection } from '../helpers/deepseekBinary.mts';
 import { qwenAdapter, qwenFixture, QWEN_KEY, sourceSettings } from '../helpers/qwenFixture.mjs';
@@ -33,6 +43,7 @@ const PNG = Buffer.from(
   'base64',
 );
 const TOKEN_PLAN_URL = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
+const MODELS_DEV_FIXTURE = new URL('../fixtures/qwen/models-dev-alibaba-token-plan.json', import.meta.url);
 const MODEL_STUDIO_WORKSPACE_URL = 'https://llm-fixture.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1';
 const BROWSER_TOOL = 'mcp__factory-status__grigdesk_browser';
 const TEST_BROWSER_ACTION = {
@@ -961,4 +972,165 @@ await main();
       assert.deepEqual(statusCalls[0].args, TEST_BROWSER_ACTION);
     }
   }
+});
+
+test('QWEN-VISION-T7: текстовая модель получает подсказку вложения и разбор grigdesk_vision',
+  async (t) => {
+    const root = await mkdtemp(path.join(tmpdir(), 'grigdesk-qwen-text-vision-'));
+    const attachments = path.join(root, 'attachments');
+    const image = path.join(attachments, 'frame.png');
+    const readFails = async () => {
+      throw new Error('байты текстовой модели читаться не должны');
+    };
+
+    t.after(() => rm(root, { recursive: true, force: true }));
+
+    await mkdir(attachments);
+    await writeFile(image, PNG);
+
+    const text = await qwenTurnAttachments({
+      imagesEnabled: false,
+      paths: [image],
+      root: attachments,
+      read: readFails,
+    });
+
+    assert.deepEqual(text.promptImages, []);
+    assert.deepEqual(await text.readSteerImages([image]), []);
+
+    const vision = await qwenTurnAttachments({
+      imagesEnabled: true,
+      paths: [image],
+      root: attachments,
+    });
+
+    assert.deepEqual(vision.promptImages, [{
+      type: 'image',
+      mediaType: 'image/png',
+      data: PNG.toString('base64'),
+    }]);
+    assert.deepEqual(await vision.readSteerImages([image]), vision.promptImages);
+
+    const hint = chatAttachmentsBlock([image], { vision: true });
+
+    assert.ok(hint.includes(image));
+    assert.match(hint, /grigdesk_vision с action=describe/u);
+
+    const calls = [];
+    const executor = {
+      untrustedInput: {
+        text: true,
+        images: true,
+        maxImages: 20,
+        mediaTypes: ['image/png'],
+      },
+      async runUntrusted(options) {
+        calls.push(options);
+
+        return { reply: 'На картинке красный квадрат.' };
+      },
+      run() {
+        throw new Error('обычный run не должен вызываться');
+      },
+    };
+    const tools = createWorkTools({
+      visionProvider: 'qwen',
+      visionConfig: {},
+      visionProviderSettings: () => ({}),
+      visionRoots: () => ({
+        cwd: attachments,
+        extraDirs: [],
+        imageRoots: [],
+        fixedImageRoots: [],
+      }),
+      resolveVisionModel: async () => ({
+        provider: 'qwen',
+        model: 'qwen3.8-vl(openai)',
+      }),
+      visionExecutorResolver: async () => executor,
+    });
+    const descriptor = tools.descriptors.find((entry) => entry.name === 'grigdesk_vision');
+
+    assert.ok(descriptor);
+
+    const result = await tools.invoke('grigdesk_vision', {
+      action: 'describe',
+      path: image,
+    });
+
+    assert.equal(result.ok, true);
+    assert.equal(result.provider, 'qwen');
+    assert.equal(result.model, 'qwen3.8-vl(openai)');
+    assert.match(result.description, /красный квадрат/u);
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].images, [{
+      mediaType: 'image/png',
+      data: PNG.toString('base64'),
+    }]);
+  });
+
+test('«Голый» листинг qwen4-max получает image в overlay из справочника models.dev', async (t) => {
+  const fixture = await qwenFixture(t, { settings: {} });
+  const route = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
+  const snapshot = await resolveQwenSnapshot(fixture.config, {
+    refresh: true,
+    fetch: async () => Response.json({ data: [{ id: 'qwen4-max', name: 'Qwen4 Max' }] }),
+    service: { label: 'Token Plan', baseUrl: route },
+  });
+  const published = await readQwenMarketplace(snapshot, async () =>
+    Response.json(JSON.parse(await readFile(MODELS_DEV_FIXTURE, 'utf8'))));
+  const [projected] = projectQwenModels(snapshot, published);
+
+  assert.deepEqual(projected.efforts, ['none', 'low', 'high', 'xhigh']);
+
+  const imagesEnabled = resolveQwenImageInput(snapshot.models[0].entry, {
+    automatic: snapshot.automatic,
+    published: published.get('qwen4-max'),
+  });
+  const model = qwenHarnessModel({
+    id: projected.id,
+    name: projected.name,
+    imagesEnabled,
+    context: projected.context,
+    maxTokens: 262_144,
+  });
+
+  assert.deepEqual(model.input, ['text', 'image']);
+  assert.equal(model.contextWindow, 1_000_000);
+  assert.equal(model.maxTokens, 262_144);
+
+  const files = await buildLaunchFiles({
+    launchDir: path.join(fixture.root, 'launch'),
+    cwd: fixture.workspace,
+    workspaceRoot: fixture.workspace,
+    mode: 'workspace-write',
+    approval: 'ask',
+    transport: 'web',
+    modelRoute: {
+      provider: 'grigdesk-qwen-fixture',
+      model: projected.id,
+      config: {
+        api: 'openai-completions',
+        baseURL: 'http://127.0.0.1:9/v1',
+        apiKeyEnv: 'QWEN_TEST_KEY',
+        retryPolicy: DSH_TRANSIENT_RETRY_POLICY,
+        models: [model],
+      },
+    },
+    hooks: {
+      bashToolName: 'bash',
+      ssh: false,
+      db: false,
+      strictDb: false,
+      instructions: { projectRoot: fixture.workspace },
+    },
+  });
+  const rows = runtimeYaml.load(await readFile(files.overlayPath, 'utf8'));
+  const plugin = rows.find((row) => Array.isArray(row.insert))
+    ?.insert.find((row) => row.id === 'llm-pi-ai');
+
+  assert.deepEqual(plugin.config.providers['grigdesk-qwen-fixture'].models[0].input,
+    ['text', 'image']);
+  assert.deepEqual(plugin.config.providers['grigdesk-qwen-fixture'].retryPolicy,
+    buildGlmRoute('coding-plan').retryPolicy);
 });

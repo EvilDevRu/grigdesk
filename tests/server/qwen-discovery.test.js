@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { access, readFile, rm } from 'node:fs/promises';
 import test from 'node:test';
 
+import { projectQwenModels, resolveQwenImageInput } from '../../server/src/lib/qwen/catalog.ts';
 import { resolveQwenSnapshot } from '../../server/src/lib/qwen/discovery.ts';
 import { readQwenSnapshot } from '../../server/src/lib/qwen/settings.ts';
 import { QWEN_KEY, qwenAdapter, qwenFixture } from '../helpers/qwenFixture.mjs';
@@ -235,6 +236,165 @@ test('Справочник даёт Effort новой модели только 
 
   assert.deepEqual(fallback.map(({ efforts }) => efforts), [[], [], ['none', 'low', 'medium', 'xhigh']]);
 });
+
+test('Сторонняя модель получает Effort по точному провайдеру, id и адресу Chat Completions', async (t) => {
+test('Qwen различает явный image, явный текст и молчание живого листинга', async (t) => {
+  const fixture = await cleanInstall(t);
+
+  process.env.GRIGDESK_QWEN_SERVICE = 'qwencloud-token';
+
+  const route = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
+  const data = [
+    { id: 'qwen-explicit-image', architecture: { input_modalities: ['text', 'image'] } },
+    { id: 'qwen-explicit-text', architecture: { input_modalities: ['text'] } },
+    { id: 'qwen-silent' },
+    { id: 'qwen-silent-plain' },
+    { id: 'qwen-silent-text', architecture: {} },
+  ];
+  const fetch = async () => Response.json({ data });
+  const published = {
+    id: 'alibaba-token-plan',
+    models: {
+      // Справочник противоречит явной декларации — побеждает декларация сервиса.
+      'qwen-explicit-image': {
+        id: 'qwen-explicit-image',
+        api: { 'chat-completions': { base_url: route } },
+        modalities: { input: ['text'] },
+      },
+      'qwen-explicit-text': {
+        id: 'qwen-explicit-text',
+        api: { 'chat-completions': { base_url: route } },
+        modalities: { input: ['text', 'image/png'] },
+        capabilities: {
+          reasoning: {
+            supported: true,
+            effort: ['max'],
+            toggle: true,
+          },
+        },
+      },
+      // Модель без reasoning всё равно объявляет MIME-типы изображений.
+      'qwen-silent': {
+        id: 'qwen-silent',
+        api: { 'chat-completions': { base_url: route } },
+        modalities: { input: ['text', 'image/bmp', 'image/png'] },
+      },
+      'qwen-silent-plain': {
+        id: 'qwen-silent-plain',
+        api: { 'chat-completions': { base_url: route } },
+        modalities: { input: ['text', 'image'] },
+      },
+      'qwen-silent-text': {
+        id: 'qwen-silent-text',
+        api: { 'chat-completions': { base_url: route } },
+        modalities: { input: ['text'] },
+      },
+    },
+  };
+  const marketplaceFetch = async (url) => {
+    assert.equal(url, 'https://models.dev/experimental/v2.0/providers/alibaba-token-plan.json');
+
+    return Response.json(published);
+  };
+  const adapter = qwenAdapter();
+  const models = await adapter.catalog(fixture.config, { fetch, marketplaceFetch });
+  const byId = new Map(models.map((model) => [model.id, model]));
+  const plain = (id) => {
+    const model = byId.get(`${id}(openai)`);
+
+    assert.ok(model, `Каталог не содержит ${id}`);
+
+    return {
+      inputModalities: model.inputModalities,
+      imageInput: model.imageInput,
+      efforts: model.efforts,
+    };
+  };
+
+  assert.deepEqual(plain('qwen-explicit-image'), {
+    inputModalities: ['text', 'image'],
+    imageInput: true,
+    efforts: [],
+  });
+  assert.deepEqual(plain('qwen-explicit-text'), {
+    inputModalities: ['text'],
+    imageInput: undefined,
+    efforts: ['none', 'max'],
+  });
+  assert.deepEqual(plain('qwen-silent'), {
+    inputModalities: ['text', 'image'],
+    imageInput: true,
+    efforts: [],
+  });
+  assert.deepEqual(plain('qwen-silent-plain'), {
+    inputModalities: ['text', 'image'],
+    imageInput: true,
+    efforts: [],
+  });
+  assert.deepEqual(plain('qwen-silent-text'), {
+    inputModalities: ['text'],
+    imageInput: undefined,
+    efforts: [],
+  });
+
+  // Недоступность справочника оставляет явные декларации и не обещает зрение молчащим.
+  const failed = await adapter.catalog(fixture.config, {
+    fetch,
+    marketplaceFetch: async () => new Response(null, { status: 503 }),
+  });
+  const failedById = new Map(failed.map((model) => [model.id, model]));
+
+  assert.deepEqual(failedById.get('qwen-silent(openai)').inputModalities, ['text']);
+  assert.deepEqual(failedById.get('qwen-explicit-image(openai)').inputModalities, ['text', 'image']);
+});
+
+test('ручная запись generationConfig приоритетнее справочника, а молчание ручного каталога текстовое',
+  async () => {
+    const route = 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1';
+    const entry = (id, generationConfig) => ({
+      id: `${id}(openai)`,
+      authType: 'openai',
+      entry: {
+        id,
+        baseUrl: route,
+        envKey: 'QWEN_TEST_KEY',
+        ...(generationConfig ? { generationConfig } : {}),
+      },
+    });
+    const snapshot = {
+      automatic: false,
+      fingerprint: 'fixture',
+      envKeys: ['QWEN_TEST_KEY'],
+      models: [
+        entry('qwen-manual-image', { modalities: { image: true } }),
+        entry('qwen-manual-text', { modalities: { image: false } }),
+        entry('qwen-manual-silent'),
+      ],
+    };
+    const published = new Map(snapshot.models.map((model) => [
+      String(model.entry.id), { image: true },
+    ]));
+    const projected = projectQwenModels(snapshot, published);
+    const byId = new Map(projected.map((model) => [model.id, model]));
+
+    assert.deepEqual(byId.get('qwen-manual-image(openai)').inputModalities, ['text', 'image']);
+    assert.deepEqual(byId.get('qwen-manual-text(openai)').inputModalities, ['text']);
+    assert.deepEqual(byId.get('qwen-manual-silent(openai)').inputModalities, ['text']);
+
+    // Явная запись ручного каталога сильнее справочника даже при автоматическом флаге.
+    assert.equal(resolveQwenImageInput(snapshot.models[1].entry, {
+      automatic: true,
+      published: { image: true },
+    }), false);
+    assert.equal(resolveQwenImageInput(snapshot.models[2].entry, {
+      automatic: true,
+      published: { image: true },
+    }), true);
+    assert.equal(resolveQwenImageInput(snapshot.models[2].entry, {
+      automatic: false,
+      published: { image: true },
+    }), false);
+  });
 
 test('qwen-discovery-refusal-is-visible-and-never-switches-service', async (t) => {
   const fixture = await cleanInstall(t);

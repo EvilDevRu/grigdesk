@@ -40,8 +40,27 @@ export interface DeepSeekCatalogModel {
   name: string;
   tier: number;
   efforts: string[];
+  inputModalities: string[];
   contextRuntimeOnly: true;
   seed?: boolean;
+}
+
+/**
+ * Зрение объявлено у моделей каталога DeepSeek, которые принимают image во входе.
+ * ACP configOptions входы не публикует, поэтому список закреплён рядом с каталогом:
+ * `deepseek-flash` (V4.1 Flash) и экспериментальная `deepseek-v4-flash-vision-exp`.
+ */
+const DEEPSEEK_IMAGE_MODELS = new Set([
+  'deepseek-flash',
+  'deepseek-v4-flash-vision-exp',
+]);
+
+// Имя модели — единственный публичный признак зрения: ACP configOptions входы
+// не публикует, а upstream-каталог перечисляет их отдельным списком.
+export function deepSeekImageInput(model: string): boolean {
+  const name = /^\["deepseek-official","([^"]+)"\]$/u.exec(model)?.[1] ?? model;
+
+  return DEEPSEEK_IMAGE_MODELS.has(name);
 }
 
 export interface DeepSeekCatalogResult {
@@ -86,6 +105,7 @@ export function parseDeepSeekConfigOptions(options: unknown): DeepSeekCatalogRes
       name: entry.name,
       tier: (rawModels.length - index) * 10,
       efforts: [...efforts],
+      inputModalities: deepSeekImageInput(entry.value) ? ['text', 'image'] : ['text'],
       contextRuntimeOnly: true,
     })),
     efforts,
@@ -104,6 +124,7 @@ export function deepSeekSeedModels(): DeepSeekCatalogModel[] {
     name: 'DeepSeek-V4-Flash',
     tier: 100,
     efforts: ['off', 'low', 'high', 'max'],
+    inputModalities: ['text'],
     contextRuntimeOnly: true,
     seed: true,
   }];

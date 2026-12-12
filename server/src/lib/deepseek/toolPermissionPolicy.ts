@@ -24,6 +24,10 @@ const WORK_ACTIONS: DeepSeekWorkActions = {
     search: 'read',
     read: 'read',
   },
+  // Разбор изображения — чтение: вызов не меняет файлы и не требует подтверждения.
+  grigdesk_vision: {
+    describe: 'read',
+  },
   grigdesk_browser: Object.fromEntries(browserActions('default').map((action) => [action,
     browserActions('read-only').includes(action) ? 'read' as const : 'broker' as const])),
   supervised_ssh: { list: 'read', exec: 'broker' },

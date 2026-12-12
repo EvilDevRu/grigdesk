@@ -54,6 +54,16 @@ export type GlmAdapterDeps = GlmRuntimeDeps & {
 
 type Problem = { message: string; command?: string };
 
+// Одноразовый вход GLM принимает изображения байтами через model-only транспорт DSH.
+// Каталог модели проверяется отдельно: capability транспорта не добавляет зрение текстовой модели.
+const GLM_UNTRUSTED_MEDIA_TYPES = Object.freeze([
+  'image/gif',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+const GLM_UNTRUSTED_MAX_IMAGES = 20;
+
 const AUTH_LABELS: Readonly<Record<string, (mode: GlmAccessMode | null) => string>> = Object.freeze({
   glm_access_mode_missing: () => 'нужен GRIGDESK_GLM_API_MODE (api или coding-plan) в окружении службы',
   glm_access_mode_invalid: () => 'GRIGDESK_GLM_API_MODE: допустимо api или coding-plan',
@@ -140,7 +150,12 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
     // Ввод в активный ход — как у DeepSeek на той же сборке DSH: steer встаёт в следующий шаг
     // того же хода, а хук приёма запроса снова отмечает этот ход, и политика его не обрывает.
     ...(admitted ? {
-      untrustedInput: Object.freeze({ text: true, images: false }),
+      untrustedInput: Object.freeze({
+        text: true,
+        images: true,
+        maxImages: GLM_UNTRUSTED_MAX_IMAGES,
+        mediaTypes: GLM_UNTRUSTED_MEDIA_TYPES,
+      }),
       runUntrusted: (input: Parameters<typeof runGlmModelOnly>[0]) => runGlmModelOnly(input, deps),
       run: (input: GlmTurnOptions) => runGlmTurn(input, deps),
       async scopedWorkspace(config: GlmConfig) {

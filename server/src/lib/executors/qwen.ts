@@ -19,6 +19,7 @@ import { QWEN_TURN_FAILURE_RULES } from '../qwen/turnFailureRules.ts';
 import { qwenUsage } from '../qwen/usage.ts';
 import { qwenCloudConnection } from '../qwen/cloudConnection.ts';
 import { resolveQwenWorkspace } from '../qwen/workspace.ts';
+import { QWEN_UNTRUSTED_INPUT, runQwenUntrusted } from '../qwen/modelOnly.ts';
 
 const adapter: ExecutorAdapter = {
   id: 'qwen',
@@ -159,6 +160,8 @@ const adapter: ExecutorAdapter = {
     images: true,
     confirmation: 'forwarded',
   },
+  untrustedInput: QWEN_UNTRUSTED_INPUT,
+  runUntrusted: (input: Parameters<typeof runQwenUntrusted>[0]) => runQwenUntrusted(input),
   workToolsTransport: 'mcp',
   mcpStatus: () => ({ servers: [], note: 'MCP выдаётся сервером для каждого хода.' }),
   commands: () => readHarnessSkillCommands(),

@@ -89,6 +89,9 @@ operations. The sandbox exposes the selected work roots and granted MCP tools.
 If a turn fails with `executor.modes(...).catch is not a function`, update and
 restart the GrigDesk server, then resend the message.
 Models with image support accept PNG, JPEG, GIF, and WebP in messages and follow-ups.
+When the live model list does not declare modalities, GrigDesk confirms image input
+from the public `models.dev` catalog; an explicit service declaration or manual
+`generationConfig` still takes precedence.
 In the Qwen executor settings, **Allow writing to additional working folders** is on by
 default. Turn it off to keep additional folders outside the launch folder read-only.
 Plan mode forbids writing.

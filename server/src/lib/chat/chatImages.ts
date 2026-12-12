@@ -12,11 +12,14 @@ export interface ChatImageRequest {
   // Каталоги исполнителя вне рабочей папки; несуществующий каталог просто не участвует.
   imageRoots?: string[];
   fixedImageRoots?: string[];
+  // Vision-инструмент читает ровно названный файл: конечная символическая ссылка
+  // отклоняется, а превью чата сохраняет прежний внутренний alias.
+  rejectSymlinks?: boolean;
   requested: unknown;
 }
 
 export type ChatImageResult = { bytes: Buffer; type: string } | { status: number; error: string };
-export type ChatImageFileSystem = Pick<typeof fs, 'realpath' | 'open'>;
+export type ChatImageFileSystem = Pick<typeof fs, 'lstat' | 'realpath' | 'open'>;
 
 /**
  * Читает подтверждённый растровый файл из текущей рабочей области разговора
@@ -24,7 +27,9 @@ export type ChatImageFileSystem = Pick<typeof fs, 'realpath' | 'open'>;
  * Возвращает только байты или контролируемую ошибку, без путей и сырых fs сообщений.
  */
 export async function readChatImage(
-  { cwd, extraDirs = [], imageRoots = [], fixedImageRoots = [], requested }: ChatImageRequest,
+  {
+    cwd, extraDirs = [], imageRoots = [], fixedImageRoots = [], rejectSymlinks = false, requested,
+  }: ChatImageRequest,
   fileSystem: ChatImageFileSystem = fs,
 ): Promise<ChatImageResult> {
   if (typeof requested !== 'string' || !requested.trim() || requested.length > 4096 ||
@@ -60,6 +65,14 @@ export async function readChatImage(
 
     if (hiddenPath(canonical, canonicalRoots)) {
       return { status: 404, error: 'hidden' };
+    }
+
+    if (rejectSymlinks) {
+      const entry = await fileSystem.lstat(file);
+
+      if (!entry.isFile() || entry.isSymbolicLink()) {
+        return { status: 404, error: 'no_file' };
+      }
     }
 
     const handle = await fileSystem.open(canonical,

@@ -325,3 +325,30 @@ test('buildLaunchFiles DeepSeek после параметризации даёт
     assert.equal(files.version, golden[name].version);
   }
 });
+
+test('glm-5.4 получает image в политике и маршруте, glm-5.3 остаётся текстовой', async (t) => {
+  const f = await fixture(t);
+
+  for (const accessMode of ['api', 'coding-plan']) {
+    const files = await buildGlmLaunchFiles(launchOptions(f, { accessMode, model: 'glm-5.4' }));
+    const policy = JSON.parse(await fs.readFile(path.join(f.launchDir, 'glm-policy.json'), 'utf8'));
+    const rows = await overlayRows(files);
+    const plugin = insertRows(rows).find((row) => row.id === 'llm-pi-ai');
+
+    assert.equal(policy.image, true, accessMode);
+    assert.deepEqual(plugin?.config.providers.zai.modelOverrides['glm-5.4'],
+      { input: ['text', 'image'] }, accessMode);
+  }
+
+  const text = await buildGlmLaunchFiles(launchOptions(f, { model: 'glm-5.3' }));
+  const textPolicy = JSON.parse(await fs.readFile(path.join(f.launchDir, 'glm-policy.json'), 'utf8'));
+
+  assert.equal(textPolicy.image, false);
+  assert.equal(insertRows(await overlayRows(text)).find((row) => row.id === 'llm-pi-ai')
+    ?.config.providers.zai.modelOverrides['glm-5.3'], undefined);
+
+  const flash = await buildGlmLaunchFiles(launchOptions(f, { model: 'glm-5.3-flash' }));
+  const flashPolicy = JSON.parse(await fs.readFile(path.join(f.launchDir, 'glm-policy.json'), 'utf8'));
+
+  assert.equal(flashPolicy.image, true);
+});

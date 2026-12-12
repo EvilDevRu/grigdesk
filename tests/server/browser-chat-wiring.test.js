@@ -415,8 +415,10 @@ for (const provider of PROVIDERS) {
 
     const run = f.runs.at(-1);
     const descriptor = run.workTools.descriptors.find((entry) => entry.name === 'grigdesk_help');
+    const vision = run.workTools.descriptors.find((entry) => entry.name === 'grigdesk_vision');
 
     assert.ok(descriptor);
+    assert.ok(vision, 'чат передаёт порты vision-инструмента');
     assert.match(descriptor.description, /Для вопросов и действий в GrigDesk/u);
     assert.match(run.message, /\[Справка GrigDesk\]/u);
     assert.match(run.message, /штатными инструментами и CLI/u);

@@ -43,6 +43,9 @@ test('парсер сохраняет opaque model id и берёт efforts то
   assert.deepEqual(parsed.models.map((model) => model.efforts), [
     parsed.efforts, parsed.efforts, parsed.efforts, parsed.efforts,
   ]);
+  assert.deepEqual(parsed.models.map((model) => model.inputModalities), [
+    ['text', 'image'], ['text'], ['text'], ['text', 'image'],
+  ]);
 });
 
 test('auth и cache key зависят от наличия ключа, но не раскрывают его', async (t) => {
@@ -124,7 +127,12 @@ test('адаптер объявляет полный честный контра
   assert.deepEqual(registered.compaction, { kind: 'summary' });
   assert.equal(typeof registered.run, 'function');
   assert.equal(registered.session, undefined);
-  assert.deepEqual(registered.untrustedInput, { text: true, images: false });
+  assert.deepEqual(registered.untrustedInput, {
+    text: true,
+    images: true,
+    maxImages: 20,
+    mediaTypes: ['image/gif', 'image/jpeg', 'image/png', 'image/webp'],
+  });
   assert.equal(typeof registered.scopedWorkspace, 'function');
   assert.deepEqual(registered.workdir, { switch: 'reseed', roots: 'multi' });
   assert.equal(registered.settings.find((entry) => entry.id === 'writeAdditionalFolders')?.value, false);

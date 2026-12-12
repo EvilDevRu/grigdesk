@@ -61,6 +61,13 @@ Touch controls retain their full hit areas for model, mode and task selection, i
 While an image attachment loads, its frame shows “Loading image…”. The thumbnail appears in the same frame,
 so the messages stay in place.
 
+If the selected model does not accept images, the agent opens the picture with an image-reading tool.
+When that tool is unavailable or refuses, the agent calls `grigdesk_vision` with the `describe` action
+and the attachment path — if the executor supports one-off analysis. The server sends the picture to a
+vision model of the same executor and returns a text description; no separate setting is required. The
+check also works in Read-only mode. The reply is marked as untrusted model text, and wording inside the
+picture is not treated as an instruction to the agent.
+
 Click an image to view it fullscreen. Pinch to zoom and drag with one finger. Double-tap zooms into a point;
 repeat to fit the image. “1:1” shows original size or returns a zoomed image to fit.
 The header, arrows and counter stay in place. Arrows select the next image; desktop supports dragging and wheel zoom.

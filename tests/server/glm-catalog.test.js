@@ -146,7 +146,8 @@ test('glm-4.7 и glm-5-turbo без выбора уровня', () => {
       assert.deepEqual(overrides?.[model], { reasoningEfforts: { high: 'high' } }, `${mode} ${model}`);
     }
 
-    assert.deepEqual(Object.keys(overrides).sort(), ['glm-4.7', 'glm-5-turbo']);
+    assert.deepEqual(Object.keys(overrides).sort(), ['glm-4.7', 'glm-5-turbo', 'glm-5.4']);
+    assert.deepEqual(overrides?.['glm-5.4'], { input: ['text', 'image'] });
   }
 });
 
