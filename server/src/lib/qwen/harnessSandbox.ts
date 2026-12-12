@@ -4,7 +4,9 @@ import { constants } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
-import { runtimeRoot } from '../runtimePaths.ts';
+import { runtimeInstallationBin, runtimeRoot } from '../runtimePaths.ts';
+import { grigDeskCliPath } from '../cliPath.ts';
+import { config } from '../../config.ts';
 import { startDeepSeekServer, type StartDeepSeekServerOptions } from '../deepseek/serverRuntime.ts';
 import type { DeepSeekMcpServer } from '../deepseek/runtime.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
@@ -92,6 +94,9 @@ export async function startQwenHarness(options: StartDeepSeekServerOptions, moun
   const readonly = [...SYSTEM_ROOTS, path.dirname(node), binary,
     ...['server', 'shared', 'runtime', 'bin', 'utilities', 'node_modules'].map((dir) => path.join(root, dir)),
     ...mounts.sourceRoot ? [mounts.sourceRoot] : [],
+    // CLI установки (tracker/pipeline/routes/ctl) лежат в I/bin: этапы конвейера получают
+    // его через routeLaunchEnv, поэтому чат обязан видеть тот же каталог в песочнице.
+    runtimeInstallationBin(),
   ];
 
   for (const file of new Set(readonly)) {
@@ -118,7 +123,11 @@ export async function startQwenHarness(options: StartDeepSeekServerOptions, moun
   const skillTargets = await Promise.all(skills.filter((entry) => entry.isSymbolicLink()).map((entry) =>
     fs.realpath(path.join(skillDir!, entry.name)).catch(() => null)));
 
-  for (const file of new Set([...mounts.readonly, ...mcpPaths, skillDir, ...skillTargets])) {
+  // Токен локальных CLI выдаётся файлом, как у этапов конвейера: CLI читает его сам,
+  // а значение секрета остаётся в файле 0600 и не попадает в окружение процесса.
+  const cliToken = config.cliTokenPath;
+
+  for (const file of new Set([...mounts.readonly, ...mcpPaths, skillDir, ...skillTargets, cliToken])) {
     if (!file) {
       continue;
     }
@@ -127,12 +136,18 @@ export async function startQwenHarness(options: StartDeepSeekServerOptions, moun
     }
   }
 
-  const data = mounts.dataHome && await fs.realpath(mounts.dataHome).catch(() => null);
+  const data = mounts.dataHome
+    ? await fs.realpath(mounts.dataHome).catch(() => null)
+    : null;
 
   if (data && mounts.masked.includes(data)) {
     throw new Error('Qwen: каталог данных GrigDesk нельзя использовать как рабочий корень.');
   }
-  if (data && mounts.masked.some((directory) => data.startsWith(directory + path.sep))) {
+
+  const dataMasked = data !== null
+    && mounts.masked.some((directory) => data.startsWith(directory + path.sep));
+
+  if (data !== null && dataMasked) {
     mountArgs.push('--tmpfs', data);
   }
 
@@ -142,7 +157,7 @@ export async function startQwenHarness(options: StartDeepSeekServerOptions, moun
 
   mountArgs.push('--ro-bind', launch, launch);
 
-  if (data && mounts.masked.some((directory) => data.startsWith(directory + path.sep))) {
+  if (data !== null && dataMasked) {
     mountArgs.push('--remount-ro', data);
   }
 
@@ -173,6 +188,11 @@ export async function startQwenHarness(options: StartDeepSeekServerOptions, moun
   }
 
   let sandboxPid: number | undefined;
+  // PATH песочницы повторяет PATH сервера: CLI установки впереди, собственный Node
+  // комплекта и системные каталоги следом. Без этого чат Qwen теряет обёртки
+  // tracker/pipeline/routes/ctl, которые этапам конвейера передаёт routeLaunchEnv.
+  const sandboxPath = grigDeskCliPath(runtimeRoot(), `${path.dirname(node)}:/usr/bin:/bin`,
+    runtimeInstallationBin());
   const spawnProcess = ((command: string, args: string[], spawnOptions: SpawnOptions) => {
     const child = spawn(BWRAP, [
       ...mountArgs, '--remount-ro', '/', '--info-fd', '3', '--chdir', options.cwd, '--', command, ...args,
@@ -181,7 +201,11 @@ export async function startQwenHarness(options: StartDeepSeekServerOptions, moun
       stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
       env: {
         ...spawnOptions.env,
-        PATH: `${path.dirname(node)}:/usr/bin:/bin`,
+        PATH: sandboxPath,
+        // Адрес и файл токена передаются явно: папка данных в песочнице не видна,
+        // поэтому CLI не сможет прочитать .env и умолчание <home>/.grigdesk сам.
+        GRIGDESK_PORT: String(config.port),
+        ...(!dataMasked ? { GRIGDESK_CLI_TOKEN_PATH: cliToken } : {}),
         HOME: home,
         TMPDIR: temporary,
         SHELL: '/bin/bash',
