@@ -991,16 +991,34 @@ test('SPEED-CODEX-LEGACY: отсутствие chatSpeedMode оставляет 
 });
 
 
-test('SPEED-CODEX-PERSISTENT: Ultrafast дважды, затем standard при resume',
+test('SPEED-CODEX-PERSISTENT: предупреждение об Ultrafast при открытии и возобновлении чата',
   { timeout: 10_000 }, async (t) => {
   const f = await fixture(t);
-  // Rich-снимок завершает CLI после ответа; callback сохраняет transport и даёт
-  // несколько настоящих turn/start с разными id, не заменяя код адаптера.
+  const speedWarning = 'Configured service tier `ultrafast` is not advertised as supported for model '
+    + '`gpt-contract-0.149` and will be omitted from requests.';
+  const otherWarning = 'Проверочное предупреждение Codex.';
+
+  // Codex может предупредить о базовой скорости ещё до ответа на thread/resume.
+  // Отдельное предупреждение уже внутри хода должно остаться в ленте.
   const source = await readFile(f.bin, 'utf8');
 
   await writeFile(f.bin, source.replace('if (isMain) runFixture();', `
 if (isMain) runFixture({
+  onThread({ send, threadId }) {
+    const message = ${JSON.stringify(speedWarning)};
+
+    send({
+      method: 'warning',
+      params: { threadId, message },
+    });
+  },
   onTurn({ send, activeTurn, threadId }) {
+    const message = ${JSON.stringify(otherWarning)};
+
+    send({
+      method: 'warning',
+      params: { threadId, message },
+    });
     send({ method: 'item/completed', params: {
       threadId, turnId: activeTurn.id,
       item: { type: 'agentMessage', id: 'answer-' + activeTurn.id,
@@ -1012,6 +1030,13 @@ if (isMain) runFixture({
   },
 });`));
 
+  const warnings = (result) => result.steps.filter((step) => step.level === 'warn').map((step) => step.text);
+  const fresh = await codex.run(runOptions(f, {
+    providerSettings: { chatSpeedMode: 'standard' },
+  }));
+
+  assert.deepEqual(warnings(fresh), [otherWarning]);
+
   const saved = { chatSpeedMode: 'ultrafast', blockDirectSsh: true };
   const session = codex.session.open(runOptions(f, { providerSettings: saved }));
   let sessionId;
@@ -1021,8 +1046,13 @@ if (isMain) runFixture({
   try {
     const first = await session.send({ message: 'первый' });
 
+    assert.deepEqual(warnings(first), [speedWarning, otherWarning]);
+
     sessionId = first.sessionId;
-    await session.send({ message: 'второй' });
+
+    const second = await session.send({ message: 'второй' });
+
+    assert.deepEqual(warnings(second), [otherWarning]);
   } finally {
     await session.close();
   }
@@ -1033,17 +1063,32 @@ if (isMain) runFixture({
   }));
 
   try {
-    await resumed.send({ message: 'обычный' });
+    const normal = await resumed.send({ message: 'обычный' });
+
+    assert.deepEqual(warnings(normal), [otherWarning]);
   } finally {
     await resumed.close();
   }
+
+  const inherited = await codex.run(runOptions(f, { sessionId }));
+
+  assert.deepEqual(warnings(inherited), [speedWarning, otherWarning]);
 
   const wire = (await readTrace(f.trace)).filter((entry) => entry.direction === 'client');
   const turns = wire.filter((entry) => entry.message?.method === 'turn/start');
   const resume = wire.find((entry) => entry.message?.method === 'thread/resume');
 
+  // Codex сохраняет serviceTier для последующих ходов даже после закрытия процесса.
+  // Выбор чата ограничен serviceTierForTurn и не меняет наследуемую скорость.
+  for (const { message } of wire) {
+    if (['thread/start', 'thread/resume', 'turn/start'].includes(message.method)) {
+      assert.equal(Object.hasOwn(message.params, 'serviceTier'), false);
+      assert.equal(Object.hasOwn(message.params.config ?? {}, 'service_tier'), false);
+    }
+  }
+
   assert.deepEqual(turns.map((entry) => entry.message.params.serviceTierForTurn),
-    ['ultrafast', 'ultrafast', 'default']);
+    ['default', 'ultrafast', 'ultrafast', 'default', undefined]);
   assert.equal(resume.message.params.threadId, sessionId);
   assert.equal(turns.every((entry) => entry.message.params.model === 'gpt-contract-0.149'), true);
   assert.equal(turns.every((entry) => entry.message.params.effort === 'medium'), true);

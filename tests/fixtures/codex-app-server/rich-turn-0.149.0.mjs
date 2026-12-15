@@ -33,7 +33,7 @@ const ADD_DIFF = '@@ -0,0 +1,3 @@\n+export function ready() {\n+  return true;\n
  * Общий transport сохраняет старые rich-сценарии и допускает отдельные native события.
  * Расширения новых версий задают callback, не выдавая их за события исходной 0.149.
  */
-export function runFixture({ onTurn, onBeforeTurn, effectiveSettings } = {}) {
+export function runFixture({ onThread, onTurn, onBeforeTurn, effectiveSettings } = {}) {
   const { omitReviewer, ...settings } = effectiveSettings || {};
   const traceFile = process.env.GRIGDESK_CODEX_FIXTURE_TRACE || '';
   const scenario = process.env.GRIGDESK_CODEX_FIXTURE_SCENARIO || 'rich';
@@ -838,6 +838,12 @@ export function runFixture({ onTurn, onBeforeTurn, effectiveSettings } = {}) {
         fail('thread/resume получил неверный threadId');
         return;
       }
+
+      onThread?.({
+        send,
+        threadId: THREAD_ID,
+      });
+
       if (scenario === 'early-thread-notification') {
         send({ method: 'thread/started', params: { thread } });
       }

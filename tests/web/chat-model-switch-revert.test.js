@@ -833,7 +833,28 @@ for (const speed of ['fast', 'ultrafast']) {
     assert.equal((await f.read()).speed, 'standard');
   });
 
+  test(`SPEED-NEW: после ${speed} первый запрос нового чата видит сохранённую standard`, async (t) => {
+    const f = await fixture(t, { initial: { ...speedInitial, speed } });
 
+    f.chat.defModel = f.live.model;
+    f.chat.defModelRef = f.live.modelRef;
+
+    const id = f.chat.newSession();
+    const neighbor = f.chat.sessions.find((item) => item.id === id);
+    let speedAtSend;
+
+    assert.equal(neighbor.speed, 'standard');
+    f.hooks.post = async (body) => {
+      speedAtSend = (await f.history.readOne(body.chatKey))?.speed;
+
+      return { reply: 'Ответ' };
+    };
+
+    await f.chat.send(id, 'Первый вопрос');
+
+    assert.equal(speedAtSend, 'standard');
+    assert.equal(f.live.speed, speed);
+  });
 }
 
 for (const initial of [{}, { speed: null }]) {
@@ -914,17 +935,4 @@ test('SPEED-MODEL-CAS: проигравшая смена модели не пе�
   });
   assert.equal(live.modelRef.model, 'c');
   assert.equal(live.speed, 'fast');
-});
-
-test('SPEED-NEW: новый соседний чат начинает standard без наследования платного выбора', async (t) => {
-  const f = await fixture(t, { initial: { speed: 'fast' } });
-
-  f.chat.defModel = f.live.model;
-  f.chat.defModelRef = f.live.modelRef;
-
-  const id = f.chat.newSession();
-  const neighbor = f.chat.sessions.find((item) => item.id === id);
-
-  assert.equal(neighbor.speed, 'standard');
-  assert.equal(f.live.speed, 'fast');
 });

@@ -92,8 +92,13 @@ pointer onto the tooltip to scroll it. All extra directories are also available 
 
 Claude and Codex can offer a speed for the next turn. Fast and Ultrafast require confirmation from the installed
 executor for that model and consume more quota or credits. Codex Fast availability does not imply Ultrafast.
-Normal disables acceleration and is first in the list. Older chats without an explicit choice may display
-“Use executor settings” while closed, inheriting settings; that item is absent from the open list.
+New chats start at Standard speed. This disables acceleration from the first message,
+even if another chat uses Ultrafast. Older chats without an explicit choice may display
+“Executor default” when the list is closed. They inherit the executor’s settings.
+This option does not appear in the open list.
+An explicit choice in a Codex chat overrides the executor’s speed setting for the next turn.
+The Codex warning “will be omitted from requests” means the model does not list support
+for that speed, so Codex will skip it.
 Use Recheck in executor settings if capability data is stale.
 
 If a model temporarily disappears from the Codex catalog, GrigDesk keeps it for the

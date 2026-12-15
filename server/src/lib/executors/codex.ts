@@ -1335,6 +1335,9 @@ export function openCodexSession({
   const writableRoots = workspaceAccess
     ? codexWorkspaceRoots('', workspaceAccess.writableRoots)
     : roots;
+  const chatSpeedMode = providerSettings?.chatSpeedMode;
+  const serviceTierForTurn = chatSpeedMode ? CODEX_SERVICE_TIER_BY_SPEED[chatSpeedMode] : undefined;
+
   const runtimeInput = {
     config,
     cwd,
@@ -1544,6 +1547,7 @@ export function openCodexSession({
       normalizeStep: createCodexStepNormalizer({
         model,
         cwd,
+        serviceTierForTurn,
         toolImagePath: toolImages.pathFor,
       }),
       onProgress,
@@ -2782,9 +2786,7 @@ export function openCodexSession({
           ...(namedWorkspaceProfile ? { permissions: workspaceProfileId } : { sandboxPolicy }),
           ...(model && { model }),
           ...(effort && { effort }),
-          ...(providerSettings?.chatSpeedMode ? {
-            serviceTierForTurn: CODEX_SERVICE_TIER_BY_SPEED[providerSettings.chatSpeedMode],
-          } : {}),
+          ...(serviceTierForTurn ? { serviceTierForTurn } : {}),
           summary: 'detailed',
         }, current) as { turn?: { id?: string } } | null;
         current.turnId = started?.turn?.id || current.turnId;

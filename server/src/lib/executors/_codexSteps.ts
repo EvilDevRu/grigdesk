@@ -20,6 +20,12 @@ const DIFF_CUT_MARKER = '\n… сокращено …\n';
 // коротких имени после стрелки и счётчика. Раскрытая команда ограничена отдельно.
 const SHELL_WRITE_TITLE_LIMIT = 300;
 
+const CONFIGURED_SERVICE_TIER_WARNING = new RegExp(
+  '^Configured service tier `([^`]+)` is not advertised as supported for model `[^`]+`'
+  + ' and will be omitted from requests\\.$',
+  'u',
+);
+
 // Элемент потока Codex. Форма зависит от типа и версии транспорта (app-server
 // либо legacy JSONL), поэтому объявлено ровно то, что читает нормализатор.
 interface CodexItem {
@@ -633,11 +639,13 @@ export function createCodexStepNormalizer({
   model = '',
   cwd = '',
   mode = 'workspace-write',
+  serviceTierForTurn,
   toolImagePath = () => '',
 }: {
   model?: string;
   cwd?: string;
   mode?: string;
+  serviceTierForTurn?: string;
   toolImagePath?: (id: string) => string;
 } = {}) {
   let started = false;
@@ -923,6 +931,17 @@ export function createCodexStepNormalizer({
 
     if (method === 'warning' || method === 'guardianWarning') {
       const text = textOf(params.message);
+
+      // Codex валидирует и базовую скорость треда. При явном выборе хода
+      // показываем предупреждение о скорости, только если оно касается выбранного режима.
+      if (method === 'warning' && serviceTierForTurn) {
+        const configuredTier = CONFIGURED_SERVICE_TIER_WARNING.exec(text)?.[1];
+
+        if (configuredTier && configuredTier !== serviceTierForTurn) {
+          return out;
+        }
+      }
+
       if (text.trim()) out.push({ k: 'note', level: 'warn', text: cut(text, 600) });
       return out;
     }
