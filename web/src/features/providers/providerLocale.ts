@@ -1,7 +1,7 @@
 import {
   localeTranslator, messages, translator, type LocaleSource,
 } from '../../../../shared/i18n/catalogs.ts';
-import type { ProviderEntry } from '../../../../shared/chat/providersContracts.ts';
+import type { ProviderEntry, ProviderModelEntry } from '../../../../shared/chat/providersContracts.ts';
 import { normalizeExecutorType } from '../../../../shared/chat/executorTypes.ts';
 
 export interface ProviderAvailabilityView {
@@ -100,6 +100,31 @@ export function localizeProviderAuthLabel(
 
   return key ? translator.t(id, `settings.builtinProviders.${provider.id}.auth.${key}`, {}, original)
     : original;
+}
+
+/**
+ * Переводит собственную справку Codex для уровня, объявленного моделью.
+ * Старый сервер может ещё отдать заглушку, а описание ручной модели сохраняется дословно.
+ */
+export function localizeProviderEffortHints(
+  providerId: string | undefined,
+  model: ProviderModelEntry | null | undefined,
+  locale: LocaleSource,
+): Record<string, string> {
+  const hints = model?.effortHints ?? {};
+
+  if (providerId !== 'codex' || !model?.efforts?.includes('persistent')) {
+    return hints;
+  }
+
+  const original = hints.persistent;
+  const { chatCodexPersistentEffortHint, chatOpisanieEtogoUrovnyaPoka } = messages.ru.core;
+
+  if (original && original !== chatCodexPersistentEffortHint && original !== chatOpisanieEtogoUrovnyaPoka) {
+    return hints;
+  }
+
+  return { ...hints, persistent: localeTranslator(locale)('core.chatCodexPersistentEffortHint') };
 }
 
 /**

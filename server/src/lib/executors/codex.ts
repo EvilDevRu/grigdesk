@@ -5,6 +5,7 @@
 // дополнительные рабочие корни доступны для правок, сеть включена для gh/git/package CLI,
 // остальная файловая система закрыта.
 import type { ChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
+import { translate } from '../../../../shared/i18n/catalogs.ts';
 import { codexAccess } from '../accessProfiles/drivers/cli.ts';
 import { accessEnvironment } from '../accessProfiles/runtime.ts';
 import { execFile, spawn } from '../providerInstall/externalCliProcess.ts';
@@ -3295,6 +3296,7 @@ export default {
     xhigh: 'Очень глубокое рассуждение для трудного ревью и исследований.',
     max: 'Максимальная глубина для самых трудных задач; выше расход, дольше ожидание.',
     ultra: 'Максимальное рассуждение с автоматическим делегированием субагентам.',
+    persistent: translate('core.chatCodexPersistentEffortHint'),
   },
   nativeSettings: codexNativeSettings,
   name: 'GPT (Codex)',

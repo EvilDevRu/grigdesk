@@ -26,6 +26,10 @@ generation is unrelated to the toggle. Saved `none`/`off` values in older chats 
 turned-off reasoning. Changing the model removes an unsupported value while keeping the
 depth when the new model accepts it.
 
+When a Codex model offers `persistent`, the agent has more time to work on a single request.
+It can test hypotheses and refine the result over several iterations. Hover over the effort
+slider to read about the available modes.
+
 An executor card carries its own settings in an expandable panel. For Claude there is a
 “Co-Authored-By in commits” toggle: the project rule is to keep co-authorship trailers out
 of commits, so the toggle is off by default. Turn it on deliberately — a clean commit

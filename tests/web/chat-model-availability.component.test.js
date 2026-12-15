@@ -10,7 +10,9 @@ globalThis.__sharedChatContextFill = (await import('../../shared/chat/chatContex
 
 process.env.NODE_ENV = 'test';
 
-const compileChatSession = () => compileChatSessionHarness('__modelAvail');
+const compileChatSession = () => compileChatSessionHarness('__modelAvail', {
+  expose: ["setLocale: async (value) => (await import('../../services/locale.ts')).setUiLocale(value)"],
+});
 
 let PROVIDERS = [
   {
@@ -379,8 +381,12 @@ test('смена исполнителя меняет справку усилия
 
   claudeModel.efforts = ['low', 'high'];
   claudeModel.effortHints = { low: 'Экономное усилие.', high: 'Тщательная работа.' };
-  codexModel.efforts = ['high', 'ultra'];
-  codexModel.effortHints = { high: 'Глубокое рассуждение.', ultra: 'Делегирование субагентам.' };
+  codexModel.efforts = ['high', 'ultra', 'persistent'];
+  codexModel.effortHints = {
+    high: 'Глубокое рассуждение.',
+    ultra: 'Делегирование субагентам.',
+    persistent: 'Описание этого уровня пока недоступно.',
+  };
 
   const { wrapper, flushPromises } = await mountChat(t);
 
@@ -391,8 +397,18 @@ test('смена исполнителя меняет справку усилия
 
   const slider = wrapper.findComponent({ name: 'EffortSlider' });
 
-  assert.deepEqual(slider.props('levels'), ['high', 'ultra']);
-  assert.deepEqual(slider.props('hints'), codexModel.effortHints);
+  assert.deepEqual(slider.props('levels'), ['high', 'ultra', 'persistent']);
+  assert.equal(slider.props('hints').ultra, codexModel.effortHints.ultra);
+  assert.match(slider.props('hints').persistent, /Длительная работа над одним запросом/);
+
+  t.after(() => wrapper.vm.setLocale('ru'));
+  await wrapper.vm.setLocale('en');
+  await flushPromises();
+  assert.match(slider.props('hints').persistent, /Extended work on one request/);
+
+  codexModel.effortHints.persistent = 'Описание ручной модели.';
+  await flushPromises();
+  assert.equal(slider.props('hints').persistent, 'Описание ручной модели.');
 });
 
 test('MODEL-NOTE-B1: смена непустого чата сохраняет плашку и переписку', async (t) => {

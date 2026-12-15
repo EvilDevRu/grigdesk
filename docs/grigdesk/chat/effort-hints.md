@@ -4,11 +4,11 @@
 по имени уровня. `resolveRuntimeModels()` прикладывает к модели справку только для
 её разрешённых `efforts`. Общий реестр и Vue не ветвятся по вендору.
 
-Проверено 2026-10-08:
+Смысл уровней по документации и каталогам исполнителей:
 
 | Исполнитель | Смысл доступных уровней |
 | --- | --- |
-| Codex | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` управляют глубиной рассуждения; `ultra` добавляет автоматическое делегирование субагентам. `none` и `ultra` доступны только там, где их объявил `model/list` конкретной модели. |
+| Codex | `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` управляют глубиной рассуждения; `ultra` добавляет автоматическое делегирование субагентам. `persistent` даёт модели время проверять гипотезы и дорабатывать ответ в рамках одного запроса. `none`, `ultra` и `persistent` появляются, когда их объявляет `model/list` конкретной модели. |
 | Claude | `low`, `medium`, `high`, `xhigh`, `max` управляют тщательностью работы и расходом токенов, включая рассуждение и инструменты. `ultracode` запрашивает глубину `xhigh` и делегирование при доступном workflow. Допуск режима требует свежего discovery и проверенной базовой глубины модели. |
 | Kimi Code | Проверенная конфигурация исполнителя объявляет K3 уровни `low`, `high`, `max`; у остальных моделей выбора нет. Новые upstream-возможности не расширяют pinned-конфигурацию автоматически. |
 | DeepSeek | `off` выключает рассуждение; `low`, `high`, `max` задают его усилие. |
@@ -50,10 +50,16 @@ session-specific availability. Внешние/native-настройки неза
 «Описание этого уровня пока недоступно». Ручная `custom`-модель может задать свои описания.
 Подготовка runtime-справки не меняет сохранённый каталог.
 
+С 2026-12-12 подсказка `persistent` берётся из общего каталога RU/EN. Сервер отдаёт
+русский текст, интерфейс подставляет перевод на языке устройства. Если прежний сервер
+объявил уровень и отдал общую заглушку, интерфейс также показывает описание режима.
+Своя подсказка ручной модели остаётся дословной.
+
 Источники:
 
 - [OpenAI: Reasoning models](https://developers.openai.com/api/docs/guides/reasoning)
 - [OpenAI: ultra mode и multi-agent](https://developers.openai.com/api/docs/guides/latest-model)
+- [OpenAI: режим `persistent` в GPT‑6.3 Astra](https://openai.com/index/introducing-gpt-6-3-astra/#persistent-mode)
 - Встроенный каталог установленного Codex: `Maximum reasoning with automatic task delegation`.
 - [Claude: Effort](https://platform.claude.com/docs/en/build-with-claude/effort)
 - [Kimi Code: Model Configuration](https://www.kimi.com/code/docs/en/kimi-code/models.html)

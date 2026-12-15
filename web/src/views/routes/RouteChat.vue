@@ -30,7 +30,7 @@
             </optgroup>
           </ProviderModelSelect>
           <ChatEffortSlider v-if="current.model?.efforts?.length" :model-value="session.effort || ''"
-                            :levels="current.model.efforts" :hints="current.model.effortHints || {}"
+                            :levels="current.model.efforts" :hints="effortHints"
                             :disabled="running" @update:model-value="chat.setEffort(id, $event)" />
         </div>
         <UiTextarea v-model="message" :aria-label="t('core.routeAgentMessage')"
@@ -46,12 +46,13 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 
 import type { RouteEditorIssue } from '../../../../shared/pipeline/routesEditorContracts.ts';
+import { localizeProviderEffortHints } from '../../features/providers/providerLocale.ts';
 import { failureText } from '../../shared/apiClient.ts';
 import { isSelectableModelProvider } from '../../shared/providerModelSelect.ts';
 import { useChatStore } from '../../stores/chat.ts';
 import { useProvidersStore } from '../../stores/providers.ts';
 import {
-  UiButton, UiInlineMessage, UiLoadingState, UiPaneHeader, UiTextarea, t,
+  UiButton, UiInlineMessage, UiLoadingState, UiPaneHeader, UiTextarea, t, uiLocale,
 } from '../../ui';
 import ProviderModelSelect from '../../shared/ProviderModelSelect.vue';
 import ChatEffortSlider from '../chat/EffortSlider.vue';
@@ -77,6 +78,9 @@ const sending = ref(false);
 const feed = ref<HTMLElement | null>(null);
 const session = computed(() => chat.session(id.value));
 const current = computed(() => providers.modelOf(session.value?.modelRef || session.value?.model));
+const effortHints = computed(() =>
+  localizeProviderEffortHints(current.value.provider?.id, current.value.model, uiLocale),
+);
 const groups = computed(() => providers.providers.filter(isSelectableModelProvider)
   .map((provider) => ({ ...provider, models: providers.visibleModels(provider, current.value.id) }))
   .filter((provider) => provider.models.length));

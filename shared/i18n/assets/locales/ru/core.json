@@ -2154,6 +2154,7 @@
   "chatEffort": "эффорт",
   "chatUsilieRassuzhdeniyaModel": "Усилие рассуждения: {model}",
   "chatUsilieRassuzhdeniyaPoUmolchaniyu": "Усилие рассуждения: по умолчанию исполнителя",
+  "chatCodexPersistentEffortHint": "Длительная работа над одним запросом. Агент проверяет гипотезы и дорабатывает результат в несколько итераций.",
   "chatOpisanieEtogoUrovnyaPoka": "Описание этого уровня пока недоступно.",
   "chatNetSvyaziSServerom": "Нет связи с сервером — повторяю отправку…",
   "chatNeDostavlenoServerNe": "Не доставлено: сервер не подтвердил приём",

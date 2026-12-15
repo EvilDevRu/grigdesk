@@ -24,6 +24,7 @@ function uiFacadeStub(prefix) {
     ['UiSelectableRow', 'src/components/composites/UiSelectableRow.vue'],
     ['UiSkeleton', 'src/components/feedback/UiSkeleton.vue'],
     ['UiSpinner', 'src/components/primitives/UiSpinner.vue'],
+    ['UiSwitch', 'src/components/primitives/UiSwitch.vue'],
     ['UiTextarea', 'src/components/primitives/UiTextarea.vue'],
     ['UiToggleButton', 'src/components/composites/UiToggleButton.vue'],
     ['UiTooltip', 'src/components/overlays/UiTooltip.vue'],

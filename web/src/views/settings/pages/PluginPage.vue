@@ -394,7 +394,7 @@
                       {{ effort }}
                     </option>
                   </UiSelect>
-                  <p>{{ selectedModel(field.key)?.effortHints?.[modelValue(field.key)?.effort || ''] }}</p>
+                  <p>{{ effortHint(field.key) }}</p>
                 </template>
               </template>
               <UiNumberInput
@@ -537,6 +537,7 @@ import {
   isSelectableModelProvider, modelSelectValue as modelId,
 } from '../../../shared/providerModelSelect.ts';
 import { createPluginEditor } from '../../../features/settings/pluginEditor.ts';
+import { localizeProviderEffortHints } from '../../../features/providers/providerLocale.ts';
 import { pluginValueKey, type PluginStorePort } from '../../../features/settings/resources/plugins.ts';
 import {
   pluginFieldAddress, pluginSettingsTarget, systemPluginOfPage,
@@ -860,6 +861,13 @@ function selectedModel(key: string) {
 
 function efforts(key: string): string[] {
   return selectedModel(key)?.efforts ?? [];
+}
+
+function effortHint(key: string): string | undefined {
+  const value = modelValue(key);
+  const hints = localizeProviderEffortHints(value?.provider, selectedModel(key), uiLocale);
+
+  return hints[value?.effort || ''];
 }
 
 function lostEffort(key: string): string {

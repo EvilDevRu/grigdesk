@@ -290,7 +290,7 @@
 - [Каталог Codex из App Server и защита от кратковременного исчезновения моделей](codex-model-catalog.md)
 - [Эффорты обнаруживаются динамически](reasoning-effort-discovery.md)
 - [Codex: глубина xhigh и max, автоматическое делегирование ultra](codex-effort-modes.md)
-- [Краткие подсказки усилия каждого исполнителя в чате и настройках](effort-hints.md)
+- [Подсказки усилия в чате и настройках, включая `persistent` Codex на русском и английском](effort-hints.md)
 - [Пустой и выбранный уровни эффорта: оформление зависит только от текущего выбора](effort-slider-states.md)
 - [Claude: ступень ultracode запрашивает workflow; discovery, модельный допуск и ограничения](claude-ultracode.md)
 - [MCP-серверы исполнителя — блок в той же плашке](mcp-server-controls.md)

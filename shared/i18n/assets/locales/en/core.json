@@ -2134,6 +2134,7 @@
   "chatEffort": "effort",
   "chatUsilieRassuzhdeniyaModel": "Reasoning effort: {model}",
   "chatUsilieRassuzhdeniyaPoUmolchaniyu": "Reasoning effort: executor default",
+  "chatCodexPersistentEffortHint": "Extended work on one request. The agent tests hypotheses and refines the result over several iterations.",
   "chatOpisanieEtogoUrovnyaPoka": "A description of this level is not available yet.",
   "chatNetSvyaziSServerom": "No connection to the server — retrying send…",
   "chatNeDostavlenoServerNe": "Not delivered: the server did not acknowledge",

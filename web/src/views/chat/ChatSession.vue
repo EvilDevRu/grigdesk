@@ -225,7 +225,7 @@
             <div v-if="effortLevels.length" class="session-option effort-option">
               <span class="option-label">{{ t('core.chatOptionEffort') }}</span>
               <EffortSlider :model-value="effortValue" :levels="effortLevels"
-                            :hints="currentModel?.effortHints || {}"
+                            :hints="effortHints"
                             :expanded="phoneLayout" allow-default
                             :default-label="t('core.chatEffortDefaultShort')"
                             :disabled="frozen || effortLocked"
@@ -913,6 +913,7 @@ import ChatStatusBar from './ChatStatusBar.vue';
 import { messageDeliveryMark } from './messageDeliveryMark.ts';
 import { chatStatus } from './chatStatus.ts';
 import { providerUsageSummary } from '../../features/providers/providerUsageSummary.ts';
+import { localizeProviderEffortHints } from '../../features/providers/providerLocale.ts';
 import { providerUsageFreshness } from '../../../../shared/chat/providerUsageFreshness.ts';
 import ChatQuestion from './ChatQuestion.vue';
 import ChatPermission from './ChatPermission.vue';
@@ -1205,6 +1206,9 @@ const effortValue = computed(() => sess.value?.effort || '');
 const currentModel = computed(() => current.value.model);
 
 const allEffortLevels = computed(() => currentModel.value?.efforts || []);
+const effortHints = computed(() =>
+  localizeProviderEffortHints(current.value.provider?.id, currentModel.value, uiLocale),
+);
 const reasoningOff = computed(() => reasoningOffEffort(currentModel.value));
 const effortLevels = computed(() => reasoningDepthEfforts(currentModel.value));
 const reasoningActive = computed(() => Boolean(reasoningOff.value)
