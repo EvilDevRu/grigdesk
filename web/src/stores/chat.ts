@@ -27,7 +27,8 @@ import {
   decodeChatEnvelope, decodeChatEvent, decodeWorkdirPreview, decodeInTurnReceipt, decodeInTurnPage,
 } from '../shared/chatContracts.ts';
 import type {
-  ChatAttachment, ChatEnvelope, ChatListRow, ChatMessage, ChatRecord, ChatRequest, ChatResult,
+  ChatAttachment, ChatEnvelope, ChatListRow, ChatMessage, ChatProjectActivity, ChatRecord, ChatRequest,
+  ChatResult,
   ChatRunEvent, ChatSession, ChatStep, ChatState, ChatStoreData, ChatLoadError, ContextCache, SpeechSnapshot,
   WorkdirCandidate, WorkdirPreview, WorkdirProposal,
 } from '../shared/chatContracts.ts';
@@ -187,6 +188,40 @@ function serverCatalogScope([, query, filters]: CatalogScope): boolean {
  */
 function compareCatalogRows(a: CatalogOrder, b: CatalogOrder): number {
   return Number(b.waiting) - Number(a.waiting) || b.ts - a.ts || a.id.localeCompare(b.id);
+}
+
+/**
+ * Собираем признаки непрочитанного и ожидания независимо от выбранного проекта и поиска.
+ * Для связанной задачи ждём подтверждённую метку, прежде чем отмечать конкретный проект.
+ */
+function collectProjectActivity(
+  sessions: Map<string, ChatSession>,
+  waiting: Set<string>,
+  heads: Map<string, ChatSession>,
+  cards: Map<string, CatalogCard>,
+): Map<string, ChatProjectActivity> {
+  const activity = new Map<string, ChatProjectActivity>();
+
+  for (const session of sessions.values()) {
+    const pending = waiting.has(session.id);
+
+    if ((!pending && !session.unread) || session.purpose === 'route-editor') {
+      continue;
+    }
+
+    const card = cards.get(session.id);
+    const project = card ? card.project : catalogProject(session, heads.get(session.id));
+
+    for (const key of project === undefined ? [''] : ['', project ?? '@none']) {
+      const status = activity.get(key) ?? { unread: false, waiting: false };
+
+      status.unread ||= !!session.unread;
+      status.waiting ||= pending;
+      activity.set(key, status);
+    }
+  }
+
+  return activity;
 }
 
 /**
@@ -388,6 +423,7 @@ let needSnapshot = false;
 interface ChatLoadRuntime {
   pageUsage?: Map<string, boolean>;
   pageJobs: Map<string, Promise<void>>;
+  projectUnreadJob?: Promise<void>;
   searchRefreshJob: Promise<void> | null;
 
   searchRefreshPending: boolean;
@@ -415,6 +451,7 @@ interface ChatLoadRuntime {
   viewport: Map<string, boolean>;
   baseKeys: Map<string, string[]>;
   applyingPage: boolean;
+  loadingRuns?: Map<string, ChatRunEvent>;
   catalogEpoch: number;
   catalogWrites: number;
   retiredSummaries: Set<string>;
@@ -1668,14 +1705,20 @@ export const useChatStore = defineStore('chat', {
           || tr('core.chatId', { id: sess.taskId }) : tr('core.chatNovyyChat');
       };
     },
-    // Непрочитанные: агент ответил, а мы на этот чат ещё не смотрели. Считаем и архивные —
-    // чат могли закрыть, пока агент думал, и ответ приехал уже в архив.
+    knownUnreadCount(): number {
+      const unread = (chat: ChatSession) => chat.unread && chat.purpose !== 'route-editor';
+
+      return this.sessions.filter(unread).length + this.archived.filter(unread).length;
+    },
+    /**
+     * Ответ мог прийти после архивирования чата, поэтому сводка включает обе области.
+     * До подтверждения сервера применяем к сводке локальные отметки прочтения.
+     */
     unreadCount(): number {
       void this.catalogMutationVersion;
 
       if (!this.pagingEnabled) {
-        return this.sessions.filter((chat) => chat.unread && chat.purpose !== 'route-editor').length
-          + this.archived.filter((chat) => chat.unread && chat.purpose !== 'route-editor').length;
+        return this.knownUnreadCount;
       }
 
       let count = this.catalogSummary.unread;
@@ -1727,6 +1770,16 @@ export const useChatStore = defineStore('chat', {
     // Агент стоит и ждёт человека: без ответа ход не двинется. Это сильнее «непрочитанного»
     // (там просто не смотрели), поэтому считается и показывается отдельно.
     waitingChats: (s) => new Set(Object.values(s.pending).map((p) => p.chatKey || '')),
+    activeProjectActivity(): Map<string, ChatProjectActivity> {
+      const { heads, catalogCards } = chatLoadRuntimeFor(this);
+
+      return collectProjectActivity(this._sessionsById, this.waitingChats, heads, catalogCards);
+    },
+    archivedProjectActivity(): Map<string, ChatProjectActivity> {
+      const { heads, catalogCards } = chatLoadRuntimeFor(this);
+
+      return collectProjectActivity(this._archivedById, this.waitingChats, heads, catalogCards);
+    },
     // Сколько чатов ждут меня — цифра для чипа в навигации и на кнопке чата.
     waitingCount(): number {
       return [...this.waitingChats].filter((id) => this.session(id)?.purpose !== 'route-editor').length;
@@ -1968,6 +2021,70 @@ export const useChatStore = defineStore('chat', {
       if (!page.loaded || stale || activeFilters.fresh) {
         await this.loadChatPage(query, archived, page.loaded, activeFilters);
       }
+
+    },
+    /**
+     * Если часть непрочитанных чатов вне загруженных страниц, добираем только их шапки.
+     * Курсоры фонового чтения принадлежат индикатору и не меняют глубину пользовательской выдачи.
+     */
+    async ensureProjectUnread(): Promise<void> {
+      const runtime = chatLoadRuntimeFor(this);
+
+      if (runtime.projectUnreadJob) {
+        return runtime.projectUnreadJob;
+      }
+
+      const filterEpoch = runtime.filtersEpoch;
+      const current = () => this.loaded && this.filtersProtocol === 1 && this.projectFiltersProtocol === 1
+        && !runtime.disposed && filterEpoch === runtime.filtersEpoch;
+      const missing = () => current() && this.knownUnreadCount < this.unreadCount;
+      const controller = new AbortController();
+
+      runtime.resyncControllers.add(controller);
+
+      const job = Promise.resolve().then(async () => {
+        for (const archived of [false, true]) {
+          const query = new URLSearchParams({
+            page: '1',
+            archived: archived ? '1' : '0',
+            unread: '1',
+          });
+
+          while (missing()) {
+            const epochs = new Map(runtime.epochs);
+            const data = decodeChatPage(await api.get(`/api/chat/store/list?${query}`, {
+              signal: controller.signal,
+              retry: false,
+              idleTimeoutMs: 30000,
+            }));
+
+            if (!current() || data.projectFiltersProtocol !== 1 || data.filtersProtocol !== 1) {
+              return;
+            }
+
+            this._applyPageHeads([...data.sessions, ...data.archived].filter((head) => (
+              !this.session(head.id) && epochs.get(head.id) === runtime.epochs.get(head.id)
+            )));
+
+            const cursor = data.page.nextCursor;
+
+            if (!cursor || cursor === query.get('cursor')) {
+              break;
+            }
+
+            query.set('cursor', cursor);
+          }
+        }
+      }).catch(() => {
+        // Точки известных чатов остаются видимы. Следующая сводка или reconnect повторит чтение.
+      }).finally(() => {
+        runtime.resyncControllers.delete(controller);
+        delete runtime.projectUnreadJob;
+      });
+
+      runtime.projectUnreadJob = job;
+
+      return job;
     },
     /**
      * Следующая порция объединяется по scope, не скрывая уже показанные карточки.
@@ -6010,6 +6127,12 @@ export const useChatStore = defineStore('chat', {
           const current = this.runtimeRuns[d.chatKey];
           const inTurn = this.inTurnRuns[d.chatKey];
 
+          // Пока приходит карточка, снимок active ещё не стал текущим запуском.
+          // Убираем из него только завершённый ход, сохраняя возможный следующий.
+          if (d.runId && runtime.loadingRuns?.get(d.chatKey)?.runId === d.runId) {
+            runtime.loadingRuns.delete(d.chatKey);
+          }
+
           // Отказ подготовки имеет turnId, но ещё не имеет runId. Прежний запуск может
           // всё ещё забирать итог: сначала ждём pending, затем сверяем работу с сервером,
           // чтобы не оставить «работает» и не погасить уже начавшийся следующий ход.
@@ -6114,6 +6237,10 @@ export const useChatStore = defineStore('chat', {
     _addPending(req: ChatRequest) {
       this.pending[req.pid] = req;
 
+      if (req.chatKey && !this.session(req.chatKey)) {
+        void this._loadActivityHeads([req.chatKey]);
+      }
+
       if (this._visible(req.chatKey)) {
         return;
       }
@@ -6184,6 +6311,44 @@ export const useChatStore = defineStore('chat', {
       }
 
       this.pending = fresh;
+      await this._loadActivityHeads(this.waitingChats);
+    },
+    /**
+     * Живые ходы и запросы могут относиться к чатам за пределами первой страницы.
+     * Запрашиваем только недостающие шапки, не меняя выдачу, курсоры и открытые ленты.
+     */
+    async _loadActivityHeads(ids: Iterable<string>) {
+      if (this.projectFiltersProtocol !== 1) {
+        return;
+      }
+
+      const runtime = chatLoadRuntimeFor(this);
+      const missing = [...ids].filter((id) => id && !this.session(id));
+
+      for (let offset = 0; offset < missing.length && !runtime.disposed; offset += CHAT_PAGE_SIZE) {
+        const batch = missing.slice(offset, offset + CHAT_PAGE_SIZE);
+        const epochs = new Map(batch.map((id) => [id, runtime.epochs.get(id)]));
+        let data;
+
+        try {
+          data = decodeChatList(await api.post('/api/chat/store/changes', {
+            known: Object.fromEntries(batch.map((id) => [id, ''])),
+            onlyKnown: true,
+          }, { retry: false, signal: runtime.controller?.signal }), true);
+        } catch {
+          // Отказ чтения шапок не должен мешать сверке известных ходов.
+          return;
+        }
+
+        if (runtime.disposed || this.projectFiltersProtocol !== 1) {
+          return;
+        }
+
+        this._applyPageHeads([...data.sessions, ...data.archived].filter((head) => (
+          epochs.has(head.id) && epochs.get(head.id) === runtime.epochs.get(head.id)
+          && !this.session(head.id) && head.purpose !== 'route-editor'
+        )));
+      }
     },
     /**
      * SSE и сверка active восстанавливают одинаковые метрики живого запуска.
@@ -6247,6 +6412,23 @@ export const useChatStore = defineStore('chat', {
       }
 
       if (request !== this.activeRequest) {
+        return;
+      }
+
+      const runtime = chatLoadRuntimeFor(this);
+      const byKey = new Map((active || []).map((a) => [a.chatKey, a]));
+
+      runtime.loadingRuns = byKey;
+
+      try {
+        await this._loadActivityHeads(byKey.keys());
+      } finally {
+        if (runtime.loadingRuns === byKey) {
+          delete runtime.loadingRuns;
+        }
+      }
+
+      if (request !== this.activeRequest || runtime.disposed) {
         return;
       }
 

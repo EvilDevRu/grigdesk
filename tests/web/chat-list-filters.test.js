@@ -757,6 +757,96 @@ test('PROJECT-STORE-SCOPE: проект получает отдельную ст
   assert.notEqual(chat.pageFor('', false, filters), chat.pageFor('', false));
 });
 
+test('PROJECT-STORE-ACTIVITY: ожидание и непрочитанное за пределами открытой страницы', async (t) => {
+  const workdir = {
+    kind: 'project',
+    projectId: 'alpha',
+    repoKey: null,
+  };
+  const records = Array.from({ length: 43 }, (_, index) => sampleChat(`live-${index}`, {
+    updatedAt: 2000 - index,
+    workdir,
+    unread: index === 42,
+  }));
+  const world = await serverWorld(t, [
+    ...records,
+    sampleChat('archived', { archived: true, closedAt: 1500 }),
+    sampleChat('archived-unread', { archived: true, closedAt: 1200, unread: true }),
+  ]);
+  const network = windowApi(world.app);
+  const get = network.api.get;
+
+  network.api.get = (url, options) => {
+    if (url === '/api/chat/active') {
+      return { active: [{ chatKey: 'live-40', source: 'background' }, { chatKey: 'live-41' }] };
+    }
+
+    if (url.startsWith('/api/chat/waiting')) {
+      return { waiting: [{ pid: 'ask', chatKey: 'live-41' }, { pid: 'approve', chatKey: 'archived' }] };
+    }
+
+    return get(url, options);
+  };
+
+  const { chat, sse } = await world.open(network);
+  const page = chat.pageFor('', false);
+
+  assert.deepEqual(chat.activeProjectActivity.get('alpha'), { unread: false, waiting: true });
+  assert.deepEqual(chat.archivedProjectActivity.get('@none'), { unread: false, waiting: true });
+
+  await chat.ensureProjectUnread();
+
+  assert.deepEqual(chat.activeProjectActivity.get('alpha'), { unread: true, waiting: true });
+  assert.deepEqual(chat.archivedProjectActivity.get('@none'), { unread: true, waiting: true });
+  assert.equal(chat.list('', false).length, 40);
+  assert.equal(page.hasMore, true);
+  assert.deepEqual(page.overlayIds, []);
+  assert.equal(network.calls.some(({ url }) => url.startsWith('/api/chat/store/chat/')), false);
+
+  await chat.loadChatPage('', false);
+  assert.equal(chat.list('', false).length, 43);
+  assert.deepEqual(chat.activeProjectActivity.get(''), { unread: true, waiting: true });
+
+  sse('chat-permission-done', { pid: 'ask' });
+  assert.deepEqual(chat.activeProjectActivity.get('alpha'), { unread: true, waiting: false });
+  network.api.get = get;
+  await chat._loadWaiting();
+  assert.deepEqual(chat.archivedProjectActivity.get('@none'), { unread: true, waiting: false });
+});
+
+test('PROJECT-STORE-ACTIVITY-RACE: ответ до загрузки шапки гасит точку ожидания', async (t) => {
+  const { network, chat, sse } = await filterWorld(t, [
+    sampleChat('hidden', { archived: true, closedAt: 100 }),
+  ]);
+  const post = network.api.post;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const request = {
+    chatKey: 'hidden',
+    pid: 'question',
+  };
+
+  network.api.get = async () => ({ waiting: [request] });
+  network.api.post = async (url, body) => {
+    const response = await post(url, body);
+
+    if (url === '/api/chat/store/changes' && Object.hasOwn(body.known, 'hidden')) {
+      started.resolve();
+      await release.promise;
+    }
+
+    return response;
+  };
+
+  const loading = chat._loadWaiting();
+
+  await started.promise;
+  sse('chat-permission-done', request);
+  release.resolve();
+  await loading;
+  assert.equal(chat.archivedProjectActivity.size, 0);
+});
+
 test('PROJECT-STORE-ISOLATION: выбор project не меняет открытый чат и его папку', async (t) => {
   const { chat } = await filterWorld(t, [
     sampleChat('selected', { workdir: {

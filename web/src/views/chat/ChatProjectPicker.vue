@@ -5,15 +5,19 @@
     <template v-if="compact">
       <UiSelect ref="selectField" :model-value="modelValue" :aria-label="selectLabel" :icon-only="iconOnly"
         :disabled="disabled" searchable @update:model-value="emit('select', String($event ?? ''))">
-        <option value="">{{ t('core.chatProjectAll') }}</option>
-        <option value="@none">{{ t('core.chatProjectNone') }}</option>
-        <option v-for="item in items" :key="item.id" :value="item.id">
+        <option v-for="item in choices" :key="item.id" :value="item.id" :data-description="item.description">
           {{ item.title }}
         </option>
-        <template v-if="iconOnly" #value-leading>
-          <ProjectIcon v-if="modelValue === ''" name="chatList" class="project-mode-icon" />
-          <ProjectIcon v-else-if="modelValue === '@none'" name="folder" class="project-mode-icon" />
-          <ProjectAvatar v-else :id="modelValue" :title="projectLabel" :icon="selectedProject?.icon" compact />
+        <template v-if="iconOnly || selectedProject?.activity" #value-leading>
+          <span class="project-value">
+            <template v-if="iconOnly">
+              <ProjectIcon v-if="modelValue === ''" name="chatList" class="project-mode-icon" />
+              <ProjectIcon v-else-if="modelValue === '@none'" name="folder" class="project-mode-icon" />
+              <ProjectAvatar v-else :id="modelValue" :title="selectedProject?.title ?? modelValue"
+                :icon="selectedProject?.icon" compact />
+            </template>
+            <ChatProjectStatusDot :activity="selectedProject?.activity" :inline="!iconOnly" />
+          </span>
         </template>
         <template v-if="iconOnly" #option-leading="{ option }">
           <ProjectIcon v-if="option.value === ''" name="chatList" class="project-mode-icon" />
@@ -32,21 +36,19 @@
         :disabled="disabled" @click="emit('create')" />
     </template>
     <template v-else>
-      <UiIconButton data-context="chat-project-rail-item" data-chat-project=""
-        :label="t('core.chatProjectAll')" :pressed="modelValue === ''" :disabled="disabled"
-        v-tooltip="t('core.chatProjectAll')" @click="emit('select', '')">
-        <ProjectIcon name="chatList" />
-      </UiIconButton>
-      <UiIconButton data-context="chat-project-rail-item" data-chat-project="@none"
-        :label="t('core.chatProjectNone')" :pressed="modelValue === '@none'" :disabled="disabled"
-        v-tooltip="t('core.chatProjectNone')" @click="emit('select', '@none')">
-        <span aria-hidden="true">—</span>
+      <UiIconButton v-for="item in modes" :key="item.id" data-context="chat-project-rail-item"
+        :data-chat-project="item.id" :label="item.label" :pressed="modelValue === item.id"
+        :disabled="disabled" v-tooltip="item.label" @click="emit('select', item.id)">
+        <ProjectIcon v-if="item.id === ''" name="chatList" />
+        <span v-else aria-hidden="true">—</span>
+        <ChatProjectStatusDot :activity="item.activity" />
       </UiIconButton>
       <div class="project-rail-scroll" data-ui-rail-scroll>
-        <UiIconButton v-for="item in items" :key="item.id" data-context="chat-project-rail-item"
-          :data-chat-project="item.id" :label="item.title" :pressed="modelValue === item.id"
-          :disabled="disabled" v-tooltip="item.title" @click="emit('select', item.id)">
+        <UiIconButton v-for="item in projects" :key="item.id" data-context="chat-project-rail-item"
+          :data-chat-project="item.id" :label="item.label" :pressed="modelValue === item.id"
+          :disabled="disabled" v-tooltip="item.label" @click="emit('select', item.id)">
           <ProjectAvatar :id="item.id" :title="item.title" :icon="item.icon" />
+          <ChatProjectStatusDot :activity="item.activity" />
         </UiIconButton>
       </div>
       <UiCreateButton data-chat-project-create :label="t('core.projectNovyyProekt')"
@@ -59,6 +61,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { UiButton, UiCreateButton, UiIconButton, UiSelect, vTooltip, t } from '../../ui.ts';
 import type { UiFieldHandle } from '../../ui.ts';
+import type { ChatProjectActivity } from '../../shared/chatContracts.ts';
+import ChatProjectStatusDot from './ChatProjectStatusDot.vue';
 import ProjectAvatar from '../projects/ProjectAvatar.vue';
 import ProjectIcon from '../projects/ProjectIcon.vue';
 import type { ProjectSummary } from '../../../../shared/runtime/projectsContracts.ts';
@@ -66,6 +70,7 @@ import type { ProjectSummary } from '../../../../shared/runtime/projectsContract
 const props = defineProps<{
   modelValue: string;
   items: ProjectSummary[];
+  activity: ReadonlyMap<string, ChatProjectActivity>;
   compact?: boolean;
   disabled?: boolean;
 }>();
@@ -78,21 +83,37 @@ const phone = props.compact && document.documentElement.hasAttribute('data-ui-an
   : undefined;
 const iconOnly = ref(phone?.matches ?? false);
 
-const projectById = computed(() => new Map(props.items.map((item) => [item.id, item])));
+/**
+ * В списке и поиске оставляем название проекта. Подсказка и доступное имя
+ * сообщают о непрочитанном и ожидающем запросе независимо от цвета точки.
+ */
+function projectChoice({ id, title, icon }: Pick<ProjectSummary, 'id' | 'title' | 'icon'>) {
+  const activity = props.activity?.get(id);
+  const description = [
+    activity?.waiting && t('core.chatFilterWaiting'),
+    activity?.unread && t('core.chatFilterUnread'),
+  ].filter(Boolean).join(' · ');
+
+  return {
+    id,
+    title,
+    icon,
+    activity,
+    description,
+    label: description ? `${title} · ${description}` : title,
+  };
+}
+
+const modes = computed(() => [
+  projectChoice({ id: '', title: t('core.chatProjectAll') }),
+  projectChoice({ id: '@none', title: t('core.chatProjectNone') }),
+]);
+const projects = computed(() => props.items.map(projectChoice));
+const choices = computed(() => [...modes.value, ...projects.value]);
+const projectById = computed(() => new Map(choices.value.map((item) => [item.id, item])));
 const selectedProject = computed(() => projectById.value.get(props.modelValue));
-const projectLabel = computed(() => {
-  if (props.modelValue === '') {
-    return t('core.chatProjectAll');
-  }
-
-  if (props.modelValue === '@none') {
-    return t('core.chatProjectNone');
-  }
-
-  return selectedProject.value?.title ?? props.modelValue;
-});
-const selectLabel = computed(() => iconOnly.value
-  ? `${t('core.chatProjectChoose')}: ${projectLabel.value}`
+const selectLabel = computed(() => iconOnly.value || selectedProject.value?.activity
+  ? `${t('core.chatProjectChoose')}: ${selectedProject.value?.label ?? props.modelValue}`
   : t('core.chatProjectChoose'));
 
 function updatePhoneLayout(event: MediaQueryListEvent): void {
@@ -165,6 +186,8 @@ onUnmounted(() => phone?.removeEventListener('change', updatePhoneLayout));
 }
 
 .project-compact[data-icon-only] { flex: none; }
+.project-value { position: relative; display: inline-flex; }
+.project-compact[data-icon-only] .project-value { padding: 7px; }
 .project-mode-icon { width: 20px; height: 20px; }
 
 @media (max-width: 899px), (max-width: 1024px) and (max-height: 600px) {

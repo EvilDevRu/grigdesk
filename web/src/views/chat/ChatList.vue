@@ -5,6 +5,7 @@
     <ChatProjectPicker
       v-if="projectAvailable"
       :items="projectItems"
+      :activity="projectActivity"
       :model-value="selectedProject"
       :disabled="!projectsReady"
       @select="selectProject"
@@ -31,6 +32,7 @@
           <ChatProjectPicker
             v-if="projectAvailable"
             :items="projectItems"
+            :activity="projectActivity"
             :model-value="selectedProject"
             :disabled="!projectsReady"
             compact
@@ -453,6 +455,7 @@ import type { UiFieldHandle } from '../../ui.ts';
 import type { ChatSleepingSession } from '../../../../shared/chat/chatBackgroundTasks.ts';
 
 import { onUnmounted, computed, nextTick, ref, watch } from 'vue';
+import { useSse } from '../../composables/useSse.ts';
 import { captureChatScrollAnchor } from '../../shared/chatScrollAnchor.ts';
 import { useChatStore } from '../../stores/chat.ts';
 import { useProvidersStore } from '../../stores/providers.ts';
@@ -485,6 +488,7 @@ type ListRow = ChatListRow & {
 defineProps<{ selectedId?: string | null }>();
 
 const chat = useChatStore();
+const { connected } = useSse();
 // open — «чат выбран, покажи его». Нужен мобильной раскладке, где список и чат делят одну
 // колонку: следить за activeId там мало — повторный тык по уже активному чату его не меняет.
 const emit = defineEmits(['open', 'open-project']);
@@ -540,6 +544,18 @@ function restoreFilters(): ChatListFilters {
 const filters = ref<ChatListFilters>({ ...EMPTY_CHAT_FILTERS });
 
 const projectAvailable = computed(() => chat.pagingEnabled && chat.projectFiltersProtocol === 1);
+const projectActivity = computed(() => showArchived.value
+  ? chat.archivedProjectActivity : chat.activeProjectActivity);
+const missingProjectUnread = computed(() => projectAvailable.value && filtersAvailable.value && chat.loaded
+  && chat.unreadCount > chat.knownUnreadCount);
+
+watch([missingProjectUnread, () => connected.value, () => chat.catalogSummary?.sequence],
+  ([missing, online]) => {
+    if (missing && online) {
+      void chat.ensureProjectUnread();
+    }
+  }, { immediate: true });
+
 const { projects, projectItems, selectedProject, selectProject, retryProjects, ready: projectsReady }
   = useChatProjectFilter(projectAvailable);
 const projectById = computed(() => new Map(projectItems.value.map((item) => [item.id, item])));

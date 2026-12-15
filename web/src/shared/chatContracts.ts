@@ -167,6 +167,11 @@ export interface ChatStep extends Record<string, unknown> {
   changes?: ChatChange[];
 }
 
+export interface ChatProjectActivity {
+  unread: boolean;
+  waiting: boolean;
+}
+
 export interface ChatListRow {
   catalogProjectId?: string | null;
   id: string;

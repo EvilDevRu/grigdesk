@@ -199,6 +199,8 @@ async function fixture(t, initial = {}, liveChat = null, storedProject = null, c
     pagingEnabled: true,
     filtersProtocol: 1,
     projectFiltersProtocol: 1,
+    activeProjectActivity: new Map(),
+    archivedProjectActivity: new Map(),
     archived: rows.filter((row) => row.archived),
     search: {
       query: '',
@@ -836,6 +838,96 @@ test('PROJECT-UI-SELECT: полоса выбирает проект, откры�
 
   assert.equal(calls.search.at(-1)[2].project ?? '', '');
   assert.equal(all.attributes('aria-pressed'), 'true');
+});
+
+test('PROJECT-UI-ACTIVITY: ожидание перекрывает непрочитанное, прочтение гасит точку', async (t) => {
+  const workdir = {
+    kind: 'project',
+    projectId: 'alpha',
+    repoKey: null,
+  };
+  const world = await serverWorld(t, [
+    ...Array.from({ length: 40 }, (_, index) => sampleChat(`filler-${index}`)),
+    sampleChat('first', { workdir, unread: true, updatedAt: 1 }),
+    sampleChat('second', { workdir }),
+  ]);
+  const { chat, sse } = await world.open();
+
+  assert.equal(chat.session('first'), null);
+
+  const { wrapper } = await fixture(t, {}, chat, 'beta');
+  const alpha = wrapper.get('[data-chat-project="alpha"]');
+  const all = wrapper.get('[data-chat-project=""]');
+  const option = wrapper.get('[data-chat-project-picker="compact"] option[value="alpha"]');
+
+  await waitFor(() => alpha.find('[data-activity="unread"]').exists(), {
+    what: 'список показывает непрочитанный чат за пределами первой страницы',
+  });
+
+  assert.equal(alpha.get('[data-activity="unread"]').text(), '');
+  assert.equal(all.get('[data-activity="unread"]').text(), '');
+  sse('chat-turn-start', { chatKey: 'first' });
+  sse('chat-turn-start', { chatKey: 'second', compact: true });
+  await drain();
+
+  assert.equal(alpha.get('[data-activity]').attributes('data-activity'), 'unread');
+  assert.equal(wrapper.get('[data-chat-project="beta"]').attributes('aria-pressed'), 'true');
+  assert.equal(wrapper.find('[data-chat-id="first"]').exists(), false);
+
+  sse('chat-question', {
+    chatKey: 'first',
+    pid: 'q',
+    questions: [{ question: 'Продолжить?' }],
+  });
+  sse('chat-permission', {
+    chatKey: 'first',
+    pid: 'p',
+    tool: 'Read',
+  });
+  await drain();
+
+  assert.equal(alpha.get('[data-activity="waiting"]').text(), '');
+  assert.equal(alpha.attributes('aria-label'), 'Альфа · Ждут ответа · Непрочитанные');
+  assert.equal(option.attributes('data-description'), 'Ждут ответа · Непрочитанные');
+  assert.equal(all.get('[data-activity="waiting"]').text(), '');
+
+  sse('chat-permission-done', { pid: 'q' });
+  await drain();
+  assert.equal(alpha.get('[data-activity]').attributes('data-activity'), 'waiting');
+
+  sse('chat-permission-done', { pid: 'p' });
+  await drain();
+  assert.equal(alpha.get('[data-activity]').attributes('data-activity'), 'unread');
+
+  t.mock.method(chat, '_visible', () => true);
+  chat.markRead('first');
+  await drain();
+
+  assert.equal(wrapper.find('[data-activity]').exists(), false);
+  assert.equal(alpha.attributes('aria-label'), 'Альфа');
+});
+
+test('PROJECT-UI-ACTIVITY-SCOPE: компактный выбор, язык и отдельная отметка архива', async (t) => {
+  const { wrapper } = await fixture(t, {
+    activeProjectActivity: new Map([['@none', { waiting: false, unread: true }]]),
+    archivedProjectActivity: new Map([['alpha', { waiting: true, unread: false }]]),
+  });
+  const none = wrapper.get('[data-chat-project="@none"]');
+  const alpha = wrapper.get('[data-chat-project="alpha"]');
+
+  assert.equal(none.get('[data-activity="unread"]').text(), '');
+  assert.equal(none.attributes('aria-label'), 'Без проекта · Непрочитанные');
+  assert.equal(alpha.find('[data-activity]').exists(), false);
+  await none.trigger('click');
+  await drain();
+  assert.equal(wrapper.get('.project-compact [data-activity]').attributes('data-activity'), 'unread');
+
+  locale.setUiLocale('en');
+  await wrapper.get('[data-option-value="archived"]').trigger('click');
+  await drain();
+  assert.equal(none.find('[data-activity]').exists(), false);
+  assert.equal(alpha.get('[data-activity="waiting"]').text(), '');
+  assert.equal(alpha.attributes('aria-label'), 'Альфа · Awaiting reply');
 });
 
 test('PROJECT-UI-CREATE-PLUS: плюс полосы и компактной шапки открывает модалку создания', async (t) => {
