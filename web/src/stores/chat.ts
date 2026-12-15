@@ -1,5 +1,5 @@
 import {
-  chatFiltersQuery, chatPageKey, EMPTY_CHAT_FILTERS, hasChatFilters, normalizeChatFilters,
+  CHAT_PAGE_SIZE, chatFiltersQuery, chatPageKey, EMPTY_CHAT_FILTERS, hasChatFilters, normalizeChatFilters,
 } from '../../../shared/chat/chatPaging.ts';
 
 import type { ChatListFilters } from '../../../shared/chat/chatPaging.ts';
@@ -127,6 +127,66 @@ function indexChats(sessions: ChatSession[]): Map<string, ChatSession> {
   }
 
   return index;
+}
+
+/**
+ * Строка и индикатор берут проект из одной шапки, включая явное отсутствие привязки.
+ * Рабочая папка подсказывает проект только до получения серверной метки.
+ */
+function catalogProject(session: ChatSession, head?: ChatSession): string | null {
+  if (head && Object.hasOwn(head, 'catalogProjectId')) {
+    return head.catalogProjectId ?? null;
+  }
+
+  return session.workdir?.kind === 'project' ? session.workdir.projectId : null;
+}
+
+type CatalogScope = [archived: boolean, query: string, filters?: ChatListFilters];
+
+interface CatalogOrder {
+  id: string;
+  ts: number;
+  waiting: boolean;
+}
+
+interface CatalogCard {
+  id: string;
+  archived: boolean;
+  project: string | null | undefined;
+  ts: number;
+  title: string;
+  model: string;
+  task: string;
+  unread: boolean;
+  reply: string;
+}
+
+/**
+ * Кандидат проекта следует подтверждённой метке задачи или явной папке свободного чата.
+ * Архив и проект проверяются даже для выдачи, совпадения которой определяет сервер.
+ */
+function matchesCatalogScope(card: CatalogCard, scope: CatalogScope): boolean {
+  const [archived, , filters] = scope;
+  const project = filters?.project;
+
+  return card.archived === archived
+    && (!project || card.project !== undefined && (card.project ?? '@none') === project);
+}
+
+/**
+ * Проект без дополнительных условий обслуживается теми же головами, что общий список.
+ * Остальные выборки используют серверное решение о совпадении.
+ */
+function serverCatalogScope([, query, filters]: CatalogScope): boolean {
+  return !!query || !!filters && hasChatFilters({ ...filters, project: undefined });
+}
+
+/**
+ * Повторяем сравнение серверной страницы, включая стабильный порядок равных дат.
+ * Ожидание учитывается и при проверке границы загруженной выдачи.
+ */
+function compareCatalogRows(a: CatalogOrder, b: CatalogOrder): number {
+  return Number(b.waiting) - Number(a.waiting) || b.ts - a.ts || a.id.localeCompare(b.id);
 }
 
 /**
@@ -332,6 +392,14 @@ interface ChatLoadRuntime {
 
   searchRefreshPending: boolean;
   pageEpochs: Map<string, number>;
+  stalePages: Set<string>;
+  catalogCards: Map<string, CatalogCard>;
+  cardVersions: Map<string, number>;
+  optimisticCards: Set<string>;
+  pageTails: Map<string, CatalogOrder>;
+  deferredPageIds: Map<string, Set<string>>;
+  reconcilingCatalog: boolean;
+  pageVersions: Map<string, number>;
   filtersEpoch: number;
   rebuildingPages?: Set<string>;
   pullQueue: Map<string, {
@@ -358,6 +426,7 @@ interface ChatLoadRuntime {
     confirmed: boolean;
   }>;
   summaryJob: { epoch: number; promise: Promise<void> } | null;
+  summaryPending: boolean;
   heads: Map<string, ChatSession>;
   versions: Map<string, string>;
   headOnly: Set<string>;
@@ -425,6 +494,14 @@ function chatLoadRuntimeFor(store: object): ChatLoadRuntime {
     searchRefreshJob: null,
     searchRefreshPending: false,
     pageEpochs: new Map(),
+    stalePages: new Set(),
+    catalogCards: shallowReactive(new Map<string, CatalogCard>()),
+    cardVersions: new Map(),
+    optimisticCards: new Set(),
+    pageTails: new Map(),
+    deferredPageIds: new Map(),
+    reconcilingCatalog: false,
+    pageVersions: new Map(),
     filtersEpoch: 0,
     pullQueue: new Map(),
     olderJobs: new Map(),
@@ -438,6 +515,7 @@ function chatLoadRuntimeFor(store: object): ChatLoadRuntime {
     retiredSummaries: new Set(),
     counterEdits: new Map(),
     summaryJob: null,
+    summaryPending: false,
     heads: shallowReactive(new Map<string, ChatSession>()),
     versions: new Map(),
     headOnly: new Set(),
@@ -1677,6 +1755,8 @@ export const useChatStore = defineStore('chat', {
 
       const t = q.trim().toLowerCase();
       const waiting = this.waitingChats;
+      const runtime = chatLoadRuntimeFor(this);
+      const page = s.catalogPages[chatPageKey(q, showArchived, filters)];
 
       /**
        *       Собирает строку списка из названия, черновика или последней реплики.
@@ -1685,12 +1765,17 @@ export const useChatStore = defineStore('chat', {
       const row = (sess: ChatSession, archived: boolean) => {
         const title = this.tabLabel(sess);
         const msgs = sess.messages || [];
+        const head = runtime.heads.get(sess.id);
+        const card = runtime.catalogCards.get(sess.id);
+        const headOnly = runtime.headOnly.has(sess.id);
+        const newerHead = !!head && (headOnly || Number(head.revision) > Number(sess.revision));
         let snippet = '';
 
         if (t) {
-          const remote = this.search.query.trim().toLowerCase() === t
-            && this.search.archived === archived ? this.search.matches[sess.id] : undefined;
-          const local = !chatLoadRuntimeFor(this).headOnly.has(sess.id)
+          const remote = s.pagingEnabled ? page?.matches?.[sess.id]
+            : this.search.query.trim().toLowerCase() === t && this.search.archived === archived
+              ? this.search.matches[sess.id] : undefined;
+          const local = !headOnly
             && !historyPersistenceFor(this).isSent(sess,
               fingerprintOf(archived ? archivedSlimOf(sess) : slimOf(sess)))
             ? chatSearchSnippet({
@@ -1704,7 +1789,7 @@ export const useChatStore = defineStore('chat', {
           }
 
           snippet = local ?? remote ?? '';
-        } else if (!!chatLoadRuntimeFor(this).headOnly.has(sess.id)) {
+        } else if (headOnly) {
           snippet = sess.previewSource || '';
         } else if ((sess.draft || '').trim()) {
           // Неотправленный текст показываем вместо последнего сообщения — как в телеграме.
@@ -1719,18 +1804,14 @@ export const useChatStore = defineStore('chat', {
             : last.role === 'error' ? '⚠ ' : '') + last.text;
         }
 
-        const catalogHead = chatLoadRuntimeFor(this).heads.get(sess.id);
-
         return {
           id: sess.id,
-          catalogProjectId: catalogHead && Object.hasOwn(catalogHead, 'catalogProjectId')
-            ? catalogHead.catalogProjectId ?? null
-            : sess.workdir?.kind === 'project' ? sess.workdir.projectId : null,
+          catalogProjectId: card ? card.project ?? null : catalogProject(sess, head),
           title,
           snippet: previews.get(sess.id, snippet),
           archived,
-          draft: !t && (!chatLoadRuntimeFor(this).headOnly.has(sess.id)
-            ? !!(sess.draft || '').trim() || !!sess.draftAttachments?.length : !!sess.hasDraft),
+          draft: !t && (headOnly ? !!sess.hasDraft
+            : !!(sess.draft || '').trim() || !!sess.draftAttachments?.length || newerHead && !!head.hasDraft),
           // Модель чата — для текста и цвета чипа в строке списка.
           model: sess.model || sess.modelRef?.model || '',
           modelRef: sess.modelRef || null,
@@ -1744,39 +1825,16 @@ export const useChatStore = defineStore('chat', {
           waiting: waiting.has(sess.id),
           // В архиве важнее момент архивирования: только что убранный старый разговор
           // должен оказаться сверху, а не провалиться к дате последнего сообщения.
-          ts: archived ? (sess.closedAt || sess.updatedAt || 0) : (sess.updatedAt || 0),
+          ts: archived ? sess.closedAt || card?.ts || sess.updatedAt || 0
+            : Math.max(card?.ts || 0, sess.updatedAt || 0),
         };
       };
       const out: ChatListRow[] = [];
-      const all = (showArchived ? (s.archived || []) : s.sessions)
-        .filter((chat) => chat.purpose !== 'route-editor');
-      const page = s.catalogPages[chatPageKey(q, showArchived, filters)];
+      const group = showArchived ? this._archivedById : this._sessionsById;
       const ids = new Set([...(page?.ids || []), ...(page?.overlayIds || [])]);
-      const normalizedFilters = normalizeChatFilters(filters);
-      const ordinaryFilters = { ...normalizedFilters };
-
-      delete ordinaryFilters.project;
-
-      const runtime = chatLoadRuntimeFor(this);
-      const includeLocalProjectMembers = this.projectFiltersProtocol === 1 && !showArchived && !t
-        && Boolean(normalizedFilters.project) && !hasChatFilters(ordinaryFilters);
-      // all при !showArchived — только s.sessions: архивные головы живут в s.archived.
-      const source = s.pagingEnabled ? all.filter((session) => {
-        if (ids.has(session.id)) {
-          return true;
-        }
-
-        if (!includeLocalProjectMembers || runtime.disposed || session.taskId
-          || runtime.headOnly.has(session.id)) {
-          return false;
-        }
-
-        const choice = normalizeChatWorkdir(session.workdir);
-        const project = choice?.kind === 'project' ? choice.projectId : null;
-
-        return normalizedFilters.project === '@none'
-          ? project === null : project === normalizedFilters.project;
-      }) : all;
+      const source = (s.pagingEnabled
+        ? [...ids].map((id) => group.get(id)) : [...group.values()])
+        .filter((chat): chat is ChatSession => !!chat && chat.purpose !== 'route-editor');
 
       previews.retain(source.map((chat) => chat.id));
       source.forEach((x) => {
@@ -1787,7 +1845,7 @@ export const useChatStore = defineStore('chat', {
         }
       });
       // Ждущие ответа — наверх: пока не ответишь, работа в них стоит.
-      out.sort((a, b) => (Number(b.waiting) - Number(a.waiting)) || (b.ts - a.ts));
+      out.sort(compareCatalogRows);
 
       finish();
 
@@ -1855,12 +1913,19 @@ export const useChatStore = defineStore('chat', {
         if (!runtime.pageJobs.has(oldest)) {
           delete this.catalogPages[oldest];
           runtime.pageUsage.delete(oldest);
+          runtime.stalePages.delete(oldest);
+          runtime.pageTails.delete(oldest);
+          runtime.deferredPageIds.delete(oldest);
+          runtime.pageVersions.delete(oldest);
+          runtime.pageEpochs.delete(oldest);
         }
       }
 
       this.catalogPages[key] ||= {
         ids: [],
         overlayIds: [],
+        matches: {},
+        depth: 0,
         nextCursor: null,
         hasMore: true,
         loaded: false,
@@ -1892,11 +1957,17 @@ export const useChatStore = defineStore('chat', {
 
       const activeFilters = this._effectiveChatFilters(filters);
 
-      if (!this.loaded || !this.pagingEnabled || this.pageFor(query, archived, activeFilters).loaded) {
+      if (!this.loaded || !this.pagingEnabled) {
         return;
       }
 
-      await this.loadChatPage(query, archived, false, activeFilters);
+      const page = this.pageFor(query, archived, activeFilters);
+      const key = chatPageKey(query, archived, activeFilters);
+      const stale = chatLoadRuntimeFor(this).stalePages.has(key);
+
+      if (!page.loaded || stale || activeFilters.fresh) {
+        await this.loadChatPage(query, archived, page.loaded, activeFilters);
+      }
     },
     /**
      * Следующая порция объединяется по scope, не скрывая уже показанные карточки.
@@ -1932,6 +2003,12 @@ export const useChatStore = defineStore('chat', {
       const epoch = (runtime.pageEpochs.get(key) || 0) + 1;
       const mutation = runtime.catalogEpoch;
       const chatEpochs = new Map(runtime.epochs);
+      const cardVersions = new Map(runtime.cardVersions);
+      const pageVersion = runtime.pageVersions.get(key) || 0;
+      const scope: CatalogScope = [archived, query, activeFilters];
+      const current = () => !runtime.disposed && runtime.pageEpochs.get(key) === epoch
+        && runtime.filtersEpoch === filtersEpoch;
+      const targetDepth = replace ? Math.max(1, page.depth) : 1;
       const controller = new AbortController();
       const params = new URLSearchParams({
         page: '1',
@@ -1958,69 +2035,88 @@ export const useChatStore = defineStore('chat', {
 
       const job = (async () => {
         try {
-          const data = decodeChatPage(await api.get(`/api/chat/store/list?${params}`, {
-            signal: controller.signal,
-            retry: false,
-            idleTimeoutMs: 30000,
-          }));
+          const responseHeads: ChatSession[] = [];
+          let depth = 0;
+          let data: ReturnType<typeof decodeChatPage>;
 
-          if (runtime.disposed || runtime.pageEpochs.get(key) !== epoch
-            || runtime.filtersEpoch !== filtersEpoch) {
-            return;
-          }
+          // Сначала собираем нужную глубину. Строки, сниппеты и cursor заменяются
+          // вместе, поэтому промежуточная первая порция не сдвигает прокрутку.
+          do {
+            data = decodeChatPage(await api.get(`/api/chat/store/list?${params}`, {
+              signal: controller.signal,
+              retry: false,
+              idleTimeoutMs: 30000,
+            }));
 
-          // Страница не может вернуть удалённую строку или откатить SSE, пришедший
-          // после начала запроса. Следующий запрос захватит уже новое поколение id.
-          const responseHeads = [...data.sessions, ...data.archived];
-          const heads = responseHeads.filter((head) => (
-            (runtime.epochs.get(head.id) || 0) === (chatEpochs.get(head.id) || 0)
-          ));
-          const retained = replace ? page.ids.filter((id) => (
-            (runtime.epochs.get(id) || 0) !== (chatEpochs.get(id) || 0)
-          )) : page.ids;
+            if (!current()) {
+              return;
+            }
 
-          runtime.applyingPage = true;
+            responseHeads.push(...data.sessions, ...data.archived);
+            depth += 1;
 
-          try {
-            heads.forEach((head) => this._applyChatHead(head, false));
-          } finally {
-            runtime.applyingPage = false;
-          }
+            if (!data.page.nextCursor) {
+              break;
+            }
 
-          // Более новая карточка могла прийти из другого поискового scope, не попав
-          // в этот список. Cursor уже продвигается, поэтому её членство сохраняем.
-          const members = responseHeads.filter((head) => (
-            this._find(head.id) && this.isArchived(head.id) === archived
-          ));
+            params.set('cursor', data.page.nextCursor);
+          } while (depth < targetDepth);
 
-          page.ids = [...new Set([...retained, ...members.map((head) => head.id)])];
+          const isCurrentCard = (id: string) => (
+            (runtime.epochs.get(id) || 0) === (chatEpochs.get(id) || 0)
+          );
+          const membershipChanged = (id: string) => runtime.cardVersions.get(id) !== cardVersions.get(id);
+          const checkAgain = (runtime.pageVersions.get(key) || 0) !== pageVersion;
+          const retained = replace ? page.ids.filter(membershipChanged) : page.ids;
+          const known = new Set([...page.ids, ...page.overlayIds]);
+          const fresh = responseHeads.filter((head) => isCurrentCard(head.id)
+            && Number(head.revision || 0) >= Number(runtime.heads.get(head.id)?.revision || 0));
+
+          const freshIds = new Set(fresh.map((head) => head.id));
+
+          this._applyPageHeads(fresh);
+
+          const members = responseHeads.filter((head) => {
+            const card = runtime.catalogCards.get(head.id);
+
+            return card && matchesCatalogScope(card, scope)
+              && (!checkAgain || !serverCatalogScope(scope) || freshIds.has(head.id) || known.has(head.id));
+          });
+
+          const retainedIds = retained.filter((id) => {
+            const card = runtime.catalogCards.get(id);
+
+            return card && matchesCatalogScope(card, scope);
+          });
+
+          page.ids = [...new Set([...retainedIds, ...members.map((head) => head.id)])];
           page.overlayIds = page.overlayIds.filter((id) => !page.ids.includes(id));
+          page.matches = {
+            ...Object.fromEntries([...retainedIds, ...page.overlayIds].map((id) => [
+              id, page.matches[id] || '',
+            ])),
+            ...Object.fromEntries(members.map((head) => [
+              head.id, !freshIds.has(head.id) && page.matches[head.id] !== undefined
+                ? page.matches[head.id]! : String(head.snippetSource || ''),
+            ])),
+          };
           page.nextCursor = data.page.nextCursor;
           page.hasMore = data.page.hasMore;
+          page.depth = (replace ? 0 : page.depth) + depth;
           page.loaded = true;
-
           page.needsRefresh = false;
 
-          this._acceptChatFilterProtocols(data);
+          this._setCatalogPageTail(key, archived, responseHeads.at(-1));
 
-          this._acceptCatalogSummary(data.summary, mutation);
+          this._admitDeferredChatCards(key, page);
 
-          if (this.search.query.trim().toLowerCase() === query.trim().toLowerCase()
-            && this.search.archived === archived
-            && chatPageKey('', false, this.search.filters) === chatPageKey('', false, activeFilters)) {
-            const matches = replace ? Object.fromEntries(retained.map((id) => [
-              id, this.search.matches[id] || '',
-            ])) : this.search.matches;
-
-            this.search.matches = {
-              ...matches,
-              ...Object.fromEntries(members.map((head) => [
-                head.id,
-                !heads.includes(head) && this.search.matches[head.id] !== undefined
-                  ? this.search.matches[head.id]! : String(head.snippetSource || ''),
-              ])),
-            };
+          if (!checkAgain && (replace || !page.nextCursor || page.depth === 1)) {
+            runtime.stalePages.delete(key);
           }
+
+          this._acceptChatFilterProtocols(data);
+          this._acceptCatalogSummary(data.summary, mutation);
+          this._syncSearchMatches(key, page);
         } catch (caught) {
           if (!runtime.disposed && runtime.pageEpochs.get(key) === epoch
             && runtime.filtersEpoch === filtersEpoch) {
@@ -2157,26 +2253,7 @@ export const useChatStore = defineStore('chat', {
         // refresh присоединится к нему и не перечитает первую страницу.
         await Promise.resolve();
 
-        const target = page.ids.length + page.overlayIds.length;
-
         await this.refreshChatPage(query, archived, filters);
-
-        // Перечитанная первая страница короче прежней глубины: догружаем прежний объём
-        // обычными продолжениями. Останов — конец выдачи, прежняя глубина или повторный
-        // отказ (тогда кнопка «Обновить» остаётся единственным ручным страховочным путём).
-        while (page.ids.length < target) {
-          if (runtime.disposed || !page.hasMore || page.error || page.needsRefresh) {
-            break;
-          }
-
-          const before = page.ids.length;
-
-          await this.loadChatPage(query, archived, false, filters);
-
-          if (runtime.disposed || page.ids.length <= before) {
-            break;
-          }
-        }
 
         if (!runtime.disposed && !page.error) {
           page.needsRefresh = false;
@@ -2186,39 +2263,245 @@ export const useChatStore = defineStore('chat', {
       }
     },
     /**
-     * Адресная карточка дополняет обычный список своей группы без сброса cursor.
-     * Членство поисковых страниц остаётся за подтверждённой выдачей поиска.
+     * Меняет членство всех уже известных страниц после одной карточки.
+     * Простой список сохраняет снимок курсора, сложный ждёт серверной проверки совпадения.
      */
-    _includeChatPage(id: string, archived: boolean) {
-      if (!this.pagingEnabled) {
+    _updateCatalogCard(
+      id: string,
+      { head, project, optimistic = false, contentChanged = false }: {
+        head?: ChatSession;
+        project?: string | null;
+        optimistic?: boolean;
+        contentChanged?: boolean;
+      } = {},
+    ) {
+      const runtime = chatLoadRuntimeFor(this);
+      const chat = this._find(id);
+
+      if (!this.pagingEnabled || runtime.disposed || chat?.purpose === 'route-editor') {
         return;
       }
 
-      const target = this.pageFor('', archived);
+      const previous = runtime.catalogCards.get(id);
+      const archived = this.isArchived(id);
+      const source = head || chat;
+      const oldHead = runtime.heads.get(id);
+      const task = String(source?.taskId || '');
+      const confirmedProject = head?.catalogProjectId !== undefined ? head.catalogProjectId
+        : project !== undefined ? project
+          : task && String(oldHead?.taskId || '') === task ? oldHead?.catalogProjectId
+            : undefined;
+      const ts = archived ? chat?.closedAt || source?.closedAt || source?.updatedAt : source?.updatedAt;
+      const card = chat && source ? {
+        id,
+        archived,
+        project: confirmedProject !== undefined ? confirmedProject
+          : task ? previous?.task === task ? previous.project : undefined
+            : catalogProject(chat, Number(oldHead?.revision) > Number(chat.revision) ? oldHead : undefined),
+        ts: archived ? ts || 0 : Math.max(ts || 0, chat.updatedAt || 0),
+        title: source.title || '',
+        model: source.modelRef?.provider || source.model || '',
+        task,
+        unread: !!chat.unread,
+        reply: head?.lastReply?.key || oldHead?.lastReply?.key || '',
+      } : null;
 
-      if (!target.ids.includes(id) && !target.overlayIds.includes(id)) {
-        target.overlayIds.push(id);
+      const changed = !previous || !card || previous.archived !== card.archived
+        || previous.project !== card.project || previous.title !== card.title
+        || previous.task !== card.task || previous.model !== card.model
+        || previous.unread !== card.unread || previous.reply !== card.reply;
+      const moved = changed || previous?.ts !== card?.ts || optimistic;
+
+      if (card && moved) {
+        runtime.catalogCards.set(id, card);
+      } else if (!card) {
+        runtime.catalogCards.delete(id);
+        runtime.optimisticCards.delete(id);
       }
-    },
-    /**
-     * Явная смена группы обновляет массивы и членство страниц одной операцией.
-     * Поиск не объявляет совпадение лишь по наличию новой шапки.
-     */
-    _movePageMembership(id: string, archived: boolean) {
-      if (!this.pagingEnabled) {
+
+      if (!moved && !contentChanged) {
         return;
+      }
+
+      if (optimistic && card) {
+        runtime.optimisticCards.add(id);
+      }
+
+      runtime.cardVersions.set(id, (runtime.cardVersions.get(id) || 0) + 1);
+
+      if (!runtime.applyingPage && this.loaded) {
+        runtime.epochs.set(id, (runtime.epochs.get(id) || 0) + 1);
+      }
+
+      const waiting = this.waitingChats;
+      let invalidateSearch = false;
+      const simple = card && chatPageKey('', card.archived);
+
+      if (card && simple && !runtime.applyingPage && this.loaded && !this.catalogPages[simple]) {
+        this.pageFor('', card.archived);
       }
 
       for (const [key, page] of Object.entries(this.catalogPages)) {
-        const [scope, query, scopeFilters] = JSON.parse(key) as [boolean, string, ChatListFilters?];
+        const scope = JSON.parse(key) as CatalogScope;
+        const matches = !!card && matchesCatalogScope(card, scope);
+        const member = page.ids.includes(id) || page.overlayIds.includes(id);
+        const deferred = runtime.deferredPageIds.get(key);
+        const server = serverCatalogScope(scope);
 
-        if (scope !== archived || query || (scopeFilters && hasChatFilters(scopeFilters))) {
+        if (!matches || member) {
+          deferred?.delete(id);
+        }
+        if (!matches && member) {
           page.ids = page.ids.filter((entry) => entry !== id);
           page.overlayIds = page.overlayIds.filter((entry) => entry !== id);
+          delete page.matches[id];
+          this._syncSearchMatches(key, page);
+        }
+
+        if (!this.loaded || runtime.applyingPage && !previous) {
+          continue;
+        }
+        if (server) {
+          const inScope = matches || !!previous && matchesCatalogScope(previous, scope);
+          const settling = !chat?.sending && !chat?.compacting;
+
+          if (!runtime.applyingPage && (!optimistic || !card) && inScope
+            && (changed || contentChanged || settling && moved) && (page.loaded || page.loading)) {
+            this._markCatalogPageStale(key);
+            invalidateSearch = true;
+          }
+
+          continue;
+        }
+        if (matches && card && !member) {
+          this._admitCatalogCard(key, page, card, waiting, optimistic);
         }
       }
 
-      this._includeChatPage(id, archived);
+      if (invalidateSearch) {
+        this._refreshStaleChatPage();
+      }
+    },
+
+    /**
+     * Граница берётся из последней серверной порции. Обновлённая отдельно карточка
+     * может уйти намного выше и поэтому не задаёт положение исходного курсора.
+     */
+    _setCatalogPageTail(key: string, archived: boolean, head?: ChatSession) {
+      if (!head) {
+        return;
+      }
+
+      chatLoadRuntimeFor(this).pageTails.set(key, {
+        id: head.id,
+        ts: (archived ? head.closedAt || head.updatedAt : head.updatedAt) || 0,
+        waiting: this.waitingChats.has(head.id),
+      });
+    },
+
+    /**
+     * Изменившаяся карточка за границей порции ждёт продвижения курсора.
+     * Старый снимок мог вообще не знать этот id, например после переноса из другого проекта.
+     */
+    _admitCatalogCard(
+      key: string, page: ChatCatalogPage, card: CatalogCard, waiting: Set<string>, force = false,
+    ) {
+      const runtime = chatLoadRuntimeFor(this);
+      const tail = runtime.pageTails.get(key);
+      const withinPage = !tail || !page.hasMore || compareCatalogRows(
+        { ...card, waiting: waiting.has(card.id) },
+        tail,
+      ) <= 0;
+      const deferred = runtime.deferredPageIds.get(key) || new Set<string>();
+
+      if (force || withinPage) {
+        page.overlayIds.push(card.id);
+        deferred.delete(card.id);
+      } else {
+        deferred.add(card.id);
+        runtime.deferredPageIds.set(key, deferred);
+      }
+    },
+
+    /**
+     * Новая граница порции выпускает накопленные переходы, дубли удаляются по id.
+     * Прежний снимок сервера продолжает определять, откуда читается следующая порция.
+     */
+    _admitDeferredChatCards(key: string, page: ChatCatalogPage) {
+      const runtime = chatLoadRuntimeFor(this);
+      const deferred = runtime.deferredPageIds.get(key);
+
+      if (!deferred?.size) {
+        return;
+      }
+
+      const known = new Set([...page.ids, ...page.overlayIds]);
+      const scope = JSON.parse(key) as CatalogScope;
+      const waiting = this.waitingChats;
+
+      for (const id of deferred) {
+        const card = runtime.catalogCards.get(id);
+
+        if (known.has(id) || !card || !matchesCatalogScope(card, scope)) {
+          deferred.delete(id);
+        } else {
+          this._admitCatalogCard(key, page, card, waiting);
+        }
+      }
+    },
+
+    /**
+     * Запоминает инвалидацию отдельно от ошибки страницы и её курсора.
+     * Поколение различает запрос, уже ушедший до изменения, и следующий проход.
+     */
+    _markCatalogPageStale(key: string) {
+      const runtime = chatLoadRuntimeFor(this);
+
+      runtime.stalePages.add(key);
+      runtime.pageVersions.set(key, (runtime.pageVersions.get(key) || 0) + 1);
+    },
+
+    /**
+     * Служебная правка помечает только затронутые выборки. Летящий ответ сохраняет
+     * своё поколение и оставляет пометку для очередной сверки при необходимости.
+     */
+    _invalidateCatalogPages(test: (key: string, scope: CatalogScope) => boolean, refresh = true) {
+      for (const [key, page] of Object.entries(this.catalogPages)) {
+        if ((page.loaded || page.loading) && test(key, JSON.parse(key) as CatalogScope)) {
+          this._markCatalogPageStale(key);
+        }
+      }
+
+      if (refresh) {
+        this._refreshStaleChatPage();
+      }
+    },
+
+    /**
+     * Фоновая сверка запускается только для активной уже прочитанной выдачи.
+     * Остальные области проверяются при возврате к ним.
+     */
+    _refreshStaleChatPage() {
+      const { query, archived, filters } = this.search;
+      const key = chatPageKey(query, archived, this._effectiveChatFilters(filters));
+
+      const runtime = chatLoadRuntimeFor(this);
+
+      if (!runtime.reconcilingCatalog && runtime.stalePages.has(key) && this.catalogPages[key]?.loaded) {
+        void this._refreshChatSearch(true);
+      }
+    },
+
+    /**
+     * Фрагменты хранятся вместе со своей страницей. Активная копия нужна
+     * состояниям строки поиска и прежнему непостраничному протоколу.
+     */
+    _syncSearchMatches(key: string, page: ChatCatalogPage) {
+      if (chatPageKey(this.search.query, this.search.archived, this.search.filters) === key) {
+        this.search.matches = Object.fromEntries([...page.ids, ...page.overlayIds].map((id) => [
+          id, page.matches[id] || '',
+        ]));
+      }
     },
     /**
      * Поправка сравнивается с последней принятой суммой, а не произвольным ACK головы.
@@ -2288,7 +2571,12 @@ export const useChatStore = defineStore('chat', {
       const runtime = chatLoadRuntimeFor(this);
       const mutation = runtime.catalogEpoch;
 
-      if (!this.pagingEnabled || runtime.disposed || runtime.catalogWrites) {
+      if (!this.pagingEnabled || runtime.disposed) {
+        return Promise.resolve();
+      }
+      if (runtime.catalogWrites) {
+        runtime.summaryPending = true;
+
         return Promise.resolve();
       }
       if (runtime.summaryJob?.epoch === mutation) {
@@ -2298,6 +2586,7 @@ export const useChatStore = defineStore('chat', {
       const controller = new AbortController();
 
       runtime.resyncControllers.add(controller);
+      runtime.summaryPending = false;
 
       let promise: Promise<void> = Promise.resolve();
 
@@ -2309,7 +2598,11 @@ export const useChatStore = defineStore('chat', {
             idleTimeoutMs: 30000,
           });
 
-          this._acceptCatalogSummary(isRecord(raw) ? raw.summary : null, mutation, true);
+          if (mutation === runtime.catalogEpoch && !runtime.catalogWrites) {
+            this._acceptCatalogSummary(isRecord(raw) ? raw.summary : null, mutation, true);
+          } else if (!runtime.disposed && runtime.summaryJob?.promise === promise) {
+            runtime.summaryPending = true;
+          }
         } catch {
           // Локальные поправки остаются до следующего успешного восстановления связи.
         } finally {
@@ -2317,6 +2610,10 @@ export const useChatStore = defineStore('chat', {
 
           if (runtime.summaryJob?.promise === promise) {
             runtime.summaryJob = null;
+
+            if (runtime.summaryPending && !runtime.catalogWrites && !runtime.disposed) {
+              void this._syncCatalogSummary();
+            }
           }
         }
       })();
@@ -2767,11 +3064,17 @@ export const useChatStore = defineStore('chat', {
           return response;
         }
 
+        const confirmedHead = runtime.heads.get(id);
+        const newerHead = Number(confirmedHead?.revision || 0) > Number(response.revision || 0);
+
         const acknowledged = { ...snapshot };
 
-        applySaveAck(live, response, {
-          preserveModel: selectionStateFor(this).newerModel(id, selected),
-        });
+        if (!newerHead) {
+          applySaveAck(live, response, {
+            preserveModel: selectionStateFor(this).newerModel(id, selected),
+          });
+        }
+
         applySaveAck(acknowledged, response);
         live.historyWindow = {
           ...base,
@@ -2781,7 +3084,7 @@ export const useChatStore = defineStore('chat', {
           confirmedKeys: (snapshot.messages || []).map(messageKey),
           // ACK подтверждает запись, но не возвращает тела steps из страховочных refs.
           // Такое окно остаётся неполным до адресного GET с самими шагами.
-          stale: !!live.windowRefs || !!response.restored || !!response.dropped,
+          stale: newerHead || !!live.windowRefs || !!response.restored || !!response.dropped,
         };
 
         if (snapshot.clearHistory) {
@@ -2815,9 +3118,7 @@ export const useChatStore = defineStore('chat', {
 
         // Наша запись — новая правда о прочтении: гасим расхождение с подтверждённой
         // шапкой, чтобы принудительный обход отпечатка не повторялся на каждом persist.
-        const confirmedHead = runtime.heads.get(id);
-
-        if (confirmedHead && !response.stale) {
+        if (confirmedHead && !response.stale && !newerHead) {
           confirmedHead.unread = !!snapshot.unread;
           confirmedHead.archived = archived;
         }
@@ -2827,7 +3128,12 @@ export const useChatStore = defineStore('chat', {
         }
 
         runtime.epochs.set(id, (runtime.epochs.get(id) || 0) + 1);
-        this._refreshChatSearch();
+
+        if (!response.stale && !newerHead) {
+          const optimistic = runtime.optimisticCards.delete(id);
+
+          this._updateCatalogCard(id, { contentChanged: optimistic || !!snapshot.clearHistory });
+        }
 
         if (response.stale) {
           const rawHead = await api.get(`/api/chat/store/head/${id}`, { retry: false });
@@ -2897,7 +3203,7 @@ export const useChatStore = defineStore('chat', {
       } finally {
         runtime.catalogWrites -= 1;
 
-        if (!runtime.disposed) {
+        if (!runtime.disposed && (runtime.summaryPending || runtime.counterEdits.size)) {
           void this._syncCatalogSummary();
         }
       }
@@ -2964,10 +3270,25 @@ export const useChatStore = defineStore('chat', {
         .filter(([key, value]) => value !== before[key as keyof typeof before]));
     },
     /**
+     * Состав страницы уже известен из ответа. Приём карточек не должен дополнительно
+     * добавлять их в общий список или запускать повторное чтение фильтрованной выдачи.
+     */
+    _applyPageHeads(heads: ChatSession[]) {
+      const runtime = chatLoadRuntimeFor(this);
+
+      runtime.applyingPage = true;
+
+      try {
+        heads.forEach((head) => this._applyChatHead(head, false));
+      } finally {
+        runtime.applyingPage = false;
+      }
+    },
+    /**
      * Шапка обновляет строку на месте, сохраняя runtime и локальную правку метаданных.
      * Она никогда не подтверждает steps и не превращает placeholder в полную ленту.
      */
-    _applyChatHead(head: ChatSession, notify = true) {
+    _applyChatHead(head: ChatSession, notify = true, confirmed = false) {
       const runtime = chatLoadRuntimeFor(this);
       const previous = runtime.heads.get(head.id);
       const local = this._find(head.id);
@@ -3002,12 +3323,10 @@ export const useChatStore = defineStore('chat', {
           source.splice(position, 1);
           insertByCreated(target, local);
         }
+      }
 
-        this._movePageMembership(head.id, !!head.archived);
-      }
-      if (!runtime.applyingPage && head.purpose !== 'route-editor') {
-        this._includeChatPage(head.id, local ? this.isArchived(head.id) : !!head.archived);
-      }
+      const contentChanged = confirmed && runtime.optimisticCards.delete(head.id);
+
       if (full || dirty) {
         // Метка прочтения — состояние сервера, а не местная правка ленты. Загруженная
         // лента применяет её тем же правилом, что и лёгкая шапка: местное прочтение
@@ -3027,7 +3346,7 @@ export const useChatStore = defineStore('chat', {
           historyPersistenceFor(this).markSent(snapshot, fingerprintOf(snapshot));
         }
 
-        this._refreshChatSearch();
+        this._updateCatalogCard(head.id, { head, contentChanged });
 
         return true;
       }
@@ -3053,7 +3372,7 @@ export const useChatStore = defineStore('chat', {
         this._notifyReply(live, head.lastReply.text, head.lastReply.key, { markUnread: false });
       }
 
-      this._refreshChatSearch();
+      this._updateCatalogCard(head.id, { head, contentChanged });
 
       return true;
     },
@@ -3115,17 +3434,15 @@ export const useChatStore = defineStore('chat', {
 
           source.splice(source.indexOf(live), 1);
           insertByCreated(target, live);
-          this._movePageMembership(id, metadata.archived);
         }
 
         runtime.heads.set(id, head);
-        this._applyChatHead(head, false);
+        this._applyChatHead(head, false, true);
 
         const epoch = (runtime.epochs.get(id) || 0) + 1;
 
         runtime.epochs.set(id, epoch);
         live.revision = head.revision;
-        this._refreshChatSearch();
 
         return {};
       }).finally(() => {
@@ -3560,9 +3877,8 @@ export const useChatStore = defineStore('chat', {
         if (epoch === runtime.searchEpoch) {
           this.search.loading = page.loading;
           this.search.error = page.error;
-          this.search.matches = Object.fromEntries([...page.ids, ...page.overlayIds].map((id) => [
-            id, String(this._find(id)?.snippetSource || ''),
-          ]));
+          this._syncSearchMatches(chatPageKey(value, archived, activeFilters), page);
+          this._refreshStaleChatPage();
         }
 
         return;
@@ -3599,11 +3915,11 @@ export const useChatStore = defineStore('chat', {
      * Принятое изменение каталога обновляет действующий серверный поиск.
      * Пустой запрос не создаёт фоновых чтений истории.
      */
-    async _refreshChatSearch(): Promise<void> {
+    async _refreshChatSearch(staleOnly = false): Promise<void> {
       const runtime = chatLoadRuntimeFor(this);
 
       if (runtime.applyingPage || runtime.disposed || !this.loaded
-        || (!this.search.query && !hasChatFilters(this.search.filters))) {
+        || (!staleOnly && !this.search.query && !hasChatFilters(this.search.filters))) {
         return;
       }
       if (!this.pagingEnabled) {
@@ -3633,7 +3949,7 @@ export const useChatStore = defineStore('chat', {
             const current = () => !runtime.disposed && this.loaded
               && runtime.searchEpoch === epoch;
 
-            if (!query && !hasChatFilters(filters)) {
+            if (!staleOnly && !query && !hasChatFilters(filters)) {
               break;
             }
 
@@ -3643,21 +3959,10 @@ export const useChatStore = defineStore('chat', {
               continue;
             }
 
-            const page = this.pageFor(query, archived, filters);
-            const target = page.ids.length + page.overlayIds.length;
-
-            await this.refreshChatPage(query, archived, filters);
-
-            while (current() && !page.error && !page.needsRefresh
-              && page.hasMore && page.ids.length < target) {
-              const before = page.ids.length;
-
-              await this.loadChatPage(query, archived, false, filters);
-
-              if (page.ids.length <= before) {
-                break;
-              }
+            if (!staleOnly || runtime.stalePages.has(key)) {
+              await this.refreshChatPage(query, archived, filters);
             }
+
           }
         } finally {
           runtime.searchRefreshJob = null;
@@ -3990,6 +4295,7 @@ export const useChatStore = defineStore('chat', {
         Object.assign(this.pageFor('', false), j.page, {
 
           ids: j.sessions.map((head) => head.id),
+          depth: 1,
           loaded: true,
           error: '',
 
@@ -4009,9 +4315,9 @@ export const useChatStore = defineStore('chat', {
         Object.assign(this, picked);
         this.speech = normalizeSpeechSnapshot(j.speech, this.speech);
 
-        for (const head of [...j.sessions, ...j.archived]) {
-          this._applyChatHead(head, false);
-        }
+        this._applyPageHeads([...j.sessions, ...j.archived]);
+
+        this._setCatalogPageTail(chatPageKey(), false, j.sessions.at(-1));
 
         this.loaded = true;
         this.loadError = null;
@@ -5044,7 +5350,12 @@ export const useChatStore = defineStore('chat', {
         return response;
       }
 
-      applySaveAck(current, response, { preserveModel: selections.newerModel(id, selected) });
+      const confirmed = chatLoadRuntimeFor(this).heads.get(id);
+      const newerHead = Number(confirmed?.revision || 0) > Number(response?.revision || 0);
+
+      if (!newerHead) {
+        applySaveAck(current, response, { preserveModel: selections.newerModel(id, selected) });
+      }
 
       if (response.stale) {
         this._persist(false, { delayMs: 1000 });
@@ -5052,15 +5363,18 @@ export const useChatStore = defineStore('chat', {
 
       // Наша запись — новая правда о прочтении: гасим расхождение с подтверждённой
       // шапкой, чтобы принудительный обход отпечатка не повторялся на каждом persist.
-      const confirmed = chatLoadRuntimeFor(this).heads.get(id);
-
-      if (confirmed && !response?.stale) {
+      if (confirmed && !response?.stale && !newerHead) {
         confirmed.unread = !!snapshot.unread;
         confirmed.archived = archived;
       }
 
       chatLoadRuntimeFor(this).epochs.set(id, (chatLoadRuntimeFor(this).epochs.get(id) || 0) + 1);
-      this._refreshChatSearch();
+
+      if (!response?.stale && !newerHead) {
+        const contentChanged = chatLoadRuntimeFor(this).optimisticCards.delete(id);
+
+        this._updateCatalogCard(id, { contentChanged });
+      }
 
       return response;
     },
@@ -5253,7 +5567,8 @@ export const useChatStore = defineStore('chat', {
         return false;
       }
 
-      if (markUnread) {
+      if (markUnread && !s.unread) {
+        this._noteCatalogEdit(s.id);
         s.unread = true;
       }
 
@@ -5346,7 +5661,7 @@ export const useChatStore = defineStore('chat', {
 
       this._noteCatalogEdit(s.id, true);
       this.sessions.push(s);
-      this._movePageMembership(s.id, false);
+      this._updateCatalogCard(s.id, { optimistic: true });
 
       if (opts.explicitOpen !== false) {
         this.openedChatIds.push(s.id);
@@ -5406,15 +5721,15 @@ export const useChatStore = defineStore('chat', {
           return;
         }
 
-        const waitingChanged = this.search.filters.waiting
-          && ['chat-question', 'chat-permission', 'chat-permission-done',
-            'ssh-permission', 'db-permission'].includes(name);
-
-        const workingChanged = this.search.filters.working
-          && ['chat-turn-start', 'chat-done'].includes(name);
+        const waitingChanged = ['chat-question', 'chat-permission', 'chat-permission-done',
+          'ssh-permission', 'db-permission'].includes(name);
+        const workingChanged = ['chat-turn-start', 'chat-done'].includes(name);
 
         if (waitingChanged || workingChanged) {
-          void this._refreshChatSearch();
+          this._invalidateCatalogPages((_, [, query, filters]) => (
+            waitingChanged && !!filters?.waiting
+            || workingChanged && (!!filters?.working || name === 'chat-done' && !!query)
+          ));
         }
 
         if (name === 'chat-permission') {
@@ -5456,13 +5771,20 @@ export const useChatStore = defineStore('chat', {
             void this.retryLoad();
           }
         } else if (name === 'chat-store') {
-          // Историю изменило другое окно/устройство. Своё эхо пропускаем: изменение
-          // и так в сторе, а перечитывать его — гонка с ещё не уехавшими правками.
-          if (d.origin === WINDOW_ID || !this.loaded) {
+          // Чужая шапка обновляет каталог и при необходимости ленту.
+          // Из своего эха берём серверную привязку задачи, не перечитывая историю.
+          if (!this.loaded) {
+            return;
+          }
+          if (d.origin === WINDOW_ID) {
+            this._acceptOwnCatalogProject(d.id!, d.head);
+
             return;
           }
           if (d.gone) {
+            runtime.catalogEpoch += 1;
             this._dropRemoteChat(d.id!);
+            void this._syncCatalogSummary();
           } else {
             // Активный ход сохраняет чат каждые пару секунд: пачка событий идёт подряд,
             // и без склейки каждое превращается в свой GET и пересборку строки списка.
@@ -5930,7 +6252,6 @@ export const useChatStore = defineStore('chat', {
 
       this.inTurnProtocol = protocol || 0;
 
-      const byKey = new Map((active || []).map((a) => [a.chatKey, a]));
       // Принятые ходы, ждущие очереди: их чат занят, а реплики честно «ждут очереди».
       const waitingTurns = new Map();
 
@@ -6096,6 +6417,31 @@ export const useChatStore = defineStore('chat', {
       void this._flushChatPull(id);
     },
     /**
+     * Своя запись подтверждает вычисленный на сервере проект задачи из того же SSE.
+     * История, её поколения записи и остальная шапка остаются на пути обычного ACK.
+     */
+    _acceptOwnCatalogProject(id: string, value: unknown) {
+      const local = this._find(id);
+
+      if (!local?.taskId || !isRecord(value) || value.catalogProjectId === undefined) {
+        return;
+      }
+
+      try {
+        const head = decodeChatHead(value);
+        const previous = chatLoadRuntimeFor(this).heads.get(id);
+        const revision = Math.max(local.revision || 0, previous?.revision || 0);
+
+        if (head.id === id && String(head.taskId) === String(local.taskId)
+          && Number(head.revision || 0) >= revision) {
+          this._updateCatalogCard(id, { project: head.catalogProjectId });
+        }
+      } catch {
+        // Шапка следующей серверной выборки восстановит проект при неполном событии.
+      }
+    },
+
+    /**
      * Один чат имеет не более одного чтения и одного отложенного обновления.
      * Таймер ограничивает частоту, но не запускает конкурента медленному запросу.
      * Удаление очереди отменяет продолжение, а отказ сети освобождает её для нового SSE.
@@ -6166,13 +6512,18 @@ export const useChatStore = defineStore('chat', {
       }
 
       if (eventHead?.id === id) {
+        const before = runtime.heads.get(id);
+
         if (!this._applyChatHead(eventHead)) {
           return;
         }
 
-        runtime.catalogEpoch += 1;
         archived = !!eventHead.archived;
-        void this._syncCatalogSummary();
+
+        if (!before || !!before.unread !== !!eventHead.unread || !!before.archived !== archived) {
+          runtime.catalogEpoch += 1;
+          void this._syncCatalogSummary();
+        }
 
         if (!this.isChatMessagesLoaded(id)) {
           if (!local && this._find(id)) {
@@ -6195,8 +6546,9 @@ export const useChatStore = defineStore('chat', {
           const response = await api.get(`/api/chat/store/head/${id}`);
 
           if (!runtime.disposed && runtime.epochs.get(id) === epoch && isRecord(response)) {
-            this._applyChatHead(decodeChatHead(response.head));
-
+            if (this._applyChatHead(decodeChatHead(response.head))) {
+              void this._syncCatalogSummary();
+            }
             if (!local && this._find(id)) {
               await this._loadActive();
             }
@@ -6389,11 +6741,6 @@ export const useChatStore = defineStore('chat', {
      * Поздний ACK удалённого чата не должен создать подтверждённую базу заново.
      */
     _dropRemoteChat(id: string) {
-      for (const page of Object.values(this.catalogPages)) {
-        page.ids = page.ids.filter((entry) => entry !== id);
-        page.overlayIds = page.overlayIds.filter((entry) => entry !== id);
-      }
-
       this.openedChatIds = this.openedChatIds.filter((entry) => entry !== id);
       chatLoadRuntimeFor(this).candidates.delete(id);
       chatLoadRuntimeFor(this).baseKeys.delete(id);
@@ -6424,6 +6771,7 @@ export const useChatStore = defineStore('chat', {
       }
 
       this._invalidateChatDetail(id);
+      this._updateCatalogCard(id);
       chatLoadRuntimeFor(this).versions.delete(id);
       chatLoadRuntimeFor(this).heads.delete(id);
       chatLoadRuntimeFor(this).headOnly.delete(id);
@@ -6496,9 +6844,15 @@ export const useChatStore = defineStore('chat', {
 
       const filters = this._effectiveChatFilters(this.search.filters);
 
-      const searchEpoch = runtime.searchEpoch;
-
       const page = this.pageFor(query, archived, filters);
+      const activeKey = chatPageKey(query, archived, filters);
+      const activeScope: CatalogScope = [archived, query, filters];
+      const firstIds = this.list(query, archived, filters).slice(0, CHAT_PAGE_SIZE).map((row) => row.id);
+
+      runtime.reconcilingCatalog = true;
+
+      this._invalidateCatalogPages((key) => key !== activeKey || serverCatalogScope(activeScope), false);
+
       const controller = new AbortController();
 
       // Сверка после обрыва нужна показанным строкам и открытым лентам: шапки вне экрана
@@ -6604,6 +6958,12 @@ export const useChatStore = defineStore('chat', {
 
           const top = (Array.isArray(raw.topHeads) ? raw.topHeads.map(decodeChatHead) : [])
             .filter((head) => (runtime.epochs.get(head.id) || 0) === (chatEpochs.get(head.id) || 0));
+
+          if (Array.isArray(raw.topHeads) && page.loaded && !serverCatalogScope(activeScope)
+            && firstIds.join() !== top.map((head) => head.id).join()) {
+            this._markCatalogPageStale(activeKey);
+          }
+
           const heads = new Map<string, { head: ChatSession; notify: boolean }>();
           const refresh = new Set<string>();
 
@@ -6625,6 +6985,8 @@ export const useChatStore = defineStore('chat', {
               const local = this._find(head.id);
               const changed = runtime.versions.get(head.id) !== head.version;
 
+              runtime.applyingPage = !notify;
+
               if (!this._applyChatHead(head, notify)) {
                 continue;
               }
@@ -6637,14 +6999,21 @@ export const useChatStore = defineStore('chat', {
               }
             }
 
-            page.ids = [...new Set([...top.map((head) => head.id), ...page.ids])];
+            const accepted = top.filter((head) => {
+              const card = runtime.catalogCards.get(head.id);
 
-            if (query && runtime.searchEpoch === searchEpoch
-              && this.search.query === query && this.search.archived === archived) {
-              for (const head of top) {
-                this.search.matches[head.id] = String(head.snippetSource || '');
+              return card && matchesCatalogScope(card, activeScope);
+            });
+
+            for (const head of accepted) {
+              if (!page.ids.includes(head.id) && !page.overlayIds.includes(head.id)) {
+                page.overlayIds.push(head.id);
               }
+
+              page.matches[head.id] = String(head.snippetSource || '');
             }
+
+            this._syncSearchMatches(activeKey, page);
 
             for (const id of data.gone) {
               const local = this._find(id);
@@ -6667,6 +7036,14 @@ export const useChatStore = defineStore('chat', {
           this._acceptCatalogSummary(raw.summary, mutation);
         }
 
+        runtime.reconcilingCatalog = false;
+
+        const currentKey = chatPageKey(this.search.query, this.search.archived, this.search.filters);
+
+        if (runtime.stalePages.has(currentKey)) {
+          await this._refreshChatSearch(true);
+        }
+
         runtime.resyncedAt = Date.now();
       } catch (caught) {
         const failure = chatFailure(caught);
@@ -6684,6 +7061,7 @@ export const useChatStore = defineStore('chat', {
           throw caught;
         }
       } finally {
+        runtime.reconcilingCatalog = false;
         runtime.resyncControllers.delete(controller);
       }
     },
@@ -7035,8 +7413,10 @@ export const useChatStore = defineStore('chat', {
         delete s.archived;
         s.closedAt = Date.now();
         this.archived.unshift(s);
-        this._movePageMembership(id, true);
       }
+
+      this._updateCatalogCard(id, { optimistic: true });
+
       if (this.activeId === id) {
         this.activeId = this.sessions[Math.max(0, i - 1)]?.id || null;
       }
@@ -7073,7 +7453,7 @@ export const useChatStore = defineStore('chat', {
       a.sending ??= false;
       a.error ??= null;
       this.sessions.push(a);
-      this._movePageMembership(a.id, false);
+      this._updateCatalogCard(a.id, { optimistic: true });
       this.activeId = a.id;
       this._persist();
     },
@@ -7112,16 +7492,23 @@ export const useChatStore = defineStore('chat', {
         return false;
       }
       if (!this._find(id)) {
+        const runtime = chatLoadRuntimeFor(this);
+        const epoch = runtime.epochs.get(id);
+
         try {
           const raw = await api.get(`/api/chat/store/head/${encodeURIComponent(id)}`);
 
-          this._applyChatHead(decodeChatHead(isRecord(raw) ? raw.head : null), false);
+          if (!runtime.disposed && runtime.epochs.get(id) === epoch) {
+            this._applyChatHead(decodeChatHead(isRecord(raw) ? raw.head : null), false);
+          }
         } catch {
           return false;
         }
       }
 
-      if (this._find(id)?.purpose === 'route-editor') {
+      const chat = this._find(id);
+
+      if (!chat || chat.purpose === 'route-editor') {
         return false;
       }
 
@@ -7203,6 +7590,7 @@ export const useChatStore = defineStore('chat', {
 
       this.archived.splice(j, 1);
       this._invalidateChatDetail(id);
+      this._updateCatalogCard(id);
       previewCaches.get(toRaw(this))?.remove(id);
       historyPersistenceFor(this).resetBase(id);
 
@@ -7286,6 +7674,7 @@ export const useChatStore = defineStore('chat', {
       }
 
       session.workdirInitializing = false;
+      this._updateCatalogCard(session.id);
     },
     /**
      * Предпросмотр читает запись сервера, поэтому до него уходят только несохранённые
@@ -7420,6 +7809,15 @@ export const useChatStore = defineStore('chat', {
           result.chat.historyWindow = decodeChatWindow(raw.window, result.chat.messages.length);
         }
 
+        const runtime = chatLoadRuntimeFor(this);
+
+        if (runtime.disposed || this._find(id) !== session) {
+          return false;
+        }
+        if (Number(runtime.heads.get(id)?.revision || 0) > Number(result.chat?.revision || 0)) {
+          return false;
+        }
+
         const transition = result.chat?.workdirState?.transition;
         const draft = session.draft;
         const draftAttachments = session.draftAttachments;
@@ -7427,6 +7825,7 @@ export const useChatStore = defineStore('chat', {
         this._applyRemoteChat(result.chat!, false, { notifyReply: false });
         session.draft = draft;
         session.draftAttachments = draftAttachments;
+        this._updateCatalogCard(id);
         session.workdirPreview = null;
         session.workdirProposal = null;
 
@@ -8098,6 +8497,7 @@ export const useChatStore = defineStore('chat', {
       }
 
       s.updatedAt = sentAt;
+      this._updateCatalogCard(id, { optimistic: true });
       // После сжатия «выжимкой» сессии ещё нет: агент увидит состояние работы первым
       // блоком этого сообщения. В переписку на экране блок не попадает — там уже есть и
       // вся история, и плашка о сжатии. Снимаем семя ДО запроса (иначе гонка со вторым
@@ -8322,6 +8722,7 @@ export const useChatStore = defineStore('chat', {
       s.error = null;
       s.offline = false;
       s.updatedAt = sentAt;
+      this._updateCatalogCard(s.id, { optimistic: true });
       this.deliveries[turnId] = deliveryOf(s.id, 'posting', 0);
       // Контекст страницы фиксируется один раз: автоматический повтор несёт тот же.
       outgoing.set(turnId, {

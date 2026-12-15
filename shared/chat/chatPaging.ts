@@ -29,6 +29,8 @@ export interface ChatCatalogSummary {
 export interface ChatCatalogPage {
   ids: string[];
   overlayIds: string[];
+  matches: Record<string, string>;
+  depth: number;
   nextCursor: string | null;
   hasMore: boolean;
   loaded: boolean;

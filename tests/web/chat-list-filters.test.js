@@ -1270,3 +1270,349 @@ test('PROJECT-STORE-NONE-HEADONLY: head-only проектных чатов не�
   assert.deepEqual(chat.list('', false, none).map((row) => row.id), ['plain-head']);
   assert.deepEqual(chat.list('', false, alpha).map((row) => row.id), ['alpha-head']);
 });
+
+/**
+ * Граница двух страниц проходит внутри alpha, а beta имеет собственный кэш.
+ * Уникальное название открывает старый чат через серверный поиск без чтения истории.
+ */
+function catalogSyncRecords() {
+  return Array.from({ length: 121 }, (_, index) => sampleChat(`sync-${index}`, {
+    title: index === 81 ? 'Синтетическое совпадение' : `Фикстура ${index}`,
+    updatedAt: Date.UTC(2026, 8, 1) - index,
+    workdir: {
+      kind: 'project',
+      projectId: index < 100 ? 'alpha' : 'beta',
+      repoKey: null,
+    },
+  }));
+}
+
+for (const [index, query] of [[39, ''], [40, ''], [81, 'Синтетическое совпадение']]) {
+  test(`CATALOG-SEND-${index + 1}: отправка обновляет общий и проектный список`, async (t) => {
+    const control = controlledExecutor();
+    const records = catalogSyncRecords();
+    const options = projectWorldOptions();
+    const listeners = [];
+
+    const world = await serverWorld(t, records, {
+      ...options,
+      executor: { ...control.executor, workdir: options.executor.workdir },
+      onEvent: (name, payload) => listeners.forEach((listener) => listener(name, payload)),
+    });
+
+    t.after(() => control.runs.forEach((run) => run.release('cleanup')));
+
+    const view = await world.open(windowApi(world.app));
+    const observer = await world.open(windowApi(world.app));
+
+    listeners.push(view.sse, observer.sse);
+
+    const { chat } = view;
+    const alpha = { ...EMPTY_CHAT_FILTERS, project: 'alpha' };
+    const beta = { ...EMPTY_CHAT_FILTERS, project: 'beta' };
+    const id = records[index].id;
+    const all = chat.pageFor();
+    const cursor = all.nextCursor;
+
+    await chat.searchChats('', false, beta);
+    await chat.searchChats('', false, alpha);
+
+    if (index === 40) {
+      await chat.loadChatPage('', false, false, alpha);
+    }
+    if (query) {
+      await chat.searchChats(query, false, alpha);
+    }
+
+    await observer.chat.searchChats('', false, alpha);
+    await observer.chat.searchChats('', false, beta);
+    assert.ok(chat.list(query, false, alpha).some((row) => row.id === id));
+    assert.equal(chat.list('').some((row) => row.id === id), index === 39);
+
+    chat.selectChat(id);
+    await chat.ensureChatMessages(id);
+
+    const beforeDraft = view.calls.length;
+
+    chat.setDraft(id, 'Черновик');
+    await chat._writeChat(id);
+    assert.equal(chat.list('').some((row) => row.id === id), index === 39);
+
+    const draftRequests = view.calls.slice(beforeDraft).filter((call) => call.url.includes('/list?'));
+
+    const beforeSend = view.calls.length;
+    const sending = chat.send(id, 'Сообщение синхронизации');
+    const [run] = await control.waitForRuns(1);
+
+    assert.equal(await sending, true);
+    assert.equal(chat.list('')[0]?.id, id);
+    assert.equal(chat.list('', false, alpha)[0]?.id, id);
+    assert.equal(chat.list('', false, beta).some((row) => row.id === id), false);
+    assert.equal(all.nextCursor, cursor);
+
+    const beforeSteps = view.calls.length;
+
+    for (let token = 1; token <= 120; token += 1) {
+      run.options.onStep({
+        k: 'text',
+        text: `Часть ответа ${token}`,
+        at: Date.now(),
+      });
+    }
+
+    await drain();
+    assert.equal(view.calls.slice(beforeSteps).filter((call) => call.url.includes('/list?')
+      || call.url === '/api/chat/store/changes').length, 0);
+
+    run.release('Ответ синхронизации');
+    await waitFor(() => world.events.some((entry) => entry.event === 'chat-done'));
+    await chat._collectPending();
+    await waitFor(() => observer.chat.list('', false, alpha)[0]?.id === id, {
+      what: 'проектный кэш во втором окне',
+    });
+
+    await chat.searchChats('', false, beta);
+    await chat.searchChats('', false, alpha);
+    assert.equal(chat.list('', false, alpha)[0]?.id, id);
+    assert.equal(chat.list('')[0]?.id, id);
+    assert.equal(chat.list('').filter((row) => row.id === id).length, 1);
+    assert.equal(all.nextCursor, cursor);
+    assert.equal(draftRequests.length, 0);
+    assert.equal(view.calls.slice(beforeSend).some((call) => call.url.startsWith('/api/chat/store/list?')
+      && !call.url.includes('q=')), false);
+    assert.equal(view.calls.slice(beforeDraft).some((call) => call.method === 'GET'
+      && call.url === `/api/chat/store/chat/${id}`), false);
+  });
+}
+
+test('CATALOG-MOVE-LATE: старый HTTP не возвращает карточку в прежний проект и архив', async (t) => {
+  const records = catalogSyncRecords();
+  const { world, network, chat, sse } = await filterWorld(t, records, projectWorldOptions());
+  const source = { ...EMPTY_CHAT_FILTERS, project: 'alpha' };
+  const target = { ...EMPTY_CHAT_FILTERS, project: 'beta' };
+  const id = records[40].id;
+  const captured = Promise.withResolvers();
+  const release = Promise.withResolvers();
+
+  t.after(() => release.resolve());
+
+  await chat.searchChats('', false, source);
+  await chat.searchChats('', false, target);
+  await chat.ensureChatPage('', true, target);
+
+  const cursor = chat.pageFor('', false, source).nextCursor;
+  const get = network.api.get;
+
+  network.api.get = async (url, options) => {
+    const body = await get(url, options);
+
+    if (url.includes('project=alpha') && url.includes('cursor=')) {
+      captured.resolve();
+      await release.promise;
+    }
+
+    return body;
+  };
+
+  const pending = chat.loadChatPage('', false, false, source);
+
+  await captured.promise;
+
+  const remote = windowApi(world.app);
+  const candidate = { taskId: null, workdir: records[120].workdir };
+  const preview = await remote.api.post('/api/chat/workdir/preview', { chatKey: id, candidate });
+
+  await remote.api.post('/api/chat/workdir/change?window=1', {
+    chatKey: id,
+    operationId: 'catalog-project-move',
+    expectedRevision: preview.revision,
+    expectedWorkspaceKey: preview.workspaceKey,
+    ...candidate,
+    transfer: 'resume',
+  });
+
+  const moved = await waitFor(() => world.events.findLast((entry) => entry.event === 'chat-store'
+    && entry.data.id === id && entry.data.head?.catalogProjectId === 'beta'), {
+    what: 'шапка после переноса',
+  });
+
+  sse(moved.event, moved.data);
+  await waitFor(() => chat.session(id)?.catalogProjectId === 'beta');
+  release.resolve();
+  await pending;
+
+  assert.equal(chat.pageFor('', false, source).ids.includes(id), false);
+  assert.equal(chat.list('', false, source).some((row) => row.id === id), false);
+  assert.equal(chat.list('', false, target)[0]?.id, id);
+  assert.ok(chat.pageFor('', false, source).nextCursor);
+  assert.equal(chat.pageFor('', false, source).nextCursor.split(':')[0], cursor.split(':')[0]);
+
+  const { head } = await remote.api.patch(`/api/chat/store/chat/${id}`, { patch: { archived: true } });
+
+  await chat._pullChat(id, true, head);
+  assert.equal(chat.list('', false, target).some((row) => row.id === id), false);
+  assert.equal(chat.list('', true, target)[0]?.id, id);
+});
+
+test('CATALOG-RECONNECT: активный поиск сверяется сразу, предыдущий проект при возврате', async (t) => {
+  const records = catalogSyncRecords();
+  const { world, network, chat, sse } = await filterWorld(t, records, projectWorldOptions());
+  const alpha = { ...EMPTY_CHAT_FILTERS, project: 'alpha' };
+  const beta = { ...EMPTY_CHAT_FILTERS, project: 'beta' };
+  const q = 'поисковая фраза';
+  const removed = records[0];
+  const missed = sampleChat('sync-missed', {
+    title: q,
+    updatedAt: Date.now(),
+    workdir: records[120].workdir,
+  });
+
+  removed.title = q;
+  await writeChat(world, removed);
+  await chat.searchChats('', false, beta);
+  await chat.searchChats('', false, alpha);
+  await chat.loadChatPage('', false, false, alpha);
+  await chat.searchChats(q, false, alpha);
+
+  const page = chat.pageFor('', false, alpha);
+
+  page.scrollTop = 305;
+  assert.deepEqual(chat.list(q, false, alpha).map((row) => row.id), [removed.id]);
+
+  const remote = windowApi(world.app);
+
+  await remote.api.patch(`/api/chat/store/chat/${removed.id}`, { patch: { title: 'Новое название' } });
+  await remote.api.put('/api/chat/store/chat', { chat: missed, archived: false });
+
+  const before = network.calls.length;
+
+  sse('hello', { bootId: 'catalog-reconnect' });
+  await waitFor(() => chat.list(q, false, alpha).length === 0, { what: 'активный поиск после обрыва' });
+  await chat._afterReconnect();
+
+  const requests = network.calls.slice(before);
+
+  assert.equal(requests.filter((call) => call.url.includes('/list?') && call.url.includes('project=beta'))
+    .length, 0);
+  assert.ok(requests.filter((call) => call.url === '/api/chat/store/changes')
+    .every((call) => call.body.onlyKnown && Object.keys(call.body.known).length <= 40));
+
+  const beforeSwitch = network.calls.length;
+
+  await chat.searchChats('', false, beta);
+  assert.equal(chat.list('', false, beta)[0]?.id, missed.id);
+  await chat.searchChats('', false, alpha);
+  assert.equal(chat.list('', false, alpha).length, 80);
+  assert.equal(page.scrollTop, 305);
+
+  const lists = network.calls.slice(beforeSwitch).filter((call) => call.url.includes('/list?'));
+
+  assert.equal(lists.length, 3, 'одна порция beta и две ранее открытые порции alpha');
+  assert.equal(network.calls.slice(before).some((call) => call.method === 'GET'
+    && (call.url === '/api/chat/store' || call.url.startsWith('/api/chat/store/chat/'))), false);
+});
+
+test('CATALOG-DELETE-LATE: старый поиск не возвращает удалённую строку', async (t) => {
+  const record = sampleChat('sync-deleted', {
+    title: 'Уникальный поиск',
+    archived: true,
+  });
+  const { world, network, chat, sse } = await filterWorld(t, [record]);
+  const get = network.api.get;
+  const captured = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const query = 'уникальный';
+
+  let hold = true;
+
+  t.after(() => release.resolve());
+
+  network.api.get = async (url, options) => {
+    const response = await get(url, options);
+
+    if (hold && url.includes('q=')) {
+      hold = false;
+      captured.resolve();
+      await release.promise;
+    }
+
+    return response;
+  };
+
+  const pending = chat.searchChats(query, true);
+
+  await captured.promise;
+
+  const remote = windowApi(world.app);
+
+  await remote.api.del(`/api/chat/store/chat/${record.id}?origin=another-window`);
+
+  const gone = world.events.findLast((entry) => entry.event === 'chat-store'
+    && entry.data.id === record.id && entry.data.gone);
+
+  assert.ok(gone);
+  sse(gone.event, gone.data);
+  release.resolve();
+  await pending;
+
+  assert.equal(chat.session(record.id), null);
+  assert.deepEqual(chat.list(query, true), []);
+  assert.deepEqual(chat.pageFor(query, true).ids, []);
+  assert.deepEqual(chat.search.matches, {});
+});
+
+test('CATALOG-REMOTE-CREATE: новое окно обновляет закэшированный проект без GET каталога', async (t) => {
+  const { world, network, chat, sse } = await filterWorld(t, catalogSyncRecords(), projectWorldOptions());
+  const beta = { ...EMPTY_CHAT_FILTERS, project: 'beta' };
+  const alpha = { ...EMPTY_CHAT_FILTERS, project: 'alpha' };
+
+  await chat.searchChats('', false, beta);
+  await chat.searchChats('', false, alpha);
+
+  const author = await world.open();
+  const before = network.calls.length;
+  const id = author.chat.newSession({
+    workdir: {
+      kind: 'project',
+      projectId: 'beta',
+      repoKey: null,
+    },
+  });
+
+  assert.ok(id);
+  await author.chat._saveChatNow(author.chat.session(id));
+
+  const entry = await waitFor(() => world.events.findLast((event) => event.event === 'chat-store'
+    && event.data.id === id && event.data.head?.catalogProjectId === 'beta'));
+
+  sse(entry.event, entry.data);
+  await waitFor(() => chat.list('')[0]?.id === id);
+  await chat.searchChats('', false, beta);
+  assert.equal(chat.list('', false, beta)[0]?.id, id);
+  await chat.searchChats('', false, alpha);
+  assert.equal(chat.list('', false, alpha).some((row) => row.id === id), false);
+  assert.equal(network.calls.slice(before).some((call) => call.url.includes('/list?')
+    || call.method === 'GET' && call.url.startsWith('/api/chat/store/chat/')), false);
+});
+
+test('CATALOG-SEARCH-SNIPPETS: возврат к запросу использует его собственный фрагмент', async (t) => {
+  const { chat, network } = await filterWorld(t, [
+    sampleChat('sync-snippets', {
+      messages: [
+        { role: 'user', text: 'Первое совпадение: янтарь' },
+        { role: 'assistant', text: 'Второе совпадение: малахит' },
+      ],
+    }),
+  ]);
+
+  await chat.searchChats('янтарь');
+  assert.equal(chat.list('янтарь')[0]?.snippet, 'Первое совпадение: янтарь');
+  await chat.searchChats('малахит');
+  assert.equal(chat.list('малахит')[0]?.snippet, 'Второе совпадение: малахит');
+
+  const before = network.calls.length;
+
+  await chat.searchChats('янтарь');
+  assert.equal(chat.list('янтарь')[0]?.snippet, 'Первое совпадение: янтарь');
+  assert.equal(network.calls.length, before);
+});

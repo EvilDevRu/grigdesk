@@ -65,12 +65,14 @@ Chat search works together with filters. If the server does not support filters
 yet, the button is hidden and saved filters are not applied — the list works
 as before. If the server is rolled back while the window is open, a rejected request
 triggers a compatibility check and restores the regular list. If the network is
-unavailable, the error remains visible with a retry action. After reconnection,
-stale rows can remain until the list is loaded again. Reloading the window retrieves
-current results; returning to an already loaded filter can reuse its cached page.
+unavailable, the error remains visible with a retry action. After reconnecting, the current results refresh automatically. Returning to a
+previously opened project or filter refreshes that selection while keeping the
+loaded depth and scroll position.
 
 The server applies the filters, so "Show more" loads exactly the filtered chats.
 Creating a chat returns to the active list and clears the filters in the panel.
 The selected project and search text are preserved. A search may hide the new row.
-While connected, new questions and run starts/completions update the state filters.
+Sending a message moves the conversation up in All chats and in its project.
+A draft updates the preview and keeps the conversation in place. New questions
+and run starts and completions update the state filters in connected windows.
 If an update fails, existing rows remain and the retry action reloads the same selection.
