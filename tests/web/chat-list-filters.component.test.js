@@ -849,6 +849,36 @@ test('FILTER-UI-REFRESH-RETRY: повтор обновления возвращ�
   }
 });
 
+test('CHAT-PIN-UI: кнопка и меню меняют порядок карточек без выбора разговора', async (t) => {
+  const world = await serverWorld(t, [
+    sampleChat('newer', { title: 'Свежий чат', updatedAt: 20 }),
+    sampleChat('older', { title: 'Ранний чат', updatedAt: 10 }),
+  ]);
+  const { chat } = await world.open();
+  const { wrapper } = await fixture(t, {}, chat);
+  const active = chat.activeId;
+  const older = wrapper.get('[data-chat-id="older"]');
+  const pin = older.get('[data-chat-pin]');
+
+  assert.equal(wrapper.get('[data-chat-id]').attributes('data-chat-id'), 'newer');
+  assert.equal(pin.attributes('aria-label'), 'Закрепить чат');
+  assert.equal(pin.find('svg[stroke="currentColor"]').exists(), true);
+  await pin.trigger('click');
+  await waitFor(() => wrapper.get('[data-chat-id]').attributes('data-chat-id') === 'older');
+  assert.equal(older.find('[aria-label="Чат закреплён"] svg[stroke="currentColor"]').exists(), true);
+  assert.equal(pin.attributes('aria-label'), 'Открепить чат');
+  assert.equal(chat.activeId, active);
+
+  await older.get('button[aria-label="Действия: Ранний чат"]').trigger('click');
+  const unpin = [...document.querySelectorAll('[role="menuitem"]')]
+    .find((item) => item.textContent.trim() === 'Открепить чат');
+  assert.ok(unpin);
+  unpin.click();
+  await waitFor(() => wrapper.get('[data-chat-id]').attributes('data-chat-id') === 'newer');
+  assert.equal(older.find('[aria-label="Чат закреплён"]').exists(), false);
+  assert.equal(chat.activeId, active);
+});
+
 test('PROJECT-UI-SELECT: полоса выбирает проект, открытый чат остаётся', async (t) => {
   const { wrapper, state, calls } = await fixture(t, { activeId: 'c-2' });
 

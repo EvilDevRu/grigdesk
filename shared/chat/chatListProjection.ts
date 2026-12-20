@@ -6,12 +6,29 @@ type Message = Record<string, unknown>;
 export interface WebChatHead extends Record<string, unknown> {
   id: string;
   version: string;
+  pinned?: boolean;
   catalogProjectId?: string | null;
   previewSource: string;
   hasDraft: boolean;
   hasContent: boolean;
   pendingDelivery: boolean;
   lastReply: { key: string; text: string } | null;
+}
+
+export interface ChatListOrder {
+  id: string;
+  pinned?: boolean;
+  waiting: boolean;
+  ts: number;
+}
+
+/**
+ * Закрепление важнее ожидания и времени активности.
+ * Каталог и окно используют этот порядок и при сравнении с границей страницы.
+ */
+export function compareChatListRows(a: ChatListOrder, b: ChatListOrder): number {
+  return Number(b.pinned === true) - Number(a.pinned === true)
+    || Number(b.waiting) - Number(a.waiting) || b.ts - a.ts || a.id.localeCompare(b.id);
 }
 
 /**
@@ -57,6 +74,10 @@ export function projectWebChatHead(chat: Record<string, unknown>, version: strin
     pendingDelivery: messages.some((message) => message.delivery === 'sending'),
     lastReply: null,
   };
+
+  if (chat.pinned === true) {
+    head.pinned = true;
+  }
 
   for (const key of ['title', 'purpose', 'taskId', 'logicalIdentity', 'model', 'modelRef',
     'effort', 'speed', 'mode', 'modeSelection', 'unread', 'archived', 'createdAt', 'updatedAt', 'closedAt',

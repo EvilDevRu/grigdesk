@@ -5,6 +5,7 @@ import {
 } from '../../../../shared/chat/chatPaging.ts';
 
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
+import { compareChatListRows } from '../../../../shared/chat/chatListProjection.ts';
 
 import type { ChatHistoryStore } from './historyStore.ts';
 
@@ -215,13 +216,18 @@ export class ChatCatalogPaging {
       return true;
     });
     const scoped = filters.project ? await this.history.catalogHeads(candidates) : candidates;
-    const selected = scoped.filter((head) => !filters.project || (filters.project === '@none'
-      ? head.catalogProjectId == null : head.catalogProjectId === filters.project));
-
-    selected.sort((a, b) => Number(waiting.has(b.id)) - Number(waiting.has(a.id))
-      || Number(archived ? b.closedAt || b.updatedAt || 0 : b.updatedAt || 0)
-      - Number(archived ? a.closedAt || a.updatedAt || 0 : a.updatedAt || 0)
-      || a.id.localeCompare(b.id));
+    const selected = scoped
+      .filter((head) => !filters.project || (filters.project === '@none'
+        ? head.catalogProjectId == null : head.catalogProjectId === filters.project))
+      .map((head) => ({
+        head,
+        id: head.id,
+        pinned: head.pinned,
+        waiting: waiting.has(head.id),
+        ts: Number((archived ? head.closedAt || head.updatedAt : head.updatedAt) || 0),
+      }))
+      .sort(compareChatListRows)
+      .map(({ head }) => head);
 
     const page = top ? { items: selected.slice(0, limit), page: null }
       : this.pager.page(selected, chatPageKey(q, archived, filters), limit, query.cursor || '');

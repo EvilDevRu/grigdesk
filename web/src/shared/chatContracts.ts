@@ -178,6 +178,7 @@ export interface ChatListRow {
   title: string;
   snippet: string;
   archived: boolean;
+  pinned: boolean;
   draft: boolean;
   model: string;
   modelRef: unknown;
@@ -282,6 +283,7 @@ export interface ChatRecord extends Record<string, unknown>, ChatContextUsage {
   draft?: string;
   draftAttachments?: ChatAttachment[];
   unread?: boolean;
+  pinned?: boolean;
   createdAt?: number;
   updatedAt?: number;
   closedAt?: number;
@@ -422,6 +424,7 @@ export interface ChatEnvelope extends ChatStoreData, ChatResult {
   messages?: Record<string, InTurnReceipt>;
   turns?: Record<string, { state: string }>;
   revision?: number;
+  pinned?: boolean;
   schema?: number;
   surface?: string;
   stale?: boolean;
@@ -716,7 +719,7 @@ function isChatEnvelope(value: unknown): value is ChatEnvelope {
     || (value.workdir != null && !normalizeChatWorkdir(value.workdir))
     || (value.defWorkdir != null && !normalizeChatWorkdir(value.defWorkdir))
     || !isWorkdirState(value.workdirState)
-    || !optionalFields(value, ['stale', 'commentDelivered', 'textDelivered'], 'boolean')) {
+    || !optionalFields(value, ['stale', 'pinned', 'commentDelivered', 'textDelivered'], 'boolean')) {
     return false;
   }
 
@@ -834,6 +837,7 @@ export function decodeChatHead(value: unknown): ChatSession {
     || typeof value.previewSource !== 'string'
     || typeof value.hasContent !== 'boolean' || typeof value.hasDraft !== 'boolean'
     || typeof value.pendingDelivery !== 'boolean'
+    || !optionalFields(value, ['pinned'], 'boolean')
     || (value.lastReply !== null && (!isRecord(value.lastReply)
       || typeof value.lastReply.key !== 'string' || typeof value.lastReply.text !== 'string'))
     || (value.catalogProjectId != null && (typeof value.catalogProjectId !== 'string'
@@ -845,6 +849,7 @@ export function decodeChatHead(value: unknown): ChatSession {
   return {
     ...value,
     id: value.id,
+    pinned: value.pinned === true,
     messages: [],
   } as ChatSession;
 }

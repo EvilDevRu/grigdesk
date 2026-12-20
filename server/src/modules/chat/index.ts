@@ -6166,7 +6166,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   fastify.patch<ChatRoute>('/api/chat/store/chat/:id', async (request, reply) => {
     const id = String(request.params.id);
     const patch = request.body?.patch;
-    const allowed = ['title', 'unread', 'archived', 'closedAt'];
+    const allowed = ['title', 'unread', 'archived', 'closedAt', 'pinned'];
 
     if (!patch || typeof patch !== 'object' || Array.isArray(patch)
       || Object.entries(patch).some(([key, value]) => !allowed.includes(key)
@@ -6184,12 +6184,14 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     try {
       await history.patchExecution(id, (current) => {
-        changed = Object.entries(patch).some(([key, value]) => (current[key] ?? null) !== value);
+        changed = Object.entries(patch).some(([key, value]) =>
+          (key === 'pinned' ? current.pinned === true : current[key] ?? null) !== value);
 
         return {
           archived: !!current.archived,
           ...patch,
           ...(patch.closedAt === null ? { closedAt: undefined } : {}),
+          ...(patch.pinned === false ? { pinned: undefined } : {}),
         };
       }, { skipUnchanged: true });
 
@@ -6567,6 +6569,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           baseHash: historyPrefixHash(saved.messages || [], saved.messages?.length || 0),
         } } : {}),
         revision: saved?.revision ?? null,
+        pinned: saved?.pinned === true,
         schema: saved?.schema ?? null,
         surface: saved?.surface ?? null,
         modelRef: saved?.modelRef ?? null,

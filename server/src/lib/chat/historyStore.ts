@@ -51,7 +51,7 @@ import {
 
 const SERVER_CHAT_KEYS = new Set([
   'schema', 'surface', 'revision', 'modelRefState', 'sessionBindingState',
-  'logicalIdentity', 'workdirState', 'catalogProjectId',
+  'logicalIdentity', 'workdirState', 'catalogProjectId', 'pinned',
   'executionRunId', 'mobileHistoryAppliedAt', 'mobileHistoryEpoch',
   // Binding не должен оказаться в chat JSON даже под выдуманным клиентом именем.
   'binding', 'bindingGeneration', 'sessionBinding',
@@ -84,6 +84,7 @@ export interface StoredChat extends ChatRecord {
   logicalIdentity?: string;
   revision?: number;
   archived?: boolean;
+  pinned?: boolean;
   surface?: string;
   sessionId?: string | null;
   workdirState?: WorkdirState;
@@ -1626,6 +1627,8 @@ export class ChatHistoryStore {
           surface,
           sessionBindingState: legacySessionState(prev?.chat || merged),
           archived: !!archived,
+          // Закрепление меняется отдельным PATCH и переживает даже запись старого окна.
+          ...(prev?.chat.pinned === true ? { pinned: true } : {}),
       };
 
       // Маркеры исполнения принадлежат серверу даже у свежего клиентского PUT.

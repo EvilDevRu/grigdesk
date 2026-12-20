@@ -7,8 +7,9 @@ import type { ChatCatalogPage } from '../../../shared/chat/chatPaging.ts';
 import { messageKey } from '../../../shared/chat/chatMessageIdentity.ts';
 
 import { isChatSpeed, chatSpeedModes } from '../../../shared/chat/chatSpeed.ts';
-import { chatReplyKey, chatSearchSnippet, projectWebChatHead }
+import { chatReplyKey, chatSearchSnippet, compareChatListRows, projectWebChatHead }
   from '../../../shared/chat/chatListProjection.ts';
+import type { ChatListOrder } from '../../../shared/chat/chatListProjection.ts';
 import { isChatTaskTitlePlaceholder } from '../../../shared/chat/chatTaskTitle.ts';
 import { parseProjectsChange } from '../../../shared/runtime/projectsContracts.ts';
 import { messageRef, t as tr } from '../ui.ts';
@@ -144,15 +145,10 @@ function catalogProject(session: ChatSession, head?: ChatSession): string | null
 
 type CatalogScope = [archived: boolean, query: string, filters?: ChatListFilters];
 
-interface CatalogOrder {
-  id: string;
-  ts: number;
-  waiting: boolean;
-}
-
 interface CatalogCard {
   id: string;
   archived: boolean;
+  pinned: boolean;
   project: string | null | undefined;
   ts: number;
   title: string;
@@ -180,14 +176,6 @@ function matchesCatalogScope(card: CatalogCard, scope: CatalogScope): boolean {
  */
 function serverCatalogScope([, query, filters]: CatalogScope): boolean {
   return !!query || !!filters && hasChatFilters({ ...filters, project: undefined });
-}
-
-/**
- * Повторяем сравнение серверной страницы, включая стабильный порядок равных дат.
- * Ожидание учитывается и при проверке границы загруженной выдачи.
- */
-function compareCatalogRows(a: CatalogOrder, b: CatalogOrder): number {
-  return Number(b.waiting) - Number(a.waiting) || b.ts - a.ts || a.id.localeCompare(b.id);
 }
 
 /**
@@ -432,7 +420,7 @@ interface ChatLoadRuntime {
   catalogCards: Map<string, CatalogCard>;
   cardVersions: Map<string, number>;
   optimisticCards: Set<string>;
-  pageTails: Map<string, CatalogOrder>;
+  pageTails: Map<string, ChatListOrder>;
   deferredPageIds: Map<string, Set<string>>;
   reconcilingCatalog: boolean;
   pageVersions: Map<string, number>;
@@ -1269,7 +1257,7 @@ function applySaveAck(
   session: ChatRecord | null,
   response: Pick<ChatEnvelope,
     'revision' | 'schema' | 'surface' | 'modelRef' | 'modelRefState'
-    | 'workdir' | 'taskId' | 'workdirState' | 'sessionId' | 'pendingSeed'> | null,
+    | 'workdir' | 'taskId' | 'workdirState' | 'sessionId' | 'pendingSeed' | 'pinned'> | null,
   { runtimeOnly = false, preserveModel = false } = {},
 ) {
   if (!session || !response) {
@@ -1277,6 +1265,9 @@ function applySaveAck(
   }
   if (!runtimeOnly && Number.isSafeInteger(response.revision)) {
     session.revision = response.revision;
+  }
+  if (!runtimeOnly && typeof response.pinned === 'boolean') {
+    session.pinned = response.pinned;
   }
   if (!runtimeOnly && Number.isSafeInteger(response.schema)) {
     session.schema = response.schema;
@@ -1863,6 +1854,7 @@ export const useChatStore = defineStore('chat', {
           title,
           snippet: previews.get(sess.id, snippet),
           archived,
+          pinned: sess.pinned === true,
           draft: !t && (headOnly ? !!sess.hasDraft
             : !!(sess.draft || '').trim() || !!sess.draftAttachments?.length || newerHead && !!head.hasDraft),
           // Модель чата — для текста и цвета чипа в строке списка.
@@ -1897,8 +1889,7 @@ export const useChatStore = defineStore('chat', {
           out.push(h);
         }
       });
-      // Ждущие ответа — наверх: пока не ответишь, работа в них стоит.
-      out.sort(compareCatalogRows);
+      out.sort(compareChatListRows);
 
       finish();
 
@@ -2411,6 +2402,7 @@ export const useChatStore = defineStore('chat', {
       const card = chat && source ? {
         id,
         archived,
+        pinned: chat.pinned === true,
         project: confirmedProject !== undefined ? confirmedProject
           : task ? previous?.task === task ? previous.project : undefined
             : catalogProject(chat, Number(oldHead?.revision) > Number(chat.revision) ? oldHead : undefined),
@@ -2422,7 +2414,8 @@ export const useChatStore = defineStore('chat', {
         reply: head?.lastReply?.key || oldHead?.lastReply?.key || '',
       } : null;
 
-      const changed = !previous || !card || previous.archived !== card.archived
+      const pinChanged = !!card && (previous?.pinned ?? false) !== card.pinned;
+      const changed = !previous || !card || previous.archived !== card.archived || pinChanged
         || previous.project !== card.project || previous.title !== card.title
         || previous.task !== card.task || previous.model !== card.model
         || previous.unread !== card.unread || previous.reply !== card.reply;
@@ -2450,7 +2443,7 @@ export const useChatStore = defineStore('chat', {
       }
 
       const waiting = this.waitingChats;
-      let invalidateSearch = false;
+      let refreshPage = false;
       const simple = card && chatPageKey('', card.archived);
 
       if (card && simple && !runtime.applyingPage && this.loaded && !this.catalogPages[simple]) {
@@ -2484,7 +2477,7 @@ export const useChatStore = defineStore('chat', {
           if (!runtime.applyingPage && (!optimistic || !card) && inScope
             && (changed || contentChanged || settling && moved) && (page.loaded || page.loading)) {
             this._markCatalogPageStale(key);
-            invalidateSearch = true;
+            refreshPage = true;
           }
 
           continue;
@@ -2492,9 +2485,13 @@ export const useChatStore = defineStore('chat', {
         if (matches && card && !member) {
           this._admitCatalogCard(key, page, card, waiting, optimistic);
         }
+        if (pinChanged && matches && !runtime.applyingPage && (page.loaded || page.loading)) {
+          this._markCatalogPageStale(key);
+          refreshPage = true;
+        }
       }
 
-      if (invalidateSearch) {
+      if (refreshPage) {
         this._refreshStaleChatPage();
       }
     },
@@ -2511,6 +2508,7 @@ export const useChatStore = defineStore('chat', {
       chatLoadRuntimeFor(this).pageTails.set(key, {
         id: head.id,
         ts: (archived ? head.closedAt || head.updatedAt : head.updatedAt) || 0,
+        pinned: head.pinned,
         waiting: this.waitingChats.has(head.id),
       });
     },
@@ -2524,7 +2522,7 @@ export const useChatStore = defineStore('chat', {
     ) {
       const runtime = chatLoadRuntimeFor(this);
       const tail = runtime.pageTails.get(key);
-      const withinPage = !tail || !page.hasMore || compareCatalogRows(
+      const withinPage = !tail || !page.hasMore || compareChatListRows(
         { ...card, waiting: waiting.has(card.id) },
         tail,
       ) <= 0;
@@ -3270,8 +3268,10 @@ export const useChatStore = defineStore('chat', {
 
           live.unread = newLocalReply ? !!live.unread
             : localReply === remoteReply ? !!live.unread && !!head.unread : !!head.unread;
+          live.pinned = head.pinned === true;
           selectionStateFor(this).rebase(id, live, head, selected);
           live.revision = head.revision;
+          this._updateCatalogCard(id);
 
           if (attempt < 1 && !force) {
             return this._putWindowChat(id, true, attempt + 1);
@@ -3422,6 +3422,10 @@ export const useChatStore = defineStore('chat', {
         const sameReply = (previous?.lastReply?.key || '') === (head.lastReply?.key || '');
 
         local.unread = sameReply ? !!local.unread && !!head.unread : !!head.unread;
+      }
+
+      if (local) {
+        local.pinned = head.pinned === true;
       }
 
       runtime.heads.set(head.id, { ...head });
@@ -5453,9 +5457,11 @@ export const useChatStore = defineStore('chat', {
 
         latest.unread = newLocalReply ? !!latest.unread
           : localReplyKey === remoteReplyKey ? !!latest.unread && !!remote.unread : !!remote.unread;
+        latest.pinned = remote.pinned === true;
         selections.rebase(id, latest, remote, selected);
         applySaveAck(latest, remote, { runtimeOnly: true });
         latest.revision = remote.revision;
+        this._updateCatalogCard(id);
 
         if (attempt < 1) {
           return this._putChat(id, false, attempt + 1);
@@ -5578,6 +5584,7 @@ export const useChatStore = defineStore('chat', {
     _normalize(list: ChatSession[]) {
       for (const s of list || []) {
         s.messages ||= [];
+        s.pinned = s.pinned === true;
         s.modelRef ||= null;
         s.revision ??= 0;
         s.contextTokens ??= 0;
@@ -7781,6 +7788,37 @@ export const useChatStore = defineStore('chat', {
      */
     renameChat(id: string, title: string) {
       this.setTitle(id, title);
+    },
+
+    /**
+     * Закрепление сохраняется отдельно от ленты и применяется после подтверждения.
+     * Поздний ответ не заменяет более свежую шапку и не возвращает удалённый чат.
+     */
+    async setChatPinned(id: string, pinned: boolean) {
+      const runtime = chatLoadRuntimeFor(this);
+      const live = this._find(id);
+
+      if (runtime.disposed || !live) {
+        return;
+      }
+
+      if (!live.revision && !runtime.heads.has(id)) {
+        await this._writeChat(id);
+      }
+      if (runtime.disposed || this._find(id) !== live) {
+        return;
+      }
+
+      const response = await api.patch(`/api/chat/store/chat/${encodeURIComponent(id)}`, {
+        patch: { pinned },
+        origin: WINDOW_ID,
+      });
+
+      if (!runtime.disposed && this._find(id) === live) {
+        const head = decodeChatHead(isRecord(response) ? response.head : null);
+
+        this._applyChatHead(head, false);
+      }
     },
     // Двухступенчатое удаление: активный чат сначала уходит в архив; только повторное
     // удаление из архива стирает его безвозвратно (и серверный файл — через _persist).

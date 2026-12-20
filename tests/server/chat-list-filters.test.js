@@ -117,6 +117,60 @@ test('FILTERS-VALIDATION: серверные значения проверяют
 
 const LIST = '/api/chat/store/list?page=1&archived=0&limit=40';
 
+test('CHAT-PIN: закрепление меняет первую порцию и переживает старую запись истории', async (t) => {
+  const recent = sampleChat('recent', { updatedAt: 20 });
+  const older = sampleChat('older', { updatedAt: 10, unread: true });
+  const fixture = await listFixture(t, [recent, older]);
+  const { app } = fixture;
+  const path = '/api/chat/store/chat/older';
+  const firstPage = '/api/chat/store/list?page=1&archived=0&limit=1';
+
+  const before = await jsonRequest(app, 'GET', firstPage);
+  assert.equal(before.sessions[0].id, 'recent');
+
+  const invalid = await app.inject({ method: 'PATCH', url: path, payload: { patch: { pinned: 'yes' } } });
+  assert.equal(invalid.statusCode, 400);
+
+  const { head } = await jsonRequest(app, 'PATCH', path, { patch: { pinned: true } });
+  assert.equal(head.pinned, true);
+  assert.equal(head.updatedAt, older.updatedAt);
+
+  const broadcast = await waitFor(() => fixture.events.find((event) => (
+    event.event === 'chat-store' && event.data.id === older.id && event.data.head?.pinned === true
+  )));
+  assert.equal(broadcast.data.head.version, head.version);
+
+  const first = await jsonRequest(app, 'GET', firstPage);
+  const cursor = encodeURIComponent(first.page.nextCursor);
+  const next = await jsonRequest(app, 'GET', firstPage + '&cursor=' + cursor);
+  assert.equal(first.sessions[0].id, 'older');
+  assert.equal(next.sessions[0].id, 'recent');
+
+  const search = await jsonRequest(app, 'GET', firstPage + '&q=' + encodeURIComponent('Ответ'));
+  assert.equal(search.sessions[0].id, 'older');
+
+  const saved = await jsonRequest(app, 'PUT', '/api/chat/store/chat', {
+    chat: { ...older, draft: 'Черновик старого окна', pinned: false },
+    archived: false,
+  });
+  assert.equal(saved.pinned, true);
+
+  const restarted = new ChatHistoryStore({ chatsDir: fixture.config.chatsDir });
+  assert.equal((await restarted.webHead(older.id)).pinned, true);
+
+  const archived = await jsonRequest(app, 'PATCH', path, { patch: { archived: true, closedAt: 30 } });
+  assert.equal(archived.head.pinned, true);
+  assert.equal((await jsonRequest(app, 'GET', LIST)).sessions[0].id, 'recent');
+
+  const restored = await jsonRequest(app, 'PATCH', path, { patch: { archived: false, closedAt: null } });
+  assert.equal(restored.head.pinned, true);
+
+  await jsonRequest(app, 'PATCH', path, { patch: { pinned: false } });
+  const last = await jsonRequest(app, 'GET', LIST);
+  assert.deepEqual(last.sessions.map((entry) => entry.id), ['recent', 'older']);
+  assert.equal(last.sessions[1].pinned, undefined);
+});
+
 // Синтетическая шапка для unit-проверок предикатов без файлового каталога.
 
 function head(id, extra = {}) {

@@ -126,7 +126,13 @@ Closing a chat moves it to the archive. Its agent process can stay alive between
 background tasks. The regular pool may release idle processes; running turns and agents
 with background tasks stay protected. Live processes appear in Settings → Runs → Live agent processes.
 Qwen stops its process after each turn and preserves the session for the next message.
-A new answer can move a card up: a list at the top stays there; lower down, the visible card keeps its position.
+To pin a chat, hover over its row and click the pin. On a touch screen, open the row’s
+“⋯” menu and choose “Pin chat”. Click the same button or choose “Unpin chat” to undo it.
+A pin next to the title marks a pinned chat.
+
+Pinned chats appear first among matching results in the active list and archive.
+Pins survive archiving and appear in other windows connected to the same server.
+A new answer can move a chat up within its group. The list keeps its position as rows move.
 
 Several applications can share a server, each keeping its selected conversation and reading position.
 Chat changes arrive in order; slow connections retain the latest update, and deletion cancels pending card updates.

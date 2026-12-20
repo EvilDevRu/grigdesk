@@ -287,7 +287,8 @@
         :data-chat-id="r.id"
         v-memo="[
           r.title, r.snippet, r.modelName, r.providerColor, r.catalogProjectId, r.projectTitle, r.projectIcon,
-          r.archived, r.draft, r.sending, r.compacting, r.unread, r.waiting, r.sleep,
+          r.archived, r.pinned, pinning.has(r.id), r.draft,
+          r.sending, r.compacting, r.unread, r.waiting, r.sleep,
           r.id === selectedId, r.id === editId, r.id === editId ? editVal : '', ago(r.ts),
         ]"
         class="row"
@@ -363,6 +364,10 @@
 
           <span class="mid">
             <span class="t1">
+              <span v-if="r.pinned" class="pin-mark" role="img"
+                    :aria-label="t('core.chatPinned')" v-tooltip="t('core.chatPinned')">
+                <ChatPinIcon />
+              </span>
               <span class="name">{{ r.title }}</span>
               <span
                 v-if="r.waiting"
@@ -387,6 +392,17 @@
         <span v-if="editId !== r.id" class="acts">
           <!-- Мышь: кнопки появляются при наведении, действие — одним нажатием. -->
           <span class="acts-quick">
+            <UiIconButton
+              data-context="chat-list-action"
+              data-chat-pin
+              role="rail"
+              :label="pinLabel(r)"
+              v-tooltip="pinLabel(r)"
+              :disabled="pinning.has(r.id)"
+              @click="togglePin(r)"
+            >
+              <ChatPinIcon />
+            </UiIconButton>
             <UiIconButton
               v-if="r.archived"
               data-context="chat-list-action"
@@ -428,6 +444,8 @@
               </template>
               <template #default="{ close }">
                 <div class="ui-action-menu">
+                  <UiButton role="menuitem" variant="ghost" :disabled="pinning.has(r.id)"
+                            @click="close('action'); togglePin(r)">{{ pinLabel(r) }}</UiButton>
                   <UiButton v-if="r.archived" role="menuitem" variant="ghost"
                             @click="close('action'); restore(r)">{{ t('core.chatDostatIzArhiva') }}</UiButton>
                   <UiButton role="menuitem" variant="ghost"
@@ -478,6 +496,7 @@ import { useSse } from '../../composables/useSse.ts';
 import { captureChatScrollAnchor } from '../../shared/chatScrollAnchor.ts';
 import { useChatStore } from '../../stores/chat.ts';
 import { useProvidersStore } from '../../stores/providers.ts';
+import ChatPinIcon from './ChatPinIcon.vue';
 import ChatProjectPicker from './ChatProjectPicker.vue';
 import ProjectAvatar from '../projects/ProjectAvatar.vue';
 import ProjectCreateDialog from '../projects/ProjectCreateDialog.vue';
@@ -600,6 +619,7 @@ const filtersOpen = ref(false);
 
 const createOpen = ref(false);
 const markingAllRead = ref(false);
+const pinning = ref(new Set<string>());
 
 /**
  * Пока каталог добирает непрочитанные строки, кнопка показывает ход операции.
@@ -1136,6 +1156,34 @@ function restore(r: ListRow) {
   showArchived.value = false;
 }
 
+function pinLabel(r: ListRow) {
+  return r.pinned ? t('core.chatUnpin') : t('core.chatPin');
+}
+
+/**
+ * На время записи блокирует повторное нажатие только для этого чата.
+ * После отказа сохраняется подтверждённое состояние и действие снова доступно.
+ */
+async function togglePin(r: ListRow) {
+  if (pinning.value.has(r.id)) {
+    return;
+  }
+
+  pinning.value.add(r.id);
+
+  try {
+    await chat.setChatPinned(r.id, !r.pinned);
+  } catch {
+    showToast({
+      id: 'chat-pin',
+      title: messageRef('core.chatPinFailed'),
+      tone: 'danger',
+    });
+  } finally {
+    pinning.value.delete(r.id);
+  }
+}
+
 /**
  * Активный чат сначала архивируется, архивный удаляется безвозвратно.
  * Диалог сохраняет эту разницу в тексте и danger-семантике до мутации store.
@@ -1441,6 +1489,11 @@ async function del(r: ListRow) {
 
 .mid { display: block; flex: 1; min-width: 0; }
 .t1 { display: flex; align-items: baseline; gap: 6px; }
+.pin-mark {
+  align-self: center;
+  flex: none;
+  color: var(--ink-mid);
+}
 .name { flex: 1; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ago { flex: none; font-size: 11px; }
 /* Модель чата — мелкой подписью рядом с названием; при нехватке места жертвуем ею, а не названием */
@@ -1465,7 +1518,7 @@ async function del(r: ListRow) {
 .acts { display: flex; flex: none; align-items: center; }
 .acts-quick { display: none; }
 
-/* Мышь: меню не нужно, три кнопки всплывают при наведении поверх правого края строки
+/* Мышь: кнопки действий всплывают при наведении поверх правого края строки
    (время и подпись модели). Место под них не резервируется и отступ строки не растёт —
    иначе название сужалось бы и прыгало при каждом проходе курсора по списку.
    Фокус с клавиатуры показывает кнопки так же, как наведение. */

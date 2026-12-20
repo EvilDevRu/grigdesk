@@ -45,7 +45,7 @@ const HEAD_KEYS = new Set([
 ]);
 const WEB_KEYS = new Set([
   ...HEAD_KEYS, 'version', 'previewSource', 'hasDraft', 'hasContent', 'pendingDelivery',
-  'lastReply', 'closedAt', 'revision', 'effort', 'mode', 'modeSelection', 'catalogProjectId',
+  'lastReply', 'closedAt', 'revision', 'effort', 'mode', 'modeSelection', 'catalogProjectId', 'pinned',
 ]);
 const ENTRY_KEYS = new Set([
   'file', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'head', 'web',
@@ -196,6 +196,7 @@ function validEntry(value: CatalogHead, id: string): boolean {
     && typeof value.needsWorkdirRecovery === 'boolean'
     && typeof value.migrationChecked === 'boolean'
     && typeof head.preview === 'string' && typeof web.previewSource === 'string'
+    && (web.pinned === undefined || typeof web.pinned === 'boolean')
     && (web.catalogProjectId === null || typeof web.catalogProjectId === 'string')
     && typeof web.version === 'string' && /^[a-f0-9]{64}$/.test(web.version)
     && ['hasDraft', 'hasContent', 'pendingDelivery'].every((key) => typeof web[key] === 'boolean')
