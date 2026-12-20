@@ -346,6 +346,7 @@ test('FILTER-UI-CONTROLS: тумблера нет, сегмент и кнопк�
   const toggle = wrapper.find('[data-chat-filter-toggle]');
 
   assert.equal(toggle.exists(), true);
+  assert.equal(toggle.attributes('data-variant'), 'link');
 
   assert.equal(toggle.attributes('aria-expanded'), 'false');
 
@@ -356,6 +357,37 @@ test('FILTER-UI-CONTROLS: тумблера нет, сегмент и кнопк�
   assert.equal(toggle.attributes('aria-expanded'), 'true');
 
   assert.ok(wrapper.find('#chat-list-filters').classes().includes('expanded'));
+});
+
+test('Прочитать всё снимает отметки вне видимой страницы и в архиве', async (t) => {
+  const records = Array.from({ length: 41 }, (_, index) => sampleChat(`active-${index}`, {
+    updatedAt: 2000 - index,
+    unread: index === 0 || index === 40,
+  }));
+  const archived = sampleChat('archived-unread', { archived: true, unread: true });
+  const world = await serverWorld(t, [...records, archived]);
+  const network = windowApi(world.app);
+  const { chat } = await world.open(network);
+  const { wrapper } = await fixture(t, {}, chat);
+  const button = wrapper.get('[data-chat-mark-all-read]');
+  const activeId = chat.activeId;
+
+  assert.equal(button.attributes('aria-label'), 'Прочитать всё');
+  assert.equal(button.attributes('data-variant'), 'link');
+  assert.equal(wrapper.find('[data-chat-id="active-40"]').exists(), false);
+  await button.trigger('click');
+  await waitFor(() => chat.unreadCount === 0, { what: 'сняты отметки' });
+  await waitFor(() => network.calls.filter(({ method, response }) =>
+    method === 'PATCH' && response?.head?.unread === false).length === 3, { what: 'записаны три отметки' });
+
+  assert.equal(button.attributes('disabled'), '');
+  assert.equal(chat.activeId, activeId);
+  assert.equal(chat.pageFor('', false).ids.length, 40);
+  assert.equal(chat.list('', false).some((row) => row.id === 'active-40'), false);
+
+  for (const record of [records[0], records[40], archived]) {
+    assert.equal((await readChat(world, record)).unread, false);
+  }
 });
 
 test('FILTER-UI-UNREAD: кнопка включает и снимает серверный фильтр и счётчик', async (t) => {

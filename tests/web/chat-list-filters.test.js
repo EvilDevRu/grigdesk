@@ -794,7 +794,7 @@ test('PROJECT-STORE-ACTIVITY: ожидание и непрочитанное з�
   assert.deepEqual(chat.activeProjectActivity.get('alpha'), { unread: false, waiting: true });
   assert.deepEqual(chat.archivedProjectActivity.get('@none'), { unread: false, waiting: true });
 
-  await chat.ensureProjectUnread();
+  await chat.ensureUnreadHeads();
 
   assert.deepEqual(chat.activeProjectActivity.get('alpha'), { unread: true, waiting: true });
   assert.deepEqual(chat.archivedProjectActivity.get('@none'), { unread: true, waiting: true });

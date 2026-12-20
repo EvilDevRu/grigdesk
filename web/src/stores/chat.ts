@@ -423,7 +423,7 @@ let needSnapshot = false;
 interface ChatLoadRuntime {
   pageUsage?: Map<string, boolean>;
   pageJobs: Map<string, Promise<void>>;
-  projectUnreadJob?: Promise<void>;
+  unreadHeadsJob?: Promise<void>;
   searchRefreshJob: Promise<void> | null;
 
   searchRefreshPending: boolean;
@@ -2025,17 +2025,17 @@ export const useChatStore = defineStore('chat', {
     },
     /**
      * Если часть непрочитанных чатов вне загруженных страниц, добираем только их шапки.
-     * Курсоры фонового чтения принадлежат индикатору и не меняют глубину пользовательской выдачи.
+     * Отдельные курсоры сохраняют глубину пользовательской выдачи.
      */
-    async ensureProjectUnread(): Promise<void> {
+    async ensureUnreadHeads(): Promise<void> {
       const runtime = chatLoadRuntimeFor(this);
 
-      if (runtime.projectUnreadJob) {
-        return runtime.projectUnreadJob;
+      if (runtime.unreadHeadsJob) {
+        return runtime.unreadHeadsJob;
       }
 
       const filterEpoch = runtime.filtersEpoch;
-      const current = () => this.loaded && this.filtersProtocol === 1 && this.projectFiltersProtocol === 1
+      const current = () => this.loaded && this.pagingEnabled
         && !runtime.disposed && filterEpoch === runtime.filtersEpoch;
       const missing = () => current() && this.knownUnreadCount < this.unreadCount;
       const controller = new AbortController();
@@ -2047,7 +2047,7 @@ export const useChatStore = defineStore('chat', {
           const query = new URLSearchParams({
             page: '1',
             archived: archived ? '1' : '0',
-            unread: '1',
+            ...(this.filtersProtocol === 1 ? { unread: '1' } : {}),
           });
 
           while (missing()) {
@@ -2058,12 +2058,13 @@ export const useChatStore = defineStore('chat', {
               idleTimeoutMs: 30000,
             }));
 
-            if (!current() || data.projectFiltersProtocol !== 1 || data.filtersProtocol !== 1) {
+            if (!current()) {
               return;
             }
 
             this._applyPageHeads([...data.sessions, ...data.archived].filter((head) => (
-              !this.session(head.id) && epochs.get(head.id) === runtime.epochs.get(head.id)
+              head.unread && epochs.get(head.id) === runtime.epochs.get(head.id)
+              && runtime.heads.get(head.id)?.version !== head.version
             )));
 
             const cursor = data.page.nextCursor;
@@ -2075,14 +2076,12 @@ export const useChatStore = defineStore('chat', {
             query.set('cursor', cursor);
           }
         }
-      }).catch(() => {
-        // Точки известных чатов остаются видимы. Следующая сводка или reconnect повторит чтение.
       }).finally(() => {
         runtime.resyncControllers.delete(controller);
-        delete runtime.projectUnreadJob;
+        delete runtime.unreadHeadsJob;
       });
 
-      runtime.projectUnreadJob = job;
+      runtime.unreadHeadsJob = job;
 
       return job;
     },
@@ -5658,9 +5657,37 @@ export const useChatStore = defineStore('chat', {
         return;
       }
 
-      this._noteCatalogEdit(id);
-      s.unread = false;
+      this._clearUnread(s);
       this._persist();
+    },
+    _clearUnread(session: ChatSession) {
+      this._noteCatalogEdit(session.id);
+      session.unread = false;
+    },
+    /**
+     * Явное прочтение охватывает весь каталог, включая архив и шапки за первой страницей.
+     * Гасим оповещения об ответах, сохраняя вопросы агента и ожидающие разрешения.
+     */
+    async markAllRead() {
+      if (this.pagingEnabled && this.knownUnreadCount < this.unreadCount) {
+        await this.ensureUnreadHeads();
+      }
+
+      if (!this.loaded || chatLoadRuntimeFor(this).disposed) {
+        return;
+      }
+
+      const unread = [...this.sessions, ...this.archived]
+        .filter((s) => s.unread && s.purpose !== 'route-editor');
+
+      for (const session of unread) {
+        this._clearUnread(session);
+        dismissAlert(`chat-${session.id}`);
+      }
+
+      if (unread.length) {
+        this._persist();
+      }
     },
 
     /**

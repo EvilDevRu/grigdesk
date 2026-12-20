@@ -2752,13 +2752,18 @@ html[data-ui-touch] .cs .ui-pressable[data-context='chat-status-more'] {
 :root[data-ui-android] :is(
   .ui-button[data-chat-filter],
   .ui-icon-button[data-chat-filter-toggle],
+  .ui-icon-button[data-chat-mark-all-read],
   .ui-icon-button[data-chat-filter-reset]
 ) {
   height: var(--chat-list-filter-h);
   min-height: var(--chat-list-filter-h);
 }
 
-:root[data-ui-android] .ui-icon-button:is([data-chat-filter-toggle], [data-chat-filter-reset]) {
+:root[data-ui-android] .ui-icon-button:is(
+  [data-chat-filter-toggle],
+  [data-chat-mark-all-read],
+  [data-chat-filter-reset]
+) {
   width: var(--chat-list-filter-h);
   min-width: var(--chat-list-filter-h);
 }

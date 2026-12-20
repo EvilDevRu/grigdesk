@@ -62,27 +62,46 @@
             :options="scopeOptions"
             :label="t('core.chatListScope')"
           />
-          <UiIconButton
-            v-if="filtersAvailable"
-            class="filter-toggle"
-            data-chat-filter-toggle
-            :label="activeFilterCount
-              ? t('core.chatListFiltersActive', { count: activeFilterCount })
-              : t('core.chatListFilters')"
-            :tone="activeFilterCount ? 'accent' : 'neutral'"
-            :pressed="Boolean(activeFilterCount)"
-            :aria-expanded="String(filtersOpen)"
-            v-tooltip="t('core.chatListFilters')"
-            aria-controls="chat-list-filters"
-            @click="filtersOpen = !filtersOpen"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24"
-                 fill="none" stroke="currentColor" stroke-width="1.8"
-                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M4 5h16l-6.3 7.1v5.4l-3.4 1.7v-7.1z" />
-            </svg>
-            <span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span>
-          </UiIconButton>
+          <div class="list-actions">
+            <UiIconButton
+              v-if="filtersAvailable"
+              role="rail"
+              variant="link"
+              class="filter-toggle"
+              data-chat-filter-toggle
+              :label="activeFilterCount
+                ? t('core.chatListFiltersActive', { count: activeFilterCount })
+                : t('core.chatListFilters')"
+              :tone="activeFilterCount ? 'accent' : 'neutral'"
+              :pressed="Boolean(activeFilterCount)"
+              :aria-expanded="String(filtersOpen)"
+              v-tooltip="t('core.chatListFilters')"
+              aria-controls="chat-list-filters"
+              @click="filtersOpen = !filtersOpen"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24"
+                   fill="none" stroke="currentColor" stroke-width="1.8"
+                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 5h16l-6.3 7.1v5.4l-3.4 1.7v-7.1z" />
+              </svg>
+              <span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span>
+            </UiIconButton>
+            <UiIconButton
+              role="rail"
+              variant="link"
+              data-chat-mark-all-read
+              :label="t('core.chatMarkAllRead')"
+              v-tooltip="t('core.chatMarkAllRead')"
+              :disabled="!chat.loaded || !chat.unreadCount"
+              :loading="markingAllRead"
+              @click="markAllRead"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                   stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m2 12 4 4L16 6m-5 9 2 2L23 7" />
+              </svg>
+            </UiIconButton>
+          </div>
         </div>
       </div>
       <div
@@ -468,7 +487,7 @@ import { useChatSleeping } from '../../composables/useChatSleeping.ts';
 import {
   confirmDialog, UiButton, UiPopover, UiIconButton, UiCreateButton, UiInput,
   UiPressable, UiSearchInput, UiSegmentedControl, UiSelect, UiSpinner,
-  UiInlineMessage, resolveUiText, vTooltip,
+  UiInlineMessage, resolveUiText, showToast, vTooltip,
 } from '../../ui';
 
 import {
@@ -552,7 +571,9 @@ const missingProjectUnread = computed(() => projectAvailable.value && filtersAva
 watch([missingProjectUnread, () => connected.value, () => chat.catalogSummary?.sequence],
   ([missing, online]) => {
     if (missing && online) {
-      void chat.ensureProjectUnread();
+      void chat.ensureUnreadHeads().catch(() => {
+        // Фоновую сверку точек повторит следующая сводка или восстановление связи.
+      });
     }
   }, { immediate: true });
 
@@ -578,6 +599,27 @@ const listFilters = computed<ChatListFilters>(() => {
 const filtersOpen = ref(false);
 
 const createOpen = ref(false);
+const markingAllRead = ref(false);
+
+/**
+ * Пока каталог добирает непрочитанные строки, кнопка показывает ход операции.
+ * При ошибке загрузки следующая попытка доступна с той же кнопки.
+ */
+async function markAllRead() {
+  markingAllRead.value = true;
+
+  try {
+    await chat.markAllRead();
+  } catch {
+    showToast({
+      id: 'chat-mark-all-read',
+      title: messageRef('core.chatMarkAllReadFailed'),
+      tone: 'danger',
+    });
+  } finally {
+    markingAllRead.value = false;
+  }
+}
 
 /**
  * «Открыть найденный» из модалки создания ведёт в паспорт существующего проекта:
@@ -1153,12 +1195,20 @@ async function del(r: ListRow) {
 .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; }
 .top-controls > :is(.tools, .list-controls) { min-height: var(--chat-head-row-h, auto); }
 .search { flex: 1; min-width: 0; }
-/* Строка под поиском — единый левый кластер: лёгкий pill-переключатель области
-   (chat-scope) и сразу за ним голая иконка фильтров, без прижатия к правому краю.
-   Панель раскрывается ниже и отодвигает строки, как filterbar доски задач.
-   Счётчик активных фильтров — угловой бейдж иконки, а не коробка с подписью. */
-.list-controls { display: flex; align-items: center; gap: 6px; }
-.scope { flex: 0 1 auto; min-width: 0; }
+/* В узком списке пара иконок переносится целиком, сохраняя место для подписей
+   «Активные» и «Архив» и счётчика. Панель фильтров раскрывается под всеми действиями. */
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.scope { max-width: 100%; }
+.list-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
 .filter-toggle { position: relative; flex: none; }
 .filter-count { position: absolute; top: -3px; right: -3px; display: inline-grid; place-items: center;
   min-width: 14px; height: 14px; padding: 0 3px; border-radius: var(--radius-lg); background: var(--accent);

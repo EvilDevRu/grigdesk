@@ -13,6 +13,10 @@ of archived conversations appears beside "Archive". The counter is hidden
 when the archive is empty or a project is selected. The filters icon sits
 immediately after the tabs.
 
+Select the double check mark “Mark all as read” to the right of the funnel to mark
+replies as read across all projects, including archived chats. This also covers chats
+hidden by search or filters. Questions and approval requests still await your response.
+
 ## Project
 
 Choose a project in the rail on the left. A coloured background highlights its icon,

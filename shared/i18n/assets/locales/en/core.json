@@ -1958,6 +1958,8 @@
   "chatProjectChoose": "Chat project",
   "chatProjectRetry": "Retry loading projects",
   "chatFilterArchived": "Archive",
+  "chatMarkAllRead": "Mark all as read",
+  "chatMarkAllReadFailed": "Could not load unread chats. Try marking all as read again.",
   "chatListFilters": "Chat filters",
   "chatListFiltersActive": "Chat filters, active: {count}",
   "chatFilterState": "State",
