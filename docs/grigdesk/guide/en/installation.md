@@ -217,6 +217,10 @@ and workspace. You can write, pin, archive and restore chats. Demo changes last 
 close the app. It displays attachment names only and does not run agents. Each chat keeps
 its own draft when you switch within the window.
 
+Select the group of provider icons next to the connection in the top bar to see
+[provider limits](usage-forecast.md#limits-in-grigdesk-qt). The “+N” count shows how many
+icons did not fit. The panel includes all providers available for chat. Demo mode uses sample values.
+
 Use the left menu to switch sections. Select Projects to filter chats by project. Pipeline
 lets you start a chat for a task. The four squares open the tools menu. Choose a tool
 on the right to open it alongside your chat. Select it again to close the panel.

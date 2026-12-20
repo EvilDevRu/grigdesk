@@ -20,17 +20,17 @@ import (
 // встречаться у разных исполнителей, в том числе без заданного цвета.
 func TestModelProviderColors(t *testing.T) {
 	models := Models([]byte(`{"providers":[
-		{"id":"a","available":true,"color":"#10a37f","models":[{"id":"one"}]},
-		{"id":"b","available":true,"models":[{"id":"one","providerColor":"#abcdef"}]},
+		{"id":"a","name":"Agent","available":true,"color":"#10a37f","models":[{"id":"one"}]},
+		{"id":"b","available":true,"models":[{"id":"one","providerColor":"#abcdef","providerName":"other"}]},
 		{"id":"c","available":true,"color":false,"models":[{"id":"one"}]},
 		{"id":"d","available":true,"color":"#zzzzzz","models":[{"id":"one"}]}
 	]}`))
-	if len(models) != 4 || models[0].ProviderColor != "#10a37f" {
+	if len(models) != 4 || models[0].ProviderColor != "#10a37f" || models[0].ProviderName != "Agent" {
 		t.Fatal(models)
 	}
 	for _, model := range models[1:] {
-		if model.ProviderColor != "" {
-			t.Errorf("Неожиданный цвет у исполнителя %s", model.Provider)
+		if model.ProviderColor != "" || model.ProviderName != "" {
+			t.Errorf("Неожиданное оформление у исполнителя %s", model.Provider)
 		}
 	}
 }

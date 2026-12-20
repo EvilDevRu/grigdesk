@@ -49,7 +49,7 @@ ApplicationWindow {
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
     readonly property bool dialogOpen: preferences.visible || chatArea.editorDialog.visible
-        || sectionMenu.visible || !!sectionHost.dialog || !!editor?.dialogOpen
+        || sectionMenu.visible || mainBar.usagePanel.visible || !!sectionHost.dialog || !!editor?.dialogOpen
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
     readonly property real maximumZoom: Math.max(1, Math.min(
         contentItem.width / Skin.limits.minimum, contentItem.height / Skin.limits.minimumHeight))
@@ -294,8 +294,9 @@ ApplicationWindow {
         if (Qt.platform.os === "android" && (canGoBack || dialogOpen)) {
             event.accepted = false
             if (dialogOpen) {
-                const front = [preferences, chatArea.editorDialog, sectionMenu, sectionHost.dialog]
-                    .find(p => p?.visible)
+                const front = [
+                    preferences, chatArea.editorDialog, sectionMenu, mainBar.usagePanel, sectionHost.dialog
+                ].find(p => p?.visible)
                 if (front) {
                     front.close()
                 } else {

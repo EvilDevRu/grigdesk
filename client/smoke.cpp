@@ -210,6 +210,71 @@ private slots:
     }
 
     /**
+     * Общая кнопка открывает кэш из Go и запрашивает первый замер только для Qwen.
+     * Проверяем границы панели, сохранность чата и работу в узком окне с прокруткой.
+     */
+    void providerLimits() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("providerLimits") && item("providerLimits")->isVisible());
+        const auto chat = window->property("chatId");
+
+        window->resize(1060, 620);
+        QTRY_VERIFY(!item("providerOverflow")->isVisible());
+        click("providerLimits");
+        QTRY_VERIFY(window->property("dialogOpen").toBool());
+        QTRY_VERIFY(item("usage-Qwen"));
+        QVERIFY(item("usage-Codex") && item("usage-Claude"));
+        QVERIFY(item("usage-Qwen")->property("missing").toBool());
+        const auto original = item("usage-Codex")->property("status");
+        snapshot("usage-wide");
+
+        click("usageRefresh-Qwen");
+        QTRY_VERIFY(!item("usage-Qwen")->property("missing").toBool());
+        QCOMPARE(item("usage-Codex")->property("status"), original);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(window->property("chatId"), chat);
+
+        window->resize(320, 340);
+        QTRY_COMPARE(item("mainBar")->width(), 320);
+        QTRY_VERIFY(item("providerOverflow")->isVisible());
+        click("providerLimits");
+        QTRY_VERIFY(item("usage-Qwen"));
+        QVERIFY(!item("usage-Qwen")->property("missing").toBool());
+        auto *list = item("usageList");
+        QTRY_VERIFY(list->property("contentHeight").toDouble() > list->height());
+        QVERIFY(list->setProperty("contentY", list->property("contentHeight").toDouble() - list->height()));
+        snapshot("usage-small");
+        click("usageClose");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        window->resize(1180, 780);
+        QTRY_COMPARE(item("mainBar")->width(), 1180);
+        click("settings");
+        choose("pref-language", Qt::Key_Down);
+        choose("pref-theme", Qt::Key_Down);
+        choose("pref-scale", Qt::Key_End);
+        click("applySettings");
+        QTRY_COMPARE(window->property("language").toString(), "en");
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
+        click("providerLimits");
+        QTRY_VERIFY(item("usage-Claude"));
+        auto *panel = item("usagePanel");
+        const auto rect = panel->mapRectToScene(panel->boundingRect());
+        QVERIFY(rect.left() >= 0 && rect.right() <= window->width());
+        QVERIFY(rect.top() > 0 && rect.bottom() <= window->height());
+        snapshot("usage-light");
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(24, 120));
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(window->property("chatId"), chat);
+    }
+
+    /**
      * Проверяем доступность всех восьми захватов и крайние размеры с открытой перепиской.
      * Пустое место между кнопками должно работать так же, как системный заголовок.
      */

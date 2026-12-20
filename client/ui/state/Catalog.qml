@@ -9,6 +9,22 @@ QtObject {
     property string error: ""
     property bool fetching: false
 
+    // Собираем по одной иконке из уже отобранных для чата моделей.
+    // Порядок задаёт каталог, появление или пропажа замеров его не меняет.
+    readonly property var providers: {
+        const result = new Map()
+        for (const model of models) {
+            if (model.provider && !result.has(model.provider)) {
+                result.set(model.provider, {
+                    id: model.provider,
+                    name: model.providerName || model.provider,
+                    color: model.providerColor || ""
+                })
+            }
+        }
+        return Array.from(result.values())
+    }
+
     /**
      * В выбранном чате и в каталоге имя модели хранится под разными ключами.
      * Для выбора и настроек используем общую пару исполнителя и модели.

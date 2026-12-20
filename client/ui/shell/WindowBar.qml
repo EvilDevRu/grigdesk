@@ -18,6 +18,7 @@ Rectangle {
     readonly property bool small: frameInset > 0 && available < Skin.limits.narrowBar
     readonly property var desk: nav.desk
     readonly property var labels: nav.labels
+    readonly property alias usagePanel: providers.panel
     implicitHeight: Skin.sizes.bar
     color: Skin.colors.rail
     RowLayout {
@@ -63,7 +64,14 @@ Rectangle {
                 + "   " + Commands.focusMode
             onClicked: bar.desk.focusMode = !bar.desk.focusMode
         }
-        Item { Layout.fillWidth: true }
+        ProviderStrip {
+            id: providers
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            desk: bar.desk
+            phone: bar.nav.phone
+            draggable: bar.frameInset > 0
+        }
         DeskButton {
             objectName: "retryMenu"
             visible: !!bar.nav.error

@@ -53,6 +53,7 @@ type Model struct {
 	AutoCompact   bool     `json:"autoCompact"`
 	ID            string   `json:"id"`
 	Provider      string   `json:"provider"`
+	ProviderName  string   `json:"providerName,omitempty"`
 	ProviderColor string   `json:"providerColor,omitempty"`
 	Name          string   `json:"name"`
 	Efforts       []string `json:"efforts"`
@@ -66,6 +67,7 @@ type Model struct {
 type Provider struct {
 	Capabilities                              struct{ ChatAutoCompact bool }
 	ID                                        string
+	Name                                      any
 	Color                                     any
 	Available                                 bool
 	ChatEnabled                               *bool
@@ -84,7 +86,8 @@ func AvailableModels(providers []Provider) []Model {
 			continue
 		}
 
-		// Необязательный цвет не должен ломать загрузку моделей при смене формата.
+		// Необязательные поля оформления не должны ломать загрузку моделей при смене формата.
+		name, _ := p.Name.(string)
 		color, _ := p.Color.(string)
 		if !colorPattern.MatchString(color) {
 			color = ""
@@ -97,6 +100,7 @@ func AvailableModels(providers []Provider) []Model {
 
 			model.AutoCompact = p.Capabilities.ChatAutoCompact
 			model.Provider = p.ID
+			model.ProviderName = name
 			model.ProviderColor = color
 			model.Modes = nil
 			for _, m := range p.Modes {

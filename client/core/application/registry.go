@@ -51,6 +51,7 @@ func register(sections []section) registry {
 	ids := make([]string, 0, len(sections))
 	handlers := map[string]api.Handler{
 		"catalog": api.List(catalog.Load),
+		"usage":   api.BindTimed(catalog.Usage, catalog.UsageTimeout),
 		"panel":   api.Bind(workspace.Panel),
 		"navigation": api.List(func(ctx context.Context, port int) api.Page[[]navigation.Item] {
 			return workspace.Navigation(ctx, port, ids)

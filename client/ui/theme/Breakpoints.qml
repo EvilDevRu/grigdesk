@@ -28,5 +28,6 @@ QtObject {
     readonly property int narrowBar: 350
     readonly property int editorSplit: 820
     readonly property int editorTabs: 580
+    readonly property int usageStack: 510
     readonly property int barLabel: 460
 }
