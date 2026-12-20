@@ -155,18 +155,6 @@
       "project": "North"
     }
   ],
-  "ssh": [
-    {
-      "label": "Atlas",
-      "projectId": "atlas",
-      "role": "dev"
-    },
-    {
-      "label": "Harbor",
-      "projectId": "harbor",
-      "role": "stage"
-    }
-  ],
   "docker": [
     {
       "name": "atlas-api",

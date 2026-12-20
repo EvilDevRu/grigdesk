@@ -10,4 +10,8 @@ QtObject {
     signal problem(string reason, bool saved)
     signal shelfChanged()
     signal connectionChanged()
+    signal stageCommand(string text)
+    signal quoteSelection(string chatId, string text)
+    signal undoQuote(string chatId)
+    signal dismissQuote(string chatId)
 }

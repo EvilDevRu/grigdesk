@@ -68,6 +68,7 @@ QtObject {
             title: (local && labels[id]) || card.label || id,
             symbol: typeof icons[id] === "string" ? icons[id] : (icon ? id : "spark"),
             count: id === "chats" ? unread
+                : id === "ssh" ? desk.ssh?.sessions.length || 0
                 : id === "pipeline" ? desk.catalog.tasks.filter(t => t.running).length : 0,
             shortcut: Commands.tool(id),
             about: card.about || "",

@@ -23,10 +23,11 @@ func Sample() Catalog {
 }
 
 type Project struct {
-	ID    string      `json:"id"`
-	Title string      `json:"title"`
-	Icon  ProjectIcon `json:"icon,omitempty"`
-	Repos []struct {
+	ID         string      `json:"id"`
+	Title      string      `json:"title"`
+	Icon       ProjectIcon `json:"icon,omitempty"`
+	ArchivedAt string      `json:"archivedAt,omitempty"`
+	Repos      []struct {
 		Key string `json:"key"`
 	} `json:"repos"`
 }

@@ -2,6 +2,24 @@ pragma Singleton
 import QtQuick
 
 QtObject {
+    /**
+     * Список фрагментов и действие под сообщением узнают одинаковые блоки.
+     * Разбор только выделяет текст, не исполняя команды и не открывая ссылки.
+     */
+    function excerpts(page, text) {
+        const pattern = page === "browser" ? /https?:\/\/[^\s<>()"`\]]+/gi
+            : /^```(?:bash|sh|shell|zsh|powershell|console|cmd)\s*\r?\n([\s\S]*?)^```/gim
+        const values = []
+        let match
+        while ((match = pattern.exec(text)) !== null) {
+            const value = (match[1] ?? match[0]).trim()
+            if (value) {
+                values.push(value)
+            }
+        }
+        return values
+    }
+
     function tooltip(value: string): string {
         return value.replace(/&/g, "&amp;").replace(/</g, "&lt;")
     }

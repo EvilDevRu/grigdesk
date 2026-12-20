@@ -13,6 +13,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/chats"
 	"grigdesk.local/tools/client/core/modules/db"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
+	"grigdesk.local/tools/client/core/modules/ssh"
 	"grigdesk.local/tools/client/core/modules/workspace"
 	"grigdesk.local/tools/client/core/platform/api"
 )
@@ -39,6 +40,7 @@ var client = register([]section{
 	{ID: "projects"},
 	{ID: "browser", Dock: true, View: "browser/BrowserPanel.qml", handle: api.Bind(browser.Handle)},
 	{ID: "db", Plugin: true, View: "db/DbPanel.qml", handle: api.BindTimed(db.Handle, db.Timeout)},
+	{ID: "ssh", Plugin: true, View: "ssh/SshPage.qml", handle: api.BindTimed(ssh.Handle, ssh.Timeout)},
 })
 
 // register собирает обработчики до первого запроса. Порядок меню и перечень
@@ -56,6 +58,8 @@ func register(sections []section) registry {
 		if _, taken := handlers[item.ID]; taken || item.ID == "" || item.ID == "tools" || item.ID == "terminal" {
 			panic("Повтор или недопустимое имя раздела " + item.ID)
 		}
+		// Встроенная страница инструмента доступна только через разрешённую карточку
+		// сервера. Само наличие QML не добавляет инструмент в левое меню.
 		if !item.Plugin {
 			ids = append(ids, item.ID)
 		}

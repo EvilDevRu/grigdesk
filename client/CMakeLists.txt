@@ -6,6 +6,7 @@ project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
 find_program(GO_EXECUTABLE go REQUIRED)
 qt_standard_project_setup(REQUIRES 6.9)
+include(terminal/Terminal.cmake)
 
 set(core "${CMAKE_CURRENT_BINARY_DIR}/libgrigdesk_core.so")
 set(go_env CGO_ENABLED=1)
@@ -42,11 +43,13 @@ file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEP
 list(APPEND qml_files ui/theme/qmldir ui/services/qmldir)
 
 function(add_client name entry)
-    qt_add_executable(${name} ${entry} bridge.cpp bridge.h)
+    qt_add_executable(${name} ${entry} bridge.cpp bridge.h ${terminal_sources})
     add_dependencies(${name} go_core)
     target_compile_definitions(${name} PRIVATE GRIGDESK_CLIENT_VERSION="${PROJECT_VERSION}")
     target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(${name} PRIVATE Qt6::Quick Qt6::Concurrent "${core}")
+    target_link_libraries(${name} PRIVATE Qt6::Quick Qt6::Concurrent "${core}" grigdesk_vterm)
+    qt_add_resources(${name} terminal_license PREFIX "/licenses/libvterm"
+        BASE "${libvterm_SOURCE_DIR}" FILES "${libvterm_SOURCE_DIR}/LICENSE")
     qt_add_resources(${name} client_assets PREFIX "/" FILES ${qml_files})
     qt_add_resources(${name} locales PREFIX "/languages" BASE "${catalogs}"
         FILES "${catalogs}/ru/qt.json" "${catalogs}/en/qt.json")

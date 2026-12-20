@@ -35,6 +35,13 @@ QtObject {
     readonly property color menuShade: "#44050912"
     readonly property color editorLine: Qt.alpha(accent, 0.32)
     readonly property color editorFocus: Qt.alpha(accent, 0.68)
+    // У стандартных кодов ANSI разный контраст на светлой и тёмной подложке.
+    // Цвета 16…255 и явные RGB-значения задаёт само терминальное приложение.
+    readonly property var ansi: light
+        ? ["#182236", "#ab3548", "#087761", "#8d5807", "#205eb6", "#884bad", "#007184", "#697381",
+           "#5a6881", "#bd2543", "#047955", "#915100", "#155cc8", "#9d3e93", "#00717b", "#434d60"]
+        : ["#10141c", "#ff928a", "#72d3a6", "#ffba76", "#83bbff", "#d4a3ff", "#72d3ce", "#c4ccdc",
+           "#9aa6ba", "#ffa5a1", "#86e1bb", "#ffcf88", "#9dcaff", "#e7b6ff", "#89e3df", "#edf0f6"]
 
     /**
      * Переводим каналы sRGB в линейное пространство перед расчётом яркости.
