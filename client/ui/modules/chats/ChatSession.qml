@@ -76,7 +76,9 @@ QtObject {
             chatId: chatId,
             revision: selected?.revision || 0
         })
-        writer.fetch(action)
+        const query = Object.assign({}, action)
+        delete query.editorText
+        writer.fetch(query)
     }
 
     /**
@@ -110,6 +112,9 @@ QtObject {
             }
         }
         if (job.kind === "new") {
+            if (job.editorText && page.chat?.id) {
+                drafts.appendBlock(page.chat.id, job.editorText)
+            }
             created(page.chat)
         } else if (job.kind === "archive" && chatId === job.chatId) {
             refreshList()

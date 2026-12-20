@@ -5,4 +5,6 @@ type Options struct {
 	MIME       string
 	Generation *int64
 	Background bool
+	// ErrorCodes сопоставляет известные серверные отказы с ключами модуля.
+	ErrorCodes map[string]string
 }

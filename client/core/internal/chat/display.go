@@ -1,6 +1,39 @@
 package chat
 
-import "strings"
+import (
+	"encoding/json"
+	"io/fs"
+	"strings"
+	"unicode"
+)
+
+// Пути берём исключительно из структурированных шагов инструмента.
+// Текст ответа, команды и адреса прикреплённых файлов не дают навигации.
+func changedFiles(steps []Step) string {
+	var paths []string
+	seen := map[string]bool{}
+	for _, step := range steps {
+		var files []string
+		if step.Kind != "tool" || len(step.Files) == 0 || json.Unmarshal(step.Files, &files) != nil {
+			continue
+		}
+		for _, file := range files {
+			file = strings.TrimPrefix(file, "./")
+			name := strings.TrimPrefix(file, "/")
+			if seen[file] || len(file) > 4096 || !fs.ValidPath(name) || name == "." ||
+				strings.IndexFunc(name, unicode.IsControl) >= 0 ||
+				strings.Contains("/"+name+"/", "/.git/") || strings.Contains("/"+name+"/", "/.state/") {
+				continue
+			}
+			paths = append(paths, file)
+			seen[file] = true
+			if len(paths) == 400 {
+				return strings.Join(paths, "\n")
+			}
+		}
+	}
+	return strings.Join(paths, "\n")
+}
 
 // Public формирует копию для истории без локальных ссылок и служебных шагов.
 // Полная реплика остаётся у хранилища и не меняется при повторном чтении.
@@ -17,6 +50,10 @@ func (m Message) Public() Message {
 				break
 			}
 		}
+	}
+	m.Changed = ""
+	if m.Role == "assistant" {
+		m.Changed = changedFiles(m.Steps)
 	}
 	m.Steps = nil
 	m.Tools = strings.Join(tools, "  ·  ")

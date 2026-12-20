@@ -6,7 +6,7 @@ PanelList {
     id: workspace
     readonly property var catalog: host.context.catalog
     readonly property bool remote: ["inbox", "docker", "shelf", "routes"].includes(page)
-    readonly property bool fromCatalog: ["code", "pipeline", "projects"].includes(page)
+    readonly property bool fromCatalog: ["pipeline", "projects"].includes(page)
     readonly property bool fromChat: page === "terminal"
     readonly property bool card: !remote && !fromCatalog && !fromChat
 
@@ -47,13 +47,11 @@ PanelList {
     busy: fromCatalog ? catalog.fetching : fetching
     problem: fromCatalog ? catalog.error : failure
     hint: page === "shelf" && unavailable.length ? labels.boardUnavailable + " · " + unavailable.join(", ")
-        : page === "terminal" ? labels.commandsHint : page === "code" ? labels.codeHint
+        : page === "terminal" ? labels.commandsHint
         : card ? labels.fullApp : ""
     emptyLabel: page === "terminal" ? labels.noCommands : labels.noRows
-    searchLabel: page === "code" ? labels.repoSearch : labels.searchRows
     searchable: !card
     reloadable: !fromChat
-    grouped: page === "code"
     avatars: page === "projects"
     choice: routeProject
     choices: catalog.projects.map(p => ({id:p.id, label:p.title || p.id}))
@@ -88,26 +86,6 @@ PanelList {
                 symbol: "chat",
                 command: "projectChats"
             }))
-        }
-        if (page === "code") {
-            const repos = []
-            for (const p of catalog.projects) {
-                for (const repo of (p.repos || [])) {
-                    repos.push({
-                        title: repo.key,
-                        detail: p.title || p.id,
-                        project: p.id,
-                        projectIcon: p.icon,
-                        repo: repo.key,
-                        disabled: host.context.writing,
-                        symbol: "plus",
-                        current: host.context.project === p.id
-                            && host.context.repo === repo.key,
-                        command: "quickChat"
-                    })
-                }
-            }
-            return repos
         }
         if (page === "pipeline") {
             return catalog.tasks.map(t => ({

@@ -2,6 +2,8 @@
 // Типы передаются между сценариями пользователя и адаптерами без зависимости от Qt.
 package chat
 
+import "encoding/json"
+
 type ModelRef struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
@@ -53,12 +55,14 @@ type Attachment struct {
 }
 
 type Step struct {
-	Kind string `json:"k"`
-	Name string `json:"name"`
-	Text string `json:"text"`
+	Kind  string          `json:"k"`
+	Name  string          `json:"name"`
+	Text  string          `json:"text"`
+	Files json.RawMessage `json:"files,omitempty"`
 }
 
 type Message struct {
+	Changed     string       `json:"changed"`
 	Steps       []Step       `json:"steps,omitempty"`
 	Tools       string       `json:"tools"`
 	Attachments []Attachment `json:"attachments,omitempty"`

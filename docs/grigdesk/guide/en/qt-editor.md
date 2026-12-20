@@ -1,0 +1,107 @@
+# Editor in GrigDesk Qt
+
+In the [GrigDesk Qt client](installation.md), choose Editor on the left or press Ctrl+Shift+1.
+On narrow screens open Sections. Demo mode lets you edit sample files and make practice
+commits in memory. The changes disappear when you quit. Android uses demo mode.
+
+## Open a working tree
+
+On Linux, connect to the local server. Check the project, repository and working tree at
+the top of the window. The editor uses the selected chat’s working directory on first
+open when available. The Code plugin must be enabled on the server to work with real files.
+Files open read-only if the server does not yet support saving from the editor.
+
+Click the project icon or name to see the full path and refresh the list of working trees. The
+branch name opens a list of other working trees. In the main checkout, you can also view
+the latest commits of other branches if the server supports it. Viewing a commit leaves
+your checkout unchanged. To switch branches and start a test environment, open
+[Code and Git](code.md) in the main app.
+
+Expand a folder under Files and choose a file. The plus button above the tree creates an
+empty file at a relative path in an existing folder. Each tab keeps its own text and undo
+history while the window is open. Open two files and use the split button to the right of
+the tabs to view them side by side. Drag the divider to adjust their widths. Click the
+path above the code to reveal the file in the tree.
+
+## Editor shortcuts
+
+| Keys | Action |
+|---|---|
+| Ctrl+P or Shift twice | Open a file by name or path |
+| Ctrl+Alt+N | Create a file |
+| Ctrl+S, Ctrl+Shift+S | Save the current tab or all modified tabs |
+| Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab |
+| Ctrl+W, Ctrl+F4 | Close the comparison or the active tab |
+| Ctrl+Alt+V | Split the editor or return to a single pane |
+| Ctrl+F, Ctrl+H | Find or replace in a file, including regular expressions |
+| F3, Shift+F3 | Next or previous match |
+| Ctrl+G | Go to a line, for example `18:9` for column nine |
+| Ctrl+Shift+F | Search the project with at least two characters |
+| Ctrl+D | Select a word, then add the next match |
+| Ctrl+/, Tab, Shift+Tab | Toggle a line comment, indent or outdent |
+| Ctrl+Space | Show completions |
+| F12, Ctrl+click, Shift+F12 | Go to a definition or find references |
+| Alt+1, Alt+9 | Show the file tree or Git |
+| F7, Shift+F7 | Next or previous change |
+
+If Ctrl+Space switches the input method on Linux, open the … menu above the code
+and select Complete identifier.
+
+Arrows by the line numbers fold indented blocks. Esc dismisses completions or search,
+clears additional cursors, or returns from a comparison or chat overlay. With focus in
+the chat, Ctrl+F searches the conversation.
+
+## Saving changes
+
+The editor supports UTF-8 text up to 1,500,000 bytes. It preserves a BOM and consistent
+LF or CRLF line endings. Files with mixed or special line separators open read-only.
+Internal folders, links and binary files are unavailable.
+If the server loses write permission after you open a file, the editor marks the file as read-only.
+
+The client checks the open file on disk. A clean tab reloads when the file changes.
+If you also made edits, use Compare. Reload from disk replaces the tab contents.
+Save my version replaces the version you reviewed on disk. Both actions require
+confirmation. Another external change will block the save again. Save the tabs you
+want to keep before closing the window or switching working trees.
+
+## Highlighting and completions
+
+The file name determines the language. Syntax highlighting runs locally. Ctrl+Space
+completes names from the current file. F12 looks for matching declarations in the project.
+On Linux, click LSP in the status bar for language-aware completions and diagnostics.
+The client shows the executable path and working directory. Allow this only for trusted
+projects. A language server can see the active document, including unsaved edits, and may
+run project tools.
+
+Install the program on PATH before starting the client. Examples include `intelephense`
+for PHP, `typescript-language-server` for JavaScript and TypeScript, `gopls` for Go,
+`pyright-langserver` for Python, `clangd` for C and C++, and `qmlls` for QML.
+Features depend on the server and your project configuration. Click the problem count
+to jump to a line and read its message. Click the server name to stop it. Switching
+working trees requires fresh approval.
+
+## Git and chat
+
+In Git, choose a working tree or staged file. Switch between side-by-side and unified
+views. Double-click a line in the new version to open the file. Select a hunk to stage
+or unstage it. If partial staging is unavailable, review and stage the entire file.
+For conflicts you can compare the base, ours, theirs and working tree versions. Edit
+the result in the file itself.
+
+A commit uses the index. Review the file list, message and amend option before confirming.
+Generating a message sends staged changes to the configured model after confirmation.
+The server checks the index and HEAD before the action and again after successful generation.
+If a check finds a change, review the updated list and confirm again. On older servers
+the confirmation dialog warns you when this check is unavailable.
+
+Use `fetch`, `pull` and `push` to synchronize with a remote. History can search by
+subject or hash among the last 200 commits. Entire branch compares the commits of a linked
+working tree with its common ancestor with the main branch. The main checkout uses
+its upstream.
+
+Select code and open the context menu or the … button above the file. Add the selection
+to chat, ask for an explanation, request a refactoring suggestion or ask for tests.
+Without a selection, the current line is used. Check the directory and draft before sending.
+The client offers to create a chat for a different working tree. Turn files appears under
+a reply when tool steps provided file paths. It filters current Git changes by those paths.
+The files can include later edits and changes made by others.

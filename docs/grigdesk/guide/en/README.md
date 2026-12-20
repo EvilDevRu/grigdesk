@@ -55,6 +55,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Routes: graph, properties and stage list](routes.md)
 - [Plugins](plugins.md)
 - [Code and Git: files, search, blame, AI summaries and build stages](code.md)
+- [Editor in GrigDesk Qt, working trees, keyboard shortcuts, Git and chat](qt-editor.md)
 - [Docker](docker.md)
 - [Sandboxes and test environments](sandboxes.md)
 - [Presentations and videos: editor, timeline, voices, scene reshooting and verification](showcase.md)

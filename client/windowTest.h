@@ -1,0 +1,138 @@
+#pragma once
+#include "bridge.h"
+
+#include <QDir>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QSettings>
+#include <QTest>
+#include <QTemporaryDir>
+#include <QTextDocument>
+
+/**
+ * Делегаты списка принадлежат визуальному дереву. Поиск через parentItem
+ * охватывает как сами строки, так и заголовки внутри ListView.
+ */
+static QQuickItem *findItem(QQuickItem *root, const QString &name) {
+    if (root->objectName() == name) {
+        return root;
+    }
+
+    for (auto *child : root->childItems()) {
+        if (auto *found = findItem(child, name)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
+
+class WindowTest : public QObject {
+    Q_OBJECT
+
+protected:
+    QQuickWindow *window = nullptr;
+    QTemporaryDir config;
+
+    QQuickItem *item(const QString &name) {
+        return findItem(window->contentItem(), name);
+    }
+
+    /**
+     * В режиме offscreen нет оконного менеджера. При переходе между окнами
+     * указываем, какое из них получит клавиши после синтетического клика.
+     */
+    void activate(QQuickWindow *target) {
+        window = target;
+        window->requestActivate();
+        QTRY_COMPARE(QGuiApplication::focusWindow(), window);
+    }
+
+    /**
+     * Клик должен проходить через геометрию окна. Прямой вызов сигнала
+     * скрыл бы перекрытие кнопки и ошибки переключения раскладки.
+     */
+    void click(const QString &name) {
+        QTRY_VERIFY(item(name));
+        QTest::qWait(45);
+        auto *target = item(name);
+        QVERIFY(target && target->isVisible());
+        QVERIFY(target->isEnabled());
+        const auto center = target->mapToScene(target->boundingRect().center()).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
+    }
+
+    /**
+     * Снимки создаются только по явной просьбе, в переданной папке.
+     * Проверка всегда открывает встроенные тестовые данные.
+     */
+    void snapshot(const QString &name, const QString &panelName = {}) {
+        const auto path = qEnvironmentVariable("GRIGDESK_QT_SNAPSHOTS");
+        if (path.isEmpty()) {
+            return;
+        }
+        QTest::qWait(100);
+        const auto frame = window->grabWindow();
+        QVERIFY(frame.save(QDir(path).filePath(name + ".png")));
+
+        if (auto *panel = panelName.isEmpty() ? nullptr : item(panelName)) {
+            const auto rect = panel->mapRectToScene(panel->boundingRect());
+            const auto scale = frame.devicePixelRatio();
+            const auto crop = QRectF(rect.topLeft() * scale, rect.size() * scale).toAlignedRect();
+            QVERIFY(frame.copy(crop).save(QDir(path).filePath(name + "-panel.png")));
+        }
+    }
+
+    /**
+     * Движение идёт в координатах окна. Разделитель сам меняет своё положение
+     * на каждом шаге, поэтому вычислять путь от предмета заново нельзя.
+     */
+    void drag(const QString &name, int distance) {
+        auto *target = item(name);
+        QVERIFY(target && target->isVisible());
+        const auto center = target->mapToScene(target->boundingRect().center()).toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, center);
+        for (int step = 1; step <= 4; ++step) {
+            QTest::mouseMove(window, center + QPoint(distance * step / 4, 0), 12);
+        }
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, center + QPoint(distance, 0));
+    }
+
+    /**
+     * Используем виртуальное касание, чтобы проверить захват жеста в ListView.
+     * Путь начинается внутри содержимого, не задевая редактор и кнопки меню.
+     */
+    void swipe(QPoint start, QPoint delta) {
+        static auto *device = QTest::createTouchDevice();
+        auto events = QTest::touchEvent(window, device, false);
+        events.press(0, start, window).commit();
+        for (int step = 1; step <= 6; ++step) {
+            events.move(0, start + delta * step / 6, window).commit();
+            QTest::qWait(12);
+        }
+        events.release(0, start + delta, window).commit();
+    }
+
+    void choose(const QString &name, Qt::Key key) {
+        click(name);
+        QTest::keyClick(window, key);
+        QTest::keyClick(window, Qt::Key_Return);
+    }
+
+private slots:
+    void initTestCase() {
+        QCoreApplication::setApplicationVersion(QStringLiteral(GRIGDESK_CLIENT_VERSION));
+        QVERIFY(config.isValid());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::SystemScope, config.path());
+    }
+
+    /**
+     * У каждого сценария свой профиль. Задаём путь через QSettings,
+     * поскольку Qt кэширует каталог из XDG_CONFIG_HOME при первом обращении.
+     */
+    void init() {
+        const auto path = QDir(config.path()).filePath(QTest::currentTestFunction());
+        QVERIFY(QDir().mkpath(path));
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, path);
+    }
+
+};

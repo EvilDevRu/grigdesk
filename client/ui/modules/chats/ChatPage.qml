@@ -6,7 +6,7 @@ import "../../state"
 import "../../services"
 import "../../theme"
 
-Item {
+FocusScope {
     id: area
     required property var readers
     required property var browserSession
@@ -31,7 +31,9 @@ Item {
 
     readonly property var prefs: profile.prefs
     readonly property string language: prefs.language
-    readonly property bool compact: workspaceWidth < Skin.limits.split
+    property bool inEditor: false
+    property var editorScope: null
+    readonly property bool compact: inEditor || workspaceWidth < Skin.limits.split
     readonly property bool localMode: port !== 0
     readonly property alias session: chatSession
     readonly property alias voice: dictation
@@ -46,6 +48,7 @@ Item {
     property date today: new Date()
     property bool firstLoad: true
     signal showThread()
+    signal hideAgent()
 
     DraftStore {
         id: draftStore
@@ -178,6 +181,17 @@ Item {
 
     Connections {
         target: area.events
+        function onEditorDraft(source) {
+            const dir = area.selected?.workdir
+            const same = dir?.kind === "project" && dir.projectId === source.project
+                && dir.repoKey === source.repo && (dir.worktreePath || "") === source.worktree
+            if (same && area.ready && !area.selected.archived) {
+                draftStore.appendBlock(area.chatId, source.draft)
+                area.showThread()
+                return
+            }
+            editor.show("new", source)
+        }
         function onToggleUnread() {
             area.toggleUnread()
         }
@@ -209,7 +223,42 @@ Item {
     }
 
     RowLayout {
-        anchors.fill: parent
+        id: agentBar
+        visible: area.inEditor
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.margins: Skin.space.md
+        height: visible ? Skin.sizes.shortRow : 0
+        spacing: Skin.space.xs
+        Glyph {
+            name: "spark"
+            ink: Skin.colors.accent
+        }
+        Caption {
+            Layout.fillWidth: true
+            text: area.labels.editorAgent
+            font.weight: Skin.text.strong
+        }
+        DeskButton {
+            symbol: "plus"
+            flatStyle: true
+            description: area.labels.newChat
+            enabled: !area.writing
+            onClicked: area.events.compose(area.editorScope)
+        }
+        DeskButton {
+            symbol: "close"
+            flatStyle: true
+            objectName: "editor-hideAgent"
+            description: area.labels.close
+            onClicked: area.hideAgent()
+        }
+    }
+    RowLayout {
+        anchors.top: agentBar.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         spacing: 0
 
         ChatList {

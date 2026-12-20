@@ -1,7 +1,8 @@
 # Code and Git
 
-Code shows files, Git changes and commits in registered repositories.
+In the main app, Code shows files, Git changes and commits in registered repositories.
 Source and comparison viewing are read-only.
+In the separate Qt client, open [Editor](qt-editor.md) on the left.
 
 ## Before you begin
 

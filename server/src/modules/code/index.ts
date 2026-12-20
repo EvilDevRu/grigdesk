@@ -7,6 +7,9 @@
 // Доступ: корень обязан быть деревом из `git worktree list` репозитория проекта,
 // путь внутри — префикс-проверкой. Это дисциплина, а не песочница: GrigDesk и так
 // отдаёт полный шелл в «Терминале», но файловому API за auth-гардом она положена.
+import {
+  checkEditorIndex, editorIndexVersion, editorTarget, readEditorFile, saveEditorFile,
+} from '../../lib/codeEditor.ts';
 import { readConflict } from '../../lib/codeGitReview.ts';
 import { readPartialDiff, applyPartialIndex } from '../../lib/codePartialIndex.ts';
 import { previewGitAction, executeGitAction } from '../../lib/codeGitSelection.ts';
@@ -109,6 +112,8 @@ interface CodeRoute {
     directory?: unknown;
     paths?: unknown;
     path?: unknown;
+    edit?: unknown;
+    version?: unknown;
     work?: unknown;
     group?: unknown;
     from?: unknown;
@@ -665,7 +670,7 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
     } satisfies CodeDirectoryResponse;
   });
 
-  // Файл для read-only просмотра.
+  // Обычный просмотр сохраняет прежний контракт. Редактор запрашивает версию явно.
   fastify.get<CodeRoute>('/api/code/:project/file', async (req, reply) => {
     if (gate(reply)) {
       return reply;
@@ -675,6 +680,17 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
 
     if (!ctx) {
       return reply;
+    }
+
+    if (req.query.edit === '1' && process.platform === 'linux') {
+      try {
+        const file = await reviewPath(ctx.tree.path, req.query.path);
+
+        return await editorTarget(ctx.tree.path, ctx.tree.branch, file, MAX_BYTES, (target) =>
+          readEditorFile(target, req.query.version));
+      } catch (error) {
+        return sendGitError(reply, error);
+      }
     }
 
     const abs = inside(ctx.tree.path, req.query.path, reply);
@@ -710,6 +726,35 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
       tooBig,
       content: binary || tooBig ? '' : buf.toString('utf8'),
     } satisfies CodeFileResponse;
+  });
+
+  // Изменять текст может только человек в явно указанной рабочей копии.
+  // Экранированный JSON бывает больше исходного документа в шесть раз.
+  const editOptions = { bodyLimit: MAX_BYTES * 6 + 4096 };
+
+  fastify.put<CodeRoute>('/api/code/:project/file', editOptions, async (req, reply) => {
+    if (gate(reply)) {
+      return reply;
+    }
+    if (req.authKind !== 'session') {
+      return reply.code(403).send({ error: 'session_required' });
+    }
+    if (typeof req.query.root !== 'string' || !req.query.root) {
+      return reply.code(400).send({ error: 'bad_root' });
+    }
+
+    const ctx = await resolveRoot(req, reply);
+
+    if (!ctx) {
+      return reply;
+    }
+
+    return mutateRoot(ctx, reply, async (root) => {
+      const file = await reviewPath(root, req.query.path);
+
+      return editorTarget(root, ctx.tree.branch, file, MAX_BYTES, (target) =>
+        saveEditorFile(target, requestBody(req)));
+    });
   });
 
   // Сырые байты растровой картинки — предпросмотр в панели вместо пустого Monaco.
@@ -785,6 +830,27 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
       return reply;
     }
 
+    if (req.query.edit !== '1') {
+      return gitSnapshot(ctx);
+    }
+
+    try {
+      const indexVersion = await editorIndexVersion(ctx.tree);
+      const snapshot = await gitSnapshot(ctx);
+
+      await checkEditorIndex(ctx.tree, indexVersion);
+
+      return { ...snapshot, indexVersion };
+    } catch (error) {
+      return sendGitError(reply, error);
+    }
+  });
+
+  /**
+   * Получаем одинаковый список для веб-панели и редактора Qt. В режиме редактора
+   * вызывающий код дополнительно проверяет, что индекс не менялся во время чтения.
+   */
+  async function gitSnapshot(ctx: RootContext): Promise<CodeGitResponse> {
     const [diff, tracking] = await Promise.all([
       worktreeChanges(ctx.tree.path, { withContent: false }),
       gitTrackingStatus(ctx.tree.path),
@@ -829,7 +895,7 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
       log,
       headMessage,
     } satisfies CodeGitResponse;
-  });
+  }
 
   // Стороны выбранного файла читаются отдельно от списка `/git` по метаданным свежей группы.
   fastify.get<CodeRoute>('/api/code/:project/file-diff', async (req, reply) => {
@@ -1404,11 +1470,13 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
       return reply;
     }
 
-    return mutateRoot(ctx, reply, (root) => commitStagedChanges(
-      root,
-      requestBody(req).message,
-      { amend: requestBody(req).amend === true },
-    ));
+    const body = requestBody(req);
+
+    return mutateRoot(ctx, reply, async (root) => {
+      await checkEditorIndex(ctx.tree, body.expectedIndex);
+
+      return commitStagedChanges(root, body.message, { amend: body.amend === true });
+    });
   });
 
   // Soft reset возвращает последний локальный коммит в индекс, не трогая файлы.
@@ -1486,9 +1554,11 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
     const settings = fastify.pluginSettings?.('code');
     const setting = isRecord(settings) ? settings.commitMessageModel ?? null : null;
     const preferences = prefs.read();
+    const { expectedIndex } = requestBody(req);
     let result: Awaited<ReturnType<typeof generateCommitTitle>>;
 
     try {
+      await checkEditorIndex(ctx.tree, expectedIndex);
       result = await generateCommitTitle({
         cwd: ctx.tree.path,
         modelRef: setting,
@@ -1497,12 +1567,14 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
         log: fastify.log,
         ...(resolveCommitTarget ? { resolveTarget: resolveCommitTarget } : {}),
       });
+
+      if (result.ok) {
+        await checkEditorIndex(ctx.tree, expectedIndex);
+
+        return result;
+      }
     } catch (error) {
       return sendGitError(reply, error);
-    }
-
-    if (result.ok) {
-      return result;
     }
 
     const messages: Record<string, string> = {

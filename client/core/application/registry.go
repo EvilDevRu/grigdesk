@@ -12,6 +12,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/browser"
 	"grigdesk.local/tools/client/core/modules/chats"
 	"grigdesk.local/tools/client/core/modules/db"
+	"grigdesk.local/tools/client/core/modules/editor"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
 	"grigdesk.local/tools/client/core/modules/ssh"
 	"grigdesk.local/tools/client/core/modules/workspace"
@@ -36,6 +37,7 @@ var client = register([]section{
 	{ID: "pipeline"},
 	{ID: "sandboxes", View: "sandboxes/SandboxesPage.qml", handle: api.List(sandboxes.Load)},
 	{ID: "chats", handle: api.BindTimed(chats.Handle, chats.Timeout)},
+	{ID: "editor", View: "editor/EditorPage.qml", handle: api.BindTimed(editor.Handle, editor.Timeout)},
 	{ID: "routes"},
 	{ID: "projects"},
 	{ID: "browser", Dock: true, View: "browser/BrowserPanel.qml", handle: api.Bind(browser.Handle)},

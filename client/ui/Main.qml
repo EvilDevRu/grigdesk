@@ -37,12 +37,19 @@ ApplicationWindow {
     readonly property alias selected: chatArea.selected
     readonly property alias ready: chatArea.ready
     readonly property alias chatId: chatArea.chatId
-    readonly property bool switchingBlocked: jobs.busy || browserState.writing
+    readonly property alias operations: jobs
+    readonly property var editor: sectionHost.editor
+    readonly property bool editing: navigator.section === "editor"
+    readonly property bool editorChat: editing && !!editor?.chatVisible && !showDock
+    readonly property bool chatFocused: editorChat && chatArea.activeFocus
+    readonly property bool chatOverEditor: editorChat && logicalWidth < Skin.limits.dock
+    readonly property int agentWidth: agentPaneWidth(widths.agent || Skin.sizes.agentWidth)
+    readonly property bool switchingBlocked: jobs.busy || browserState.writing || !!editor?.dirty
 
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
     readonly property bool dialogOpen: preferences.visible || chatArea.editorDialog.visible
-        || sectionMenu.visible || !!sectionHost.dialog
+        || sectionMenu.visible || !!sectionHost.dialog || !!editor?.dialogOpen
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
     readonly property real maximumZoom: Math.max(1, Math.min(
         contentItem.width / Skin.limits.minimum, contentItem.height / Skin.limits.minimumHeight))
@@ -91,7 +98,6 @@ ApplicationWindow {
         id: contextInfo
         catalog: directory
         project: chatArea.selected?.workdir?.projectId || ""
-        repo: chatArea.selected?.workdir?.repoKey || ""
         writing: chatArea.writing
         excerpts: page => chatArea.excerpts(page)
     }
@@ -183,6 +189,11 @@ ApplicationWindow {
                 chatArea.drafts.lastQuote = null
             }
         }
+        onEditorChanges: source => {
+            navigator.closeTool()
+            navigator.choose(navigator.allLeft.find(item => item.id === "editor"))
+            Qt.callLater(() => app.editor?.session.showTurn(source))
+        }
         onProjectChats: {
             navigator.home()
             app.collapsed = false
@@ -207,6 +218,10 @@ ApplicationWindow {
     }
     function settings(section) {
         preferences.show(section || 'appearance')
+    }
+
+    function agentPaneWidth(value) {
+        return Math.max(Skin.limits.minimum, Math.min(innerWidth - Skin.sizes.editorWithChat, value))
     }
 
     function backToList() {
@@ -253,6 +268,8 @@ ApplicationWindow {
             if (!dockHost.goBack()) {
                 navigator.closeTool()
             }
+        } else if (editing && editor && editor.back()) {
+            return
         } else if (navigator.section !== "chats") {
             if (!sectionHost.goBack()) {
                 navigator.section = "chats"
@@ -279,10 +296,16 @@ ApplicationWindow {
             if (dialogOpen) {
                 const front = [preferences, chatArea.editorDialog, sectionMenu, sectionHost.dialog]
                     .find(p => p?.visible)
-                front?.close()
+                if (front) {
+                    front.close()
+                } else {
+                    editor?.dismiss()
+                }
             } else {
                 goBack()
             }
+        } else if (editor && !editor.allowClose()) {
+            event.accepted = false
         }
     }
     Shortcut {
@@ -301,7 +324,7 @@ ApplicationWindow {
         onActivated: app.focusMode = !app.focusMode
     }
     Instantiator {
-        model: navigator.allRight
+        model: navigator.allRight.concat(navigator.allLeft.filter(entry => entry.id === "editor"))
         delegate: Shortcut {
             required property var modelData
             sequence: modelData.shortcut
@@ -398,7 +421,7 @@ ApplicationWindow {
             SectionHost {
                 id: sectionHost
                 objectName: "sectionPanel"
-                visible: navigator.section !== "chats" && !navigator.cover
+                visible: navigator.section !== "chats" && !navigator.cover && !app.chatOverEditor
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 nav: navigator
@@ -406,12 +429,25 @@ ApplicationWindow {
                 context: contextInfo
                 dock: false
             }
+            Divider {
+                visible: app.editorChat && !app.chatOverEditor
+                Layout.fillHeight: true
+                rightSide: true
+                label: app.labels.dockResize
+                startWidth: app.agentWidth
+                onResizeTo: value => userProfile.resizePane("agent", app.agentPaneWidth(value), false)
+                onFinished: userProfile.resizePane("agent", app.agentWidth, true)
+                onRestore: userProfile.resizePane("agent", 0, true)
+            }
             ChatPage {
                 id: chatArea
                 sshAvailable: remoteShell.available
-                visible: navigator.inChat
-                Layout.fillWidth: true
+                visible: navigator.inChat || app.editorChat
+                Layout.fillWidth: !app.editorChat || app.chatOverEditor
+                Layout.preferredWidth: app.editorChat && !app.chatOverEditor ? app.agentWidth : -1
                 Layout.fillHeight: true
+                inEditor: app.editorChat
+                editorScope: app.editor?.session.scope || null
                 readers: app.readers
                 browserSession: browserState
                 port: app.port
@@ -427,13 +463,16 @@ ApplicationWindow {
                 focusMode: app.focusMode
                 collapsed: app.collapsed
                 swiped: app.swiped
-                workspaceWidth: app.workspaceWidth
+                workspaceWidth: app.editorChat && !app.chatOverEditor ? app.agentWidth : app.workspaceWidth
                 listWidth: app.listWidth
-                rail: app.rail
-                railWidth: app.railWidth
+                rail: !app.editorChat && app.rail
+                railWidth: app.editorChat ? 0 : app.railWidth
+                onHideAgent: app.editor.chatVisible = false
                 onShowThread: {
                     app.swiped = false
-                    navigator.section = "chats"
+                    if (!app.editorChat) {
+                        navigator.section = "chats"
+                    }
                     if (navigator.cover) {
                         navigator.closeTool()
                     }

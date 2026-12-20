@@ -244,6 +244,71 @@ test('CODE-CONTRACT-04: повреждённый JS-результат моде�
   }
 });
 
+test('Генерация возвращает сообщение только для актуального индекса и сохраняет ошибку модели', async (t) => {
+  let stagedText;
+  let reply = '{"title":"Изменить значение"}';
+  const { app, root } = await fixture(t, async () => ({
+    ok: true,
+    ref: { provider: 'test', model: 'test' },
+    executor: {
+      async runUntrusted() {
+        if (stagedText) {
+          await writeFile(path.join(root, 'app.ts'), stagedText);
+          await git(root, ['add', '--', 'app.ts']);
+        }
+
+        return { reply };
+      },
+    },
+  }));
+
+  await writeFile(path.join(root, 'app.ts'), 'export const value = 2;\n');
+  await git(root, ['add', '--', 'app.ts']);
+
+  const snapshot = await app.inject(`${actionUrl('git')}&edit=1`);
+
+  assert.equal(snapshot.statusCode, 200, snapshot.body);
+
+  const payload = { expectedIndex: snapshot.json().indexVersion };
+
+  assert.match(payload.expectedIndex, /^[a-f0-9]{64}$/u);
+
+  const result = await request(app, 'POST', 'commit-message', parseCodeCommitTitleResponse, payload);
+
+  assert.equal(result.title, 'Изменить значение');
+
+  stagedText = 'export const value = 3;\n';
+
+  const changed = await app.inject({
+    method: 'POST',
+    url: actionUrl('commit-message'),
+    payload,
+  });
+
+  assert.equal(changed.statusCode, 409, changed.body);
+  assert.equal(changed.json().error, 'editor_index_changed');
+  assert.equal((await git(root, ['show', ':app.ts'])).stdout, stagedText);
+
+  const updated = await app.inject(`${actionUrl('git')}&edit=1`);
+
+  assert.equal(updated.statusCode, 200, updated.body);
+  payload.expectedIndex = updated.json().indexVersion;
+  assert.notEqual(payload.expectedIndex, snapshot.json().indexVersion);
+
+  stagedText = 'export const value = 4;\n';
+  reply = 'Ответ модели без поля title';
+
+  const failed = await app.inject({
+    method: 'POST',
+    url: actionUrl('commit-message'),
+    payload,
+  });
+
+  assert.equal(failed.statusCode, 502, failed.body);
+  assert.equal(failed.json().error, 'bad_model_reply');
+  assert.equal((await git(root, ['show', ':app.ts'])).stdout, stagedText);
+});
+
 test('CODE-CONTRACT-05: commit удерживает и затем освобождает блокировку worktree', async (t) => {
   const { app, root } = await fixture(t);
   const started = path.join(root, 'commit-started');

@@ -1,124 +1,12 @@
-#include "bridge.h"
+#include "windowTest.h"
 #include "terminal/terminalScreen.h"
 #include "terminal/terminalView.h"
 
 #include <QBuffer>
 #include <QClipboard>
-#include <QDir>
-#include <QQuickItem>
-#include <QQuickWindow>
-#include <QSettings>
-#include <QTest>
-#include <QTemporaryDir>
-#include <QTextDocument>
 
-/**
- * Делегаты списка принадлежат визуальному дереву. Поиск через parentItem
- * охватывает как сами строки, так и заголовки внутри ListView.
- */
-static QQuickItem *findItem(QQuickItem *root, const QString &name) {
-    if (root->objectName() == name) {
-        return root;
-    }
-
-    for (auto *child : root->childItems()) {
-        if (auto *found = findItem(child, name)) {
-            return found;
-        }
-    }
-    return nullptr;
-}
-
-class ChatTest final : public QObject {
+class ChatTest final : public WindowTest {
     Q_OBJECT
-    QQuickWindow *window = nullptr;
-    QTemporaryDir config;
-
-    QQuickItem *item(const QString &name) {
-        return findItem(window->contentItem(), name);
-    }
-
-    /**
-     * В режиме offscreen нет оконного менеджера. При переходе между окнами
-     * указываем, какое из них получит клавиши после синтетического клика.
-     */
-    void activate(QQuickWindow *target) {
-        window = target;
-        window->requestActivate();
-        QTRY_COMPARE(QGuiApplication::focusWindow(), window);
-    }
-
-    /**
-     * Клик должен проходить через геометрию окна. Прямой вызов сигнала
-     * скрыл бы перекрытие кнопки и ошибки переключения раскладки.
-     */
-    void click(const QString &name) {
-        QTRY_VERIFY(item(name));
-        QTest::qWait(45);
-        auto *target = item(name);
-        QVERIFY(target && target->isVisible());
-        QVERIFY(target->isEnabled());
-        const auto center = target->mapToScene(target->boundingRect().center()).toPoint();
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
-    }
-
-    /**
-     * Снимки создаются только по явной просьбе, в переданной папке.
-     * Проверка всегда открывает встроенные тестовые данные.
-     */
-    void snapshot(const QString &name) {
-        const auto path = qEnvironmentVariable("GRIGDESK_QT_SNAPSHOTS");
-        if (path.isEmpty()) {
-            return;
-        }
-        QTest::qWait(100);
-        const auto frame = window->grabWindow();
-        QVERIFY(frame.save(QDir(path).filePath(name + ".png")));
-
-        if (name.startsWith("db-") && item("databasePanel")) {
-            auto *panel = item("databasePanel");
-            const auto rect = panel->mapRectToScene(panel->boundingRect());
-            const auto scale = frame.devicePixelRatio();
-            const auto crop = QRectF(rect.topLeft() * scale, rect.size() * scale).toAlignedRect();
-            QVERIFY(frame.copy(crop).save(QDir(path).filePath(name + "-panel.png")));
-        }
-    }
-
-    /**
-     * Движение идёт в координатах окна. Разделитель сам меняет своё положение
-     * на каждом шаге, поэтому вычислять путь от предмета заново нельзя.
-     */
-    void drag(const QString &name, int distance) {
-        auto *target = item(name);
-        QVERIFY(target && target->isVisible());
-        const auto center = target->mapToScene(target->boundingRect().center()).toPoint();
-        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, center);
-        for (int step = 1; step <= 4; ++step) {
-            QTest::mouseMove(window, center + QPoint(distance * step / 4, 0), 12);
-        }
-        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, center + QPoint(distance, 0));
-    }
-
-    /**
-     * Используем виртуальное касание, чтобы проверить захват жеста в ListView.
-     * Путь начинается внутри содержимого, не задевая редактор и кнопки меню.
-     */
-    void swipe(QPoint start, QPoint delta) {
-        static auto *device = QTest::createTouchDevice();
-        auto events = QTest::touchEvent(window, device, false);
-        events.press(0, start, window).commit();
-        for (int step = 1; step <= 6; ++step) {
-            events.move(0, start + delta * step / 6, window).commit();
-            QTest::qWait(12);
-        }
-        events.release(0, start + delta, window).commit();
-    }
-
-    void choose(const QString &name, Qt::Key key) {
-        click(name);
-        QTest::keyClick(window, key);
-        QTest::keyClick(window, Qt::Key_Return);
-    }
 
     /**
      * Проверяем обе ступени подтверждения режима. Форма для ручного
@@ -157,22 +45,6 @@ class ChatTest final : public QObject {
     }
 
 private slots:
-    void initTestCase() {
-        QCoreApplication::setApplicationVersion(QStringLiteral(GRIGDESK_CLIENT_VERSION));
-        QVERIFY(config.isValid());
-        QSettings::setPath(QSettings::NativeFormat, QSettings::SystemScope, config.path());
-    }
-
-    /**
-     * У каждого сценария свой профиль. Задаём путь через QSettings,
-     * поскольку Qt кэширует каталог из XDG_CONFIG_HOME при первом обращении.
-     */
-    void init() {
-        const auto path = QDir(config.path()).filePath(QTest::currentTestFunction());
-        QVERIFY(QDir().mkpath(path));
-        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, path);
-    }
-
     /**
      * Принудительный язык должен иметь приоритет над сохранённым профилем.
      * Загрузка окна с таким параметром не меняет язык будущих запусков.
@@ -244,9 +116,8 @@ private slots:
         QTRY_COMPARE(item("chatProject-0")->property("text").toString(), "Atlas Mobile");
         QCOMPARE(item("chatProvider-0")->property("provider").toString(), "Codex");
         snapshot("project-icons");
-        click("rail-code");
-        QTRY_VERIFY(avatarVisible("dock-groupAvatar-0", true));
-        click("rail-code");
+        click("rail-editor");
+        QTRY_VERIFY(avatarVisible("editor-project-icon", true));
         click("rail-projects");
         QTRY_VERIFY(avatarVisible("section-rowAvatar-0", true));
         click("section-row-0");
@@ -404,11 +275,11 @@ private slots:
             window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
             QVERIFY(window && QTest::qWaitForWindowExposed(window));
             QTRY_VERIFY(window->property("ready").toBool());
-            QTRY_VERIFY(item("rail-code"));
-            click("rail-code");
+            QTRY_VERIFY(item("rail-shelf"));
+            click("rail-shelf");
             auto *panel = item("toolPanel");
             QVERIFY(panel && item("dock-search"));
-            item("dock-search")->setProperty("text", "mobile");
+            item("dock-search")->setProperty("text", "План");
             click("dock-detach");
             QTRY_VERIFY(panel->window() != window);
             auto *tool = panel->window();
@@ -439,7 +310,7 @@ private slots:
             click("windowClose");
             QTRY_COMPARE(panel->window(), main);
             activate(main);
-            QCOMPARE(item("dock-search")->property("text").toString(), "mobile");
+            QCOMPARE(item("dock-search")->property("text").toString(), "План");
 
             click("dock-detach");
             QTRY_COMPARE(panel->window(), tool);
@@ -448,7 +319,7 @@ private slots:
             QTRY_COMPARE(panel->window(), window);
             QTRY_VERIFY(!tool->isVisible());
             activate(main);
-            QCOMPARE(item("dock-search")->property("text").toString(), "mobile");
+            QCOMPARE(item("dock-search")->property("text").toString(), "План");
             click("settings");
             click("pref-systemFrame");
             click("applySettings");
@@ -648,7 +519,9 @@ private slots:
         click("rail-board");
         QTRY_VERIFY(item("boardPage") && !item("sandboxesPage") && item("section-search"));
         QCOMPARE(item("section-search")->property("text").toString(), search);
+        QTRY_VERIFY(item("section-refresh") && item("section-refresh")->isEnabled());
         click("section-refresh");
+        QTRY_VERIFY(item("section-refresh")->isEnabled());
         QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
         snapshot("board");
         click("rail-chats");
@@ -969,7 +842,7 @@ private slots:
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
-        QTRY_VERIFY(item("rail-code"));
+        QTRY_VERIFY(item("rail-shelf"));
         auto *left = item("leftRail");
         auto *right = item("rightRail");
         auto *section = item("sectionPanel");
@@ -1009,8 +882,8 @@ private slots:
         QTRY_COMPARE(section->property("page").toString(), "telegram");
         click("rail-chats");
 
-        for (const auto &name : {"shelf", "ssh", "db", "docker", "terminal", "performance-audit",
-                                "s2-emulator", "studio3d", "code"}) {
+        for (const auto &name : {"ssh", "db", "docker", "terminal", "performance-audit",
+                                "s2-emulator", "studio3d", "shelf"}) {
             click(QString("rail-") + name);
             QTRY_COMPARE(dock->property("page").toString(), name);
             QVERIFY(dock->isVisible() && item("conversation")->isVisible());
@@ -1019,16 +892,11 @@ private slots:
             }
         }
         snapshot("dock");
-        click("dock-row-0");
-        QTRY_VERIFY(window->property("dialogOpen").toBool());
-        QCOMPARE(item("formRepo")->property("value").toString(), "mobile");
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
         click("dock-expand");
         QTRY_VERIFY(!item("conversation")->isVisible());
         click("dock-expand");
         QTRY_VERIFY(item("conversation")->isVisible());
-        click("rail-code");
+        click("rail-shelf");
         QTRY_VERIFY(!dock->isVisible());
         QTest::keyClick(window, Qt::Key_6, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_COMPARE(dock->property("page").toString(), "docker");
@@ -1050,7 +918,7 @@ private slots:
         click("phone-chats");
         QTRY_VERIFY(item("conversation")->isVisible());
         click("phone-dock");
-        QTRY_VERIFY(item("entry-code"));
+        QTRY_VERIFY(item("entry-shelf"));
         snapshot("phone-tools");
         item("menuSearch")->setProperty("text", "Базы");
         QTRY_COMPARE(item("sectionList")->property("count").toInt(), 1);
@@ -1064,9 +932,9 @@ private slots:
         QCOMPARE(item("input")->property("text").toString(), draft);
         window->resize(320, 568);
         click("phone-dock");
-        QTRY_VERIFY(item("entry-code"));
+        QTRY_VERIFY(item("entry-shelf"));
         QCOMPARE(item("menuSearch")->property("text").toString(), "");
-        click("entry-code");
+        click("entry-shelf");
         QTRY_VERIFY(dock->isVisible());
         click("dock-close");
         QTRY_VERIFY(item("conversation")->isVisible());
@@ -1087,24 +955,24 @@ private slots:
         QTRY_VERIFY(window->property("ready").toBool());
         click("rail-db");
         QTRY_VERIFY(item("db-entry-0"));
-        snapshot("db-catalog");
+        snapshot("db-catalog", "databasePanel");
         click("db-drivers");
         QTRY_VERIFY(item("db-driver-mysql"));
-        snapshot("db-drivers");
+        snapshot("db-drivers", "databasePanel");
         click("db-driver-redis");
         QTRY_VERIFY(item("db-port"));
         QTRY_COMPARE(item("db-port")->property("text").toString(), "6379");
         click("db-ssh");
-        snapshot("db-setup");
+        snapshot("db-setup", "databasePanel");
         click("dock-back");
         click("db-entry-0");
         QTRY_VERIFY(item("db-submit") && item("db-submit")->isEnabled());
         QVERIFY(item("db-tunnel")->isVisible());
-        snapshot("db-connection");
+        snapshot("db-connection", "databasePanel");
         click("db-open-ssh");
         click("db-probe");
         QTRY_VERIFY(item("db-trust") && item("db-trust")->isVisible());
-        snapshot("db-key");
+        snapshot("db-key", "databasePanel");
         click("db-trust");
         QTRY_VERIFY(item("db-login-ssh")->isVisible());
         click("db-login-ssh");
@@ -1116,34 +984,34 @@ private slots:
         QTRY_COMPARE(item("db-tunnel")->property("count").toInt(), 1);
         click("db-submit");
         QTRY_VERIFY(item("db-table-0"));
-        snapshot("db-schema");
+        snapshot("db-schema", "databasePanel");
         click("db-table-0");
         QTRY_VERIFY(item("db-row-0"));
-        snapshot("db-data");
+        snapshot("db-data", "databasePanel");
         click("dock-expand");
-        snapshot("db-wide");
+        snapshot("db-wide", "databasePanel");
         click("db-row-0");
         QTRY_VERIFY(item("db-field-back")->isVisible());
         click("dock-expand");
-        snapshot("db-record");
+        snapshot("db-record", "databasePanel");
         click("db-field-back");
         click("db-mode-structure");
         QTRY_VERIFY(item("db-row-0"));
-        snapshot("db-structure");
+        snapshot("db-structure", "databasePanel");
         click("db-console");
         QTRY_VERIFY(item("db-statement")->isVisible());
         item("db-statement")->setProperty("text", "SELECT id, status FROM orders LIMIT 10");
         click("db-run");
         QTRY_VERIFY(item("db-statement")->property("readOnly").toBool());
-        snapshot("db-confirm-query");
+        snapshot("db-confirm-query", "databasePanel");
         click("db-run");
         QTRY_VERIFY(item("db-row-0"));
-        snapshot("db-query");
+        snapshot("db-query", "databasePanel");
         click("dock-back");
         QTRY_VERIFY(item("db-table-0"));
         click("db-access");
         QTRY_VERIFY(item("db-grant") && item("db-grant")->isEnabled());
-        snapshot("db-grant");
+        snapshot("db-grant", "databasePanel");
         click("db-grant");
         QTRY_VERIFY(item("db-access-action") && item("db-access-action")->isVisible());
         QTRY_COMPARE(item("db-access-action")->property("text").toString(), "Отозвать");
@@ -1155,7 +1023,7 @@ private slots:
         QTRY_VERIFY(!item("databasePanel"));
         click("operation-shield");
         QTRY_VERIFY(item("db-approve") && item("db-approve")->isEnabled());
-        snapshot("db-approve");
+        snapshot("db-approve", "databasePanel");
         click("db-approve");
         QTRY_VERIFY(item("db-pending")->isVisible());
         click("db-pending");
@@ -1172,9 +1040,9 @@ private slots:
         click("db-column-1");
         QTRY_VERIFY(item("db-approve")->isEnabled());
         QTRY_VERIFY(item("db-chosen")->property("text").toString().contains("http_code"));
-        snapshot("db-release");
+        snapshot("db-release", "databasePanel");
         window->resize(390, 844);
-        snapshot("db-release-phone");
+        snapshot("db-release-phone", "databasePanel");
         click("db-row-0");
         QTRY_VERIFY(item("db-field-back")->isVisible());
         QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
@@ -1226,11 +1094,11 @@ private slots:
         QTRY_VERIFY(item("db-table-0") && item("db-table-0")->isEnabled());
         window->resize(320, 568);
         QTRY_VERIFY(!item("conversation")->isVisible());
-        snapshot("db-phone-en");
+        snapshot("db-phone-en", "databasePanel");
         click("db-table-0");
         QTRY_VERIFY(item("db-row-0"));
         window->resize(320, 340);
-        snapshot("db-small");
+        snapshot("db-small", "databasePanel");
         QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
         QTRY_VERIFY(item("db-table-0"));
         window->resize(1250, 900);
@@ -1391,7 +1259,7 @@ private slots:
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
-        QTRY_VERIFY(item("rail-code"));
+        QTRY_VERIFY(item("rail-shelf"));
         const auto original = window->color();
         QTRY_COMPARE(item("thread")->width(), 780);
         QCOMPARE(item("composer")->width(), item("thread")->width());
@@ -1413,13 +1281,13 @@ private slots:
         click("toggle-board");
         QTRY_VERIFY(!item("rail-board"));
         click("customize-right");
-        click("toggle-code");
-        QTRY_VERIFY(!item("rail-code"));
+        click("toggle-shelf");
+        QTRY_VERIFY(!item("rail-shelf"));
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
         QTRY_COMPARE(window->color(), original);
         QTRY_COMPARE(window->property("zoom").toDouble(), 1.0);
-        QTRY_VERIFY(item("rail-board") && item("rail-code"));
+        QTRY_VERIFY(item("rail-board") && item("rail-shelf"));
         QTRY_COMPARE(item("thread")->width(), 780);
         click("settings");
         choose("pref-theme", Qt::Key_End);
@@ -1446,28 +1314,30 @@ private slots:
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
-        QTRY_VERIFY(item("rail-code"));
+        QTRY_VERIFY(item("rail-shelf"));
         window->resize(1440, 900);
         const auto draft = QStringLiteral("А если при отправке пропадёт сеть?");
         item("input")->setProperty("text", draft);
         snapshot("chat");
         drag("listDivider", 38);
         QTRY_COMPARE(window->property("listWidth").toInt(), 358);
-        click("rail-code");
+        click("rail-shelf");
         snapshot("chat-dock");
         drag("dockDivider", -42);
         QTRY_COMPARE(window->property("dockWidth").toInt(), 346);
         click("rail-ssh");
         QTRY_COMPARE(window->property("dockWidth").toInt(), 304);
-        click("rail-code");
+        click("rail-shelf");
         QTRY_COMPARE(window->property("dockWidth").toInt(), 346);
-        item("dock-search")->setProperty("text", "mobile");
+        const auto shelfSearch = QStringLiteral("по складам");
+        item("dock-search")->setProperty("text", shelfSearch);
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
         auto *panel = item("toolPanel");
         click("dock-detach");
         QTRY_VERIFY(panel->window() != window);
         auto *other = panel->window();
         QVERIFY(other && QTest::qWaitForWindowExposed(other));
-        QCOMPARE(findItem(other->contentItem(), "dock-search")->property("text").toString(), "mobile");
+        QCOMPARE(findItem(other->contentItem(), "dock-search")->property("text").toString(), shelfSearch);
         QVERIFY(other->close());
         QTRY_COMPARE(panel->window(), window);
         activate(window);
@@ -1479,7 +1349,7 @@ private slots:
         snapshot("focus");
         QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(panel->isVisible() && item("leftRail")->isVisible());
-        QCOMPARE(item("dock-search")->property("text").toString(), "mobile");
+        QCOMPARE(item("dock-search")->property("text").toString(), shelfSearch);
         click("dock-close");
 
         window->resize(390, 844);
@@ -1774,7 +1644,7 @@ private slots:
 
             drag("listDivider", 38);
             QTRY_COMPARE(window->property("listWidth").toInt(), 358);
-            click("rail-code");
+            click("rail-shelf");
             QTRY_VERIFY(item("dockDivider") && item("dockDivider")->isVisible());
             drag("dockDivider", -42);
             QTRY_COMPARE(window->property("dockWidth").toInt(), 346);
@@ -1796,7 +1666,7 @@ private slots:
         QCOMPARE(root->property("prefs").toMap().value("theme").toInt(), 1);
         const auto widths = root->property("widths").toMap();
         QCOMPARE(widths.value("list").toInt(), 358);
-        QCOMPARE(widths.value("tool:code").toInt(), 346);
+        QCOMPARE(widths.value("tool:shelf").toInt(), 346);
     }
 
     /**

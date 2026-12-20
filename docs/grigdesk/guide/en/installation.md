@@ -225,11 +225,12 @@ Chats and Tools at the bottom. Both menus support search. Swipe right from a con
 to see the list and left to return to the same draft. The bottom bar hides while the
 on-screen keyboard is open.
 
-Code lets you start a chat in a repository. The task shelf and Docker provide
-searchable lists with a copy action. Terminal collects shell snippets from loaded messages.
-In local mode on Linux, [Agent browser](browser.md) lets you view and take over server tabs.
-Use the main GrigDesk app to manage files and run plugins.
-Plugins without a native Qt panel show an information card.
+Open [Editor](qt-editor.md) on the left or press Ctrl+Shift+1 to work with files,
+Git and chat for a working tree. In the editor, Ctrl+Shift+F searches the project.
+The task shelf and Docker provide searchable lists with a copy action. Terminal
+collects shell snippets from loaded messages. In local mode on Linux, [Agent browser](browser.md)
+lets you view and take over server tabs. Use the main GrigDesk app to run shell commands
+and plugins. Plugins without a native Qt panel show an information card.
 
 Open **SSH** on the right (Ctrl+Shift+4). Open sessions appear first, followed by
 servers grouped by project. The current chat's project comes first. Choose a session

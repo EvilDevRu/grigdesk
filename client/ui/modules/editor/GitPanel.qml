@@ -1,0 +1,264 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "../../components"
+import "../../theme"
+
+ColumnLayout {
+    id: panel
+    required property var session
+    readonly property var labels: session.labels
+    readonly property var git: session.git
+    readonly property bool log: git.tab === "log"
+    readonly property bool turn: git.tab === "turn"
+    readonly property bool remote: session.desk.localMode && !session.writing && !!git.snapshot
+    readonly property var historyRows: git.historyPath || git.query.trim() ? git.entries : git.log
+    property bool foldWork: false
+    property bool foldStaged: false
+    spacing: 0
+
+    function group(name, rows, hidden) {
+        const heading = {group: name, count: rows.length, collapsed: hidden}
+        return [heading].concat(hidden ? [] : rows.map(file => ({group: name, file})))
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: Skin.space.md
+        Layout.rightMargin: Skin.space.md
+        Layout.preferredHeight: Skin.sizes.bar
+        spacing: Skin.space.xs
+        DeskButton {
+            objectName: "editor-changes"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: panel.labels.editorDiff
+            selected: panel.git.tab === "changes"
+            flatStyle: true
+            onClicked: panel.git.tab = "changes"
+        }
+        DeskButton {
+            objectName: "editor-turn-filter"
+            visible: !!panel.git.turn
+            symbol: "spark"
+            description: panel.labels.editorTurn
+            selected: panel.turn
+            flatStyle: true
+            onClicked: panel.git.tab = "turn"
+        }
+        DeskButton {
+            objectName: "editor-log"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: panel.labels.editorHistory
+            selected: panel.log
+            flatStyle: true
+            onClicked: panel.git.logView()
+        }
+        DeskButton {
+            symbol: "refresh"
+            flatStyle: true
+            description: panel.labels.reload
+            enabled: !panel.session.writing
+            onClicked: panel.git.reload()
+        }
+    }
+    Separator { Layout.fillWidth: true }
+    TurnPanel {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: panel.turn
+        session: panel.session
+    }
+    RowLayout {
+        visible: panel.log && !panel.git.historyPath && !panel.git.detail
+        Layout.fillWidth: true
+        Layout.margins: Skin.space.sm
+        spacing: Skin.space.sm
+        Search {
+            objectName: "editor-filter-log"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            maximumLength: 200
+            clearLabel: panel.labels.clear
+            placeholderText: panel.labels.editorCommitSearch
+            text: panel.git.query
+            onTextChanged: {
+                if (text !== panel.git.query) {
+                    panel.git.searchLog(text)
+                }
+            }
+        }
+        DeskButton {
+            objectName: "editor-log-branches"
+            symbol: "branch"
+            description: panel.labels.editorBranches
+            flatStyle: true
+            enabled: !panel.session.writing
+            onClicked: panel.session.surface.branches.show()
+        }
+    }
+    RowLayout {
+        visible: panel.log && (!!panel.git.historyPath || !!panel.git.detail)
+        Layout.fillWidth: true
+        Layout.margins: Skin.space.sm
+        spacing: Skin.space.sm
+        DeskButton {
+            symbol: "back"
+            flatStyle: true
+            description: panel.labels.back
+            onClicked: panel.git.logView()
+        }
+        Caption {
+            Layout.fillWidth: true
+            elide: Text.ElideMiddle
+            text: panel.git.historyPath || panel.git.commit?.subject || ""
+            font.weight: Skin.text.strong
+        }
+    }
+    ListView {
+        id: list
+        visible: !panel.turn
+        objectName: "editor-git-files"
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.leftMargin: Skin.space.sm
+        Layout.rightMargin: Skin.space.sm
+        clip: true
+        model: {
+            if (panel.log) {
+                if (panel.git.detail) {
+                    return panel.git.detail.files.map(file => ({group: "commits", file}))
+                }
+                return panel.historyRows.map(commit => ({commit}))
+            }
+            if (!panel.git.count) {
+                return []
+            }
+            return panel.group("work", panel.git.work, panel.foldWork)
+                .concat(panel.group("staged", panel.git.staged, panel.foldStaged))
+        }
+        ScrollBar.vertical: ScrollBar {}
+        StateMessage {
+            anchors.centerIn: parent
+            width: parent.width - Skin.space.lg
+            visible: !list.count
+            labels: panel.labels
+            failure: panel.git.failure
+            busy: panel.session.status.busy || panel.session.history.busy || panel.git.pause.running
+            emptyText: !panel.log ? labels.editorClean : panel.git.query.trim().length === 1
+                ? labels.editorMinimum : panel.git.query ? labels.noMatch : labels.editorNoHistory
+        }
+        delegate: Loader {
+            id: row
+            required property var modelData
+            width: list.width
+            sourceComponent: modelData.commit ? logEntry : modelData.file ? change : heading
+            Component {
+                id: heading
+                DeskButton {
+                    readonly property bool work: row.modelData.group === "work"
+                    height: Skin.sizes.panelGroup
+                    text: (work ? panel.labels.editorWork : panel.labels.editorStaged)
+                        + "  " + row.modelData.count
+                    symbol: row.modelData.collapsed ? "right" : "arrow"
+                    iconSize: Skin.sizes.iconArrow
+                    flatStyle: true
+                    alignLeft: true
+                    ink: Skin.colors.ink
+                    onClicked: {
+                        if (work) {
+                            panel.foldWork = !panel.foldWork
+                        } else {
+                            panel.foldStaged = !panel.foldStaged
+                        }
+                    }
+                }
+            }
+            Component {
+                id: change
+                ChangeRow {
+                    session: panel.session
+                    file: row.modelData.file
+                    group: row.modelData.group
+                }
+            }
+            Component {
+                id: logEntry
+                ItemDelegate {
+                    id: entry
+                    readonly property var commit: row.modelData.commit
+                    objectName: "editor-commit-" + commit.hash
+                    height: Skin.sizes.row
+                    padding: Skin.space.md
+                    onClicked: panel.git.showCommit(commit)
+                    background: ActionSurface { control: entry }
+                    contentItem: ColumnLayout {
+                        spacing: Skin.space.xs
+                        Caption {
+                            Layout.fillWidth: true
+                            text: entry.commit.subject
+                            font.weight: Skin.text.medium
+                        }
+                        RowLayout {
+                            spacing: Skin.space.md
+                            Glyph {
+                                size: Skin.sizes.iconDetail
+                                name: "commit"
+                                ink: Skin.colors.accent
+                            }
+                            Caption {
+                                text: entry.commit.hash.slice(0, 9)
+                                color: Skin.colors.accent
+                                font.pixelSize: Skin.text.caption
+                            }
+                            Caption {
+                                Layout.fillWidth: true
+                                text: entry.commit.when || ""
+                                color: Skin.colors.muted
+                                font.pixelSize: Skin.text.caption
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Separator { Layout.fillWidth: true }
+    CommitBox {
+        Layout.fillWidth: true
+        Layout.margins: Skin.space.md
+        visible: panel.git.tab === "changes" && panel.height > Skin.limits.minimumHeight
+        session: panel.session
+    }
+    Separator {
+        visible: panel.git.tab === "changes"
+        Layout.fillWidth: true
+    }
+    RowLayout {
+        visible: panel.session.desk.localMode
+        Layout.fillWidth: true
+        Layout.margins: Skin.space.sm
+        spacing: 0
+        Repeater {
+            model: [
+                ["fetch", "editorFetch", "refresh"],
+                ["pull", "editorPull", "down"],
+                ["push", "editorPush", "up"]
+            ]
+            DeskButton {
+                required property var modelData
+                objectName: "editor-" + modelData[0]
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                symbol: modelData[2]
+                text: modelData[0]
+                description: panel.labels[modelData[1]]
+                enabled: panel.remote && (modelData[0] !== "pull" || !panel.session.files.dirty)
+                flatStyle: true
+                onClicked: panel.git.confirm(modelData[0], modelData[1])
+            }
+        }
+    }
+}

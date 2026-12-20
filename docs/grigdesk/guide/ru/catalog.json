@@ -278,6 +278,23 @@
     ]
   },
   {
+    "file": "qt-editor.md",
+    "id": "qt-editor",
+    "title": "Редактор в GrigDesk Qt",
+    "section": "Инструменты",
+    "keywords": [
+      "редактор",
+      "подсветка",
+      "код",
+      "qt",
+      "git",
+      "worktree",
+      "ворктри",
+      "lsp",
+      "файлы хода"
+    ]
+  },
+  {
     "file": "docker.md",
     "id": "docker",
     "title": "Докер",

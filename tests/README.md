@@ -6,7 +6,7 @@
 tests/
 ├── docs/     # переносимость Markdown-ссылок и целостность документации
 ├── engine/   # unit, contract, integration, characterization, race и fixtures
-├── qt/       # автономные проверки состояния Qt-клиента
+├── qt/       # состояние Qt-клиента и сквозной тест редактора с Fastify и Git
 ├── server/   # API и серверные адаптеры
 └── web/      # UI-контракты
 ```

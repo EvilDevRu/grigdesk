@@ -62,16 +62,6 @@
       }
     },
     {
-      "id": "code",
-      "system": true,
-      "enabled": true,
-      "nav": {
-        "path": "/code",
-        "group": "dock",
-        "order": 10
-      }
-    },
-    {
       "id": "shelf",
       "system": true,
       "enabled": true,

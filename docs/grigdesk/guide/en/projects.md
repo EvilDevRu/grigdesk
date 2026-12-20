@@ -53,7 +53,8 @@ and 4096×4096 pixels. GrigDesk preserves proportions, centers transparent artwo
 and converts the file to PNG. The colored tile is used for letter avatars. Choose Save to
 display the icon in the project catalog and the chat rail.
 
-GrigDesk Qt shows the project icon on the left rail, in Projects and above its repositories in Code.
+GrigDesk Qt shows the project icon on the left rail, in Projects and next to the project name
+in the [editor](qt-editor.md) on wide screens.
 Each [chat row](chats.md) shows the provider icon on the left.
 If you change the icon while the client is open, choose "Refresh" in Projects.
 If the icon is missing or cannot be displayed, the tile shows the first letter of the project name.

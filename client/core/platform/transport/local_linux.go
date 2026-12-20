@@ -218,14 +218,24 @@ func send(ctx context.Context, port int, method, path string, body []byte,
 		return nil, "invalid"
 	}
 
-	if wantCode && res.StatusCode >= 400 && res.StatusCode != 401 && res.StatusCode != 403 {
+	rawCode := wantCode && res.StatusCode >= 400 && res.StatusCode != 401 && res.StatusCode != 403
+	mappedCode := opts.ErrorCodes != nil &&
+		res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != 401
+	if rawCode || mappedCode {
 		var failure struct{ Error string }
-		limited := io.LimitReader(res.Body, 16<<10)
-		if json.NewDecoder(limited).Decode(&failure) == nil && failure.Error != "" {
-			return nil, "api:" + failure.Error
+		limit := int64(8 << 10)
+		if rawCode {
+			limit = 16 << 10
+		}
+		if json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(&failure) == nil && failure.Error != "" {
+			if rawCode {
+				return nil, "api:" + failure.Error
+			}
+			if reason := opts.ErrorCodes[failure.Error]; reason != "" {
+				return nil, reason
+			}
 		}
 	}
-
 	switch res.StatusCode {
 	case 401, 403:
 		session.Lock()

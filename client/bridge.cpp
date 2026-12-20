@@ -1,5 +1,8 @@
 #include "bridge.h"
 #include "terminal/terminalView.h"
+#include "editor/sourceDocument.h"
+#include "editor/diffLines.h"
+#include "editor/languageClient.h"
 
 #include <QClipboard>
 #include <QDesktopServices>
@@ -222,6 +225,14 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                 bool forceLanguage) {
     static const int terminal = qmlRegisterType<TerminalView>("GrigDesk.Terminal", 1, 0, "TerminalView");
     Q_UNUSED(terminal)
+    static const auto sourceType = qmlRegisterType<SourceDocument>("GrigDesk.Editor", 1, 0,
+                                                                   "SourceDocument");
+    Q_UNUSED(sourceType)
+    static const auto diffType = qmlRegisterType<DiffLines>("GrigDesk.Editor", 1, 0, "DiffLines");
+    Q_UNUSED(diffType)
+    static const auto languageType = qmlRegisterType<LanguageClient>("GrigDesk.Editor", 1, 0,
+                                                                   "LanguageClient");
+    Q_UNUSED(languageType)
     QCoreApplication::setOrganizationName("GrigDesk");
     QVariantMap catalogs;
     for (const auto &code : {"ru", "en"}) {
@@ -247,8 +258,12 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     for (const auto *name : {"list", "history", "registry", "writer", "monitor",
                              "dictation", "navigation", "section", "dock", "browser",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite",
-                             "boardDetail", "boardExtra", "boardGroups",
-                             "dbWrite", "dbWatch", "dbQuery", "sshList", "sshAction"}) {
+                             "boardDetail", "boardExtra", "boardGroups", "dbWrite", "dbWatch", "dbQuery",
+                             "sshList", "sshAction",
+                             "editorRepos", "editorList", "editorFile", "editorSave", "editorGit", "editorDiff",
+                             "editorSearch", "editorHistory", "editorCheck", "editorPartial",
+                             "editorAction", "editorAnnotate", "editorPalette",
+                             "editorMarks", "editorTurn"}) {
         readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
     }
     // Сервер определяет видимость плагинов. Только локальный реестр Go
