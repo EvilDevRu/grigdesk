@@ -4,7 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { factoryBrowserRuntimeEnv } from '../../server/src/lib/browser/factoryBrowserRuntime.ts';
+import { stageFactoryCandidate } from '../../server/scripts/binary/factoryCandidate.mts';
+import { testFactoryBinary } from '../helpers/factoryBinary.mjs';
+import {
+  browserRelaySocket, factoryBrowserRuntimeEnv,
+} from '../../server/src/lib/browser/factoryBrowserRuntime.ts';
 import { selectedFactoryRuntimeConfig } from '../../server/src/lib/factoryLaunch.ts';
 import { routeLaunchEnv } from '../../server/src/lib/factoryRouteCli.ts';
 
@@ -54,6 +58,15 @@ test('R01: B обслуживает A выбранным Node/helper A; extraEnv
     factoryControlDir: path.join(root, 'control'),
     routesDir: path.join(root, 'routes'),
   };
+
+  await stageFactoryCandidate({
+    root: a.runtimeRoot,
+    binary: testFactoryBinary(),
+    profileAbi: path.resolve('engine/lib/delivery_contract.py'),
+    os: process.platform,
+    arch: process.arch,
+  });
+
   const prepared = selectedFactoryRuntimeConfig(config, a);
   const env = routeLaunchEnv(prepared, {
     GRIGDESK_BROWSER_NODE: '/forged/node',
@@ -64,7 +77,7 @@ test('R01: B обслуживает A выбранным Node/helper A; extraEnv
   assert.equal(env.GRIGDESK_BROWSER_NODE, a.node);
   assert.equal(env.GRIGDESK_BROWSER_HELPER,
     path.join(a.runtimeRoot, 'server/runtime/helpers/factory-browser.mjs'));
-  assert.equal(env.GRIGDESK_BROWSER_RELAY_SOCKET, path.join(root, 'browser/relay.sock'));
+  assert.equal(env.GRIGDESK_BROWSER_RELAY_SOCKET, browserRelaySocket(root));
   assert.equal(prepared.factoryBin, a.engineBin);
 });
 

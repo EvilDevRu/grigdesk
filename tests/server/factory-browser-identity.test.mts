@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, unlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { writeFactoryLedger } from '../helpers/factoryLedgerFixture.mjs';
 import {
   decodeBrowserBinding, readBrowserBinding, removeBrowserBinding,
 } from '../../server/src/lib/browser/factoryBrowserBinding.ts';
@@ -64,9 +65,10 @@ function procStat(pid: number, starttime: string, state = 'S'): string {
  * Изменяемые closures дают детерминированные stale/death/PID-reuse сценарии.
  */
 async function fixture(t: TestContext, stage = 'CHECK') {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'browser-authority-'));
+  const home = await mkdtemp(path.join(await realpath(os.tmpdir()), 'browser-authority-'));
+  const root = path.join(home, 'control');
 
-  t.after(() => rm(root, { recursive: true, force: true }));
+  t.after(() => rm(home, { recursive: true, force: true }));
 
   const proof: BrowserRunProof = {
     task: '77',
@@ -139,6 +141,7 @@ async function fixture(t: TestContext, stage = 'CHECK') {
   await publishFactoryBrowserBinding(port, proof);
 
   return {
+    home,
     root,
     proof,
     port,
@@ -237,43 +240,52 @@ test('BR17-PARENTS: небезопасные родители дают stale д�
 
 test('BR17-UMASK: writer движка закрывает новые и прежние runs-каталоги до publish', async (t) => {
   const f = await fixture(t, 'BROWSER');
-  const state = `${f.root}-state`;
+  const { task, stage, runId } = f.proof;
 
-  t.after(() => rm(state, { recursive: true, force: true }));
-  await mkdir(state);
+  await mkdir(path.join(f.home, 'state'), { mode: 0o700 });
+  execFileSync(process.execPath, [
+    'tests/engine/fixtures/routes-publish.mjs', path.join(f.home, 'routes'),
+  ]);
+
+  const attempt = writeFactoryLedger(f.home, 'begin', {
+    task,
+    profile: 'demo-profile',
+    route: 'debug',
+  });
+
+  f.setTrusted({ attempt, sequence: 9 });
+  await removeBrowserBinding(f.root, f.proof);
+  f.proof.attemptId = attempt;
+  f.proof.epoch = '1';
+  await writeFile(f.live, (await readFile(f.live, 'utf8')).replace('EPOCH=2', 'EPOCH=1'));
+  await unlink(f.active);
   await chmod(path.join(f.root, 'runs'), 0o775);
   await chmod(path.dirname(f.active), 0o775);
 
   for (const directories of ['existing', 'new']) {
-    await removeBrowserBinding(f.root, f.proof);
-
     if (directories === 'new') {
+      await removeBrowserBinding(f.root, f.proof);
       await rm(path.join(f.root, 'runs'), { recursive: true });
     }
 
-    const result = spawnSync('bash', ['-c', `
-      umask 0002
-      source "$FACTORY_HOME/lib/run-state.sh"
-      pipeline_store_route_init 77 BROWSER || exit $?
-      run_state_begin 77 BROWSER run-a 3 "$FIXTURE_TOKEN"
-    `], {
-      env: {
-        ...process.env,
-        FACTORY_HOME: path.resolve('engine'),
-        FACTORY_CONTROL_ROOT: f.root,
-        STATE_DIR: state,
-        FIXTURE_TOKEN: f.proof.token,
-      },
-      encoding: 'utf8',
-    });
+    // Запись выполняется синхронно дочерней Go-командой. Возвращаем
+    // режим процесса до следующего await, включая отказ запуска.
+    const previous = process.umask(0o002);
 
-    assert.equal(result.status, 0, result.stderr);
-    f.proof.epoch = '3';
-    await writeFile(f.live, (await readFile(f.live, 'utf8')).replace('EPOCH=2', 'EPOCH=3'));
-    f.setTrusted({ sequence: 9 });
+    try {
+      f.proof.token = writeFactoryLedger(f.home, 'begin-run', {
+        task,
+        attempt,
+        stage,
+        run: runId,
+      });
+    } finally {
+      process.umask(previous);
+    }
+
     await publishFactoryBrowserBinding(f.port, f.proof);
     assert.equal((await readBrowserBinding(f.root, f.proof)).sequence, 9, directories);
-    assert.equal((await factoryBrowserOwner(f.port, f.proof)).kind, 'task', directories);
+    assert.equal((await factoryBrowserOwner(f.port, f.proof)).attemptId, attempt);
   }
 });
 
