@@ -64,7 +64,7 @@ Assignments counts tasks you assigned to other people. Self-assigned tasks appea
 according to the tracker's rules. Unassigned tasks remain in the tracker project.
 Phones use tabs or horizontal swipes. The wide-screen loading summary does not duplicate My tasks.
 
-The clock icon in the top bar shows the number of active task timers. It stays visible at `0`
+In the browser and Electron, the clock shows the number of active task timers. It stays visible at `0`
 and displays a dash until the count is available. A line separates it from the pipeline counter
 when both indicators are visible. On narrower screens, task timers are in System Status.
 On phones, find them under Sections.
@@ -76,7 +76,7 @@ Unopened links reduce confidence. The selected cloud model receives task materia
 Triage reads code without starting an environment, running tests or changing source files.
 
 
-During a temporary connection failure, the board and timers keep the last received data with
+During a connection failure in the browser or Electron, the board and timers keep the last data with
 an age warning. Age belongs to the failed source; another tracker's success does not refresh it.
 If no data has been received, an error appears rather than a loaded empty board.
 For a transient network failure, the Discript CRM driver retries the failed board request once
@@ -127,6 +127,24 @@ try actions until the app closes.
 When a connection drops, the last loaded list remains available with a timestamp.
 Open Sources and retry the affected board. If you did not receive confirmation
 of a change, check the task before sending it again.
+
+### Timers in the Qt title bar
+
+When one timer is running, the title bar shows the task number or key and the elapsed
+session time. Hover to see the task title and source. Select the number to open the task.
+To pause without leaving a chat, select the pause icon next to the time. Once the tracker
+confirms the pause, the play icon ▶ replaces the pause icon for six seconds. Select it to
+resume tracking. Later you can restart the timer from the task. With no timers running,
+the indicator disappears.
+
+If several timers are running, select the number next to the clock. The board opens
+the Tracking time list across all sources. Pause an individual task from its row. Select × on the filter
+to restore your previous search, sources and List or Kanban view. On a narrow screen,
+only the clock icon may fit in the title bar.
+
+If some data is unavailable, select Check timers and refresh the board.
+You can pause from the title bar only when exactly one running timer is confirmed.
+If the connection drops, the pause button stays disabled until the client checks the timers again.
 
 ## Create through an agent or tracker
 

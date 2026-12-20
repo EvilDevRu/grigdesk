@@ -54,11 +54,19 @@ ColumnLayout {
         }
     }
 
+    // Быстрая смена фильтра или переход к списку уничтожает канбан до
+    // следующего кадра. Отложенная раскладка живёт ровно столько же, сколько он.
+    Timer {
+        id: positioning
+        interval: 0
+        onTriggered: kanban.restoreColumn()
+    }
+
     Connections {
         target: kanban.view
         function onRowsChanged() {
             if (kanban.phone) {
-                Qt.callLater(kanban.restoreColumn)
+                positioning.restart()
             }
         }
     }
@@ -108,9 +116,9 @@ ColumnLayout {
                 }
             }
         }
-        onModelChanged: Qt.callLater(kanban.restoreColumn)
+        onModelChanged: positioning.restart()
         onMovementEnded: kanban.rememberColumn()
-        onWidthChanged: Qt.callLater(kanban.restoreColumn)
+        onWidthChanged: positioning.restart()
         delegate: Rectangle {
             id: lane
             required property int index

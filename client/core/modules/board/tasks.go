@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"grigdesk.local/tools/client/core/platform/transport"
@@ -155,7 +156,13 @@ func (s snapshot) rows() ([]Task, string) {
 			}
 			inRole[id] = true
 			i, exists := indices[id]
-			if group.role == "assigned" && (exists && result[i].Roles[0] == "mine" || !raw.delegated()) {
+			if group.role == "assigned" && (exists && slices.Contains(result[i].Roles, "mine") || !raw.delegated()) {
+				// Учёт бывает и на задаче без исполнителя. Её адрес нужен
+				// для перехода из шапки, даже если в поручениях строки нет.
+				if !exists && s.Capabilities.Timer && raw.TimerRunning {
+					indices[id] = len(result)
+					result = append(result, raw.task(false))
+				}
 				continue
 			}
 			if !exists {

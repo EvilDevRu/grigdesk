@@ -68,6 +68,8 @@ QtObject {
     readonly property int taskDetail: 400
     readonly property int taskStatus: 144
     readonly property int taskDue: 128
+    readonly property int taskSession: 218
+    readonly property int timerReference: 72
     readonly property int taskPerson: 62
     readonly property int taskColumn: 250
     readonly property int taskColumnHead: 50 + step * 4

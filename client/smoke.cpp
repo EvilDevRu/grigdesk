@@ -138,6 +138,7 @@ private slots:
         QTRY_VERIFY(item("card-0"));
         QCOMPARE(fixture.launches(), 0);
         QTRY_VERIFY(item("resourceCpu") && item("resourceCpu")->property("text").toString() == "42%");
+        QTRY_COMPARE(item("taskTimers")->property("reference").toString(), "#73");
         window->resize(390, 700);
         QTRY_VERIFY(item("connectionStatus") && item("connectionStatus")->isVisible());
         click("connectionStatus");
@@ -202,10 +203,13 @@ private slots:
         fixture.disconnect();
         QTRY_VERIFY_WITH_TIMEOUT(!window->property("connected").toBool(), 8500);
         QVERIFY(!item("send")->isEnabled());
+        QVERIFY(!item("timer-toggle")->isEnabled());
         snapshot("connection-lost");
         fixture.listen();
         QTRY_VERIFY_WITH_TIMEOUT(window->property("connected").toBool(), 8500);
         QTRY_VERIFY(item("send")->isEnabled());
+        QTRY_VERIFY(item("timer-toggle")->isEnabled());
+        QCOMPARE(item("taskTimers")->property("reference").toString(), "#73");
         QCOMPARE(item("input")->property("text").toString(), "Проверить первый запуск");
         QCOMPARE(window->property("chatId").toString(), "release");
         QCOMPARE(fixture.launches(), 1);
@@ -799,6 +803,107 @@ private slots:
         click("board-kanban");
         QTRY_VERIFY(item("board-cards-doing"));
         snapshot("tasks-light");
+    }
+
+    /**
+     * Пауза и продолжение из чата не загружают доску. Второй таймер
+     * запускаем у задачи в работе, чтобы сохранить колонки демонстрации.
+     */
+    void boardTimers() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1120, 690);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("timer-toggle") && item("timer-toggle")->isEnabled());
+        QTRY_VERIFY(item("timer-elapsed")->isVisible());
+        auto *strip = item("taskTimers");
+        const auto chat = window->property("chatId");
+        const auto draft = QStringLiteral("Сохранить текст при паузе");
+        item("input")->setProperty("text", draft);
+        QCOMPARE(strip->property("reference").toString(), "#1842");
+        QVERIFY(strip->property("hint").toString().contains("Сохранять фильтры"));
+        auto *toggle = item("timer-toggle");
+        QTRY_COMPARE(toggle->property("symbol").toString(), "pause");
+        QTRY_VERIFY(toggle->width() == toggle->height());
+        const auto runningWidth = strip->width();
+        const auto position = toggle->mapToScene(toggle->boundingRect().center()).toPoint();
+        snapshot("timer-chat", "mainBar");
+
+        click("timer-toggle");
+        QTRY_VERIFY(strip->property("paused").toBool());
+        QTRY_COMPARE(toggle->property("symbol").toString(), "play");
+        QVERIFY(toggle->property("text").toString().isEmpty());
+        QVERIFY(toggle->property("description").toString().contains("Продолжить"));
+        QTRY_VERIFY(strip->width() < runningWidth);
+        QTRY_COMPARE(toggle->mapToScene(toggle->boundingRect().center()).toPoint(), position);
+        const auto pausedWidth = strip->width();
+        snapshot("timer-paused", "mainBar");
+        click("timer-toggle");
+        QTRY_VERIFY(item("timer-elapsed")->isVisible());
+        QCOMPARE(window->property("chatId"), chat);
+        QCOMPARE(item("input")->property("text").toString(), draft);
+        QVERIFY(!item("boardPage"));
+
+        click("timer-open");
+        QTRY_VERIFY(item("board-detail-title"));
+        QTRY_VERIFY(item("board-detail-title")->property("text").toString().contains("Сохранять"));
+        click("board-detail-close");
+        item("section-search")->setProperty("text", "по артикулу");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        click("section-row-0");
+        QTRY_VERIFY(item("board-timer") && item("board-timer")->isEnabled());
+        click("board-timer");
+        QTRY_COMPARE(strip->property("count").toInt(), 2);
+        QTRY_VERIFY(item("timer-count") && item("timer-count")->isVisible());
+        QCOMPARE(item("timer-count")->property("text").toString(), "2");
+        QVERIFY(item("timer-open")->property("description").toString().contains("2 таймера"));
+        QVERIFY(!toggle->isVisible());
+        QTRY_VERIFY(strip->width() < pausedWidth);
+        click("board-detail-close");
+        item("section-search")->setProperty("text", "короткому коду");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        click("rail-chats");
+        QTRY_VERIFY(!item("boardPage"));
+        snapshot("timer-count", "mainBar");
+        click("timer-open");
+        QTRY_VERIFY(item("board-close-timers") && item("board-close-timers")->isVisible());
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 2);
+        QTRY_VERIFY(item("board-pause-discript-1842") && item("board-pause-discript-1822"));
+        snapshot("timers-list");
+        window->resize(392, 740);
+        QTRY_COMPARE(item("mainBar")->width(), 392);
+        QTRY_VERIFY(item("timer-count")->isVisible());
+        QTRY_VERIFY(item("board-pause-discript-1822") && item("board-pause-discript-1822")->isVisible());
+        snapshot("timers-phone");
+        window->resize(320, 568);
+        QTRY_COMPARE(item("mainBar")->width(), 320);
+        QTRY_VERIFY(item("providerLimits")->isVisible() && item("timer-open")->isVisible());
+        QVERIFY(item("resources")->isVisible());
+        const auto provider = item("providerLimits");
+        const auto providerEnd = provider->mapToScene({provider->width(), 0}).x();
+        QVERIFY(providerEnd <= strip->mapToScene({}).x());
+        QVERIFY(strip->mapToScene({strip->width(), 0}).x() <= item("resources")->mapToScene({}).x());
+        snapshot("timers-small");
+        window->resize(1120, 690);
+        click("board-kanban");
+        QTRY_VERIFY(item("board-columns"));
+        snapshot("timers-kanban");
+        click("board-list");
+        click("board-pause-discript-1822");
+        QTRY_COMPARE(strip->property("count").toInt(), 1);
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        QVERIFY(strip->property("hint").toString().contains("Сохранять фильтры"));
+        QVERIFY(!item("board-detail"));
+        click("board-close-timers");
+        QTRY_VERIFY(item("section-search")->isVisible());
+        QCOMPARE(item("section-search")->property("text").toString(), "короткому коду");
+        click("rail-chats");
+        QTRY_VERIFY(!item("boardPage"));
+        QCOMPARE(item("input")->property("text").toString(), draft);
+        item("input")->setProperty("text", "");
     }
 
     /**

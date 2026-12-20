@@ -30,6 +30,7 @@ Rectangle {
     property real savedY: memory.offset || 0
     property var drafts: memory.drafts || new Map()
     property var pendingTask: null
+    property var beforeTimers: null
     color: Skin.colors.base
 
     BoardModel {
@@ -44,11 +45,13 @@ Rectangle {
         onLoaded: id => {
             if (root.pendingTask?.driver === id) {
                 const query = root.pendingTask
-                const row = projection.tasks.find(item => item.id === query.id
+                const row = projection.allTasks.find(item => item.id === query.id
                     && dataFeed.matches(item.driver, query))
                 root.pendingTask = null
                 if (row) {
                     root.openTask(row)
+                } else if (query.fromTimer) {
+                    root.failure = root.labels.boardExpired
                 }
             } else if (projection.selected?.driver.id === id) {
                 detail.item?.reload()
@@ -57,6 +60,9 @@ Rectangle {
         onInvalidated: id => {
             if (projection.selected?.driver.id === id) {
                 root.goBack()
+            }
+            if (root.beforeTimers?.selectedKey.startsWith(id + "@")) {
+                root.beforeTimers.selectedKey = ""
             }
             creator.invalidate(id)
             confirm.invalidate(id)
@@ -67,6 +73,10 @@ Rectangle {
             }
         }
         onSettled: {
+            if (root.pendingTask?.fromTimer) {
+                root.pendingTask = null
+                root.failure = root.labels.boardExpired
+            }
             if (!projection.selected && !dataFeed.error) {
                 projection.selectedKey = ""
             }
@@ -93,19 +103,86 @@ Rectangle {
         return Math.max(0, table.list.contentY - table.list.originY)
     }
 
-    // Закрытие карточки прерывает чтения, но не отправленное изменение.
-    // На телефоне при этом возвращаемся к исходному списку или колонке.
+    // Номер открывает только задачу исходного подключения, даже если
+    // её скрывает поиск. Во время загрузки ждём ответ адресной ветки.
+    function showTimers(address) {
+        if (address) {
+            const row = view.allTasks.find(item => item.id === address.id
+                && feed.matches(item.driver, address))
+            if (row) {
+                openTask(row)
+            } else if (feed.busy || feed.deferred) {
+                closeTask()
+                pendingTask = Object.assign({}, address, {fromTimer: true})
+            } else {
+                failure = labels.boardExpired
+            }
+            return
+        }
+
+        if (!view.timersOnly) {
+            beforeTimers = {
+                selectedKey: view.selectedKey,
+                offset: feed.busy || feed.deferred ? savedY : position(),
+                kanban: view.kanban,
+                column: view.column
+            }
+            view.kanban = false
+            view.timersOnly = true
+        }
+        closeTask()
+        savedY = 0
+        if (view.timersIncomplete && !feed.busy) {
+            feed.refresh()
+        }
+        Qt.callLater(restore)
+    }
+
+    // Временная выборка не пишет свои настройки в память раздела.
+    // Фильтры оставались на месте, восстанавливаем только вид и позицию.
+    function closeTimers() {
+        if (!view.timersOnly) {
+            return
+        }
+
+        closeTask()
+        view.timersOnly = false
+        view.selectedKey = beforeTimers.selectedKey
+        if (!view.selected && !feed.busy && !feed.deferred) {
+            view.selectedKey = ""
+        }
+        view.column = beforeTimers.column
+        view.kanban = beforeTimers.kanban
+        savedY = beforeTimers.offset
+        beforeTimers = null
+        Qt.callLater(restore)
+    }
+
+    // Уход из карточки прерывает чтения, сохраняя отправленное изменение.
+    // Это касается и переключения временного фильтра из шапки окна.
+    function closeTask() {
+        feed.readers.boardDetail.reset()
+        feed.readers.boardExtra.reset()
+        pendingTask = null
+        view.selectedKey = ""
+    }
+
+    // Сначала возвращаемся из карточки в отфильтрованный список.
+    // Второе нажатие восстанавливает прежнее представление доски.
     function goBack() {
+        if (view.timersOnly && !view.selectedKey) {
+            closeTimers()
+            return true
+        }
         if (!view.selectedKey) {
             return false
         }
-        feed.readers.boardDetail.reset()
-        feed.readers.boardExtra.reset()
-        view.selectedKey = ""
+        closeTask()
         return true
     }
 
     function openTask(task) {
+        pendingTask = null
         if (view.selectedKey === task.uid) {
             return
         }
@@ -190,6 +267,9 @@ Rectangle {
             }
             root.view.remember()
             root.memory.offset = root.savedY
+            if (root.beforeTimers) {
+                Object.assign(root.memory, root.beforeTimers)
+            }
             root.memory.drafts = root.drafts
             creator.save()
             root.feed.stop()
@@ -213,6 +293,7 @@ Rectangle {
         sequences: Commands.find
         enabled: root.visible && !root.host.nav.desk.dialogOpen
         onActivated: {
+            root.closeTimers()
             if (root.detailOnly) {
                 root.goBack()
             }
@@ -300,7 +381,9 @@ Rectangle {
                         busy: root.feed.busy
                         failure: root.writer.reason(root.feed.error || (!projection.tasks.length
                             ? root.feed.errors[0]?.error : "") || "")
-                        emptyText: !root.feed.sources.length ? root.labels.boardNoSources
+                        emptyText: projection.timersOnly ? (projection.timersIncomplete
+                            ? root.labels.boardTimerPartial : root.labels.boardNoTimers)
+                            : !root.feed.sources.length ? root.labels.boardNoSources
                             : !projection.chosen.length ? root.labels.boardChooseSource
                             : projection.filtered ? root.labels.noMatch : root.labels.boardEmpty
                     }
@@ -308,7 +391,8 @@ Rectangle {
                         objectName: "board-empty-action"
                         Layout.alignment: Qt.AlignHCenter
                         visible: !root.feed.busy
-                        readonly property bool reset: projection.filtered && !root.feed.error
+                        readonly property bool reset: !projection.timersOnly && projection.filtered
+                            && !root.feed.error
                         text: reset ? root.labels.boardReset : root.labels.reload
                         onClicked: reset ? projection.resetFilters() : root.feed.refresh()
                     }
@@ -335,11 +419,11 @@ Rectangle {
             }
         }
         Separator {
-            visible: !root.detailOnly && !root.phone
+            visible: !root.detailOnly && !root.phone && !projection.timersOnly
             Layout.fillWidth: true
         }
         RowLayout {
-            visible: !root.detailOnly && !root.phone
+            visible: !root.detailOnly && !root.phone && !projection.timersOnly
             Layout.fillWidth: true
             Layout.preferredHeight: Skin.sizes.taskFooter
             Layout.leftMargin: Skin.space.xl

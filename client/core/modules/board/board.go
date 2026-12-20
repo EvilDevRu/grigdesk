@@ -95,6 +95,11 @@ func Timeout(q Query) time.Duration {
 // начаться без полного источника. Номер сам по себе не адресует карточку.
 func Handle(ctx context.Context, port int, q Query) Page {
 	switch q.Kind {
+	case "timers":
+		if port == 0 {
+			return exampleTimers()
+		}
+		return timers(ctx, port, q.Background)
 	case "catalog":
 		if port == 0 {
 			return exampleCatalog()

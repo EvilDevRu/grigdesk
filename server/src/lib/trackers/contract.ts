@@ -51,6 +51,8 @@ export interface TrackerHost {
   logger: { info(message: string): void; warn(message: string): void };
 }
 
+export const DASHBOARD_ROLES = ['tasks', 'toReview', 'created', 'accomplice', 'auditor'] as const;
+
 export interface TrackerDashboard extends TaskData {
   tasks: TaskData[];
   toReview: TaskData[];

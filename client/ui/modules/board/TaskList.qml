@@ -33,12 +33,14 @@ ColumnLayout {
             color: Skin.colors.muted
         }
         Caption {
-            Layout.preferredWidth: Skin.sizes.taskDue
-            text: table.board.labels.boardDeadline
+            Layout.preferredWidth: table.board.view.timersOnly ? Skin.sizes.taskSession : Skin.sizes.taskDue
+            text: table.board.view.timersOnly ? table.board.labels.boardSession
+                : table.board.labels.boardDeadline
             font.pixelSize: Skin.text.caption
             color: Skin.colors.muted
         }
         Caption {
+            visible: !table.board.view.timersOnly
             Layout.preferredWidth: Skin.sizes.taskPerson
             text: table.board.labels.boardShortPerson
             font.pixelSize: Skin.text.caption

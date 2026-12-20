@@ -20,7 +20,7 @@ Rectangle {
     readonly property int extra: operations.visible.length + (nav.error ? 1 : 0)
     readonly property real available: width - frameInset - extra * (Skin.sizes.button + Skin.space.tool)
     readonly property bool small: available < Skin.limits.narrowBar
-    readonly property bool crowded: available < Skin.limits.barLogo
+    readonly property bool crowded: available < Skin.limits.barLogo + providers.timerSlot
     readonly property int minimumAction: Skin.touch ? Skin.sizes.button - Skin.space.xs : Skin.space.section
     readonly property var desk: nav.desk
     readonly property var labels: nav.labels
@@ -112,10 +112,24 @@ Rectangle {
             // операциями их кнопки сохраняют приоритет перед лимитами.
             Layout.minimumWidth: total && !bar.extra
                 ? compactWidth : bar.small ? Skin.space.tiny : Skin.space.md
-            Layout.preferredWidth: total ? compactWidth : Skin.space.gutter
+            Layout.preferredWidth: (total ? compactWidth : Skin.space.gutter) + timerSlot
             desk: bar.desk
             phone: bar.nav.phone
             draggable: bar.frameInset > 0
+            readonly property int gap: bar.nav.phone ? Skin.space.xs : Skin.space.md
+            // Резерв под часы и паузу зависит от наличия таймеров. Фактическая
+            // ширина полосы уже зависит от раскладки и не должна влиять на неё.
+            readonly property int timerSlot: timers.present ? 2 * Skin.sizes.button + gap : 0
+            rightInset: timers.width ? timers.width + gap : 0
+            TimerStrip {
+                id: timers
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right
+                labels: bar.labels
+                timers: bar.desk.boardTimers
+                room: providers.width - providers.gap
+                    - (providers.total ? providers.compactWidth : providers.padding)
+            }
         }
         BarAction {
             objectName: "retryMenu"

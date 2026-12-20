@@ -29,11 +29,22 @@ Item {
     Channel { id: extra }
     Channel { id: groups }
     Channel { id: write }
+    Channel { id: summary }
+    Channel { id: watcher }
     State.Operations { id: jobs }
     Board.BoardWriter {
         id: writer
         registry: jobs
         reader: write
+    }
+    Board.BoardTimers {
+        id: timers
+        board: panel.board
+        reader: summary
+        watcher: watcher
+        writer: writer
+        port: 1
+        active: true
     }
     State.AppEvents { id: bus }
     State.Catalog {
@@ -134,6 +145,138 @@ Item {
                 {id: "b", name: "Beta", generation: 1},
                 {id: "c", name: "Gamma", generation: 1}
             ], default: "a"})
+        }
+
+        // Одно чтение доски заменяет сводку. Неизвестный ответ от трекера
+        // без таймеров не блокирует команду для проверенного владельца.
+        function test_timerProjection() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const page = panel.board
+            const active = dataFor("b")
+            active.capabilities.timer = true
+            active.rows[0].running = true
+            drivers()
+            second.received(active)
+            compare(summary.last, null)
+            verify(!timers.writable)
+            second.received({error: "offline"})
+            branch.received(dataFor("a"))
+            verify(timers.writable)
+            compare(timers.single.driver, "b")
+            compare(timers.single.source, "b@1")
+
+            page.view.selection = ["a"]
+            page.view.kanban = true
+            page.view.search = "скрыть"
+            page.view.role = "observer"
+            page.view.favorites = true
+            compare(page.view.rows.length, 0)
+            page.showTimers(null)
+            compare(page.view.rows.length, 1)
+            compare(page.view.rows[0].uid, "b@1:7")
+            verify(!page.view.kanban)
+            page.showTimers(timers.single)
+            compare(page.view.selected.uid, "b@1:7")
+            verify(page.goBack())
+            verify(page.view.timersOnly)
+            verify(page.goBack())
+            compare(page.view.rows.length, 0)
+            verify(page.view.kanban)
+            verify(page.view.favorites)
+            compare(page.view.search, "скрыть")
+            compare(page.view.role, "observer")
+            compare(page.view.selection, ["a"])
+
+            watcher.received({changed: true})
+            verify(!timers.task)
+            verify(!timers.toggle())
+            compare(channel.last.kind, "catalog")
+            compare(summary.last, null)
+            navigation.home()
+            compare(summary.last.kind, "timers")
+        }
+
+        // Одинаковый номер у двух трекеров даёт две отдельные строки.
+        // Проверяем адрес команды и отсутствие второго запроса после отказа.
+        function test_timerAddresses() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const page = panel.board
+            const first = dataFor("a")
+            const other = dataFor("b")
+            first.capabilities.timer = true
+            first.rows[0].running = true
+            other.capabilities.timer = true
+            other.rows[0].running = true
+            other.rows[0].roles = []
+            drivers()
+            branch.received(first)
+            second.received(other)
+            branch.received(dataFor("c"))
+            compare(page.view.rows.length, 2)
+            compare(timers.rows.length, 2)
+            verify(!timers.toggle())
+            page.showTimers(null)
+            compare(page.view.rows.length, 2)
+            tryVerify(() => !!findChild(page, "board-pause-b-7")?.visible)
+            const before = writes.count
+            mouseClick(findChild(page, "board-pause-b-7"))
+            compare(write.last.driver, "b")
+            compare(write.last.source, "b@1")
+            compare(write.last.id, "7")
+            compare(write.last.kind, "pause")
+            write.received({error: "boardUnconfirmed"})
+            compare(branch.last.driver, "b")
+            branch.received(dataFor("b"))
+            compare(writes.count, before + 1)
+            compare(page.view.rows.length, 1)
+            compare(timers.single.driver, "a")
+            verify(!timers.paused)
+        }
+
+        // Пока окно ждёт ответа на паузу, пользователь может открыть задачу.
+        // Доска начнёт чтение после команды и должна сохранить цель перехода.
+        function test_timerWhileWriting() {
+            failOnWarning(/.*/)
+            const target = {
+                id: "7",
+                driver: "a",
+                source: "a@1",
+                generation: 1,
+                title: "Задача"
+            }
+            summary.received({rows: [target]})
+            verify(timers.toggle())
+            navigation.section = "board"
+            const page = panel.board
+            verify(page.feed.deferred)
+            page.showTimers(target)
+            compare(page.failure, "")
+            write.received({changed: true})
+            channel.received({rows: [{id: "a", name: "Alpha", generation: 1}]})
+            const data = dataFor("a")
+            data.capabilities.timer = true
+            branch.received(data)
+            compare(page.view.selected.uid, "a@1:7")
+            compare(detail.last.id, "7")
+            compare(detail.last.source, "a@1")
+        }
+
+        // Совпадения номера задачи и id драйвера недостаточно. Ждём нужный
+        // источник и не раскрываем соседнюю карточку при смене поколения.
+        function test_timerOwner() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const page = panel.board
+            page.showTimers({id: "7", driver: "a", source: "a@1", generation: 1})
+            drivers(2)
+            branch.received(dataFor("a"))
+            second.received(dataFor("b"))
+            branch.received(dataFor("c"))
+            compare(page.view.selected, null)
+            compare(page.failure, page.labels.boardExpired)
+            compare(detail.last, null)
         }
 
         /**

@@ -16,19 +16,26 @@ QtObject {
     property bool fresh: !!memory.fresh
     property bool overdue: !!memory.overdue
     property bool kanban: !!memory.kanban
+    property bool timersOnly: false
     property var selection: memory.selection ?? null
     property string selectedKey: memory.selectedKey || ""
     property string column: memory.column || "todo"
-    readonly property var selected: tasks.find(item => item.uid === selectedKey) || null
+    readonly property var selected: allTasks.find(item => item.uid === selectedKey) || null
     readonly property var chosen: feed.sources.filter(item => includes(item.id))
     readonly property bool canFilterFavorites: favorites || chosen.some(item => !!item.personal.favorites)
     readonly property bool canFilterFresh: fresh || chosen.some(item => !!item.personal.seen)
-    readonly property var tasks: collect(feed.sources)
+    readonly property var allTasks: collect(feed.sources)
+    readonly property var tasks: allTasks.filter(item => item.roles.length)
     readonly property var choices: projects()
     readonly property var terms: normalize(search).trim().split(/\s+/).filter(Boolean)
     readonly property var eligible: tasks.filter(matches)
-    readonly property var rows: eligible.filter(item => role === "all" || item.roles.includes(role))
-        .sort(compare)
+    readonly property var timerRows: allTasks.filter(item => item.driver.caps.timer && !item.driver.error
+        && item.driver.source && item.timerKnown && item.running)
+    readonly property bool timersIncomplete: !!feed.error
+        || feed.errors.some(item => item.capabilities?.timer || item.caps.timer)
+        || allTasks.some(item => item.driver.caps.timer && !item.timerKnown)
+    readonly property var rows: timersOnly ? timerRows
+        : eligible.filter(item => role === "all" || item.roles.includes(role)).sort(compare)
     readonly property var counts: countRoles()
     readonly property var roles: [
         {id: "all", label: labels.boardAll}, {id: "mine", label: labels.boardMine},
@@ -178,6 +185,7 @@ QtObject {
                 ]
                 result.push(Object.assign({}, row, {
                     driver,
+                    roles: row.roles || [],
                     uid: owner + ":" + row.id,
                     ref: row.key || "#" + row.id,
                     order: result.length,
@@ -263,11 +271,5 @@ QtObject {
         const time = dayOnly ? "" : ", " + Format.time(stamp)
         const ink = item.overdue ? Skin.colors.warn : same ? Skin.colors.pending : Skin.colors.soft
         return {text: day + time, color: ink}
-    }
-
-    function elapsed(item, now) {
-        const value = item.running && item.started ? Math.max(0, now / 1000 - item.started) : item.elapsed
-        const part = n => String(Math.floor(n)).padStart(2, "0")
-        return part(value / 3600) + ":" + part((value / 60) % 60) + ":" + part(value % 60)
     }
 }

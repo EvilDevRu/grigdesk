@@ -48,6 +48,12 @@ class ConnectionFixture final {
             body += authenticated ? "true}" : "false}";
         } else {
             QVERIFY(authenticated && !lower.contains("x-grigdesk-window-key:"));
+            if (path == "/api/events") {
+                QVERIFY(lower.contains("accept: text/event-stream"));
+                socket->write(headers + "Content-Type: text/event-stream\r\n\r\n: ready\n\n");
+                socket->disconnectFromHost();
+                return;
+            }
             body = page(path);
             QVERIFY2(!body.isEmpty(), path.constData());
         }
@@ -75,6 +81,11 @@ class ConnectionFixture final {
         }
         if (path == "/api/system") {
             return R"({"cpu":{"percent":42},"mem":{"ramPercent":61}})";
+        }
+        if (path == "/api/trackers/timers") {
+            return R"({"timers":[{"driver":"demo","name":"Demo","id":"73","generation":1,
+                "source":"demo@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "title":"Проверить сборку","elapsed":120}],"unavailable":[]})";
         }
         if (path == "/api/plugins") {
             return R"({"plugins":[]})";
