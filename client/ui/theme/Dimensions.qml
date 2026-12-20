@@ -31,6 +31,11 @@ QtObject {
     readonly property int separator: 16
     readonly property int mark: 3
     readonly property int progress: 7
+    readonly property int usageWidth: 552
+    readonly property int usageProvider: 161
+    readonly property int usagePeriod: 74
+    readonly property int usageReset: 88
+    readonly property int usageLine: 24 + step * 2
     readonly property int switchArea: 48
     readonly property int switchWidth: 44
     readonly property int switchHeight: 24

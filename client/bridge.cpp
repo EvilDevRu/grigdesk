@@ -244,7 +244,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // У каждого источника собственная очередь. Смена подключения переключает
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
-    for (const auto *name : {"list", "history", "registry", "writer", "monitor",
+    for (const auto *name : {"list", "history", "registry", "usage", "writer", "monitor",
                              "dictation", "navigation", "section", "dock", "browser",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite",
                              "boardDetail", "boardExtra", "boardGroups",

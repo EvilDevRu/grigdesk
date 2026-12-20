@@ -34,6 +34,22 @@ its external statistics are controlled separately. Chat and statistics requests 
 Insufficient samples or an unknown reset time cannot guarantee enough quota.
 DeepSeek shows a separate prepaid-balance forecast. Account use on other machines also affects remaining quota.
 
+## Limits in GrigDesk Qt
+
+In the [GrigDesk Qt client](installation.md#grigdesk-qt-client), select the group of
+provider icons in the top bar to compare remaining quotas and time to reset.
+For prepaid accounts the panel shows the balance in the account currency.
+The main app offers usage forecasts.
+
+Teal bars show how much quota remains. At 10% or less the value turns orange,
+and zero appears in red. Gray values are out of date. A dash means the value is
+unknown or does not apply.
+
+Opening the panel reads saved measurements. If a row says “Not checked” or you
+need new data, select ↻ next to that provider. If checks are temporarily paused,
+the button becomes available at the time shown. If the panel fails to load,
+select Retry to read the saved measurements again.
+
 ## Related articles
 
 [Context](chat-context.md) · [DeepSeek](deepseek.md) · [Plugins](plugins.md)
