@@ -4,6 +4,7 @@ QtObject {
     id: store
     required property int port
     property var entries: ({})
+    property var lastQuote: null
 
     /**
      * Порт входит в ключ даже в автономном примере. При совпадении имён чатов
@@ -26,6 +27,9 @@ QtObject {
             return
         }
         const next = Object.assign({}, entries)
+        if (lastQuote?.key === key(id) && text !== lastQuote.result) {
+            lastQuote = null
+        }
         if (text || files.length) {
             next[key(id)] = {text: text, files: Array.from(files)}
         } else {
@@ -67,6 +71,31 @@ QtObject {
         const original = get(id)
         const prefix = original.text && !original.text.endsWith(" ") ? " " : ""
         put(id, original.text + prefix + text, original.files)
+    }
+
+    /**
+     * У каждой строки вывода свой знак цитаты. Существующий текст и файлы
+     * сохраняются, а отправку по-прежнему запускает только редактор чата.
+     */
+    function quote(id, text) {
+        if (!id || !text.trim()) {
+            return
+        }
+        const draft = get(id)
+        const lines = text.replace(/\r\n?/g, "\n").split("\n").map(line => "> " + line)
+        const result = draft.text + (draft.text ? "\n\n" : "") + lines.join("\n") + "\n"
+        put(id, result, draft.files)
+        lastQuote = {key: key(id), before: draft.text, result: result}
+    }
+
+    function canUndoQuote(id) {
+        return lastQuote?.key === key(id) && get(id).text === lastQuote.result
+    }
+
+    function undoQuote(id) {
+        if (canUndoQuote(id)) {
+            put(id, lastQuote.before, get(id).files)
+        }
     }
 
     /**

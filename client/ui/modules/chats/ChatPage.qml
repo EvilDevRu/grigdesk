@@ -13,6 +13,7 @@ Item {
     required property var appearance
     required property var labels
     required property var microphone
+    property bool sshAvailable: false
     required property Catalog catalog
     required property AppEvents events
     required property Operations operations
@@ -137,15 +138,12 @@ Item {
      * обычный текст, без навигации по URL или выполнения команды из сообщения.
      */
     function excerpts(page) {
-        const pattern = page === "browser" ? /https?:\/\/[^\s<>()"`\]]+/gi
-            : /^```(?:bash|sh|shell|zsh|powershell|console|cmd)\s*\r?\n([\s\S]*?)^```/gim
         const snippets = []
         for (let i = transcript.count - 1; i >= 0; --i) {
             const message = transcript.get(i)
-            let match
-            while ((match = pattern.exec(message.text)) !== null) {
+            for (const text of Format.excerpts(page, message.text)) {
                 snippets.push({
-                    title: (match[1] || match[0]).trim(),
+                    title: text,
                     detail: message.role === "user" ? labels.you : labels.assistant
                 })
             }

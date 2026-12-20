@@ -19,7 +19,7 @@ type Query struct {
 }
 
 // В строки не попадают пароли, адреса серверов, команды контейнеров, тексты
-// входящих и содержимое файлов. Панели не открывают соединений SSH или БД.
+// входящих и содержимое файлов. Терминал SSH обслуживает собственный модуль.
 type panelItem struct {
 	Title  string `json:"title"`
 	Detail string `json:"detail"`
@@ -27,7 +27,6 @@ type panelItem struct {
 
 var panelFeeds = map[string]struct{ path, key string }{
 	"inbox":  {"/api/inbox", "items"},
-	"ssh":    {"/api/ssh/connections", "connections"},
 	"docker": {"/api/docker/overview", "containers"},
 }
 
@@ -54,8 +53,6 @@ func (v panelEntry) item(id string) panelItem {
 		channel, _ := v["channel"].(map[string]any)
 		title := cmp.Or(v.text("title"), panelEntry(source).text("title"), panelEntry(channel).text("label"))
 		return panelItem{title, info(v.text("project"), v.text("status"))}
-	case "ssh":
-		return panelItem{v.text("label"), info(v.text("projectId"), v.text("role"))}
 	case "docker":
 		return panelItem{v.text("name"), info(v.text("image"), v.text("state"))}
 	}

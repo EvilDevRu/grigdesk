@@ -80,7 +80,8 @@ Rectangle {
                             anchors.right: parent.right
                             anchors.top: parent.top
                             anchors.margins: Skin.space.tool
-                            color: row.modelData.id === "pipeline" ? Skin.colors.pending : Skin.colors.accent
+                            color: row.modelData.id === "pipeline" ? Skin.colors.pending
+                                : row.modelData.id === "ssh" ? Skin.colors.ok : Skin.colors.accent
                             border.color: Skin.colors.rail
                         }
                     }

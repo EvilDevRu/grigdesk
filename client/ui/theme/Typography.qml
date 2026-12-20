@@ -4,6 +4,7 @@ QtObject {
     required property string typeface
     required property int weight
     readonly property string family: typeface || (Qt.platform.os === "android" ? "Roboto" : "Noto Sans")
+    readonly property string mono: "monospace"
     readonly property int regular: [Font.Normal, Font.Medium, Font.DemiBold][weight]
     readonly property int medium: Math.max(Font.Medium, regular)
     readonly property int strong: weight ? Font.Bold : Font.DemiBold

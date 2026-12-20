@@ -3,6 +3,8 @@ package transport
 import (
 	"context"
 	"io"
+
+	"golang.org/x/net/websocket"
 )
 
 // Доступ к локальному ключу окна есть только у клиента на компьютере.
@@ -31,4 +33,10 @@ func Request(context.Context, int, string, string, []byte, string) ([]byte, stri
 // запроса доски не должны открывать отдельный путь к локальному серверу.
 func Exchange(context.Context, int, string, string, []byte, Options) ([]byte, string) {
 	return nil, "unavailable"
+}
+
+// Android работает с демонстрационными каналами в памяти.
+// Указание порта не открывает сетевое соединение.
+func OpenSocket(context.Context, int, string) *websocket.Conn {
+	return nil
 }

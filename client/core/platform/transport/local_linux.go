@@ -16,6 +16,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"golang.org/x/net/websocket"
 )
 
 var (
@@ -281,4 +283,29 @@ func OpenEvents(ctx context.Context, port int) (io.ReadCloser, string) {
 		return nil, "invalid"
 	}
 	return res.Body, ""
+}
+
+// Открываем WebSocket с тем же коротким билетом, что и HTTP. Адрес сервера,
+// Origin и cookie определяет клиент. В URL нет ключа окна и реквизитов входа.
+func OpenSocket(ctx context.Context, port int, path string) *websocket.Conn {
+	if port < 1 || port > 65535 || !strings.HasPrefix(path, "/api/") {
+		return nil
+	}
+	host := "127.0.0.1:" + strconv.Itoa(port)
+	origin := "http://" + host
+	cookie, failure := signIn(ctx, port, origin)
+	if failure != "" {
+		return nil
+	}
+
+	cfg, err := websocket.NewConfig("ws://"+host+path, origin)
+	if err != nil {
+		return nil
+	}
+	cfg.Header.Set("Cookie", cookie.Name+"="+cookie.Value)
+	conn, err := cfg.DialContext(ctx)
+	if err != nil {
+		return nil
+	}
+	return conn
 }
