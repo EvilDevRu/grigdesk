@@ -1,0 +1,12 @@
+{
+  "sandboxes": [
+    {
+      "task": "12",
+      "profile": "atlas"
+    },
+    {
+      "task": "24",
+      "profile": "harbor"
+    }
+  ]
+}

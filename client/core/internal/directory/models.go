@@ -1,0 +1,107 @@
+// Package directory содержит общие правила каталога исполнителей и задач.
+// Состав моделей и проверка номера не требуют подключения к серверу.
+package directory
+
+import (
+	"encoding/json"
+	"math"
+	"regexp"
+	"slices"
+	"strconv"
+)
+
+var taskPattern = regexp.MustCompile("^[0-9]{1,19}$")
+
+// ValidTask ограничивает номер задачи десятичной записью из каталога.
+// То же правило применяется к задаче уже открытого чата.
+func ValidTask(id string) bool {
+	return taskPattern.MatchString(id)
+}
+
+// TaskString приводит прежние числовые номера и строки к десятичному номеру задачи.
+// Целое из JSON проверяется как строка, чтобы сохранить все цифры большого номера.
+func TaskString(value any) (string, bool) {
+	var id string
+	switch number := value.(type) {
+	case string:
+		id = number
+	case json.Number:
+		id = number.String()
+	case float64:
+		if number < 0 || number >= 1e19 || math.Trunc(number) != number {
+			return "", false
+		}
+		id = strconv.FormatFloat(math.Abs(number), 'f', 0, 64)
+	case int64:
+		id = strconv.FormatInt(number, 10)
+	}
+
+	if !ValidTask(id) {
+		return "", false
+	}
+	return id, true
+}
+
+type Mode struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Explicit bool   `json:"requiresExplicitSelection,omitempty"`
+}
+
+type Model struct {
+	AutoCompact bool     `json:"autoCompact"`
+	ID          string   `json:"id"`
+	Provider    string   `json:"provider"`
+	Name        string   `json:"name"`
+	Efforts     []string `json:"efforts"`
+	Speeds      []string `json:"chatSpeedModes"`
+	Modes       []Mode   `json:"modes"`
+	Context     int64    `json:"context"`
+	NonChat     bool     `json:"nonChat,omitempty"`
+	Hidden      bool     `json:"hidden,omitempty"`
+}
+
+type Provider struct {
+	Capabilities                              struct{ ChatAutoCompact bool }
+	ID                                        string
+	Available                                 bool
+	ChatEnabled                               *bool
+	Models                                    []Model
+	Modes                                     []Mode
+	PermissionModesRequiringExplicitSelection []string
+	ChatSpeed                                 struct{ Modes []string }
+}
+
+// AvailableModels собирает доступные сочетания исполнителя, модели и скорости.
+// Режимы с отдельным протоколом подтверждения исключаются до показа в форме.
+func AvailableModels(providers []Provider) []Model {
+	var out []Model
+	for _, p := range providers {
+		if !p.Available || p.ID == "" || (p.ChatEnabled != nil && !*p.ChatEnabled) {
+			continue
+		}
+		for _, model := range p.Models {
+			if model.ID == "" || model.NonChat || model.Hidden {
+				continue
+			}
+
+			model.AutoCompact = p.Capabilities.ChatAutoCompact
+			model.Provider = p.ID
+			model.Modes = nil
+			for _, m := range p.Modes {
+				if !m.Explicit && !slices.Contains(p.PermissionModesRequiringExplicitSelection, m.ID) {
+					model.Modes = append(model.Modes, m)
+				}
+			}
+			speeds := model.Speeds
+			model.Speeds = nil
+			for _, speed := range p.ChatSpeed.Modes {
+				if speed == "standard" || slices.Contains(speeds, speed) {
+					model.Speeds = append(model.Speeds, speed)
+				}
+			}
+			out = append(out, model)
+		}
+	}
+	return out
+}

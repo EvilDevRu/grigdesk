@@ -1,0 +1,146 @@
+{
+  "projects": [
+    {
+      "id": "atlas",
+      "title": "Atlas",
+      "repos": [
+        {
+          "key": "mobile"
+        },
+        {
+          "key": "api"
+        }
+      ]
+    },
+    {
+      "id": "north",
+      "title": "North",
+      "repos": [
+        {
+          "key": "catalog"
+        }
+      ]
+    },
+    {
+      "id": "harbor",
+      "title": "Harbor",
+      "repos": [
+        {
+          "key": "desktop"
+        },
+        {
+          "key": "web"
+        }
+      ]
+    },
+    {
+      "id": "studio",
+      "title": "Studio",
+      "repos": [
+        {
+          "key": "assets"
+        }
+      ]
+    },
+    {
+      "id": "orbit",
+      "title": "Orbit",
+      "repos": [
+        {
+          "key": "core"
+        }
+      ]
+    }
+  ],
+  "models": [
+    {
+      "id": "GPT-5.3",
+      "provider": "Codex",
+      "name": "GPT-5.3",
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "chatSpeedModes": [
+        "standard",
+        "fast"
+      ],
+      "modes": [
+        {
+          "id": "read",
+          "label": "read"
+        },
+        {
+          "id": "auto",
+          "label": "auto"
+        }
+      ],
+      "context": 128000
+    },
+    {
+      "id": "Sonnet 4.6",
+      "provider": "Claude",
+      "name": "Sonnet 4.6",
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "chatSpeedModes": [
+        "standard",
+        "fast"
+      ],
+      "modes": [
+        {
+          "id": "read",
+          "label": "read"
+        },
+        {
+          "id": "auto",
+          "label": "auto"
+        }
+      ],
+      "context": 128000
+    },
+    {
+      "id": "Qwen Max",
+      "provider": "Qwen",
+      "name": "Qwen Max",
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "chatSpeedModes": [
+        "standard"
+      ],
+      "modes": [
+        {
+          "id": "read",
+          "label": "read"
+        },
+        {
+          "id": "auto",
+          "label": "auto"
+        }
+      ],
+      "context": 128000
+    }
+  ],
+  "tasks": [
+    {
+      "id": "12",
+      "title": "Мобильная версия",
+      "profile": "atlas",
+      "route": "release",
+      "running": true
+    },
+    {
+      "id": "24",
+      "title": "План выпуска",
+      "profile": "harbor",
+      "route": "review"
+    }
+  ]
+}

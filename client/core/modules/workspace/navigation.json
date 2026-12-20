@@ -1,0 +1,205 @@
+{
+  "plugins": [
+    {
+      "id": "inbox",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/inbox",
+        "group": "rail",
+        "order": 30
+      }
+    },
+    {
+      "id": "security-audit",
+      "system": false,
+      "enabled": true,
+      "nav": {
+        "path": "/security-audit",
+        "group": "rail",
+        "order": 40,
+        "label": "Проверка безопасности"
+      }
+    },
+    {
+      "id": "video",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/video",
+        "group": "tools",
+        "order": 10
+      }
+    },
+    {
+      "id": "telegram",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/telegram",
+        "group": "tools",
+        "order": 20
+      }
+    },
+    {
+      "id": "github",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/github",
+        "group": "tools",
+        "order": 30
+      }
+    },
+    {
+      "id": "showcase",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/showcase",
+        "group": "tools",
+        "order": 50
+      }
+    },
+    {
+      "id": "code",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/code",
+        "group": "dock",
+        "order": 10
+      }
+    },
+    {
+      "id": "shelf",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/shelf",
+        "group": "dock",
+        "order": 20
+      }
+    },
+    {
+      "id": "ssh",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/ssh",
+        "group": "dock",
+        "order": 40
+      }
+    },
+    {
+      "id": "db",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/db",
+        "group": "dock",
+        "order": 50
+      }
+    },
+    {
+      "id": "docker",
+      "system": true,
+      "enabled": true,
+      "nav": {
+        "path": "/docker",
+        "group": "dock",
+        "order": 60
+      }
+    },
+    {
+      "id": "performance-audit",
+      "system": false,
+      "enabled": true,
+      "nav": {
+        "path": "/performance-audit",
+        "group": "dock",
+        "order": 80,
+        "label": "Проверка производительности"
+      }
+    },
+    {
+      "id": "s2-emulator",
+      "system": false,
+      "enabled": true,
+      "nav": {
+        "path": "/s2-emulator",
+        "group": "dock",
+        "order": 90,
+        "label": "Эмулятор MS"
+      }
+    },
+    {
+      "id": "studio3d",
+      "system": false,
+      "enabled": true,
+      "nav": {
+        "path": "/studio3d",
+        "group": "dock",
+        "order": 100,
+        "label": "3D"
+      }
+    }
+  ],
+  "inbox": [
+    {
+      "title": "Подготовка релиза",
+      "project": "Atlas"
+    },
+    {
+      "title": "Индекс для каталога",
+      "project": "North"
+    }
+  ],
+  "shelf": [
+    {
+      "title": "План выпуска",
+      "taskId": "24"
+    }
+  ],
+  "ssh": [
+    {
+      "label": "Atlas",
+      "projectId": "atlas",
+      "role": "dev"
+    },
+    {
+      "label": "Harbor",
+      "projectId": "harbor",
+      "role": "stage"
+    }
+  ],
+  "db": [
+    {
+      "label": "Atlas",
+      "projectId": "atlas",
+      "engine": "PostgreSQL"
+    },
+    {
+      "label": "North",
+      "projectId": "north",
+      "engine": "MySQL"
+    }
+  ],
+  "docker": [
+    {
+      "name": "atlas-api",
+      "image": "atlas:dev",
+      "state": "running"
+    },
+    {
+      "name": "atlas-postgres",
+      "image": "postgres:17",
+      "state": "running"
+    },
+    {
+      "name": "north-web",
+      "image": "north:stable",
+      "state": "exited"
+    }
+  ]
+}

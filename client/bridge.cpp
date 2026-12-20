@@ -1,0 +1,211 @@
+#include "bridge.h"
+
+#include <QClipboard>
+#include <QFile>
+#include <QGuiApplication>
+#include <QTextBlock>
+#include <QTextCursor>
+#include <QTextDocument>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QtConcurrentRun>
+#include <utility>
+
+#include "libgrigdesk_core.h"
+
+/**
+ * Страница считывается целиком в рабочем потоке. Go возвращает UTF-8 в буфере
+ * C.CString, его можно освободить сразу после разбора независимо от жизни модели.
+ */
+static QVariantMap readPage(int port, const QVariantMap &query) {
+    auto body = QJsonDocument::fromVariant(query).toJson(QJsonDocument::Compact);
+    char *data = GrigdeskRead(port, body.data());
+    auto page = QJsonDocument::fromJson(data).object().toVariantMap();
+    free(data);
+    return page;
+}
+
+/**
+ * У списка и переписки независимые очереди. Серия изменений поиска или выбора
+ * чата оставляет максимум один сетевой запрос и одно отложенное чтение.
+ */
+PageReader::PageReader(int port, QObject *parent) : QObject(parent), port(port) {
+    connect(&job, &QFutureWatcher<QVariantMap>::finished, this, [this]() {
+        running = false;
+        if (!pending.isEmpty()) {
+            fetch(std::exchange(pending, {}));
+        } else if (!obsolete) {
+            emit received(job.result());
+        }
+    });
+}
+
+/**
+ * Запрос не захватывает объект окна в фоновом потоке.
+ * При смене страницы результат прежнего запроса не попадёт в новую модель.
+ */
+void PageReader::fetch(const QVariantMap &query) {
+    if (running) {
+        pending = query;
+        return;
+    }
+
+    obsolete = false;
+    running = true;
+    job.setFuture(QtConcurrent::run(readPage, port, query));
+}
+
+void PageReader::usePort(int number) {
+    reset();
+    port = number;
+}
+
+void PageReader::copy(const QString &source) {
+    QGuiApplication::clipboard()->setText(source);
+}
+
+class OfflineDocument final : public QTextDocument {
+    QVariant loadResource(int, const QUrl &) override {
+        return {};
+    }
+};
+
+/**
+ * Markdown из ответа не должен обращаться за ресурсами. Запрещаем сырой HTML
+ * и заменяем изображения подписями до передачи документа компоненту Qt Quick.
+ */
+QString PageReader::markdown(const QString &source, int size) {
+    OfflineDocument document;
+    auto font = QGuiApplication::font();
+    font.setPixelSize(size);
+    document.setDefaultFont(font);
+    const QTextDocument::MarkdownFeatures github(QTextDocument::MarkdownDialectGitHub);
+    document.setMarkdown(source, github | QTextDocument::MarkdownNoHTML);
+
+    QList<QTextFragment> images;
+    for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        if (block.textList()) {
+            QTextBlockFormat listStyle;
+            listStyle.setTopMargin(size * 0.4);
+            listStyle.setBottomMargin(size * 0.2);
+            QTextCursor(block).mergeBlockFormat(listStyle);
+        }
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            if (it.fragment().charFormat().isImageFormat()) {
+                images.prepend(it.fragment());
+            }
+        }
+    }
+
+    for (const auto &image : images) {
+        const auto alt = image.charFormat().stringProperty(QTextFormat::ImageAltText);
+        QTextCursor cursor(&document);
+        cursor.setPosition(image.position());
+        cursor.setPosition(image.position() + image.length(), QTextCursor::KeepAnchor);
+        cursor.insertText(alt.isEmpty() ? QStringLiteral("[…]") : alt, QTextCharFormat());
+    }
+
+    return document.toHtml();
+}
+
+void PageReader::reset() {
+    pending.clear();
+    obsolete = true;
+}
+
+#ifndef Q_OS_ANDROID
+/**
+ * Захватываем моно PCM только по нажатию. Запись ограничена минутой, целиком
+ * остаётся в памяти и уничтожается при отмене или закрытии окна.
+ */
+Microphone::Microphone(QObject *parent) : QObject(parent) {
+    limit.setSingleShot(true);
+    connect(&limit, &QTimer::timeout, this, [this]() {
+        stop(false);
+    });
+    connect(&recorder, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            limit.stop();
+            emit captured({}, false);
+        }
+    });
+    connect(&recorder, &QProcess::finished, this, [this]() {
+        limit.stop();
+        auto data = recorder.readAllStandardOutput();
+        emit captured(cancelled ? QString() : QString::fromLatin1(data.toBase64()), cancelled);
+    });
+}
+
+Microphone::~Microphone() {
+    recorder.disconnect(this);
+    if (recorder.state() != QProcess::NotRunning) {
+        recorder.kill();
+        recorder.waitForFinished();
+    }
+}
+
+/**
+ * Для интеграции с PulseAudio и PipeWire используется системный клиент parec.
+ * Пользовательские строки и данные чата не попадают в аргументы процесса.
+ */
+void Microphone::start() {
+    if (recorder.state() != QProcess::NotRunning) {
+        return;
+    }
+    cancelled = false;
+    recorder.start(QStringLiteral("parec"), {"--raw", "--format=s16le", "--rate=16000", "--channels=1"});
+    limit.start(60000);
+}
+
+void Microphone::stop(bool discard) {
+    cancelled = discard;
+    recorder.kill();
+}
+#endif
+
+/**
+ * Обе платформы открывают одни ресурсы. Язык меняет только собственные подписи,
+ * а сообщения и заголовки остаются текстом даже при совпадении с ключом каталога.
+ */
+void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
+                bool forceLanguage) {
+    QCoreApplication::setOrganizationName("GrigDesk");
+    QVariantMap catalogs;
+    for (const auto &code : {"ru", "en"}) {
+        QFile file(QString(":/languages/%1/qt.json").arg(code));
+        if (!file.open(QFile::ReadOnly)) {
+            return;
+        }
+        catalogs.insert(code, QJsonDocument::fromJson(file.readAll()).object().toVariantMap());
+    }
+
+    QObject *microphone = nullptr;
+#ifndef Q_OS_ANDROID
+    microphone = new Microphone(&engine);
+#endif
+    // У каждого источника собственная очередь. Смена подключения переключает
+    // все очереди из этой таблицы, включая добавленные позднее разделы.
+    QVariantMap readers;
+    for (const auto *name : {"list", "history", "registry", "writer", "monitor",
+                             "dictation", "navigation", "section", "dock"}) {
+        readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
+    }
+    // Сервер определяет видимость плагинов. Только локальный реестр Go
+    // может назначить разделу собственное представление из ресурсов Qt.
+    char *raw = GrigdeskSections();
+    const auto sections = QJsonDocument::fromJson(raw).array().toVariantList();
+    free(raw);
+
+    engine.setInitialProperties({
+        {"sections", sections},
+        {"readers", readers},
+        {"microphone", QVariant::fromValue(microphone)},
+        {"canSwitch", !qEnvironmentVariableIsSet("GRIGDESK_WINDOW_KEY_PATH") && microphone != nullptr},
+        {"catalogs", catalogs},
+        {"initialLanguage", language},
+        {"forceLanguage", forceLanguage},
+        {"port", port}
+    });
+    engine.load(QUrl("qrc:/ui/Main.qml"));
+}

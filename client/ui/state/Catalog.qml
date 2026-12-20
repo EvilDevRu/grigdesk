@@ -1,0 +1,60 @@
+import QtQuick
+
+QtObject {
+    id: catalog
+    required property var reader
+    property var models: []
+    property var projects: []
+    property var tasks: []
+    property string error: ""
+    property bool fetching: false
+
+    /**
+     * В выбранном чате и в каталоге имя модели хранится под разными ключами.
+     * Для выбора и настроек используем общую пару исполнителя и модели.
+     */
+    function key(model) {
+        return model ? model.provider + "/" + (model.id || model.model) : ""
+    }
+
+    function modelByKey(id) {
+        return models.find(m => key(m) === id)
+    }
+
+    function project(id) {
+        return projects.find(p => p.id === id)
+    }
+
+    readonly property var choices: models.map(m => ({
+        id: key(m),
+        label: m.provider + "  ·  " + (m.name || m.id)
+    }))
+
+    /**
+     * Смена подключения сбрасывает предыдущий каталог сразу.
+     * При обновлении на том же сервере продолжаем показывать доступные данные.
+     */
+    function refresh(reset = false) {
+        if (reset) {
+            models = []
+            projects = []
+            tasks = []
+            error = ""
+        }
+        fetching = true
+        reader.fetch({module: "catalog", kind: "list"})
+    }
+
+    property Connections result: Connections {
+        target: catalog.reader
+        function onReceived(page) {
+            catalog.fetching = false
+            catalog.error = page.error || ""
+            if (!page.error) {
+                catalog.projects = Array.from(page.rows.projects || [])
+                catalog.models = Array.from(page.rows.models || [])
+                catalog.tasks = Array.from(page.rows.tasks || [])
+            }
+        }
+    }
+}

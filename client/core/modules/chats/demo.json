@@ -1,0 +1,394 @@
+[
+  {
+    "id": "atlas",
+    "title": "Подготовка релиза",
+    "model": "GPT-5.3",
+    "catalogProjectId": "atlas",
+    "unread": false,
+    "archived": false,
+    "updatedAt": 1791819600000,
+    "messages": [
+      {
+        "role": "user",
+        "text": "Собери изменения для новой версии мобильного клиента.",
+        "sentAt": 1791818340000
+      },
+      {
+        "role": "assistant",
+        "text": "Проверил последние изменения. В релиз входят поиск по сообщениям, поддержка планшетов и восстановление позиции при чтении.",
+        "sentAt": 1791818520000
+      },
+      {
+        "role": "user",
+        "text": "Какие проверки стоит оставить для телефона?",
+        "sentAt": 1791818700000
+      },
+      {
+        "role": "assistant",
+        "text": "На устройстве проверь поворот экрана, системную кнопку «Назад» и клавиатуру. Убедись, что на узком экране не теряется выбранный чат.",
+        "sentAt": 1791818880000
+      },
+      {
+        "role": "user",
+        "text": "Составь короткий план проверки перед выпуском.",
+        "sentAt": 1791819060000
+      },
+      {
+        "role": "assistant",
+        "text": "Предлагаю пройти **три сценария** на одной сборке.\n\n1. Найти разговор по фразе из истории.\n2. Открыть его и повернуть телефон.\n3. Вернуться к списку и проверить, что поиск сохранился.",
+        "sentAt": 1791819240000
+      },
+      {
+        "role": "user",
+        "text": "А как быстро проверить архив?",
+        "sentAt": 1791819420000
+      },
+      {
+        "role": "assistant",
+        "text": "Открой вкладку «Архив» и найди «Палитра». Вернись к активным чатам и сбрось строку поиска.",
+        "sentAt": 1791819600000
+      }
+    ],
+    "modelRef": {
+      "provider": "Codex",
+      "model": "GPT-5.3"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "atlas",
+      "repoKey": "mobile"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 43620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": true,
+    "revision": 1
+  },
+  {
+    "id": "north",
+    "title": "Индекс для каталога",
+    "model": "Sonnet 4.6",
+    "catalogProjectId": "north",
+    "unread": true,
+    "archived": false,
+    "updatedAt": 1791815040000,
+    "messages": [
+      {
+        "role": "user",
+        "text": "На каких полях ускорить выборку?",
+        "sentAt": 1791814860000
+      },
+      {
+        "role": "assistant",
+        "text": "Проверь составной индекс по проекту и дате. Сравни план запроса и число прочитанных строк на копии каталога.",
+        "sentAt": 1791815040000
+      }
+    ],
+    "modelRef": {
+      "provider": "Claude",
+      "model": "Sonnet 4.6"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "north",
+      "repoKey": "catalog"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 44620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": false,
+    "revision": 1
+  },
+  {
+    "id": "motion",
+    "title": "Раскладка на планшете",
+    "model": "GPT-5.3",
+    "catalogProjectId": "atlas",
+    "unread": false,
+    "archived": false,
+    "updatedAt": 1791810480000,
+    "messages": [
+      {
+        "role": "user",
+        "text": "Как будет выглядеть интерфейс на планшете?",
+        "sentAt": 1791810300000
+      },
+      {
+        "role": "assistant",
+        "text": "В альбомной ориентации список и история помещаются рядом. В узком окне открывается один раздел за раз.",
+        "sentAt": 1791810480000
+      }
+    ],
+    "modelRef": {
+      "provider": "Codex",
+      "model": "GPT-5.3"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "atlas",
+      "repoKey": "mobile"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 45620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": false,
+    "revision": 1
+  },
+  {
+    "id": "harbor",
+    "title": "Проверка уведомлений",
+    "model": "Qwen Max",
+    "catalogProjectId": "harbor",
+    "unread": false,
+    "archived": false,
+    "updatedAt": 1791805920000,
+    "messages": [
+      {
+        "role": "user",
+        "text": "Когда присылать повторное уведомление?",
+        "sentAt": 1791805740000
+      },
+      {
+        "role": "assistant",
+        "text": "Только при новой смене статуса. Повторное подключение само по себе не должно отправлять уведомление.",
+        "sentAt": 1791805920000
+      }
+    ],
+    "modelRef": {
+      "provider": "Qwen",
+      "model": "Qwen Max"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "harbor",
+      "repoKey": "desktop"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 46620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": false,
+    "revision": 1
+  },
+  {
+    "id": "search",
+    "title": "Поиск по переписке",
+    "model": "GPT-5.3",
+    "catalogProjectId": "north",
+    "unread": true,
+    "archived": false,
+    "updatedAt": 1791801360000,
+    "messages": [
+      {
+        "role": "user",
+        "text": "Поддержим поиск по старым ответам?",
+        "sentAt": 1791801180000
+      },
+      {
+        "role": "assistant",
+        "text": "Поиск проверяет заголовки и тексты сообщений. Совпадение в ответе можно показать в превью карточки.",
+        "sentAt": 1791801360000
+      }
+    ],
+    "modelRef": {
+      "provider": "Codex",
+      "model": "GPT-5.3"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "north",
+      "repoKey": "catalog"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 47620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": false,
+    "revision": 1
+  },
+  {
+    "id": "case0",
+    "catalogProjectId": "studio",
+    "title": "Иконки для редактора",
+    "model": "GPT-5.3",
+    "updatedAt": 1791710490000,
+    "messages": [
+      {
+        "role": "assistant",
+        "sentAt": 1791710490000,
+        "text": "Собрал набор контурных значков для панели."
+      }
+    ],
+    "modelRef": {
+      "provider": "Codex",
+      "model": "GPT-5.3"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "studio",
+      "repoKey": "assets"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 48620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": false,
+    "revision": 1
+  },
+  {
+    "id": "case1",
+    "catalogProjectId": "orbit",
+    "title": "Загрузка при старте",
+    "model": "Sonnet 4.6",
+    "updatedAt": 1791709590000,
+    "messages": [
+      {
+        "role": "assistant",
+        "sentAt": 1791709590000,
+        "text": "Параллельное чтение сократило запуск."
+      }
+    ],
+    "modelRef": {
+      "provider": "Claude",
+      "model": "Sonnet 4.6"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "orbit",
+      "repoKey": "core"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 49620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": false,
+    "revision": 1
+  },
+  {
+    "id": "case2",
+    "catalogProjectId": "harbor",
+    "title": "Навигация по проектам",
+    "model": "GPT-5.3",
+    "updatedAt": 1791708690000,
+    "messages": [
+      {
+        "role": "assistant",
+        "sentAt": 1791708690000,
+        "text": "Фильтр применим к архиву и активным чатам."
+      }
+    ],
+    "modelRef": {
+      "provider": "Codex",
+      "model": "GPT-5.3"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "harbor",
+      "repoKey": "desktop"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 50620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": false,
+    "revision": 1
+  },
+  {
+    "id": "case3",
+    "catalogProjectId": "north",
+    "title": "Экспорт отчёта",
+    "model": "Sonnet 4.6",
+    "updatedAt": 1791707790000,
+    "messages": [
+      {
+        "role": "assistant",
+        "sentAt": 1791707790000,
+        "text": "Проверил таблицу и заголовки колонок."
+      }
+    ],
+    "modelRef": {
+      "provider": "Claude",
+      "model": "Sonnet 4.6"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "north",
+      "repoKey": "catalog"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 51620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": false,
+    "revision": 1
+  },
+  {
+    "id": "colors",
+    "title": "Палитра приложения",
+    "model": "Sonnet 4.6",
+    "catalogProjectId": "atlas",
+    "unread": false,
+    "archived": true,
+    "updatedAt": 1791710400000,
+    "messages": [
+      {
+        "role": "user",
+        "text": "Какой вариант оставить?",
+        "sentAt": 1791710220000
+      },
+      {
+        "role": "assistant",
+        "text": "Графитовый фон и сиреневый акцент хорошо сочетаются с белой буквой на значке.",
+        "sentAt": 1791710400000
+      }
+    ],
+    "modelRef": {
+      "provider": "Claude",
+      "model": "Sonnet 4.6"
+    },
+    "workdir": {
+      "kind": "project",
+      "projectId": "atlas",
+      "repoKey": "mobile"
+    },
+    "mode": "read",
+    "effort": "high",
+    "speed": "standard",
+    "contextWindow": 128000,
+    "contextTokens": 52620,
+    "totalInputTokens": 172804,
+    "totalOutputTokens": 29366,
+    "pinned": false,
+    "revision": 1
+  }
+]

@@ -1,0 +1,173 @@
+import QtQuick
+import "../../state"
+
+QtObject {
+    id: session
+    required property var history
+    required property var writer
+    required property var monitor
+    required property DraftStore drafts
+    required property Catalog catalog
+    required property bool canSend
+    required property int compactWindow
+
+    property var selected: null
+    property var action: null
+    property var turn: null
+    property string activity: ""
+    readonly property string chatId: selected?.id || ""
+    readonly property bool ready: !!selected && !history.failure && !history.loading
+    readonly property bool busy: !!action
+    readonly property bool running: !!turn && turn.chatId === chatId
+    readonly property bool editable: ready && !busy && !running && !selected.archived
+    readonly property bool posting: action?.kind === "send" && action.chatId === chatId
+    readonly property bool canPost: editable && canSend && !turn
+    readonly property var modelInfo: catalog.modelByKey(catalog.key(selected?.modelRef))
+    readonly property int threshold: {
+        const window = selected?.contextWindow || 0
+        if (!window || ["unavailable", "legacy-unavailable"].includes(selected?.contextMetric)) {
+            return 0
+        }
+        const limit = modelInfo?.autoCompact && compactWindow ? compactWindow : window
+        return Math.floor(Math.min(limit, window * 0.8))
+    }
+    readonly property real usage: threshold ? Math.min(1, (selected?.contextTokens || 0) / threshold) : 0
+
+    signal started()
+    signal failed(string reason, bool saved)
+    signal committed(string kind)
+    signal created(var row)
+    signal archived()
+    signal refreshList()
+
+    /**
+     * Карточка принадлежит списку, который можно обновить независимо от истории.
+     * Перед первым чтением сохраняем только поля для заголовка.
+     */
+    function open(row, inArchive) {
+        selected = {
+            id: row.id,
+            title: row.title,
+            model: row.modelName || row.model || "",
+            archived: inArchive
+        }
+        history.reset({kind: "history", chatId: row.id})
+    }
+
+    function clear() {
+        selected = null
+        history.reset({})
+    }
+
+    /**
+     * Одновременно меняем один разговор. Квитанция сохраняет привязку
+     * к исходной ревизии, даже если пользователь уже открыл другую карточку.
+     */
+    function perform(kind, fields) {
+        if (busy || (kind === "send" && !canPost)) {
+            return
+        }
+        started()
+        action = Object.assign({}, fields || {}, {
+            module: "chats",
+            kind: kind,
+            chatId: chatId,
+            revision: selected?.revision || 0
+        })
+        writer.fetch(action)
+    }
+
+    /**
+     * При подтверждённой записи повторная отправка создала бы дубликат.
+     * При отказе до записи сохраняем черновик и исходную историю.
+     */
+    function complete(page) {
+        const job = action
+        if (!job) {
+            return
+        }
+        action = null
+        const saved = page.state === "saved"
+        if (job.kind === "send" && (!page.error || saved)) {
+            drafts.acknowledge(job)
+        }
+        if (page.error) {
+            failed(page.error, saved)
+            if (saved) {
+                refresh(job.chatId)
+            }
+            return
+        }
+        committed(job.kind)
+        if (job.kind === "send" && page.turnId) {
+            activity = ""
+            turn = {
+                chatId: job.chatId,
+                turnId: page.turnId,
+                state: page.state
+            }
+        }
+        if (job.kind === "new") {
+            created(page.chat)
+        } else if (job.kind === "archive" && chatId === job.chatId) {
+            refreshList()
+            archived()
+        } else {
+            refresh(job.chatId)
+        }
+    }
+
+    /**
+     * Обновляем ленту только для открытого разговора. Начатое ранее чтение
+     * отзывается, чтобы старый ответ не заменил подтверждённую запись.
+     */
+    function refresh(id) {
+        refreshList()
+        if (chatId === id) {
+            if (history.loading) {
+                history.reset({kind: "history", chatId: id})
+            } else {
+                history.fetch(false)
+            }
+        }
+    }
+
+    /**
+     * Опрос и остановка адресованы одному ходу. При остановке не ставим
+     * очередной опрос в очередь до получения ответа от сервера.
+     */
+    function follow(kind) {
+        progress.send(kind)
+    }
+
+    property Connections transcript: Connections {
+        target: session.history
+        function onLoaded(continuation) {
+            const chat = session.history.chat
+            if (!continuation && chat && chat.id === session.chatId) {
+                session.selected = chat
+            }
+        }
+    }
+    property Connections receipt: Connections {
+        target: session.writer
+        function onReceived(page) {
+            session.complete(page)
+        }
+    }
+    property OperationMonitor progress: OperationMonitor {
+        reader: session.monitor
+        request: session.turn ? Object.assign({module: "chats"}, session.turn) : null
+        onReceived: page => {
+            if (page.error) {
+                session.failed(page.error, false)
+            }
+            session.activity = page.details || ""
+            if (page.state === "done" || page.error === "unknownTurn") {
+                const id = session.turn.chatId
+                session.turn = null
+                session.refresh(id)
+            }
+        }
+    }
+}

@@ -1,0 +1,12 @@
+{
+  "tasks": [
+    {
+      "title": "Мобильная версия",
+      "statusLabel": "Atlas"
+    },
+    {
+      "title": "План выпуска",
+      "statusLabel": "Harbor"
+    }
+  ]
+}

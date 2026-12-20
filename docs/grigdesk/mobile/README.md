@@ -36,6 +36,7 @@ Android-приложение использует общий интерфейс 
 - [Развёртывание посредника, границы доступа, плановый перенос и замена при утечке ключа](relay-deploy.md)
 - [Go-посредник одним файлом, ручной выбор порта, выпуск отдельно от Harness и TLS-пробы](relay-binary.md)
 - [Сборка Android, инструменты в папке данных, debug APK в dists и ключ подписи](android-build.md)
+- [Жесты, нижнее меню и оформление автономной сборки GrigDesk Qt для Android ARM64](../overview/qt-client.md)
 - [Пробный APK: заставка при запуске и возврате из фона, каталог Harness и установка речи](android-runtime.md)
 - [Упаковка Linux в APK: rootfs, PRoot и target SDK в DroidDeck](android-linux-packaging.md)
 - [Gradle Wrapper в git: зачем хранится, сверка jar и архива Gradle](gradle-wrapper.md)

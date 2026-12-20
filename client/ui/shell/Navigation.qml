@@ -1,0 +1,141 @@
+import QtQuick
+
+QtObject {
+    id: nav
+    required property var desk
+    required property int unread
+    required property var sections
+    readonly property var labels: desk.labels
+    readonly property var core: sections.map(item => item.id)
+    readonly property var shortcuts: ["code", "shelf", "terminal", "ssh", "db", "docker"]
+    readonly property var icons: ({
+        chats: "chat",
+        projects: "folder",
+        "security-audit": "shield",
+        "performance-audit": "gauge",
+        "s2-emulator": "inspect",
+        studio3d: "cube"
+    })
+    property string section: "chats"
+    property string tool: ""
+    property bool expanded: false
+    property bool detached: false
+    property bool loading: false
+    property string error: ""
+    property var plugins: []
+    readonly property var tools: group("tools")
+    readonly property var allRight: group("dock")
+    readonly property var allLeft: core.map(id => entry({id:id, system:true, group:"main"}))
+        .concat(group("rail"), tools.length ? [entry({id:"tools", system:true, group:"grid"})] : [])
+    readonly property var left: arrange("left", desk.appearance, false)
+    readonly property var right: arrange("right", desk.appearance, false)
+    readonly property var current: allLeft.concat(tools).find(item => item.id === section)
+    readonly property var activeTool: allRight.find(item => item.id === tool)
+    readonly property bool phone: desk.logicalWidth < 630
+    readonly property bool cover: !!tool && !detached && !desk.focusMode
+        && (desk.logicalWidth < 1020 || expanded)
+    readonly property bool inChat: section === "chats" && !cover
+
+    /**
+     * Предпочтения содержат только идентификаторы. Подписи и доступность
+     * всегда приходят из актуального каталога, новые кнопки идут в его порядке.
+     */
+    function arrange(side, settings, includeHidden) {
+        const entries = side === "left" ? allLeft : allRight
+        const order = settings[side + "Order"]
+        const hidden = settings[side + "Hidden"]
+        const rank = item => order.includes(item.id) ? order.indexOf(item.id)
+            : order.length + entries.indexOf(item)
+        return entries.filter(item => includeHidden || item.id === "chats" || !hidden.includes(item.id))
+            .sort((a, b) => rank(a) - rank(b))
+    }
+
+    /**
+     * Все способы выбора используют один каталог. Серверные подписи остаются
+     * обычным текстом, а значки выбираются только из локального набора.
+     */
+    function entry(card) {
+        const id = card.id
+        const local = (card.system || !desk.localMode) && typeof labels[id] === "string"
+        const icon = core.includes(id) || shortcuts.includes(id)
+            || ["inbox", "tools", "video", "telegram", "github", "showcase"].includes(id)
+        const key = shortcuts.indexOf(id)
+        return {
+            id: id,
+            group: card.group,
+            title: (local && labels[id]) || card.label || id,
+            symbol: typeof icons[id] === "string" ? icons[id] : (icon ? id : "spark"),
+            count: id === "chats" ? unread
+                : id === "pipeline" ? desk.catalog.tasks.filter(t => t.running).length : 0,
+            shortcut: key < 0 ? "" : "Ctrl+Shift+" + (key + 1),
+            about: card.about || "",
+            version: card.version || ""
+        }
+    }
+
+    function group(name) {
+        return plugins.filter(item => item.group === name).map(item => entry(item))
+    }
+
+    /**
+     * При смене машины сразу убираем прошлые карточки. Терминал доступен даже
+     * во время получения реестра, его положение уточняется после сортировки.
+     */
+    function refresh(reset) {
+        if (reset) {
+            home()
+            plugins = [{id:"terminal", group:"dock", system:true}]
+        }
+        loading = true
+        desk.readers.navigation.fetch({module: "navigation", kind: "list"})
+    }
+
+    property Connections listener: Connections {
+        target: nav.desk.readers.navigation
+        function onReceived(page) {
+            nav.loading = false
+            nav.error = page.error || ""
+            if (!nav.error) {
+                nav.plugins = Array.from(page.rows)
+                if (!nav.activeTool) {
+                    nav.closeTool()
+                }
+                if (!nav.current) {
+                    nav.section = "chats"
+                }
+            }
+        }
+    }
+
+    function closeTool() {
+        detached = false
+        expanded = false
+        tool = ""
+    }
+
+    function home() {
+        closeTool()
+        section = "chats"
+    }
+
+    /**
+     * Повторный выбор закрывает панель справа. На маленьком экране переход
+     * в основной раздел освобождает всю ширину, а на большом сохраняет соседний инструмент.
+     */
+    function choose(item) {
+        desk.focusMode = false
+        if (item.group === "dock") {
+            if (tool === item.id) {
+                closeTool()
+            } else {
+                tool = item.id
+            }
+        } else {
+            if (cover) {
+                closeTool()
+            }
+            section = item.id
+        }
+        InputMethod.hide()
+    }
+}

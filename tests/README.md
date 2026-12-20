@@ -6,6 +6,7 @@
 tests/
 ├── docs/     # переносимость Markdown-ссылок и целостность документации
 ├── engine/   # unit, contract, integration, characterization, race и fixtures
+├── qt/       # автономные проверки состояния Qt-клиента
 ├── server/   # API и серверные адаптеры
 └── web/      # UI-контракты
 ```
@@ -27,6 +28,10 @@ GOTOOLCHAIN=local GOWORK=off go -C utilities/factory test -count=1 -p=2 ./...
 bash tests/engine/run-offline.sh
 bash tests/engine/run-offline.sh --one tests/engine/contract/factory-check-quick.sh
 ```
+
+Тесты состояния и окна отдельного клиента запускайте через CTest после
+[сборки Qt с тестами](../docs/grigdesk/overview/qt-client.md).
+Команда `go test -race ./client/core/...` проверяет правила, границы модулей и подписки на события.
 
 Только документация:
 

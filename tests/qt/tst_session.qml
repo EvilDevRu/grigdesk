@@ -1,0 +1,212 @@
+import QtQuick
+import QtTest
+import "../../client/ui/state" as State
+import "../../client/ui/modules/chats" as Chats
+
+TestCase {
+    id: test
+    name: "ChatState"
+
+    component Reader: QtObject {
+        property var last: null
+        signal received(var page)
+        function reset() {
+            last = null
+        }
+        function fetch(request) {
+            last = request
+        }
+    }
+
+    Reader { id: writerStub }
+    Reader { id: monitorStub }
+    Reader { id: registry }
+    Reader { id: recognition }
+
+    QtObject {
+        id: transcript
+        property bool loading: false
+        property string failure: ""
+        property string requested: ""
+        signal loaded(bool continuation)
+        function reset(query) {
+            requested = query.chatId || ""
+        }
+        function fetch(continuation) {
+            requested = session.chatId
+        }
+    }
+
+    QtObject {
+        id: microphoneStub
+        signal captured(string pcm, bool cancelled)
+        function start() {
+        }
+        function stop(cancelled) {
+            captured("pcm", cancelled)
+        }
+    }
+
+    Chats.DraftStore {
+        id: draftStore
+        port: 8140
+    }
+
+    State.Catalog {
+        id: directory
+        reader: registry
+    }
+
+    Chats.ChatSession {
+        id: session
+        history: transcript
+        writer: writerStub
+        monitor: monitorStub
+        drafts: draftStore
+        catalog: directory
+        canSend: true
+        compactWindow: 1000
+    }
+
+    Chats.Dictation {
+        id: voice
+        drafts: draftStore
+        microphone: microphoneStub
+        reader: recognition
+        active: true
+        localMode: true
+        chatId: session.chatId
+    }
+
+    Chats.ChatForm {
+        id: form
+        catalog: directory
+        localMode: true
+        chat: session.selected || ({})
+    }
+
+    /**
+     * Каждый сценарий начинает с отдельной пустой сессии.
+     * Очереди отвечают только по команде теста, без таймеров сети и записи звука.
+     */
+    function init() {
+        failOnWarning(/.*/)
+        draftStore.port = 8140
+        draftStore.entries = {}
+        session.open({id: "a"}, false)
+        writerStub.last = null
+        monitorStub.last = null
+        transcript.requested = ""
+    }
+
+    /**
+     * Одинаковые идентификаторы разговоров встречаются на разных серверах.
+     * Проверяем независимость файлов, снятие вложения и отказ при переполнении.
+     */
+    function test_drafts() {
+        draftStore.put("a", "текст", [])
+        verify(draftStore.attach("a", ["one", "one", "two"]))
+        verify(!draftStore.attach("a", ["3", "4", "5", "6", "7", "8", "9"]))
+        compare(draftStore.get("a").files, ["one", "two"])
+        draftStore.port = 0
+        compare(draftStore.get("a").text, "")
+        draftStore.put("a", "демо", [])
+        draftStore.port = 8140
+        draftStore.detach("a", 0)
+        compare(draftStore.get("a").files, ["two"])
+        compare(draftStore.get("a").text, "текст")
+    }
+
+    /**
+     * Пока запрос в пути, пользователь может дописать другой черновик.
+     * Проверяем также отказ до записи и отказ запуска после записи.
+     */
+    function test_receipt() {
+        draftStore.put("a", "первое", ["один"])
+        session.perform("send", draftStore.get("a"))
+        session.perform("rename", {title: "другое"})
+        compare(writerStub.last.kind, "send")
+        draftStore.put("a", "первое", ["два"])
+        session.open({id:"b"}, false)
+        draftStore.put("b", "второе", [])
+        writerStub.received({})
+        compare(session.chatId, "b")
+        compare(draftStore.get("a").files, ["два"])
+        compare(draftStore.get("b").text, "второе")
+        session.perform("send", draftStore.get("b"))
+        writerStub.received({error: "expired"})
+        compare(draftStore.get("b").text, "второе")
+        session.perform("send", draftStore.get("b"))
+        writerStub.received({error: "rejected", state: "saved"})
+        compare(draftStore.get("b").text, "")
+        compare(transcript.requested, "b")
+    }
+
+    /**
+     * При потере подтверждения отслеживается тот же ход.
+     * После перехода в другой разговор его историю не затрагиваем.
+     */
+    function test_monitor() {
+        session.perform("send", {text: "запрос", files: []})
+        writerStub.received({turnId: "turn", state: "checking"})
+        verify(session.running)
+        verify(!session.editable)
+        session.follow("stop")
+        compare(monitorStub.last.turnId, "turn")
+        session.open({id:"b"}, false)
+        verify(!session.canPost)
+        transcript.requested = ""
+        monitorStub.received({state: "done"})
+        verify(session.canPost)
+        compare(transcript.requested, "")
+    }
+
+    /**
+     * Смена чата отменяет запись. Уже запрошенное распознавание приходит
+     * позднее и дополняет текст только в исходном разговоре.
+     */
+    function test_dictation() {
+        voice.toggle()
+        session.open({id: "b"}, false)
+        verify(!voice.busy)
+        voice.toggle()
+        voice.toggle()
+        verify(voice.transcribing)
+        session.open({id: "a"}, false)
+        draftStore.put("b", "начало", ["file"])
+        recognition.received({details: "конец"})
+        compare(draftStore.get("b").text, "начало конец")
+        compare(draftStore.get("b").files, ["file"])
+        compare(draftStore.get("a").text, "")
+        verify(!voice.busy)
+    }
+
+    /**
+     * Модель с таким же именем у другого исполнителя не наследует выбранные права.
+     * Папка и параметры модели изменяются раздельными командами.
+     */
+    function test_form() {
+        directory.models = [
+            {provider: "A", id: "one", modes: [{id:"read"}]},
+            {provider: "B", id: "one", modes: [{id:"auto"}]}
+        ]
+        session.selected = {
+            id: "a",
+            modelRef: {provider: "A", model: "one"},
+            mode: "read",
+            workdir: {kind: "project", projectId: "p", repoKey: "repo", worktreePath: "tree"}
+        }
+        form.prepare("options", null, "", "")
+        verify(form.valid)
+        compare(form.options().workdir, undefined)
+        form.choose("B/one")
+        verify(!form.valid)
+        form.mode = "auto"
+        compare(form.options().modelRef.provider, "B")
+        form.prepare("workspace", null, "", "")
+        compare(form.options().modelRef, undefined)
+        compare(form.options().workdir.worktreePath, "tree")
+        form.chooseProject("other")
+        compare(form.options().workdir.repoKey, "")
+    }
+}

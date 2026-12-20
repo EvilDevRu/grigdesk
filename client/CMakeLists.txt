@@ -1,0 +1,105 @@
+cmake_minimum_required(VERSION 3.22)
+# Меняется только номер технической сборки отдельного Qt-клиента.
+set(GRIGDESK_QT_BUILD 3)
+project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
+
+find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
+find_program(GO_EXECUTABLE go REQUIRED)
+qt_standard_project_setup(REQUIRES 6.9)
+
+set(core "${CMAKE_CURRENT_BINARY_DIR}/libgrigdesk_core.so")
+set(go_env CGO_ENABLED=1)
+set(go_link "-Wl,-soname,libgrigdesk_core.so")
+if(ANDROID)
+    if(NOT ANDROID_ABI STREQUAL "arm64-v8a")
+        message(FATAL_ERROR "Прототип поддерживает Android arm64-v8a")
+    endif()
+    string(APPEND go_link ",-z,max-page-size=16384")
+    get_filename_component(llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
+    list(APPEND go_env GOOS=android GOARCH=arm64 "CC=${llvm_bin}/aarch64-linux-android30-clang")
+elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "Прототип поддерживает Linux и Android")
+endif()
+
+# Go генерирует общую библиотеку и заголовок C ABI в каталоге сборки.
+# Имя в DT_NEEDED не должно включать путь машины сборки.
+file(GLOB_RECURSE go_sources CONFIGURE_DEPENDS core/*.go core/*.json)
+list(FILTER go_sources EXCLUDE REGEX "_test[.]go$|/internal/testserver/")
+add_custom_command(
+    OUTPUT "${core}" "${CMAKE_CURRENT_BINARY_DIR}/libgrigdesk_core.h"
+    COMMAND ${CMAKE_COMMAND} -E env ${go_env} "${GO_EXECUTABLE}" build
+        -trimpath -buildvcs=false -buildmode=c-shared
+        "-ldflags=-s -w -extldflags=${go_link}"
+        -o "${core}" ./core
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    DEPENDS ${go_sources} ../go.mod ../go.sum
+    VERBATIM
+)
+add_custom_target(go_core DEPENDS "${core}")
+
+set(catalogs ../shared/i18n/assets/locales)
+file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS ui/*.qml)
+list(APPEND qml_files ui/theme/qmldir)
+
+function(add_client name entry)
+    qt_add_executable(${name} ${entry} bridge.cpp bridge.h)
+    add_dependencies(${name} go_core)
+    target_compile_definitions(${name} PRIVATE GRIGDESK_CLIENT_VERSION="${PROJECT_VERSION}")
+    target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+    target_link_libraries(${name} PRIVATE Qt6::Quick Qt6::Concurrent "${core}")
+    qt_add_resources(${name} client_assets PREFIX "/" FILES ${qml_files})
+    qt_add_resources(${name} locales PREFIX "/languages" BASE "${catalogs}"
+        FILES "${catalogs}/ru/qt.json" "${catalogs}/en/qt.json")
+    qt_add_resources(${name} brand PREFIX "/" BASE "../desktop/build" FILES ../desktop/build/icon.png)
+endfunction()
+
+add_client(grigdesk-qt main.cpp)
+if(ANDROID)
+    set(android_package "${CMAKE_CURRENT_BINARY_DIR}/package")
+    file(MAKE_DIRECTORY "${android_package}/res/drawable-nodpi")
+    configure_file(android/AndroidManifest.xml "${android_package}/AndroidManifest.xml" COPYONLY)
+    configure_file(../desktop/build/icon.png "${android_package}/res/drawable-nodpi/icon.png" COPYONLY)
+    # До введения счётчика последний APK имел код 4. Новые коды идут с 5 по порядку.
+    math(EXPR android_version_code "4 + ${GRIGDESK_QT_BUILD}")
+    set_target_properties(grigdesk-qt PROPERTIES
+        QT_ANDROID_PACKAGE_NAME local.grigdesk.qtpreview
+        QT_ANDROID_VERSION_CODE "${android_version_code}"
+        QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
+        QT_ANDROID_APP_NAME "GrigDesk Qt"
+        QT_ANDROID_APP_ICON "@drawable/icon"
+        QT_ANDROID_PACKAGE_SOURCE_DIR "${android_package}"
+        QT_ANDROID_MIN_SDK_VERSION 30
+        QT_ANDROID_TARGET_SDK_VERSION 36
+        QT_ANDROID_COMPILE_SDK_VERSION 36
+        QT_ANDROID_EXTRA_LIBS "${core}"
+        QT_QML_ROOT_PATH "${CMAKE_CURRENT_SOURCE_DIR}/ui"
+    )
+else()
+    include(GNUInstallDirs)
+    set_target_properties(grigdesk-qt PROPERTIES
+        BUILD_RPATH_USE_ORIGIN TRUE
+        INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}"
+    )
+    install(TARGETS grigdesk-qt RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+    install(FILES "${core}" DESTINATION ${CMAKE_INSTALL_LIBDIR})
+    qt_generate_deploy_qml_app_script(
+        TARGET grigdesk-qt
+        OUTPUT_SCRIPT deploy_client
+        NO_TRANSLATIONS
+        INCLUDE_PLUGINS qxcb qwayland qoffscreen
+        EXCLUDE_PLUGIN_TYPES qmltooling
+    )
+    install(SCRIPT ${deploy_client})
+    include(CTest)
+    if(BUILD_TESTING)
+        find_package(Qt6 REQUIRED COMPONENTS Test)
+        add_client(qt_smoke smoke.cpp)
+        target_link_libraries(qt_smoke PRIVATE Qt6::Test)
+        add_test(NAME chats COMMAND qt_smoke)
+        add_test(NAME state COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/../tests/qt")
+        set_tests_properties(chats state PROPERTIES
+            ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+        set_property(TEST state APPEND PROPERTY ENVIRONMENT
+            "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/qmltest-config")
+    endif()
+endif()

@@ -1,0 +1,97 @@
+//go:build linux && !android
+
+package chats
+
+import (
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
+	"testing"
+
+	"grigdesk.local/tools/client/core/internal/chat"
+	"grigdesk.local/tools/client/core/internal/testserver"
+)
+
+// Один синтетический HTTP-сервер проверяет обмен на сессию, активный фильтр
+// и получение ранних сообщений. Другие методы и запросы считаются ошибкой.
+func TestLocalReader(t *testing.T) {
+	testserver.Prepare(t)
+	var sessions atomic.Int32
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-GrigDesk-Api", "0.1")
+		key := r.Header.Get("X-GrigDesk-Window-Key")
+		if r.Method == "POST" && r.URL.RequestURI() == "/api/auth/window-session?short=1" {
+			sessions.Add(1)
+			if key != testserver.Key || r.Header.Get("Cookie") != "" {
+				t.Error("Неверные заголовки при входе")
+			}
+			w.Header().Set("Set-Cookie", "grigdesk_sid=test; Path=/; HttpOnly; SameSite=Lax; Max-Age=600")
+			return
+		}
+		if r.Method != "GET" || key != "" || r.Header.Get("Cookie") != "grigdesk_sid=test" {
+			t.Error("Неверные заголовки при чтении")
+		}
+
+		switch r.URL.Path {
+		case "/api/chat/store/list":
+			p := r.URL.Query()
+			if p.Get("page") != "1" || p.Get("archived") != "1" || p.Get("limit") != "40" ||
+				p.Get("q") != "A & B" || p.Get("cursor") != "more:40" {
+				t.Error("Неверная выборка")
+			}
+			io.WriteString(w, `{"listProtocol":2,"historyWindowProtocol":1,"sessions":[],
+                "archived":[{"id":"a","title":"A","snippetSource":"B","previewSource":"other"}],
+                "page":{"hasMore":false,"nextCursor":null}}`)
+		case "/api/chat/store/chat/a":
+			if r.URL.Query().Get("before") != "next" || r.URL.Query().Get("window") != "1" {
+				t.Error("Неверное окно")
+			}
+			io.WriteString(w, `{"chat":{"id":"a","messages":[{"role":"user","text":"<i>проверка</i>"}]},
+                "window":{"offset":0,"end":1,"total":6,"hasOlder":false,"before":null}}`)
+		case "/api/chat/store/chat/expired":
+			w.WriteHeader(409)
+		case "/api/chat/store/chat/version":
+			w.Header().Set("X-GrigDesk-Api", "1.0")
+			w.WriteHeader(200)
+		case "/api/chat/store/chat/redirect":
+			http.Redirect(w, r, "/other", 302)
+		case "/api/chat/store/chat/lost":
+			w.WriteHeader(401)
+		default:
+			t.Error("Лишний запрос")
+			w.WriteHeader(400)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(handler))
+	defer srv.Close()
+
+	ctx := t.Context()
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	result := Handle(ctx, port, Query{Kind: "list", Archived: true, Search: "A & B", Cursor: "more:40"})
+	if result.Error != "" || result.Rows.([]chat.Head)[0].Preview != "B" {
+		t.Fatal(result)
+	}
+	result = Handle(ctx, port, Query{Kind: "history", ChatID: "a", Cursor: "next"})
+	if result.Error != "" || result.Rows.([]chat.Message)[0].Text != "<i>проверка</i>" {
+		t.Fatal(result)
+	}
+
+	for _, pair := range [][2]string{
+		{"expired", "expired"}, {"version", "invalid"}, {"redirect", "offline"}, {"lost", "access"},
+	} {
+		if Handle(ctx, port, Query{Kind: "history", ChatID: pair[0]}).Error != pair[1] {
+			t.Fatal(pair[0])
+		}
+	}
+	if sessions.Load() != 1 {
+		t.Fatal("Неожиданный повтор входа")
+	}
+
+	Handle(ctx, port, Query{Kind: "history", ChatID: "expired"})
+	if sessions.Load() != 2 {
+		t.Fatal("Отказ авторизации не сбросил cookie")
+	}
+}

@@ -192,6 +192,79 @@ If startup fails or takes longer than two minutes, the main window opens with th
 current connection status. The probe APK supports resuming a saved command route on Android ARM64.
 The regular Android client connects to the selected host.
 
+## GrigDesk Qt client
+
+This build is distributed separately. Run `bin/grigdesk-qt` from the extracted Linux package.
+The `--lang ru|en` option sets the language for the current launch only and leaves the saved profile language intact.
+Install the APK alongside GrigDesk on ARM64 devices with Android 11 or later.
+
+Find the Qt technical build number (`0.3.x`) under Settings → Connection.
+On Linux, run `bin/grigdesk-qt --version` to see the same number. The main app
+and server have their own version numbers.
+
+The app opens in demo mode. Android only supports this mode. Click + to choose a model
+and workspace. You can write, pin, archive and restore chats. Demo changes last until you
+close the app. It displays attachment names only and does not run agents. Each chat keeps
+its own draft when you switch within the window.
+
+Use the left menu to switch sections. Select Projects to filter chats by project. Pipeline
+lets you start a chat for a task. The four squares open the tools menu. Choose a tool
+on the right to open it alongside your chat. Select it again to close the panel.
+Drag the edge of the chat list or tool panel to resize it. The app remembers the width
+of each tool. Double-click an edge to restore its default. On Linux, select Open in a
+separate window. Close the window to dock the same tool with its search intact.
+
+In Board, search tasks by title or status. In Sandboxes, search by number or profile.
+When you return, the app refreshes the data and restores your search and scroll position.
+Each section keeps its own search until you switch connections or close the window.
+
+With a chat open, use Ctrl+Shift+F or the focus button in the top bar to hide the menus
+and list. Press the same shortcut or Esc to bring them back. On a phone use Sections,
+Chats and Tools at the bottom. Both menus support search. Swipe right from a conversation
+to see the list and left to return to the same draft. The bottom bar hides while the
+on-screen keyboard is open.
+
+Code lets you start a chat in a repository. The task shelf, SSH, databases and Docker
+provide searchable lists with a copy action. Browser and Terminal collect links and
+shell snippets from loaded messages. Use the main GrigDesk app to run commands,
+edit files, connect to services and run plugins. Plugins without a native Qt panel
+show an information card.
+
+On Linux, click Demo at the top, choose Local, enter your server port and click Apply.
+This selection lasts until you close the window. You can also run
+`bin/grigdesk-qt --local 8140` with your own port. Use the command line if you set
+a custom window key path. Local mode changes chats on the server. Check the model,
+permissions, task and working directory before sending. Running an agent or compacting
+context can use quota.
+
+The chat list groups pinned chats first, followed by date groups. Click the conversation
+title to rename it. Click its folder to pick the project, repository and task.
+Search above the list looks at titles and messages. The magnifying glass in a chat searches
+loaded messages. Open the ⋯ menu for chat actions. The paperclip attaches up to eight files
+of 16 MiB each. On Linux the microphone uses the system `parec` utility and transcription
+on the server. Click again to stop recording and review the draft before sending.
+
+Open settings with the gear or the ⋯ menu in a chat. Choose the theme, accent, density
+and scale under Appearance. Use Messages to set the font size, conversation width,
+model labels, previews and send shortcut. Under Side menus, select a side, use the arrows
+to reorder buttons and the check marks to hide them. Appearance changes show immediately.
+Select Apply to save or close settings with the × button to discard the preview.
+
+On Linux, the window controls are part of the top bar. Drag an empty area of the bar
+to move the window or double-click it to maximize or restore the window.
+Drag an edge or corner to resize it. Closing a detached tool returns it to the main window.
+To restore the system title bar for both windows, go to Settings → Appearance,
+turn on “Use system window frame” and select Apply.
+
+Click the model below the input to change the model, permissions, speed and effort.
+The context button
+shows usage and the working threshold. If a session is available, compaction and memory
+reset each require confirmation. Both keep your chat history.
+
+The window tracks one of its own turns at a time. If delivery fails, refresh the history
+before resending. Use the main app to answer agent permission requests, handle memory
+transfer when changing workspaces and administer the server.
+
 ## Related articles
 
 [Getting started](getting-started.md) · [Updates](updates.md) · [Data](data-and-backups.md)

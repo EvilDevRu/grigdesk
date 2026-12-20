@@ -1,0 +1,53 @@
+#pragma once
+
+#include <QFutureWatcher>
+#include <QQmlApplicationEngine>
+#include <QVariantMap>
+
+#ifndef Q_OS_ANDROID
+#include <QProcess>
+#include <QTimer>
+
+class Microphone final : public QObject {
+    Q_OBJECT
+
+public:
+    explicit Microphone(QObject *parent);
+    ~Microphone() override;
+    Q_INVOKABLE void start();
+    Q_INVOKABLE void stop(bool discard);
+
+signals:
+    void captured(const QString &pcm, bool cancelled);
+
+private:
+    QProcess recorder;
+    QTimer limit;
+    bool cancelled = false;
+};
+#endif
+
+class PageReader final : public QObject {
+    Q_OBJECT
+
+public:
+    explicit PageReader(int port, QObject *parent);
+    Q_INVOKABLE void fetch(const QVariantMap &query);
+    Q_INVOKABLE void reset();
+    Q_INVOKABLE void usePort(int number);
+    Q_INVOKABLE void copy(const QString &source);
+    Q_INVOKABLE QString markdown(const QString &source, int size);
+
+signals:
+    void received(const QVariantMap &page);
+
+private:
+    QFutureWatcher<QVariantMap> job;
+    QVariantMap pending;
+    int port;
+    bool running = false;
+    bool obsolete = false;
+};
+
+void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
+                bool forceLanguage = false);
