@@ -36,6 +36,7 @@ public:
     Q_INVOKABLE void fetch(const QVariantMap &query);
     Q_INVOKABLE void reset();
     Q_INVOKABLE void usePort(int number);
+    Q_INVOKABLE bool openWebLink(const QString &source);
     Q_INVOKABLE void copy(const QString &source);
     Q_INVOKABLE QString markdown(const QString &source, int size);
 

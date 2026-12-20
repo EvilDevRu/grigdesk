@@ -8,9 +8,9 @@ import type {
   WebContentsView, WebContentsViewConstructorOptions,
 } from 'electron';
 import type { BrowserRect, TabView } from './browserTabs.ts';
-import type { createBrowserProtocol } from './browserProtocol.ts';
+import type { ProtocolResult } from './browserProtocol.ts';
 
-type Send = Parameters<typeof createBrowserProtocol>[0]['send'];
+type Send = (method: string, params?: unknown) => Promise<ProtocolResult>;
 
 export interface BrowserViewEvents {
   focused?(): void;

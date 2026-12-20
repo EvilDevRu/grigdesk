@@ -1,13 +1,42 @@
 # Browser and agent access
 
-The built-in browser lets you work with pages and grant an agent access to particular tabs.
+The agent sees only the tabs it opens and those you give it. Signing into a site
+and allowing the agent to use the tab are separate decisions.
 
-## Before you begin
+## Agent browser in GrigDesk Qt on Linux
 
-Select the built-in browser in settings.
-Signing into a website and permitting an agent to act there are separate decisions.
+1. Connect to the local server and click the globe on the right to open Agent browser.
+2. Click Enable, then Enable on server. This choice applies to chats and eligible pipeline
+   stages. Electron stops receiving agent commands. Its tabs and sign-ins stay in that window.
+3. Ask the agent to open a site. During a turn, click Watch to see the chat’s tab.
+   Use the panel to select another tab by conversation or task number.
+4. To sign in yourself, click Take over and wait for the current command to finish.
+   Click a field in the image. Type into Hidden text and click the arrow to send the text.
+   The Enter button sends a key press to the page.
+5. Check the address and page contents before clicking Give to agent. The agent can use
+   your signed-in session in that tab. A change of site pauses access until you give control again.
 
-## What to do
+In a saved chat you can also click + and enter a full HTTP or HTTPS address to open a tab
+under your control. This works for read-only chats where the agent cannot open a page.
+Links in the panel and formatted links in replies open in your system browser. Demo mode lets you copy links.
+
+The server connects to sites from its own network. It needs a sandbox-capable Chromium
+or Chrome installation. The administrator can specify an absolute path using
+`GRIGDESK_AGENT_BROWSER`. To enable the mode, GrigDesk must listen on a port other than
+80 or 443. The panel requests an updated image about every 1.5 seconds
+while visible. You can expand it or move it to a separate window.
+If an action is unconfirmed, check the page before trying again. Input is never retried automatically.
+
+Closing Qt leaves the server browser running. Each tab has independent temporary storage
+and closes after five minutes without page interaction. Viewing the images keeps the tab active.
+Closing the tab discards its sign-in data. To stop all tabs, click Disable and confirm
+Close tabs and disable. The server remembers the mode across restarts. Reopen tabs as needed.
+
+## Built-in browser in the Electron window
+
+Select the built-in browser in the window settings.
+
+### Grant a tab
 
 1. Open Browser and the required page.
 2. Grant its tab to the intended conversation and verify the recipient.
@@ -19,7 +48,7 @@ If the grant panel is already open, use the refresh button beside the recipient 
 A saved, active conversation can open its own tab immediately if its permission mode
 allows it and agent access to the built-in browser is enabled.
 
-## Result
+### Watch the agent
 
 The agent works within granted tabs and its current permission mode. Snapshots and actions appear in the transcript.
 A site icon appears on each tab, with a globe fallback. A blue robot indicates agent access.
@@ -33,7 +62,7 @@ Pause and Revoke access interrupt access; the current effect must finish before 
 In a hidden tab, an agent can click graph controls, such as a pipeline stage.
 An agent can scroll the page in a hidden tab while you are in Chats.
 
-## Limits and recovery
+### Limits and recovery
 
 There is no fixed tab-count limit. Agent-created tabs close after five minutes without page interaction.
 An active command and a tab displayed in the panel are preserved; hiding it begins a new five-minute period.

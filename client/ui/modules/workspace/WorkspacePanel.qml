@@ -7,7 +7,7 @@ PanelList {
     readonly property var catalog: host.context.catalog
     readonly property bool remote: ["inbox", "ssh", "docker", "shelf", "routes"].includes(page)
     readonly property bool fromCatalog: ["code", "pipeline", "projects"].includes(page)
-    readonly property bool fromChat: page === "terminal" || page === "browser"
+    readonly property bool fromChat: page === "terminal"
     readonly property bool card: !remote && !fromCatalog && !fromChat
 
     readonly property string routeProject: {
@@ -47,10 +47,9 @@ PanelList {
     busy: fromCatalog ? catalog.fetching : fetching
     problem: fromCatalog ? catalog.error : failure
     hint: page === "shelf" && unavailable.length ? labels.boardUnavailable + " · " + unavailable.join(", ")
-        : page === "browser" ? labels.linksHint
         : page === "terminal" ? labels.commandsHint : page === "code" ? labels.codeHint
         : card ? labels.fullApp : ""
-    emptyLabel: page === "terminal" ? labels.noCommands : page === "browser" ? labels.noLinks : labels.noRows
+    emptyLabel: page === "terminal" ? labels.noCommands : labels.noRows
     searchLabel: page === "code" ? labels.repoSearch : labels.searchRows
     searchable: !card
     reloadable: !fromChat

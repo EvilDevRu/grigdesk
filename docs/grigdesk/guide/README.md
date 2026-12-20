@@ -12,8 +12,8 @@
 Пути к техническим документам репозитория указывайте как код, например `docs/engine/NEW-PROJECT.md`.
 Обе редакции проверяет `bash tests/run-node-tests-safe.sh --test tests/docs/help-guide.test.mts`.
 
-Порядок получателей при выдаче вкладки и открытие собственной вкладки описаны в статье
-«Браузер и доступ агента». [RU](ru/browser.md), [EN](en/browser.md).
+В статье «Браузер и доступ агента» описаны серверные вкладки в Qt, требования к порту, ручной ввод,
+возврат управления и выбор получателя в окне Electron. [RU](ru/browser.md), [EN](en/browser.md).
 Условия доступа Qwen к браузеру на этапе описаны в «Конвейерах». [RU](ru/pipelines.md), [EN](en/pipelines.md).
 
 Подключение Qwen через Model Studio, QwenCloud Token Plan и региональные API,

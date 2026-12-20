@@ -120,6 +120,11 @@ Item {
                     wrapMode: TextEdit.Wrap
                     selectionColor: Skin.colors.accent
                     selectedTextColor: Skin.colors.accentInk
+                    onLinkActivated: link => {
+                        if (message.desk.localMode && !message.desk.readers.history.openWebLink(link)) {
+                            message.desk.events.problem("invalid", false)
+                        }
+                    }
                     textFormat: message.rich ? TextEdit.RichText : TextEdit.PlainText
                     text: message.rich ? message.desk.readers.history.markdown(message.text,
                         message.prefs.size) : message.text || message.labels.empty

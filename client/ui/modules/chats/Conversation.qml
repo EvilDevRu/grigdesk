@@ -263,7 +263,8 @@ Item {
             }
         }
         RowLayout {
-            visible: conversation.desk.session.running && !!conversation.desk.session.activity
+            visible: conversation.desk.session.running && (!!conversation.desk.session.activity
+                || !!conversation.desk.browserSession.chatTab)
             Layout.fillWidth: true
             Layout.leftMargin: Skin.space.xxl
             Layout.rightMargin: Skin.space.xxl
@@ -275,9 +276,17 @@ Item {
             Caption {
                 Layout.fillWidth: true
                 color: Skin.colors.soft
-                text: conversation.desk.session.activity
+                text: conversation.desk.session.activity || conversation.labels.browser
                 maximumLineCount: 2
                 wrapMode: Text.Wrap
+            }
+            DeskButton {
+                objectName: "watchBrowser"
+                visible: !!conversation.desk.browserSession.chatTab
+                    && !conversation.desk.browserSession.watching
+                symbol: "browser"
+                text: conversation.labels.browserWatch
+                onClicked: conversation.desk.events.viewBrowser()
             }
         }
         Composer {

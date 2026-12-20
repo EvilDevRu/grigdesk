@@ -7,6 +7,9 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 
+import { requestBrowserSocket } from '../../server/src/lib/browser/browserSocket.ts';
+import { browserRelaySocket } from '../../server/src/lib/browser/factoryBrowserRuntime.ts';
+import { real, serverBrowserFixture, serverBrowserSite } from './helpers/browserServer.mts';
 import { writeFactoryLedger } from '../helpers/factoryLedgerFixture.mjs';
 import {
   decodeBrowserBinding, readBrowserBinding, removeBrowserBinding,
@@ -428,3 +431,50 @@ test('BR17-H: revoke binding идемпотентен и оставляет пр
   assert.equal(await readFile(f.active, 'utf8'), before);
   await assert.rejects(() => factoryBrowserOwner(f.port, f.proof), /browser_run_stale/u);
 });
+
+test('Этап управляет серверной вкладкой через сокет только до смены попытки',
+  { skip: !real || process.platform === 'win32', timeout: 30000 }, async (t) => {
+    const f = await fixture(t);
+    const { root, service, request, invoke } = await serverBrowserFixture(t, true, f.port);
+    const url = await serverBrowserSite(t);
+    const file = browserRelaySocket(root);
+    const run = (input: unknown) => requestBrowserSocket(file, {
+      schema: 1,
+      proof: f.proof,
+      input,
+    }) as Promise<Record<string, unknown>>;
+    let current = ATTEMPT;
+
+    service.owners.register('task', {
+      list: async () => [],
+      owner: async (key) => key === f.proof.task ? JSON.stringify(['task', 'fixture', key, current]) : null,
+    });
+
+    const probe = await run({ action: 'probe' });
+
+    assert.equal(probe.mode, 'grigdesk');
+    assert.equal(probe.available, true);
+
+    const opened = await run({ action: 'open', url });
+    const input = { action: 'snapshot', tabId: opened.tabId };
+
+    assert.match(String((await run(input)).text), /Проверка/u);
+    assert.deepEqual((await invoke({ action: 'list' })).tabs, []);
+    await assert.rejects(invoke(input), /browser_access_denied/u);
+
+    const panel = (await request('server')).json();
+
+    assert.equal(panel.tabs[0].kind, 'task');
+    assert.equal(panel.tabs[0].key, f.proof.task);
+    assert.equal(JSON.stringify(panel).includes(ATTEMPT), false);
+
+    const shot = await run({ action: 'screenshot', tabId: opened.tabId });
+
+    assert.equal(typeof shot.imagePath, 'string');
+    assert.ok(String(shot.imagePath).startsWith(root + path.sep));
+
+    current = NEXT_ATTEMPT;
+    f.setTrusted({ attempt: current });
+    await assert.rejects(run(input), /browser_run_stale/u);
+    assert.deepEqual((await request('server')).json().tabs, []);
+  });

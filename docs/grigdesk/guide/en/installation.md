@@ -226,9 +226,10 @@ to see the list and left to return to the same draft. The bottom bar hides while
 on-screen keyboard is open.
 
 Code lets you start a chat in a repository. The task shelf, SSH and Docker provide
-searchable lists with a copy action. Browser and Terminal collect links and shell
-snippets from loaded messages. Use the main GrigDesk app to run shell commands,
-edit files and run plugins. Plugins without a native Qt panel show an information card.
+searchable lists with a copy action. Terminal collects shell snippets from loaded messages.
+In local mode on Linux, [Agent browser](browser.md) lets you view and take over server tabs.
+Use the main GrigDesk app to run shell commands, edit files and run plugins.
+Plugins without a native Qt panel show an information card.
 
 In [Databases](plugins.md) on the right, choose a driver, connect directly or over SSH,
 open a table and run a query. To allow agent requests, choose a chat and a duration.

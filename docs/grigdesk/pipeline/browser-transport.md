@@ -1,6 +1,6 @@
 # Браузер этапа конвейера
 
-Доступ этапа требует одновременно durable mode grigdesk, pinned policy.browser=allow,
+Доступ этапа требует одновременно маршрута `grigdesk`, закреплённого `policy.browser=allow`,
 точную активную attempt/run identity и действующий browser token. Параметры модели
 не выбирают задачу, проект, attempt или машину. Protected binding, live process identity
 и trusted ledger сверяются вместе; stale active не подменяет новый attempt.
@@ -63,15 +63,20 @@ Broker проверяет proof при enqueue, выдаче и принятии
 до deadline 15 секунд; человеческий local revoke блокирует следующие CDP-эффекты.
 Автоматического повтора click/submit после потери ответа нет.
 
-Отсутствие живого окна при grigdesk mode даёт отказ, не legacy fallback. Приложение
-должно работать; запуск браузера при закрытом приложении и туннель к стенду не входят
-в этот транспорт. Человеческое открытие стенда не выдаёт agent grant.
+Маршрут `grigdesk` обслуживают два взаимоисключающих исполнителя. В режиме Electron
+отсутствие живого окна даёт отказ. В [серверном режиме](../server/agent-browser.md)
+очередь исполняет команды в Chromium на хосте. Окно Qt можно закрыть или открыть
+во время работы этапа. Панель показывает номер задачи, доступ принадлежит конкретной
+попытке. Смена исполнителя отзывает очередь. Автоматического перехода в `legacy`
+или создания туннеля к стенду нет. Открытие ссылки человеком не выдаёт доступ этапу.
 
 ## Поставка и проверки
 
 SEA helper manifest включает factory-browser с явным main/export и нужными resources.
-Проверяются source entry, relocation helper build и packaged fixture. Engine discovery
-включает contract/browser-transport.sh штатно. tests/run-all.sh дополнительно запускает
+Проверяются source entry, relocation helper build и packaged fixture. Тест выдачи
+полномочий использует Go-писатель `BeginRun` и закрытые каталоги `control/runs`.
+Сценарий с Chromium проверяет сокет, отдельный снимок этапа и отказ после смены попытки.
+`tests/run-all.sh` дополнительно запускает
 browser-*.test.mts для desktop/server/web, factory-browser-*.test.mts и open-stand.test.mts
 через memory guard с concurrency=2. JS-тесты UI/chat wiring входят в прежние npm globs.
 Electron smoke запускается отдельно от worker cache/profile тестов.

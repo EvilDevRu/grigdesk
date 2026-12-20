@@ -11,6 +11,7 @@ import "modules/settings"
 import "modules/chats"
 import "modules/board"
 import "modules/db"
+import "modules/browser"
 
 ApplicationWindow {
     id: app
@@ -30,10 +31,11 @@ ApplicationWindow {
     readonly property alias database: database
     readonly property alias prefs: userProfile.prefs
     readonly property alias widths: userProfile.widths
+    readonly property alias browserSession: browserState
     readonly property alias selected: chatArea.selected
     readonly property alias ready: chatArea.ready
     readonly property alias chatId: chatArea.chatId
-    readonly property bool switchingBlocked: jobs.busy
+    readonly property bool switchingBlocked: jobs.busy || browserState.writing
 
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
@@ -50,7 +52,7 @@ ApplicationWindow {
     readonly property bool showDock: !!navigator.tool && !navigator.detached && !focusMode
     readonly property int innerWidth: logicalWidth - (showRails ? leftRail.implicitWidth * 2 : 0)
     readonly property int dockWidth: Math.min(Math.max(280, innerWidth - 540),
-        Math.max(280, widths["tool:" + navigator.tool] || 304))
+        Math.max(280, widths["tool:" + navigator.tool] || (navigator.tool === "browser" ? 524 : 304)))
     readonly property int workspaceWidth: innerWidth - (showDock && !navigator.cover ? dockWidth + 1 : 0)
     readonly property bool compact: workspaceWidth < Skin.limits.split
     readonly property bool rail: workspaceWidth > (showDock ? Skin.limits.dockProjects : Skin.limits.projects)
@@ -91,6 +93,16 @@ ApplicationWindow {
         writing: chatArea.writing
         excerpts: page => chatArea.excerpts(page)
     }
+    BrowserSession {
+        id: browserState
+        reader: app.readers.browser
+        port: app.port
+        chatId: app.chatId
+        watching: navigator.tool === "browser" && !app.focusMode && (navigator.detached
+            ? separate.visible && separate.visibility !== Window.Minimized
+            : app.visible && app.visibility !== Window.Minimized)
+        running: chatArea.session.running && app.visible && app.visibility !== Window.Minimized
+    }
     State.Operations {
         id: jobs
     }
@@ -124,6 +136,13 @@ ApplicationWindow {
         }
         onSettings: section => app.settings(section)
         onRefreshNavigation: navigator.refresh(false)
+        onViewBrowser: {
+            app.focusMode = false
+            if (browserState.chatTab) {
+                browserState.choose(browserState.chatTab.tabId)
+            }
+            navigator.tool = "browser"
+        }
         onProjectChats: {
             navigator.home()
             app.collapsed = false
@@ -353,6 +372,7 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 readers: app.readers
+                browserSession: browserState
                 port: app.port
                 catalog: directory
                 events: bus

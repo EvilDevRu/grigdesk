@@ -1,5 +1,10 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { browserUrl } from '../../../../shared/browser/browserContract.ts';
+import {
+  isBrowserTarget, parseServerTabCommand,
+} from '../../../../shared/browser/serverBrowserContracts.ts';
 import { isPlainRecord } from '../../../../shared/lib/objects.ts';
+import type { ServerBrowser } from '../../lib/browser/serverBrowser.ts';
 import type { createBrowserBroker } from '../../lib/browser/browserBroker.ts';
 import type { createBrowserAccess } from '../../lib/browser/browserAccess.ts';
 
@@ -7,6 +12,7 @@ type Broker = ReturnType<typeof createBrowserBroker>;
 type Access = ReturnType<typeof createBrowserAccess>;
 
 interface BrowserModuleOptions {
+  serverBrowser?: ServerBrowser;
   broker: Broker;
   access: Access;
   routing: {
@@ -65,7 +71,8 @@ function refuse(reply: FastifyReply, error: unknown) {
   const code = (error as Error).message;
   const known = /^(browser_[a-z_]+|host_forbidden|host_expired|outcome_unknown)$/u.test(code);
   const status = ['host_forbidden', 'browser_human_required'].includes(code) ? 403
-    : code === 'browser_host_conflict' || code === 'host_expired' ? 409
+    : ['browser_host_conflict', 'browser_frame_stale', 'browser_tab_busy', 'browser_tab_missing',
+      'host_expired'].includes(code) ? 409
       : code === 'browser_request_invalid' ? 400 : 503;
 
   return reply.code(status).send({ error: known ? code : 'browser_unavailable' });
@@ -76,7 +83,11 @@ function refuse(reply: FastifyReply, error: unknown) {
  * Регистрация выполняется после общего authPlugin, публичных исключений нет.
  */
 export default async function browserModule(app: FastifyInstance, options: BrowserModuleOptions) {
-  const { broker, access, owners, routing } = options;
+  const { broker, access, owners, routing, serverBrowser } = options;
+
+  if (serverBrowser) {
+    registerServerBrowser(app, serverBrowser);
+  }
 
   app.post('/api/browser/mode', { bodyLimit: 65536 }, async (request, reply) => {
     try {
@@ -86,6 +97,10 @@ export default async function browserModule(app: FastifyInstance, options: Brows
 
       if (value.enabled !== false) {
         throw new Error('browser_request_invalid');
+      }
+
+      if (serverBrowser?.enabled()) {
+        throw new Error('browser_host_conflict');
       }
 
       const current = broker.hostId();
@@ -275,4 +290,57 @@ export default async function browserModule(app: FastifyInstance, options: Brows
       return refuse(reply, error);
     }
   });
+}
+
+/**
+ * Чтение кадров и ввод доступны только общей пользовательской сессии.
+ * Вызов агента по CLI или внутреннему токену не подменяет человека.
+ */
+function registerServerBrowser(app: FastifyInstance, server: ServerBrowser) {
+  function handle(run: (request: FastifyRequest) => Promise<unknown>) {
+    return async (request: FastifyRequest, reply: FastifyReply) => {
+      reply.header('Cache-Control', 'no-store');
+
+      try {
+        human(request);
+
+        return await run(request);
+      } catch (error) {
+        return refuse(reply, error);
+      }
+    };
+  }
+
+  const limits = { bodyLimit: 65536 };
+
+  app.get('/api/browser/server', handle(() => server.status()));
+  app.post('/api/browser/server/mode', limits, handle((request) => {
+    const { enabled, previous } = body(request, ['enabled', 'previous']);
+
+    if (typeof enabled !== 'boolean' || !isBrowserTarget(previous)) {
+      throw new Error('browser_request_invalid');
+    }
+
+    return server.configure(enabled, previous);
+  }));
+  app.post('/api/browser/server/prepare', limits, handle((request) => {
+    const { chatId, url } = body(request, ['chatId', 'url']);
+
+    if (typeof chatId !== 'string' || !/^[a-zA-Z0-9_-]{1,160}$/u.test(chatId)) {
+      throw new Error('browser_request_invalid');
+    }
+
+    let address: string;
+
+    try {
+      address = browserUrl(url);
+    } catch {
+      throw new Error('browser_request_invalid');
+    }
+
+    return server.prepare(chatId, address);
+  }));
+  app.post('/api/browser/server/tab', limits, handle((request) => {
+    return server.control(parseServerTabCommand(request.body));
+  }));
 }

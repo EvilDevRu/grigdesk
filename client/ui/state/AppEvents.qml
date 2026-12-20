@@ -6,6 +6,7 @@ QtObject {
     signal compose(var source)
     signal settings(string section)
     signal refreshNavigation()
+    signal viewBrowser()
     signal problem(string reason, bool saved)
     signal shelfChanged()
     signal connectionChanged()

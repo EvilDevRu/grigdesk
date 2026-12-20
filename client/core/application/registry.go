@@ -9,6 +9,7 @@ import (
 	"grigdesk.local/tools/client/core/catalog"
 	"grigdesk.local/tools/client/core/internal/navigation"
 	"grigdesk.local/tools/client/core/modules/board"
+	"grigdesk.local/tools/client/core/modules/browser"
 	"grigdesk.local/tools/client/core/modules/chats"
 	"grigdesk.local/tools/client/core/modules/db"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
@@ -20,6 +21,7 @@ type section struct {
 	ID     string `json:"id"`
 	View   string `json:"view,omitempty"`
 	Plugin bool   `json:"plugin,omitempty"`
+	Dock   bool   `json:"dock,omitempty"`
 	handle api.Handler
 }
 
@@ -35,7 +37,7 @@ var client = register([]section{
 	{ID: "chats", handle: api.BindTimed(chats.Handle, chats.Timeout)},
 	{ID: "routes"},
 	{ID: "projects"},
-	{ID: "browser"},
+	{ID: "browser", Dock: true, View: "browser/BrowserPanel.qml", handle: api.Bind(browser.Handle)},
 	{ID: "db", Plugin: true, View: "db/DbPanel.qml", handle: api.BindTimed(db.Handle, db.Timeout)},
 })
 

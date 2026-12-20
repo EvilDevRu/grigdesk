@@ -8,7 +8,7 @@ QtObject {
     required property int unread
     required property var sections
     readonly property var labels: desk.labels
-    readonly property var core: sections.filter(item => !item.plugin).map(item => item.id)
+    readonly property var core: sections.filter(item => !item.plugin)
     readonly property var icons: ({
         chats: "chat",
         projects: "folder",
@@ -25,8 +25,10 @@ QtObject {
     property string error: ""
     property var plugins: []
     readonly property var tools: group("tools")
-    readonly property var allRight: group("dock")
-    readonly property var allLeft: core.map(id => entry({id:id, system:true, group:"main"}))
+    readonly property var allRight: group("dock").concat(core.filter(item => item.dock)
+        .map(item => entry({id: item.id, system: true, group: "dock"})))
+    readonly property var allLeft: core.filter(item => !item.dock)
+        .map(item => entry({id: item.id, system: true, group: "main"}))
         .concat(group("rail"), tools.length ? [entry({id:"tools", system:true, group:"grid"})] : [])
     readonly property var left: arrange("left", desk.appearance, false)
     readonly property var right: arrange("right", desk.appearance, false)
@@ -58,7 +60,7 @@ QtObject {
     function entry(card) {
         const id = card.id
         const local = (card.system || !desk.localMode) && typeof labels[id] === "string"
-        const icon = core.includes(id) || Commands.tools.includes(id)
+        const icon = core.some(item => item.id === id) || Commands.tools.includes(id)
             || ["inbox", "tools", "video", "telegram", "github", "showcase"].includes(id)
         return {
             id: id,

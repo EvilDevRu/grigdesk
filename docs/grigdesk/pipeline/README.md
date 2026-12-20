@@ -35,7 +35,7 @@
 - [Таймауты агентских узлов](agent-timeouts.md) — порог простоя и необязательный потолок по классу маршрута.
 - [Codex: права общего стенда, Linux-песочница Go и допуск к сдаче](codex-delivery-permissions.md)
 - [Offline-граница DeepSeek: metadata как provider, код 126 и denylist](deepseek-offline-guard.md)
-- [Браузер этапа: pinned authority, CLI/MCP Qwen, Linux-приёмка и граница Windows](browser-transport.md)
+- [Браузер этапа в Chromium и Electron, CLI/MCP Qwen, Linux-приёмка и граница Windows](browser-transport.md)
 - [Как усиливать узлы конвейера](node-hardening.md) — входы и результаты, PLAN/SKEPTIC,
   доказательства проверок, повторы, границы GLM и безопасная публикация.
 

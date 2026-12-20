@@ -379,6 +379,7 @@ async function build(desktopParent: DesktopParent | null) {
   };
   const browser = await createBrowserService({
     prefs,
+    port: config.port,
     dataHome: config.dataHome,
     artifactsDir: config.artifactsDir,
     authority: browserAuthority,

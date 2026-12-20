@@ -73,7 +73,7 @@
 | `plugins/ssh/` | Контракты SSH, сессий и доверия ключам хостов | Node, браузер |
 | `desktop/` | Описание установки, типы DeviceIdentity/IdentityStore, контракт окон и путь ключа доступа | Node, браузер |
 | `i18n/` | Чистый переводчик, descriptors, каталоги RU/EN, LocaleSource и Intl; [контракт](../web/interface-language.md) | Node, браузер |
-| `browser/` | Настройки и URL, action decoder и descriptor grigdesk_browser; [контракт](../web/browser-workspace.md) | Node, браузер |
+| `browser/` | Настройки, вкладки, DOM и `grigdesk_browser` для [окна](../web/browser-workspace.md) и [сервера](../server/agent-browser.md) | Node, браузер |
 | `client/` | Подключение приложений: версия API, строка привязки, API оболочки | Node, браузер |
 | `mobile/` | DTO и проверка публичных параметров задания установки ретранслятора | Node, браузер |
 | `help/` | Корпус справки, ограниченный поиск, порционное чтение и контекстные ссылки | Node, браузер |
@@ -98,6 +98,8 @@
 | `server/src/lib/chat/visionRoots.ts:chatVisionRoots` | Корни vision-инструмента: рабочая область разговора, вложения и только собственные артефакты запусков; общая папка артефактов прав чтения не даёт |
 | `server/src/lib/qwen/workspace.ts:resolveQwenWorkspace` | Общая для адаптера и runtime проверка физических рабочих корней Qwen, сортировка и удаление повторов, отказ корня внутри скрываемых `.env`/`.qwen` |
 | `server/src/lib/qwen/steps.ts:createQwenSteps`, `createQwenTextSteps` | Раздельные буферы участников, parent инструментов, id смыслового блока и однократный flush при границе/выходе; общий `foldChatSteps` отображает legacy-дельты по capability адаптера |
+| `browser/browserTabs.ts`, `browser/browserProtocol.ts`, `browser/pageSnapshot.ts` | Общие эпохи доступа, таймер простоя, изолированный мир страницы и DOM-команды Chromium и Electron |
+| `browser/serverBrowserContracts.ts` | Публичные режимы, вкладки, снимки и закрытый набор действий человека из панели Qt |
 | `browser/browserContract.ts`, `browser/browserActions.ts`, `browser/browserTool.ts`, `browser/browserLimits.ts` | Безопасные defaults/URL, распознавание адресной строки и поиск, закрытые actions, provider-neutral tool schema и срок простоя агентских вкладок |
 | `plugins/providerUsageResources.ts` | Проверка JSON-ресурсов фонового плагина, безопасных ссылок и собственных переводов для всплывашки исполнителя |
 | `plugins/sandboxes/serviceHost.ts` | Проверка имени хоста стенда без схемы, порта и пути; профиль на сервере и ссылки в браузере |

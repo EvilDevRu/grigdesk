@@ -9,6 +9,7 @@ import "../../theme"
 Item {
     id: area
     required property var readers
+    required property var browserSession
     required property var profile
     required property var appearance
     required property var labels
@@ -133,8 +134,8 @@ Item {
     }
 
     /**
-     * Ссылки и блоки команд берутся из открытого разговора. Выбор копирует
-     * обычный текст, без навигации по URL или выполнения команды из сообщения.
+     * Ссылки и блоки команд берутся из открытого разговора как обычный текст.
+     * Для навигации по ссылке требуется отдельное действие в панели.
      */
     function excerpts(page) {
         const pattern = page === "browser" ? /https?:\/\/[^\s<>()"`\]]+/gi

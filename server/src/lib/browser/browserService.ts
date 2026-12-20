@@ -7,19 +7,21 @@ import { createBrowserEvidence } from './browserEvidence.ts';
 import { factoryBrowserOwner } from './factoryBrowserIdentity.ts';
 import { browserRelaySocket } from './factoryBrowserRuntime.ts';
 import { createBrowserOwners } from './browserOwners.ts';
+import { createServerBrowser } from './serverBrowser.ts';
 import { createBrowserRouting } from './browserRouting.ts';
 import { startBrowserSocket } from './browserSocket.ts';
 import { prepareBrowserSocket } from './browserSocketDirectory.ts';
 
 /**
- * HTTP host, чат и engine socket используют один broker и один grant ledger.
- * Browser mode переживает рестарт; отсутствие окна не включает другой transport.
+ * Серверный Chromium и Electron используют одну очередь, проверку прав и
+ * протокол фабрики. Сохранённый режим определяет единственного исполнителя.
  */
 export async function createBrowserService(options: {
   prefs: PrefsStore;
   dataHome: string;
   artifactsDir: string;
   authority: FactoryBrowserAuthority;
+  port?: number;
 }) {
   const owners = createBrowserOwners();
   const routing = createBrowserRouting(options.prefs);
@@ -53,7 +55,16 @@ export async function createBrowserService(options: {
     evidence,
   }) : null;
 
+  const serverBrowser = createServerBrowser({
+    routing,
+    broker,
+    access,
+    owners,
+    port: options.port ?? 0,
+  });
+
   return {
+    serverBrowser,
     owners,
     routing,
     broker,
@@ -61,7 +72,7 @@ export async function createBrowserService(options: {
     async close() {
       access.clear();
       broker.close();
-      await socket?.close();
+      await Promise.all([serverBrowser.close(), socket?.close()]);
     },
   };
 }

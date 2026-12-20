@@ -324,7 +324,11 @@
       "browser",
       "tab",
       "access",
-      "page"
+      "page",
+      "server browser",
+      "Chromium",
+      "Qt",
+      "give to agent"
     ]
   },
   {

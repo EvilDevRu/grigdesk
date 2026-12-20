@@ -91,8 +91,10 @@ export function createBrowserAccess(port: {
       pageEpoch: number;
       paused: boolean
     }[]) {
+      const byTab = new Map(rows.map((row) => [row.tabId, row]));
+
       for (const [id, grant] of grants) {
-        const row = rows.find((item) => item.tabId === grant.tabId);
+        const row = byTab.get(grant.tabId);
 
         if (!row && closing.has(grant) && grant.hostGeneration === port.generation()) {
           grant.missing = true;

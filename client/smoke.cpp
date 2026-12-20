@@ -117,6 +117,42 @@ class ChatTest final : public QObject {
         QTest::keyClick(window, Qt::Key_Return);
     }
 
+    /**
+     * Проверяем обе ступени подтверждения режима. Форма для ручного
+     * открытия доступна только при включённом сервере и выбранном чате.
+     */
+    void browserControls(const QString &url) {
+        QTRY_VERIFY(item("browserEnable")->isVisible());
+        QTRY_VERIFY(item("browserEnable")->isEnabled());
+        click("browserEnable");
+        QTRY_VERIFY(item("browserConfirm")->isVisible());
+        snapshot("browser-start");
+        click("browserEnable");
+        QVERIFY(!item("browserConfirm")->isVisible());
+        QVERIFY(!item("browserPrepare")->isVisible());
+        click("browserEnable");
+        click("browserConfirm");
+        QTRY_VERIFY(item("browserPrepare")->isVisible());
+        QTRY_VERIFY(item("browserPrepare")->isEnabled());
+        click("browserPrepare");
+        QTRY_VERIFY(item("browserAddress")->isVisible());
+        item("browserAddress")->setProperty("text", url);
+        QTRY_VERIFY(item("browserOpen")->isEnabled());
+        click("browserOpen");
+        QTRY_VERIFY(item("browserInput")->isVisible());
+        QTRY_VERIFY(item("browserCanvas")->property("enabled").toBool());
+        snapshot("browser-prepared");
+        drag("dockDivider", 232);
+        QTRY_VERIFY(item("browserOrigin")->isVisible());
+        QVERIFY(item("browserOrigin")->property("text").toString().contains(QUrl(url).authority()));
+        snapshot("browser-narrow");
+        click("browserEnable");
+        QTRY_VERIFY(item("browserConfirm")->isVisible());
+        click("browserConfirm");
+        QTRY_VERIFY(!item("browserPrepare")->isVisible());
+        QTRY_VERIFY(!item("browserFrame")->isVisible());
+    }
+
 private slots:
     void initTestCase() {
         QCoreApplication::setApplicationVersion(QStringLiteral(GRIGDESK_CLIENT_VERSION));
@@ -158,6 +194,13 @@ private slots:
         const auto html = reader.markdown("**ok** ![hint](file:///missing) <img src='http://invalid'>", 15);
         QVERIFY(!html.contains("<img", Qt::CaseInsensitive));
         QVERIFY(html.contains("hint"));
+        QVERIFY(!reader.openWebLink("https://example.test/"));
+
+        PageReader local(1, this);
+        QVERIFY(!local.openWebLink("file:///missing"));
+        QVERIFY(!local.openWebLink("javascript:void(0)"));
+        QVERIFY(!local.openWebLink("https://user@example.test/"));
+        QVERIFY(!local.openWebLink("http:///page"));
     }
 
     /**
@@ -639,14 +682,12 @@ private slots:
         item("input")->setProperty("text", draft);
 
         for (const auto &name : {"board", "pipeline", "sandboxes", "routes", "projects",
-                                "browser", "inbox", "security-audit"}) {
+                                "inbox", "security-audit"}) {
             click(QString("rail-") + name);
             QTRY_COMPARE(section->property("page").toString(), name);
             QVERIFY(section->isVisible());
             QVERIFY(!item("conversation")->isVisible());
-            if (QString(name) != "browser") {
-                QTRY_VERIFY(item("section-list")->property("count").toInt() > 0);
-            }
+            QTRY_VERIFY(item("section-list")->property("count").toInt() > 0);
         }
         click("rail-pipeline");
         click("section-row-0");
@@ -1339,11 +1380,80 @@ private slots:
         click("rail-terminal");
         QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
         click("rail-browser");
-        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        QTRY_VERIFY(item("browserPanel") && item("browserLinks"));
+        QTRY_COMPARE(item("browserLinks")->property("count").toInt(), 1);
         QVERIFY(item("toolPanel")->isVisible());
-        click("rail-chats");
+        QVERIFY(item("conversation")->isVisible());
+        QVERIFY(!item("browserEnable")->isVisible());
+        snapshot("browser-dock");
         click("dock-close");
         QTRY_COMPARE(thread->property("count").toInt(), 3);
+    }
+
+    /**
+     * Этот сценарий запускает только тест серверного Chromium. Передаётся порт
+     * синтетического API с временным ключом, обычные прогоны остаются автономными.
+     */
+    void serverBrowser() {
+        const auto port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_BROWSER_PORT");
+        if (!port || !qEnvironmentVariableIsSet("GRIGDESK_QT_TEST_BROWSER_KEY")) {
+            QSKIP("Нужна локальная фикстура browser-server.test.mts");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QCOMPARE(qgetenv("GRIGDESK_WINDOW_KEY_PATH"), qgetenv("GRIGDESK_QT_TEST_BROWSER_KEY"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, port, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
+        click("card-0");
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto url = qEnvironmentVariable("GRIGDESK_QT_TEST_BROWSER_URL");
+        if (!url.isEmpty()) {
+            QVERIFY(url.startsWith("http://127.0.0.1:"));
+            click("rail-browser");
+            QTRY_VERIFY(item("browserFrame"));
+            browserControls(url);
+            return;
+        }
+
+        QVERIFY(!item("watchBrowser")->isVisible());
+        item("input")->setProperty("text", QStringLiteral("Покажи открытую страницу."));
+        QTRY_VERIFY(item("send")->isEnabled());
+        click("send");
+        QTRY_VERIFY(item("watchBrowser")->isVisible());
+        snapshot("browser-watch");
+        click("watchBrowser");
+        QTRY_VERIFY(item("browserFrame"));
+        QTRY_COMPARE(item("browserFrame")->property("status").toInt(), 1);
+        QVERIFY(!item("watchBrowser")->isVisible());
+        QVERIFY(item("browserPanel")->width() > 400);
+        snapshot("browser-agent");
+
+        QTRY_VERIFY(item("browserTake")->isEnabled());
+        click("browserTake");
+        QTRY_VERIFY(item("browserInput")->isVisible());
+        QTRY_VERIFY(item("browserCanvas")->property("enabled").toBool());
+        QTRY_COMPARE(item("browserFrame")->property("status").toInt(), 1);
+        snapshot("browser-manual");
+        click("browserCanvas");
+        QTRY_VERIFY(item("browserCanvas")->property("enabled").toBool());
+        click("browserInput");
+        QTRY_VERIFY(item("browserInput")->hasActiveFocus());
+        item("browserInput")->setProperty("text", QStringLiteral("Тест Qt"));
+        QTRY_VERIFY(item("browserInsert")->isEnabled());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(item("browserInput")->property("text").toString(), "");
+        QTRY_VERIFY(item("browserCanvas")->property("enabled").toBool());
+        QTRY_VERIFY(item("browserTake")->isEnabled());
+        click("browserTake");
+        QTRY_VERIFY(!item("browserInput")->isVisible());
+        QTRY_COMPARE(item("browserFrame")->property("status").toInt(), 1);
+        click("dock-expand");
+        snapshot("browser-expanded");
+        click("dock-close");
+        QTRY_VERIFY(!item("toolPanel")->isVisible());
     }
 
     /**

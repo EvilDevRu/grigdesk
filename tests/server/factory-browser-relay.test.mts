@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, open, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readFile, realpath, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -14,7 +14,9 @@ import { startBrowserSocket } from '../../server/src/lib/browser/browserSocket.t
 test('relay обновляет lease во время долгой команды; после SIGKILL readiness истекает',
   { timeout: 15000 }, async (t) => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'browser-relay-'));
-    const stateDir = path.join(root, 'state');
+    // Для сокета допускается короткое имя TMPDIR. Приватный каталог
+    // очереди проверяет каждый компонент физического пути.
+    const stateDir = path.join(await realpath(root), 'state');
     const directory = path.join(stateDir, 'logs/runs/t77/CHECK/run-a/control-requests/browser');
     const context = {
       stateDir,

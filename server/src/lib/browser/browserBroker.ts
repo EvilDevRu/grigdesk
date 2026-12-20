@@ -1,5 +1,13 @@
 import { randomUUID, timingSafeEqual } from 'node:crypto';
+import type { BrowserAction } from '../../../../shared/browser/browserActions.ts';
 import { parseBrowserAction } from '../../../../shared/browser/browserActions.ts';
+
+export type LocalBrowserHandler = (
+  owner: string,
+  input: BrowserAction,
+  grantEpoch: number,
+  check: () => Promise<void>,
+) => Promise<unknown>;
 
 interface Command {
   requestId: string;
@@ -22,7 +30,7 @@ interface Pending {
 }
 
 /**
- * Брокер отделяет запуск модели от доступного desktop-клиента и его lease.
+ * Брокер направляет команды в серверный Chromium или в окно с действующей арендой.
  * Команда исчезает из очереди после выдачи и никогда автоматически не исполняется повторно.
  */
 export function createBrowserBroker(options: {
@@ -41,6 +49,8 @@ export function createBrowserBroker(options: {
     epoch: number;
     until: number
   } | null = null;
+  let local: LocalBrowserHandler | null = null;
+  const running = new Set<string>();
   let generation = 0;
   let polling = false;
   let closed = false;
@@ -55,7 +65,10 @@ export function createBrowserBroker(options: {
    * Освобождённая вкладка сразу будит ожидающий poll следующей команды.
    */
   const finish = (request: Pending, value: unknown, error?: string) => {
-    requests.delete(request.command.requestId);
+    if (!requests.delete(request.command.requestId)) {
+      return;
+    }
+
     clearTimeout(request.timer);
     request.cleanup();
 
@@ -73,6 +86,7 @@ export function createBrowserBroker(options: {
    */
   const revoke = () => {
     host = null;
+    local = null;
     generation += 1;
 
     for (const request of [...requests.values()]) {
@@ -103,6 +117,53 @@ export function createBrowserBroker(options: {
   };
 
   /**
+   * Локальный исполнитель берёт следующий запрос вкладки только после завершения
+   * предыдущего эффекта, даже когда его ответ уже потерян из-за таймаута.
+   */
+  function dispatchLocal(): void {
+    const handler = local;
+
+    if (!handler) {
+      return;
+    }
+
+    for (const request of requests.values()) {
+      const { command } = request;
+      const key = command.tabId ?? command.requestId;
+
+      if (request.dispatched || running.has(key)) {
+        continue;
+      }
+
+      running.add(key);
+      request.dispatched = true;
+
+      const check = async () => {
+        if (!await request.validate() || local !== handler || generation !== command.hostEpoch
+          || requests.get(command.requestId) !== request || now() >= command.deadline) {
+          throw new Error('browser_access_denied');
+        }
+      };
+
+      void check().then(() => handler(command.owner, command, Number(command.grantEpoch), check))
+        .then(async (value) => {
+          await check();
+          finish(request, value);
+        })
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : '';
+          const known = /^(browser_[a-z_]+|outcome_unknown|access_revoked|stale_page)$/u;
+
+          finish(request, null, known.test(message) ? message : 'browser_execution_failed');
+        })
+        .finally(() => {
+          running.delete(key);
+          dispatchLocal();
+        });
+    }
+  }
+
+  /**
    * Модельные и ручные команды используют одну bounded очередь и общий lifecycle.
    * Только публичный invoke разбирает model action; manual grant создаётся отдельным control.
    */
@@ -118,7 +179,7 @@ export function createBrowserBroker(options: {
         throw new Error('browser_owner_forbidden');
       }
 
-      if (!host || host.until <= now() || epoch !== generation || closed || signal?.aborted) {
+      if ((!local && (!host || host.until <= now())) || epoch !== generation || closed || signal?.aborted) {
         throw new Error('browser_unavailable');
       }
 
@@ -129,10 +190,10 @@ export function createBrowserBroker(options: {
       const command: Command = {
         ...input,
         requestId: id(),
-        hostEpoch: host.epoch,
+        hostEpoch: generation,
         owner,
         deadline: now() + 15000,
-        hostId: host.id,
+        hostId: host?.id,
         grantEpoch: metadata.grantEpoch,
       };
 
@@ -154,12 +215,25 @@ export function createBrowserBroker(options: {
         requests.set(command.requestId, request);
         signal?.addEventListener('abort', onAbort, { once: true });
         changed();
+        dispatchLocal();
       });
   };
 
   return {
     generation: () => generation,
-    available: () => !closed && host !== null && host.until > now(),
+    available: () => !closed && (local !== null || host !== null && host.until > now()),
+    /**
+     * Смена исполнителя инвалидирует команды и lease старого окна. Серверный
+     * обработчик не выдаёт HTTP-токен и не требует открытого окна или heartbeat.
+     */
+    setLocal(handler: LocalBrowserHandler | null) {
+      if (closed) {
+        throw new Error('browser_unavailable');
+      }
+
+      revoke();
+      local = handler;
+    },
     /**
      * Живой host уступает управление только при явном takeover.
      * Любая успешная регистрация создаёт новое поколение и отдельный token.
@@ -169,7 +243,7 @@ export function createBrowserBroker(options: {
         throw new Error('browser_unavailable');
       }
 
-      if (host && host.until > now() && !input.takeover) {
+      if (local || host && host.until > now() && !input.takeover) {
         throw new Error('browser_host_conflict');
       }
 

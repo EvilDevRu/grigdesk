@@ -128,6 +128,19 @@ export function createBrowserOwners() {
 
       return owner;
     },
+    /**
+     * Сессионное окно готовит вкладку для выбранного чата. Проект и полный
+     * scope определяет сервер по сохранённой шапке, без полей модели.
+     */
+    async chat(key: string) {
+      const owner = await sources.get('chat')?.owner(key);
+
+      if (!owner || !await exists(owner)) {
+        throw new Error('browser_owner_forbidden');
+      }
+
+      return owner;
+    },
     exists,
   };
 }

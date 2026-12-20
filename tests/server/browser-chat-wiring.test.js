@@ -10,6 +10,7 @@ import { createBrowserAccess } from '../../server/src/lib/browser/browserAccess.
 import { createBrowserOwners } from '../../server/src/lib/browser/browserOwners.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { BROWSER_USAGE_GUIDANCE } from '../../shared/browser/browserTool.ts';
+import { real, serverBrowserFixture, serverBrowserSite } from './helpers/browserServer.mts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
@@ -18,9 +19,10 @@ const PROMPT_RULE = 'Для браузерной проверки использ
 
 /**
  * Настоящий chatModule работает с отдельным history и synthetic executor.
- * Проверка доступа работает штатно, а очередь имитирует ответ native host.
+ * Для обычных тестов очередь имитирует ответ окна. Интеграционный тест
+ * подключает к тем же маршрутам серверный браузер с настоящей очередью.
  */
-async function fixture(t, provider = 'claude', help = undefined) {
+async function fixture(t, provider = 'claude', help = undefined, service = null) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'browser-chat-wiring-'));
   const worktree = path.join(root, 'worktree');
   const profilesDir = path.join(root, 'profiles');
@@ -61,7 +63,7 @@ async function fixture(t, provider = 'claude', help = undefined) {
       return { ok: true, tabs: [] };
     },
   });
-  const browser = {
+  const browser = service ?? {
     owners,
     routing: { mode: () => mode, set: (value) => {
       mode = value;
@@ -439,3 +441,57 @@ for (const provider of PROVIDERS) {
     }]);
   });
 }
+
+test('Сохранённый чат видит переданную вкладку сервера в режиме чтения до смены проекта',
+  { skip: !real, timeout: 30000 }, async (t) => {
+    const server = await serverBrowserFixture(t, true);
+    const url = await serverBrowserSite(t);
+
+    server.unregisterChat();
+
+    const f = await fixture(t, 'codex', undefined, server.service);
+    const chat = await f.chat('44');
+
+    await f.turn(chat, 'plan');
+
+    const read = f.runs.at(-1).workTools;
+    const invoke = (input) => read.invoke('grigdesk_browser', input);
+
+    assert.deepEqual(await invoke({ action: 'open', url }), { ok: false, error: 'action_not_allowed' });
+
+    const prepared = await server.request('server/prepare', { chatId: chat.id, url });
+
+    assert.equal(prepared.statusCode, 200, prepared.body);
+    assert.deepEqual(await invoke({ action: 'list' }), { ok: true, tabs: [] });
+
+    const { tabId, pageEpoch, grantEpoch, key } = prepared.json().tab;
+    const resume = await server.request('server/tab', {
+      action: 'resume',
+      tabId,
+      pageEpoch,
+      grantEpoch,
+    });
+
+    assert.equal(key, chat.id);
+    assert.equal(resume.statusCode, 200, resume.body);
+    assert.equal((await invoke({ action: 'list' })).tabs[0].tabId, tabId);
+
+    const state = await invoke({ action: 'snapshot', tabId });
+
+    assert.match(state.text, /Проверка/u);
+    assert.deepEqual(await invoke({
+      action: 'click',
+      tabId,
+      pageEpoch: state.pageEpoch,
+      ref: 'e1',
+    }), { ok: false, error: 'action_not_allowed' });
+    await f.turn(chat, 'auto');
+
+    const edit = f.runs.at(-1).workTools;
+    const next = await edit.invoke('grigdesk_browser', { action: 'open', url });
+
+    assert.equal(next.tabId, tabId);
+    f.project('other');
+    assert.equal((await invoke({ action: 'snapshot', tabId })).ok, false);
+    assert.deepEqual((await server.request('server')).json().tabs, []);
+  });

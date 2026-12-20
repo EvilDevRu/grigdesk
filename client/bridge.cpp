@@ -1,7 +1,9 @@
 #include "bridge.h"
 
 #include <QClipboard>
+#include <QDesktopServices>
 #include <QFile>
+#include <QUrl>
 #include <QGuiApplication>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -62,6 +64,20 @@ void PageReader::fetch(const QVariantMap &query) {
 void PageReader::usePort(int number) {
     reset();
     port = number;
+}
+
+/**
+ * Обычная ссылка открывается только по действию человека во внешнем браузере.
+ * Запрещены локальные файлы, пользовательские схемы и учётные данные в адресе.
+ */
+bool PageReader::openWebLink(const QString &source) {
+    const QUrl url(source, QUrl::StrictMode);
+    if (!port || source.size() > 8192 || !url.isValid() || url.host().isEmpty()
+        || !url.userInfo().isEmpty() || (url.scheme() != "https" && url.scheme() != "http")) {
+        return false;
+    }
+
+    return QDesktopServices::openUrl(url);
 }
 
 void PageReader::copy(const QString &source) {
@@ -203,7 +219,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
     for (const auto *name : {"list", "history", "registry", "writer", "monitor",
-                             "dictation", "navigation", "section", "dock",
+                             "dictation", "navigation", "section", "dock", "browser",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite",
                              "boardDetail", "boardExtra", "boardGroups",
                              "dbWrite", "dbWatch", "dbQuery"}) {
