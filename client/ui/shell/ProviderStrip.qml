@@ -16,7 +16,8 @@ Item {
     readonly property int inset: phone ? 0 : Skin.space.lg
     readonly property int logo: Skin.sizes.iconTitle
     readonly property real counter: total > 1 ? extraSize.advanceWidth : 0
-    readonly property real room: width - inset - (draggable ? Skin.space.xxl : Skin.space.xs)
+    readonly property int padding: inset + (draggable ? Skin.space.xxl : Skin.space.xs)
+    readonly property real room: width - padding
     readonly property int reserve: draggable && !phone ? Skin.sizes.button : 0
 
     // Сначала оставляем место для перетаскивания окна. Когда справа появляются
@@ -30,6 +31,7 @@ Item {
     readonly property int extra: Math.max(0, total - shown)
     readonly property real minWidth: Math.max(Skin.sizes.button, logo + Skin.space.xs * 2
         + (total > 1 ? Skin.space.xs + counter : 0))
+    readonly property int compactWidth: Math.ceil(minWidth) + padding
 
     TextMetrics {
         id: extraSize

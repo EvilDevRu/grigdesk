@@ -28,6 +28,10 @@ QtObject {
         return Qt.formatDateTime(new Date(stamp), "hh:mm")
     }
 
+    function percent(value) {
+        return Number.isFinite(value) ? Math.round(value) + "%" : "—"
+    }
+
     function date(stamp, compact = false) {
         return Qt.formatDate(new Date(stamp), compact ? "dd.MM" : "dd.MM.yyyy")
     }

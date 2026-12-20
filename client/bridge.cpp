@@ -256,7 +256,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
     for (const auto *name : {"list", "history", "registry", "usage", "writer", "monitor",
-                             "dictation", "navigation", "section", "dock", "browser",
+                             "dictation", "navigation", "resources", "section", "dock", "browser",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite",
                              "boardDetail", "boardExtra", "boardGroups", "dbWrite", "dbWatch", "dbQuery",
                              "sshList", "sshAction",

@@ -50,9 +50,10 @@ var client = register([]section{
 func register(sections []section) registry {
 	ids := make([]string, 0, len(sections))
 	handlers := map[string]api.Handler{
-		"catalog": api.List(catalog.Load),
-		"usage":   api.BindTimed(catalog.Usage, catalog.UsageTimeout),
-		"panel":   api.Bind(workspace.Panel),
+		"catalog":   api.List(catalog.Load),
+		"usage":     api.BindTimed(catalog.Usage, catalog.UsageTimeout),
+		"panel":     api.Bind(workspace.Panel),
+		"resources": api.Bind(workspace.Resources),
 		"navigation": api.List(func(ctx context.Context, port int) api.Page[[]navigation.Item] {
 			return workspace.Navigation(ctx, port, ids)
 		}),

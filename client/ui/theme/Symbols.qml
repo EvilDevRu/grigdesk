@@ -90,6 +90,7 @@ QtObject {
         spark: "m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3z",
         context: "M20 12a8 8 0 1 1-8-8m3 1 1 .5m2.5 2L19 9M12 8v4l3 2",
         server: "M3 4h18v12H3zM8 20h8m-4-4v4",
+        pulse: "M2 12h5l3-9 4 18 3-9h5",
         keyboard: "M2 5h20v14H2zm4 4h.3m3.7 0h.3m3.7 0h.3m3.7 0h.3M7 14h10",
         theme: "M20 12a8 8 0 1 0-8 8q2 0 2-2v-2q0-2 2-2h2q2 0 2-2M8 10h.2M12 8h.2M16 10h.2",
         info: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5"

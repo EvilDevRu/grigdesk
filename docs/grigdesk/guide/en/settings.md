@@ -107,7 +107,14 @@ Click Apply. The change takes effect immediately and applies to the save respons
 
 ## View computer resources
 
-Click CPU/RAM in the header, or second bar on phones.
+In the Qt client, click the CPU and RAM bars next to the connection button.
+In a narrow window, click the pulse icon instead. The panel shows the last minute of activity
+on the connected computer. RAM covers physical memory only. Swap appears separately.
+A bar turns orange after three consecutive readings at or above 90%.
+If the connection drops, the header shows dashes and the panel keeps the last readings
+with their time.
+
+In the main app, click CPU/RAM in the header or in the second bar on phones.
 The resource window shows compute, memory and disks with readings, temperatures when available and usage bars.
 Large load/memory figures are above disk rows. Yellow/red edges and free space identify nearly full partitions.
 The list scrolls below a fixed header; closing returns to the previous screen.

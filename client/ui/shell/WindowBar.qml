@@ -14,27 +14,65 @@ Rectangle {
     required property Operations operations
     required property int unread
     required property int frameInset
-    readonly property real available: width - frameInset
-    readonly property bool small: frameInset > 0 && available < Skin.limits.narrowBar
+
+    // Учитываем кнопки повторной загрузки и текущих операций до выбора подписей.
+    // Размеры не зависят от текста, который может исчезнуть при сужении окна.
+    readonly property int extra: operations.visible.length + (nav.error ? 1 : 0)
+    readonly property real available: width - frameInset - extra * (Skin.sizes.button + Skin.space.tool)
+    readonly property bool small: available < Skin.limits.narrowBar
+    readonly property bool crowded: available < Skin.limits.barLogo
+    readonly property int minimumAction: Skin.touch ? Skin.sizes.button - Skin.space.xs : Skin.space.section
     readonly property var desk: nav.desk
     readonly property var labels: nav.labels
     readonly property alias usagePanel: providers.panel
+    readonly property alias resourcePopup: details
     implicitHeight: Skin.sizes.bar
     color: Skin.colors.rail
+
+    onVisibleChanged: {
+        if (!visible && details.visible) {
+            details.close()
+        }
+    }
+
+    ResourceMonitor {
+        id: readings
+        reader: bar.desk.readers.resources
+        port: bar.desk.port
+        watching: bar.visible && bar.desk.visible && bar.desk.visibility !== Window.Minimized
+    }
+
+    ResourcePopup {
+        id: details
+        trigger: resources
+        anchorX: actions.mapToItem(parent, slot.x + resources.x + resources.width / 2, 0).x
+        monitor: readings
+        language: bar.desk.language
+        labels: bar.labels
+    }
+
+    component BarAction: DeskButton {
+        Layout.fillWidth: true
+        Layout.minimumWidth: bar.crowded ? bar.minimumAction : implicitWidth
+        Layout.maximumWidth: implicitWidth
+    }
+
     RowLayout {
+        id: actions
         anchors.fill: parent
         anchors.leftMargin: bar.small ? Skin.space.md : Skin.space.lg
         anchors.rightMargin: bar.frameInset + (bar.small ? Skin.space.xs : Skin.space.md)
         spacing: bar.small ? Skin.space.micro : Skin.space.tool
         Image {
+            visible: !bar.crowded
             source: "qrc:/icon.png"
             sourceSize: Qt.size(76, 76)
             Layout.preferredWidth: 23
             Layout.preferredHeight: 23
         }
         Caption {
-            visible: bar.available >= Skin.limits.barLabel || (!bar.small && !bar.desk.localMode
-                && !bar.operations.visible.length && !bar.nav.error)
+            visible: bar.available >= Skin.limits.barLabel
+                || (!bar.small && !bar.desk.localMode && !bar.extra)
             text: "GrigDesk"
             Layout.leftMargin: Skin.space.tool
             Layout.rightMargin: Skin.space.lg
@@ -68,11 +106,16 @@ Rectangle {
             id: providers
             Layout.fillWidth: true
             Layout.fillHeight: true
+            // Сначала сворачиваем шкалы в значок. В тесной шапке с активными
+            // операциями их кнопки сохраняют приоритет перед лимитами.
+            Layout.minimumWidth: total && !bar.extra
+                ? compactWidth : bar.small ? Skin.space.tiny : Skin.space.md
+            Layout.preferredWidth: total ? compactWidth : Skin.space.gutter
             desk: bar.desk
             phone: bar.nav.phone
             draggable: bar.frameInset > 0
         }
-        DeskButton {
+        BarAction {
             objectName: "retryMenu"
             visible: !!bar.nav.error
             flatStyle: true
@@ -84,17 +127,38 @@ Rectangle {
         }
         Repeater {
             model: bar.operations.visible
-            delegate: DeskButton {
+            delegate: BarAction {
                 required property var modelData
                 objectName: "operation-" + modelData.symbol
                 symbol: modelData.symbol
                 selected: true
-                text: bar.desk.compact ? "" : modelData.label
+                text: bar.desk.compact || bar.available < Skin.limits.barJobLabels ? "" : modelData.label
+                Layout.minimumWidth: text ? Math.min(implicitWidth, Skin.sizes.button + Skin.space.gutter)
+                    : bar.crowded ? bar.minimumAction : implicitWidth
                 description: modelData.description
                 onClicked: modelData.activate()
             }
         }
-        DeskButton {
+        Item {
+            id: slot
+            implicitHeight: resources.implicitHeight
+            implicitWidth: bar.nav.phone ? Skin.sizes.button : Skin.sizes.resourceButton
+            Layout.fillWidth: true
+            Layout.minimumWidth: bar.minimumAction
+            Layout.maximumWidth: implicitWidth
+
+            ResourceButton {
+                id: resources
+                anchors.right: parent.right
+                width: parent.width < implicitWidth
+                    ? Math.min(parent.width, Skin.sizes.button) : implicitWidth
+                monitor: readings
+                labels: bar.labels
+                expanded: details.visible
+                onClicked: details.open()
+            }
+        }
+        BarAction {
             objectName: "connectionStatus"
             symbol: "server"
             flatStyle: true
@@ -129,7 +193,7 @@ Rectangle {
                 width: Skin.space.sm
             }
         }
-        DeskButton {
+        BarAction {
             objectName: "settings"
             description: bar.labels.settings
             flatStyle: true
