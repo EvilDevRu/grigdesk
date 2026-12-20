@@ -6,6 +6,7 @@ QtObject {
     signal compose(var source)
     signal editorDraft(var source)
     signal editorChanges(var source)
+    signal editorWorkspace(string project, string path)
     signal settings(string section)
     signal refreshNavigation()
     signal viewBrowser()

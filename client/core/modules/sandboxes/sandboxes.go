@@ -1,5 +1,5 @@
-// Package sandboxes предоставляет обзор стендов выбранного сервера.
-// Пути рабочих копий и команды профиля остаются на стороне сервера.
+// Package sandboxes связывает клиент с реестром стендов и журналом выбранного сервера.
+// Клиент передаёт серверу только объявленные команды, сам скрипты профиля не запускает.
 package sandboxes
 
 import (
@@ -22,7 +22,7 @@ type Stand struct {
 // у двух разных профилей должны остаться отдельными строками.
 func Load(ctx context.Context, port int) api.Page[[]Stand] {
 	var payload struct{ Sandboxes []Stand }
-	if err := api.Read(ctx, port, "/api/sandboxes", demo, &payload); err != "" {
+	if err := api.Read(ctx, port, endpoint, demo, &payload); err != "" {
 		return api.Page[[]Stand]{Error: err}
 	}
 	if payload.Sandboxes == nil {

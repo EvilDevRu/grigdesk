@@ -10,6 +10,7 @@ import "shell"
 import "modules/settings"
 import "modules/chats"
 import "modules/board"
+import "modules/sandboxes"
 import "modules/db"
 import "modules/browser"
 import "modules/ssh"
@@ -27,6 +28,7 @@ ApplicationWindow {
 
     readonly property bool localMode: port !== 0
     readonly property alias boardWriter: taskWriter
+    readonly property alias sandboxes: stands
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
     readonly property alias database: database
@@ -114,6 +116,11 @@ ApplicationWindow {
     State.Operations {
         id: jobs
     }
+    SandboxSession {
+        id: stands
+        nav: navigator
+        onProblem: reason => bus.problem(reason, false)
+    }
     BoardWriter {
         id: taskWriter
         registry: jobs
@@ -149,7 +156,10 @@ ApplicationWindow {
     }
     State.AppEvents {
         id: bus
-        onConnectionChanged: database.clear()
+        onConnectionChanged: {
+            database.clear()
+            stands.clear()
+        }
         onProblem: (reason, saved) => {
             const message = reason ? app.labels[reason] || app.labels.invalid : ""
             app.failure = (saved ? app.labels.saved + " " : "") + message
@@ -193,6 +203,11 @@ ApplicationWindow {
             navigator.closeTool()
             navigator.choose(navigator.allLeft.find(item => item.id === "editor"))
             Qt.callLater(() => app.editor?.session.showTurn(source))
+        }
+        onEditorWorkspace: (project, path) => {
+            navigator.closeTool()
+            navigator.choose(navigator.allLeft.find(item => item.id === "editor"))
+            app.editor?.session.openWorkspace(project, path)
         }
         onProjectChats: {
             navigator.home()

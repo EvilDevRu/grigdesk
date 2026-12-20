@@ -90,6 +90,48 @@ QtObject {
     }
 
     /**
+     * Имя папки в реестре стендов может отличаться от ключа репозитория.
+     * Сначала проверяем точный путь в каталоге проекта, сохраняя прежние вкладки.
+     */
+    function openWorkspace(id, path) {
+        if (writing) {
+            fail("editorWriting")
+            return
+        }
+        if (!id || !path) {
+            fail("editorNoRepo")
+            return
+        }
+        initialized = true
+        turn.reset()
+        registry.reset()
+        request(registry, "repos", {
+            project: id,
+            repo: "",
+            root: ""
+        }, data => {
+            const matches = data.filter(r => r.trees.some(t => t.path === path))
+            if (matches.length !== 1) {
+                fail("editorNoRepo")
+                return
+            }
+            const key = matches[0].key
+            if (project === id && repo === key && root === path) {
+                repos = data
+                surface.showPanel("files")
+                return
+            }
+            change(() => {
+                files.sample = false
+                project = id
+                repos = data
+                selectRepo(key, path)
+                surface.showPanel("files")
+            })
+        })
+    }
+
+    /**
      * Учитываем явно указанный ключ репозитория даже при неполном каталоге.
      * Выбор первой доступной папки допустим только при отсутствии ключа.
      */

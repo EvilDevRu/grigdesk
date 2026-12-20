@@ -14,8 +14,9 @@ Files open read-only if the server does not yet support saving from the editor.
 Click the project icon or name to see the full path and refresh the list of working trees. The
 branch name opens a list of other working trees. In the main checkout, you can also view
 the latest commits of other branches if the server supports it. Viewing a commit leaves
-your checkout unchanged. To switch branches and start a test environment, open
-[Code and Git](code.md) in the main app.
+your checkout unchanged. To switch branches and start a test environment from a branch,
+open [Code and Git](code.md) in the main app. On Linux, you can start a manual sandbox
+in [Sandboxes](sandboxes.md#sandboxes-in-grigdesk-qt) and open its working tree in the editor.
 
 Expand a folder under Files and choose a file. The plus button above the tree creates an
 empty file at a relative path in an existing folder. Each tab keeps its own text and undo

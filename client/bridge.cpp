@@ -257,6 +257,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     QVariantMap readers;
     for (const auto *name : {"list", "history", "registry", "usage", "writer", "monitor",
                              "dictation", "navigation", "section", "dock", "browser",
+                             "sandboxOverview", "sandboxPipeline", "sandboxWatch", "sandboxWrite",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite",
                              "boardDetail", "boardExtra", "boardGroups", "dbWrite", "dbWatch", "dbQuery",
                              "sshList", "sshAction",

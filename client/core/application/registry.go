@@ -35,7 +35,11 @@ type registry struct {
 var client = register([]section{
 	{ID: "board", View: "board/BoardPage.qml", handle: api.BindTimed(board.Handle, board.Timeout)},
 	{ID: "pipeline"},
-	{ID: "sandboxes", View: "sandboxes/SandboxesPage.qml", handle: api.List(sandboxes.Load)},
+	{
+		ID:     "sandboxes",
+		View:   "sandboxes/SandboxesPage.qml",
+		handle: api.BindTimed(sandboxes.Handle, sandboxes.Timeout),
+	},
 	{ID: "chats", handle: api.BindTimed(chats.Handle, chats.Timeout)},
 	{ID: "editor", View: "editor/EditorPage.qml", handle: api.BindTimed(editor.Handle, editor.Timeout)},
 	{ID: "routes"},
