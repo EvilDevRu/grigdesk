@@ -52,6 +52,13 @@ prompt. Probe использует временный cwd, отключает ho
 У фабрики свой выбор в профильной политике и редакторе этапа.
 [Скорость узла фабрики](../pipeline/node-model-and-effort.md)
 
+Этап конвейера запускает Go-раннер `utilities/factory/internal/runner/codex.go` через
+`codex exec`; `-c service_tier=...` попадает в argv всегда, в том числе на restricted stand
+(`default`, `priority`, `ultrafast`). Пустая скорость («Из профиля» без значения в профиле)
+передаётся как явная обычная (`-c service_tier="default"`), поэтому этап не наследует
+`service_tier` из config.toml Codex и не уходит на платный Ultrafast без ведома человека.
+Допуск Fast и Ultrafast по каталогу точной модели проверяется до старта (`checkCandidateSpeed`).
+
 Claude получает явный `fastMode` через `--settings`; внутренний `chatSpeedMode` в
 native JSON не передаётся. При явном Fast состояния `off`/`cooldown` из init/result
 добавляют предупреждение об обычной скорости в ленту, без публикации сырых причин CLI.
@@ -63,10 +70,23 @@ Codex получает выбор чата в `turn/start` через `serviceTi
 
 Уже при `thread/start` или `thread/resume` Codex проверяет базовую скорость сессии.
 Предупреждение `Configured service tier … will be omitted from requests.` может прийти
-до первого `turn/start` даже в новом чате. Указанный в нём режим CLI собирается исключить.
+до первого `turn/start` даже в новом чате. Его источник — `service_tier` из config.toml
+Codex, а не параметр GrigDesk; режим не объявлен в `service_tiers` каталога модели, и CLI
+собирается его исключить, то есть ход пройдёт в обычной скорости.
 Нормализатор ленты знает скорость будущего хода с момента создания сессии. При явном
 выборе он пропускает это предупреждение, если оно относится к другому режиму.
 При наследовании и при отклонении выбранного режима предупреждение видно в ленте.
+
+Само базовое значение Codex отдаёт полем `serviceTier` в ответе `thread/start` и
+`thread/resume` (схема 0.177.1: `ThreadStartResponse.serviceTier`, `ThreadResumeResponse.serviceTier`,
+`ThreadSettings.serviceTier`). Адаптер читает его при открытии сессии (`codexSessionSpeedNote`)
+и один раз в ленте первого хода показывает расхождение с выбором чата: при явном выборе —
+справку `Базовая скорость сессии Codex — Ultrafast …; ход идёт с выбранной в чате скоростью …`,
+при наследовании (`speed: null`) ускорения — предупреждение `Скорость сессии Codex — Ultrafast …`.
+Совпадение с выбором и базовая `default` заметки не дают; на следующих ходах той же сессии
+заметка не повторяется. Без этого унаследованный или сохранённый в thread платный режим
+оставался невидимым: чат передаёт только `serviceTierForTurn`, а effective-ответ проверял
+лишь `approvalPolicy`, `approvalsReviewer` и `sandbox`.
 
 Fast и Ultrafast повышают расход лимитов или кредитов. Окончательный допуск и ошибки
 тарифа принадлежат CLI. Offline проверки доказывают переданный параметр и обработку
@@ -79,7 +99,11 @@ Fast и Ultrafast повышают расход лимитов или креди
 `mobile-chat-controls`. `chat-speed` проверяет очередь, immutable snapshot,
 неподдерживаемые режимы и совместимость старого клиента. Native transport покрывают
 `codex-app-server-contract` и `chat-speed-native`; компонентный выбор —
-`chat-model-availability.component`. После серверных изменений нужен ручной перезапуск.
+`chat-model-availability.component`. Заметка о базовой скорости сессии проверяется в
+`codex-speed-note` (чистая функция) и `SPEED-CODEX-SESSION-TIER` в `codex-app-server-contract`
+(фикстура отдаёт `serviceTier` через `effectiveSettings`: явный выбор, совпадение и одна
+заметка на сессию при двух ходах). Предупреждение `service_tier` в нативных настройках —
+`provider-settings-codex`. После серверных изменений нужен ручной перезапуск.
 
 Read-only проверка установленного Codex 0.166.0 подтвердила `serviceTiers` с
 `id: "priority", name: "Fast"`: прежнее сравнение с `fast` ошибочно снимало допуск.
@@ -92,3 +116,12 @@ thread/turn не создавались. Регрессии проверяют `
 Fast передаёт `priority`, Ultrafast передаёт `ultrafast`. Если каталог не поддерживает
 Ultrafast, предупреждение о базовом режиме видно при наследовании и скрыто при «Обычной».
 Платный запрос к модели не выполнялся.
+
+Каталог `models_cache.json` Codex 0.177.x (15.12.2026, 13 моделей): `gpt-6.3-astra` объявляет
+только `priority` (Fast) — Ultrafast для неё недоступен; `gpt-6.2-sol`, `gpt-6.2-astra`,
+`gpt-6.1-sol` и `gpt-6-astra` — `priority` и `ultrafast`; остальные — только `priority`.
+Поэтому глобальный `service_tier = "ultrafast"` в config.toml даёт предупреждение о
+не поддерживающей модели при каждом открытии сессии, а для поддерживающих моделей
+наследующие запуски реально идут на Ultrafast. Это по-прежнему верно для чата с наследованием
+(«по настройкам исполнителя») и для TUI Codex. Этап конвейера теперь передаёт явный
+`service_tier` при любой скорости, включая `default` для пустой, и от config.toml не зависит.

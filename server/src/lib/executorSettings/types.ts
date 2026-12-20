@@ -111,7 +111,11 @@ export interface NativeSettingsCapability {
   ) => NativeSettingsContext | Promise<NativeSettingsContext>;
   discover: (
     context: NativeSettingsContext,
-    options: { signal: AbortSignal; refresh: boolean },
+    options: {
+      signal: AbortSignal;
+      refresh: boolean;
+      deadline?: number;
+    },
   ) => Promise<NativeSettingsSnapshot>;
   prepare: (
     context: NativeSettingsContext,

@@ -103,6 +103,13 @@ This option does not appear in the open list.
 An explicit choice in a Codex chat overrides the executor’s speed setting for the next turn.
 The Codex warning “will be omitted from requests” means the model does not list support
 for that speed, so Codex will skip it.
+Codex keeps a base session speed of its own — from its config.toml or in the chat history. When it
+differs from the chat choice, the first turn shows a note: with an explicit choice it explains which
+speed actually runs; in an older chat without a choice it warns that the chat inherits acceleration
+you never selected. In the Codex executor settings, the `service_tier` field gets a warning when the
+configured tier is not supported by the default model.
+If the model catalog times out or is incomplete, Codex applies your saved settings
+and skips the tier warning.
 Use Recheck in executor settings if capability data is stale.
 
 If a model temporarily disappears from the Codex catalog, GrigDesk keeps it for the

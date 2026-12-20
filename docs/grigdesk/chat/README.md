@@ -24,7 +24,7 @@
 - [Сеть лимитов Claude, GLM, DeepSeek и Tripo: изоляция DNS и завершение зависшего запроса](../server/isolated-statistics-fetch.md)
 - [Профили доступа: имя и ключ в одном окне, переименование без проб и сброса сессий, допуск, login и память](access-profiles.md)
 
-- [Скорость чата: «Обычная», Fast → priority, Ultrafast и предупреждение Codex до первого хода](chat-speed.md). У фабрики [свой выбор скорости](../pipeline/node-model-and-effort.md).
+- [Скорость чата: «Обычная», Fast → priority, Ultrafast, предупреждение Codex до первого хода, заметка о базовой скорости сессии и явный `service_tier` этапа конвейера](chat-speed.md). У фабрики [свой выбор скорости](../pipeline/node-model-and-effort.md).
 - [Индивидуальный и Team Plan GLM: поколения, общие часы и разные квоты](glm-plan-variants.md)
 - [Веб-инструменты GLM: разрешение поиска и чтения страниц, провайдеры и ревизия v4](glm-web-tools.md)
 - [Веб-инструменты DeepSeek: поиск и чтение страниц без вопросов во всех режимах](deepseek-web-tools.md)
@@ -281,7 +281,7 @@
 - [Тумблер Co-Authored-By у Claude: includeCoAuthoredBy через --settings и почему ручка только одна](coauthor-attribution-toggle.md)
 - [Ключи доступа исполнителей задаются окном и живут в .env папки данных](executor-credentials.md)
 - [Правила профилей доступа: два режима GLM, подтверждение DeepSeek и приватное хранилище](access-profile-rules.md)
-- [Нативные настройки исполнителей: форма, API и области применения](executor-native-settings.md)
+- [Нативные настройки исполнителей: форма, API, области применения и бюджет проверки тарифа Codex](executor-native-settings.md)
 - [Обнаружение нативных настроек: источники CLI, пробелы схем и общий контракт](executor-settings-discovery.md)
 - [Границы настроек: конкурирующие записи, публичные prefs и fingerprint запуска](executor-settings-storage-boundaries.md)
 - [Смена ИИ внутри чата](executor-switching.md)

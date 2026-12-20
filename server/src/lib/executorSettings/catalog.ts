@@ -153,6 +153,7 @@ export class ProviderSettingsCatalogCache {
     refresh: boolean,
   ): Promise<NativeSettingsCatalogRead> {
     const controller = new AbortController();
+    const deadline = performance.now() + this.timeoutMs;
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     const aborted = new Promise<never>((_resolve, reject) => {
       controller.signal.addEventListener(
@@ -167,7 +168,11 @@ export class ProviderSettingsCatalogCache {
     let discovery: Promise<NativeSettingsSnapshot> | undefined;
 
     try {
-      discovery = capability.discover(context, { signal: controller.signal, refresh });
+      discovery = capability.discover(context, {
+        signal: controller.signal,
+        refresh,
+        deadline,
+      });
 
       const snapshot = await Promise.race([discovery, aborted]);
       const fields = normalizeNativeSettingsSnapshot(snapshot);

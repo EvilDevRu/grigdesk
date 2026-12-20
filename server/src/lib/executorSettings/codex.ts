@@ -17,8 +17,20 @@ import { readSettingsCliVersion, withSettingsStdioProbe } from './probe.ts';
 import { readPublishedSettingsSchema } from './publishedSchema.ts';
 
 type CodexSettingsConfig = { codexBin: string };
+type DiscoveryOptions = {
+  signal: AbortSignal;
+  refresh?: boolean;
+  deadline?: number;
+};
+type SettingsRpc = (
+  method: string, params: Record<string, unknown>, signal?: AbortSignal,
+) => Promise<unknown>;
+type CatalogModel = Record<string, unknown> & { serviceTiers?: { id: string; name?: string }[] };
 
 const execFileAsync = promisify(execFile);
+const SERVICE_TIER_DIAGNOSTIC_MS = 1000;
+// После снимка версия CLI может занять до 2 с, остановка app-server — ещё до 750 мс.
+const SETTINGS_FINALIZATION_MS = 3000;
 
 /**
  * Фиксированный официальный источник имеет ограниченный кэш и предел объёма.
@@ -37,7 +49,7 @@ async function readPublishedConfig(signal: AbortSignal, refresh: boolean): Promi
 export async function readCodexSettings(
   config: CodexSettingsConfig,
   context: NativeSettingsContext,
-  { signal, refresh = false }: { signal: AbortSignal; refresh?: boolean },
+  { signal, refresh = false, deadline = Infinity }: DiscoveryOptions,
 ): Promise<NativeSettingsSnapshot> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-settings-codex-'));
 
@@ -76,7 +88,7 @@ export async function readCodexSettings(
          * Probe обращается только к методам чтения собственного app-server.
          * Ошибка RPC остаётся безопасной причиной без приватного envelope.
          */
-        const rpc = async (method: string, params: Record<string, unknown>) => {
+        const rpc: SettingsRpc = async (method, params, requestSignal) => {
           const current = ++id;
           const response = await probe.request(
             {
@@ -85,6 +97,7 @@ export async function readCodexSettings(
               params,
             },
             (value) => value.id === current,
+            requestSignal,
           );
 
           if (response.error) {
@@ -102,7 +115,9 @@ export async function readCodexSettings(
 
         probe.send({ method: 'initialized' });
 
-        const snapshot = await codexSettingsSnapshot(rpc, schema, context, published);
+        const snapshot = await codexSettingsSnapshot(
+          rpc, schema, context, published, deadline - SETTINGS_FINALIZATION_MS,
+        );
 
         snapshot.source.version =
           typeof initialized.userAgent === 'string'
@@ -205,14 +220,130 @@ function publishedSchema(value: unknown): Record<string, unknown> {
 }
 
 /**
+ * Проверяем поля, по которым можно доказать наличие или отсутствие тарифа.
+ * В ранних каталогах отсутствие serviceTiers означает обычную скорость.
+ */
+function isCatalogModel(value: unknown): value is CatalogModel {
+  const { id, model, serviceTiers } = recordOrEmpty(value);
+
+  return ((typeof id === 'string' && id.trim() !== '') || (typeof model === 'string' && model.trim() !== ''))
+    && (serviceTiers === undefined || Array.isArray(serviceTiers) && serviceTiers.every((tier) => {
+      const { id, name } = recordOrEmpty(tier);
+
+      return typeof id === 'string' && id.trim() !== '' && (name === undefined || typeof name === 'string');
+    }));
+}
+
+/**
+ * Диагностика использует только полный каталог. Пропущенная страница может
+ * содержать точную модель или тариф, которого нет на уже прочитанных страницах.
+ */
+async function readCatalogModels(rpc: SettingsRpc, signal: AbortSignal): Promise<CatalogModel[] | undefined> {
+  const models: CatalogModel[] = [];
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+
+  for (let page = 0; page < 10; page++) {
+    signal.throwIfAborted();
+
+    const list = recordOrEmpty(await rpc('model/list', {
+      limit: 100,
+      includeHidden: false,
+      ...(cursor ? { cursor } : {}),
+    }, signal));
+    const next = list.nextCursor;
+
+    if (!Array.isArray(list.data) || !list.data.every(isCatalogModel)) {
+      return;
+    }
+
+    models.push(...list.data);
+
+    if (next === null) {
+      return models;
+    }
+
+    if (typeof next !== 'string' || !next || seen.has(next)) {
+      return;
+    }
+
+    seen.add(next);
+    cursor = next;
+  }
+}
+
+/**
+ * Предупреждение для поля service_tier, когда тариф не объявлен каталогом модели по умолчанию.
+ * Codex в этом случае опускает тариф в запросах и предупреждает при каждом запуске сессии,
+ * а в настройках значение выглядит обычным. Обычная скорость (default) доступна любой модели.
+ * Ошибка чтения каталога не снимает снимок настроек: поле остаётся без предупреждения.
+ */
+async function codexServiceTierIssue(
+  rpc: SettingsRpc,
+  config: Record<string, unknown>,
+  deadline: number,
+): Promise<string | null> {
+  const tier = config.service_tier;
+  const budget = Math.min(SERVICE_TIER_DIAGNOSTIC_MS, deadline - performance.now());
+
+  if (typeof tier !== 'string' || !tier || tier === 'default' || budget < 1) {
+    return null;
+  }
+
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(undefined);
+    }, budget);
+  });
+  let models: CatalogModel[] | undefined;
+
+  try {
+    models = await Promise.race([readCatalogModels(rpc, controller.signal), timedOut]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (!models) {
+    return null;
+  }
+
+  const supports = (model: CatalogModel) => model.serviceTiers?.some((entry) => entry.id === tier);
+  const modelId = typeof config.model === 'string' ? config.model : '';
+  const target = modelId
+    ? models.find((model) => model.id === modelId) ?? models.find((model) => model.model === modelId)
+    : undefined;
+
+  if (target && !supports(target)) {
+    const available = (target.serviceTiers ?? []).map(({ name, id }) => name || id);
+
+    return `Значение «${tier}» не поддерживается моделью «${modelId}»: Codex опускает его в запросах `
+      + `и предупреждает при каждом запуске. Модели доступны: `
+      + `${available.join(', ') || 'только обычная скорость'}.`;
+  }
+
+  if (!target && !models.some(supports)) {
+    return `Значение «${tier}» не поддерживается ни одной моделью каталога Codex: CLI опускает его `
+      + 'в запросах и предупреждает при каждом запуске.';
+  }
+
+  return null;
+}
+
+/**
  * Пагинация native flags не ограничивается первой страницей.
  * Форма не содержит перечня флагов или копии их стандартных значений.
  */
 export async function codexSettingsSnapshot(
-  rpc: (method: string, params: Record<string, unknown>) => Promise<unknown>,
+  rpc: SettingsRpc,
   schema: unknown,
   context: NativeSettingsContext,
   published?: unknown,
+  diagnosticDeadline = Infinity,
 ): Promise<NativeSettingsSnapshot> {
   const installed = recordOrEmpty(schema);
   const configSchema = recordOrEmpty(recordOrEmpty(installed.definitions).Config);
@@ -318,6 +449,20 @@ export async function codexSettingsSnapshot(
         reason: 'Тип этой ветки не подтверждён схемой установленного CLI',
       });
     }
+  }
+
+  // Несовместимый тариф оставляем редактируемым: предупреждение присоединяется к описанию
+  // внешней схемы, поэтому поле остаётся доступным для исправления человеком.
+  const tierIssue = await codexServiceTierIssue(rpc, config, diagnosticDeadline);
+  const tierProperty = recordOrEmpty(properties.service_tier);
+
+  if (tierIssue && Object.keys(tierProperty).length > 0) {
+    properties.service_tier = {
+      ...tierProperty,
+      description: [tierProperty.description, tierIssue]
+        .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+        .join('\n\n'),
+    };
   }
 
   const channel = {

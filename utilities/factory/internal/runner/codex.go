@@ -144,9 +144,13 @@ func codexArgs(run Run, policy routePolicy) ([]string, string, *AdapterError) {
 		}
 		args = append(args, "-c", "model_reasoning_effort="+strconv.Quote(run.Effort))
 	}
+	// Пустая скорость («Из профиля» без значения в профиле) передаётся как явная обычная:
+	// иначе codex exec наследует service_tier из личного config.toml пользователя, и этап
+	// без ведома человека уходит на платный Ultrafast либо получает предупреждение
+	// о неподдерживаемой модели в stderr. Поведение этапа не зависит от config.toml.
+	// Ветка общая для обычного и restricted запуска, поэтому shared-профиль получает то же.
 	switch run.Speed {
-	case "":
-	case "standard":
+	case "", "standard":
 		args = append(args, "-c", "service_tier="+strconv.Quote("default"))
 	case "fast":
 		args = append(args, "-c", "service_tier="+strconv.Quote("priority"))

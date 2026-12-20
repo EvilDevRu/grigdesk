@@ -990,6 +990,59 @@ test('SPEED-CODEX-LEGACY: отсутствие chatSpeedMode оставляет 
   assert.equal(Object.hasOwn(turns[0].message.params, 'serviceTierForTurn'), false);
 });
 
+test('SPEED-CODEX-SESSION-TIER: базовая скорость сессии видна в ленте первого хода', async (t) => {
+  const f = await fixture(t);
+  const source = await readFile(f.bin, 'utf8');
+
+  // Codex отдаёт serviceTier сессии в ответе thread/start: он унаследован из config.toml.
+  // onTurn закрывает каждый ход, чтобы живая сессия приняла два send в одном процессе.
+  await writeFile(f.bin, source.replace('if (isMain) runFixture();', `
+if (isMain) runFixture({
+  effectiveSettings: { serviceTier: 'ultrafast' },
+  onTurn({ send, activeTurn, threadId }) {
+    send({ method: 'item/completed', params: {
+      threadId, turnId: activeTurn.id,
+      item: { type: 'agentMessage', id: 'answer-' + activeTurn.id,
+        phase: 'final_answer', text: 'Готово' },
+    } });
+    send({ method: 'turn/completed', params: {
+      threadId, turn: { ...activeTurn, status: 'completed', items: [], error: null },
+    } });
+  },
+});`));
+
+  const notes = (result) => result.steps
+    .filter((step) => step.k === 'note' && /скорость сессии Codex/iu.test(step.text))
+    .map((step) => ({ level: step.level ?? 'info', text: step.text }));
+
+  const explicit = await codex.run(runOptions(f, { providerSettings: { chatSpeedMode: 'standard' } }));
+
+  assert.deepEqual(notes(explicit), [{
+    level: 'info',
+    text: 'Базовая скорость сессии Codex — Ultrafast (config.toml или сохранена в thread); '
+      + 'ход идёт с выбранной в чате скоростью Обычная.',
+  }]);
+
+  const matching = await codex.run(runOptions(f, { providerSettings: { chatSpeedMode: 'ultrafast' } }));
+
+  assert.deepEqual(notes(matching), []);
+
+  const session = codex.session.open(runOptions(f));
+
+  t.after(() => session.close());
+
+  const first = await session.send({ message: 'первый' });
+  const second = await session.send({ message: 'второй' });
+
+  // Наследование предупреждает один раз за сессию, а не на каждом ходу.
+  assert.deepEqual(notes(first), [{
+    level: 'warn',
+    text: 'Скорость сессии Codex — Ultrafast: унаследована из config.toml или сохранена в thread, '
+      + 'чат её не выбирал. Выберите скорость чата, чтобы управлять ею явно.',
+  }]);
+  assert.deepEqual(notes(second), []);
+});
+
 
 test('SPEED-CODEX-PERSISTENT: предупреждение об Ultrafast при открытии и возобновлении чата',
   { timeout: 10_000 }, async (t) => {

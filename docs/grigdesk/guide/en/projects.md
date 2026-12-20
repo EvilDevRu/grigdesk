@@ -73,6 +73,8 @@ read without executing Bash.
 For Codex and Claude, the Models group can set speed for the project and a configured role.
 Profile keys that can refer to multiple role and runner pairs are read-only.
 Inherit clears the value at that level. Standard explicitly disables acceleration.
+When a Codex speed is set neither on the node nor in the profile, the stage runs at standard speed
+and does not inherit `service_tier` from config.toml.
 Fast and Ultrafast can increase limit or credit usage. The factory checks availability for
 the selected model before launch. Changes take effect the next time the profile is read.
 

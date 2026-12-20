@@ -77,6 +77,47 @@ const CODEX_SERVICE_TIER_BY_SPEED: Readonly<Record<ChatSpeed, string>> = {
   ultrafast: 'ultrafast',
 };
 
+// Человекочитаемые имена native id скорости Codex для заметок ленты.
+const CODEX_SPEED_LABEL_BY_TIER: Readonly<Record<string, string>> = {
+  default: 'Обычная',
+  priority: 'Fast',
+  ultrafast: 'Ultrafast',
+};
+
+/**
+ * Заметка о расхождении базовой скорости сессии Codex с тем, что выбрал чат.
+ * Codex возвращает serviceTier в ответе thread/start и thread/resume: значение приходит
+ * из config.toml пользователя или сохранено в thread прежним запуском. Чат управляет
+ * только serviceTierForTurn, поэтому унаследованное ускорение без заметки остаётся
+ * невидимым и может тихо тратить лимиты Fast/Ultrafast. Без расхождения возвращается null.
+ */
+export function codexSessionSpeedNote(sessionTier: unknown, turnTier: string | undefined): ChatStep | null {
+  if (typeof sessionTier !== 'string' || !sessionTier) {
+    return null;
+  }
+
+  const label = CODEX_SPEED_LABEL_BY_TIER[sessionTier] ?? sessionTier;
+
+  if (!turnTier) {
+    return sessionTier === 'default' ? null : {
+      k: 'note',
+      level: 'warn',
+      text: `Скорость сессии Codex — ${label}: унаследована из config.toml или сохранена в thread, `
+        + 'чат её не выбирал. Выберите скорость чата, чтобы управлять ею явно.',
+    };
+  }
+
+  if (sessionTier === 'default' || sessionTier === turnTier) {
+    return null;
+  }
+
+  return {
+    k: 'note',
+    text: `Базовая скорость сессии Codex — ${label} (config.toml или сохранена в thread); `
+      + `ход идёт с выбранной в чате скоростью ${CODEX_SPEED_LABEL_BY_TIER[turnTier] ?? turnTier}.`,
+  };
+}
+
 // Серверный config в объёме, который читает исполнитель. Полная его форма
 // объявлена в config.ts; адаптер получает его целиком.
 type CodexConfig = {
@@ -1429,6 +1470,8 @@ export function openCodexSession({
   let exitReason = '';
   let turn: CodexTurn | null = null;
   let turnsStarted = 0;
+  // Базовая скорость открытой сессии: заметка о ней уходит в ленту первого хода.
+  let sessionSpeedNote: ChatStep | null = null;
   const elicitationControllers = new Map<string, {
     controller: AbortController;
     current: CodexTurn;
@@ -2591,6 +2634,7 @@ export function openCodexSession({
         model?: unknown;
         approvalPolicy?: unknown;
         approvalsReviewer?: unknown;
+        serviceTier?: unknown;
         sandbox?: { type?: unknown };
       } | null;
 
@@ -2610,6 +2654,7 @@ export function openCodexSession({
     }
 
     assertEffectiveProfile(opened);
+    sessionSpeedNote = codexSessionSpeedNote(opened?.serviceTier, serviceTierForTurn);
 
     if (namedWorkspaceProfile && workspaceProfile) {
       assertCodexWorkspaceProfile(opened,
@@ -2777,6 +2822,13 @@ export function openCodexSession({
         current.stepSink.emitAll(current.normalizeStep({
           type: 'thread.started', thread_id: threadId, model: actualModel,
         }));
+
+        // Базовая скорость известна с открытия сессии: заметка показывается один раз
+        // в первом ходе и не повторяется на каждом turn/start.
+        if (sessionSpeedNote) {
+          current.stepSink.emit(sessionSpeedNote);
+          sessionSpeedNote = null;
+        }
 
         const started = await request('turn/start', {
           threadId,

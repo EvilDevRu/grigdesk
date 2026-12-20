@@ -12,7 +12,14 @@ export interface SettingsStdioProbe {
   request(
     message: unknown,
     matches: (response: Record<string, unknown>) => boolean,
+    signal?: AbortSignal,
   ): Promise<Record<string, unknown>>;
+}
+
+interface PendingRequest {
+  matches: (value: Record<string, unknown>) => boolean;
+  resolve(value: Record<string, unknown>): void;
+  reject(error: Error): void;
 }
 
 /**
@@ -41,7 +48,7 @@ export async function readSettingsCliVersion(bin: string, signal: AbortSignal): 
  * Вывод и запросы ограничены независимо от того, завершился ли initialize.
  */
 async function stopProbe(child: ChildProcessWithoutNullStreams): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) {
     return;
   }
 
@@ -82,11 +89,7 @@ export async function withSettingsStdioProbe<T>(
   let buffer = '';
   let bytes = 0;
   let failed: Error | undefined;
-  const pending = new Set<{
-    matches: (value: Record<string, unknown>) => boolean;
-    resolve(value: Record<string, unknown>): void;
-    reject(error: Error): void;
-  }>();
+  const pending = new Set<PendingRequest>();
   const fail = () => {
     failed = new Error('Probe настроек завершился без корректного ответа');
 
@@ -104,6 +107,7 @@ export async function withSettingsStdioProbe<T>(
   options.signal.addEventListener('abort', abort, { once: true });
   child.once('error', fail);
   child.once('exit', fail);
+  child.stdin.on('error', fail);
   child.stdout.on('data', (chunk: Buffer) => {
     bytes += chunk.byteLength;
     buffer += chunk.toString();
@@ -163,23 +167,35 @@ export async function withSettingsStdioProbe<T>(
   try {
     return await work({
       send,
-      request(message, matches) {
-        return new Promise((resolve, reject) => {
-          const request = {
-            matches,
-            resolve,
-            reject,
-          };
+      /**
+       * Отмена отдельного запроса удаляет его из очереди ответов.
+       * Остальные RPC и жизненный цикл app-server принадлежат probe.
+       */
+      async request(message, matches, signal) {
+        signal?.throwIfAborted();
 
-          pending.add(request);
+        let request: PendingRequest | undefined;
+        const cancel = () => request?.reject(new Error('Запрос настроек отменён'));
 
-          try {
+        try {
+          return await new Promise<Record<string, unknown>>((resolve, reject) => {
+            request = {
+              matches,
+              resolve,
+              reject,
+            };
+
+            pending.add(request);
+            signal?.addEventListener('abort', cancel, { once: true });
             send(message);
-          } catch (error) {
+          });
+        } finally {
+          signal?.removeEventListener('abort', cancel);
+
+          if (request) {
             pending.delete(request);
-            reject(error);
           }
-        });
+        }
       },
     });
   } finally {

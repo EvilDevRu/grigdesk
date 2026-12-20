@@ -44,8 +44,10 @@ func TestCodexSharedStand(t *testing.T) {
 	if err != nil || out.Terminal.Result != "done" {
 		t.Fatalf("ограниченный stand: outcome=%+v, error=%v", out, err)
 	}
+	// Пустая скорость restricted-этапа также получает явную обычную, а не config.toml.
 	args := checkFixtureFile(t, binary+".calls", "--ignore-user-config\n", "--strict-config\n",
-		`approval_policy="never"`, `network = { enabled = false }`, `"`+broker+`" = "read"`,
+		`service_tier="default"`, `approval_policy="never"`, `network = { enabled = false }`,
+		`"`+broker+`" = "read"`,
 		`projects={"`+run.Worktree+`"={trust_level="untrusted"}}`,
 		`".git" = "read"`, `".codex" = "read"`, "hooks.PreToolUse")
 	for _, forbidden := range []string{
@@ -351,11 +353,12 @@ func TestCodexBrowserRequest(t *testing.T) {
 }
 
 // TestCodexFactorySpeedArgs проверяет нативный tier для каждого режима.
-// Наследование оставляет прежний argv.
+// Пустая скорость («Из профиля» без значения в профиле) передаётся как явная обычная:
+// этап не наследует service_tier из личного config.toml Codex, как и restricted stand.
 func TestCodexFactorySpeedArgs(t *testing.T) {
 	for speed, expected := range map[string]string{
-		"": "", "standard": `service_tier="default"`, "fast": `service_tier="priority"`,
-		"ultrafast": `service_tier="ultrafast"`,
+		"": `service_tier="default"`, "standard": `service_tier="default"`,
+		"fast": `service_tier="priority"`, "ultrafast": `service_tier="ultrafast"`,
 	} {
 		dir := t.TempDir()
 		args, _, err := codexArgs(Run{Dir: dir, Worktree: dir, Speed: speed},
@@ -366,12 +369,6 @@ func TestCodexFactorySpeedArgs(t *testing.T) {
 		found := slices.IndexFunc(args, func(arg string) bool {
 			return strings.HasPrefix(arg, "service_tier=")
 		})
-		if expected == "" {
-			if found >= 0 {
-				t.Fatalf("наследование добавило tier: %v", args)
-			}
-			continue
-		}
 		if found <= 0 || args[found-1] != "-c" || args[found] != expected {
 			t.Fatalf("%q: нет отдельного native параметра %s: %v", speed, expected, args)
 		}
