@@ -31,6 +31,8 @@ Verify the home machine: console and window share its job list, including first 
 Enter a name, SSH address, username and password/key file.
 Verify the SSH fingerprint against a trusted source, review Ubuntu/Debian x64 with systemd checks and confirm changes.
 The VPS needs neither Docker nor Node.
+If the wizard cannot retrieve the fingerprint, check the SSH address and whether the VPS
+is reachable, then retry the check in the same job.
 
 `grigdesk-ctl relay status` reports connection states for configured relays.
 For manual installation, expand **Configure relay** on the **Server access** page,

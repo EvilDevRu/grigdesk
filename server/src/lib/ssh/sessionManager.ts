@@ -272,6 +272,10 @@ export function createSshSessionManager(
     emit('lost', session, { reason });
   }
 
+  /**
+   * Публикует только действующую сессию с открытым терминалом. Если SSH закрылся
+   * при запуске оболочки, транспорт освобождается до публикации сессии.
+   */
   async function open(
     { connection, password, hostVerifier }: OpenSessionRequest,
   ): Promise<PublicSshSession> {
@@ -282,7 +286,21 @@ export function createSshSessionManager(
     } finally {
       secret.fill(0);
     }
-    const shell = await transport.shell({ term: 'xterm-256color' });
+
+    let shell: SshChannel;
+
+    try {
+      shell = await transport.shell({ term: 'xterm-256color' });
+
+      if (transport.closed) {
+        throw new SshFailure('session_lost', 'SSH-сессия потеряна при открытии терминала');
+      }
+    } catch (error) {
+      transport.close();
+
+      throw error;
+    }
+
     const session: LiveSession = {
       id: randomUUID(),
       connection: structuredClone(connection),

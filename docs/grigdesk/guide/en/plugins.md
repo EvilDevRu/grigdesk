@@ -54,6 +54,9 @@ A robot icon next to a server means at least one of its live sessions is availab
 to agents. In the session picker and on terminal tabs, the icon marks the specific
 session with agent access enabled.
 
+If the fingerprint check or SSH connection fails, check the address and whether the server
+is reachable, then try signing in again. Other GrigDesk sections remain available.
+
 If the terminal channel drops while the session is live, choose Restore terminal.
 If the session has ended, choose Reconnect or select another tab. Session files uses
 the open directory for uploads and downloads. To read an agent request in SSH, select
