@@ -55,8 +55,17 @@ const compileChatsView = () => compileVue(CHATS_VIEW_PATH, {
   },
 });
 
+// Проверка раскладки не должна запускать таймер переподключения SSE после размонтирования.
+const sseStub = `
+  import { ref } from 'vue';
+  export const useSse = () => ({ connected: ref(true) });
+  export const sseSubscribe = () => () => {};
+`;
+
 const compileChatList = () => compileVue(CHAT_LIST_PATH, {
   stubs: {
+    './useSse.ts': sseStub,
+    '../../composables/useSse.ts': sseStub,
     '../../actions/projects/index.ts': `
       export const useProjectsStore = () => ({
         items: [], loaded: false, loading: false, error: '', deletedIds: new Set(),
@@ -146,6 +155,9 @@ async function mountChats(t, browser, { storedWidth, activeId = '', wide = true,
     actions: {
       ensure() {},
       loadConveyor() {},
+      session(id) {
+        return this.openedChatIds.includes(id) ? { id } : null;
+      },
       consumeReveal() {
         this.revealRequest = '';
       },
@@ -308,29 +320,10 @@ test('строка чата: чип модели красится цветом �
       },
     },
   });
-  // R1: новый потребитель сна остаётся внутри тестовой сети. Источник не открывается,
-  // поэтому общий useSse не заводит таймеров переподключения или проверки устойчивости.
-  const previousSource = Object.getOwnPropertyDescriptor(globalThis, 'EventSource');
-
-  Object.defineProperty(globalThis, 'EventSource', {
-    configurable: true,
-    value: class {
-      addEventListener() {}
-
-      close() {}
-    },
-  });
   t.mock.method(api, 'get', async (url) => {
     assert.equal(url, '/api/chat/sessions');
 
     return { sessions: [] };
-  });
-  t.after(() => {
-    if (previousSource) {
-      Object.defineProperty(globalThis, 'EventSource', previousSource);
-    } else {
-      delete globalThis.EventSource;
-    }
   });
 
   const ChatList = await compileChatList();
