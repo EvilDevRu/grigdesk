@@ -29,6 +29,9 @@ QtObject {
     readonly property int editorGutter: 64
     readonly property int menuItem: 44
     readonly property int bar: touch ? 48 : 41
+    readonly property int resourceButton: 132
+    readonly property int resourceTrack: 46
+    readonly property int resourcePanel: 364
     readonly property int phoneBar: 60
     readonly property int border: 1
     readonly property int emphasis: 2

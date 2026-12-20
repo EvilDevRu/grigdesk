@@ -264,6 +264,88 @@ private slots:
     }
 
     /**
+     * Нажатие по самой шкале и по компактному значку должно открывать одну панель.
+     * Закрытие не уводит из разговора и возвращает фокус в заголовок.
+     */
+    void resources() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        auto *button = item("resources");
+        QVERIFY(button && item("resourceCpu") && item("resourceRam"));
+        QTRY_COMPARE(item("resourceCpu")->property("text").toString(), "24%");
+        QTRY_COMPARE(item("resourceRam")->property("text").toString(), "61%");
+        QVERIFY(!button->property("compact").toBool());
+        snapshot("resources", "mainBar");
+
+        const auto chat = window->property("chatId");
+        click("resources");
+        QTRY_VERIFY(window->property("dialogOpen").toBool());
+        QTRY_VERIFY(item("detailMemory") && item("detailMemory")->isVisible());
+        QCOMPARE(item("detailProcessor")->property("text").toString(), QStringLiteral("16 потоков · 54 °C"));
+        QCOMPARE(item("detailMemory")->property("text").toString(), QStringLiteral("19,5 из 32 ГБ"));
+        QCOMPARE(item("resourceAvailable")->property("reading").toString(), QStringLiteral("12,5 ГБ"));
+        QCOMPARE(item("resourceSwap")->property("reading").toString(), QStringLiteral("0,6 из 8 ГБ"));
+        snapshot("resources-open", "resourceContent");
+
+        for (const int width : {900, 630, 390, 320}) {
+            window->resize(width, 340);
+            QTRY_COMPARE(item("mainBar")->width(), width);
+            auto *panel = item("resourceContent");
+            QVERIFY(panel && panel->isVisible());
+            const auto rect = panel->mapRectToScene(panel->boundingRect());
+            QVERIFY(rect.left() >= 0 && rect.right() <= width);
+            QVERIFY(rect.top() > item("mainBar")->height() && rect.bottom() <= window->height());
+            const auto right = button->mapToScene({button->width(), 0}).x();
+            QVERIFY(right <= item("connectionStatus")->mapToScene({}).x());
+            QTRY_VERIFY(!item("detailProcessor")->property("truncated").toBool());
+            QTRY_VERIFY(!item("detailMemory")->property("truncated").toBool());
+        }
+        snapshot("resources-small");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(button->hasActiveFocus());
+        QVERIFY(item("resourcePulse")->isVisible());
+        QVERIFY(!item("resourceCpu")->isVisible());
+        click("resources");
+        QTRY_VERIFY(window->property("dialogOpen").toBool());
+        click("closeResources");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        click("resources");
+        QTRY_VERIFY(window->property("dialogOpen").toBool());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(2, 200));
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(window->property("chatId"), chat);
+
+        // При одновременной работе агента, БД и редактора панель не должна
+        // забирать клики у настроек, сворачивания и закрытия окна.
+        auto *jobs = window->property("operations").value<QObject *>();
+        auto *nav = item("mainBar")->property("nav").value<QObject *>();
+        QVariantList active;
+        for (const auto *name : {"chat", "shield", "code"}) {
+            active.append(QVariantMap{
+                {"symbol", name},
+                {"label", "Фоновая операция"},
+                {"description", "Фоновая операция"}
+            });
+        }
+        QVERIFY(nav && nav->setProperty("error", "offline"));
+        QVERIFY(jobs && jobs->setProperty("active", active));
+        QTRY_VERIFY(item("operation-code") && item("operation-code")->isVisible());
+        for (const int width : {320, 390, 630, 860, 1100}) {
+            window->resize(width, 420);
+            QTRY_COMPARE(item("mainBar")->width(), width);
+            auto *settings = item("settings");
+            auto *controls = item("windowControls");
+            QTRY_VERIFY(settings->mapToScene({settings->width(), 0}).x() <= controls->mapToScene({}).x());
+            QVERIFY(button->width() >= 24);
+        }
+    }
+
+    /**
      * Предпросмотр действует одновременно на оба окна. Отмена сохраняет прежний
      * вид, подтверждённая настройка остаётся при следующем запуске.
      */

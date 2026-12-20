@@ -21,6 +21,7 @@ QtObject {
     readonly property int panelTitle: 18
     readonly property int pageTitle: 20
     readonly property int dialogTitle: 21
+    readonly property int resourceValue: 24
     readonly property real initialsRatio: 0.43
     readonly property real tracking: 0.75
     readonly property real reading: 1.24

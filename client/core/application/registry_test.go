@@ -89,7 +89,8 @@ func TestRegister(t *testing.T) {
 	if len(page.Rows) != 1 || page.Rows[0] != 42 || client.handlers["reports"] != nil {
 		t.Fatal(page)
 	}
-	for _, id := range []string{"catalog", "terminal", "tools", "navigation", "panel", "reports", ""} {
+	reserved := []string{"catalog", "terminal", "tools", "navigation", "panel", "resources", "reports", ""}
+	for _, id := range reserved {
 		t.Run(id, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {
@@ -107,6 +108,8 @@ func TestDispatch(t *testing.T) {
 	for _, test := range []struct{ raw, want string }{
 		{`{"module":"board","kind":"catalog"}`, `"name":"Discript CRM"`},
 		{`{"module":"sandboxes","kind":"list"}`, `"task":"12","profile":"atlas"`},
+		{`{"module":"resources","kind":"poll"}`, `"ramPercent":61`},
+		{`{"module":"resources","kind":"write"}`, `"error":"invalid"`},
 		{`{"module":"board","kind":1}`, `"error":"invalid"`},
 		{`{"kind":"list"}`, `"error":"invalid"`},
 		{`{"module":"board"`, `"error":"invalid"`},
