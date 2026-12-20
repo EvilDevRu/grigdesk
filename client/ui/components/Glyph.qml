@@ -4,6 +4,7 @@ import "../theme"
 Item {
     id: icon
     property string name: ""
+    property bool filled: false
     property color ink: Skin.colors.soft
     property int size: Skin.sizes.icon
     property int rasterSize: size * 3
@@ -12,7 +13,8 @@ Item {
     property real strokeWidth: name === "more" ? Skin.sizes.strongStroke : Skin.sizes.stroke
 
     readonly property string paint: strokeWidth
-        ? 'fill="none" stroke="' + ink + '" stroke-width="' + strokeWidth + '"'
+        ? 'fill="' + (filled ? ink : "none") + '" stroke="' + ink
+            + '" stroke-width="' + strokeWidth + '"'
         : 'fill="' + ink + '" fill-rule="evenodd"'
     readonly property bool ready: picture.status === Image.Ready
 

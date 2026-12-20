@@ -20,3 +20,9 @@ func OpenEvents(context.Context, int) (io.ReadCloser, string) {
 func Request(context.Context, int, string, string, []byte, string) ([]byte, string) {
 	return nil, "unavailable"
 }
+
+// В автономном клиенте нет сетевого разрешения. Дополнительные параметры
+// запроса доски не должны открывать отдельный путь к локальному серверу.
+func Exchange(context.Context, int, string, string, []byte, Options) ([]byte, string) {
+	return nil, "unavailable"
+}

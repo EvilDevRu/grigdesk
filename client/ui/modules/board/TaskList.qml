@@ -1,0 +1,78 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "../../components"
+import "../../theme"
+
+ColumnLayout {
+    id: table
+    required property var board
+    readonly property bool compact: width < Skin.limits.boardTable
+    readonly property alias list: tasks
+    readonly property int inset: compact ? Skin.space.md : Skin.space.lg
+    spacing: 0
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: table.inset + Skin.sizes.button + Skin.space.md
+        Layout.rightMargin: table.inset + Skin.space.xs
+        Layout.preferredHeight: Skin.sizes.panelGroup
+        visible: !table.compact
+        spacing: 0
+        Caption {
+            Layout.fillWidth: true
+            text: table.board.labels.task
+            font.pixelSize: Skin.text.caption
+            color: Skin.colors.muted
+        }
+        Caption {
+            Layout.preferredWidth: Skin.sizes.taskStatus
+            text: table.board.labels.boardStatus
+            font.pixelSize: Skin.text.caption
+            color: Skin.colors.muted
+        }
+        Caption {
+            Layout.preferredWidth: Skin.sizes.taskDue
+            text: table.board.labels.boardDeadline
+            font.pixelSize: Skin.text.caption
+            color: Skin.colors.muted
+        }
+        Caption {
+            Layout.preferredWidth: Skin.sizes.taskPerson
+            text: table.board.labels.boardShortPerson
+            font.pixelSize: Skin.text.caption
+            horizontalAlignment: Text.AlignHCenter
+            color: Skin.colors.muted
+        }
+    }
+    Separator {
+        visible: !table.compact
+        Layout.fillWidth: true
+        Layout.leftMargin: table.inset
+        Layout.rightMargin: table.inset
+    }
+    ListView {
+        id: tasks
+        objectName: "section-list"
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.leftMargin: table.inset
+        Layout.rightMargin: table.inset
+        model: table.board.view.rows
+        clip: true
+        currentIndex: -1
+        cacheBuffer: 0
+        boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+        delegate: TaskRow {
+            required property var modelData
+            required property int index
+            objectName: "section-row-" + index
+            width: tasks.width
+            board: table.board
+            compact: table.compact
+            task: modelData
+        }
+    }
+}

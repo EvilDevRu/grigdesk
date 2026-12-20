@@ -155,12 +155,6 @@
       "project": "North"
     }
   ],
-  "shelf": [
-    {
-      "title": "План выпуска",
-      "taskId": "24"
-    }
-  ],
   "ssh": [
     {
       "label": "Atlas",

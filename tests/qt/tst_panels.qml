@@ -3,22 +3,37 @@ import QtQuick
 import QtTest
 import "../../client/ui/state" as State
 import "../../client/ui/shell" as Shell
+import "../../client/ui/modules/board" as Board
 
 Item {
     id: screen
     width: 800
     height: 480
 
-    QtObject {
-        id: channel
+    component Channel: QtObject {
         property var last: null
         signal received(var page)
+        signal requested(var query)
         function reset() {
             last = null
         }
         function fetch(request) {
             last = request
+            requested(request)
         }
+    }
+    Channel { id: channel }
+    Channel { id: branch }
+    Channel { id: second }
+    Channel { id: detail }
+    Channel { id: extra }
+    Channel { id: groups }
+    Channel { id: write }
+    State.Operations { id: jobs }
+    Board.BoardWriter {
+        id: writer
+        registry: jobs
+        reader: write
     }
     State.AppEvents { id: bus }
     State.Catalog {
@@ -42,26 +57,28 @@ Item {
             {id: "sandboxes", view: "sandboxes/SandboxesPage.qml"}
         ]
         desk: QtObject {
-            readonly property var labels: ({
+            readonly property var labels: new Proxy({
                 clear: "x", reload: "refresh", close: "close", searchRows: "search",
                 detach: "detach", expandDock: "expand",
                 noRows: "empty", copy: "copy", loading: "loading", project: "project",
                 noMatch: "none", board: "board", sandboxes: "sandboxes"
-            })
+            }, {get: (values, key) => values[key] || String(key)})
+            readonly property bool dialogOpen: !!panel.dialog
+            readonly property var boardWriter: writer
             readonly property var appearance: ({
                 leftOrder: [], rightOrder: [], leftHidden: [], rightHidden: []
             })
-            readonly property var readers: ({section: channel, navigation: menuChannel})
+            readonly property var readers: ({
+                section: channel, navigation: menuChannel, boardFirst: branch, boardSecond: second,
+                boardWatch: menuChannel, boardDetail: detail, boardExtra: extra, boardGroups: groups
+            })
             readonly property var catalog: directory
             readonly property int logicalWidth: screen.width
             readonly property bool localMode: false
             readonly property bool focusMode: false
         }
     }
-    QtObject {
-        id: menuChannel
-        signal received(var page)
-    }
+    Channel { id: menuChannel }
     Shell.SectionHost {
         id: panel
         anchors.fill: parent
@@ -73,36 +90,401 @@ Item {
     TestCase {
         name: "SectionHost"
         when: windowShown
+        SignalSpy {
+            id: writes
+            target: write
+            signalName: "requested"
+        }
 
         /**
-         * Ответ приходит после создания представления. Сначала возвращаемся
-         * к длинному списку, затем проверяем укороченную выдачу и новый порт.
+         * Ответ приходит после создания представления. Сначала отдаём адрес
+         * одной доски, затем её задачи с подтверждённым владельцем.
+         */
+        function deliver(rows) {
+            compare(channel.last.kind, "catalog")
+            channel.received({rows: [{id: "a", name: "Alpha", generation: 1}]})
+            compare(branch.last.driver, "a")
+            branch.received({source: "a@1", rows, capabilities: {}})
+        }
+
+        function cleanup() {
+            screen.width = 800
+            navigation.home()
+            bus.connectionChanged()
+            detail.reset()
+            write.reset()
+        }
+
+        // Номер и проект намеренно совпадают у всех источников.
+        // По ключу и заголовку можно отличить ответ нужного подключения.
+        function dataFor(owner, kind = "todo") {
+            return {
+                source: owner + "@1", capabilities: {create: true, comments: true, complete: true},
+                personal: {favorites: {revision: 0, ids: {}}},
+                rows: [{id: "7", title: owner + " семь", key: owner + "-123", project: "Каталог",
+                    groupId: "1", status: "Open", kind, roles: ["mine", "observer"], responsible: "Алёна",
+                    created: "", deadline: "", timerKnown: true, elapsed: 0}]
+            }
+        }
+
+        // Для трёх подключений у страницы есть две очереди. Третья доска
+        // получает освободившийся канал, даже если первая ещё загружается.
+        function drivers(generation = 1) {
+            channel.received({rows: [
+                {id: "a", name: "Alpha", generation},
+                {id: "b", name: "Beta", generation: 1},
+                {id: "c", name: "Gamma", generation: 1}
+            ], default: "a"})
+        }
+
+        /**
+         * Сбой одной ветки не должен уничтожить вторую или сменить владельца
+         * карточки с тем же номером. Повтор загружает только выбранный источник.
+         */
+        function test_branches() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const page = findChild(panel, "boardPage")
+            const view = page.view
+            drivers()
+            compare(branch.last.driver, "a")
+            compare(second.last.driver, "b")
+            second.received(dataFor("b", "declined"))
+            compare(view.rows.length, 1)
+            compare(second.last.driver, "c")
+            second.received({error: "offline"})
+            branch.received(dataFor("a"))
+            compare(view.rows.length, 2)
+            compare(view.columns.length, 5)
+            compare(view.counts.observer, 2)
+            verify(view.canFilterFavorites)
+            verify(!view.canFilterFresh)
+            view.fresh = true
+            verify(view.canFilterFresh)
+            view.fresh = false
+            compare(view.choices.length, 3)
+            verify(view.choices[1].id !== view.choices[2].id)
+            view.search = "алена #7 a-123"
+            compare(view.rows.length, 1)
+            compare(view.rows[0].driver.id, "a")
+            page.openTask(view.rows[0])
+            compare(detail.last.source, "a@1")
+            detail.received({task: dataFor("a").rows[0], capabilities: {complete: true}})
+            verify(page.writable(view.selected))
+            page.feed.retry("a")
+            compare(branch.last.driver, "a")
+            branch.received({error: "offline"})
+            compare(view.selected.uid, "a@1:7")
+            verify(!page.writable(view.selected))
+            verify(!page.act(view.selected, "complete"))
+            compare(write.last, null)
+            view.search = ""
+            compare(view.rows.length, 2)
+            verify(page.writable(view.rows[1]))
+            page.feed.refresh()
+            drivers(2)
+            compare(view.selected, null)
+            compare(view.rows.length, 1)
+            branch.received({error: "offline"})
+            second.received(dataFor("b"))
+            branch.received({error: "offline"})
+            compare(view.rows.length, 1)
+            compare(view.rows[0].driver.id, "b")
+            view.toggleSource("b")
+            compare(view.rows.length, 0)
+            view.toggleSource("c")
+            view.toggleSource("a")
+            compare(view.selection.length, 0)
+            compare(view.rows.length, 0)
+        }
+
+        /**
+         * Запись переживает уход со страницы. Очередь не принимает повтор,
+         * а вернувшийся раздел запрашивает актуальный снимок по её завершении.
+         */
+        function test_writeAndLeave() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            channel.received({rows: [{id: "a", name: "Alpha", generation: 1}]})
+            branch.received(dataFor("a"))
+            const page = findChild(panel, "boardPage")
+            const row = page.view.rows[0]
+            verify(page.act(row, "favorite", {value: true}))
+            verify(!page.act(row, "favorite", {value: false}))
+            compare(write.last.source, "a@1")
+            verify(jobs.busy)
+            navigation.section = "sandboxes"
+            verify(jobs.busy)
+            navigation.section = "board"
+            compare(channel.last, null)
+            write.received({personal: {favorites: {revision: 2, ids: {"7": true}}}})
+            verify(!jobs.busy)
+            compare(channel.last.kind, "catalog")
+            channel.received({rows: []})
+            const resumed = findChild(panel, "boardPage")
+            compare(resumed.view.rows.length, 0)
+            compare(resumed.feed.error, "")
+        }
+
+        /**
+         * Звезда внутри делегата списка должна отправить одну команду
+         * правильной доске. Сама карточка при этом не открывается.
+         */
+        function test_starInDelegate() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const page = findChild(panel, "boardPage")
+
+            drivers()
+            branch.received(dataFor("a"))
+            branch.received(dataFor("c"))
+            second.received(dataFor("b"))
+
+            tryVerify(() => !!findChild(panel, "board-star-b-7")?.visible)
+            const button = findChild(panel, "board-star-b-7")
+            verify(button.enabled, "Звезда в строке недоступна")
+            mouseClick(button)
+            compare(write.last?.kind, "favorite")
+            compare(write.last.source, "b@1")
+            compare(page.view.selected, null)
+            write.received({personal: {favorites: {revision: 2, ids: {"7": true}}}})
+
+            verify(page.view.rows[1].favorite)
+            verify(!page.view.rows[0].favorite)
+            verify(!page.view.rows[2].favorite)
+        }
+
+        /**
+         * Ответ об отправке приходит уже в соседнем разделе. Возвращаемся
+         * к тому же номеру, чтобы проверить отсутствие повторной отправки.
+         */
+        function test_commentDraft() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            deliver(dataFor("a").rows)
+            const page = findChild(panel, "boardPage")
+            const row = page.view.rows[0]
+            page.drafts.set(row.uid, "reply")
+            verify(page.act(row, "comment", {text: "reply"}))
+            navigation.section = "sandboxes"
+            write.received({error: "boardUnconfirmed"})
+
+            navigation.section = "board"
+            deliver(dataFor("a").rows)
+            const resumed = findChild(panel, "boardPage")
+            compare(resumed.drafts.get("a@1:7"), "reply")
+            verify(resumed.act(resumed.view.rows[0], "comment", {text: "reply"}))
+            navigation.home()
+            write.received({changed: true})
+
+            navigation.section = "board"
+            deliver(dataFor("a").rows)
+            verify(!findChild(panel, "boardPage").drafts.has("a@1:7"))
+        }
+
+        // Если результат отметки неизвестен, перечитываем ветку и карточку.
+        // Даже со старой личной ревизией карточка не отправляет отметку снова.
+        function test_seenUnconfirmed() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const data = dataFor("a")
+            data.personal.seen = {revision: 0, ids: {}}
+            channel.received({rows: [{id: "a", name: "Alpha", generation: 1}]})
+            branch.received(data)
+            const page = findChild(panel, "boardPage")
+            writes.clear()
+            page.openTask(page.view.rows[0])
+            compare(detail.last.kind, "detail")
+            detail.received({task: data.rows[0], capabilities: data.capabilities})
+            compare(writes.count, 1)
+            compare(write.last.kind, "seen")
+
+            branch.reset()
+            detail.reset()
+            write.received({error: "boardUnconfirmed"})
+            compare(page.failure, page.labels.boardUnconfirmed)
+            compare(branch.last.driver, "a")
+            branch.received(data)
+            compare(detail.last.kind, "detail")
+            verify(page.view.selected.fresh)
+            detail.received({task: data.rows[0], capabilities: data.capabilities})
+            compare(writes.count, 1)
+            verify(!writer.running)
+        }
+
+        // Обсуждение и оценка используют один редактор. Подтверждение записи
+        // очищает его и черновик, даже если пользователь уже смотрит оценку.
+        function test_commentConfirmedOnAssessment() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const data = dataFor("a")
+            channel.received({rows: [{id: "a", name: "Alpha", generation: 1}]})
+            branch.received(data)
+            const page = findChild(panel, "boardPage")
+            const row = page.view.rows[0]
+            page.openTask(row)
+            detail.received({task: data.rows[0], capabilities: data.capabilities})
+
+            mouseClick(findChild(panel, "board-tab-comments"))
+            compare(extra.last.kind, "comments")
+            extra.received({rows: []})
+            const editor = findChild(panel, "board-comment-text")
+            const send = findChild(panel, "board-send-comment")
+            editor.text = "Ответ"
+            verify(send.enabled)
+            mouseClick(send)
+            compare(write.last.kind, "comment")
+            mouseClick(findChild(panel, "board-tab-analysis"))
+            compare(extra.last.kind, "analysis")
+            write.received({changed: true})
+            branch.received(data)
+            detail.received({task: data.rows[0], capabilities: data.capabilities})
+            extra.received({})
+
+            mouseClick(findChild(panel, "board-tab-comments"))
+            compare(extra.last.kind, "comments")
+            extra.received({rows: [{text: "Ответ"}]})
+            compare(editor.text, "")
+            verify(!send.enabled)
+            verify(!page.drafts.has(row.uid))
+        }
+
+        /**
+         * Одинаковые номера проекта при смене учётной записи не означают
+         * тот же фильтр. Нельзя ни выводить внутренний ключ, ни терять строки.
+         */
+        function test_projectChange() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            deliver(dataFor("a").rows)
+            const page = findChild(panel, "boardPage")
+            const view = page.view
+            view.project = view.choices[1].id
+            compare(view.rows.length, 1)
+
+            page.feed.refresh()
+            channel.received({rows: [{id: "a", name: "Alpha", generation: 2}]})
+            const selector = findChild(panel, "board-project")
+            verify(!selector.displayText.includes("a@1"))
+            const changed = dataFor("a")
+            changed.source = "a@2"
+            branch.received(changed)
+            compare(view.project, "")
+            compare(view.rows.length, 1)
+            compare(view.rows[0].uid, "a@2:7")
+        }
+
+        /**
+         * Выбранная колонка телефона не сбрасывается при обновлении данных.
+         * Если исчез последний нестандартный статус, возвращаемся к началу.
+         */
+        function test_phoneRefresh() {
+            failOnWarning(/.*/)
+            screen.width = 392
+            navigation.section = "board"
+            deliver(dataFor("a", "declined").rows)
+            const page = findChild(panel, "boardPage")
+            page.view.kanban = true
+            const columns = findChild(panel, "board-columns")
+            const last = findChild(panel, "board-lane-other")
+            tryCompare(last, "visible", true)
+            mouseClick(last)
+            tryCompare(page.view, "column", "other")
+            tryVerify(() => columns.atXEnd)
+
+            page.feed.refresh(true)
+            deliver(dataFor("a", "declined").rows)
+            waitForRendering(columns)
+            compare(page.view.column, "other")
+            verify(columns.atXEnd)
+
+            page.feed.refresh(true)
+            deliver(dataFor("a", "todo").rows)
+            tryCompare(page.view, "column", "todo")
+            tryVerify(() => columns.atXBeginning)
+
+            page.feed.refresh(true)
+            const rows = dataFor("a", "todo").rows.concat(
+                dataFor("a", "done").rows.map(row => Object.assign({}, row, {id: "8"})))
+            deliver(rows)
+            page.view.status = "done"
+            tryCompare(page.view, "column", "done")
+            tryVerify(() => columns.atXEnd)
+            screen.width = 800
+        }
+
+        // Замена массива задач пересоздаёт карточки. В той же колонке
+        // после фоновой загрузки сохраняется смещение до видимых карточек.
+        function test_kanbanLaneOffset() {
+            failOnWarning(/.*/)
+            navigation.section = "board"
+            const row = dataFor("a").rows[0]
+            const rows = Array.from({length: 30}, (_, i) => Object.assign({}, row, {id: String(i + 1)}))
+            deliver(rows)
+            const page = findChild(panel, "boardPage")
+            page.view.kanban = true
+            const cards = findChild(panel, "board-cards-todo")
+            tryCompare(cards, "count", rows.length)
+            waitForRendering(cards)
+            cards.positionViewAtIndex(12, ListView.Beginning)
+            const offset = cards.contentY - cards.originY
+            verify(offset > 0)
+
+            page.feed.refresh(true)
+            deliver(rows)
+            waitForRendering(cards)
+            fuzzyCompare(cards.contentY - cards.originY, offset, 1)
+        }
+
+        /**
+         * Проверяем отметку на длинном списке, уход и возврат в раздел.
+         * Укороченная выдача и смена порта не наследуют неверное смещение.
          */
         function test_return() {
             failOnWarning(/.*/)
-            const rows = Array.from({length: 80}, (_, i) => ({title: "task " + i, statusLabel: "ok"}))
+            const rows = Array.from({length: 1000}, (_, i) => ({
+                id: String(i + 1),
+                title: "task " + i,
+                status: "ok",
+                roles: ["mine"],
+                kind: "todo",
+                deadline: "",
+                created: "",
+                responsible: "",
+                project: ""
+            }))
+
             navigation.section = "board"
             compare(channel.last.module, "board")
-            channel.received({rows})
+            deliver(rows)
             const list = findChild(panel, "section-list")
-            tryCompare(list, "count", 80)
+            tryCompare(list, "count", rows.length)
             findChild(panel, "section-search").text = "task"
             tryVerify(() => list.contentHeight > list.height + 600)
             list.contentY = list.originY + 520
             tryCompare(list, "contentY", list.originY + 520)
+            const page = findChild(panel, "boardPage")
+            compare(page.view.rows[8].id, "9")
+            verify(page.view.rows[8].driver.rows === undefined)
+            verify(page.view.rows[8].driver.personal === undefined)
+            verify(page.act(page.view.rows[8], "favorite", {value: true}))
+            write.received({personal: {favorites: {revision: 2, ids: {"9": true}}}})
+            tryCompare(list, "contentY", list.originY + 520)
+            compare(page.feed.sources[0].personal.favorites?.ids["9"], true)
+            verify(page.view.rows[8].favorite)
             navigation.section = "sandboxes"
             compare(channel.last.module, "sandboxes")
             compare(findChild(panel, "section-search").text, "")
             navigation.section = "board"
             compare(channel.last.module, "board")
             compare(findChild(panel, "section-search").text, "task")
-            channel.received({rows})
+            deliver(rows)
             const next = findChild(panel, "section-list")
             tryVerify(() => Math.abs(next.contentY - next.originY - 520) < 1)
             navigation.home()
             compare(channel.last, null)
             navigation.section = "board"
-            channel.received({rows: rows.slice(0, 1)})
+            deliver(rows.slice(0, 1))
             const shortList = findChild(panel, "section-list")
             tryCompare(shortList, "count", 1)
             tryCompare(shortList, "contentY", shortList.originY)

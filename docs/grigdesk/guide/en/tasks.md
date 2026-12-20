@@ -100,6 +100,34 @@ Last received data lives only in the current document's memory for the same sess
 Reloading offline cannot restore it. Changing account, machine or credentials, or confirmed
 revocation of access, clears previous server data.
 
+## Board in GrigDesk Qt
+
+Open Board in the [separate Qt client](installation.md#grigdesk-qt-client).
+Try actions in demo mode until the app closes. On Linux, a local connection
+uses the boards enabled on your server.
+
+1. Pick a role. All roles shows each task once. Open More for Co-assignee
+   and Observer. Delegated is also under More on narrow screens.
+2. Select the source icons and choose your boards. The same number on different
+   boards refers to different tasks. Search for a number, key or words.
+   On a computer press Ctrl+F to focus search.
+3. Open Filters to choose a project, status and sort order, or show favorites,
+   new tasks and overdue tasks. Switching between List and Kanban keeps the same
+   selection. On a phone tap a column heading or swipe to change columns.
+4. Select a task. Its details appear on the right or fill a narrow screen.
+   Press Esc or go back to close the task. Use Overview for the timer, checklist
+   and shelf. Open Discussion to comment. Assessment shows triage results.
+   Starting an assessment requires confirmation and can use quota.
+5. To change a status, use a task action and confirm it. Available actions depend
+   on the driver. Kanban groups tasks automatically and keeps the original status
+   labels. Unmapped statuses appear in Other.
+6. Select New task or +. Check the source and select a project if required.
+   Pick the project again after changing the source. Enter a title and select Create.
+
+When a connection drops, the last loaded list remains available with a timestamp.
+Open Sources and retry the affected board. If you did not receive confirmation
+of a change, check the task before sending it again.
+
 ## Create through an agent or tracker
 
 Ask an agent to create a task in the named tracker with a title, description, project and materials.

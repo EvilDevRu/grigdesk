@@ -32,6 +32,7 @@ class PageReader final : public QObject {
 
 public:
     explicit PageReader(int port, QObject *parent);
+    ~PageReader() override;
     Q_INVOKABLE void fetch(const QVariantMap &query);
     Q_INVOKABLE void reset();
     Q_INVOKABLE void usePort(int number);
@@ -44,6 +45,7 @@ signals:
 private:
     QFutureWatcher<QVariantMap> job;
     QVariantMap pending;
+    quint64 request = 0;
     int port;
     bool running = false;
     bool obsolete = false;

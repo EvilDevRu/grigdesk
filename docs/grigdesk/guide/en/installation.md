@@ -214,7 +214,8 @@ Drag the edge of the chat list or tool panel to resize it. The app remembers the
 of each tool. Double-click an edge to restore its default. On Linux, select Open in a
 separate window. Close the window to dock the same tool with its search intact.
 
-In Board, search tasks by title or status. In Sandboxes, search by number or profile.
+In [Board](tasks.md#board-in-grigdesk-qt), switch between List and Kanban and select sources and a role.
+Search by number, key, title, status, project or assignee. In Sandboxes, search by number or profile.
 When you return, the app refreshes the data and restores your search and scroll position.
 Each section keeps its own search until you switch connections or close the window.
 
@@ -233,7 +234,8 @@ show an information card.
 On Linux, click Demo at the top, choose Local, enter your server port and click Apply.
 This selection lasts until you close the window. You can also run
 `bin/grigdesk-qt --local 8140` with your own port. Use the command line if you set
-a custom window key path. Local mode changes chats on the server. Check the model,
+a custom window key path. Local mode changes chats and tasks. Other participants can see
+your task comments. Assessing a task can use quota. Check the model,
 permissions, task and working directory before sending. Running an agent or compacting
 context can use quota.
 

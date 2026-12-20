@@ -151,6 +151,14 @@ func Get(ctx context.Context, port int, path string) ([]byte, string) {
 // Все действия проходят через тот же вход, включая загрузку файла и опрос итогов.
 // На сетевом сбое запись не повторяется: сервер мог уже принять запрос.
 func Request(ctx context.Context, port int, method, path string, body []byte, mime string) ([]byte, string) {
+	return Exchange(ctx, port, method, path, body, Options{MIME: mime})
+}
+
+// Exchange принимает только предусмотренные транспортом параметры. Поколение
+// передаём и при нуле, иначе новая установка трекера могла бы принять старую запись.
+func Exchange(
+	ctx context.Context, port int, method, path string, body []byte, opts Options,
+) ([]byte, string) {
 	if port < 1 || port > 65535 {
 		return nil, "invalid"
 	}
@@ -165,9 +173,15 @@ func Request(ctx context.Context, port int, method, path string, body []byte, mi
 	if err != nil {
 		return nil, "invalid"
 	}
-	if mime != "" {
-		req.Header.Set("Content-Type", mime)
+	if opts.MIME != "" {
+		req.Header.Set("Content-Type", opts.MIME)
 		req.Header.Set("Origin", origin)
+	}
+	if opts.Generation != nil {
+		req.Header.Set("X-GrigDesk-Tracker-Generation", strconv.FormatInt(*opts.Generation, 10))
+	}
+	if opts.Background {
+		req.Header.Set("X-GrigDesk-Tracker-Refresh", "background")
 	}
 	req.AddCookie(cookie)
 	res, err := transport.Do(req)

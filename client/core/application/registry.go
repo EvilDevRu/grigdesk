@@ -27,7 +27,7 @@ type registry struct {
 }
 
 var client = register([]section{
-	{ID: "board", View: "board/BoardPage.qml", handle: api.List(board.Load)},
+	{ID: "board", View: "board/BoardPage.qml", handle: api.BindTimed(board.Handle, board.Timeout)},
 	{ID: "pipeline"},
 	{ID: "sandboxes", View: "sandboxes/SandboxesPage.qml", handle: api.List(sandboxes.Load)},
 	{ID: "chats", handle: api.BindTimed(chats.Handle, chats.Timeout)},
@@ -67,9 +67,9 @@ func Sections() []byte {
 	return data
 }
 
-// Dispatch определяет владельца запроса по отдельному полю module.
+// dispatch определяет владельца запроса по отдельному полю module.
 // Ошибки обработчика возвращаются через C ABI, чтобы сохранить окно и черновики.
-func Dispatch(port int, raw []byte) []byte {
+func dispatch(ctx context.Context, port int, raw []byte) []byte {
 	var header struct{ Module string }
 	if port < 0 || port > 65535 || json.Unmarshal(raw, &header) != nil {
 		return []byte(`{"error":"invalid"}`)
@@ -85,7 +85,7 @@ func Dispatch(port int, raw []byte) []byte {
 				reply = api.Failure{Error: "invalid"}
 			}
 		}()
-		return handler(context.Background(), port, raw)
+		return handler(ctx, port, raw)
 	}()
 
 	result, err := json.Marshal(value)

@@ -7,5 +7,6 @@ QtObject {
     signal settings(string section)
     signal refreshNavigation()
     signal problem(string reason, bool saved)
+    signal shelfChanged()
     signal connectionChanged()
 }

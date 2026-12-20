@@ -1,0 +1,276 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "../../components"
+import "../../theme"
+
+ColumnLayout {
+    id: bar
+    required property var board
+    readonly property var labels: board.labels
+    readonly property var view: board.view
+    readonly property var feed: board.feed
+    readonly property bool wide: board.width >= Skin.limits.boardWide
+    readonly property bool full: board.width >= Skin.limits.boardTools
+    readonly property bool split: board.width < Skin.limits.boardRoles
+    readonly property bool phone: board.width < Skin.limits.phone
+    readonly property bool iconOnly: board.width < Skin.limits.header || (!split && !wide)
+    readonly property var dialog: [sources, filters, roles.popup, projects.popup].find(p => p.visible) || null
+    readonly property var selected: view.chosen
+    readonly property string sourceText: !selected.length ? labels.boardNone
+        : view.selection === null ? labels.boardAllSources
+        : selected.length === 1 ? selected[0].name : labels.boardSources + " · " + selected.length
+    readonly property int inset: phone ? Skin.space.lg : Skin.space.xl
+    spacing: Skin.space.md
+
+    function focusSearch() {
+        search.forceActiveFocus()
+        search.selectAll()
+    }
+
+    GridLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: Skin.space.lg
+        Layout.leftMargin: bar.inset
+        Layout.rightMargin: bar.inset
+        columns: 4
+        rowSpacing: Skin.space.xs
+        columnSpacing: bar.phone ? Skin.space.md : Skin.space.lg
+        RowLayout {
+            Layout.row: 0
+            Layout.column: 0
+            Layout.fillWidth: bar.split
+            spacing: Skin.space.md
+            Glyph {
+                visible: bar.board.width >= Skin.limits.narrowBar
+                name: "board"
+                size: Skin.sizes.iconTitle
+                ink: Skin.colors.accent
+            }
+            Caption {
+                Layout.fillWidth: bar.split
+                text: bar.labels.board
+                font.weight: Skin.text.strong
+                font.pixelSize: bar.phone ? Skin.text.title : Skin.text.pageTitle
+            }
+            Separator {
+                visible: !bar.split
+                Layout.leftMargin: Skin.space.sm
+                vertical: true
+            }
+        }
+        TaskRoles {
+            id: roles
+            Layout.row: bar.split ? 1 : 0
+            Layout.column: bar.split ? 0 : 1
+            Layout.columnSpan: bar.split ? 4 : 1
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            board: bar.board
+        }
+        Rectangle {
+            Layout.row: 0
+            Layout.column: 2
+            implicitWidth: modes.implicitWidth + Skin.space.sm
+            implicitHeight: modes.implicitHeight + Skin.space.sm
+            radius: Skin.radius.card
+            color: Skin.colors.side
+            border.color: Skin.colors.line
+            RowLayout {
+                id: modes
+                anchors.centerIn: parent
+                spacing: Skin.space.micro
+                Repeater {
+                    model: [bar.labels.boardList, bar.labels.boardKanban]
+                    delegate: DeskButton {
+                        required property int index
+                        required property string modelData
+                        objectName: index ? "board-kanban" : "board-list"
+                        text: bar.iconOnly ? "" : modelData
+                        symbol: index ? "kanban" : "allProjects"
+                        description: modelData
+                        selected: bar.view.kanban === !!index
+                        flatStyle: true
+                        cornerRadius: Skin.radius.sm
+                        onClicked: bar.view.kanban = !!index
+                    }
+                }
+            }
+        }
+        DeskButton {
+            objectName: "board-new"
+            Layout.row: 0
+            Layout.column: 3
+            enabled: bar.feed.targets.length > 0 && !bar.feed.writer.running
+            symbol: "plus"
+            text: bar.iconOnly ? "" : bar.labels.boardNew
+            description: enabled ? bar.labels.boardNew : bar.labels.boardNoCreate
+            primary: true
+            onClicked: bar.board.createTask()
+        }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: bar.inset
+        Layout.rightMargin: bar.inset
+        Layout.bottomMargin: Skin.space.panel
+        spacing: Skin.space.sm
+        Search {
+            id: search
+            objectName: "section-search"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: bar.view.search
+            clearLabel: bar.labels.clear
+            placeholderText: bar.phone ? bar.labels.boardFind : bar.labels.boardSearch
+            onTextChanged: bar.view.search = text
+            onAccepted: {
+                if (bar.view.rows.length) {
+                    bar.board.openTask(bar.view.rows[0])
+                }
+            }
+        }
+        AbstractButton {
+            id: pick
+            objectName: "board-sources"
+            Layout.preferredHeight: Skin.sizes.field
+            Layout.preferredWidth: bar.phone ? icons.implicitWidth + Skin.space.xl
+                : Skin.sizes.choiceWidth
+            leftPadding: Skin.space.md
+            rightPadding: leftPadding
+            Accessible.name: bar.sourceText
+            onClicked: sources.show(pick)
+            background: ActionSurface {
+                control: pick
+                idle: Skin.colors.panel
+                selected: bar.view.selection !== null
+                border.width: Skin.sizes.border
+                border.color: bar.feed.errors.length ? Skin.colors.pending : Skin.colors.line
+            }
+            contentItem: RowLayout {
+                spacing: Skin.space.sm
+                Row {
+                    id: icons
+                    spacing: -Skin.space.micro
+                    Repeater {
+                        model: bar.selected.slice(0, 3)
+                        delegate: SourceMark {
+                            required property var modelData
+                            sourceInfo: modelData
+                            size: Skin.sizes.icon
+                        }
+                    }
+                    Glyph {
+                        visible: !bar.selected.length
+                        name: "board"
+                        size: Skin.sizes.iconSmall
+                    }
+                }
+                Caption {
+                    visible: !bar.phone
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: bar.sourceText
+                    color: Skin.colors.soft
+                    font.pixelSize: Skin.text.caption
+                }
+                Glyph {
+                    visible: !bar.phone
+                    name: "arrow"
+                    size: Skin.sizes.iconArrow
+                }
+            }
+        }
+        Choice {
+            id: projects
+            objectName: "board-project"
+            visible: bar.full
+            Layout.preferredWidth: Skin.sizes.narrowField
+            label: bar.labels.project
+            items: bar.view.choices
+            value: bar.view.project
+            displayText: currentIndex < 0 ? bar.labels.boardProjectLost : currentText
+            onPicked: id => bar.view.project = id
+        }
+        Separator {
+            visible: bar.full
+            Layout.leftMargin: Skin.space.xs
+            vertical: true
+        }
+        DeskButton {
+            objectName: "board-favorites"
+            visible: !bar.phone
+            symbol: "star"
+            description: bar.labels.boardFavorites
+            text: bar.full ? description : ""
+            enabled: bar.view.canFilterFavorites
+            selected: bar.view.favorites
+            flatStyle: true
+            onClicked: bar.view.favorites = !bar.view.favorites
+        }
+        DeskButton {
+            objectName: "board-fresh"
+            visible: bar.full
+            readonly property int count: bar.view.tasks.filter(item =>
+                item.fresh && bar.view.includes(item.driver.id)).length
+            text: bar.labels.boardFresh + (count ? "  " + count : "")
+            flatStyle: true
+            leftPadding: Skin.space.xl
+            enabled: bar.view.canFilterFresh
+            selected: bar.view.fresh
+            onClicked: bar.view.fresh = !bar.view.fresh
+            Dot {
+                anchors.verticalCenter: parent.verticalCenter
+                x: Skin.space.xs
+            }
+        }
+        DeskButton {
+            id: filterButton
+            objectName: "board-filters"
+            Layout.preferredHeight: Skin.sizes.field
+            symbol: "options"
+            description: bar.labels.boardFilters
+            selected: bar.view.activeFilters > 0 || bar.view.sort !== "created"
+            text: bar.wide ? description : ""
+            onClicked: filters.show(filterButton)
+        }
+        DeskButton {
+            visible: bar.wide
+            Layout.maximumWidth: Skin.sizes.narrowField
+            flatStyle: true
+            symbol: bar.feed.errors.length ? "info" : ""
+            ink: bar.feed.errors.length ? Skin.colors.pending : Skin.colors.muted
+            font.pixelSize: Skin.text.caption
+            leftPadding: bar.feed.errors.length ? Skin.space.md : Skin.space.xl
+            text: bar.feed.errors.length ? bar.labels.boardAvailable + " "
+                + (bar.feed.sources.length - bar.feed.errors.length) + "/" + bar.feed.sources.length
+                : bar.feed.busy ? bar.labels.loading : bar.board.lastTime
+            onClicked: sources.show(pick)
+            Dot {
+                visible: !bar.feed.errors.length && !bar.feed.busy
+                anchors.verticalCenter: parent.verticalCenter
+                x: Skin.space.xs
+                color: Skin.colors.ok
+            }
+        }
+        DeskButton {
+            objectName: "section-refresh"
+            visible: !bar.phone
+            symbol: "refresh"
+            flatStyle: true
+            description: bar.labels.reload
+            enabled: !bar.feed.busy && !bar.feed.writer.running
+            onClicked: bar.feed.refresh()
+        }
+    }
+    SourcePicker {
+        id: sources
+        board: bar.board
+    }
+    BoardFilters {
+        id: filters
+        board: bar.board
+    }
+}

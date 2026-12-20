@@ -43,6 +43,21 @@ QtObject {
     readonly property int attachments: 42
     readonly property int noticeLine: 22
 
+    readonly property int taskRow: 70 + step * 6
+    readonly property int taskPhone: 102 + step * 8
+    readonly property int taskDetail: 400
+    readonly property int taskStatus: 144
+    readonly property int taskDue: 128
+    readonly property int taskPerson: 62
+    readonly property int taskColumn: 250
+    readonly property int taskColumnHead: 50 + step * 4
+    readonly property int taskCard: 158 + step * 6
+    readonly property int taskSource: 20
+    readonly property int taskTools: 328
+    readonly property int taskBadge: 19
+    readonly property int taskFooter: 38 + step * 4
+    readonly property int taskEditor: 112
+
     readonly property int icon: 18
     readonly property int iconButton: 17
     readonly property int iconSmall: 16

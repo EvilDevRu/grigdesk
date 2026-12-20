@@ -9,9 +9,64 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"grigdesk.local/tools/client/core/internal/testserver"
 )
+
+// Смена страницы отменяет и ещё не начавшееся чтение, и активную
+// подписку. Проверяем закрытие HTTP без ожидания тридцатисекундного срока.
+func TestCancelBoardWatch(t *testing.T) {
+	request := []byte(`{"module":"board","kind":"watch"}`)
+	id := Begin()
+	Cancel(id)
+	if got := Read(id, 1, request); string(got) != `{"error":"expired"}` {
+		t.Fatal(string(got))
+	}
+
+	started := make(chan struct{})
+	closed := make(chan struct{})
+	done := make(chan struct{})
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		if path != "/api/events" {
+			t.Error(path)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.(http.Flusher).Flush()
+		close(started)
+		defer close(closed)
+		for {
+			if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+				return
+			}
+			if http.NewResponseController(w).Flush() != nil {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	})
+
+	id = Begin()
+	defer Cancel(id)
+	go func() {
+		defer close(done)
+		Read(id, port, request)
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Поток не открыт")
+	}
+	Cancel(id)
+	for _, ch := range []chan struct{}{done, closed} {
+		select {
+		case <-ch:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Поток не освобождён")
+		}
+	}
+}
 
 // В тесте работает только временный HTTP-сервер. Проверяем, что открытие
 // навигации не читает содержимое панелей, а выбор посылает только разрешённые GET.
@@ -21,10 +76,8 @@ func TestPanelReads(t *testing.T) {
 		switch path {
 		case "/api/plugins":
 			io.WriteString(w, `{"plugins":[]}`)
-		case "/api/tracker/dashboard":
-			io.WriteString(w, `{"tasks":[{"id":"12","title":"A","status":2,"source":"board"}]}`)
-		case "/api/tracker/task-shelf":
-			io.WriteString(w, `{"entries":[{"taskId":"12","title":"B","snapshot":{"note":"private"}}]}`)
+		case "/api/tracker/atlas/dashboard":
+			io.WriteString(w, `{"trackerId":"atlas","generation":0,"tasks":[{"id":"12","title":"A","status":2}]}`)
 		case "/api/inbox":
 			io.WriteString(w, `{"items":[{"source":{"title":"C"},"messages":[{"text":"private"}]}]}`)
 		case "/api/db/profiles":
@@ -45,12 +98,12 @@ func TestPanelReads(t *testing.T) {
 		}
 	})
 
-	nav := Dispatch(port, []byte(`{"module":"navigation","kind":"list"}`))
+	nav := Read(Begin(), port, []byte(`{"module":"navigation","kind":"list"}`))
 	if !strings.Contains(string(nav), `"id":"terminal"`) {
 		t.Fatal(string(nav))
 	}
 	checks := map[string]string{
-		"board": "A", "shelf": "B", "inbox": "C", "db": "D", "ssh": "E", "docker": "F",
+		"board": "A", "inbox": "C", "db": "D", "ssh": "E", "docker": "F",
 		"sandboxes": "12", "routes": "review",
 	}
 	for id, title := range checks {
@@ -58,14 +111,18 @@ func TestPanelReads(t *testing.T) {
 		if id == "board" || id == "sandboxes" {
 			module = id
 		}
-		args := map[string]string{
+		args := map[string]any{
 			"module":  module,
 			"kind":    "list",
 			"filter":  id,
 			"project": "project",
 		}
+		if id == "board" {
+			args["driver"] = "atlas"
+			args["generation"] = 0
+		}
 		query, _ := json.Marshal(args)
-		result := Dispatch(port, query)
+		result := Read(Begin(), port, query)
 		var page struct {
 			Error string
 			Rows  []struct{ Title, Task string }
@@ -84,7 +141,7 @@ func TestPanelReads(t *testing.T) {
 		`{"module":"chats","kind":"panel","filter":"board"}`,
 		`{"module":"unknown","kind":"list"}`,
 	} {
-		if result := Dispatch(port, []byte(bad)); !strings.Contains(string(result), `"error":"invalid"`) {
+		if result := Read(Begin(), port, []byte(bad)); !strings.Contains(string(result), `"error":"invalid"`) {
 			t.Fatal(bad, string(result))
 		}
 	}
