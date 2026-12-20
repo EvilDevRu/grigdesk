@@ -1,5 +1,6 @@
 #include "bridge.h"
 
+#include <QBuffer>
 #include <QDir>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -148,6 +149,57 @@ private slots:
         const auto html = reader.markdown("**ok** ![hint](file:///missing) <img src='http://invalid'>", 15);
         QVERIFY(!html.contains("<img", Qt::CaseInsensitive));
         QVERIFY(html.contains("hint"));
+    }
+
+    /**
+     * Каталог может обновиться уже после появления строк чата. Подставляем
+     * встроенный знак только первому проекту и проверяем возврат к букве.
+     */
+    void projectIcons() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        const auto avatarVisible = [this](const QString &name, bool withImage) {
+            auto *tile = item(name);
+            return tile && tile->isVisible() && tile->property("hasImage").toBool() == withImage;
+        };
+        QTRY_VERIFY(avatarVisible("railAvatar-atlas", false));
+        QTRY_VERIFY(avatarVisible("chatAvatar-0", false));
+
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto initial = catalog->property("projects");
+        auto projects = initial.value<QJSValue>().toVariant().toList();
+        QVERIFY(!projects.isEmpty());
+        auto atlas = projects.first().toMap();
+        QCOMPARE(atlas.value("id").toString(), "atlas");
+        QBuffer png;
+        QVERIFY(png.open(QIODevice::WriteOnly));
+        QVERIFY(QImage(":/icon.png").scaled(64, 64).save(&png, "PNG"));
+        atlas["icon"] = "data:image/png;base64," + QString::fromLatin1(png.data().toBase64());
+        projects[0] = atlas;
+        QVERIFY(catalog->setProperty("projects", projects));
+
+        QTRY_VERIFY(avatarVisible("railAvatar-atlas", true));
+        QTRY_VERIFY(avatarVisible("chatAvatar-0", true));
+        QTRY_VERIFY(avatarVisible("chatAvatar-1", false));
+        snapshot("project-icons");
+        click("rail-code");
+        QTRY_VERIFY(avatarVisible("dock-groupAvatar-0", true));
+        click("rail-code");
+        click("rail-projects");
+        QTRY_VERIFY(avatarVisible("section-rowAvatar-0", true));
+        click("section-row-0");
+        QTRY_VERIFY(avatarVisible("railAvatar-atlas", true));
+        QTRY_VERIFY(item("railAvatar-atlas")->property("selected").toBool());
+        QTRY_VERIFY(avatarVisible("chatAvatar-0", true));
+        snapshot("project-selected");
+
+        QVERIFY(catalog->setProperty("projects", initial));
+        QTRY_VERIFY(avatarVisible("railAvatar-atlas", false));
+        QTRY_VERIFY(avatarVisible("chatAvatar-0", false));
     }
 
     /**

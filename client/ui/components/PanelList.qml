@@ -245,8 +245,10 @@ Rectangle {
                     width: parent.width
                     spacing: Skin.space.md
                     Avatar {
+                        objectName: pane.prefix + "groupAvatar-" + group.index
                         project: group.modelData.project || ""
                         title: group.modelData.detail || ""
+                        icon: visible ? group.modelData.projectIcon || "" : ""
                         size: Skin.sizes.avatarGroup
                     }
                     Caption {
@@ -300,9 +302,11 @@ Rectangle {
                             size: Skin.sizes.iconSmall
                         }
                         Avatar {
+                            objectName: pane.prefix + "rowAvatar-" + group.index
                             visible: pane.avatars
                             project: row.modelData.project || ""
                             title: row.modelData.title || ""
+                            icon: visible ? row.modelData.projectIcon || "" : ""
                             size: Skin.sizes.avatarRow
                         }
                         ColumnLayout {

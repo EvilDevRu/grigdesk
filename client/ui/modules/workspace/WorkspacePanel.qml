@@ -64,6 +64,7 @@ PanelList {
                 title: p.title || p.id,
                 detail: p.id,
                 project: p.id,
+                projectIcon: p.icon,
                 symbol: "chat",
                 command: "projectChats"
             }))
@@ -76,6 +77,7 @@ PanelList {
                         title: repo.key,
                         detail: p.title || p.id,
                         project: p.id,
+                        projectIcon: p.icon,
                         repo: repo.key,
                         disabled: host.context.writing,
                         symbol: "plus",

@@ -111,11 +111,13 @@ Rectangle {
                             sidebar.reload()
                         }
                         Avatar {
+                            objectName: "railAvatar-" + project
                             anchors.centerIn: parent
                             size: projectBtn.hovered ? Skin.sizes.avatar - 2 : Skin.sizes.avatar - 4
                             selected: sidebar.project === projectBtn.modelData.id
                             title: projectBtn.modelData.title
                             project: projectBtn.modelData.id
+                            icon: projectBtn.modelData.icon || ""
                         }
                     }
                 }
@@ -309,8 +311,10 @@ Rectangle {
                                 Layout.topMargin: card.prefs.preview ? (button.height - 40) / 2 : 0
                                 spacing: Skin.space.sm
                                 Avatar {
+                                    objectName: "chatAvatar-" + card.index
                                     project: card.project
                                     title: sidebar.desk.projectTitle(card.project)
+                                    icon: sidebar.desk.catalog.project(card.project)?.icon || ""
                                     size: Skin.sizes.avatarSmall
                                 }
                                 Dot {

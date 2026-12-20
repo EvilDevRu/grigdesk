@@ -53,6 +53,10 @@ and 4096×4096 pixels. GrigDesk preserves proportions, centers transparent artwo
 and converts the file to PNG. The colored tile is used for letter avatars. Choose Save to
 display the icon in the project catalog and the chat rail.
 
+GrigDesk Qt also shows the icon in chat rows and above the project's repositories in Code.
+If you change the icon while the client is open, choose "Refresh" in Projects.
+If the icon is missing or cannot be displayed, the tile shows the first letter of the project name.
+
 To use the letter avatar again, choose "Remove icon" and save the project.
 Cancel restores the saved image along with the other fields. An unreadable file
 leaves the previous icon in place.
