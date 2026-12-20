@@ -166,7 +166,9 @@ private slots:
             return tile && tile->isVisible() && tile->property("hasImage").toBool() == withImage;
         };
         QTRY_VERIFY(avatarVisible("railAvatar-atlas", false));
-        QTRY_VERIFY(avatarVisible("chatAvatar-0", false));
+        QTRY_VERIFY(item("chatProvider-0"));
+        QTRY_VERIFY(item("chatProject-0"));
+        QTRY_COMPARE(item("chatProject-0")->property("text").toString(), "Atlas");
 
         auto *catalog = window->property("catalog").value<QObject *>();
         QVERIFY(catalog);
@@ -179,12 +181,13 @@ private slots:
         QVERIFY(png.open(QIODevice::WriteOnly));
         QVERIFY(QImage(":/icon.png").scaled(64, 64).save(&png, "PNG"));
         atlas["icon"] = "data:image/png;base64," + QString::fromLatin1(png.data().toBase64());
+        atlas["title"] = "Atlas Mobile";
         projects[0] = atlas;
         QVERIFY(catalog->setProperty("projects", projects));
 
         QTRY_VERIFY(avatarVisible("railAvatar-atlas", true));
-        QTRY_VERIFY(avatarVisible("chatAvatar-0", true));
-        QTRY_VERIFY(avatarVisible("chatAvatar-1", false));
+        QTRY_COMPARE(item("chatProject-0")->property("text").toString(), "Atlas Mobile");
+        QCOMPARE(item("chatProvider-0")->property("provider").toString(), "Codex");
         snapshot("project-icons");
         click("rail-code");
         QTRY_VERIFY(avatarVisible("dock-groupAvatar-0", true));
@@ -194,12 +197,90 @@ private slots:
         click("section-row-0");
         QTRY_VERIFY(avatarVisible("railAvatar-atlas", true));
         QTRY_VERIFY(item("railAvatar-atlas")->property("selected").toBool());
-        QTRY_VERIFY(avatarVisible("chatAvatar-0", true));
+        QTRY_VERIFY(item("chatProject-0") && !item("chatProject-0")->isVisible());
+        QTRY_VERIFY(item("chatProvider-0") && item("chatProvider-0")->isVisible());
+        QVERIFY(item("chatPreview-0"));
+        QVERIFY(!item("chatPreview-0")->property("text").toString().startsWith("·"));
         snapshot("project-selected");
 
         QVERIFY(catalog->setProperty("projects", initial));
         QTRY_VERIFY(avatarVisible("railAvatar-atlas", false));
-        QTRY_VERIFY(avatarVisible("chatAvatar-0", false));
+        click("railAvatar-atlas");
+        QTRY_VERIFY(item("chatProject-0") && item("chatProject-0")->isVisible());
+        QTRY_COMPARE(item("chatProject-0")->property("text").toString(), "Atlas");
+    }
+
+    /**
+     * Первый чат в демо открыт и прочитан, второй ждёт чтения. У них разные
+     * исполнители. Отключение превью сохраняет знак и выделение времени.
+     */
+    void chatRows() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("chatProvider-0") && item("chatProvider-1"));
+        QCOMPARE(item("chatProvider-0")->property("provider").toString(), "Codex");
+        QCOMPARE(item("chatProvider-1")->property("provider").toString(), "Claude");
+        QVERIFY(item("chatStamp-0") && item("chatStamp-1"));
+        QCOMPARE(item("chatStamp-0")->property("color").value<QColor>().alpha(), 0);
+        QCOMPARE(item("chatStamp-1")->property("color").value<QColor>().alpha(), 255);
+        QVERIFY(item("chatTitle-0") && item("chatTitle-1"));
+        const auto read = item("chatTitle-0")->property("font").value<QFont>();
+        const auto unread = item("chatTitle-1")->property("font").value<QFont>();
+        QVERIFY(unread.weight() > read.weight());
+        QVERIFY(item("chatProject-1") && item("chatProject-1")->isVisible());
+        QCOMPARE(item("chatProject-1")->property("text").toString(), "North");
+        const auto initial = item("chatStamp-1")->property("color").value<QColor>();
+        click("settings");
+        click("tint-1");
+        click("applySettings");
+        const auto accent = item("chatStamp-1")->property("color").value<QColor>();
+        QVERIFY(accent != initial);
+        snapshot("chat-rows");
+
+        click("actions");
+        click("menu-unread");
+        QTRY_VERIFY(item("chatStamp-0") && item("chatStamp-0")->property("color").value<QColor>() == accent);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("actions");
+        click("menu-unread");
+        QTRY_VERIFY(item("chatStamp-0") && !item("chatStamp-0")->property("color").value<QColor>().alpha());
+        QTRY_VERIFY(window->property("ready").toBool());
+
+        click("settings");
+        click("section-messages");
+        click("pref-modelsInList");
+        click("applySettings");
+        QTRY_VERIFY(item("chatModel-1") && item("chatModel-1")->isVisible());
+        QCOMPARE(item("chatModel-1")->property("text").toString(), "Sonnet 4.6");
+        snapshot("chat-models");
+
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto initialProjects = catalog->property("projects");
+        auto projects = initialProjects.value<QJSValue>().toVariant().toList();
+        QVERIFY(!projects.isEmpty());
+        auto project = projects.first().toMap();
+        project["title"] = "Проект с длинным названием для проверки ширины строки";
+        projects[0] = project;
+        QVERIFY(catalog->setProperty("projects", projects));
+        QTRY_VERIFY(item("chatProject-0")->property("truncated").toBool());
+        QVERIFY(item("chatPreview-0")->width() > 0);
+        QVERIFY(item("chatModel-0")->isVisible());
+        QVERIFY(catalog->setProperty("projects", initialProjects));
+
+        click("settings");
+        click("section-messages");
+        click("pref-preview");
+        click("applySettings");
+        QTRY_VERIFY(!item("chatProject-1")->isVisible());
+        QVERIFY(!item("chatModel-1")->isVisible());
+        QVERIFY(item("chatProvider-1")->isVisible());
+        QCOMPARE(item("chatStamp-1")->property("color").value<QColor>().alpha(), 255);
+        snapshot("chat-compact");
     }
 
     /**
@@ -788,6 +869,7 @@ private slots:
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
         QTRY_COMPARE(thread->property("count").toInt(), 5);
         QTRY_COMPARE(window->property("selected").toMap().value("model").toString(), "Sonnet 4.6");
+        QTRY_VERIFY(item("chatProvider-0") && item("chatProvider-0")->property("provider") == "Claude");
         click("context");
         snapshot("context");
         click("saveOptions");

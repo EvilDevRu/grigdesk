@@ -16,6 +16,25 @@ import (
 	"grigdesk.local/tools/client/core/internal/testserver"
 )
 
+// Цвет в строке чата принадлежит исполнителю. Одинаковая модель может
+// встречаться у разных исполнителей, в том числе без заданного цвета.
+func TestModelProviderColors(t *testing.T) {
+	models := Models([]byte(`{"providers":[
+		{"id":"a","available":true,"color":"#10a37f","models":[{"id":"one"}]},
+		{"id":"b","available":true,"models":[{"id":"one","providerColor":"#abcdef"}]},
+		{"id":"c","available":true,"color":false,"models":[{"id":"one"}]},
+		{"id":"d","available":true,"color":"#zzzzzz","models":[{"id":"one"}]}
+	]}`))
+	if len(models) != 4 || models[0].ProviderColor != "#10a37f" {
+		t.Fatal(models)
+	}
+	for _, model := range models[1:] {
+		if model.ProviderColor != "" {
+			t.Errorf("Неожиданный цвет у исполнителя %s", model.Provider)
+		}
+	}
+}
+
 // Формируем настоящий PNG, чтобы отдельно проверить ограничение геометрии
 // и случай, когда у маленького изображения повреждены данные.
 func testIcon(t *testing.T, width, height int) string {

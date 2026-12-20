@@ -21,6 +21,19 @@ QtObject {
         return models.find(m => key(m) === id)
     }
 
+    /**
+     * У старых чатов может быть только идентификатор модели. При совпадении
+     * у нескольких исполнителей нельзя приписывать разговор первому из них.
+     */
+    function chatModel(provider, model) {
+        if (provider) {
+            return modelByKey(key({provider, model}))
+        }
+
+        const matches = models.filter(entry => entry.id === model)
+        return matches.length === 1 ? matches[0] : null
+    }
+
     function project(id) {
         return projects.find(p => p.id === id)
     }

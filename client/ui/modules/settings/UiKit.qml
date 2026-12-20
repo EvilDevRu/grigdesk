@@ -145,6 +145,25 @@ ColumnLayout {
                 }
             }
         }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Skin.space.md
+            Caption {
+                visible: !kit.compact
+                Layout.fillWidth: true
+                text: kit.labels.agents
+                color: Skin.colors.soft
+            }
+            Repeater {
+                model: ProviderMarks.items
+                ProviderIcon {
+                    required property var modelData
+                    provider: modelData.id
+                    size: Skin.sizes.iconAction
+                    Accessible.name: provider
+                }
+            }
+        }
     }
     GridLayout {
         Layout.fillWidth: true

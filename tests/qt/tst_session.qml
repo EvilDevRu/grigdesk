@@ -22,6 +22,12 @@ TestCase {
     Reader { id: monitorStub }
     Reader { id: registry }
     Reader { id: recognition }
+    Reader { id: listReader }
+
+    Chats.Pages {
+        id: chats
+        reader: listReader
+    }
 
     QtObject {
         id: transcript
@@ -97,6 +103,45 @@ TestCase {
         writerStub.last = null
         monitorStub.last = null
         transcript.requested = ""
+    }
+
+    /**
+     * Список может прийти до каталога. Явная пара имеет приоритет, а модель
+     * без исполнителя пригодна для выбора значка только при одном совпадении.
+     */
+    function test_listProviders() {
+        const head = {
+            id: "a",
+            title: "Тема",
+            model: "one",
+            previewSource: "",
+            updatedAt: 1,
+            pinned: false,
+            unread: true,
+            hasDraft: false
+        }
+        const ref = {
+            provider: "B",
+            model: "two"
+        }
+
+        chats.reset({kind: "list"})
+        listReader.received({
+            rows: [head, Object.assign({}, head, {id: "b", modelRef: ref})],
+            cursor: ""
+        })
+        compare(chats.get(0).provider, "")
+        compare(chats.get(0).modelName, "one")
+        compare(chats.get(1).provider, "B")
+        compare(chats.get(1).modelName, "two")
+
+        directory.models = [{provider: "A", id: "one"}]
+        compare(directory.chatModel("", "one").provider, "A")
+        verify(!directory.chatModel("B", "one"))
+        directory.models = directory.models.concat([{provider: "B", id: "one"}])
+        verify(!directory.chatModel("", "one"))
+        compare(directory.chatModel("B", "one").provider, "B")
+        directory.models = []
     }
 
     /**

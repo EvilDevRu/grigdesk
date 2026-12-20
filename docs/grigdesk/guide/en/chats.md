@@ -52,7 +52,7 @@ why it stopped and keeps the text received so far.
 Once a message sent into the current turn is confirmed, the feed shows your clarification
 among the agent’s actions. If the message is off-screen, the feed scrolls to its start.
 
-Each conversation card shows a circular project avatar on the left and a model badge in the agent provider’s
+In the main app, each chat card shows a circular project avatar on the left and a model badge in the provider’s
 color on the right. A chat without a project shows a folder icon. In a conversation without a task,
 you can use the Project picker in the header.
 Pickers and search fields have the same height, including search inside the open project menu.
@@ -60,6 +60,13 @@ A ring in the agent provider’s color spins around the icon during a turn or co
 The working folder menu beside it lists the selected project’s repositories. When a project
 filter is active on the left, a new chat starts with that project selected.
 On phones, both fields are in the Workspace section of the conversation options.
+
+In **GrigDesk Qt**, each chat row shows the provider icon on the left. Codex is green and
+Claude is orange. A chat bubble appears if the icon is unknown. Hover over the row to see
+the model. The project name appears before the message preview in the full list. When
+you select a project on the left rail, its name appears only in the list header.
+An unread reply gives the chat a bold title and a highlighted time or date, even with
+previews off. The bar on the left marks the open chat.
 
 The Task picker in the header shows each task’s number, title, and board logo. When multiple
 boards are enabled, the All and board buttons appear below the search field, just like in the

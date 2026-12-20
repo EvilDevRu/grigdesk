@@ -24,6 +24,10 @@ TestCase {
         value: ""
     }
     Dot { id: dot }
+    ProviderIcon {
+        id: agent
+        provider: "Codex"
+    }
     ProgressTrack {
         id: bar
         width: 100
@@ -40,6 +44,34 @@ TestCase {
 
     function preview(patch) {
         Skin.appearance = Object.assign({}, Skin.options.defaults, patch)
+    }
+
+    /**
+     * Знаки загружаются из ресурсов независимо от регистра имени исполнителя.
+     * Цвет каталога не должен превращаться в произвольную часть разметки SVG.
+     */
+    function test_providerIcons() {
+        const paths = new Set()
+        for (const id of ["Codex", "claude", "Qwen", "deepseek", "kimi", "glm"]) {
+            agent.provider = id
+            tryCompare(agent, "ready", true)
+            compare(agent.mark.id, id.toLowerCase())
+            verify(agent.pathData !== Symbols.paths.chat)
+            paths.add(agent.pathData)
+        }
+        compare(paths.size, 6)
+        preview({theme: 1})
+        verify(String(agent.ink) !== "#ffffff")
+        agent.provider = "codex"
+        agent.providerColor = "#123456"
+        compare(String(agent.ink), "#123456")
+        agent.providerColor = 'red"/><image href="file:///test'
+        compare(String(agent.tone), "#10a37f")
+        for (const id of ["", "unknown", "constructor"]) {
+            agent.provider = id
+            compare(agent.pathData, Symbols.paths.chat)
+            compare(agent.tone, Skin.colors.muted)
+        }
     }
 
     /**

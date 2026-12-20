@@ -253,16 +253,27 @@ Rectangle {
                     required property int index
                     required property string title
                     required property string project
+                    required property string provider
                     required property string modelName
                     required property string preview
                     required property bool pinned
                     required property bool unread
                     required property bool hasDraft
                     required property double updated
+
                     readonly property string key: sidebar.pages.get(index)?.id || ""
                     readonly property var draft: sidebar.desk.drafts.get(key)
                     readonly property bool writing: !!draft.text || !!draft.files.length
                     readonly property bool chosen: key === sidebar.desk.chatId
+                    readonly property string projectName: project ? sidebar.desk.projectTitle(project) : ""
+                    readonly property var modelInfo: sidebar.desk.catalog.chatModel(provider, modelName)
+                    readonly property string snippet: (writing ? draft.text : preview)
+                        .replace(/[*#`\n]+/g, " ").trim()
+                    readonly property string draftLabel: writing || hasDraft ? sidebar.labels.draft : ""
+                    readonly property string detail: [draftLabel, snippet].filter(Boolean).join(" · ")
+                    readonly property string agentId: provider || modelInfo?.provider || ""
+                    readonly property string hint: [projectName, agentId, modelName]
+                        .filter(Boolean).join(" · ")
 
                     readonly property var prefs: sidebar.desk.appearance
                     readonly property string groupName: sidebar.group(card)
@@ -286,8 +297,10 @@ Rectangle {
                         width: parent.width
                         height: card.prefs.preview ? Skin.sizes.row : Skin.sizes.shortRow
                         Accessible.name: card.title || sidebar.labels.unnamed
-                        ToolTip.text: Format.tooltip(card.modelName)
-                        ToolTip.visible: hovered && !!card.modelName && !card.prefs.modelsInList
+                        Accessible.description: [card.unread ? sidebar.labels.unread : "", card.hint]
+                            .filter(Boolean).join(" · ")
+                        ToolTip.text: Format.tooltip(card.hint)
+                        ToolTip.visible: hovered && !!card.hint
                         ToolTip.delay: Skin.motion.details
                         onClicked: sidebar.desk.openChat(sidebar.pages.get(card.index))
                         background: ActionSurface {
@@ -305,61 +318,75 @@ Rectangle {
                         }
                         contentItem: RowLayout {
                             spacing: Skin.space.row
-                            Column {
+                            ProviderIcon {
+                                id: agent
+                                objectName: "chatProvider-" + card.index
                                 Layout.leftMargin: Skin.space.itemInset
-                                Layout.alignment: card.prefs.preview ? Qt.AlignTop : Qt.AlignVCenter
-                                Layout.topMargin: card.prefs.preview ? (button.height - 40) / 2 : 0
-                                spacing: Skin.space.sm
-                                Avatar {
-                                    objectName: "chatAvatar-" + card.index
-                                    project: card.project
-                                    title: sidebar.desk.projectTitle(card.project)
-                                    icon: sidebar.desk.catalog.project(card.project)?.icon || ""
-                                    size: Skin.sizes.avatarSmall
-                                }
-                                Dot {
-                                    visible: card.unread
-                                    anchors.horizontalCenter: parent.horizontalCenter
-                                    color: Skin.colors.accent
-                                }
+                                Layout.alignment: Qt.AlignVCenter
+                                provider: card.agentId
+                                providerColor: card.modelInfo?.providerColor || ""
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.rightMargin: Skin.space.itemInset
-                                spacing: Skin.space.xs
+                                spacing: Skin.space.micro
                                 RowLayout {
+                                    Layout.fillWidth: true
                                     spacing: Skin.space.sm
                                     Caption {
+                                        objectName: "chatTitle-" + card.index
                                         Layout.fillWidth: true
                                         text: card.title || sidebar.labels.unnamed
-                                        font.weight: Skin.text.strong
+                                        font.weight: card.unread ? Skin.text.bold : Skin.text.medium
                                     }
-                                    Caption {
+                                    Rectangle {
+                                        objectName: "chatStamp-" + card.index
                                         visible: !!card.updated
-                                        text: sidebar.desk.day(card.updated) === "earlier"
-                                            ? Format.date(card.updated, true) : Format.time(card.updated)
-                                        font.pixelSize: Skin.text.meta
-                                        color: card.chosen ? Skin.colors.accent : Skin.colors.muted
+                                        implicitWidth: stamp.implicitWidth + Skin.space.sm * 2
+                                        implicitHeight: stamp.implicitHeight + Skin.space.xs
+                                        radius: Skin.radius.card
+                                        color: card.unread ? Skin.colors.accent : "transparent"
+                                        Caption {
+                                            id: stamp
+                                            anchors.centerIn: parent
+                                            text: sidebar.desk.day(card.updated) === "earlier"
+                                                ? Format.date(card.updated, true) : Format.time(card.updated)
+                                            font.pixelSize: Skin.text.meta
+                                            font.weight: card.unread ? Skin.text.bold : Skin.text.regular
+                                            color: card.unread ? Skin.colors.accentInk
+                                                : card.chosen ? Skin.colors.accent : Skin.colors.muted
+                                        }
                                     }
                                 }
                                 RowLayout {
                                     visible: card.prefs.preview
                                     Layout.fillWidth: true
-                                    spacing: Skin.space.sm
+                                    spacing: Skin.space.xs
+                                    // Ограничиваем подписи по ширине кнопки. Ширина самой
+                                    // строки зависит от подписей и вызвала бы повторный расчёт.
                                     Caption {
+                                        id: projectLabel
+                                        objectName: "chatProject-" + card.index
+                                        visible: !sidebar.project && !!card.projectName
+                                        Layout.maximumWidth: card.detail
+                                            ? button.availableWidth * 0.3 : Infinity
+                                        text: card.projectName
+                                        font.pixelSize: Skin.text.caption
+                                        color: card.unread ? Skin.colors.soft : Skin.colors.muted
+                                    }
+                                    Caption {
+                                        objectName: "chatPreview-" + card.index
                                         Layout.fillWidth: true
                                         font.pixelSize: Skin.text.caption
                                         color: card.writing || card.hasDraft
-                                            ? Skin.colors.accent : Skin.colors.muted
-                                        text: (card.writing || card.hasDraft
-                                            ? sidebar.labels.draft + " · " : "")
-                                            + (card.writing ? card.draft.text : card.preview)
-                                                .replace(/[*#`\n]+/g, " ")
+                                            ? Skin.colors.accent : projectLabel.color
+                                        text: (projectLabel.visible && card.detail ? "· " : "") + card.detail
                                     }
                                     Caption {
+                                        objectName: "chatModel-" + card.index
                                         visible: !!card.modelName && card.prefs.modelsInList
-                                        Layout.maximumWidth: 82
-                                        color: Skin.colors.ok
+                                        Layout.maximumWidth: Math.min(82, button.availableWidth * 0.27)
+                                        color: agent.ink
                                         font.pixelSize: Skin.text.meta
                                         text: card.modelName
                                     }

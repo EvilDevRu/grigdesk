@@ -77,7 +77,8 @@ ListModel {
                     pages.append({
                         id: head.id,
                         title: head.title,
-                        modelName: head.model,
+                        provider: head.modelRef?.provider || "",
+                        modelName: head.modelRef?.model || head.model || "",
                         project: head.catalogProjectId || "",
                         preview: head.previewSource,
                         updated: head.updatedAt,

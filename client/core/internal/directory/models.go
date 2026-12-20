@@ -11,6 +11,7 @@ import (
 )
 
 var taskPattern = regexp.MustCompile("^[0-9]{1,19}$")
+var colorPattern = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
 
 // ValidTask ограничивает номер задачи десятичной записью из каталога.
 // То же правило применяется к задаче уже открытого чата.
@@ -49,21 +50,23 @@ type Mode struct {
 }
 
 type Model struct {
-	AutoCompact bool     `json:"autoCompact"`
-	ID          string   `json:"id"`
-	Provider    string   `json:"provider"`
-	Name        string   `json:"name"`
-	Efforts     []string `json:"efforts"`
-	Speeds      []string `json:"chatSpeedModes"`
-	Modes       []Mode   `json:"modes"`
-	Context     int64    `json:"context"`
-	NonChat     bool     `json:"nonChat,omitempty"`
-	Hidden      bool     `json:"hidden,omitempty"`
+	AutoCompact   bool     `json:"autoCompact"`
+	ID            string   `json:"id"`
+	Provider      string   `json:"provider"`
+	ProviderColor string   `json:"providerColor,omitempty"`
+	Name          string   `json:"name"`
+	Efforts       []string `json:"efforts"`
+	Speeds        []string `json:"chatSpeedModes"`
+	Modes         []Mode   `json:"modes"`
+	Context       int64    `json:"context"`
+	NonChat       bool     `json:"nonChat,omitempty"`
+	Hidden        bool     `json:"hidden,omitempty"`
 }
 
 type Provider struct {
 	Capabilities                              struct{ ChatAutoCompact bool }
 	ID                                        string
+	Color                                     any
 	Available                                 bool
 	ChatEnabled                               *bool
 	Models                                    []Model
@@ -80,6 +83,13 @@ func AvailableModels(providers []Provider) []Model {
 		if !p.Available || p.ID == "" || (p.ChatEnabled != nil && !*p.ChatEnabled) {
 			continue
 		}
+
+		// Необязательный цвет не должен ломать загрузку моделей при смене формата.
+		color, _ := p.Color.(string)
+		if !colorPattern.MatchString(color) {
+			color = ""
+		}
+
 		for _, model := range p.Models {
 			if model.ID == "" || model.NonChat || model.Hidden {
 				continue
@@ -87,6 +97,7 @@ func AvailableModels(providers []Provider) []Model {
 
 			model.AutoCompact = p.Capabilities.ChatAutoCompact
 			model.Provider = p.ID
+			model.ProviderColor = color
 			model.Modes = nil
 			for _, m := range p.Modes {
 				if !m.Explicit && !slices.Contains(p.PermissionModesRequiringExplicitSelection, m.ID) {
