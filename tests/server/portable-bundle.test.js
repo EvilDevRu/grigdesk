@@ -75,7 +75,7 @@ async function fixture(t) {
   let generation = 0;
   const sentinels = [
     'bin/grigdesk-server', 'bin/deepseek', 'bin/grigdesk-server.grigdesk-server.json',
-    'bin/deepseek.grigdesk-deepseek.json', 'bin/.env', 'bin/token',
+    'bin/.env', 'bin/token',
     'bin/chats/history.json', 'bin/profiles/private.json', 'bin/plugins/private.js',
   ];
 

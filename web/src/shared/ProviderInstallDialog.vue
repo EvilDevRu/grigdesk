@@ -32,17 +32,8 @@
         <div v-if="managedDistribution && showProgress" class="provider-install-transfer">
           <div class="provider-install-transfer-label">
             <span role="status">{{ currentStage }}</span>
-            <strong v-if="downloadProgress" aria-hidden="true">{{ downloadPercentText }}</strong>
           </div>
-          <UiProgress
-            :value="downloadPercent"
-            :indeterminate="!downloadProgress"
-            :label="currentStage"
-            :value-text="downloadProgressText || undefined"
-          />
-          <p v-if="downloadProgressText" class="provider-install-note" data-role="provider-download-progress">
-            {{ downloadProgressText }}
-          </p>
+          <UiProgress indeterminate :label="currentStage" />
         </div>
         <p v-else-if="managedDistribution && install.selectedRequest" class="provider-install-note" role="status">
           {{ currentStage }}
@@ -96,7 +87,12 @@
             v-if="job.status !== 'running' && migrationNote"
             class="provider-install-note"
           >{{ migrationNote }}</p>
-          <section v-if="job.outputTail || !managedDistribution && job.command" class="provider-install-log">
+          <ul v-if="'commands' in job && job.commands?.length" class="provider-install-note">
+            <li v-for="command in job.commands" :key="command.file">
+              <code>{{ command.name }}</code> <code>{{ command.file }}</code>
+            </li>
+          </ul>
+          <section v-if="job.outputTail?.trim()" class="provider-install-log">
             <UiDisclosureButton
               v-model:open="outputOpen"
               class="provider-install-log-toggle"
@@ -178,7 +174,6 @@ import { computed, nextTick, onMounted, ref, useId, watch } from 'vue';
 import type { ProviderLifecycleOperation, ProviderLifecyclePhase }
   from '../../../shared/chat/providerLifecycleContracts.ts';
 import type { MessageKey } from '../../../shared/i18n/catalogs.ts';
-import { formatBytes, formatNumber } from '../../../shared/i18n/formats.ts';
 import {
   UiButton,
   UiDialog,
@@ -231,6 +226,7 @@ const PREPARE_FAILURE_LABELS: Readonly<Record<ProviderLifecycleOperation, Messag
   install: 'settings.providerInstallationNotStarted',
   update: 'settings.providerInstallationUpdateNotStarted',
   reinstall: 'settings.providerLifecycleReinstallNotStarted',
+  rollback: 'settings.providerLifecycleRollbackNotStarted',
   uninstall: 'settings.providerLifecycleUninstallNotStarted',
   migrate: 'settings.providerLifecycleMigrationNotStarted',
 };
@@ -247,22 +243,6 @@ const outputOpen = ref(false);
 const job = computed(() => install.selectedJob);
 const showProgress = computed(() => job.value?.status === 'running'
   || Boolean(install.selectedRequest && install.selectedRequest.phase !== 'confirming'));
-const downloadProgress = computed(() => {
-  const active = job.value;
-
-  return active?.status === 'running' && active.stage === 'download-install' && 'downloadProgress' in active
-    ? active.downloadProgress : undefined;
-});
-const downloadPercent = computed(() => downloadProgress.value
-  ? downloadProgress.value.receivedBytes / downloadProgress.value.totalBytes * 100 : 0);
-const downloadPercentText = computed(() => formatNumber(Math.floor(downloadPercent.value) / 100, uiLocale, {
-  style: 'percent',
-}));
-const downloadProgressText = computed(() => downloadProgress.value
-  ? t('settings.providerDistributionDownloadProgress', {
-    received: formatBytes(downloadProgress.value.receivedBytes, uiLocale),
-    total: formatBytes(downloadProgress.value.totalBytes, uiLocale),
-  }) : '');
 const provider = computed(() => providers.providers.find((entry) => entry.id === install.providerId));
 const managedDistribution = computed(() => provider.value?.distribution?.managed === true);
 const iconProvider = computed(() => ({
@@ -322,6 +302,10 @@ const heading = computed(() => {
       return t('settings.providerLifecycleHeading', { name });
     }
 
+    if (operation === 'rollback') {
+      return t('settings.providerInstallationHeadingRollback', { name });
+    }
+
     return t(operation === 'install'
       ? 'settings.providerInstallationHeadingInstall'
       : 'settings.providerInstallationHeadingUpdate', { name });
@@ -356,7 +340,8 @@ const stages = computed(() => {
 
   return sequence.map((stage, index) => ({
     stage,
-    label: t(STAGE_LABELS[stage]),
+    label: managedDistribution.value && stage === 'download-install'
+      ? t('settings.providerDistributionInstallingPackage') : t(STAGE_LABELS[stage]),
     state: stageState(stage, index, current),
   }));
 });
@@ -374,7 +359,7 @@ const currentStage = computed(() => {
       ? 'settings.providerLifecycleConfirming' : 'settings.providerLifecyclePreparing');
   }
   if (managedDistribution.value && job.value?.stage === 'download-install') {
-    return t('settings.providerDistributionDownloading');
+    return t('settings.providerDistributionInstallingPackage');
   }
 
   return t(STAGE_LABELS[job.value?.stage || 'download-install']);
@@ -565,10 +550,6 @@ watch([() => job.value?.outputTail, outputElement, outputOpen], async (current, 
   gap: 0.75rem;
 }
 
-.provider-install-transfer-label strong {
-  font-variant-numeric: tabular-nums;
-}
-
 .provider-install-status {
   display: flex;
   align-items: flex-start;
@@ -710,6 +691,7 @@ watch([() => job.value?.outputTail, outputElement, outputOpen], async (current, 
 
 .provider-install-note {
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--ink-low);
   font-size: var(--font-md);
 }

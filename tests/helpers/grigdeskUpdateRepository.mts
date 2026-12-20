@@ -127,9 +127,7 @@ export async function fixtureRepository(
 import { assertReleasePublishContract } from ${JSON.stringify(library)};
 await assertReleasePublishContract(process.cwd(), process.env.GRIGDESK_RELEASE_PUBLISH_CONTRACT);
 `);
-    await mkdir(path.join(publisher, 'server/scripts'), { recursive: true });
-    await writeFile(path.join(publisher, 'server/scripts/prepareDeepSeekRuntime.mts'),
-      "throw new Error('UPDATE_MUST_NOT_BUILD_HARNESS');\n");
+
   }
 
   if (brokenBuild) {

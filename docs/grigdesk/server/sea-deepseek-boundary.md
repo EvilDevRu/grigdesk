@@ -3,9 +3,8 @@
 Здесь сохранён контракт прежнего R и перехода; граница внешнего DeepSeek действует
 и в payload. Его раскладка и launcher описаны в [обзоре одиночного ELF](server-binary.md).
 
-Сервер выбирает автономный внешний ELF. Приоритет получает явный override,
-затем управляемый файл из `runtimes/deepseek/bin/deepseek` папки данных,
-затем ранее установленный `bin/deepseek`. Checkout обновляет собственный `bin/deepseek`.
+Сервер выбирает автономный ELF по сохранённой привязке npm-пакета.
+Явный override позволяет запустить совместимую внешнюю копию.
 В packaged-режиме конфигурация сразу объявляет `binary`: исходный
 `server/deepseek-runtime-contract.json` внутри R не нужен. Harness source и его
 legacy generation не входят в серверный комплект.
@@ -17,7 +16,6 @@ legacy generation не входят в серверный комплект.
 
 | Точка | Судьба и проверка |
 | --- | --- |
-| `server/src/lib/deepseek/distribution.ts`: runtimeInstallationBin | Входит в server bundle. Fallback выбирает внешний `I/bin/deepseek`; source сохраняет свой bin. |
 | `grigDeskRelease.ts`: два импорта `binaryReadiness.ts` | Только git-updater исходников. SEA подменяет `releaseServices` на `packagedRelease`; `grigDeskRelease` отсутствует в CJS-графе. |
 | `grigdesk-update-worker.js`: `process.execPath` | Только git-updater исходников; серверный SEA не запускает этот worker. |
 
@@ -31,7 +29,7 @@ legacy generation не входят в серверный комплект.
 Factory берёт Node через `nodeExecutable()`, чтобы `process.execPath` серверного SEA
 не стал интерпретатором metadata-helper. Его env фиксирует `binary`, выбранный ELF
 и cache поверх extra env. Выбранный ELF — единственный runtime для текущих запусков.
-Установщик и источник поставки обслуживают карточки DeepSeek и GLM в том же CJS-графе.
+Цикл npm обслуживает карточки DeepSeek, GLM и Qwen в том же CJS-графе.
 
 Изолированному source-consumer нужны `server/src`, `server/scripts`, общий код,
 движок и каталог `server/build/helpers.json`. Каталог описывает ordinary helpers и

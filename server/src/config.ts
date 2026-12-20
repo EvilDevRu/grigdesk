@@ -4,7 +4,9 @@ import os from 'node:os';
 import { pipelineSampleDirectory } from './lib/pipelineSample.ts';
 import { dataHome as resolveDataHome, dataPath, envFilePath } from '../../shared/runtime/dataHome.ts';
 import path from 'node:path';
-import { deepSeekDistributionMode } from './lib/deepseek/distribution.ts';
+import {
+  deepSeekDistributionMode, findLegacyDeepSeekBinary, readDeepSeekNpmBinding,
+} from './lib/deepseek/distribution.ts';
 import { readClientConfig } from './lib/clientAccess/config.ts';
 import { factoryProfilesRoot, factoryRuntimePaths } from './lib/factoryRuntime.ts';
 import { profilesDirFor } from './lib/runtimeLayout.ts';
@@ -17,6 +19,8 @@ const dataHome = resolveDataHome({ env: process.env, home });
 const dataStateDir = dataPath(dataHome, 'state');
 const rootDir = runtimeRoot();
 const installationBin = runtimeInstallationBin();
+const deepseekBinOverride = process.env.GRIGDESK_DEEPSEEK_BIN;
+const deepseekNpmBinding = readDeepSeekNpmBinding(process.env.GRIGDESK_DEEPSEEK_NPM_BINDING);
 // Одиночный ELF не зависит от checkout: движок поставки и физические профили D.
 const singleBinary = runtimeMode() === 'payload';
 const factoryRuntime = factoryRuntimePaths({
@@ -156,13 +160,11 @@ export const config = {
   deepseekRuntimeMode: runtimeKind() === 'packaged' ? 'binary' as const : deepSeekDistributionMode(
     path.join(rootDir, 'server/deepseek-runtime-contract.json'),
   ),
-  deepseekBinOverride: process.env.GRIGDESK_DEEPSEEK_BIN,
-  // Внешний исполнитель хранится в папке данных и переживает смену версии сервера.
-  deepseekManagedBin: runtimeKind() === 'packaged'
-    ? path.join(dataPath(dataHome, 'deepseekRuntime'), 'bin/deepseek') : undefined,
+  deepseekBinOverride,
+  deepseekNpmBinding,
   deepseekGenerationRoot: path.join(rootDir, 'server', 'runtime', 'deepseek'),
-  deepseekBin: process.env.GRIGDESK_DEEPSEEK_BIN
-    || path.join(installationBin, 'deepseek'),
+  deepseekBin: deepseekBinOverride || deepseekNpmBinding?.binary
+    || findLegacyDeepSeekBinary(dataHome, installationBin) || '',
   // GLM (Z.ai) использует тот же внешний Harness со своими homes и ключами.
   glmRuntimeHome,
   // Реестр моделей исполнителей (редактируемый; сеется из lib/models-registry.js).

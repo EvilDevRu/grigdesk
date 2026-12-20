@@ -84,7 +84,7 @@
 
 - [Холодный запуск ACP внешнего Harness: единый бюджет initialize](deepseek-acp-startup.md)
 - [Упакованные Factory helpers и границы стадий status MCP](../server/server-binary-factory-helpers.md)
-- [DeepSeek в Factory — выбор Flash и Pro, совместимость настроек и проверка ELF](deepseek-binary-factory.md)
+- [DeepSeek в Factory — путь ELF из npm, выбор Flash и Pro, совместимость настроек](deepseek-binary-factory.md)
 - [DeepSeek: canonical prefs, runtime identity и host status каждого узла](deepseek-native-settings-runtime.md)
 - [Авто-шип фабрики](automatic-shipping.md) — порядок задаёт профиль; адресный tracker,
   штатное разрешение Git и переиспользование опубликованных результатов при повторе.

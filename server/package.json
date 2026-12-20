@@ -8,7 +8,6 @@
   "scripts": {
     "build:binary": "node scripts/buildBinary.mts",
     "install:binary": "node scripts/installBinary.mts",
-    "deepseek:install": "node scripts/deepseekInstall.mts",
     "build:sea": "node scripts/buildSea.mts",
     "test:sea": "node scripts/testSea.mts",
     "prestart": "npm run build:factory",
@@ -31,9 +30,7 @@
     "typecheck:inbox": "tsc -p tsconfig.inbox.json --noEmit",
     "typecheck:telegram": "tsc -p tsconfig.telegram.json --noEmit",
     "typecheck:media": "tsc -p tsconfig.media.json --noEmit",
-    "typecheck:tests": "tsc -p tsconfig.tests.json --noEmit",
-    "deepseek:prepare": "node scripts/prepareDeepSeekRuntime.mts",
-    "deepseek:prune": "node scripts/deepseekPrune.mts"
+    "typecheck:tests": "tsc -p tsconfig.tests.json --noEmit"
   },
   "engines": {
     "node": "^22.19.0 || >=24.0.0"

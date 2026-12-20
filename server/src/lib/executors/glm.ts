@@ -7,9 +7,9 @@ import { probeDeepSeekRuntime, resolveDeepSeekRuntimeAsync } from '../deepseek/r
 import type { DeepSeekRuntimeConfig } from '../deepseek/runtimeProcess.ts';
 import {
   availableDeepSeekRelease, deepSeekDeliveryGroup, deepSeekDistributionActions,
-  installDeepSeekDelivery, prepareDeepSeekDistribution, refreshDeepSeekDelivery,
+  prepareDeepSeekDistribution, refreshDeepSeekDelivery,
 } from '../deepseek/delivery.ts';
-import type { ProviderDistributionRequest } from '../../../../shared/chat/providersContracts.ts';
+import { runPreparedDistribution } from '../providerInstall/distributionPlan.ts';
 import { canManageDeepSeekBinary, selectedDeepSeekBinary } from '../deepseek/distribution.ts';
 import type { ExecutorDistributionProbe, ExecutorProbe } from './index.ts';
 import {
@@ -376,26 +376,18 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
     prepareDistribution: prepareDeepSeekDistribution,
     distributionActions: deepSeekDistributionActions,
     refreshDistribution: refreshDeepSeekDelivery,
-    /**
-     * GLM использует ту же установку, что DeepSeek, с допуском режима сервиса.
-     * Ключ профиля не передаётся в загрузчик и проверку кандидата.
-     */
-    installDistribution(config: GlmConfig, signal: AbortSignal, request: ProviderDistributionRequest) {
-      const { mode } = resolveGlmAccess({ env: deps.env, admission: deps.admission });
-
-      return installDeepSeekDelivery(config, signal, request, mode ?? 'api');
-    },
+    installDistribution: runPreparedDistribution,
     /**
      * Способ доставки определяется конфигурацией, состояние приходит из готового probe.
      * Карточка без probe не проверяет файлы и не объявляет сборку работоспособной.
      */
     distribution(config: GlmConfig, probe?: ExecutorDistributionProbe) {
-      const canInstall = canManageDeepSeekBinary(config);
+      const managed = canManageDeepSeekBinary(config);
       const base = {
         kind: 'binary' as const,
         managed: true,
-        canInstall,
-        external: !canInstall,
+        canInstall: true,
+        external: !managed,
         label: 'Отдельная поставка DeepSeek',
         authHint: 'Задайте режим и ключ кнопкой «Ключи доступа» ниже или GRIGDESK_GLM_API_MODE '
           + 'и ZAI_API_KEY / ZAI_CODING_API_KEY в .env папки данных.',

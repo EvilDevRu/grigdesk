@@ -3,11 +3,12 @@ package source
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"grigdesk.local/tools/shared/i18n"
 	"grigdesk.local/tools/utilities/ctl/internal/service"
@@ -15,32 +16,27 @@ import (
 )
 
 type HarnessCommand struct {
-	Action string
-	Tag    string
-	Yes    bool
+	Tag string
+	Yes bool
 }
 
-var harnessTag = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`)
+var harnessTag = regexp.MustCompile(`^(latest|v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?)$`)
 
-// ParseHarness разбирает команду до открытия checkout или каталога данных.
-// Флаги установки не применяются к отдельной операции очистки.
+// ParseHarness проверяет точный тег и флаг подтверждения до подключения к серверу.
+// При отсутствии тега сервер сам выбирает версию из npm.
 func ParseHarness(args []string) (HarnessCommand, error) {
 	var result HarnessCommand
-	usage := "grigdesk-ctl deepseek install [--tag <тег>|latest] [--yes] | grigdesk-ctl deepseek prune"
-	if len(args) == 1 && args[0] == "prune" {
-		return HarnessCommand{Action: "prune"}, nil
-	}
+	usage := "grigdesk-ctl deepseek install [--tag <тег>|latest] [--yes]"
 	if len(args) == 0 || args[0] != "install" {
 		return result, fmt.Errorf("Использование: %s", usage)
 	}
 
-	result.Action = "install"
 	for index := 1; index < len(args); index++ {
 		switch {
 		case args[index] == "--yes" && !result.Yes:
 			result.Yes = true
 		case args[index] == "--tag" && result.Tag == "" &&
-			index+1 < len(args) && harnessTag.MatchString(args[index+1]):
+			index+1 < len(args) && len(args[index+1]) <= 100 && harnessTag.MatchString(args[index+1]):
 			index++
 			result.Tag = args[index]
 		default:
@@ -81,21 +77,56 @@ func confirmHarness(command HarnessCommand, term service.Terminal, language i18n
 	}
 }
 
-// DeepSeek получает готовый выпуск во временный каталог и передаёт его установщику.
-// Резерв, допуск GLM и атомарная публикация остаются в общем установщике сервера.
+type harnessNotice struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type harnessJob struct {
+	ID       string          `json:"id"`
+	Status   string          `json:"status"`
+	After    string          `json:"after"`
+	Error    *harnessNotice  `json:"error"`
+	Warnings []harnessNotice `json:"warnings"`
+}
+
+type harnessSnapshot struct {
+	Active *harnessJob           `json:"active"`
+	Recent map[string]harnessJob `json:"recent"`
+}
+
+const harnessAPI = "/api/providers/installations/v2"
+
+// harnessProblem сохраняет серверный код, если API делегирует сообщение клиенту.
+// Неизвестный код остаётся видимым даже без соответствующего перевода.
+func harnessProblem(language i18n.CLI, code, message string) string {
+	if message != "" || code == "" {
+		return message
+	}
+	key := "deepseekInstallErrors." + code
+	if translated := language.Text(key); translated != key {
+		return code + " — " + translated
+	}
+	return code
+}
+
+// harnessRequestError применяет локализацию только к структурированным ответам API.
+// Ошибки транспорта и входа возвращаются с исходным текстом.
+func harnessRequestError(language i18n.CLI, err error) string {
+	var problem *service.APIError
+	if errors.As(err, &problem) {
+		if message := harnessProblem(language, problem.Code, problem.Message); message != "" {
+			return message
+		}
+	}
+	return err.Error()
+}
+
+// DeepSeek подтверждает и запускает тот же план установки, что карточка.
+// Состояние опрашивается по ID, даже если установка переходит в фон.
 func DeepSeek(ctx context.Context, settings service.Settings,
 	command HarnessCommand, term service.Terminal) int {
-	root := settings.Root
-	server := filepath.Join(root, "server")
-	runtime := filepath.Join(settings.DataHome, "runtimes", "deepseek")
 	language := i18n.CLIForEnvironment(settings.Env)
-	runner := &builder{settings: settings, term: term, lang: language}
-
-	if command.Action == "prune" {
-		return runner.step(ctx, "", root, "npm", "--prefix", server, "run", "--silent",
-			"deepseek:prune", "--", "--cache-dir", runtime)
-	}
-
 	if command.Tag == "" {
 		command.Tag = "latest"
 	}
@@ -103,46 +134,79 @@ func DeepSeek(ctx context.Context, settings service.Settings,
 		return code
 	}
 
-	helper := filepath.Join(server, "scripts", "ctlBuild.mts")
-	mode := runner.execute(ctx, root, "node", helper, "glm-mode", settings.EnvFile)
-	mode.Stderr = term.Stderr
-	output, err := mode.Output()
+	api, err := service.SignIn(ctx, settings)
 	if err != nil {
-		return service.ExitCode(err)
+		return term.Fail(harnessRequestError(language, err), 1)
 	}
-	glm := strings.TrimSpace(string(output))
-	if glm != "api" && glm != "coding-plan" {
-		return term.Fail(language.Text("deepseekInstallInvalidMode"), 1)
+	api.Timeout = 2 * time.Minute
+	route := harnessAPI + "/deepseek/install"
+	var plan struct {
+		Token   string `json:"token"`
+		Command string `json:"command"`
 	}
-
-	cache := settings.Env["XDG_CACHE_HOME"]
-	if !filepath.IsAbs(cache) {
-		cache = filepath.Join(settings.Home, ".cache")
+	if err := api.JSON(ctx, http.MethodPost, route+"/prepare", map[string]string{"tag": command.Tag}, &plan); err != nil {
+		return term.Fail(harnessRequestError(language, err), 1)
 	}
-	cache = filepath.Join(cache, "grigdesk", "deepseek-downloads")
-	if err := os.MkdirAll(cache, 0o700); err != nil {
-		return term.Fail(err.Error(), 1)
+	term.Say(plan.Command)
+	var snapshot harnessSnapshot
+	if err := api.JSON(ctx, http.MethodPost, route+"/start",
+		map[string]string{"preparationToken": plan.Token}, &snapshot); err != nil {
+		return term.Fail(harnessRequestError(language, err), 1)
 	}
-	stage, err := os.MkdirTemp(cache, "install-")
-	if err != nil {
-		return term.Fail(err.Error(), 1)
-	}
-	defer os.RemoveAll(stage)
-
-	fetch := filepath.Join(server, "scripts", "fetchDeepSeekRelease.mts")
-	if code := runner.step(ctx, "", root, "node", fetch,
-		"--tag", command.Tag, "--out-dir", stage); code != 0 {
-		return code
+	if snapshot.Active == nil || snapshot.Active.ID == "" {
+		return term.Fail(language.Text("deepseekInstallUnknown"), 1)
 	}
 
-	target := filepath.Join(root, "bin", "deepseek")
-	code := runner.step(ctx, "", root, "npm", "--prefix", server, "run", "--silent", "deepseek:install", "--",
-		"--binary", filepath.Join(stage, "deepseek"), "--target", target,
-		"--host-contract", filepath.Join(server, "deepseek-host-contract.json"),
-		"--releases-dir", filepath.Join(runtime, "releases"), "--glm-mode", glm)
-	if code != 0 {
-		return code
-	}
+	return waitHarness(ctx, settings, api, snapshot.Active.ID, language, term)
+}
 
-	return term.Say(strings.ReplaceAll(language.Text("deepseekInstallDone"), "{path}", target))
+// waitHarness ждёт результат конкретного запуска и печатает предупреждения пакета.
+// Отмена ожидания в терминале оставляет серверную операцию в фоне.
+func waitHarness(ctx context.Context, settings service.Settings, api service.Session, id string,
+	language i18n.CLI, term service.Terminal) int {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		var snapshot harnessSnapshot
+		if err := api.JSON(ctx, http.MethodGet, harnessAPI+"/current", nil, &snapshot); err != nil {
+			var problem *service.APIError
+			if !errors.As(err, &problem) || problem.Status != http.StatusUnauthorized {
+				return term.Fail(harnessRequestError(language, err), 1)
+			}
+			api, err = service.SignIn(ctx, settings)
+			if err != nil {
+				return term.Fail(harnessRequestError(language, err), 1)
+			}
+			if err := api.JSON(ctx, http.MethodGet, harnessAPI+"/current", nil, &snapshot); err != nil {
+				return term.Fail(harnessRequestError(language, err), 1)
+			}
+		}
+		job := snapshot.Recent["deepseek"]
+		if job.ID == id {
+			for _, warning := range job.Warnings {
+				message := warning.Message
+				if message == "" {
+					message = warning.Code
+				}
+				term.Say(message)
+			}
+			if job.Status == "succeeded" {
+				return term.Say(strings.ReplaceAll(language.Text("deepseekInstallDone"), "{version}", job.After))
+			}
+			if job.Error != nil {
+				if message := harnessProblem(language, job.Error.Code, job.Error.Message); message != "" {
+					return term.Fail(message, 1)
+				}
+			}
+			return term.Fail(language.Text("deepseekInstallUnknown"), 1)
+		}
+		if snapshot.Active == nil || snapshot.Active.ID != id {
+			return term.Fail(language.Text("deepseekInstallUnknown"), 1)
+		}
+		select {
+		case <-ctx.Done():
+			return 130
+		case <-ticker.C:
+		}
+	}
 }

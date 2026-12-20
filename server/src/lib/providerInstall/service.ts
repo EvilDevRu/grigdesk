@@ -9,6 +9,7 @@ import { isOutdated, parseVersion } from '../executors/_npmLatest.ts';
 import { runCommand, type PluginCommandRunner } from '../packageInstall/runCommand.ts';
 import { terminateOwnedWorker } from '../packageInstall/workerIdentity.ts';
 import { withRetry } from '../retry.ts';
+import { deepSeekCommandBindings } from '../deepseek/delivery.ts';
 import { applyEnvChanges, updateEnvFile } from '../envFile.ts';
 import { runtimeInstallationRoot, runtimeRoot } from '../runtimePaths.ts';
 import { findProviderNpm, resolveProviderInstallation } from './commands.ts';
@@ -102,7 +103,7 @@ interface ServicePorts extends ProviderInstallOptions {
   invalidateRuntime?(id: string, options: { removed: boolean }): Promise<void>;
   runDistribution?(id: string, group: string, action: DistributionOperation, plan: DistributionPlan,
     signal: AbortSignal, progress: DistributionProgress):
-    Promise<ProviderDistributionResult | void>;
+    Promise<ProviderDistributionResult>;
 }
 
 interface DistributionPreparation {
@@ -333,7 +334,6 @@ export class ProviderInstallService {
             const dirty = Boolean(saved.lifecycleRecovery);
 
             job.status = dirty ? 'needs_attention' : 'interrupted';
-            delete job.downloadProgress;
             job.finishedAt = Date.now();
             job.updatedAt = job.finishedAt;
             job.error = {
@@ -721,7 +721,7 @@ export class ProviderInstallService {
    * От клиента приходят только действие и identity найденной копии, никогда argv или paths.
    */
   async prepareLifecycle(id: string, operation: Exclude<ProviderLifecycleOperation, 'migrate'>,
-    scope: string, installationId?: string) {
+    scope: string, installationId?: string, tag?: string) {
     await this.initialize();
     this.assertNotBlocked();
 
@@ -737,8 +737,13 @@ export class ProviderInstallService {
     }
 
     try {
-      if (adapter.prepareDistribution && this.ports.runDistribution) {
-        return await this.prepareDistributionLifecycle(adapter, adapters, operation, scope, installationId);
+      if (adapter.prepareDistribution && adapter.installDistribution && this.ports.runDistribution) {
+        return await this.prepareDistributionLifecycle(adapter, adapters, operation,
+          scope, installationId, tag);
+      }
+
+      if (operation === 'rollback' || tag) {
+        throw new ProviderInstallError(400, 'unsupported_action', 'Доступно только для общей поставки');
       }
 
       const record = await prepareLifecycleContext({
@@ -785,13 +790,19 @@ export class ProviderInstallService {
    */
   private async prepareDistributionLifecycle(
     adapter: ExecutorAdapter, adapters: Map<string, ExecutorAdapter>,
-    operation: DistributionOperation, scope: string, installationId?: string,
+    operation: DistributionOperation, scope: string, installationId?: string, tag?: string,
   ): Promise<ProviderLifecyclePreparation> {
     if (installationId) {
       throw new ProviderInstallError(400, 'unsupported_action', 'У поставки один управляемый путь');
     }
 
-    const plan = await adapter.prepareDistribution!(this.ports.config, operation);
+    const plan = await adapter.prepareDistribution!(this.ports.config, { action: operation, tag }, {
+      env: this.ports.env,
+      roots: this.roots,
+      home: this.home,
+      scratch: this.probeScratch,
+      activeBindings: await this.activeBindings(),
+    });
     const group = adapter.distributionInstallGroup ?? adapter.id;
     const affectedProviderIds = [...adapters.values()]
       .filter((candidate) => (candidate.distributionInstallGroup ?? candidate.id) === group)
@@ -818,8 +829,8 @@ export class ProviderInstallService {
       method: 'distribution',
       fromVersion: plan.fromVersion,
       targetVersion: plan.targetVersion,
-      command: adapter.distribution?.(this.ports.config)?.label ?? adapter.name ?? adapter.id,
-      prefix: null,
+      command: plan.command,
+      prefix: plan.prefix,
       footprint: [{
         path: plan.target,
         action: operation === 'uninstall' ? 'remove' : operation === 'install' ? 'install' : 'replace',
@@ -829,7 +840,7 @@ export class ProviderInstallService {
       warnings: [{
         code: plan.external ? 'distribution_switch_managed' : 'distribution_shared',
         message: '',
-      }],
+      }, ...plan.warnings],
     };
 
     this.distributionPreparations.set(preview.token, { scope, group, preview, plan });
@@ -915,6 +926,10 @@ export class ProviderInstallService {
         this.distributionPreparations.delete(token);
 
         return await this.startDistributionLifecycle(distribution, operation);
+      }
+
+      if (operation === 'rollback') {
+        throw new ProviderInstallError(409, 'preparation_invalid', 'Подтверждение отката устарело');
       }
 
       const record = this.lifecyclePreparations.get(token);
@@ -1095,10 +1110,9 @@ export class ProviderInstallService {
   ): Promise<InstallResult> {
     try {
       const result = await this.ports.runDistribution!(job.providerId, record.group, operation,
-        record.plan, signal, async (phase, downloadProgress) => {
+        record.plan, signal, async (phase) => {
           job.stage = phase;
           job.updatedAt = Date.now();
-          job.downloadProgress = downloadProgress;
 
           for (const target of job.targets) {
             target.phase = phase;
@@ -1107,21 +1121,21 @@ export class ProviderInstallService {
           await this.publish();
         });
 
-      job.after = result?.version ?? record.preview.targetVersion ?? '';
+      job.after = result.version ?? record.preview.targetVersion ?? '';
       job.outcome = operation === 'uninstall' ? 'uninstalled'
-        : operation === 'reinstall' ? 'reinstalled' : operation === 'update' ? 'updated' : 'installed';
+        : operation === 'reinstall' ? 'reinstalled' : operation === 'update' ? 'updated'
+          : operation === 'rollback' ? 'rolled_back' : 'installed';
       job.status = 'succeeded';
 
-      if (result?.memory === 'resets') {
-        job.warnings.push({ code: 'distribution_memory_reset', message: '' });
-      }
+      job.warnings.push(...result.warnings);
+      job.terminal = result.terminal;
+      job.commands = result.commands;
     } catch (error) {
       const failure = this.lifecycleFailure(error);
 
       job.status = signal.aborted ? 'interrupted' : 'failed';
       job.error = { code: signal.aborted ? 'interrupted' : failure.code, message: failure.message };
     } finally {
-      delete job.downloadProgress;
       job.finishedAt = Date.now();
       job.updatedAt = job.finishedAt;
 
@@ -1508,7 +1522,7 @@ export class ProviderInstallService {
       const code = (error as Error & { code: string }).code;
       const localized = code === 'installer_strategy_unverified' || code === 'npm_graph_invalid'
         || code === 'distribution_current' || code === 'deepseek_glm_unadmitted'
-        || code === 'deepseek_release_download_timeout';
+        || code === 'deepseek_package_protocol' || code === 'deepseek_package_unavailable';
       const message = localized ? '' : 'Подготовка операции не удалась';
 
       return new ProviderInstallError(409, code, message);
@@ -1960,7 +1974,7 @@ export class ProviderInstallService {
   private async activeBindings(): Promise<ActiveBinding[]> {
     const adapters = await this.ports.adaptersOf();
     const config = this.ports.config as Record<string, unknown>;
-    const result: ActiveBinding[] = [];
+    const result = await deepSeekCommandBindings(config);
 
     for (const adapter of adapters.values()) {
       const declared = adapter.installation?.(this.ports.config, { npm: 'npm' });
@@ -1990,8 +2004,6 @@ export class ProviderInstallService {
       result.push({
         name: binding.binName,
         directory: path.join(prefix, 'bin'),
-        binPath,
-        packageId: binding.packageId,
       });
     }
 

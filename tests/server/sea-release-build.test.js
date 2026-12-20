@@ -144,7 +144,6 @@ test('SEA-RELEASE-05: полный CJS граф включает реестры 
     'server/src/lib/grigDeskUpdate.ts',
     'server/src/lib/grigDeskRelease.ts',
     'server/src/workers/grigdesk-update-worker.js',
-    'server/scripts/deepseekPrune.mts',
   ]) {
     assert.equal(inputs.some((input) => input.endsWith(file)), false, file);
   }

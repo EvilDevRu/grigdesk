@@ -39,11 +39,14 @@ Alias или function для npm/node — отказ автоматическо�
 а результат — `terminal=manual/needs_setup` с каталогом и ручной инструкцией.
 Zsh и Fish автоматически не изменяются.
 
-## Управляемый блок PATH прежней схемы
+## Управляемый блок PATH
 
-Новые операции v2 не пишут `.bashrc` и не добавляют строк PATH. Ниже описано прежнее
-поведение writer-а: он остаётся только для совместимости старых действий и явной
-уборки доказанных следов миграции. После core commit писались интерактивный `.bashrc`
+Lifecycle внешних CLI v2 сохраняет startup-файлы. Групповое обслуживание DSH
+использует общий Bash writer после подключения ELF. Установки, которые обновляют
+управляемый блок, сохраняют подтверждённые ссылки DSH в `<prefix>/bin` и
+`~/.local/bin`. Обе ссылки на одну и ту же команду совместимы с одним порядком PATH.
+
+Writer обновляет интерактивный `.bashrc`
 и эффективный login-файл: существующий
 `.bash_profile`, иначе `.bash_login`, иначе `.profile`. Новый `.bash_profile` поверх
 существующей логики `.profile` не создаётся. Один блок
@@ -69,7 +72,8 @@ Login-команда строится из безопасно экраниров
 декларативных `loginArgs` адаптера. Без `loginArgs` сохраняется прежняя `loginCommand`.
 Enter не отправляется ни установкой, ни входом.
 
-Проверки: `provider-install-bash-environment.test.js` (протокол, baseline, alias/function,
+Проверки используют `provider-install-bash-environment.test.js` (протокол, baseline, alias/function,
 timeout, чужой SHELL) и `provider-install-bash-path.test.js` (блок, union, порядок,
 симметрия login, пробелы в путях, конкурентная правка, ранний return, настоящий запуск CLI).
-`providers-install-external-shell.test.js` проверяет ту же границу настоящим npm и двумя Bash.
+`providers-install-external-shell.test.js` проверяет настоящий npm, обе формы Bash и
+сохранение каталогов DSH при установке другого исполнителя.

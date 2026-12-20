@@ -32,8 +32,7 @@ grigdesk-ctl build [all|server|web|window|factory|apk]
                                 Без аргументов: сервер, окно, tasks и voice (all)
                                 factory: автономный движок в bin/factory
                                 apk: Android-приложение со встроенным вебом
-grigdesk-ctl deepseek install [--tag <тег>|latest] [--yes]  Установить Harness из checkout
-grigdesk-ctl deepseek prune      Очистить старые поколения и резервы Harness
+grigdesk-ctl deepseek install [--tag <тег>|latest] [--yes]  Установить Harness через запущенный сервер (требуется вход)
 grigdesk-ctl dist build [--target linux-x64|windows-x64] [--channel release|dev]
                                 Прогон в снимке исходников; Windows x64 — локальный ZIP канала dev
 grigdesk-ctl dist doctor        Диагностика среды

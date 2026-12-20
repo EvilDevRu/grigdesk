@@ -413,13 +413,15 @@ export interface ExecutorAdapter {
   } | null;
   distributionInstallGroup?: string;
   prepareDistribution?: (config: unknown,
-    operation: import('../providerInstall/distributionPlan.ts').DistributionOperation)
+    request: ProviderDistributionRequest,
+    environment: import('../providerInstall/distributionPlan.ts').DistributionEnvironment)
     => Promise<import('../providerInstall/distributionPlan.ts').DistributionPlan>;
   distributionActions?: (config: unknown) => Promise<Pick<ProviderDistribution,
-    'canUninstall' | 'canRollback' | 'rollbackVersion' | 'rollbackTag'>>;
+    'canUninstall' | 'canRollback' | 'rollbackVersion' | 'rollbackTag' | 'packageUnavailable'>>;
   refreshDistribution?: (config: unknown, signal?: AbortSignal, force?: boolean) => Promise<void>;
-  installDistribution?: (config: unknown, signal: AbortSignal, request: ProviderDistributionRequest)
-    => Promise<ProviderDistributionResult | void>;
+  installDistribution?: (plan: import('../providerInstall/distributionPlan.ts').DistributionPlan,
+    signal: AbortSignal, progress: import('../providerInstall/distributionPlan.ts').DistributionProgress)
+    => Promise<ProviderDistributionResult>;
   statusPage?: string;
   updateCmd?: readonly string[];
   catalogLive?: boolean;

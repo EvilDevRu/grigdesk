@@ -19,7 +19,7 @@ export interface BinaryProbeOptions {
 }
 
 const exec = promisify(execFile);
-const installCommand = 'npm --prefix server run deepseek:install';
+const installCommand = 'grigdesk-ctl deepseek install';
 
 export interface DeepSeekBinaryFile {
   signature: string;

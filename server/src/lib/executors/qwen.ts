@@ -2,10 +2,11 @@ import type { ExecutorAdapter, ExecutorProbe } from './index.ts';
 import { directSshSetting } from './_directSshPolicy.ts';
 import { additionalWorkspaceWrite, additionalWorkspaceWriteSetting } from '../chat/workspaceWrite.ts';
 import { ExecutorRuntimeError } from './errors.ts';
+import { runPreparedDistribution } from '../providerInstall/distributionPlan.ts';
 import { canManageDeepSeekBinary, selectedDeepSeekBinary } from '../deepseek/distribution.ts';
 import {
   availableDeepSeekRelease, deepSeekDeliveryGroup, deepSeekDistributionActions,
-  installDeepSeekDelivery, prepareDeepSeekDistribution, refreshDeepSeekDelivery,
+  prepareDeepSeekDistribution, refreshDeepSeekDelivery,
 } from '../deepseek/delivery.ts';
 import { prepareDeepSeekChatRuntime, preparedDeepSeekRuntime } from '../deepseek/preparedRuntime.ts';
 import { probeDeepSeekRuntime, resolveDeepSeekRuntimeAsync } from '../deepseek/runtimeProcess.ts';
@@ -38,25 +39,25 @@ const adapter: ExecutorAdapter = {
   },
   bin: (config) => selectedDeepSeekBinary(qwenConfig(config)),
   distributionInstallGroup: deepSeekDeliveryGroup,
-  prepareDistribution: (config, operation) => prepareDeepSeekDistribution(qwenConfig(config), operation),
+  prepareDistribution: (config, request, environment) =>
+    prepareDeepSeekDistribution(qwenConfig(config), request, environment),
   distributionActions: (config) => deepSeekDistributionActions(qwenConfig(config)),
   refreshDistribution: (config, signal, force) => refreshDeepSeekDelivery(qwenConfig(config), signal, force),
-  installDistribution: (config, signal, request) =>
-    installDeepSeekDelivery(qwenConfig(config), signal, request),
+  installDistribution: runPreparedDistribution,
   /**
    * Общий Harness и готовность Qwen отражаются отдельно, чтобы ошибка Qwen
    * не скрывала версию и действия уже установленной программы.
    */
   distribution(config, probe) {
     const settings = qwenConfig(config);
-    const canInstall = canManageDeepSeekBinary(settings);
+    const managed = canManageDeepSeekBinary(settings);
 
     return {
       managed: true,
       kind: 'binary',
       label: 'DeepSeek Harness',
-      canInstall,
-      external: !canInstall,
+      canInstall: true,
+      external: !managed,
       ...(probe?.binaryVersion ? { installedVersion: probe.binaryVersion } : {}),
       ...(probe ? availableDeepSeekRelease(settings, probe.binaryVersion) : {}),
       ...(probe?.ok ? { runtimeVersion: probe.runtimeVersion || probe.version || undefined } : {}),

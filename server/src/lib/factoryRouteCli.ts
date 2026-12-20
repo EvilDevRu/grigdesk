@@ -140,7 +140,7 @@ export interface RouteConfig {
   qwenHome?: string;
   deepseekBin?: string;
   deepseekBinOverride?: string;
-  deepseekManagedBin?: string;
+  deepseekNpmBinding?: import('./deepseek/distribution.ts').DeepSeekNpmBinding | null;
   deepseekRuntimeMode?: 'binary';
   deepseekCacheDir?: string;
   deepseekArtifactDir?: string;
@@ -538,8 +538,7 @@ export function routeLaunchEnv(
     GRIGDESK_DEEPSEEK_GENERATION_ROOT: config.deepseekGenerationRoot || '',
     GRIGDESK_DEEPSEEK_ARTIFACT_DIR: config.deepseekArtifactDir || '',
     GRIGDESK_DEEPSEEK_CACHE_DIR: config.deepseekCacheDir || '',
-    GRIGDESK_DEEPSEEK_BIN: config.deepseekManagedBin || config.deepseekBinOverride || config.deepseekBin || root
-      ? selectedDeepSeekBinary(config) : '',
+    GRIGDESK_DEEPSEEK_BIN: selectedDeepSeekBinary(config),
     ...(config.deepseekRuntimeHome
       ? { GRIGDESK_DEEPSEEK_RUNTIME_HOME: config.deepseekRuntimeHome }
       : {}),

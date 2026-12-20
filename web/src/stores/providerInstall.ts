@@ -54,7 +54,11 @@ const noticeKeys: Readonly<Record<string, string>> = {
   distribution_memory_reset: 'settings.providerDistributionMemoryReset',
   distribution_install_busy: 'settings.providerInstallationBusy',
   distribution_current: 'settings.providerDistributionCurrent',
-  deepseek_release_download_timeout: 'settings.providerDistributionDownloadTimeout',
+  deepseek_package_unavailable: 'settings.providerDistributionPackageUnavailable',
+  deepseek_package_protocol: 'settings.providerDistributionPackageProtocol',
+  deepseek_package_detached: 'settings.providerDistributionPackageDetached',
+  deepseek_legacy_copy: 'settings.providerDistributionLegacyCopy',
+  npm_prefix_fallback: 'settings.providerDistributionPrefixFallback',
   deepseek_glm_unadmitted: 'settings.providerDistributionGlmUnadmitted',
   command_exit_failed: 'settings.providerInstallationCommandFailed',
   uninstall_unverified: 'settings.providerInstallationUninstallUnverified',
@@ -234,6 +238,8 @@ export function providerInstallResultText(job: ProviderInstallJob): string {
     });
   } else if (job.outcome === 'uninstalled') {
     text = t('settings.providerLifecycleUninstalled');
+  } else if (job.outcome === 'rolled_back') {
+    text = t('settings.providerLifecycleRolledBack', { version: versionLabel(job.after) });
   } else if (job.outcome === 'reinstalled') {
     text = t('settings.providerLifecycleReinstalled', { version: versionLabel(job.after) });
   } else if (job.outcome === 'migrated' || job.outcome === 'activated_with_cleanup_pending') {
@@ -579,7 +585,8 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
    * V2 подтверждает конкретные файлы и одну установленную версию до destructive start.
    * Потерянный ACK сверяется через current; повтор POST автоматически не выполняется.
    */
-  async function requestLifecycle(id: string, operation: ProviderLifecycleOperation): Promise<void> {
+  async function requestLifecycle(id: string, operation: ProviderLifecycleOperation,
+    tag?: string): Promise<void> {
     const provider = providers.providers.find((entry) => entry.id === id);
     const scope = generation;
     const route = `/api/providers/installations/v2/${encodeURIComponent(id)}/${operation}`;
@@ -593,7 +600,7 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
     let phase: 'prepare' | 'start' = 'prepare';
 
     try {
-      const response = await api.post(`${route}/prepare`, {});
+      const response = await api.post(`${route}/prepare`, tag ? { tag } : {});
 
       if (scope !== generation) {
         return;
@@ -644,12 +651,13 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
         install: 'settings.providerInstallationInstall',
         update: 'settings.providerInstallationUpdate',
         reinstall: 'settings.providerLifecycleReinstall',
+        rollback: 'settings.providerLifecycleRollback',
         uninstall: 'settings.providerLifecycleUninstall',
       } as const;
       const action = t(actionKeys[operation]);
       const version = operation === 'uninstall' ? response.fromVersion
         : response.targetVersion ?? response.fromVersion;
-      const name = response.method === 'distribution' ? response.command : provider.name;
+      const name = response.method === 'distribution' ? provider.distribution?.label : provider.name;
       const program = [name, version].filter(Boolean).join(' ');
       const body = [
         `${t(`settings.providerLifecycleSummary_${operation}`, { program })} `
@@ -743,7 +751,8 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
    * Старт получает только token. Повторный клик открывает текущий ход и не создаёт
    * второй confirm или POST.
    */
-  async function requestInstall(id: string, operation: ProviderLifecycleOperation): Promise<void> {
+  async function requestInstall(id: string, operation: ProviderLifecycleOperation,
+    tag?: string): Promise<void> {
     if (providerInstallAffects(snapshot.value.active, id)) {
       show(id);
 
@@ -757,7 +766,7 @@ export const useProviderInstallStore = defineStore('provider-install', () => {
     const metadata = provider?.installation;
 
     if (metadata?.lifecycleProtocol === 2) {
-      await requestLifecycle(id, operation);
+      await requestLifecycle(id, operation, tag);
 
       return;
     }

@@ -31,7 +31,7 @@ HTTP, TLS, сигналы и синтетический синтез через 
 - [Native-пробы режимов Codex: loopback, отсутствие CLI, очистка RPC и граница вложенной песочницы](codex-permission-mode-fixtures.md)
 - [Изолированный Codex: необязательный вопрос при точном наборе host tools](codex-untrusted-optional-question.md)
 - [Проверки Harness: локальные фикстуры и интеграция с явным ELF](deepseek-test-gates.md)
-- [Источник поставки Harness: каталог, GitHub и контрольная сумма](../server/deepseek-distribution-source.md)
+- [Источник поставки Harness: версия npm и совместимость манифеста](../server/deepseek-distribution-source.md)
 - [Подтверждение установки: прежняя всплывашка тоже имеет role=dialog](provider-confirmation-target.md)
 - [Проверки единого приложения и границы автоматической приёмки](unified-client-checks.md)
 - [API Android в JVM-тестах: Files и checked JSONException](android-test-sdk-api.md)

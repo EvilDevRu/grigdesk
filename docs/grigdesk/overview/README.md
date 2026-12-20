@@ -40,7 +40,7 @@
 - [Типы чата и живого конвейера](typed-chat-pipeline-boundaries.md)
 - [Типы доски и карточки задачи: справочники, вложения и каталог запуска](typed-task-views.md)
 - [Модули сервера (server/src/modules/)](server-modules.md)
-- [Единая команда в bin/, сборка фабрики и проверка владельца при отмене dist check](bin-directory.md)
+- [Состав bin/, сборка фабрики и установка Harness через работающий сервер](bin-directory.md)
 - [Слои](layers.md)
 
 ## Грабли

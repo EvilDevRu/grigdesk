@@ -1,7 +1,7 @@
 # Descriptor и identity runtime DeepSeek
 
-Production resolver выбирает только автономный бинарник: default `bin/deepseek` или
-абсолютный `GRIGDESK_DEEPSEEK_BIN`. Web, ACP, каталог, probe и discovery настроек получают
+Production resolver выбирает автономный ELF npm-пакета по сохранённому пути либо
+по явному `GRIGDESK_DEEPSEEK_BIN`. Web, ACP, каталог, probe и discovery настроек получают
 один immutable descriptor. `kind` равен `binary`, `generationDir` — null: распаковкой
 владеет ELF. `command` абсолютный, `prefixArgs` закрепляют packageId и cache-dir.
 

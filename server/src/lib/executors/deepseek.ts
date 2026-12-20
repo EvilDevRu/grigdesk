@@ -12,8 +12,9 @@ import type { PreparedExecutorRuntime } from '../executorSettings/types.ts';
 import type { DeepSeekRuntimeConfig } from '../deepseek/runtimeProcess.ts';
 import {
   availableDeepSeekRelease, deepSeekDeliveryGroup, deepSeekDistributionActions,
-  installDeepSeekDelivery, prepareDeepSeekDistribution, refreshDeepSeekDelivery,
+  prepareDeepSeekDistribution, refreshDeepSeekDelivery,
 } from '../deepseek/delivery.ts';
+import { runPreparedDistribution } from '../providerInstall/distributionPlan.ts';
 import { canManageDeepSeekBinary, selectedDeepSeekBinary } from '../deepseek/distribution.ts';
 import type { ExecutorAdapter, ExecutorDistributionProbe } from './index.ts';
 import {
@@ -160,18 +161,18 @@ const deepSeekAdapter = {
   prepareDistribution: prepareDeepSeekDistribution,
   distributionActions: deepSeekDistributionActions,
   refreshDistribution: refreshDeepSeekDelivery,
-  installDistribution: installDeepSeekDelivery,
+  installDistribution: runPreparedDistribution,
   /**
    * Доставка объявляется адаптером; общий UI не перечисляет провайдеров.
    * Доступность отдельного ELF приходит только из готового async probe.
    */
   distribution(config: DeepSeekConfig, probe?: ExecutorDistributionProbe) {
-    const canInstall = canManageDeepSeekBinary(config);
+    const managed = canManageDeepSeekBinary(config);
     const base = {
       kind: 'binary' as const,
       managed: true,
-      canInstall,
-      external: !canInstall,
+      canInstall: true,
+      external: !managed,
       label: 'Отдельная поставка DeepSeek',
       authHint: 'Задайте ключ кнопкой «Ключи доступа» ниже или DEEPSEEK_API_KEY в .env папки данных.',
     };

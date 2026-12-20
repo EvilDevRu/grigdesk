@@ -51,7 +51,7 @@ export async function prepareLifecycleContext(input: {
   home: string;
   roots: InstallRoots;
   scratch: string;
-  operation: Exclude<ProviderLifecycleOperation, 'migrate'>;
+  operation: Exclude<ProviderLifecycleOperation, 'migrate' | 'rollback'>;
   scope: string;
   installationId?: string;
   latest?: string;

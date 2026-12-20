@@ -30,8 +30,7 @@ npm-командами из [контракта сборки](sea-release.md). �
 
 После отделения DeepSeek обычный preflight выполняет три npm-команды: server test,
 web test и web build. Он не строит source candidate Harness и не требует установленного
-optional ELF. Совместимость установленного DeepSeek проверяют отдельный установщик и
-git-updater целевой установки; серверные тесты получают собственный проверенный candidate.
+optional ELF. Совместимость DeepSeek проверяют подготовка npm-установки и пробы ELF при запуске; серверные тесты получают собственный проверенный candidate.
 
 `test:sea` находит все `tests/server/sea/*.test.mts` и передаёт их memory guard
 с concurrency1. Отсутствующий release или пустой набор тестов дают отказ;

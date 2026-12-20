@@ -18,7 +18,6 @@ test('run-all готовит ELF только при явном пути и со
   const source = await fs.readFile(path.join(repository, 'tests/run-all.sh'), 'utf8');
 
   assert.match(source, /if \[\[ -n "\$\{GRIGDESK_TEST_DEEPSEEK_BINARY:-\}" \]\]; then/u);
-  assert.doesNotMatch(source, /fetchDeepSeekRelease/u);
   assert.match(source, /deepseekBinary\.mts" --prepare-suite/u);
   assert.match(source, /node "\$PROJECT_ROOT\/tests\/deepseek\/run\.mts" \|\| RC=1/u);
   assert.match(source, /node "\$PROJECT_ROOT\/tests\/deepseek\/run\.mts" --sea \|\| RC=1/u);
@@ -87,7 +86,7 @@ test('общий runner выбирает все имена SEA без фильт
 
 /**
  * Настоящий ELF одинаково отвечает из корня и server; отсутствующий override не подменяется
- * и приводит к команде установки. Сборка из исходников здесь не проверяется: она живёт в dsh.
+ * и возвращает ошибку резолвера. Сборка из исходников проверяется в DSH.
  */
 testWithDeepSeekBinary('реальные CLI: root/server эквивалентны, missing binary не имеет fallback', {
   timeout: 900000,
@@ -115,7 +114,7 @@ testWithDeepSeekBinary('реальные CLI: root/server эквивалентн
   assert.deepEqual(replies[0], replies[1]);
   assert.equal(replies[0].packageId, candidate.info.packageId);
   await assert.rejects(execute(process.execPath, [
-    path.join(repository, 'server/scripts/prepareDeepSeekRuntime.mts'),
+    path.join(repository, 'server/scripts/deepseekRuntimeInfo.mts'),
   ], {
     cwd: path.join(repository, 'server'),
     env: {
@@ -128,7 +127,7 @@ testWithDeepSeekBinary('реальные CLI: root/server эквивалентн
     const failed = error as { code: number; stderr: string };
 
     assert.equal(failed.code, 1);
-    assert.match(failed.stderr, /deepseek:install/u);
+    assert.equal(JSON.parse(failed.stderr).code, 'deepseek_binary_missing');
 
     return true;
   });

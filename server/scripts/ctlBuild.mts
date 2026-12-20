@@ -1,38 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseEnv } from 'node:util';
 
 import { desktopRuntimePath, parseRuntimeDescriptor } from '../../shared/desktop/desktopRuntime.ts';
 import {
   ensureNodeArchive, readTargetNodeRuntime, seaHostTarget, serverNodeRuntimeManifest,
 } from '../../shared/node/nodeRuntime.ts';
 import { downloadFile } from '../../shared/node/seaBuild.ts';
-
-/**
- * Определяет режим GLM для отдельной установки внешнего Harness.
- * Из .env извлекается только настройка GLM; файл не исполняется и ключи не выводятся.
- */
-export async function consumerGlmMode(
-  envFile: string,
-  env: Record<string, string | undefined> = process.env,
-): Promise<'api' | 'coding-plan'> {
-  let mode = env.GRIGDESK_GLM_API_MODE;
-
-  if (mode === undefined) {
-    const source = await readFile(envFile, 'utf8').catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== 'ENOENT') {
-        throw error;
-      }
-
-      return '';
-    });
-
-    mode = parseEnv(source).GRIGDESK_GLM_API_MODE;
-  }
-
-  return mode === 'coding-plan' ? 'coding-plan' : 'api';
-}
 
 /**
  * Подготавливает локальный вход сборщика штатным кэшем Node с проверкой закреплённого SHA.
@@ -76,19 +50,17 @@ export async function desktopUsesBinary(input: {
  */
 async function main(): Promise<void> {
   const [command, value, ...extra] = process.argv.slice(2);
-  const commands = ['prepare-runtime', 'check-desktop', 'queue-desktop', 'glm-mode'];
+  const commands = ['prepare-runtime', 'check-desktop', 'queue-desktop'];
 
   if (!value || extra.length > 0 || !commands.includes(command ?? '')) {
     process.stderr.write('Ожидается prepare-runtime <cache>, check-desktop <ELF>, '
-      + 'queue-desktop <ELF>, glm-mode <env-файл>\n');
+      + 'queue-desktop <ELF>\n');
     process.exitCode = 2;
 
     return;
   }
 
-  if (command === 'glm-mode') {
-    process.stdout.write(`${await consumerGlmMode(value)}\n`);
-  } else if (command === 'prepare-runtime') {
+  if (command === 'prepare-runtime') {
     await prepareBuildRuntime(value);
   } else if (command === 'queue-desktop') {
     const { queueBuiltServer } = await import('../src/lib/builtServerSelection.ts');

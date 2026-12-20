@@ -9,7 +9,7 @@ import {
   DAY, ageTree, oldTree, present, retentionFixture, treeSnapshot,
 } from '../helpers/deepseekRetentionFixture.mts';
 
-for (const lockName of ['deepseek.install-lock', 'runtime.select-lock', 'runtime.cutover-lock',
+for (const lockName of ['runtime.select-lock', 'runtime.cutover-lock',
   'lock', 'custom-owner']) {
   for (const owner of ['alive', 'unknown'] as const) {
     test(`AS-LOCK: ранее выданный ${lockName}/${owner} защищает старое дерево`, async (t) => {

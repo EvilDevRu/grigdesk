@@ -62,7 +62,7 @@ test('stock dsh по override отвергается с командой уст�
     deepseekCacheDir: path.join(root, 'cache'),
   }), (error) => {
     assert.equal(error.code, 'deepseek_binary_unsupported');
-    assert.match(error.message, /npm --prefix server run deepseek:install/u);
+    assert.match(error.message, /grigdesk-ctl deepseek install/u);
     assert.doesNotMatch(error.message, /PRIVATE_SENTINEL|unknown --runtime-info/u);
 
     return true;

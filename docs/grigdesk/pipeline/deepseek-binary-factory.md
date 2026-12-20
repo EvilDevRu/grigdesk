@@ -1,6 +1,7 @@
 # Бинарный DeepSeek в Factory
 
-Factory и чат используют один async resolver и один контракт metadata. Служебный
+Factory и чат используют один async resolver и один контракт metadata. Resolver читает
+сохранённый путь ELF npm-пакета `@grigdesk/dsh` либо явно выбранный внешний путь. Служебный
 `deepseekRuntimeInfo.mts` принимает явные `--binary` и `--cache-dir`; descriptor
 содержит тот же command, prefixArgs, packageId и identity, что чат. Metadata-команды
 не выполняют prompt и не требуют ключа модели.

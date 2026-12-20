@@ -1,578 +1,619 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
-import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { testWithDeepSeekBinary } from '../helpers/deepseekIntegration.mts';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 
-import { glmCompatibilityIdentity } from '../../server/src/lib/glm/contract.ts';
+import reviewed from '../../server/src/lib/providerInstall/npmReviewedHooks.json' with { type: 'json' };
+import { readEnvFile } from '../../server/src/lib/envFile.ts';
 import {
-  copyInstallCandidate, installBinary, uninstallBinary,
-} from '../../server/src/lib/deepseek/installer.ts';
-import { selectedDeepSeekBinary } from '../../server/src/lib/deepseek/distribution.ts';
-import { removePrivateTree } from '../../shared/node/files.ts';
-import { sha256File } from '../../shared/node/hash.ts';
+  deepSeekDistributionActions, prepareDeepSeekDistribution,
+} from '../../server/src/lib/deepseek/delivery.ts';
+import {
+  canManageDeepSeekBinary, findLegacyDeepSeekBinary, selectedDeepSeekBinary,
+} from '../../server/src/lib/deepseek/distribution.ts';
+import {
+  resolveDeepSeekRuntimeAsync, type DeepSeekRuntimeConfig,
+} from '../../server/src/lib/deepseek/runtimeProcess.ts';
+import { sha256, sha256File } from '../../shared/node/hash.ts';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
-import {
-  deepSeekTestArtifactsRoot, ensureTestAdmittedDeepSeekBinary,
-} from '../helpers/deepseekBinary.mts';
 
-const artifacts = path.join(deepSeekTestArtifactsRoot(), 's16');
-const run = promisify(execFile);
-const cli = fileURLToPath(new URL('../../server/scripts/deepseekInstall.mts', import.meta.url));
+type ResolveRelease = NonNullable<Parameters<typeof prepareDeepSeekDistribution>[3]>;
 
 /**
- * Stub исполняется как настоящий файл и сообщает полностью совместимый контракт.
- * Синтетический admission относится только к этим байтам тестовой поставки.
+ * Подменяет границу npm проверяемым argv. Установленный launcher отвечает JSON
+ * по тому же файловому пути, по которому к нему обращается сервер.
  */
-async function fixture(t: TestContext) {
-  await fs.mkdir(artifacts, { recursive: true, mode: 0o700 });
+async function fixture(t: TestContext, options: {
+  tamperHook?: boolean;
+  invalidProtocol?: boolean;
+  installerConflict?: boolean;
+  tamperIntegrity?: boolean;
+} = {}) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-dsh-npm-'));
+  const home = path.join(root, 'home');
+  const prefix = path.join(home, 'npm');
+  const prefixBin = path.join(prefix, 'bin');
+  const packageRoot = path.join(prefix, 'lib/node_modules/@grigdesk/dsh');
+  const launcher = path.join(packageRoot, 'bin/dsh.mjs');
+  const localBin = path.join(home, '.local/bin');
+  const dataHome = path.join(home, 'dsh-data');
+  const calls = path.join(root, 'npm.jsonl');
+  const hookMarker = path.join(root, 'hook-ran');
+  const hook = `import fs from 'node:fs';
+fs.appendFileSync(${JSON.stringify(hookMarker)}, 'ran\\n');
+`;
+  const hookFile = 'scripts/postinstall.mjs';
+  const integrity = 'sha512-' + Buffer.alloc(64, 13).toString('base64');
+  const profiles = ['1.0.0', '1.1.0'].map((version) => ({
+    name: '@grigdesk/dsh',
+    reviewedVersion: version,
+    integrity,
+    lifecycle: { postinstall: 'node scripts/postinstall.mjs' },
+    files: { [hookFile]: sha256(hook) },
+  }));
 
-  const root = await fs.mkdtemp(path.join(artifacts, 'install-'));
-  const binary = path.join(root, 'candidate');
-  const info = runtimeInfoFixture();
+  for (const profile of profiles) {
+    reviewed.push(profile);
+    t.after(() => reviewed.splice(reviewed.indexOf(profile), 1));
+  }
 
-  assert.ok(info.glm.inputs.llmPiAi);
-  info.glm.admission[0]!.compatibility = glmCompatibilityIdentity({
-    ...info.glm.inputs,
-    llmPiAi: info.glm.inputs.llmPiAi,
-  }, 'api');
-
-  const hostContract = path.join(root, 'host.json');
-
-  await writeStub(binary, info);
-  t.after(() => removePrivateTree(root));
-  await fs.copyFile(new URL('../../server/deepseek-host-contract.json', import.meta.url), hostContract);
-
-  return {
-    root,
-    info,
-    options: {
-      binary,
-      hostContract,
-      target: path.join(root, 'deepseek'),
-      releasesDir: path.join(root, 'releases'),
-    },
+  const tools = path.join(home, 'tools');
+  const roots = {
+    dataHome: path.join(root, 'data'),
+    installationRoot: path.join(root, 'installation'),
+    runtimeRoot: path.join(root, 'runtime'),
   };
-}
+  const env = {
+    HOME: home,
+    SHELL: '/bin/bash',
+    PATH: `${tools}:/usr/bin:/bin`,
+  };
 
-/**
- * Metadata и verify идут через реальные execFile с закрытым окружением.
- * Дополнительное поведение позволяет воспроизвести отказ или подмену во время проб.
- */
-async function writeStub(
-  binary: string,
-  info: unknown,
-  behavior = '',
-): Promise<void> {
-  const script = `#!${process.execPath}
-const info = ${JSON.stringify(info)};
-${behavior}
-if (process.argv.includes('--runtime-info')) console.log(JSON.stringify(info));
-else if (process.argv.includes('--verify')) {
-  console.log(JSON.stringify({ verified: true, packageId: info.packageId, glmPlugin: true }));
-} else process.exitCode = 2;
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+
+  for (const dir of [tools, roots.dataHome, prefixBin, localBin]) {
+    await fs.mkdir(dir, { recursive: true });
+  }
+
+  await fs.writeFile(path.join(root, 'VERSION'), '1.0.0\n');
+  await fs.symlink(process.execPath, path.join(tools, 'node'));
+  await fs.writeFile(path.join(home, '.bashrc'), `export PATH=${JSON.stringify(env.PATH)}\n`);
+  await fs.writeFile(path.join(home, '.bash_profile'), 'source ~/.bashrc\n');
+
+  if (options.installerConflict) {
+    await fs.writeFile(path.join(prefixBin, 'dsh'), 'foreign command', { mode: 0o755 });
+  }
+
+  const info = runtimeInfoFixture();
+  const foreign = path.join(home, 'foreign-deepseek');
+  const script = (version: string) => `#!${process.execPath}
+const info = ${JSON.stringify({ ...info, binaryVersion: version })};
+console.log(process.argv.includes('--version') ? 'DSH ' + info.upstreamVersion : JSON.stringify(info));
 `;
 
-  await fs.writeFile(binary, script, { mode: 0o755 });
+  await fs.writeFile(foreign, script('1.0.0'), { mode: 0o755 });
+
+  const launcherScript = `
+import fs from 'node:fs/promises';
+import path from 'node:path';
+const dataHome = ${JSON.stringify(dataHome)};
+const version = (await fs.readFile(new URL('../version', import.meta.url), 'utf8')).trim();
+const binary = path.join(dataHome, 'current', 'deepseek');
+const action = process.argv[2];
+if (action === '--version') {
+  console.log(${JSON.stringify(info.upstreamVersion)});
+  process.exit(0);
 }
+if (action === 'remove') {
+  await fs.rm(dataHome, { recursive: true, force: true });
+  console.log(JSON.stringify({ warnings: [] }));
+  process.exit(0);
+}
+if (${Boolean(options.invalidProtocol)} && action === 'install') {
+  console.log('legacy protocol');
+  process.exit(0);
+}
+if (action === 'install') {
+  const stage = process.env.GRIGDESK_DSH_STAGE;
+  if (!stage || !process.env.GRIGDESK_DSH_APPROVED_SHA256) {
+    process.exit(1);
+  }
+  const directory = path.join(dataHome, 'versions', 'v' + version);
+  await fs.mkdir(directory, { recursive: true });
+  await fs.copyFile(path.join(stage, 'deepseek'), path.join(directory, 'deepseek'));
+  const current = path.join(dataHome, 'current');
+  await fs.rm(current, { force: true });
+  await fs.symlink(directory, current);
+}
+console.log(JSON.stringify({
+  version, binary, dataHome, warnings: [],
+  installedVersions: await fs.readdir(path.join(dataHome, 'versions')),
+}));
+`;
+  const versionScripts = Object.fromEntries(['1.0.0', '1.1.0'].map((version) => [version, script(version)]));
+  const npmScript = `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const [action, ...args] = process.argv.slice(2);
+const prefix = ${JSON.stringify(prefix)};
+const target = args[args.indexOf('--prefix') + 1];
+const root = path.join(target, 'lib/node_modules/@grigdesk/dsh');
+const launcher = path.join(root, 'bin/dsh.mjs');
+const inspected = args.includes('--ignore-scripts');
+if (action === 'view') {
+  console.log(JSON.stringify(${JSON.stringify(options.tamperIntegrity ? 'sha512-ZGlmZmVyZW50' : integrity)}));
+  process.exit(0);
+}
+if (action === 'prefix') {
+  console.log(prefix);
+  process.exit(0);
+}
+fs.appendFileSync(${JSON.stringify(calls)}, JSON.stringify([action, ...args]) + '\\n');
+const alias = path.join(target, 'bin', 'dsh');
+if (action === 'uninstall') {
+  fs.rmSync(root, { recursive: true });
+  fs.rmSync(alias, { force: true });
+} else {
+  const version = args.find((entry) => entry.startsWith('@grigdesk/dsh@')).split('@').at(-1);
+  fs.mkdirSync(path.join(root, 'scripts'), { recursive: true });
+  const hook = path.join(root, ${JSON.stringify(hookFile)});
+  fs.writeFileSync(hook, ${JSON.stringify(options.tamperHook ? hook + '// unexpected change' : hook)});
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({
+    name: '@grigdesk/dsh', version, scripts: { postinstall: 'node scripts/postinstall.mjs' },
+  }));
+  if (inspected) {
+    process.exit(0);
+  }
+  require('node:child_process').execFileSync(process.execPath, [hook]);
+  const versions = ${JSON.stringify(versionScripts)};
+  const file = path.join(process.env.GRIGDESK_DSH_STAGE, 'deepseek');
+  fs.writeFileSync(file, versions[version], { mode: 0o755 });
+  fs.mkdirSync(path.dirname(launcher), { recursive: true });
+  fs.writeFileSync(launcher, '#!'+process.execPath+'\\n'+${JSON.stringify(launcherScript)}, { mode: 0o755 });
+  fs.writeFileSync(path.join(root, 'version'), version);
+  // Как настоящий npm: ссылка bin заменяет прежнюю запись в своём префиксе.
+  fs.rmSync(alias, { force: true });
+  fs.symlinkSync(launcher, alias);
+}
+`;
 
-test('первая установка публикует проверенные байты и не предполагает старую память', async (t) => {
-  const { options, info } = await fixture(t);
-  const before = await sha256File(options.binary);
-  const result = await installBinary(options);
+  await fs.writeFile(path.join(tools, 'npm'), npmScript, { mode: 0o755 });
 
-  assert.deepEqual(result, {
-    packageId: info.packageId,
-    sha256: before,
-    previous: null,
-    memory: 'unknown',
-    version: info.binaryVersion,
-  });
-  assert.equal(await sha256File(options.target), before);
-  assert.equal(await sha256File(options.binary), before);
-});
-
-test('выбор управляемой копии сохраняется только после установки и переживает её удаление', async (t) => {
-  const { root, options } = await fixture(t);
-  const override = path.join(root, 'external');
-  const config = { deepseekManagedBin: options.target, deepseekBinOverride: override };
-  const install = { ...options, activateOverride: override };
-  const bytes = 'внешний файл';
-
-  await fs.writeFile(override, bytes);
-  assert.equal(selectedDeepSeekBinary(config), override);
-  await assert.rejects(installBinary(install, {
-    publish: async () => {
-      throw new Error('Сбой публикации');
-    },
-  }), /Сбой публикации/u);
-  assert.equal(selectedDeepSeekBinary(config), override);
-  await installBinary(install);
-  assert.equal(selectedDeepSeekBinary({ ...config }), options.target);
-  assert.equal(await fs.readFile(override, 'utf8'), bytes);
-
-  await uninstallBinary({ target: options.target, disableFallback: true });
-  assert.equal(selectedDeepSeekBinary({ ...config }), options.target);
-  assert.equal(await fs.readFile(override, 'utf8'), bytes);
-  assert.equal(selectedDeepSeekBinary({ ...config, deepseekBinOverride: options.binary }), options.binary);
-});
-
-test('A→B сохраняет проверенную A, откат проходит те же пробы и возвращает память', async (t) => {
-  const { options, info } = await fixture(t);
-  const a = await installBinary(options);
-  const next = {
-    ...info,
-    packageId: '2'.repeat(64),
-    journal: { write: 3, read: [2, 3] },
+  const envPath = path.join(roots.dataHome, '.env');
+  const config: DeepSeekRuntimeConfig & { envPath: string } = {
+    rootDir: root,
+    deepseekBin: foreign,
+    deepseekBinOverride: foreign,
+    envPath,
   };
 
-  await writeStub(options.binary, next);
+  await fs.writeFile(envPath, `GRIGDESK_DEEPSEEK_BIN=${foreign}\nUNRELATED=keep\n`);
 
-  const b = await installBinary(options);
+  const environment = {
+    home,
+    scratch: path.join(root, 'scratch'),
+    env,
+    roots,
+    activeBindings: [],
+  };
+  let latest = '1.0.0';
 
-  assert.equal(b.packageId, next.packageId);
-  assert.equal(b.memory, 'continues');
-  assert.equal(b.previous, path.join(options.releasesDir, a.sha256, 'deepseek'));
-  assert.equal(await sha256File(b.previous!), a.sha256);
-  assert.equal(await sha256File(options.target), b.sha256);
+  /**
+   * Выбор релиза фиксирует версию и хэш ожидаемого ELF, как реальный ответ каталога.
+   * Файл для расчёта хэша лежит отдельно от установки, которую меняет npm.
+   */
+  const resolveRelease: ResolveRelease = async ({ tag, hostContract }) => {
+    const version = tag?.slice(1) ?? latest;
+    const digestFile = path.join(root, 'expected-elf');
 
-  const rollback = await installBinary({ ...options, binary: b.previous! });
+    await fs.writeFile(digestFile, script(version));
 
-  assert.equal(rollback.sha256, a.sha256);
-  assert.equal(rollback.packageId, a.packageId);
-  assert.equal(rollback.memory, 'resets');
-  assert.equal(await sha256File(rollback.previous!), b.sha256);
-});
+    const asset = {
+      ...info,
+      file: 'dsh-linux-x64',
+      size: (await fs.stat(digestFile)).size,
+      sha256: await sha256File(digestFile),
+      binaryVersion: version,
+      glm: { ...hostContract.glm, admission: ['api' as const] },
+    };
 
-test('отказы metadata, verify, bridge, host и GLM admission сохраняют A', async (t) => {
-  const { options, info } = await fixture(t);
-  const a = await installBinary(options);
-  const failures = [
-    { info, behavior: "if (process.argv.includes('--runtime-info')) process.exit(9);" },
-    { info, behavior: "if (process.argv.includes('--verify')) process.exit(9);" },
-    { info: { ...info, capabilities: { ...info.capabilities, settingsAcp: false } } },
-    { info: { ...info, hostContract: 2 } },
-    { info: { ...info, glm: { ...info.glm, admission: [] } } },
-    { info: { ...info, glm: { ...info.glm, admission: [{ mode: 'coding-plan',
-      compatibility: info.glm.admission[0]!.compatibility }] } } },
-    { info: { ...info, glm: { ...info.glm, admission: [{ mode: 'api',
-      compatibility: '0'.repeat(64) }] } } },
-    { info: { ...info, glm: { ...info.glm, inputs: { ...info.glm.inputs, llmPiAi: null } } } },
-    { info, behavior: "if (process.argv.includes('--verify')) { console.log('{}'); process.exit(0); }" },
-    { info, behavior: "if (process.argv.includes('--verify')) { console.log(JSON.stringify({"
-      + " verified:true, glmPlugin:true, packageId:'0'.repeat(64) })); process.exit(0); }" },
-  ];
-
-  for (const [index, failure] of failures.entries()) {
-    await writeStub(options.binary, failure.info, failure.behavior);
-    await assert.rejects(installBinary(options), `отказ ${index}`);
-    assert.equal(await sha256File(options.target), a.sha256);
-  }
-});
-
-test('оборванная копия и отказ публикации оставляют A и её сохранённые байты', async (t) => {
-  const { options, info } = await fixture(t);
-  const a = await installBinary(options);
-
-  await writeStub(options.binary, { ...info, packageId: '3'.repeat(64) });
-  await assert.rejects(installBinary(options, {
-    copy: async (_source, target) => {
-      await fs.writeFile(target, 'partial');
-
-      throw new Error('Имитирован обрыв записи');
-    },
-  }), /обрыв записи/u);
-  assert.equal(await sha256File(options.target), a.sha256);
-
-  await assert.rejects(installBinary(options, {
-    publish: async () => {
-      throw new Error('Имитирован отказ rename');
-    },
-  }), /отказ rename/u);
-  assert.equal(await sha256File(options.target), a.sha256);
-  assert.equal(await sha256File(path.join(options.releasesDir, a.sha256, 'deepseek')), a.sha256);
-
-  const recovered = await installBinary(options);
-
-  assert.equal(recovered.packageId, '3'.repeat(64));
-  assert.equal(await sha256File(recovered.previous!), a.sha256);
-});
-
-test('публикуется проверенная копия, даже если исходный candidate заменён после копирования', async (t) => {
-  const { options, info } = await fixture(t);
-  const digest = await sha256File(options.binary);
-  const result = await installBinary(options, {
-    copy: async (source, target) => {
-      await copyInstallCandidate(source, target);
-      await fs.writeFile(source, 'SOURCE_WAS_REPLACED');
-    },
-  });
-
-  assert.equal(result.packageId, info.packageId);
-  assert.equal(result.sha256, digest);
-  assert.equal(await sha256File(options.target), digest);
-});
-
-test('ссылку target и чужой обычный файл установщик не перезаписывает', async (t) => {
-  const { options } = await fixture(t);
-  const foreign = path.join(path.dirname(options.target), 'foreign');
-
-  await fs.writeFile(foreign, 'foreign');
-  await fs.symlink(foreign, options.target);
-  await assert.rejects(installBinary(options));
-  assert.equal(await fs.readFile(foreign, 'utf8'), 'foreign');
-  assert.equal(await fs.readlink(options.target), foreign);
-  await fs.unlink(options.target);
-  await fs.writeFile(options.target, 'foreign regular file');
-  await assert.rejects(installBinary(options));
-  assert.equal(await fs.readFile(options.target, 'utf8'), 'foreign regular file');
-});
-
-test('два установщика сериализуются, сохраняя целую цепочку A→B→C', async (t) => {
-  const { options, info } = await fixture(t);
-  const a = await installBinary(options);
-  const candidateC = path.join(path.dirname(options.binary), 'candidate-c');
-
-  await writeStub(options.binary, { ...info, packageId: '4'.repeat(64) });
-  await writeStub(candidateC, { ...info, packageId: '5'.repeat(64) });
-
-  let publishedB = false;
-  let copying!: () => void;
-  let continueFirst!: () => void;
-  const entered = new Promise<void>((resolve) => {
-    copying = resolve;
-  });
-  const gate = new Promise<void>((resolve) => {
-    continueFirst = resolve;
-  });
-  const first = installBinary(options, {
-    copy: async (source, target) => {
-      await copyInstallCandidate(source, target);
-      copying();
-      await gate;
-    },
-    publish: async (source, target) => {
-      await fs.rename(source, target);
-      publishedB = true;
-    },
-  });
-
-  await entered;
-
-  const second = installBinary({ ...options, binary: candidateC }, {
-    copy: async (source, target) => {
-      assert.equal(publishedB, true, 'вторая копия начинается после публикации первой');
-      await copyInstallCandidate(source, target);
-    },
-  });
-
-  continueFirst();
-
-  const [b, c] = await Promise.all([first, second]);
-
-  assert.equal(await sha256File(b.previous!), a.sha256);
-  assert.equal(await sha256File(c.previous!), b.sha256);
-  assert.equal(await sha256File(options.target), c.sha256);
-  assert.equal(c.packageId, '5'.repeat(64));
-});
-
-test('работающий A отвечает после атомарной установки B', async (t) => {
-  const { options, info } = await fixture(t);
-
-  await writeStub(options.binary, info, `
-if (process.argv.includes('--hold')) {
-  process.stdin.on('data', () => console.log(info.packageId));
-  console.log('READY');
-}
-`);
-
-  const a = await installBinary(options);
-  const child = spawn(options.target, ['--hold'], { stdio: ['pipe', 'pipe', 'pipe'] });
-  const closed = once(child, 'close');
-
-  t.after(async () => {
-    child.kill('SIGTERM');
-    await closed;
-  });
-  assert.equal(String((await once(child.stdout, 'data'))[0]).trim(), 'READY');
-  await writeStub(options.binary, { ...info, packageId: '6'.repeat(64) });
-
-  const b = await installBinary(options);
-  const answer = once(child.stdout, 'data');
-
-  child.stdin.write('ping\n');
-  assert.equal(String((await answer)[0]).trim(), a.packageId);
-  assert.equal(child.exitCode, null);
-  assert.equal(await sha256File(b.previous!), a.sha256);
-  assert.equal(await sha256File(options.target), b.sha256);
-});
-
-test('изменение staged bytes или прав во время verify запрещает публикацию', async (t) => {
-  const { options, info } = await fixture(t);
-  const a = await installBinary(options);
-
-  for (const mutation of [
-    "require('node:fs').appendFileSync(__filename, '\\n//changed');",
-    '',
-  ]) {
-    await writeStub(options.binary, info, `
-if (process.argv.includes('--verify')) {
-  require('node:fs').chmodSync(__filename, 0o777);
-  ${mutation}
-}
-`);
-    await assert.rejects(installBinary(options));
-    assert.equal(await sha256File(options.target), a.sha256);
-  }
-});
-
-test('режим потребителя GLM заменяет требуемый admission', async (t) => {
-  const box = await fixture(t);
-  const plugin = box.info.glm.inputs.llmPiAi;
-
-  assert.ok(plugin, 'fixture гарантирует входы плагина GLM');
-
-  const codingPlan = {
-    ...box.info,
-    glm: {
-      ...box.info.glm,
-      admission: [{
-        mode: 'coding-plan' as const,
-        compatibility: glmCompatibilityIdentity(
-          { ...box.info.glm.inputs, llmPiAi: plugin }, 'coding-plan',
-        ),
-      }],
-    },
+    return {
+      asset,
+      manifest: {
+        format: 1,
+        tag: `v${version}`,
+        createdAt: '',
+        minServerVersion: null,
+        hostContract,
+        assets: [asset],
+      },
+    };
   };
 
-  await writeStub(box.options.binary, codingPlan);
+  return {
+    config,
+    calls,
+    dataHome,
+    home,
+    hookMarker,
+    foreign,
+    envPath,
+    prefix,
+    packageRoot,
+    environment,
+    resolveRelease,
+    setLatest(version: string) {
+      latest = version;
+    },
+  };
+}
 
-  // Контракт требует api: без явного режима потребителя поставка не допущена.
-  await assert.rejects(installBinary(box.options), { code: 'deepseek_glm_unadmitted' });
-
-  // Фактический режим потребителя coding-plan допускает ту же поставку.
-  const installed = await installBinary({ ...box.options, glmMode: 'coding-plan' });
-
-  assert.match(installed.sha256, /^[a-f0-9]{64}$/u);
-});
-
-test('CLI принимает --glm-mode и отвергает неизвестный режим до эффектов', async (t) => {
+test('карточка переключает внешний ELF на пакет и обслуживает версии одним npm-маршрутом', async (t) => {
   const box = await fixture(t);
-  const args = ['--binary', box.options.binary, '--target', box.options.target,
-    '--host-contract', box.options.hostContract, '--releases-dir', box.options.releasesDir];
-  const admitted = await run(process.execPath, [cli, ...args, '--glm-mode', 'api']);
+  const { config, environment, resolveRelease, prefix, packageRoot, foreign } = box;
+  const signal = new AbortController().signal;
+  const originalSha = await sha256File(foreign);
 
-  assert.equal(JSON.parse(admitted.stdout).memory, 'unknown');
-  await assert.rejects(run(process.execPath, [cli, ...args, '--glm-mode', 'bogus']), { code: 2 });
-  await assert.equal(
-    await sha256File(box.options.target),
-    (await installBinary(box.options)).sha256,
-  );
-});
+  assert.equal(canManageDeepSeekBinary(config), false);
 
-test('CLI требует аргументы и предупреждает только о несовместимой памяти', async (t) => {
-  const { options, info } = await fixture(t);
-  const args = ['--binary', options.binary, '--target', options.target,
-    '--host-contract', options.hostContract, '--releases-dir', options.releasesDir];
-  const root = fileURLToPath(new URL('../..', import.meta.url));
-  const first = await run('npm', ['--prefix', path.join(root, 'server'),
-    'run', '--silent', 'deepseek:install', '--', ...args]);
+  const plan = await prepareDeepSeekDistribution(config, { action: 'install' }, environment, resolveRelease);
 
-  assert.equal(first.stderr, '');
-  assert.equal(JSON.parse(first.stdout).memory, 'unknown');
-  await writeStub(options.binary, {
-    ...info,
-    packageId: '7'.repeat(64),
-    journal: { write: 3, read: [3] },
-  });
+  assert.equal(plan.target, packageRoot);
+  assert.equal(plan.external, true);
+  assert.match(plan.command, /npm i -g @grigdesk\/dsh@1\.0\.0/u);
 
-  const next = await run(process.execPath, [cli, ...args]);
+  const result = await plan.run(signal, async () => {});
+  const stored = await readEnvFile(box.envPath);
 
-  assert.equal(JSON.parse(next.stdout).memory, 'resets');
-  assert.equal(next.stderr.trim(), 'чаты DeepSeek/GLM начнут память заново, лента сохранится');
+  const bashrc = await fs.readFile(path.join(environment.home, '.bashrc'), 'utf8');
 
-  const continued = await run(process.execPath, [cli, ...args]);
+  assert.ok(bashrc.includes(path.join(prefix, 'bin')));
+  assert.equal(result.version, '1.0.0');
+  // Стандартный этап терминала npm-исполнителей: блок PATH записан, dsh --version проверен.
+  // Отчёт пакета больше не содержит команд, поэтому поля commands в результате нет.
+  assert.equal(result.terminal?.status, 'ready');
+  assert.equal(result.commands, undefined);
+  assert.ok(!result.warnings.some(({ code }) => code === 'terminal_command_conflict'));
 
-  assert.equal(JSON.parse(continued.stdout).memory, 'continues');
-  assert.equal(continued.stderr, '');
+  const current = path.join(box.dataHome, 'current/deepseek');
 
-  for (const missing of ['--binary', '--target', '--host-contract']) {
-    const invalid = [...args];
-    const index = invalid.indexOf(missing);
+  assert.equal(stored.GRIGDESK_DEEPSEEK_BIN, current);
+  assert.equal(selectedDeepSeekBinary(config), current);
+  assert.equal(await fs.readFile(box.hookMarker, 'utf8'), 'ran\n');
+  assert.equal(stored.UNRELATED, 'keep');
+  assert.equal(await sha256File(foreign), originalSha);
+  assert.equal(canManageDeepSeekBinary(config), true);
 
-    invalid.splice(index, 2);
-    await assert.rejects(run(process.execPath, [cli, ...invalid]), { code: 2 });
-  }
-});
+  box.setLatest('1.1.0');
 
-test('потребитель задаёт host-контракт, CLI сохраняет A при несовместимости', async (t) => {
-  const { options, info } = await fixture(t);
-  const a = await installBinary(options);
-  const root = fileURLToPath(new URL('../..', import.meta.url));
-  const host = JSON.parse(await fs.readFile(options.hostContract, 'utf8'));
+  for (const action of ['update', 'reinstall', 'rollback', 'uninstall'] as const) {
+    if (action === 'rollback') {
+      assert.equal((await deepSeekDistributionActions(config)).rollbackTag, 'v1.0.0');
+    }
 
-  host.hostContract = 2;
-  await fs.writeFile(options.hostContract, JSON.stringify(host));
-  await writeStub(options.binary, { ...info, packageId: '9'.repeat(64) });
-  await assert.rejects(run('npm', [
-    '--prefix', path.join(root, 'server'), 'run', '--silent', 'deepseek:install', '--',
-    '--binary', options.binary, '--target', options.target,
-    '--host-contract', options.hostContract, '--releases-dir', options.releasesDir,
-  ]), { code: 1 });
-  assert.equal(await sha256File(options.target), a.sha256);
-});
+    const next = await prepareDeepSeekDistribution(config, { action }, environment, resolveRelease);
 
-test('пробы исполняют staged copy без ключей и loader-переменных', async (t) => {
-  const { options, info, root } = await fixture(t);
-  const log = path.join(root, 'probes.jsonl');
-  const names = ['DEEPSEEK_API_KEY', 'ZAI_API_KEY', 'ZAI_CODING_API_KEY', 'NODE_OPTIONS', 'LD_PRELOAD'];
-  const saved = names.map((name) => process.env[name]);
+    await next.run(signal, async () => {});
 
-  for (const name of names) {
-    process.env[name] = 'SYNTHETIC_MUST_NOT_REACH_PROBE';
-  }
-
-  try {
-    await writeStub(options.binary, info, `
-require('node:fs').appendFileSync(${JSON.stringify(log)}, JSON.stringify({
-  file: __filename, args: process.argv.slice(2), keys: Object.keys(process.env), home: process.env.HOME,
-}) + '\\n');
-`);
-    await installBinary(options);
-  } finally {
-    for (const [index, name] of names.entries()) {
-      if (saved[index] === undefined) {
-        delete process.env[name];
-      } else {
-        process.env[name] = saved[index];
-      }
+    if (action === 'update') {
+      assert.equal(selectedDeepSeekBinary(config), current);
+      assert.equal(await fs.realpath(current), path.join(box.dataHome, 'versions/v1.1.0/deepseek'));
     }
   }
 
-  const calls = (await fs.readFile(log, 'utf8')).trim().split('\n').map((line) => JSON.parse(line));
+  const commands = (await fs.readFile(box.calls, 'utf8')).trim().split('\n')
+    .map((line) => JSON.parse(line))
+    .filter((args) => !args.includes('--ignore-scripts') || args[0] === 'uninstall');
 
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].file, calls[1].file);
-  assert.notEqual(calls[0].file, options.binary);
-  assert.notEqual(calls[0].file, options.target);
-  assert.ok(calls[0].args.includes('--runtime-info'));
-  assert.ok(calls[1].args.includes('--verify'));
+  assert.deepEqual(commands.map((args) => args.slice(0, 3)), [
+    ['i', '-g', '@grigdesk/dsh@1.0.0'],
+    ['i', '-g', '@grigdesk/dsh@1.1.0'],
+    ['i', '-g', '@grigdesk/dsh@1.1.0'],
+    ['i', '-g', '@grigdesk/dsh@1.0.0'],
+    ['uninstall', '-g', '@grigdesk/dsh'],
+  ]);
+  assert.ok(commands.every((args) => args.includes(prefix)));
+  assert.equal(selectedDeepSeekBinary(config), '');
+  assert.equal((await readEnvFile(box.envPath)).GRIGDESK_DEEPSEEK_BIN, undefined);
+  assert.equal(await sha256File(foreign), originalSha);
+});
 
-  for (const call of calls) {
-    assert.ok(call.file.startsWith(path.join(root, '.deepseek-install-')));
-    assert.equal(call.home, path.join(path.dirname(call.file), 'home'));
-    assert.ok(names.every((name) => !call.keys.includes(name)));
-    assert.ok(!call.keys.includes('GRIGDESK_ENV_FILE'));
+test('отказ проверки или отмена обновления сохраняют текущий ELF для новых ходов', async (t) => {
+  const box = await fixture(t);
+  const { config, environment, resolveRelease } = box;
+  const signal = AbortSignal.timeout(30000);
+  const install = await prepareDeepSeekDistribution(config, { action: 'install' },
+    environment, resolveRelease);
+
+  await install.run(signal, async () => {});
+
+  const old = await resolveDeepSeekRuntimeAsync(config);
+  const before = await fs.realpath(old.command);
+
+  box.setLatest('1.1.0');
+
+  for (const reason of ['sha', 'build', 'cancel']) {
+    const controller = new AbortController();
+    const update = await prepareDeepSeekDistribution(config, { action: 'update' }, environment,
+      async (params) => {
+        const expected = await resolveRelease(params);
+
+        if (reason === 'sha') {
+          expected.asset.sha256 = 'f'.repeat(64);
+        }
+        if (reason === 'build') {
+          expected.asset.buildId = 'другая сборка';
+        }
+
+        return expected;
+      });
+    const run = update.run(controller.signal, async (phase) => {
+      if (phase === 'version') {
+        assert.equal(await fs.realpath(old.command), before);
+
+        if (reason === 'cancel') {
+          controller.abort();
+        }
+      }
+    });
+
+    await assert.rejects(run, reason === 'cancel' ? { name: 'AbortError' } : { code: 'version_unverified' });
+
+    const next = await resolveDeepSeekRuntimeAsync(config);
+
+    assert.equal(next.metadata.binaryVersion, '1.0.0');
+    assert.equal(await fs.realpath(next.command), before);
+    assert.equal((await readEnvFile(box.envPath)).GRIGDESK_DEEPSEEK_BIN, old.command);
+    assert.ok(!(await fs.readdir(environment.scratch)).some((entry) => entry.startsWith('dsh-candidate-')));
   }
 });
 
-test('пробы и backup прежней поставки не могут изменить проверенную новую копию', async (t) => {
-  const { options, info } = await fixture(t);
+test('прежняя ссылка своего DSH разрешает обновление, посторонняя остаётся конфликтом', async (t) => {
+  const box = await fixture(t);
+  const { config, environment, resolveRelease } = box;
+  const install = await prepareDeepSeekDistribution(config, { action: 'install' },
+    environment, resolveRelease);
 
-  await writeStub(options.binary, info, `
-if (require('node:path').basename(__filename) === 'previous') {
-  const next = require('node:path').join(require('node:path').dirname(__filename), 'deepseek');
-  require('node:fs').chmodSync(next, 0o755);
-  require('node:fs').appendFileSync(next, '\\n//late-change');
+  await install.run(AbortSignal.timeout(30000), async () => {});
+  box.setLatest('1.1.0');
+
+  const link = path.join(box.home, '.local/bin/dsh');
+  const target = path.join(box.packageRoot, 'bin/deepseek.mjs');
+
+  await fs.symlink(target, link);
+
+  const update = await prepareDeepSeekDistribution(config, { action: 'update' }, environment, resolveRelease);
+
+  assert.equal(update.targetVersion, '1.1.0');
+  assert.equal(await fs.readlink(link), target);
+  await fs.unlink(link);
+  await fs.symlink(box.foreign, link);
+  await assert.rejects(prepareDeepSeekDistribution(config, { action: 'update' }, environment, resolveRelease),
+    { code: 'npm_bin_conflict' });
+  assert.equal(await fs.readlink(link), box.foreign);
+});
+
+test('старая копия с квитанцией работает как внешняя и уступает npm-привязке', async (t) => {
+  const box = await fixture(t);
+  const { config, environment, resolveRelease } = box;
+  const installBin = path.join(environment.roots.installationRoot, 'bin');
+  const legacy = path.join(environment.roots.dataHome, 'runtimes/deepseek/bin/deepseek');
+  const receipt = `${legacy}.grigdesk-deepseek.json`;
+
+  delete config.deepseekBin;
+  delete config.deepseekBinOverride;
+  await fs.writeFile(box.envPath, 'UNRELATED=keep\n');
+  await fs.mkdir(path.dirname(legacy), { recursive: true });
+  await fs.copyFile(box.foreign, legacy);
+
+  assert.equal(findLegacyDeepSeekBinary(environment.roots.dataHome, installBin), undefined);
+  await fs.writeFile(receipt, 'не JSON');
+  assert.equal(findLegacyDeepSeekBinary(environment.roots.dataHome, installBin), legacy);
+
+  // Маркер прежнего установщика об осознанном удалении не возвращает копию как внешнюю.
+  await fs.writeFile(`${legacy}.disable-fallback`, '');
+  assert.equal(findLegacyDeepSeekBinary(environment.roots.dataHome, installBin), undefined);
+  await fs.unlink(`${legacy}.disable-fallback`);
+
+  config.deepseekBin = findLegacyDeepSeekBinary(environment.roots.dataHome, installBin);
+
+  assert.equal(selectedDeepSeekBinary(config), legacy);
+  assert.equal(canManageDeepSeekBinary(config), false);
+
+  const plan = await prepareDeepSeekDistribution(config, { action: 'install' }, environment, resolveRelease);
+
+  assert.equal(plan.external, true);
+  await plan.run(AbortSignal.timeout(30_000), async () => {});
+  assert.equal(selectedDeepSeekBinary(config), path.join(box.dataHome, 'current/deepseek'));
+  assert.equal(canManageDeepSeekBinary(config), true);
+  assert.equal(await fs.readFile(receipt, 'utf8'), 'не JSON');
+  assert.equal(await sha256File(legacy), await sha256File(box.foreign));
+
+  await fs.unlink(receipt);
+  await fs.mkdir(installBin, { recursive: true });
+
+  const installed = path.join(installBin, 'deepseek');
+
+  await fs.copyFile(legacy, installed);
+  await fs.writeFile(`${installed}.grigdesk-deepseek.json`, '{}');
+
+  assert.equal(findLegacyDeepSeekBinary(environment.roots.dataHome, installBin), installed);
+});
+
+test('удаление пакета предупреждает, что прежняя копия снова станет внешней', async (t) => {
+  const box = await fixture(t);
+  const { config, environment, resolveRelease } = box;
+  const installBin = path.join(environment.roots.installationRoot, 'bin');
+  const run = (plan: Awaited<ReturnType<typeof prepareDeepSeekDistribution>>) =>
+    plan.run(AbortSignal.timeout(30_000), async () => {});
+
+  await fs.mkdir(installBin, { recursive: true });
+  await fs.copyFile(box.foreign, path.join(installBin, 'deepseek'));
+  await fs.writeFile(path.join(installBin, 'deepseek.grigdesk-deepseek.json'), '{}');
+  await run(await prepareDeepSeekDistribution(config, { action: 'install' }, environment, resolveRelease));
+
+  const result = await run(await prepareDeepSeekDistribution(config, { action: 'uninstall' },
+    environment, resolveRelease));
+
+  assert.ok(result?.warnings.some(({ code }) => code === 'deepseek_legacy_copy'));
+  assert.equal(selectedDeepSeekBinary(config), '');
+  assert.ok(await fs.stat(path.join(installBin, 'deepseek')).then(() => true));
+});
+
+for (const options of [{ tamperHook: true }, { tamperIntegrity: true }]) {
+  const changed = options.tamperHook ? 'postinstall' : 'integrity';
+
+  test(`изменённый ${changed} отклоняется до запуска хука`, async (t) => {
+    const box = await fixture(t, options);
+    const plan = await prepareDeepSeekDistribution(box.config, { action: 'install' },
+      box.environment, box.resolveRelease);
+
+    await assert.rejects(plan.run(AbortSignal.timeout(30_000), async () => {}),
+      { code: 'installer_strategy_unverified' });
+    await assert.rejects(fs.stat(box.hookMarker), { code: 'ENOENT' });
+    await assert.rejects(fs.stat(box.packageRoot), { code: 'ENOENT' });
+  });
 }
-`);
 
-  const a = await installBinary(options);
+test('чужая команда на месте npm bin даёт npm_bin_conflict до установки, как у остальных npm-исполнителей',
+  async (t) => {
+    const box = await fixture(t, { installerConflict: true });
 
-  await writeStub(options.binary, { ...info, packageId: '8'.repeat(64) });
-  await assert.rejects(installBinary(options), /Проверенная копия DeepSeek изменилась/u);
-  assert.equal(await sha256File(options.target), a.sha256);
-});
-
-testWithDeepSeekBinary('настоящий ELF проходит staged verify, поставка без допуска отклоняется', async (t) => {
-  const { options } = await fixture(t);
-  const candidate = await ensureTestAdmittedDeepSeekBinary();
-  const result = await installBinary({ ...options, binary: candidate.binary });
-  const actual = JSON.parse((await run(options.target, ['--runtime-info', '--json'], {
-    env: { PATH: '' },
-  })).stdout);
-
-  assert.equal(result.packageId, candidate.info.packageId);
-  assert.equal(actual.packageId, candidate.info.packageId);
-  assert.equal(await sha256File(options.target), await sha256File(candidate.binary));
-  assert.equal(result.memory, 'unknown');
-
-  // Готовая поставка без допуска — только stub: admission запечён в ELF выпуска,
-  // а отказ по пустому списку и чужой совместимости проверяет сценарий выше.
-  await writeStub(options.binary, { ...candidate.info, glm: { ...candidate.info.glm, admission: [] } });
-  await assert.rejects(installBinary(options), {
-    code: 'deepseek_glm_unadmitted',
+    await assert.rejects(
+      prepareDeepSeekDistribution(box.config, { action: 'install' }, box.environment, box.resolveRelease),
+      { code: 'npm_bin_conflict' },
+    );
+    assert.equal(await fs.readFile(path.join(box.prefix, 'bin/dsh'), 'utf8'), 'foreign command');
+    await assert.rejects(fs.stat(box.calls), { code: 'ENOENT' });
   });
-  assert.equal(await sha256File(options.target), result.sha256);
+
+test('занятый npm-префикс при первой установке уходит в ~/.local с предупреждением', async (t) => {
+  const box = await fixture(t);
+  const { config, environment, resolveRelease, prefix } = box;
+
+  await fs.rm(path.join(prefix, 'bin'), { recursive: true });
+  await fs.writeFile(path.join(prefix, 'bin'), 'занято');
+
+  const plan = await prepareDeepSeekDistribution(config, { action: 'install' }, environment, resolveRelease);
+
+  assert.equal(plan.prefix, path.join(box.home, '.local'));
+  assert.ok(plan.warnings.some(({ code }) => code === 'npm_prefix_fallback'));
+  await plan.run(AbortSignal.timeout(30_000), async () => {});
+  assert.equal(selectedDeepSeekBinary(config), path.join(box.dataHome, 'current/deepseek'));
 });
 
-test('установка в папку данных сохраняет комплектный ELF как источник отката', async (t) => {
-  const { installDeepSeekDelivery, deepSeekRollback } = await import(
-    '../../server/src/lib/deepseek/delivery.ts'
+test('занятый npm-префикс привязанного пакета даёт npm_prefix_unwritable до установки', async (t) => {
+  const box = await fixture(t);
+  const { config, environment, resolveRelease, prefix } = box;
+
+  await (await prepareDeepSeekDistribution(config, { action: 'install' }, environment, resolveRelease))
+    .run(AbortSignal.timeout(30_000), async () => {});
+  await fs.rename(path.join(prefix, 'bin'), path.join(prefix, 'bin-moved'));
+  await fs.writeFile(path.join(prefix, 'bin'), 'занято');
+
+  const calls = await fs.readFile(box.calls, 'utf8');
+
+  await assert.rejects(
+    prepareDeepSeekDistribution(config, { action: 'reinstall' }, environment, resolveRelease),
+    { code: 'npm_prefix_unwritable' },
   );
-  const { selectedDeepSeekBinary } = await import('../../server/src/lib/deepseek/distribution.ts');
-  const { root, info, options } = await fixture(t);
-  const bundledSha = await sha256File(options.binary);
-  const config = {
-    rootDir: root,
-    dataHome: root,
-    deepseekBin: options.binary,
-    deepseekManagedBin: options.target,
-  };
-  const candidate = path.join(root, 'newer');
-
-  await writeStub(candidate, {
-    ...info,
-    binaryVersion: '0.2.0',
-    journal: { write: 3, read: [3] },
-  });
-  assert.equal(selectedDeepSeekBinary(config), options.binary);
-  const installed = await installBinary({
-    ...options,
-    binary: candidate,
-    bundledJournalWrite: info.journal.write,
-  });
-
-  assert.equal(installed.memory, 'resets');
-  assert.equal(selectedDeepSeekBinary(config), options.target);
-  assert.deepEqual(await deepSeekRollback(config), {
-    canRollback: true,
-    rollbackVersion: info.binaryVersion,
-    rollbackTag: bundledSha,
-  });
-
-  await installDeepSeekDelivery(config, undefined, { action: 'rollback', tag: bundledSha }, 'api');
-  assert.equal(await sha256File(options.target), bundledSha);
-  assert.equal(await sha256File(options.binary), bundledSha);
-
-  await installDeepSeekDelivery(config, undefined, { action: 'uninstall' }, 'api');
-  await assert.rejects(fs.access(options.target), { code: 'ENOENT' });
-  assert.equal(selectedDeepSeekBinary(config), options.target);
-  assert.equal(await sha256File(options.binary), bundledSha);
-
-  const restored = await installBinary({ ...options, binary: candidate });
-
-  assert.equal(selectedDeepSeekBinary(config), options.target);
-  assert.equal(await sha256File(options.target), restored.sha256);
+  await assert.rejects(
+    prepareDeepSeekDistribution(config, { action: 'uninstall' }, environment, resolveRelease),
+    { code: 'npm_prefix_unwritable' },
+  );
+  assert.equal(await fs.readFile(box.calls, 'utf8'), calls);
 });
 
-test('удаление оставляет чужие байты и ссылку даже при наличии квитанции', async (t) => {
-  const { options } = await fixture(t);
-  const removal = { target: options.target, disableFallback: false };
+test('действующая привязка без ссылки даёт conflict в статусе терминала, как у остальных npm-исполнителей',
+  async (t) => {
+    const box = await fixture(t);
+    const { config, environment, resolveRelease, prefix } = box;
+    const run = (plan: Awaited<ReturnType<typeof prepareDeepSeekDistribution>>) =>
+      plan.run(AbortSignal.timeout(30_000), async () => {});
 
-  await installBinary(options);
-  await fs.unlink(options.target);
-  await fs.writeFile(options.target, 'посторонний файл');
-  await assert.rejects(uninstallBinary(removal), /не удаляет чужой target/u);
-  assert.equal(await fs.readFile(options.target, 'utf8'), 'посторонний файл');
+    await run(await prepareDeepSeekDistribution(config, { action: 'install' }, environment, resolveRelease));
 
-  await fs.unlink(options.target);
-  await fs.symlink(options.binary, options.target);
-  await assert.rejects(uninstallBinary(removal), /не удаляет чужой target/u);
-  assert.equal(await fs.readlink(options.target), options.binary);
+    // Привязка действующая и перечислена в activeBindings, но файл ссылки исчез:
+    // порядок каталогов PATH не разрешает активное имя, блок не пишется.
+    await fs.unlink(path.join(prefix, 'bin', 'dsh'));
+
+    const shadowed = {
+      ...environment,
+      activeBindings: [{ name: 'dsh', directory: path.join(prefix, 'bin') }],
+    };
+    const result = await run(await prepareDeepSeekDistribution(config, { action: 'reinstall' }, shadowed,
+      resolveRelease));
+
+    assert.equal(result.terminal?.status, 'conflict');
+    assert.equal(result.terminal?.reason, 'terminal_command_conflict');
+    assert.ok(result.warnings.some(({ code }) => code === 'terminal_command_conflict'));
+    assert.equal(selectedDeepSeekBinary(config), path.join(box.dataHome, 'current/deepseek'));
+  });
+
+test('выпуск без проверенного профиля не доходит до подтверждения', async (t) => {
+  const box = await fixture(t);
+  const profile = reviewed.find((entry) => entry.name === '@grigdesk/dsh'
+    && entry.reviewedVersion === '1.0.0')!;
+
+  profile.reviewedVersion = '0.0.0';
+  t.after(() => {
+    profile.reviewedVersion = '1.0.0';
+  });
+
+  await assert.rejects(prepareDeepSeekDistribution(box.config, { action: 'install' }, box.environment,
+    box.resolveRelease), { code: 'installer_strategy_unverified' });
+  await assert.rejects(fs.stat(box.calls), { code: 'ENOENT' });
+});
+
+test('устаревший launcher даёт deepseek_package_protocol до привязки', async (t) => {
+  const box = await fixture(t, { invalidProtocol: true });
+  const plan = await prepareDeepSeekDistribution(box.config, { action: 'install' },
+    box.environment, box.resolveRelease);
+
+  await assert.rejects(plan.run(AbortSignal.timeout(30_000), async () => {}),
+    { code: 'deepseek_package_protocol' });
+  assert.equal(selectedDeepSeekBinary(box.config), box.foreign);
+});
+
+test('исчезнувший npm-пакет можно восстановить или отвязать даже без npm', async (t) => {
+  const box = await fixture(t);
+  const { config, environment, resolveRelease } = box;
+  const run = (plan: Awaited<ReturnType<typeof prepareDeepSeekDistribution>>) =>
+    plan.run(AbortSignal.timeout(30_000), async () => {});
+  const install = await prepareDeepSeekDistribution(config, { action: 'install' },
+    environment, resolveRelease);
+
+  await run(install);
+  await fs.rm(box.packageRoot, { recursive: true });
+
+  const actions = await deepSeekDistributionActions(config);
+
+  assert.ok(actions.packageUnavailable);
+  assert.ok(actions.canUninstall);
+  assert.equal(actions.canRollback, false);
+  await assert.rejects(prepareDeepSeekDistribution(config, { action: 'rollback' },
+    environment, resolveRelease), { code: 'deepseek_package_unavailable' });
+  await prepareDeepSeekDistribution(config, { action: 'install' }, environment, resolveRelease);
+
+  const repair = await prepareDeepSeekDistribution(config, { action: 'reinstall' },
+    environment, resolveRelease);
+
+  await run(repair);
+  assert.equal((await deepSeekDistributionActions(config)).packageUnavailable, false);
+  await fs.rm(box.packageRoot, { recursive: true });
+
+  const calls = await fs.readFile(box.calls, 'utf8');
+  const uninstall = await prepareDeepSeekDistribution(config, { action: 'uninstall' },
+    { ...environment, env: {} }, resolveRelease);
+
+  // Команда остаётся на месте: клиент отвергает подготовку с пустой командой.
+  assert.match(uninstall.command, /^npm uninstall -g @grigdesk\/dsh --prefix /u);
+  assert.ok(uninstall.warnings.some(({ code }) => code === 'deepseek_package_detached'));
+
+  await run(uninstall);
+  assert.equal(await fs.readFile(box.calls, 'utf8'), calls);
+  assert.equal(selectedDeepSeekBinary(config), '');
+  assert.equal((await readEnvFile(box.envPath)).GRIGDESK_DEEPSEEK_NPM_BINDING, undefined);
+  assert.ok((await fs.stat(path.join(box.dataHome, 'current/deepseek'))).isFile());
 });

@@ -41,7 +41,7 @@ test('RW-DSH-RELEASE: проверки и сборки GrigDesk запускаю
     const source = await fs.readFile(filename, 'utf8');
 
     assert.ok(yaml.parse(source).jobs);
-    assert.doesNotMatch(source, /grigdesk-dsh|fetchDeepSeekRelease|deepseek_tag/u);
+    assert.doesNotMatch(source, /grigdesk-dsh|deepseek_tag/u);
     assert.doesNotMatch(source, /GRIGDESK_TEST_DEEPSEEK_BINARY/u);
   }
 });

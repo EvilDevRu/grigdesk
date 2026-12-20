@@ -28,31 +28,36 @@ open chat and uses it for pipeline stages without an explicit model selection.
 With the updated Harness, saved V4 Flash and Flash Vision selections use Flash automatically.
 If you selected V4 Pro for text, GrigDesk keeps that choice.
 
-### Install, update, or remove Harness
+### Install, update, roll back, or remove Harness
 
-1. Open **Settings → AI providers → Providers → DeepSeek, GLM, or Qwen → Overview**.
-2. Choose **Install** above the program details and confirm the version. The maintenance
-   dialog shows how much of the file has downloaded, followed by the version check.
-   If an external Harness is selected, GrigDesk switches new launches to its own copy after verification.
-3. Select **Check for updates** and then **Update CLI** when a new compatible release appears in npm.
-   The dialog tells you if that release is already installed.
-   **Reinstall** installs the same version.
-4. To remove the CLI, select **Uninstall program** and confirm. GrigDesk keeps your sign-in,
-   settings, and history. New turns in DeepSeek, GLM, and Qwen require installing Harness again.
+1. Open **Settings → AI providers → Providers → DeepSeek, GLM or Qwen → Overview**.
+2. Select **Install** and confirm the proposed version. All three providers share the global
+   `@grigdesk/dsh` npm package. If an external file is selected, installation switches
+   GrigDesk to the npm copy.
+3. **Update CLI** installs a newer compatible release. **Reinstall** installs the same version.
+   **Roll back** restores a previous version kept by the package.
+4. **Uninstall program** removes the shared Harness and its npm commands. Settings and chat history are kept.
 
-All three cards manage the same Harness. New turns use the new version.
-If the installed release has not been approved for the selected GLM mode, its card
-shows the Harness version and explains why chat is unavailable. GrigDesk gets the version from
-`@grigdesk/dsh@latest` for new installations and update checks. It downloads the server's platform file
-from the matching GitHub release and checks its compatibility. `npm i -g @grigdesk/dsh` uses the same file.
-Slow downloads continue while data is arriving. If the transfer stalls, the dialog
-explains what happened and offers **Retry**.
-If the two versions use incompatible session journals, the card warns that executor memory may start
-fresh. The conversation remains available.
+Chats keep using the previous version of Harness while GrigDesk checks the update.
+If verification fails, the previous version stays active.
 
-From a checkout, `grigdesk-ctl deepseek install` also uses the npm version.
-Use `--tag <tag>` to select a particular release. Add `--yes` when running without a terminal.
-The `dsh-…` files for manual installation are on the [Harness downloads page](https://grigdesk.com/harness/).
+After upgrading GrigDesk, an older managed ELF with its installation receipt can still run
+as an external copy. **Install** switches GrigDesk to npm and preserves the old file.
+If the npm package disappears, **Install** or **Reinstall** restores it. **Uninstall program**
+clears the binding when the package directory is gone. Rollback requires the package.
+After the package is removed, the previous copy becomes external again — the dialog warns
+about it; delete its file if it is not needed.
+
+npm creates the `dsh` command when it installs the package; the provider is chosen with `-p`. GrigDesk adds
+the npm prefix's `bin` directory to PATH and verifies `dsh --version` in the terminal, the same
+way it does for other CLIs; the result is shown in the maintenance dialog. If the command is not
+found, add the directory manually. For Qwen use `dsh chat -p qwen`.
+GLM chat requires approval for the selected access mode.
+
+`grigdesk-ctl deepseek install` uses the same plan on the running GrigDesk server and requires local sign-in. Use
+`--tag vX.Y.Z` for a specific release and `--yes` for non-interactive installation.
+Manual installation on another machine uses the same package.
+[DSH commands and options](https://www.npmjs.com/package/@grigdesk/dsh).
 
 ### GLM chat access
 

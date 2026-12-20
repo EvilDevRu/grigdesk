@@ -36,8 +36,6 @@ export interface RuntimeIdentity extends BinIdentity {
 export interface ActiveBinding {
   name: string;
   directory: string;
-  binPath: string;
-  packageId: string;
 }
 
 export interface NpmInstallContext {
@@ -144,6 +142,7 @@ async function buildShellContext(input: {
   prefix: string;
   binName: string;
   bindings: readonly ActiveBinding[];
+  additionalDirectories?: readonly string[];
   withShell: boolean;
   warnings: ProviderInstallNotice[];
 }): Promise<ShellInstallContext | null> {
@@ -174,7 +173,7 @@ async function buildShellContext(input: {
   }));
   const selected = await chooseDirectoryOrder({
     added,
-    existing: bindings.map((binding) => binding.directory),
+    existing: [...bindings.map((binding) => binding.directory), ...input.additionalDirectories ?? []],
     bindings,
   });
 
@@ -245,6 +244,7 @@ async function buildShellContext(input: {
  */
 async function assertLocalShadow(input: {
   home: string;
+  prefix: string;
   roots: InstallRoots;
   packageId: string;
   binName: string;
@@ -259,6 +259,26 @@ async function assertLocalShadow(input: {
     binName: input.binName,
     oldBin: input.oldBin,
   });
+
+  // Старый DSH создавал вторую ссылку dsh → bin/deepseek.mjs прямо в ~/.local/bin.
+  // Обновление этого же пакета снимет её после подтверждения, даже если цель уже исчезла.
+  if (input.packageId === '@grigdesk/dsh' && input.binName === 'dsh' && local.link) {
+    const root = path.join(input.prefix, 'lib/node_modules', input.packageId);
+    const directory = path.dirname(local.target);
+    const expected = path.join(root, 'bin/deepseek.mjs');
+    const parent = await fs.lstat(directory);
+
+    if (path.resolve(directory, local.link) === expected && (!local.realpath || local.realpath === expected)
+      && parent.isDirectory() && parent.uid === process.getuid?.()
+      && (await fs.lstat(local.target)).uid === parent.uid) {
+      const manifest = await fs.readFile(path.join(root, 'package.json'), 'utf8')
+        .then((text) => JSON.parse(text)).catch(() => null);
+
+      if (manifest?.name === input.packageId) {
+        return;
+      }
+    }
+  }
 
   if (local.status !== 'free' && local.status !== 'legacy') {
     throw new InstallEnvironmentError('npm_bin_conflict',
@@ -283,6 +303,9 @@ export async function buildInstallContext(input: {
   operation: ProviderInstallOperation;
   withShell: boolean;
   activeBindings: readonly ActiveBinding[];
+  additionalBinDirectories?: readonly string[];
+  requestedPrefix?: string;
+  binConflictsAsWarnings?: boolean;
   signal?: AbortSignal;
   timeoutMs?: number;
 }): Promise<InstallContext> {
@@ -336,7 +359,7 @@ export async function buildInstallContext(input: {
     roots: input.roots,
     packageId: binding.packageId,
     home: input.home,
-    requested: effective,
+    requested: input.requestedPrefix ?? effective,
     cwd: input.scratch,
     timeoutMs: PREFIX_TIMEOUT_MS,
     signal: input.signal,
@@ -356,20 +379,23 @@ export async function buildInstallContext(input: {
   const sameAsLocal = path.resolve(selection.prefix) === path.resolve(localPrefix);
   const migrate = target.status === 'legacy' && sameAsLocal;
 
-  if (target.status === 'conflict' || (target.status === 'legacy' && !migrate)) {
+  const conflict = target.status === 'conflict' || (target.status === 'legacy' && !migrate);
+
+  if (!input.binConflictsAsWarnings && conflict) {
     throw new InstallEnvironmentError('npm_bin_conflict',
       'На месте установки уже есть чужая команда с тем же именем');
   }
-  if (!sameAsLocal) {
+  if (!sameAsLocal && !input.binConflictsAsWarnings) {
     await assertLocalShadow({
       home: input.home,
+      prefix: selection.prefix,
       roots: input.roots,
       packageId: binding.packageId,
       binName: binding.binName,
       oldBin,
     });
   }
-  if (migrate && !input.withShell) {
+  if (migrate && !input.withShell && !input.binConflictsAsWarnings) {
     throw new InstallEnvironmentError('npm_bin_conflict',
       'Прежняя ссылка на пакет мешает установке, нужна явная подготовка операции');
   }
@@ -381,8 +407,17 @@ export async function buildInstallContext(input: {
     prefix: selection.prefix,
     binName: binding.binName,
     bindings: input.activeBindings,
+    additionalDirectories: input.additionalBinDirectories,
     withShell: input.withShell,
     warnings,
+  }).catch((error: unknown) => {
+    if (!input.binConflictsAsWarnings) {
+      throw error;
+    }
+
+    warnings.push(notice('terminal_setup_required', 'Не удалось подготовить блок PATH для Bash'));
+
+    return null;
   });
 
   return {

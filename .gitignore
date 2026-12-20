@@ -84,12 +84,9 @@ web/.generated/markdown/
 /bin/.voice-*.tmp
 /voice/.cache/
 
-# Установленный DeepSeek Harness и его private receipt.
+# Прежняя копия Harness в checkout: внешняя для npm-установки, квитанция только признак.
 /bin/deepseek
 /bin/deepseek.grigdesk-deepseek.json
-/bin/deepseek.install-lock/
-/bin/.deepseek-install-*/
-/bin/.deepseek-*.tmp
 
 # Установленный серверный ELF, private receipt и собственный install staging.
 /bin/grigdesk-server

@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -12,10 +11,8 @@ import { createGlmAdapter } from '../../server/src/lib/executors/glm.ts';
 import qwen from '../../server/src/lib/executors/qwen.ts';
 import providersModule from '../../server/src/modules/providers/index.ts';
 import { PrefsStore } from '../../server/src/lib/prefsStore.ts';
-import { sha256File } from '../../shared/node/hash.ts';
 import { writeDeepSeekBinaryStub } from '../helpers/deepseekBinaryStub.mts';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
-import { installBinary } from '../../server/src/lib/deepseek/installer.ts';
 import { glmCompatibilityIdentity } from '../../server/src/lib/glm/contract.ts';
 import { GLM_FIXTURE_PLUGIN, writeGlmArtifactFixture } from '../helpers/glmArtifactFixture.mts';
 
@@ -143,49 +140,42 @@ test('кнопка GLM запускает общую установку при �
 
   t.after(() => resume.resolve());
 
-  const prepare = async (config, operation) => {
-    assert.equal(operation, 'install');
+  const prepare = async (_config, request) => {
+    assert.equal(request.action, 'install');
 
     return {
-      target: config.deepseekManagedBin,
+      target: packageRoot,
       external: true,
-      fromVersion: null,
-      targetVersion: info.binaryVersion,
+      fromVersion: info.binaryVersion,
+      targetVersion: '1.2.3',
+      command: 'npm i -g @grigdesk/dsh@1.2.3',
+      prefix: root,
+      warnings: [],
       /**
-       * Удерживаем скачивание до чтения общего снимка.
-       * Затем установщик завершает операцию штатным путём.
+       * Удерживает job в терминальной фазе до проверки снимка HTTP и диска.
+       * Финал отдаёт то же предупреждение всем карточкам Harness.
        */
-      async run(signal, progress) {
-        await progress('download-install', { receivedBytes: 64, totalBytes: 128 });
+      async run(_signal, progress) {
+        await progress('terminal');
         downloading.resolve();
         await resume.promise;
-        await progress('version');
 
-        return installBinary({
-          binary: candidate,
-          target: config.deepseekManagedBin,
-          releasesDir: path.join(root, 'releases'),
-          hostContract: fileURLToPath(new URL('../../server/deepseek-host-contract.json', import.meta.url)),
-          activateOverride: binary,
-          signal,
-        });
+        return {
+          version: '1.2.3',
+          warnings: [{ code: 'terminal_command_conflict', message: 'Конфликт qwen' }],
+          terminal: {
+            status: 'conflict',
+            shell: 'bash',
+            reason: 'terminal_command_conflict',
+            binDirectory: root,
+          },
+          commands: [{ name: 'dsh', file: path.join(root, 'bin/dsh') }],
+        };
       },
     };
   };
-  const { app, binary, root, config, info } = await fixture(t, undefined, prepare);
-  const externalSha = await sha256File(binary);
-  const candidate = path.join(root, 'candidate');
-  const { llmPiAi } = info.glm.inputs;
-
-  info.glm.admission[0].compatibility = glmCompatibilityIdentity({ ...info.glm.inputs, llmPiAi }, 'api');
-  await fsp.writeFile(candidate, `#!${process.execPath}
-const info = ${JSON.stringify(info)};
-console.log(JSON.stringify(process.argv.includes('--verify')
-  ? { verified: true, glmPlugin: true, packageId: info.packageId } : info));
-`, { mode: 0o700 });
-
-  config.deepseekManagedBin = path.join(root, 'managed');
-  config.deepseekBinOverride = binary;
+  const { app, root, config, info } = await fixture(t, undefined, prepare);
+  const packageRoot = path.join(root, 'lib/node_modules/@grigdesk/dsh');
   const before = (await app.inject('/api/providers')).json().providers.find(({ id }) => id === 'glm');
 
   assert.equal(before.distribution.external, true);
@@ -199,9 +189,9 @@ console.log(JSON.stringify(process.argv.includes('--verify')
   const preview = previewResponse.json();
 
   assert.equal(preview.method, 'distribution');
-  assert.equal(preview.targetVersion, info.binaryVersion);
+  assert.equal(preview.targetVersion, '1.2.3');
   assert.deepEqual(preview.affectedProviderIds, ['deepseek', 'glm', 'qwen']);
-  assert.equal(preview.footprint[0].path, config.deepseekManagedBin);
+  assert.equal(preview.footprint[0].path, packageRoot);
   assert.equal(preview.warnings[0].code, 'distribution_switch_managed');
   const payload = { preparationToken: preview.token };
   const started = await app.inject({ method: 'POST', url: `${route}/start`, payload });
@@ -216,10 +206,10 @@ console.log(JSON.stringify(process.argv.includes('--verify')
     const snapshot = (await app.inject('/api/providers/installations/v2/current')).json();
     const saved = JSON.parse(await fsp.readFile(config.providerInstallStatePath, 'utf8'));
 
-    assert.deepEqual(snapshot.active.downloadProgress, { receivedBytes: 64, totalBytes: 128 });
+    assert.equal(snapshot.active.stage, 'terminal');
     assert.deepEqual(snapshot.active.affectedProviderIds, preview.affectedProviderIds);
     assert.equal(saved.revision, snapshot.revision);
-    assert.deepEqual(saved.lifecycle.active.downloadProgress, snapshot.active.downloadProgress);
+    assert.equal(saved.lifecycle.active.stage, snapshot.active.stage);
   } finally {
     resume.resolve();
   }
@@ -240,19 +230,11 @@ console.log(JSON.stringify(process.argv.includes('--verify')
 
   for (const id of preview.affectedProviderIds) {
     assert.equal(final?.recent[id]?.status, 'succeeded');
-    assert.equal(final?.recent[id]?.after, info.binaryVersion);
-    assert.equal(final?.recent[id]?.downloadProgress, undefined);
+    assert.equal(final?.recent[id]?.after, '1.2.3');
+    assert.equal(final?.recent[id]?.warnings[0]?.message, 'Конфликт qwen');
+    assert.equal(final?.recent[id]?.terminal?.status, 'conflict');
+    assert.equal(final?.recent[id]?.commands[0]?.name, 'dsh');
   }
-
-  assert.equal(await sha256File(binary), externalSha);
-  assert.equal(await sha256File(config.deepseekManagedBin), await sha256File(candidate));
-  const after = (await app.inject('/api/providers?refresh=1')).json().providers.find(({ id }) => id === 'glm');
-
-  assert.equal(after.distribution.external, false);
-  assert.equal(after.distribution.installedVersion, info.binaryVersion);
-  assert.equal(after.installation.canUpdate, true);
-  assert.equal(after.installation.canReinstall, true);
-  assert.equal(after.installation.canUninstall, true);
 });
 
 test('настоящий /api/providers возвращает managed binary distribution без Promise и автообновления',
@@ -400,131 +382,74 @@ test('публичные GLM callers проверяют generation без син
   assert.equal(reads, 0);
 });
 
-test('карточка передаёт действие, тег и память, различает отсутствие допуска и конфликт', async (t) => {
-  const { installDistribution } = deepseek;
-  const app = Fastify({ logger: false });
-  const { root } = await writeDeepSeekBinaryStub(t, 'process.exit(9);');
-  const calls = [];
-  let entered;
-  let finish;
-  const started = new Promise((resolve) => {
-    entered = resolve;
-  });
-  const waiting = new Promise((resolve) => {
-    finish = resolve;
-  });
-  const adapter = {
-    ...deepseek,
-    async installDistribution(_config, signal, request) {
-      if (request.action === 'install') {
-        throw Object.assign(new Error('Выпуск без допуска GLM'), { code: 'deepseek_glm_unadmitted' });
-      }
+test('общий lifecycle передаёт npm-тег отката и публикует его для трёх карточек', async (t) => {
+  const prepare = async (_config, request) => {
+    assert.deepEqual(request, { action: 'rollback', tag: 'v1.0.0' });
 
-      calls.push({ request, signal });
-      entered();
-      await waiting;
-
-      return { memory: 'resets' };
-    },
+    return {
+      target: root,
+      external: false,
+      fromVersion: '1.1.0',
+      targetVersion: '1.0.0',
+      command: 'npm i -g @grigdesk/dsh@1.0.0',
+      prefix: root,
+      warnings: [],
+      async run() {
+        return { version: '1.0.0', warnings: [] };
+      },
+    };
   };
-  const qwenAdapter = { ...adapter, id: 'qwen' };
-
-  assert.equal(typeof installDistribution, 'function');
-  t.after(() => app.close());
-  await app.register(providersModule, {
-    config: {
-      modelsPath: path.join(root, 'models.json'),
-      providerUsageSeenPath: path.join(root, 'usage-seen.json'),
-    },
-    getProviderAdapters: async () => new Map([['deepseek', adapter], ['qwen', qwenAdapter]]),
-    getModelsRegistry: async () => ({}),
-  });
-
-  const post = (id, payload) => app.inject({
+  const { app, root } = await fixture(t, undefined, prepare);
+  const route = '/api/providers/installations/v2/qwen/rollback';
+  const preview = await app.inject({
     method: 'POST',
-    url: `/api/providers/${id}/install-distribution`,
-    payload,
+    url: `${route}/prepare`,
+    payload: { tag: 'v1.0.0' },
   });
 
-  assert.equal((await post('deepseek', { action: 'delete' })).statusCode, 400);
-  assert.equal((await post('deepseek', { action: 'rollback', tag: 'v1.0.0' })).statusCode, 400);
-  assert.equal((await post('deepseek', { action: 'uninstall', tag: 'v1.0.0' })).statusCode, 400);
+  assert.equal(preview.statusCode, 200, preview.body);
 
-  const unadmitted = await post('deepseek', { action: 'install' });
+  const started = await app.inject({
+    method: 'POST',
+    url: `${route}/start`,
+    payload: { preparationToken: preview.json().token },
+  });
 
-  assert.equal(unadmitted.statusCode, 422);
-  assert.deepEqual(unadmitted.json(), { error: 'deepseek_glm_unadmitted' });
+  assert.equal(started.statusCode, 202, started.body);
 
-  const update = post('deepseek', { action: 'update', tag: 'v1.0.0' });
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    const snapshot = (await app.inject('/api/providers/installations/v2/current')).json();
 
-  try {
-    await started;
-    const conflict = await post('qwen', { action: 'uninstall' });
+    if (!snapshot.active) {
+      assert.equal(snapshot.recent.deepseek.outcome, 'rolled_back');
+      assert.equal(snapshot.recent.glm.after, '1.0.0');
+      assert.equal(snapshot.recent.qwen.after, '1.0.0');
 
-    assert.equal(conflict.statusCode, 409);
-    assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0].request, { action: 'update', tag: 'v1.0.0' });
-    assert.ok(calls[0].signal instanceof AbortSignal);
-  } finally {
-    finish();
+      return;
+    }
+
+    await delay(30);
   }
 
-  assert.deepEqual((await update).json(), { ok: true, memory: 'resets' });
+  assert.fail('Откат не завершился');
 });
 
-test('удаление из Qwen убирает управляемый файл и отключает прежний fallback для всех карточек', async (t) => {
-  const { app, config, root, binary, info } = await fixture(t);
-  const target = path.join(await fsp.realpath(root), 'deepseek');
-  const ids = ['deepseek', 'glm', 'qwen'];
+test('карточки сохраняют операции восстановления при исчезновении npm-пакета DSH', async (t) => {
+  const { app, root, binary, config } = await fixture(t);
 
-  config.deepseekManagedBin = target;
-  config.deepseekBinOverride = target;
-  await fsp.copyFile(binary, target);
-  const receipt = { format: 1, target, approved: [await sha256File(target)] };
+  config.deepseekNpmBinding = { binary, packageRoot: path.join(root, 'lib/node_modules/@grigdesk/dsh') };
 
-  await fsp.writeFile(`${target}.grigdesk-deepseek.json`, JSON.stringify(receipt), { mode: 0o600 });
-  const before = (await app.inject('/api/providers?refresh=1')).json().providers;
+  const response = await app.inject('/api/providers?wait=1');
 
-  for (const id of ids) {
-    const card = before.find((provider) => provider.id === id);
+  assert.equal(response.statusCode, 200, response.body);
 
-    assert.equal(card.distribution.canInstall, true, id);
-    assert.equal(card.distribution.canUninstall, true, id);
-    assert.equal(card.distribution.installedVersion, info.binaryVersion, id);
+  for (const id of ['deepseek', 'glm', 'qwen']) {
+    const card = response.json().providers.find((provider) => provider.id === id);
+
+    assert.equal(card.distribution.packageUnavailable, true);
+    assert.equal(card.distribution.canRollback, false);
+    assert.equal(card.installation.canInstall, true);
+    assert.equal(card.installation.canReinstall, true);
+    assert.equal(card.installation.canUninstall, true);
   }
-
-  const removed = await app.inject({
-    method: 'POST',
-    url: '/api/providers/qwen/install-distribution',
-    payload: { action: 'uninstall' },
-  });
-
-  assert.equal(removed.statusCode, 200, removed.body);
-  await assert.rejects(fsp.access(target), { code: 'ENOENT' });
-  await fsp.access(binary);
-  delete config.deepseekBinOverride;
-  const after = (await app.inject('/api/providers?wait=1')).json().providers;
-
-  for (const id of ids) {
-    const card = after.find((provider) => provider.id === id);
-
-    assert.equal(card.installed, false, id);
-    assert.equal(card.distribution.canInstall, true, id);
-    assert.equal(card.distribution.canUninstall, false, id);
-    assert.equal(card.distribution.canRollback, false, id);
-  }
-});
-
-test('явно выбранный сторонний ELF нельзя удалить через карточки', async (t) => {
-  const { app, config, binary } = await fixture(t);
-
-  config.deepseekBinOverride = binary;
-  const response = await app.inject({
-    method: 'POST',
-    url: '/api/providers/qwen/install-distribution',
-    payload: { action: 'uninstall' },
-  });
-
-  assert.equal(response.statusCode, 404, response.body);
-  await fsp.access(binary);
 });

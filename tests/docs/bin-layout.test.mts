@@ -13,10 +13,12 @@ const REPO = new URL('../../', import.meta.url);
 
 // Сервер добавляет оба каталога checkout в PATH агента.
 // Состав каждого каталога проверяется отдельно, артефакты сборки остаются вне git.
+// `deepseek` — прежняя копия Harness, поставленная карточкой до npm-пакета: сервер
+// выбирает её как внешнюю по паре «ELF + квитанция», новая установка сюда не пишет.
 const BUILT = ['factory', 'deepseek', 'grigdesk-app', 'grigdesk-server'];
 const UTILITIES = ['tracker', 'pipeline', 'routes', 'voice', 'ctl', 'maintenance', 'relay'];
 const RECEIPTS = {
-  'deepseek.grigdesk-deepseek.json': 'DeepSeek',
+  'deepseek.grigdesk-deepseek.json': 'прежней установки DeepSeek',
   'grigdesk-server.grigdesk-server.json': 'сервера',
 };
 const ALLOWED = new Set([
@@ -29,8 +31,9 @@ const DELEGATED = ['deploy/desktop.sh', 'tools/mobile', 'tools/release'];
 
 /**
  * Проверяет каталог bin: только разрешённые имена, исполняемая команда grigdesk-ctl, а
- * ELF имеет права сборки либо readonly установки DeepSeek. Квитанция не становится
- * командой агента: только обычный приватный файл; отсутствие ELF до установки штатно.
+ * ELF имеет права сборки либо readonly установки сервера и прежней копии Harness.
+ * Квитанция не становится командой агента: только обычный приватный файл;
+ * отсутствие ELF до установки штатно.
  */
 function binProblems(directory: string, utilities = false): string[] {
   const names = readdirSync(directory);
@@ -198,47 +201,6 @@ test('BD-02: окно в bin/ допустимо только как ELF с пр
     ['лишний файл .grigdesk-app.Ab12Cd', 'grigdesk-app без прав 0755']);
 });
 
-test('BD-03: установленный DeepSeek — ELF 0555 и только приватная обычная квитанция', () => {
-  const directory = mkdtempSync(path.join(os.tmpdir(), 'deepseek-bin-layout-'));
-  const binary = path.join(directory, 'deepseek');
-  const receipt = path.join(directory, 'deepseek.grigdesk-deepseek.json');
-
-  writeFileSync(binary, Buffer.from([0x7f, 0x45, 0x4c, 0x46]), { mode: 0o555 });
-  writeFileSync(receipt, '{}\n', { mode: 0o600 });
-  assert.deepEqual(binProblems(directory), []);
-
-  chmodSync(binary, 0o755);
-  assert.deepEqual(binProblems(directory), []);
-  chmodSync(binary, 0o777);
-  assert.ok(binProblems(directory).includes('deepseek без прав 0755 или 0555'));
-  chmodSync(binary, 0o555);
-  chmodSync(receipt, 0o755);
-  assert.ok(binProblems(directory).includes('квитанция DeepSeek без прав 0600'));
-
-  const linked = mkdtempSync(path.join(os.tmpdir(), 'deepseek-bin-link-'));
-
-  symlinkSync(receipt, path.join(linked, 'deepseek.grigdesk-deepseek.json'));
-  assert.ok(binProblems(linked).includes('квитанция DeepSeek не обычный файл'));
-  writeFileSync(path.join(linked, 'foreign.json'), '{}');
-  assert.ok(binProblems(linked).includes('лишний файл foreign.json'));
-});
-
-test('BD-04: состояние установки DeepSeek игнорируется Git только по закрытым именам', () => {
-  const cwd = fileURLToPath(REPO);
-
-  for (const relative of [
-    'bin/deepseek.grigdesk-deepseek.json',
-    'bin/deepseek.install-lock/owner.json',
-    'bin/.deepseek-install-Ab12Cd/receipt.json',
-  ]) {
-    execFileSync('git', ['check-ignore', '-q', '--no-index', relative], { cwd });
-  }
-
-  assert.throws(() => execFileSync('git', [
-    'check-ignore', '-q', '--no-index', 'bin/foreign.json',
-  ], { cwd }), { status: 1 });
-});
-
 test('BD-SERVER: ELF и private receipt допустимы, staging запрещён', (t) => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'server-bin-layout-'));
   const binary = path.join(directory, 'grigdesk-server');
@@ -281,6 +243,9 @@ test('BD-SERVER: gitignore допускает только точные имен
     'bin/grigdesk-server.grigdesk-server.json',
     'bin/grigdesk-server.install-lock/owner.json',
     'bin/.grigdesk-server-install-Ab12Cd/receipt.json',
+    // Прежняя копия Harness с её квитанцией: сервер читает пару как внешнюю.
+    'bin/deepseek',
+    'bin/deepseek.grigdesk-deepseek.json',
   ]) {
     execFileSync('git', ['check-ignore', '-q', '--no-index', relative], { cwd });
   }

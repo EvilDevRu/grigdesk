@@ -85,32 +85,6 @@ interface ProviderRoute {
   Querystring: { refresh?: string };
 }
 
-/**
- * Запрос карточки содержит действие и при необходимости подтверждённый тег.
- * Откат адресует резерв по SHA, а удаление относится ко всей активной поставке.
- */
-function distributionRequest(value: unknown): ProviderDistributionRequest | null {
-  const source = value === undefined ? {} : value;
-
-  if (!isRecord(source) || Object.keys(source).some((key) => key !== 'action' && key !== 'tag')) {
-    return null;
-  }
-
-  const { action = 'install', tag } = source;
-
-  if (action !== 'install' && action !== 'update' && action !== 'rollback' && action !== 'uninstall') {
-    return null;
-  }
-
-  const pattern = action === 'rollback' ? /^[a-f0-9]{64}$/u : /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/u;
-
-  if (tag !== undefined && (action === 'uninstall' || typeof tag !== 'string' || !pattern.test(tag))) {
-    return null;
-  }
-
-  return { action, tag };
-}
-
 interface ProviderUsageRefreshRoute {
   Body: { providerId?: unknown } | null;
 }
@@ -444,9 +418,12 @@ async function providersModule(
             fallbackInstallCommand: '',
             fallbackUpdateCommand: null,
             loginCommand: '',
-            canInstall: distribution.external || !distribution.installedVersion && !ok,
-            canUpdate: !distribution.external && Boolean(distribution.installedVersion),
-            canReinstall: !distribution.external && Boolean(distribution.installedVersion),
+            canInstall: distribution.external || distributionActions?.packageUnavailable
+              || !distribution.installedVersion && !ok,
+            canUpdate: !distribution.external && !distributionActions?.packageUnavailable
+              && Boolean(distribution.installedVersion),
+            canReinstall: !distribution.external
+              && Boolean(distributionActions?.packageUnavailable || distribution.installedVersion),
             canUninstall: distributionActions?.canUninstall ?? false,
           },
         } : {}),
@@ -1049,10 +1026,7 @@ async function providersModule(
   fastify.decorate('invalidateProviderRuntime', invalidateProviderRuntime);
 
   // Один физический target может принадлежать нескольким карточкам.
-  const distributionInstalls = new Map<string, {
-    operation: string;
-    pending: Promise<ProviderDistributionResult | void>;
-  }>();
+  const distributionInstalls = new Map<string, Promise<ProviderDistributionResult>>();
   const distributionAbort = new AbortController();
 
   /**
@@ -1061,30 +1035,23 @@ async function providersModule(
    */
   async function stopDistributionInstalls(): Promise<void> {
     distributionAbort.abort();
-    await Promise.allSettled([...distributionInstalls.values()].map(({ pending }) => pending));
+    await Promise.allSettled(distributionInstalls.values());
   }
 
   fastify.shutdown?.register('установки поставок исполнителей', stopDistributionInstalls);
   fastify.addHook('preClose', stopDistributionInstalls);
 
   /**
-   * Общая очередь защищает физический файл и для прежнего маршрута отката.
-   * Подтверждённый lifecycle job не присоединяется к операции с другим preview.
+   * Группа публикует обновление всех карточек после одной npm-операции.
+   * Пока операция активна, параллельный запуск того же плана отклоняется.
    */
   async function runDistribution(
     id: string,
     group: string,
     action: ProviderDistributionRequest['action'],
-    run: () => Promise<ProviderDistributionResult | void>,
-    operation?: string,
+    run: () => Promise<ProviderDistributionResult>,
   ) {
-    const inFlight = distributionInstalls.get(group);
-
-    if (inFlight) {
-      if (operation && inFlight.operation === operation) {
-        return inFlight.pending;
-      }
-
+    if (distributionInstalls.has(group)) {
       throw new ProviderInstallError(409, 'distribution_install_busy', 'Уже обслуживается общая поставка');
     }
 
@@ -1109,49 +1076,10 @@ async function providersModule(
       return result;
     }).finally(() => distributionInstalls.delete(group));
 
-    distributionInstalls.set(group, { operation: operation ?? '', pending });
+    distributionInstalls.set(group, pending);
 
     return pending;
   }
-
-  fastify.post<ProviderRoute>('/api/providers/:id/install-distribution', async (request, reply) => {
-    const action = distributionRequest(request.body);
-
-    if (!action) {
-      return reply.code(400).send({ error: 'distribution_install_invalid' });
-    }
-
-    const { id } = request.params;
-    const adapters = await adaptersOf();
-    const adapter = adapters.get(id);
-    const distribution = adapter?.distribution?.(config);
-
-    if (!adapter?.installDistribution || distribution?.managed !== true || distribution.canInstall !== true) {
-      return reply.code(404).send({ error: 'distribution_install_unavailable' });
-    }
-
-    const group = adapter.distributionInstallGroup ?? id;
-    const run = adapter.installDistribution;
-
-    try {
-      const result = await runDistribution(id, group, action.action,
-        () => run(config, distributionAbort.signal, action), JSON.stringify(action));
-
-      return { ok: true, ...(result ? { memory: result.memory } : {}) };
-    } catch (error) {
-      if (error instanceof ProviderInstallError) {
-        return reply.code(error.statusCode).send({ error: error.code });
-      }
-
-      fastify.log.warn({ provider: id, action: action.action, err: error }, 'сбой операции с поставкой');
-
-      if ((error as { code?: string })?.code === 'deepseek_glm_unadmitted') {
-        return reply.code(422).send({ error: 'deepseek_glm_unadmitted' });
-      }
-
-      return reply.code(502).send({ error: 'distribution_install_failed' });
-    }
-  });
 
   // ── Проверка новых версий CLI: периодически и по кнопке, НИКОГДА не обновляет сама ──
   // providerId → что показала последняя фоновая проверка новой версии CLI.
@@ -1496,8 +1424,17 @@ async function providersModule(
     broadcast: (snapshot) => fastify.sse?.broadcast?.('provider-install', snapshot),
     broadcastLifecycle: (snapshot) => fastify.sse?.broadcast?.('provider-install-v2', snapshot),
     runDistribution: (id, group, action, plan, signal, progress) =>
-      runDistribution(id, group, action,
-        () => plan.run(AbortSignal.any([signal, distributionAbort.signal]), progress)),
+      runDistribution(id, group, action, async () => {
+        const adapter = (await adaptersOf()).get(id);
+
+        if (!adapter?.installDistribution) {
+          throw new ProviderInstallError(409, 'unsupported_action', 'Поставка больше недоступна');
+        }
+
+        const combined = AbortSignal.any([signal, distributionAbort.signal]);
+
+        return adapter.installDistribution(plan, combined, progress);
+      }),
     invalidateRuntime: async (id, options) => {
       await invalidateProviderRuntime(id, options);
     },

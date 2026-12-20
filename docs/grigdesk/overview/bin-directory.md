@@ -14,18 +14,17 @@
 | `bin/utilities/pipeline` | полный пульт конвейера: Go-бинарник из `utilities/pipeline/`, вне git; [команды, exact DTO и исходы](../pipeline/agent-cli.md) |
 | `bin/factory` | локальный Go-кандидат из `utilities/factory/`, результат `grigdesk-ctl build factory`, вне git |
 | `bin/utilities/voice` | ядро озвучки: Go-бинарник из `utilities/voice/`, вне git, до сборки отсутствует ([ядро озвучки](../media/voice-core.md)) |
-| `bin/deepseek` | автономный Harness для DeepSeek и GLM, виден агентам как `deepseek`; отдельные сборка и установка ([поставка](../chat/deepseek-binary.md)) |
-| `bin/deepseek.grigdesk-deepseek.json` | приватная SHA-квитанция установщика, обычный файл 0600, не команда |
 | `bin/grigdesk-server` | автономный серверный ELF: 0755 после сборки, 0555 после установки; до установки отсутствует ([установщик и откат](../server/server-binary-install.md)) |
 | `bin/grigdesk-server.grigdesk-server.json` | private SHA-квитанция серверного установщика, обычный файл 0600 |
+| `bin/deepseek` | прежняя копия Harness, поставленная карточкой до npm-пакета: ELF 0755 или 0555, вне git; новая установка сюда не пишет, сервер выбирает её как внешнюю |
+| `bin/deepseek.grigdesk-deepseek.json` | квитанция прежнего установщика DeepSeek, обычный файл 0600; только признак внешней копии, содержимое не читается |
 | `bin/utilities/maintenance` | нативный helper для подписанной поставки |
 | `bin/utilities/relay` | собранный посредник, вне git ([сборка](../mobile/relay-binary.md)) |
 | `bin/grigdesk-app` | установленное окно: AppImage из `desktop/release` без расширения в имени, вне git; кладёт `grigdesk-ctl desktop install` ([установка](../web/desktop-window.md)) |
 | `bin/grigdesk.png` | иконка ярлыка; копия `web/public/icon-512.png` |
 
-В папке исходников `bin/utilities/ctl build [all|server|web|window|factory|deepseek|apk]` собирает и ставит
-компоненты; без цели — сервер, окно, tasks и voice параллельными треками; `deepseek` — отдельная цель поставки исполнителя,
-не входящая в `all`. `factory` собирает локальный движок. При `all` сборка фабрики предшествует упаковке сервера.
+В папке исходников `bin/utilities/ctl build [all|server|web|window|factory|apk]` собирает и ставит
+компоненты; без цели — сервер, окно, tasks и voice параллельными треками. `factory` собирает локальный движок. При `all` сборка фабрики предшествует упаковке сервера.
 `apk` отдельно собирает Android-приложение со встроенным вебом
 через `tools/mobile build`. Установленный рядом ELF не перехватывает
 `dev|build|deps|mobile|release`: эти команды используют исходники и Node разработчика.
@@ -65,5 +64,7 @@ maintenance и Go CLI. Он собирается из отдельного сн�
 
 Allowlist каталога проверяется в `tests/docs/bin-layout.test.mts`.
 Файлы Go могут отсутствовать до сборки. После сборки проверка допускает обычные исполняемые файлы.
-Приватные квитанции серверного ELF и DeepSeek имеют права 0600.
+Приватные квитанции серверного ELF и прежней копии Harness имеют права 0600.
 Подписанная поставка выделяет собственные пути `server`, `control` и отдельный helper.
+
+Harness обслуживается через [общий npm-пакет](../server/deepseek-binary-install.md).

@@ -15,7 +15,7 @@ export interface DeepSeekRuntimeConfig {
   rootDir?: string;
   deepseekBin?: string;
   deepseekBinOverride?: string;
-  deepseekManagedBin?: string;
+  deepseekNpmBinding?: import('./distribution.ts').DeepSeekNpmBinding | null;
   deepseekRuntimeMode?: 'installed' | 'embedded' | 'binary';
   deepseekCacheDir?: string;
   deepseekArtifactDir?: string;

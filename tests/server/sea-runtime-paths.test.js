@@ -321,7 +321,7 @@ test('SEA-RP-09: packaged DeepSeek выбирает внешний ELF и обы
         'import { selectedDeepSeekBinary } from "./server/src/lib/deepseek/distribution.ts";',
         'const env = routeLaunchEnv(config);',
         'process.stdout.write(JSON.stringify({',
-        '  selected: selectedDeepSeekBinary({}), mode: config.deepseekRuntimeMode,',
+        '  selected: selectedDeepSeekBinary(config), mode: config.deepseekRuntimeMode,',
         '  node: env.GRIGDESK_DEEPSEEK_NODE_BIN, binary: env.GRIGDESK_DEEPSEEK_BIN,',
         '}));',
       ].join('\n'),
@@ -345,15 +345,16 @@ test('SEA-RP-09: packaged DeepSeek выбирает внешний ELF и обы
       PATH: '',
       HOME: dataHome,
       GRIGDESK_HOME: dataHome,
+      GRIGDESK_DEEPSEEK_BIN: path.join(dataHome, 'external/deepseek'),
     },
     encoding: 'utf8',
   });
 
   assert.deepEqual(JSON.parse(output), {
-    selected: path.join(R, 'bin/deepseek'),
+    selected: path.join(dataHome, 'external/deepseek'),
     mode: 'binary',
     node: path.join(R, 'runtime/node/bin/node'),
-    binary: path.join(R, 'bin/deepseek'),
+    binary: path.join(dataHome, 'external/deepseek'),
   });
 });
 

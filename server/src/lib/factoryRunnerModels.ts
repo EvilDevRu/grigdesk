@@ -90,7 +90,7 @@ export async function collectFactoryRunnerModels(
       ...(cli ? {
         deepseekBin: cli,
         deepseekBinOverride: cli,
-        deepseekManagedBin: undefined,
+        deepseekNpmBinding: null,
       } : {}),
     };
     const runtime = await resolveDeepSeekRuntimeAsync(runtimeConfig);

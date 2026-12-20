@@ -22,7 +22,7 @@
 - [Сжатие HTTP-ответов: выбор кодека, исключения для файлов и привязок, тумблер без перезапуска](http-compression.md)
 - [Времена HTTP, ожидания, цикл событий, CPU и GC](runtime-performance.md)
 - [Готовность API и отдельные фазы подготовки пакета, чатов и триажа](startup-phases.md)
-- [Режим допуска GLM при отдельной установке Harness](server-install-glm-mode.md)
+- [Режим допуска GLM при выборе npm-версии Harness](server-install-glm-mode.md)
 - [Условная правка .env: сверка прежнего значения под очередью писателя](env-file-expected-value.md)
 - [Исходный PATH/prefix и приватная проверка Bash для внешних CLI](user-cli-parent-environment.md)
 - [Подтверждение TLS-привязки, готовность relay и диагностика отказов](phone-pairing-confirmation.md)
@@ -46,7 +46,7 @@
 - [Общие экраны консоли: выбор, подтверждение, скрытый ввод и прогресс](cli-terminal-screens.md)
 - [Переносимая папка: свежая сборка, архив, первый запуск и меню](portable-bundle.md)
 - [Каталог плагинов: автоматический выбор сайта и закрытый локальный API](../plugins/plugin-marketplace.md)
-- [Сборка из исходников и отдельная установка Harness](ctl-build.md)
+- [Сборка из исходников и авторизованная установка Harness через сервер](ctl-build.md)
 - [Android APK в меню сборки и отдельной команде, папка dists и ошибки](ctl-build-apk.md)
 - [Полная сборка привязывает окно к новому серверу при следующем запуске](build-server-selection.md)
 - [E0 без baseline: функциональные ворота, cold-порог и приватный HOME независимо от umask](server-binary-smoke-baseline.md)
@@ -58,7 +58,7 @@
 - [Go-фабрика, сборка, сохранение привязки попыток и владение процессами](server-binary-factory.md)
 - [Factory helpers: metadata, нормализация расхода Go-раннера, статус закреплённого запуска и редактор](server-binary-factory-helpers.md)
 - [Host hooks DeepSeek и GLM в payload](server-binary-hooks.md)
-- [Guard данных и внешние команды payload](server-binary-placement.md)
+- [Guard данных, внешние команды payload и выбор ELF Harness](server-binary-placement.md)
 - [CJS payload и ленивый запуск приложения](server-binary-entry.md)
 - [Ресурсы payload, документы маршрутов и пути установки](server-binary-paths.md)
 - [Кэш payload: проверка состава, leases, чтение графа, закрепление runtime и закрытие старых попыток](server-binary-cache.md)
@@ -95,8 +95,8 @@
 - [Авторизация и CLI-токен](authentication-and-cli-token.md)
 - [Ключ локального окна: пути Linux и macOS, UID на Android и обмен на сессию](window-key.md)
 - [Программная правка .env — только через общий писатель lib/envFile.ts](env-file-writer.md)
-- [Установка, обновление, переустановка и удаление общего Harness](deepseek-binary-install.md)
-- [Поставка Harness: версия из npm, SHA-256, допуск GLM, счётчик загрузки и тайм-аут](deepseek-distribution-source.md)
+- [Проверка кандидата npm до переключения Harness и восстановление привязки](deepseek-binary-install.md)
+- [Поставка Harness: точная версия npm, манифест и допуск GLM](deepseek-distribution-source.md)
 - [Обновление GrigDesk и сохранение отдельно установленного DeepSeek](deepseek-binary-update.md)
 
 ## Грабли
@@ -119,7 +119,5 @@
 - [`node --watch` теряет импорт, на котором упал, и не поднимается после исправления](node-watch-lost-import.md)
 
 ## История решений
-
-- [История: Исторический embedded переход DeepSeek: публикация и восстановление](deepseek-release-transition.md)
 
 - [Установка и обновление](installed-release-updates.md) — Go maintenance, владелец AppImage, повтор до Stop и восстановление handoff

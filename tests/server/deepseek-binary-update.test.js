@@ -16,7 +16,7 @@ import { fixtureRepository, git, queueJob } from '../helpers/grigdeskUpdateRepos
 import { readPersistentState } from '../../server/src/lib/grigDeskRelease.ts';
 import { legacyRuntimeContract } from '../fixtures/deepseek-harness/legacyPublishContract.mjs';
 import { resolveDeepSeekRuntimeAsync } from '../../server/src/lib/deepseek/runtimeProcess.ts';
-import { deepSeekDistributionMode, usesDeepSeekBinary } from '../../server/src/lib/deepseek/distribution.ts';
+import { deepSeekDistributionMode } from '../../server/src/lib/deepseek/distribution.ts';
 
 const run = promisify(execFile);
 const worker = fileURLToPath(new URL('../../server/src/workers/grigdesk-update-worker.js', import.meta.url));
@@ -104,7 +104,6 @@ test('worker обновляет сервер и web, сохраняя внешн
 test('default всегда binary: прежние mode/artifact flags не выбирают embedded или stock', async (t) => {
   const { binary } = await fixture(t);
 
-  assert.equal(usesDeepSeekBinary({}), true);
   assert.equal(deepSeekDistributionMode(fileURLToPath(new URL(
     '../../server/deepseek-runtime-contract.json', import.meta.url,
   ))), 'binary');
@@ -157,21 +156,21 @@ test('обновление проходит без доступного и со�
   }
 });
 
-test('ручная диагностика читает metadata и сообщает отдельную установку при отсутствии', async (t) => {
+test('ручная диагностика читает metadata и сообщает об отсутствующем ELF', async (t) => {
   const { binary, info, root } = await fixture(t);
-  const script = fileURLToPath(new URL('../../server/scripts/prepareDeepSeekRuntime.mts', import.meta.url));
+  const script = fileURLToPath(new URL('../../server/scripts/deepseekRuntimeInfo.mts', import.meta.url));
   const before = await sha256File(binary);
   const result = await run(process.execPath, [script], {
     env: { ...process.env, GRIGDESK_DEEPSEEK_BIN: binary },
   });
 
-  assert.equal(JSON.parse(result.stdout).packageId, info.packageId);
+  assert.equal(JSON.parse(result.stdout).metadata.packageId, info.packageId);
   assert.equal(await sha256File(binary), before);
   await assert.rejects(run(process.execPath, [script], {
     env: { ...process.env, GRIGDESK_DEEPSEEK_BIN: path.join(root, 'missing') },
   }), (error) => {
     assert.equal(error.code, 1);
-    assert.match(error.stderr, /npm --prefix server run deepseek:install/);
+    assert.equal(JSON.parse(error.stderr).code, 'deepseek_binary_missing');
 
     return true;
   });

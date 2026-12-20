@@ -6,7 +6,7 @@ R внутри D/runtimes/server/packages, сохраняя прежний за�
 Общий checkPlacement не ослаблен. DataHomeCheck без --code-root использует I;
 явный аргумент сохраняет прежнее source-поведение.
 
-Config публикует installationBin и выбирает DeepSeek от I/bin. Explicit override сохраняется.
-Fallback selectedDeepSeekBinary без config тоже использует физическую установку;
-rootDir fallback применяется только к source. GrigDeskCliPath принимает явный binDirectory,
-app и Factory передают installationBin. Module URLs и ресурсы продолжают использовать R.
+Config публикует `installationBin` для команд комплекта. DeepSeek, GLM и Qwen используют
+путь ELF, сохранённый после npm-установки, либо явный внешний путь. `GrigDeskCliPath`
+принимает `binDirectory`; app и Factory передают `installationBin`. Module URLs и ресурсы
+продолжают использовать R.

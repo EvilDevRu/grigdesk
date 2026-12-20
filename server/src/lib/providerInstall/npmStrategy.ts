@@ -6,14 +6,16 @@ import type { ProviderLifecycleOperation } from '../../../../shared/chat/provide
 import type { ExternalCliInstallation } from './inventoryTypes.ts';
 import type { ExternalCliDefinition } from './inventoryTypes.ts';
 import { runCommand, type PluginCommandRunner, type CommandOwnership } from '../packageInstall/runCommand.ts';
-import { InstallEnvironmentError, npmNodeArguments, type ExternalInstallRuntime } from './npmEnvironment.ts';
+import {
+  InstallEnvironmentError, npmInstallArgs, npmNodeArguments, type ExternalInstallRuntime,
+} from './npmEnvironment.ts';
 import { inspectNpmGraph, assertReviewedNpmHooks, type NpmGraphPackage } from './npmGraph.ts';
 import reviewed from './npmReviewedHooks.json' with { type: 'json' };
 import { treeSnapshot } from './treeSnapshot.ts';
 
 export interface NpmStrategyInput {
   providerId: string;
-  operation: Exclude<ProviderLifecycleOperation, 'migrate'>;
+  operation: Exclude<ProviderLifecycleOperation, 'migrate' | 'rollback'>;
   definition: ExternalCliDefinition;
   selected: ExternalCliInstallation | null;
   runtime: ExternalInstallRuntime;
@@ -51,16 +53,25 @@ export interface PreparedNpmStrategy {
   backup: string;
 }
 
+const NPM_TIMEOUT_MS = 10 * 60 * 1000;
+
+/**
+ * Декларативная установка выполняет postinstall пакета, а тот скачивает ELF
+ * с собственным двадцатиминутным бюджетом. npm должен пережить эту загрузку.
+ */
+const NPM_SCRIPTED_INSTALL_TIMEOUT_MS = 25 * 60 * 1000;
+
 /**
  * Ошибки npm не публикуют stdout: registry и startup могут содержать приватные значения.
  * Наружу передаётся стабильная причина, подробные секреты не сохраняются даже в job tail.
  */
-async function npm(input: NpmStrategyInput, args: string[], env = input.runtime.env,
-  ownership?: CommandOwnership): Promise<string> {
+async function npm(input: Pick<NpmStrategyInput, 'runtime' | 'run' | 'signal'>, args: string[],
+  env: NodeJS.ProcessEnv = input.runtime.env,
+  ownership?: CommandOwnership, timeoutMs = NPM_TIMEOUT_MS): Promise<string> {
   const result = await (input.run ?? runCommand)(input.runtime.node, npmNodeArguments(input.runtime, args), {
     cwd: input.runtime.home,
     env,
-    timeoutMs: 10 * 60 * 1000,
+    timeoutMs,
     signal: input.signal,
     ownership,
   });
@@ -126,7 +137,8 @@ export async function assertNoLegacyKimiShim(input: NpmStrategyInput): Promise<v
  * Граф фиксирует integrity каждого разрешённого узла, включая optional/transitive пакеты.
  * Точный профиль закрепляет tarball; допуск новой версии по байтам закрепляет integrity в preview.
  */
-async function graphIdentity(input: NpmStrategyInput, cache: string, graph: NpmGraphPackage[]) {
+async function graphIdentity(input: Pick<NpmStrategyInput, 'runtime' | 'run' | 'signal'>,
+  cache: string, graph: NpmGraphPackage[], requireExactRoot = false) {
   const result: PreparedNpmStrategy['graph'] = [];
 
   for (const entry of graph) {
@@ -140,7 +152,10 @@ async function graphIdentity(input: NpmStrategyInput, cache: string, graph: NpmG
     const profile = reviewed.find((item) => item.name === entry.name
       && item.reviewedVersion === entry.version);
 
-    if ((Object.keys(entry.scripts).length || entry.bindingGyp) && profile && profile.integrity !== value) {
+    const exactRoot = requireExactRoot && entry.relative === '';
+    const checkedHook = profile && (Object.keys(entry.scripts).length || entry.bindingGyp);
+
+    if ((exactRoot || checkedHook) && profile?.integrity !== value) {
       throw new InstallEnvironmentError('installer_strategy_unverified', 'Изменились байты installer hook');
     }
 
@@ -153,6 +168,34 @@ async function graphIdentity(input: NpmStrategyInput, cache: string, graph: NpmG
   }
 
   return result;
+}
+
+/**
+ * npm разворачивает кандидат в отдельном prefix с выключенными хуками.
+ * Граф и identity проверяются по тем же правилам для группы и обычного lifecycle.
+ */
+async function inspectNpmCandidate(input: Pick<NpmStrategyInput, 'runtime' | 'run' | 'signal'>, options: {
+  directory: string;
+  cache: string;
+  packageId: string;
+  version: string;
+  requireExactRoot?: boolean;
+}) {
+  const { directory, cache, packageId, version, requireExactRoot } = options;
+  const prefix = path.join(directory, 'inspection');
+
+  await npm(input, ['install', '--global', '--prefix', prefix, '--cache', cache,
+    '--ignore-scripts', '--no-bin-links', '--no-audit', '--no-fund', `${packageId}@${version}`]);
+
+  const inspected = await inspectNpmGraph(path.join(prefix, 'lib/node_modules', packageId));
+
+  if (inspected[0]?.name !== packageId || inspected[0].version !== version) {
+    throw new InstallEnvironmentError('npm_graph_invalid', 'Получен другой npm-пакет');
+  }
+
+  await assertReviewedNpmHooks(inspected);
+
+  return { inspected, graph: await graphIdentity(input, cache, inspected, requireExactRoot) };
 }
 
 /**
@@ -323,8 +366,6 @@ export async function prepareNpmStrategy(input: NpmStrategyInput): Promise<Prepa
 
   const directory = await fs.mkdtemp(path.join(input.scratch, 'prepared-'));
   const cache = path.join(directory, 'cache');
-  const inspectionPrefix = path.join(directory, 'inspection');
-  const inspectionRoot = path.join(inspectionPrefix, 'lib/node_modules', input.definition.packageId);
   let graph: PreparedNpmStrategy['graph'] = [];
   let headers: string | null = null;
   let rehearsal: string | null = null;
@@ -332,17 +373,15 @@ export async function prepareNpmStrategy(input: NpmStrategyInput): Promise<Prepa
   if (input.operation === 'uninstall') {
     await assertReviewedNpmHooks(await inspectNpmGraph(packageRoot));
   } else {
-    await npm(input, ['install', '--global', '--prefix', inspectionPrefix, '--cache', cache,
-      '--ignore-scripts', '--no-audit', '--no-fund', `${input.definition.packageId}@${input.version}`]);
+    const candidate = await inspectNpmCandidate(input, {
+      directory,
+      cache,
+      packageId: input.definition.packageId,
+      version: input.version!,
+    });
+    const { inspected } = candidate;
 
-    const inspected = await inspectNpmGraph(inspectionRoot);
-
-    if (inspected[0]?.name !== input.definition.packageId || inspected[0].version !== input.version) {
-      throw new InstallEnvironmentError('npm_graph_invalid', 'Получен другой npm-пакет');
-    }
-
-    await assertReviewedNpmHooks(inspected);
-    graph = await graphIdentity(input, cache, inspected);
+    graph = candidate.graph;
     headers = await prepareHeaders(input, directory, inspected);
     rehearsal = await rehearseNpmStrategy(input, cache, directory, graph);
   }
@@ -416,14 +455,99 @@ export async function revalidateNpmStrategy(prepared: PreparedNpmStrategy): Prom
   }
 }
 
+interface DeclaredNpmStrategy {
+  method: 'declared-npm';
+  scratch: string;
+  runtime: ExternalInstallRuntime;
+  prefix: string;
+  packageId: string;
+  version: string | null;
+  binLinks?: boolean;
+  signal?: AbortSignal;
+}
+
+/**
+ * Общий вызов npm для декларативной поставки и проверенного offline-плана.
+ * У готовой группы свой контракт проверки результата после завершения npm.
+ */
+async function mutateNpm(
+  input: Omit<DeclaredNpmStrategy, 'method' | 'scratch'> & {
+    cache: string;
+    run?: PluginCommandRunner;
+    method: 'npm' | 'declared-npm';
+    timeoutMs?: number;
+  },
+  env: NodeJS.ProcessEnv, ownership?: CommandOwnership): Promise<void> {
+  const common = ['--global', '--prefix', input.prefix, '--cache', input.cache, '--offline'];
+  const version = input.version;
+  let args: string[];
+
+  if (version === null) {
+    args = ['uninstall', ...common, input.packageId];
+  } else if (input.method === 'declared-npm') {
+    args = [...npmInstallArgs(input.packageId, input.prefix, version),
+      '--cache', input.cache, '--offline', '--no-audit', '--no-fund'];
+  } else {
+    args = ['install', ...common, '--no-audit', '--no-fund', `${input.packageId}@${version}`];
+  }
+
+  if (input.binLinks === false) {
+    args.push('--no-bin-links');
+  }
+
+  await npm(input, args, env, ownership, input.timeoutMs);
+}
+
+/**
+ * Групповая установка запускает hook из нового offline cache. Точный integrity
+ * обязателен для корневого пакета, поскольку группа затем вызывает его launcher.
+ */
+async function executeDeclaredNpm(prepared: DeclaredNpmStrategy, ownership?: CommandOwnership) {
+  if (prepared.version === null) {
+    const args = ['uninstall', '-g', prepared.packageId, '--prefix', prepared.prefix, '--ignore-scripts'];
+
+    await npm(prepared, args, prepared.runtime.env, ownership);
+
+    return;
+  }
+
+  const directory = await fs.mkdtemp(path.join(prepared.scratch, 'declared-npm-'));
+  const cache = path.join(directory, 'cache');
+
+  try {
+    await inspectNpmCandidate(prepared, {
+      directory,
+      cache,
+      packageId: prepared.packageId,
+      version: prepared.version,
+      requireExactRoot: true,
+    });
+    await mutateNpm({
+      ...prepared,
+      cache,
+      timeoutMs: NPM_SCRIPTED_INSTALL_TIMEOUT_MS,
+    }, prepared.runtime.env, ownership);
+  } finally {
+    await fs.rm(directory, { recursive: true, force: true });
+  }
+}
+
 /**
  * Мутация использует подготовленный offline cache и штатный npm с включёнными scripts.
  * Repair убирает старое дерево с backup; повтор install поверх повреждения не считается repair.
  */
-export async function executeNpmStrategy(prepared: PreparedNpmStrategy, options: {
+export async function executeNpmStrategy(prepared: PreparedNpmStrategy | DeclaredNpmStrategy, options: {
   ownership?: CommandOwnership;
   phase(value: 'backup' | 'download-install' | 'version' | 'cleanup'): Promise<void>;
 }): Promise<void> {
+  if (prepared.method === 'declared-npm') {
+    await options.phase('download-install');
+    await executeDeclaredNpm(prepared, options.ownership);
+    await options.phase('version');
+
+    return;
+  }
+
   const { input, packageRoot, alias, cache } = prepared;
   const prefix = input.selected?.prefix ?? input.prefix;
   const env = { ...input.runtime.env };
@@ -455,12 +579,14 @@ export async function executeNpmStrategy(prepared: PreparedNpmStrategy, options:
     });
   }
 
-  const args = input.operation === 'uninstall'
-    ? ['uninstall', '--global', '--prefix', prefix, '--cache', cache, '--offline', input.definition.packageId]
-    : ['install', '--global', '--prefix', prefix, '--cache', cache, '--offline',
-      '--no-audit', '--no-fund', `${input.definition.packageId}@${prepared.version}`];
-
-  await npm(input, args, env, options.ownership);
+  await mutateNpm({
+    ...input,
+    method: 'npm',
+    packageId: input.definition.packageId,
+    prefix,
+    version: input.operation === 'uninstall' ? null : prepared.version!,
+    cache,
+  }, env, options.ownership);
   await options.phase('version');
 
   if (input.operation === 'uninstall') {

@@ -496,11 +496,13 @@ test('отказ проверки npm показывает перевод при
   }
 });
 
-test('окно Harness показывает принятые байты и переходит к проверке версии', async (t) => {
+test('окно Harness показывает фазы npm и команды с предупреждением терминала', async (t) => {
   const fixture = await dialogFixture(t, job());
   const { providers, store, wrapper, flushPromises } = fixture;
   const progress = job({
     providerId: 'glm',
+    operation: 'rollback',
+    outputTail: '  ',
     affectedProviderIds: ['deepseek', 'glm', 'qwen'],
     targets: ['deepseek', 'glm', 'qwen'].map((providerId) => ({
       providerId,
@@ -509,7 +511,6 @@ test('окно Harness показывает принятые байты и пе�
       outcome: null,
       error: null,
     })),
-    downloadProgress: { receivedBytes: 1048576, totalBytes: 4194304 },
   });
 
   providers.providers[0].installation.lifecycleProtocol = 2;
@@ -525,11 +526,11 @@ test('окно Harness показывает принятые байты и пе�
 
   const bar = wrapper.get('[role="progressbar"]');
 
-  assert.equal(bar.attributes('aria-valuenow'), '25');
-  assert.equal(bar.attributes('aria-valuetext'), 'Скачано 1 МБ из 4 МБ');
-  assert.equal(wrapper.get('.provider-install-transfer-label strong').text().replace(/\s/gu, ''), '25%');
+  assert.equal(bar.attributes('aria-valuenow'), undefined);
+  assert.equal(bar.attributes('aria-label'), 'Установка пакета');
+  assert.match(wrapper.text(), /Откат Qwen/u);
+  assert.equal(wrapper.find('.provider-install-log-toggle').exists(), false);
   assert.equal(wrapper.find('.provider-install-steps').exists(), false);
-  assert.equal(wrapper.get('[data-role="provider-download-progress"]').text(), 'Скачано 1 МБ из 4 МБ');
 
   const version = {
     ...progress,
@@ -537,13 +538,40 @@ test('окно Harness показывает принятые байты и пе�
     targets: progress.targets.map((target) => ({ ...target, phase: 'version' })),
   };
 
-  delete version.downloadProgress;
   assert.equal(store.applySnapshot({ ...snapshot(version, 5), schemaVersion: 2 }), true);
   await flushPromises();
 
   assert.equal(wrapper.get('[role="progressbar"]').attributes('aria-valuenow'), undefined);
   assert.equal(wrapper.get('[role="progressbar"]').attributes('aria-label'), 'Проверка версии');
-  assert.equal(wrapper.find('[data-role="provider-download-progress"]').exists(), false);
+
+  const done = {
+    ...version,
+    status: 'succeeded',
+    outcome: 'installed',
+    after: '1.0.0',
+    finishedAt: 1_700_000_001_000,
+    terminal: {
+      status: 'conflict',
+      shell: 'bash',
+      reason: 'terminal_command_conflict',
+      binDirectory: '/home/bin',
+    },
+    warnings: [{ code: 'terminal_command_conflict', message: 'Команда qwen уже существует.' }],
+    commands: [{ name: 'dsh', file: '/home/bin/dsh' }],
+  };
+
+  assert.equal(store.applySnapshot({
+    schemaVersion: 2,
+    revision: 6,
+    active: null,
+    blockedReason: null,
+    recent: { qwen: done },
+  }), true);
+  await flushPromises();
+
+  assert.match(wrapper.text(), /Команда qwen уже существует/u);
+  assert.match(wrapper.text(), /\/home\/bin\/dsh/u);
+  assert.equal(wrapper.get('[data-terminal]').attributes('data-terminal'), 'conflict');
 });
 
 test('актуальный Harness показан как результат проверки без ошибки и повтора', async (t) => {

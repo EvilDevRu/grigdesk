@@ -4,12 +4,13 @@ import {
   type ProviderInstallJob, type ProviderInstallNotice, type ProviderInstallSnapshot,
 } from './providerInstallContracts.ts';
 
-export type ProviderLifecycleOperation = 'install' | 'update' | 'reinstall' | 'uninstall' | 'migrate';
+export type ProviderLifecycleOperation = 'install' | 'update' | 'reinstall' | 'uninstall'
+  | 'rollback' | 'migrate';
 export type ProviderLifecyclePhase = 'preparing' | 'backup' | 'download-install' | 'version'
   | 'terminal' | 'models' | 'activation' | 'cleanup';
 export type ProviderLifecycleStatus = 'running' | 'succeeded' | 'failed' | 'interrupted' | 'needs_attention';
 export type ProviderLifecycleOutcome = 'installed' | 'updated' | 'current' | 'reinstalled' | 'uninstalled'
-  | 'migrated' | 'activated_with_cleanup_pending';
+  | 'rolled_back' | 'migrated' | 'activated_with_cleanup_pending';
 
 export interface ProviderLifecycleTarget {
   providerId: string;
@@ -17,11 +18,6 @@ export interface ProviderLifecycleTarget {
   phase: ProviderLifecyclePhase;
   outcome: ProviderLifecycleOutcome | null;
   error: ProviderInstallNotice | null;
-}
-
-export interface ProviderDownloadProgress {
-  receivedBytes: number;
-  totalBytes: number;
 }
 
 export interface ProviderLifecycleJob
@@ -33,7 +29,7 @@ export interface ProviderLifecycleJob
   affectedProviderIds: string[];
   targets: ProviderLifecycleTarget[];
   migrationPhase?: string;
-  downloadProgress?: ProviderDownloadProgress;
+  commands?: { name: string; file: string }[];
 }
 
 export interface ProviderLifecycleSnapshot {
@@ -130,10 +126,10 @@ export function isProviderLifecycleSnapshot(value: unknown): value is ProviderLi
       || notice(value.blockedReason));
 }
 
-const OPERATIONS = ['install', 'update', 'reinstall', 'uninstall', 'migrate'];
+const OPERATIONS = ['install', 'update', 'reinstall', 'uninstall', 'rollback', 'migrate'];
 const PHASES = ['preparing', 'backup', 'download-install', 'version', 'terminal', 'models',
   'activation', 'cleanup'];
-const OUTCOMES = ['installed', 'updated', 'current', 'reinstalled', 'uninstalled', 'migrated',
+const OUTCOMES = ['installed', 'updated', 'current', 'reinstalled', 'uninstalled', 'rolled_back', 'migrated',
   'activated_with_cleanup_pending'];
 const notice = (value: unknown): value is ProviderInstallNotice => isRecord(value)
   && typeof value.code === 'string' && typeof value.message === 'string';
@@ -142,11 +138,6 @@ const providerId = (value: unknown): value is string => typeof value === 'string
 const outcome = (value: unknown): boolean => value === null || OUTCOMES.includes(String(value));
 const identity = (value: unknown): boolean => value === null
   || typeof value === 'string' && /^[0-9a-f]{64}$/u.test(value);
-const validDownloadProgress = (value: unknown): boolean => isRecord(value)
-  && typeof value.receivedBytes === 'number' && Number.isSafeInteger(value.receivedBytes)
-  && typeof value.totalBytes === 'number' && Number.isSafeInteger(value.totalBytes)
-  && value.totalBytes > 0 && value.receivedBytes >= 0 && value.receivedBytes <= value.totalBytes;
-
 /**
  * Общие поля проверяются прежним validator, enum v2 — отдельно, без вывода подставленных значений.
  * Многоцелевая операция перечисляет каждый затронутый provider ровно один раз.
@@ -167,7 +158,9 @@ export function isProviderLifecycleJob(value: unknown): value is ProviderLifecyc
     || new Set(value.affectedProviderIds).size !== value.affectedProviderIds.length
     || !value.affectedProviderIds.includes(String(value.providerId))
     || !Array.isArray(value.targets) || value.targets.length !== value.affectedProviderIds.length
-    || value.downloadProgress !== undefined && !validDownloadProgress(value.downloadProgress)
+    || value.commands !== undefined && (!Array.isArray(value.commands) || value.commands.length > 12
+      || !value.commands.every((command) => isRecord(command) && typeof command.name === 'string'
+        && absolutePath(command.file)))
     || (value.status === 'running' ? value.finishedAt !== null : value.finishedAt === null)) {
     return false;
   }

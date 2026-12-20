@@ -9,7 +9,7 @@ import {
 } from './runtimeProcess.ts';
 import type { DeepSeekRuntimeConfig, DeepSeekRuntimeDescriptor } from './runtimeProcess.ts';
 import { deepSeekRuntimeError } from './runtimeError.ts';
-import { selectedDeepSeekBinary, usesDeepSeekBinary } from './distribution.ts';
+import { selectedDeepSeekBinary } from './distribution.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
 
 /**
@@ -18,7 +18,7 @@ import { ExecutorRuntimeError } from '../executors/errors.ts';
  */
 function selectionKey(config: DeepSeekRuntimeConfig): string {
   return JSON.stringify([
-    usesDeepSeekBinary(config) ? selectedDeepSeekBinary(config) : null,
+    selectedDeepSeekBinary(config),
     config.deepseekRuntimeMode,
     config.deepseekBin,
     config.deepseekBinOverride,

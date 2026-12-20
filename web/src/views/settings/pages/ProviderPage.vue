@@ -302,34 +302,19 @@
         </template>
         <template v-else-if="ready && tab === 'overview'">
           <UiInlineMessage
-            v-if="selected.distribution?.managed && selected.distribution.canInstall === false"
+            v-if="selected.distribution?.managed && selected.distribution.external"
             tone="warning"
             :heading="t('settings.providerDistributionExternalTitle')"
           >
-            <p>{{ distributionLifecycle
-              ? t('settings.providerDistributionExternalInstallHint')
-              : t('settings.providerDistributionExternalHint') }}</p>
+            <p>{{ t('settings.providerDistributionExternalInstallHint') }}</p>
+          </UiInlineMessage>
+          <UiInlineMessage v-if="selected.distribution?.packageUnavailable" tone="warning">
+            <p>{{ t('settings.providerDistributionPackageUnavailable') }}</p>
           </UiInlineMessage>
           <div class="settings-provider-install-actions">
             <UiButton
-              v-if="!distributionLifecycle && selected.distribution?.canInstall && !selected.distribution.installedVersion
-                && !selected.distribution.ready"
-              :disabled="Boolean(distributionInstalling)"
-              @click="installDistribution(selected.id, { action: 'install' })"
-            >{{ t('settings.providerInstallationInstall') }}</UiButton>
-            <UiButton
-              v-if="!distributionLifecycle && selected.distribution?.canInstall && selected.distribution.installedVersion"
-              :disabled="Boolean(distributionInstalling)
-                || !selected.distribution.availableVersion || !selected.distribution.availableTag"
-              @click="confirmDistributionUpdate(selected)"
-            >
-              {{ selected.distribution.availableVersion ? t('settings.providerDistributionUpdate', {
-                version: selected.distribution.availableVersion,
-              }) : t('settings.updateCLI') }}
-            </UiButton>
-            <UiButton
               v-if="(!selected.installed || distributionLifecycle) && selected.installation?.canInstall"
-              :disabled="installation.busy || Boolean(distributionInstalling)"
+              :disabled="installation.busy"
               @click="installation.requestInstall(selected.id, 'install')"
             >{{ t('settings.providerInstallationInstall') }}</UiButton>
             <UiButton
@@ -338,43 +323,27 @@
             >{{ t('settings.providerInstallationRunning') }}</UiButton>
             <UiButton
               v-if="!servicingSelected && (distributionLifecycle ? selected.installation?.canUpdate : cliActions.canUpdate)"
-              :disabled="installation.busy || Boolean(distributionInstalling)"
+              :disabled="installation.busy"
               @click="providers.updateCli(selected.id)"
             >{{ t('settings.updateCLI') }}</UiButton>
             <UiButton
               v-if="selected.installation?.lifecycleProtocol === 2 && selected.installation.canReinstall"
-              :disabled="installation.busy || Boolean(distributionInstalling)"
+              :disabled="installation.busy"
               @click="installation.requestInstall(selected.id, 'reinstall')"
             >{{ t('settings.providerLifecycleReinstall') }}</UiButton>
             <UiButton
               v-if="selected.installation?.lifecycleProtocol === 2 && selected.installation.canUninstall"
               variant="solid"
               tone="danger"
-              :disabled="installation.busy || Boolean(distributionInstalling)"
+              :disabled="installation.busy"
               @click="installation.requestInstall(selected.id, 'uninstall')"
             >{{ t('settings.providerLifecycleUninstall') }}</UiButton>
             <UiButton
-              v-if="!distributionLifecycle && selected.distribution?.canUninstall"
-              variant="solid"
-              tone="danger"
-              :disabled="Boolean(distributionInstalling)"
-              @click="confirmDistributionRemoval(selected.id)"
-            >{{ t('settings.providerLifecycleUninstall') }}</UiButton>
+              v-if="distributionLifecycle && selected.distribution?.canRollback"
+              :disabled="installation.busy"
+              @click="installation.requestInstall(selected.id, 'rollback', selected.distribution.rollbackTag)"
+            >{{ t('settings.providerLifecycleRollback') }}</UiButton>
           </div>
-          <p v-if="distributionInstalling === selected.id" role="status">
-            {{ t('settings.providerDistributionWorking') }}
-          </p>
-          <p v-else-if="distributionFailure?.id === selected.id" role="alert">
-            {{ distributionFailure.unadmitted
-              ? t('settings.providerDistributionGlmUnadmitted')
-              : t('settings.providerDistributionActionFailed') }}
-          </p>
-          <p v-else-if="distributionRemoved === selected.id" role="status">
-            {{ t('settings.providerDistributionRemoved') }}
-          </p>
-          <p v-if="distributionMemoryReset && selected.distribution?.managed" role="status">
-            {{ t('settings.providerDistributionMemoryReset') }}
-          </p>
           <dl class="settings-provider-facts">
             <div>
               <dt>{{ t('settings.connection') }}</dt>
@@ -478,25 +447,6 @@
       </div>
     </section>
   </div>
-  <UiDialog
-    :open="Boolean(distributionConfirmation)"
-    :title="distributionActionLabel"
-    :close-label="t('core.close')"
-    size="compact"
-    :mobile-fullscreen="false"
-    @close="distributionConfirmation = null"
-  >
-    <p v-if="distributionConfirmation">
-      {{ t('settings.providerDistributionConfirm', { version: distributionConfirmation.version }) }}
-    </p>
-    <template #footer>
-      <UiButton @click="distributionConfirmation = null">{{ t('core.cancel') }}</UiButton>
-      <UiButton variant="solid" tone="accent" @click="submitDistribution">
-        {{ distributionActionLabel }}
-      </UiButton>
-    </template>
-  </UiDialog>
-
 </template>
 
 <script setup lang="ts">
@@ -530,13 +480,11 @@ import {
   UiDisclosureButton,
   UiSegmentedControl,
   UiCommandButton,
-  UiDialog,
   confirmDialog,
 } from '../../../ui.ts';
 import type { ProviderSettingNode, JsonValue } from '../../../../../shared/chat/providerSettingsContracts.ts';
 import type {
   ProviderEntry,
-  ProviderDistributionRequest,
   ProviderCredentialEntry,
   ProviderSettingEntry,
 } from '../../../../../shared/chat/providersContracts.ts';
@@ -562,8 +510,7 @@ import ProviderMcpStatus from '../ProviderMcpStatus.vue';
 import ProviderUsageResources from '../../../features/providers/ProviderUsageResources.vue';
 import { providerCliActions } from '../../../features/providers/providerCliActions.ts';
 import { providerAvailability, providerChatReadiness } from '../../../features/providers/providerLocale.ts';
-import { isRecord } from '../../../../../shared/lib/objects.ts';
-import { api, ApiError, failureText } from '../../../shared/apiClient.ts';
+import { api, failureText } from '../../../shared/apiClient.ts';
 import type { FieldAddress } from '../../../features/settings/contracts.ts';
 import ProviderQuotaPreferences from '../ProviderQuotaPreferences.vue';
 import ProviderBrowserConnection from '../ProviderBrowserConnection.vue';
@@ -575,25 +522,7 @@ const props = defineProps<{ active: boolean }>();
 const settings = useSettingsStore();
 const providers = useProvidersStore();
 const installation = useProviderInstallStore();
-const distributionInstalling = ref('');
-const distributionMemoryReset = ref(false);
-const distributionRemoved = ref('');
-const distributionConfirmation = ref<{
-  id: string;
-  version: string;
-  tag: string;
-} | null>(null);
-const distributionActionLabel = computed(() => {
-  const confirmation = distributionConfirmation.value;
-
-  if (!confirmation) {
-    return '';
-  }
-
-  return t('settings.providerDistributionUpdate', { version: confirmation.version });
-});
 const browserConnectionOpen = ref(false);
-const distributionFailure = ref<{ id: string; unadmitted: boolean } | null>(null);
 const native = useProviderSettingsStore();
 const registry = computed(() => (providers.providers as ProviderEntry[]).map((entry) => ({
   ...localizeProviderMetadata(entry, uiLocale.value),
@@ -735,84 +664,6 @@ function dirtyProvider(id: string): boolean {
 
 function terminal(command: string): void {
   void actions.openTerminal(command);
-}
-
-/**
- * Сервер сам выбирает проверенную поставку и каталог. Обновление реестра
- * публикует состояние установки сразу после ответа и сохраняет черновик доступа.
- */
-async function installDistribution(id: string, request: ProviderDistributionRequest): Promise<void> {
-  if (distributionInstalling.value) {
-    return;
-  }
-
-  distributionInstalling.value = id;
-  distributionFailure.value = null;
-  distributionMemoryReset.value = false;
-  distributionRemoved.value = '';
-
-  try {
-    const result = await api.post(`/api/providers/${encodeURIComponent(id)}/install-distribution`, request);
-
-    distributionMemoryReset.value = isRecord(result) && result.memory === 'resets';
-    distributionRemoved.value = request.action === 'uninstall' ? id : '';
-    await refreshRegistry();
-  } catch (cause) {
-    const unadmitted = cause instanceof ApiError && isRecord(cause.data)
-      && cause.data.error === 'deepseek_glm_unadmitted';
-
-    distributionFailure.value = { id, unadmitted };
-    await refreshRegistry();
-  } finally {
-    distributionInstalling.value = '';
-  }
-}
-
-/**
- * Подтверждение привязано к исходной карточке, даже если обновится реестр.
- * В тексте перечислены все исполнители, использующие удаляемый Harness.
- */
-async function confirmDistributionRemoval(id: string): Promise<void> {
-  const title = t('settings.providerLifecycleUninstall');
-  const accepted = await confirmDialog(messageRef('settings.providerDistributionUninstallConfirm'), {
-    title,
-    okText: title,
-    danger: true,
-    icon: 'trash',
-  });
-
-  if (accepted) {
-    await installDistribution(id, { action: 'uninstall' });
-  }
-}
-
-/**
- * Сохраняет точный выпуск обновления, который увидел человек.
- * Подтверждение не переключается на другую строку при обновлении реестра.
- */
-function confirmDistributionUpdate(provider: ProviderEntry): void {
-  const { availableVersion, availableTag } = provider.distribution ?? {};
-
-  if (availableVersion && availableTag) {
-    distributionConfirmation.value = {
-      id: provider.id,
-      version: availableVersion,
-      tag: availableTag,
-    };
-  }
-}
-
-/**
- * Закрывает подтверждение и передаёт выбранную поставку серверу.
- * На карточке остаётся индикатор операции и появляется сообщение о результате.
- */
-function submitDistribution(): void {
-  const request = distributionConfirmation.value;
-
-  if (request) {
-    distributionConfirmation.value = null;
-    void installDistribution(request.id, { action: 'update', tag: request.tag });
-  }
 }
 
 /**

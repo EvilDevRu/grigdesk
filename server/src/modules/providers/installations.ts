@@ -8,6 +8,11 @@ import type {
   ProviderInstallPreparation,
 } from '../../../../shared/chat/providerInstallContracts.ts';
 
+interface PrepareLifecycleRoute {
+  Params: { id: string };
+  Body: { installationId?: string; tag?: string };
+}
+
 interface StartRoute {
   Params: { id: string };
   Body: { preparationToken?: string };
@@ -38,22 +43,30 @@ export function registerProviderInstallations(fastify: FastifyInstance,
 
   fastify.get('/api/providers/installations/v2/current', () => service.currentLifecycle());
 
-  for (const operation of ['install', 'update', 'reinstall', 'uninstall'] as const) {
+  for (const operation of ['install', 'update', 'reinstall', 'uninstall', 'rollback'] as const) {
     const route = `/api/providers/installations/v2/:id/${operation}`;
 
-    fastify.post<{ Params: { id: string }; Body: { installationId?: string } }>(`${route}/prepare`, {
+    fastify.post<PrepareLifecycleRoute>(`${route}/prepare`, {
       schema: {
         body: {
           type: 'object',
-          propertyNames: { enum: ['installationId'] },
-          properties: { installationId: { type: 'string', pattern: '^[0-9a-f]{64}$' } },
+          propertyNames: { enum: operation === 'uninstall' || operation === 'reinstall'
+            ? ['installationId'] : ['installationId', 'tag'] },
+          properties: {
+            installationId: { type: 'string', pattern: '^[0-9a-f]{64}$' },
+            tag: {
+              type: 'string',
+              maxLength: 100,
+              pattern: '^(latest|v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?)$',
+            },
+          },
           additionalProperties: false,
         },
       },
     }, async (request, reply) => {
       try {
         return await service.prepareLifecycle(request.params.id, operation, authScopeOf(request),
-          request.body.installationId);
+          request.body.installationId, request.body.tag);
       } catch (error) {
         if (!(error instanceof ProviderInstallError)) {
           throw error;

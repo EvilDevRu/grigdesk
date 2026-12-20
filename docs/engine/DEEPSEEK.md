@@ -19,11 +19,11 @@ cancel/resume, обновление и совместимый откат. Эти
 Инструкция оператора по установке, режимам и откату:
 [guide/ru/deepseek.md](../grigdesk/guide/ru/deepseek.md).
 
-Текущий способ доставки — независимый `bin/deepseek` с bundled Node. Resolver и Factory
-не выбирают stock `dsh`, `installed` или `embedded`; явный override тоже проходит metadata.
-Установка/откат ELF выполняются отдельно, GrigDesk update сохраняет его bytes, cache и homes.
-`grigdesk-ctl deps/run/dev` проверяют наличие без сборки Harness. Подробнее:
-[contract 2 и readiness](../grigdesk/server/deepseek-binary-update.md).
+Factory и чат используют абсолютный путь ELF, возвращённый `@grigdesk/dsh` и записанный
+в настройках GrigDesk. Явный `GRIGDESK_DEEPSEEK_BIN` позволяет выбрать внешний ELF,
+который проходит те же пробы metadata. Установка и откат используют точную версию npm.
+Обновление GrigDesk сохраняет привязку, кэш и homes чатов.
+[Обслуживание Harness](../grigdesk/server/deepseek-binary-install.md).
 
 ## Реализация GrigDesk и Factory
 

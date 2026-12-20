@@ -157,7 +157,6 @@ func rootItems() []item {
 			{label: "run", argv: []string{"run"}},
 			{label: "deepseek", children: []item{
 				{label: "deepseekInstall", argv: []string{"deepseek", "install"}},
-				{label: "deepseekPrune", argv: []string{"deepseek", "prune"}},
 			}},
 		}},
 		{label: "artifactsCleanup", argv: []string{"artifacts-cleanup"}},

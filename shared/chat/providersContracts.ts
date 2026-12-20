@@ -1,5 +1,7 @@
 import type { ChatSpeed, ChatSpeedCapability } from './chatSpeed.ts';
-import type { ProviderInstallationMetadata } from './providerInstallContracts.ts';
+import type {
+  ProviderInstallationMetadata, ProviderInstallNotice, ProviderInstallTerminal,
+} from './providerInstallContracts.ts';
 // Контракт раздела «Исполнители» в том объёме, который уже кому-то нужен.
 //
 // Полная карточка исполнителя большая и принадлежит своему разделу; здесь объявлено
@@ -176,6 +178,7 @@ export interface ProviderDistribution {
   availableVersion?: string;
   availableTag?: string;
   canRollback?: boolean;
+  packageUnavailable?: boolean;
   rollbackVersion?: string;
   rollbackTag?: string;
   error?: string;
@@ -188,8 +191,10 @@ export interface ProviderDistributionRequest {
 }
 
 export interface ProviderDistributionResult {
-  memory: 'unknown' | 'continues' | 'resets';
   version?: string;
+  warnings: ProviderInstallNotice[];
+  terminal?: ProviderInstallTerminal;
+  commands?: { name: string; file: string }[];
 }
 
 /**
@@ -203,7 +208,7 @@ export function isProviderDistribution(value: unknown): value is ProviderDistrib
 
   const textFields = ['label', 'authHint', 'installedVersion', 'availableVersion', 'availableTag',
     'rollbackVersion', 'rollbackTag', 'error'];
-  const flags = ['managed', 'external', 'canInstall', 'canRollback', 'canUninstall'];
+  const flags = ['managed', 'external', 'canInstall', 'canRollback', 'canUninstall', 'packageUnavailable'];
   const problem = value.problem;
 
   return textFields.every((key) => value[key] === undefined || typeof value[key] === 'string')

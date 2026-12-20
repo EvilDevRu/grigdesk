@@ -197,7 +197,18 @@ async function orderResolves(order: readonly string[], bindings: readonly Manage
   for (const binding of bindings) {
     const owner = await ownerOf(order, binding.name);
 
-    if (!owner || path.resolve(owner) !== path.resolve(binding.directory)) {
+    if (!owner) {
+      return false;
+    }
+    if (path.resolve(owner) === path.resolve(binding.directory)) {
+      continue;
+    }
+
+    // Две ссылки npm/DSH на один launcher обслуживают одну и ту же команду.
+    const expected = await fs.realpath(path.join(binding.directory, binding.name)).catch(() => null);
+    const resolved = await fs.realpath(path.join(owner, binding.name)).catch(() => null);
+
+    if (!expected || expected !== resolved) {
       return false;
     }
   }
@@ -238,10 +249,11 @@ export async function chooseDirectoryOrder(input: {
   existing: readonly string[];
   bindings: readonly ManagedBinding[];
 }): Promise<{ order: string[]; conflict: false } | { order: []; conflict: true }> {
-  const existing = input.existing.filter((directory) => path.resolve(directory)
-    !== path.resolve(input.added));
+  const added = path.resolve(input.added);
+  const existing = [...new Set(input.existing.map((directory) => path.resolve(directory)))]
+    .filter((directory) => directory !== added);
 
-  for (const order of directoryOrders(path.resolve(input.added), existing)) {
+  for (const order of directoryOrders(added, existing)) {
     if (await orderResolves(order, input.bindings)) {
       return { order, conflict: false };
     }

@@ -1,114 +1,95 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
 
-import { runtimeInstallationBin, runtimeKind } from '../runtimePaths.ts';
+export interface DeepSeekNpmBinding {
+  binary: string;
+  packageRoot: string;
+}
 
 interface DeepSeekDeliveryConfig {
   deepseekBin?: string;
   deepseekBinOverride?: string;
-  deepseekManagedBin?: string;
-  deepseekRuntimeMode?: string;
-  rootDir?: string;
-  installationBin?: string;
+  deepseekNpmBinding?: DeepSeekNpmBinding | null;
 }
 
 /**
- * Способ доставки определяется серверной конфигурацией без проверки файлов.
- * Явный override также требует metadata автономной поставки.
+ * Привязка из .env фиксирует путь ELF и npm-каталог, который обслуживает карточка.
+ * Явный путь пользователя может заменить привязку, не меняя установленный пакет.
  */
-export function usesDeepSeekBinary(_config: DeepSeekDeliveryConfig): boolean {
-  return true;
-}
+export function readDeepSeekNpmBinding(value?: string): DeepSeekNpmBinding | null {
+  try {
+    const { binary, packageRoot } = JSON.parse(Buffer.from(value ?? '', 'base64url').toString('utf8'));
 
-/**
- * Маркер лежит рядом с управляемым бинарником и переживает обновление GrigDesk.
- * Он запрещает возврат к прежнему файлу из комплекта после удаления программы.
- */
-export function deepSeekFallbackMarker(target: string): string {
-  return `${target}.disable-fallback`;
-}
-
-/**
- * Выбор через карточку действует только для текущего внешнего пути.
- * Имя пустого маркера связывает выбор с ним, не сохраняя сам путь в файле.
- */
-export function deepSeekSelectionMarker(target: string, override: string): string {
-  const key = createHash('sha256').update(override).digest('hex');
-
-  return `${target}.managed-${key}`;
-}
-
-/**
- * Путь команды из установки остаётся запасным для выпусков с Harness в комплекте.
- * В исходниках явный корень checkout позволяет изолировать установку.
- */
-function installationDeepSeekBinary(config: DeepSeekDeliveryConfig): string {
-  const sourceBin = runtimeKind() === 'source' && config.rootDir && path.isAbsolute(config.rootDir)
-    ? path.join(config.rootDir, 'bin') : undefined;
-  const bin = config.installationBin ?? sourceBin ?? runtimeInstallationBin();
-
-  return path.join(bin, 'deepseek');
-}
-
-/**
- * Установка и удаление используют один путь, заданный видом поставки GrigDesk.
- * Произвольный override никогда не становится целью установщика.
- */
-export function deepSeekTarget(config: DeepSeekDeliveryConfig): string {
-  return config.deepseekManagedBin ?? installationDeepSeekBinary(config);
-}
-
-/**
- * Управление доступно штатному пути или после записанного перехода на него.
- * При недоступном маркере сохраняем явный внешний путь.
- */
-export function canManageDeepSeekBinary(config: DeepSeekDeliveryConfig): boolean {
-  const override = config.deepseekBinOverride;
-  const target = deepSeekTarget(config);
-
-  if (!override || override === target) {
-    return true;
+    if (typeof binary === 'string' && path.isAbsolute(binary)
+      && typeof packageRoot === 'string' && path.isAbsolute(packageRoot)
+      && packageRoot.endsWith('/lib/node_modules/@grigdesk/dsh')) {
+      return { binary, packageRoot };
+    }
+  } catch {
+    // Повреждённая привязка оставляет явный путь внешней копии.
   }
 
-  try {
-    const stat = fs.lstatSync(deepSeekSelectionMarker(target, override), { throwIfNoEntry: false });
-    const uid = process.getuid?.();
+  return null;
+}
 
-    return Boolean(stat?.isFile() && (uid === undefined || (stat.uid === uid && (stat.mode & 0o077) === 0)));
+/**
+ * Готовая npm-привязка остаётся управляемой, пока пользователь выбирает тот же ELF.
+ * Отдельный путь сохраняет внешний статус до подтверждённого перехода из карточки.
+ */
+export function canManageDeepSeekBinary(config: DeepSeekDeliveryConfig): boolean {
+  const selected = selectedDeepSeekBinary(config);
+
+  return !selected || selected === config.deepseekNpmBinding?.binary;
+}
+
+/**
+ * Все адаптеры и Factory используют абсолютный путь из одного выбора.
+ * Пустое значение передаётся resolver для штатной диагностики отсутствия.
+ */
+export function selectedDeepSeekBinary(config: DeepSeekDeliveryConfig): string {
+  return config.deepseekBinOverride || config.deepseekBin || config.deepseekNpmBinding?.binary || '';
+}
+
+/**
+ * Прежний установщик оставлял квитанцию рядом с принадлежащим владельцу ELF.
+ * Для перехода достаточно наличия двух обычных файлов, квитанцию не открываем.
+ * Его же маркер `<ELF>.disable-fallback` означал осознанное удаление комплектной
+ * копии: такая копия внешней не становится.
+ */
+export function findLegacyDeepSeekBinary(dataHome: string, installationBin: string): string | undefined {
+  const candidates = [
+    path.join(dataHome, 'runtimes/deepseek/bin/deepseek'),
+    path.join(installationBin, 'deepseek'),
+  ];
+  const uid = process.getuid?.();
+  const owned = (file: string) => ownedFile(file, uid);
+
+  return candidates.find((binary) => !owned(`${binary}.disable-fallback`)
+    && [binary, `${binary}.grigdesk-deepseek.json`].every(owned));
+}
+
+/**
+ * Признак принадлежности установщику — только обычный файл владельца: ссылка
+ * и каталог чужого владельца внешней копией не считаются.
+ */
+function ownedFile(file: string, uid: number | undefined): boolean {
+  try {
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+
+    return Boolean(stat?.isFile() && stat.uid === uid);
   } catch {
     return false;
   }
 }
 
 /**
- * Явный override действует до подтверждённого перехода из карточки.
- * Прежний путь остаётся доступным для существующих установок. Пробы выполняет resolver.
- */
-export function selectedDeepSeekBinary(config: DeepSeekDeliveryConfig): string {
-  const managed = config.deepseekManagedBin;
-
-  if (config.deepseekBinOverride) {
-    return canManageDeepSeekBinary(config) ? deepSeekTarget(config) : config.deepseekBinOverride;
-  }
-
-  if (managed && (fs.lstatSync(managed, { throwIfNoEntry: false })
-    || fs.lstatSync(deepSeekFallbackMarker(managed), { throwIfNoEntry: false })?.isFile())) {
-    return managed;
-  }
-
-  return config.deepseekBin || installationDeepSeekBinary(config);
-}
-
-/**
- * Единственный способ доставки объявлен marker независимого бинарного пакета.
- * Повреждённый marker не разрешает fallback на stock CLI или исходники Harness.
+ * Контракт исходников требует автономный Harness с проверяемыми метаданными.
+ * Повреждённый контракт прерывает загрузку серверной конфигурации.
  */
 export function deepSeekDistributionMode(file: string): 'binary' {
   const contract = JSON.parse(fs.readFileSync(file, 'utf8'));
 
-  if (contract.format !== 1 || contract.publishContract !== 2
-      || contract.mode !== 'binary') {
+  if (contract.format !== 1 || contract.publishContract !== 2 || contract.mode !== 'binary') {
     throw new Error('Повреждён контракт поставки DeepSeek');
   }
 

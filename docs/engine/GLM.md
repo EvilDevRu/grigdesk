@@ -1,6 +1,6 @@
 # GLM на этапах Factory: контракт раннера и границы
 
-GLM исполняет этапы конвейера на DSH ELF (`bin/deepseek`). Go-раннер
+GLM исполняет этапы конвейера на ELF пакета `@grigdesk/dsh` по настроенному пути. Go-раннер
 `utilities/factory/internal/runner/glm.go` запускает host-wrapper `server/scripts/glmRunner.mts`.
 Общий порядок добавления раннера — [ADDING-RUNNER.md](ADDING-RUNNER.md); политика этапа и
 ход GLM — [этап конвейера GLM](../grigdesk/chat/glm-factory-stage.md).

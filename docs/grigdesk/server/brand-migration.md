@@ -87,7 +87,7 @@ node tools/brandMove.mts --drop-links
 
 1. Папки `~/.factory/state/cockpit-deepseek`, `cockpit-glm` и `cockpit-kimi-contained`
    переименовываются в `grigdesk-*` командой `mv`; сервер их не переносит.
-2. `npm --prefix server run deepseek:prepare` пересобирает DeepSeek/GLM. До пересборки сервер
+2. Карточка DeepSeek устанавливает npm-пакет Harness. До установки сервер
    отказывает этим исполнителям: «сборка не прошла проверку версии». После неё каждый старый чат
    один раз начинает новую сессию с заметкой «профиль исполнителя изменился».
 

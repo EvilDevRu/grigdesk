@@ -254,51 +254,6 @@
       "detail": "Source-команда build готовит закреплённый Node и читает descriptor окна; в payload не входит."
     },
     {
-      "file": "server/scripts/deepseekInstall.mts",
-      "construct": "import-meta",
-      "target": "url",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "development-only",
-      "detail": "CLI checkout разрешает обязательный VERSION и проверяет готовый ELF."
-    },
-    {
-      "file": "server/scripts/deepseekInstall.mts",
-      "construct": "resource-ref",
-      "target": ".",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "development-only",
-      "detail": "Версия потребителя берётся из checkout; сервер получает её из R."
-    },
-    {
-      "file": "server/scripts/fetchDeepSeekRelease.mts",
-      "construct": "import-meta",
-      "target": "url",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "development-only",
-      "detail": "Явная команда установки Harness читает файлы рабочего дерева."
-    },
-    {
-      "file": "server/scripts/fetchDeepSeekRelease.mts",
-      "construct": "resource-ref",
-      "target": ".",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "development-only",
-      "detail": "Команда получает версию и контракт из checkout."
-    },
-    {
-      "file": "server/scripts/deepseekPrune.mts",
-      "construct": "import-meta",
-      "target": "url",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "development-only",
-      "detail": "Явная CLI-команда чистки папки данных из checkout."
-    },
-    {
       "file": "server/scripts/deepseekRunner.mts",
       "construct": "import-meta",
       "target": "url",
@@ -387,24 +342,6 @@
       "owner": "task-17",
       "fate": "helper",
       "detail": "Раннее окружение ручного запуска, без NODE_OPTIONS; helper заменяет себя собственным SEA через execve."
-    },
-    {
-      "file": "server/scripts/prepareDeepSeekRuntime.mts",
-      "construct": "import-meta",
-      "target": "url",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "deferred-deepseek",
-      "detail": "Отложено: generation DeepSeek и её обёртки меняет отдельный план deepseek-binary-tdd."
-    },
-    {
-      "file": "server/scripts/prepareDeepSeekRuntime.mts",
-      "construct": "resource-ref",
-      "target": ".",
-      "count": 1,
-      "owner": "deepseek-plan",
-      "fate": "deferred-deepseek",
-      "detail": "Отложено: generation DeepSeek и её обёртки меняет отдельный план deepseek-binary-tdd."
     },
     {
       "file": "server/scripts/runLoggedServer.mts",
@@ -1554,14 +1491,6 @@
       "owner": "deepseek-plan",
       "fate": "helper",
       "detail": "Собранный Factory helper; source shell пути поддерживают совместимые staging wrappers."
-    },
-    {
-      "path": "server/scripts/prepareDeepSeekRuntime.mts",
-      "kind": "file",
-      "expect": "source",
-      "owner": "deepseek-plan",
-      "fate": "development-only",
-      "detail": "Source-команда или контракт независимого DeepSeek; не входит в R и не строит Harness при обновлении серверного SEA."
     },
     {
       "path": "server/scripts/glmLiveSmoke.mts",

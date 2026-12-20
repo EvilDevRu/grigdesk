@@ -9,7 +9,7 @@
 
 Серверный архив включает отдельные `bin/grigdesk-server`, `bin/tracker`, `bin/pipeline`,
 `bin/routes`, `bin/voice`,
-`bin/grigdesk-relay` и `bin/deepseek`. Утилиты tracker, pipeline, routes, voice и relay собираются Go.
+и `bin/grigdesk-relay`. Harness поставляется пакетом `@grigdesk/dsh`. Утилиты tracker, pipeline, routes, voice и relay собираются Go.
 По пути `control/bin/grigdesk-ctl` собирается отдельный Go CLI, а стабильный Go helper
 поступает через `grigdesk-maintenance.gz`. Исходники речевых моделей в архив не входят.
 Подписанная опись закрепляет размер, SHA256 и права каждого файла.

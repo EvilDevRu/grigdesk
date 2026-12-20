@@ -45,7 +45,7 @@ try {
     ...(binary ? {
       deepseekBin: binary,
       deepseekBinOverride: binary,
-      deepseekManagedBin: undefined,
+      deepseekNpmBinding: null,
     } : {}),
     deepseekCacheDir: cacheDir || process.env.GRIGDESK_DEEPSEEK_CACHE_DIR || config.deepseekCacheDir,
   };

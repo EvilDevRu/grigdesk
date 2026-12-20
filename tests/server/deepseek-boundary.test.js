@@ -90,6 +90,7 @@ test('изолированный server и Factory работают через �
       PATH: process.env.PATH,
       HOME: path.join(root, 'data/home'),
       GRIGDESK_HOME: path.join(root, 'data'),
+      GRIGDESK_DEEPSEEK_BIN: path.join(root, 'bin/deepseek'),
     },
     timeout: 300000,
     maxBuffer: 65536,

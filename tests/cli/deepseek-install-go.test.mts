@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { promisify } from 'node:util';
@@ -9,83 +10,148 @@ import { fixtureGo } from '../helpers/goBuildFixture.mts';
 import { fixture } from '../server/helpers/ctlBuildFixture.js';
 
 const execute = promisify(execFile);
+const route = '/api/providers/installations/v2';
+const command = 'npm i -g @grigdesk/dsh@1.2.3';
 
 /**
- * Собранный Go CLI запускает обычный путь источников в изолированном checkout.
- * Сеть заменена скриптом загрузки, который оставляет отпечаток argv и файл кандидата.
+ * Go CLI получает короткую сессию и обращается к тому же API, что карточка.
+ * HTTP-фикстура сохраняет форму запросов и управляет завершением задания.
  */
-async function harnessFixture(t: TestContext) {
+async function harnessFixture(t: TestContext, failure?: 'job' | 'prepare-code' | 'job-code') {
+  const fail = failure === 'job' || failure === 'job-code';
   const box = await fixture(t, { binary: false });
   const executable = fixtureGo('grigdesk-ctl');
-  const fetchScript = path.join(box.root, 'server/scripts/fetchDeepSeekRelease.mts');
-  const record = path.join(box.env.HOME, 'download.json');
-  const cache = path.join(box.env.XDG_CACHE_HOME, 'grigdesk/deepseek-downloads');
+  const windowKey = path.join(box.env.HOME, 'window-key');
+  const calls: {
+    url?: string;
+    body: unknown;
+    cookie?: string;
+  }[] = [];
+  const server = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
 
-  await fs.mkdir(path.dirname(fetchScript), { recursive: true });
-  await fs.writeFile(path.join(box.root, 'VERSION'), '0.2.0\n');
-  await fs.mkdir(box.env.GRIGDESK_HOME);
-  await fs.writeFile(path.join(box.env.GRIGDESK_HOME, '.env'), 'GRIGDESK_GLM_API_MODE=coding-plan\n');
-  await fs.writeFile(fetchScript, [
-    'import fs from "node:fs";',
-    'import path from "node:path";',
-    'const args = process.argv.slice(2);',
-    `fs.writeFileSync(${JSON.stringify(record)}, JSON.stringify(args));`,
-    'if (process.env.FIXTURE_DOWNLOAD_FAIL) process.exit(7);',
-    'fs.writeFileSync(path.join(args[3], "deepseek"), "fixture");',
-  ].join('\n'));
+    for await (const chunk of request) {
+      chunks.push(chunk);
+    }
 
-  const run = (args: string[], extra: NodeJS.ProcessEnv = {}) => execute(executable, args, {
-    cwd: '/',
-    env: { ...box.env, GRIGDESK_CTL_CHECKOUT_ROOT: box.root, ...extra },
+    calls.push({
+      url: request.url,
+      body: chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null,
+      ...(request.headers.cookie ? { cookie: request.headers.cookie } : {}),
+    });
+    response.setHeader('content-type', 'application/json');
+
+    if (request.url === '/api/auth/window-session?short=1') {
+      assert.equal(request.headers['x-grigdesk-window-key'], 'fixture-key');
+      response.setHeader('set-cookie', 'fixture=session; HttpOnly');
+      response.end('{}');
+    } else if (request.url === `${route}/deepseek/install/prepare`) {
+      if (failure === 'prepare-code') {
+        response.statusCode = 409;
+        response.end(JSON.stringify({ error: 'deepseek_glm_unadmitted', message: '' }));
+
+        return;
+      }
+
+      response.end(JSON.stringify({ token: 'fixture-token', command }));
+    } else if (request.url === `${route}/deepseek/install/start`) {
+      response.statusCode = 202;
+      response.end(JSON.stringify({ active: { id: 'job' } }));
+    } else if (request.url === `${route}/current`) {
+      const job = {
+        id: 'job',
+        status: fail ? 'failed' : 'succeeded',
+        after: '1.2.3',
+        error: failure === 'job-code' ? { code: 'deepseek_glm_unadmitted', message: '' }
+          : fail ? { message: 'npm не завершился' } : null,
+        warnings: fail ? [] : [{
+          code: 'terminal_command_conflict',
+          message: 'Команда qwen уже существует.',
+        }],
+      };
+
+      response.end(JSON.stringify({ recent: { deepseek: job } }));
+    } else {
+      response.statusCode = 404;
+      response.end('{}');
+    }
   });
 
-  return { ...box, cache, record, run };
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+
+  const address = server.address();
+
+  assert.ok(address && typeof address === 'object');
+  await fs.writeFile(windowKey, 'fixture-key\n');
+  await fs.writeFile(path.join(box.root, 'VERSION'), '0.2.0\n');
+
+  const run = (args: string[]) => execute(executable, args, {
+    cwd: '/',
+    env: {
+      ...box.env,
+      LC_ALL: 'ru_RU.UTF-8',
+      GRIGDESK_CTL_CHECKOUT_ROOT: box.root,
+      GRIGDESK_WINDOW_KEY_PATH: windowKey,
+      GRIGDESK_PORT: String(address.port),
+    },
+  });
+
+  return {
+    localCommands: box.calls,
+    calls,
+    run,
+  };
 }
 
-test('Go ctl ставит npm latest, передаёт режим потребителя и удаляет staging', async (t) => {
+test('Go ctl передаёт точный план серверу, ждёт результат и показывает предупреждения', async (t) => {
   const box = await harnessFixture(t);
   const result = await box.run(['deepseek', 'install', '--yes']);
-  const [tagFlag, tag, outFlag, stage] = JSON.parse(await fs.readFile(box.record, 'utf8'));
-  const target = path.join(box.root, 'bin/deepseek');
-  const installs = (await box.calls()).filter((call) => call.args.includes('deepseek:install'));
 
-  assert.equal(tagFlag, '--tag');
-  assert.equal(tag, 'latest');
-  assert.equal(outFlag, '--out-dir');
-  assert.equal(path.dirname(stage), box.cache);
-  assert.deepEqual(await fs.readdir(box.cache), []);
-  assert.deepEqual(installs.map(({ args }) => args.slice(args.indexOf('--binary'))), [[
-    '--binary', path.join(stage, 'deepseek'),
-    '--target', target,
-    '--host-contract', path.join(box.root, 'server/deepseek-host-contract.json'),
-    '--releases-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/deepseek/releases'),
-    '--glm-mode', 'coding-plan',
-  ]]);
-  assert.match(result.stdout, /DeepSeek Harness установлен/u);
+  assert.deepEqual(box.calls, [
+    { url: '/api/auth/window-session?short=1', body: null },
+    {
+      url: `${route}/deepseek/install/prepare`,
+      body: { tag: 'latest' },
+      cookie: 'fixture=session',
+    },
+    {
+      url: `${route}/deepseek/install/start`,
+      body: { preparationToken: 'fixture-token' },
+      cookie: 'fixture=session',
+    },
+    {
+      url: `${route}/current`,
+      body: null,
+      cookie: 'fixture=session',
+    },
+  ]);
+  assert.match(result.stdout, /npm i -g @grigdesk\/dsh@1\.2\.3/u);
+  assert.match(result.stdout, /Команда qwen уже существует/u);
+  assert.match(result.stdout, /Установлен DeepSeek Harness 1\.2\.3/u);
+  assert.deepEqual(await box.localCommands(), []);
 });
 
-test('Go ctl проверяет флаги до сети, сохраняет явный тег и убирает staging при отказе', async (t) => {
-  const box = await harnessFixture(t);
+test('Go ctl проверяет флаги до API и возвращает ошибку фонового задания', async (t) => {
+  const box = await harnessFixture(t, 'job');
 
   await assert.rejects(box.run(['deepseek', 'install']), { code: 2 });
   await assert.rejects(box.run(['deepseek', 'install', '--tag', '../wrong', '--yes']), { code: 2 });
-  await assert.rejects(box.run(['build', 'deepseek']), { code: 2 });
-  await assert.rejects(fs.access(box.record), { code: 'ENOENT' });
-  await assert.rejects(box.run(['deepseek', 'install', '--tag', 'v0.2.0', '--yes'], {
-    FIXTURE_DOWNLOAD_FAIL: '1',
-  }), { code: 7 });
-  assert.equal(JSON.parse(await fs.readFile(box.record, 'utf8'))[1], 'v0.2.0');
-  assert.deepEqual(await fs.readdir(box.cache), []);
-  assert.deepEqual(await box.calls(), []);
+  assert.equal(box.calls.length, 0);
+  await assert.rejects(box.run(['deepseek', 'install', '--tag', 'v1.2.3', '--yes']), {
+    code: 1,
+    stderr: /npm не завершился/u,
+  });
+  assert.deepEqual(box.calls[1]?.body, { tag: 'v1.2.3' });
 });
 
-test('Go ctl prune обходит загрузку и использует потребительский runtime', async (t) => {
-  const box = await harnessFixture(t);
+for (const stage of ['prepare-code', 'job-code'] as const) {
+  test(`Go ctl печатает код и локализованную причину при пустом message (${stage})`, async (t) => {
+    const box = await harnessFixture(t, stage);
 
-  await box.run(['deepseek', 'prune']);
-  await assert.rejects(fs.access(box.record), { code: 'ENOENT' });
-  assert.deepEqual((await box.calls()).map(({ args }) => args), [[
-    '--prefix', path.join(box.root, 'server'), 'run', '--silent', 'deepseek:prune', '--',
-    '--cache-dir', path.join(box.env.GRIGDESK_HOME, 'runtimes/deepseek'),
-  ]]);
-});
+    await assert.rejects(box.run(['deepseek', 'install', '--yes']), {
+      code: 1,
+      stderr: /deepseek_glm_unadmitted — Выпуск Harness не допущен для настроенного режима GLM/u,
+    });
+  });
+}

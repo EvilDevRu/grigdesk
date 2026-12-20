@@ -295,8 +295,9 @@ async function resolveTarget(target: string, roots: InstallRoots): Promise<Resol
   };
 }
 
-const writable = (target: string): Promise<boolean> =>
-  fs.access(target, constants.W_OK).then(() => true, () => false);
+const writableDirectory = async (target: string): Promise<boolean> =>
+  await fs.stat(target).then((stat) => stat.isDirectory(), () => false)
+  && await fs.access(target, constants.W_OK | constants.X_OK).then(() => true, () => false);
 
 /**
  * Каталог установки проверяется вместе с bin, lib/node_modules и целью пакета.
@@ -312,7 +313,7 @@ async function targetWritable(target: string, roots: InstallRoots):
 
   const candidate = resolved.exists ? resolved.path : resolved.ancestor;
 
-  return await writable(candidate) ? 'ok' : 'unwritable';
+  return await writableDirectory(candidate) ? 'ok' : 'unwritable';
 }
 
 /**
@@ -466,8 +467,10 @@ export function npmPackageSpec(packageId: string): string {
  * Аргументы установки всегда несут явный prefix, поэтому npm не может выбрать
  * другой глобальный каталог из окружения или собственного config.
  */
-export function npmInstallArgs(packageId: string, prefix: string): string[] {
-  return ['i', '-g', npmPackageSpec(packageId), '--prefix', prefix];
+export function npmInstallArgs(packageId: string, prefix: string, version?: string): string[] {
+  const spec = version ? `${packageId}@${version}` : npmPackageSpec(packageId);
+
+  return ['i', '-g', spec, '--prefix', prefix];
 }
 
 /**

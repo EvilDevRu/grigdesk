@@ -1,34 +1,17 @@
 # DeepSeek Harness
 
-DeepSeek и GLM используют автономный бинарник `bin/deepseek`, выпущенный репозиторием
-grigdesk-dsh. В нём закреплённые Harness, worker Node, зависимости и лицензии. Чат использует
-web RPC/events на loopback, каталог моделей и Factory — ACP. Ключи остаются в данных службы.
+DeepSeek, GLM и Qwen используют автономный ELF пакета `@grigdesk/dsh` по сохранённому
+абсолютному пути. Внутри закреплены Harness, worker Node, зависимости и лицензии.
+Чат использует web RPC/events на loopback, каталог моделей и Factory — ACP.
 
 ## Установка
 
-Сборка из чистого checkout и подготовка pinned dependencies описаны в
-[репозитории grigdesk-dsh](https://github.com/EvilDevRu/grigdesk-dsh). Скачайте выпуск или укажите готовый ELF:
-
-```bash
-npm --prefix server run deepseek:install -- --binary /absolute/release/deepseek \
-  --target "$PWD/bin/deepseek" --host-contract "$PWD/server/deepseek-host-contract.json"
-node server/scripts/deepseekRuntimeInfo.mts --probe
-```
-
-Пути передаются абсолютными: `npm --prefix deepseek` запускает установщик из `deepseek/`, и
-относительный `bin/deepseek` превращается в несуществующий `deepseek/bin`.
-
-Первый переход требует обновления сервера и ручного перезапуска владельцем. Последующие
-совместимые замены ELF не требуют перезапуска: текущий ход завершится на прежнем бинарнике,
-следующий получит новый. `grigdesk-ctl deps` и обновление GrigDesk проверяют поставку,
-а Harness не собирают. Отсутствующий ELF не мешает остальным исполнителям.
-
-Harness не требует системного Node. Поддерживается Linux x64/glibc; shell, bubblewrap
-и средства управляемых команд остаются требованиями инструментов. Первая распаковка
-занимает время и диск; приватные поколения кэша пока не удаляются автоматически.
-`GRIGDESK_DEEPSEEK_BIN` задаёт абсолютный путь другого совместимого ELF GrigDesk.
-Stock `dsh` и режимы `installed`/`external` не поддерживаются.
-[Состав](deepseek-vendored-composition.md) и [поставка](deepseek-binary.md).
+Откройте карточку исполнителя или выполните `grigdesk-ctl deepseek install`.
+Сервер выбирает совместимый выпуск, устанавливает npm-пакет и сохраняет возвращённый
+им путь ELF. Внешний файл можно выбрать через `GRIGDESK_DEEPSEEK_BIN`.
+Команда `node server/scripts/deepseekRuntimeInfo.mts --probe` проверяет готовый ELF.
+Следующий ход получает новую версию, начатый ход использует прежний исполняемый файл.
+[Установка и обслуживание](../server/deepseek-binary-install.md).
 
 Ключ задаётся в «Настройки → Исполнители → DeepSeek → Ключи доступа». Сервер записывает
 `DEEPSEEK_API_KEY` в `.env` папки данных GrigDesk и сразу применяет его без перезапуска

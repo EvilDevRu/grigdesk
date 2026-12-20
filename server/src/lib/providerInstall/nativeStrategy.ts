@@ -11,7 +11,7 @@ import { InstallEnvironmentError } from './npmEnvironment.ts';
 import { treeSnapshot } from './treeSnapshot.ts';
 
 interface NativeStrategyInput {
-  operation: Exclude<ProviderLifecycleOperation, 'migrate'>;
+  operation: Exclude<ProviderLifecycleOperation, 'migrate' | 'rollback'>;
   definition: ExternalCliDefinition;
   selected: ExternalCliInstallation;
   installer: ProviderInstallCommand;

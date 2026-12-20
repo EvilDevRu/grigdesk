@@ -294,3 +294,39 @@ test('прежнее защитное окружение действитель�
 
   assert.notEqual(launched.status, 0, 'внешняя оболочка нашла копию из папки данных');
 });
+
+test('установка другого провайдера сохраняет каталоги команд DSH в блоке Bash', async (t) => {
+  const stand = await offlineFixture(t);
+  const dshPrefix = path.join(stand.base, 'dsh-prefix');
+  const packageRoot = path.join(dshPrefix, 'lib/node_modules/@grigdesk/dsh');
+  const launcher = path.join(packageRoot, 'bin/deepseek.mjs');
+  const prefixBin = path.join(dshPrefix, 'bin');
+  const localBin = path.join(stand.base, '.local/bin');
+
+  await fs.mkdir(path.dirname(launcher), { recursive: true });
+  await fs.writeFile(launcher, '#!/bin/sh\necho dsh\n', { mode: 0o755 });
+
+  for (const dir of [prefixBin, localBin]) {
+    await fs.mkdir(dir, { recursive: true });
+    await fs.symlink(launcher, path.join(dir, 'dsh'));
+  }
+
+  const binary = path.join(stand.base, 'dsh-data/current/deepseek');
+
+  stand.config.deepseekBin = binary;
+  stand.config.deepseekNpmBinding = { binary, packageRoot };
+
+  const prepared = (await prepare(stand.app, 'claude', 'update')).json();
+  const started = await startWithToken(stand.app, prepared.token, 'claude', 'update');
+
+  assert.equal(started.statusCode, 202, started.body);
+  assert.equal((await completed(stand.app)).recent.claude.status, 'succeeded');
+
+  for (const mode of ['interactive', 'login']) {
+    const result = launch(stand, mode, 'printf %s "$PATH"');
+
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.split(':').includes(prefixBin));
+    assert.ok(result.stdout.split(':').includes(localBin));
+  }
+});

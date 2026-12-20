@@ -135,8 +135,8 @@ export async function fixture(t, { source = true, binary = true, release = false
 
   for (const command of ['npm', 'systemctl', 'kill', 'xdg-open']) {
     const effect = command === 'npm' ? [
-      // Оба установщика (серверный install:binary и deepseek:install потребителя) публикуют --target.
-      'if (!failed && (args.includes("install:binary") || args.includes("deepseek:install"))) {',
+      // Установщик серверного ELF публикует файл по аргументу --target.
+      'if (!failed && args.includes("install:binary")) {',
       '  const target = args[args.indexOf("--target") + 1];',
       `  fs.copyFileSync(${JSON.stringify(template)}, target);`,
       '}',
