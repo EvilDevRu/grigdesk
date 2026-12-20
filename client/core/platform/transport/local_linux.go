@@ -5,6 +5,7 @@ package transport
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -151,6 +152,13 @@ func Get(ctx context.Context, port int, path string) ([]byte, string) {
 // Все действия проходят через тот же вход, включая загрузку файла и опрос итогов.
 // На сетевом сбое запись не повторяется: сервер мог уже принять запрос.
 func Request(ctx context.Context, port int, method, path string, body []byte, mime string) ([]byte, string) {
+	return RequestWithCodes(ctx, port, method, path, body, mime, nil)
+}
+
+// RequestWithCodes различает ожидаемые отказы по словарю вызывающего модуля.
+// Тело ошибки и незнакомые значения не передаются в отображаемое состояние.
+func RequestWithCodes(ctx context.Context, port int, method, path string, body []byte, mime string,
+	codes map[string]string) ([]byte, string) {
 	if port < 1 || port > 65535 {
 		return nil, "invalid"
 	}
@@ -179,6 +187,14 @@ func Request(ctx context.Context, port int, method, path string, body []byte, mi
 		return nil, "invalid"
 	}
 
+	if codes != nil && res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != 401 {
+		var reply struct{ Error string }
+		if json.NewDecoder(io.LimitReader(res.Body, 8192)).Decode(&reply) == nil {
+			if reason := codes[reply.Error]; reason != "" {
+				return nil, reason
+			}
+		}
+	}
 	switch res.StatusCode {
 	case 401, 403:
 		session.Lock()

@@ -9,6 +9,8 @@ QtObject {
     property string section: ""
     property string project: ""
     property string repo: ""
+    property string worktree: ""
+    property string editorText: ""
     property string task: ""
     property string modelKey: ""
     property string effort: ""
@@ -41,6 +43,8 @@ QtObject {
         section = kind
         project = creating ? (source?.project ?? projectFilter) : chat.workdir?.projectId || ""
         repo = creating ? (source?.repo || "") : chat.workdir?.repoKey || ""
+        worktree = creating ? source?.worktree || "" : ""
+        editorText = creating ? source?.draft || "" : ""
         task = creating ? (source?.task || "") : String(chat.taskId || "")
         if (creating) {
             const preferred = catalog.modelByKey(preferredKey)
@@ -58,8 +62,13 @@ QtObject {
      * могут совпадать у разных проектов и требуют явного выбора.
      */
     function chooseProject(id) {
+        if (project === id) {
+            return
+        }
         project = id
         repo = ""
+        worktree = ""
+        editorText = ""
     }
 
     /**
@@ -78,6 +87,9 @@ QtObject {
                 projectId: project,
                 repoKey: repo
             } : {kind:"grigdesk"}
+            if (creating && worktree && project && repo) {
+                options.workdir.worktreePath = worktree
+            }
         }
         if (showAgent) {
             options.modelRef = {

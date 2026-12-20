@@ -20,3 +20,8 @@ func OpenEvents(context.Context, int) (io.ReadCloser, string) {
 func Request(context.Context, int, string, string, []byte, string) ([]byte, string) {
 	return nil, "unavailable"
 }
+
+func RequestWithCodes(ctx context.Context, port int, method, path string, body []byte, mime string,
+	_ map[string]string) ([]byte, string) {
+	return Request(ctx, port, method, path, body, mime)
+}

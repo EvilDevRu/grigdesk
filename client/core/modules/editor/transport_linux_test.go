@@ -1,0 +1,95 @@
+//go:build linux && !android
+
+package editor
+
+import (
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"grigdesk.local/tools/client/core/internal/testserver"
+)
+
+// Настоящая сессия живёт в транспорте. В запросах за пределами входа
+// не должно быть оконного ключа или иного адреса локального сервера.
+func TestEditorHTTP(t *testing.T) {
+	testserver.Prepare(t)
+	const name = "src/папка +#?&%/w.ts"
+	const root = "/work/feature 2"
+	const content = "\ufeffстрока\r\n"
+	var saved atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-GrigDesk-Api", "0.1")
+		key := r.Header.Get("X-GrigDesk-Window-Key")
+		if r.Method == "POST" && r.URL.Path == "/api/auth/window-session" && key == testserver.Key {
+			w.Header().Set("Set-Cookie", "grigdesk_sid=editor; Path=/; HttpOnly; SameSite=Lax; Max-Age=600")
+			return
+		}
+		args := r.URL.Query()
+		if key != "" || r.Header.Get("Cookie") != "grigdesk_sid=editor" ||
+			args.Get("root") != root || args.Get("repo") != "mobile" || args.Get("path") != name ||
+			args.Get("edit") != "1" || r.URL.Path != "/api/code/atlas/file" {
+			t.Error("Неверный запрос", r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		if r.Method == "GET" {
+			json.NewEncoder(w).Encode(object{
+				"content": content, "binary": false, "tooBig": false, "size": len(content),
+				"version": hash(content), "extra": "internal",
+			})
+			return
+		}
+		if r.Method != "PUT" || r.Header.Get("Content-Type") != "application/json" ||
+			r.Header.Get("Origin") != "http://"+r.Host {
+			t.Error("Нет явной записи с проверкой источника")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		var body object
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body["version"] != hash(content) ||
+			body["content"] != "" || len(body) != 2 {
+			t.Error("Неверный состав записи", body)
+		}
+		switch saved.Add(1) {
+		case 3:
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"error":"git_busy","message":"internal"}`)
+			return
+		case 2:
+			w.WriteHeader(http.StatusConflict)
+			fmt.Fprint(w, `{"error":"editor_stale"}`)
+			return
+		}
+		json.NewEncoder(w).Encode(receipt{OK: true, Version: hash("")})
+	}))
+	defer server.Close()
+	port := server.Listener.Addr().(*net.TCPAddr).Port
+	q := sampleQuery("file")
+	q.Path = name
+	q.Root = root
+	initial := Handle(t.Context(), port, q)
+	payload, _ := json.Marshal(initial)
+	if initial.Error != "" || initial.Data.(document).Content != content ||
+		strings.Contains(string(payload), "internal") {
+		t.Fatal(initial)
+	}
+	empty := ""
+	q.Kind = "save"
+	q.Version = initial.Data.(document).Version
+	q.Content = &empty
+	if reply := Handle(t.Context(), port, q); reply.Error != "" || reply.Data.(receipt).Version != hash("") {
+		t.Fatal(reply)
+	}
+	if reply := Handle(t.Context(), port, q); reply.Error != "editorChanged" || saved.Load() != 2 {
+		t.Fatal("Клиент повторил запись или потерял отказ", reply, saved.Load())
+	}
+	if reply := Handle(t.Context(), port, q); reply.Error != "editorBusy" || saved.Load() != 3 {
+		t.Fatal("Занятая копия не означает смену версии", reply, saved.Load())
+	}
+}

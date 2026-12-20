@@ -116,7 +116,7 @@ TestCase {
      * Смена порядка меню не должна переназначать команды панелей.
      */
     function test_commands() {
-        compare(Commands.tool("code"), "Ctrl+Shift+1")
+        compare(Commands.tool("editor"), "Ctrl+Shift+1")
         compare(Commands.tool("docker"), "Ctrl+Shift+6")
         compare(Commands.tool("external"), "")
         compare(Commands.display("focusMode", false).replace(/ /g, ""), Commands.focusMode)

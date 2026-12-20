@@ -1,0 +1,78 @@
+import QtQuick
+import QtQuick.Layouts
+import "../../components"
+import "../../theme"
+
+Sheet {
+    id: dialog
+    required property var labels
+    property string title: ""
+    property string body: ""
+    property string action: ""
+    property var callback: null
+    targetWidth: Skin.sizes.editorMin + Skin.space.gutter * 2
+    targetHeight: Math.min(content.implicitHeight + 2 * padding, Skin.sizes.editorMin)
+
+    /**
+     * Повторно используемый диалог получает новую операцию вместе с её описанием.
+     * Длинный список файлов всегда начинается с первой строки.
+     */
+    function show(title, body, action, callback) {
+        dialog.title = title
+        dialog.body = body
+        dialog.action = action
+        dialog.callback = callback
+        scroll.contentY = 0
+        open()
+    }
+    onClosed: callback = null
+
+    contentItem: ColumnLayout {
+        id: content
+        spacing: Skin.space.xl
+        Caption {
+            Layout.fillWidth: true
+            text: dialog.title
+            font.pixelSize: Skin.text.title
+            font.weight: Skin.text.strong
+            wrapMode: Text.Wrap
+        }
+        Flickable {
+            id: scroll
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            implicitHeight: details.implicitHeight
+            contentHeight: details.implicitHeight
+            clip: true
+            Caption {
+                id: details
+                width: parent.width
+                text: dialog.body
+                color: Skin.colors.soft
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: Skin.space.md
+            Item { Layout.fillWidth: true }
+            DeskButton {
+                objectName: "editor-cancel"
+                text: dialog.labels.cancel
+                onClicked: dialog.close()
+            }
+            DeskButton {
+                objectName: "editor-confirm"
+                Layout.maximumWidth: dialog.availableWidth - Skin.sizes.narrowField
+                text: dialog.action
+                primary: true
+                onClicked: {
+                    const run = dialog.callback
+                    dialog.close()
+                    run()
+                }
+            }
+        }
+    }
+}

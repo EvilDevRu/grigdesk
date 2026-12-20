@@ -19,6 +19,13 @@ QtObject {
     readonly property int swatch: 27
     readonly property int smallSwatch: 23
     readonly property int navigation: 42
+    readonly property int fileRow: touch ? 42 : 29 + step * 3
+    readonly property int editorBar: touch ? 50 : 44 + step * 3
+    readonly property int navigatorWidth: 276
+    readonly property int editorMin: 440
+    readonly property int editorWithChat: 500
+    readonly property int agentWidth: 374
+    readonly property int editorGutter: 64
     readonly property int menuItem: 44
     readonly property int bar: touch ? 48 : 41
     readonly property int phoneBar: 60
@@ -55,5 +62,4 @@ QtObject {
     readonly property int avatar: 34
     readonly property int avatarRow: 29
     readonly property int avatarSmall: 25
-    readonly property int avatarGroup: 21
 }

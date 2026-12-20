@@ -11,6 +11,7 @@ QtObject {
     readonly property var core: sections.map(item => item.id)
     readonly property var icons: ({
         chats: "chat",
+        editor: "code",
         projects: "folder",
         "security-audit": "shield",
         "performance-audit": "gauge",

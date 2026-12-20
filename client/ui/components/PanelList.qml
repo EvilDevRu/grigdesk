@@ -29,7 +29,6 @@ Rectangle {
     property string searchLabel: labels.searchRows
     property bool searchable: true
     property bool reloadable: true
-    property bool grouped: false
     property bool avatars: false
     property string choice: ""
     property var choices: []
@@ -232,111 +231,78 @@ Rectangle {
                 filtered: !!search.text
                 emptyText: pane.emptyLabel
             }
-            delegate: Column {
-                id: group
+            delegate: AbstractButton {
+                id: row
                 required property int index
                 required property var modelData
-                readonly property bool repo: pane.grouped
+                objectName: pane.prefix + "row-" + index
                 width: list.width - 4
-                RowLayout {
-                    visible: group.repo && (!group.index
-                        || pane.matches[group.index - 1]?.project !== group.modelData.project)
-                    height: Skin.sizes.panelGroup
-                    width: parent.width
-                    spacing: Skin.space.md
-                    Avatar {
-                        objectName: pane.prefix + "groupAvatar-" + group.index
-                        project: group.modelData.project || ""
-                        title: group.modelData.detail || ""
-                        icon: visible ? group.modelData.projectIcon || "" : ""
-                        size: Skin.sizes.avatarGroup
-                    }
-                    Caption {
-                        Layout.fillWidth: true
-                        text: group.modelData.detail || ""
-                        font.weight: Skin.text.strong
+                readonly property string command: modelData.command || "copy"
+                property bool copied: false
+                implicitHeight: Math.max(Skin.sizes.row,
+                    contentItem.implicitHeight + verticalPadding * 2)
+                horizontalPadding: Skin.space.lg
+                verticalPadding: Skin.space.inlineGap
+                enabled: !modelData.disabled
+                Accessible.name: modelData.title + " · " + pane.labels[command]
+                ToolTip.visible: hovered && !!ToolTip.text
+                ToolTip.text: copied ? pane.labels.copied : pane.labels[command]
+                ToolTip.delay: copied ? 0 : Skin.motion.action
+                onClicked: {
+                    if (command !== "copy") {
+                        pane.invoke(modelData)
+                    } else {
+                        pane.reader.copy(modelData.title)
+                        copied = true
+                        resetCopy.restart()
                     }
                 }
-                AbstractButton {
-                    id: row
-                    readonly property var modelData: group.modelData
-                    readonly property bool current: !!modelData.current
-                    objectName: pane.prefix + "row-" + group.index
-                    readonly property string command: modelData.command || "copy"
-                    property bool copied: false
-                    width: group.width
-                    implicitHeight: Math.max(group.repo ? Skin.sizes.field : Skin.sizes.row,
-                        contentItem.implicitHeight + verticalPadding * 2)
-                    horizontalPadding: Skin.space.lg
-                    verticalPadding: group.repo ? Skin.space.sm : Skin.space.inlineGap
-                    enabled: !modelData.disabled
-                    Accessible.name: modelData.title + " · " + pane.labels[command]
-                    ToolTip.visible: hovered && !!ToolTip.text
-                    ToolTip.text: copied ? pane.labels.copied : pane.labels[command]
-                    ToolTip.delay: copied ? 0 : Skin.motion.action
-                    onClicked: {
-                        if (command !== "copy") {
-                            pane.invoke(modelData)
-                        } else {
-                            pane.reader.copy(modelData.title)
-                            copied = true
-                            resetCopy.restart()
-                        }
+                Timer {
+                    id: resetCopy
+                    interval: Skin.motion.copied
+                    onTriggered: row.copied = false
+                }
+                background: ActionSurface {
+                    control: row
+                    radius: Skin.radius.card
+                }
+                contentItem: RowLayout {
+                    spacing: Skin.space.itemInset
+                    Avatar {
+                        objectName: pane.prefix + "rowAvatar-" + row.index
+                        visible: pane.avatars
+                        project: row.modelData.project || ""
+                        title: row.modelData.title || ""
+                        icon: visible ? row.modelData.projectIcon || "" : ""
+                        size: Skin.sizes.avatarRow
                     }
-                    Timer {
-                        id: resetCopy
-                        interval: Skin.motion.copied
-                        onTriggered: row.copied = false
-                    }
-                    background: ActionSurface {
-                        control: row
-                        radius: Skin.radius.card
-                        selected: row.current
-                    }
-                    contentItem: RowLayout {
-                        spacing: Skin.space.itemInset
-                        Glyph {
-                            visible: group.repo
-                            name: "folder"
-                            ink: row.current ? Skin.colors.accent : Skin.colors.muted
-                            size: Skin.sizes.iconSmall
-                        }
-                        Avatar {
-                            objectName: pane.prefix + "rowAvatar-" + group.index
-                            visible: pane.avatars
-                            project: row.modelData.project || ""
-                            title: row.modelData.title || ""
-                            icon: visible ? row.modelData.projectIcon || "" : ""
-                            size: Skin.sizes.avatarRow
-                        }
-                        ColumnLayout {
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Skin.space.xs
+                        Caption {
                             Layout.fillWidth: true
-                            spacing: Skin.space.xs
-                            Caption {
-                                Layout.fillWidth: true
-                                text: row.modelData.title || pane.labels.unnamed
-                                font.pixelSize: group.repo ? Skin.text.body : Skin.text.label
-                                color: row.current ? Skin.colors.accent : Skin.colors.ink
-                                font.weight: group.repo ? Skin.text.regular : Skin.text.medium
-                                wrapMode: Text.Wrap
-                                elide: Text.ElideNone
-                            }
-                            Caption {
-                                Layout.fillWidth: true
-                                visible: !group.repo && !!text
-                                text: row.modelData.detail
-                                color: Skin.colors.muted
-                                wrapMode: Text.Wrap
-                                elide: Text.ElideNone
-                            }
+                            text: row.modelData.title || pane.labels.unnamed
+                            font.pixelSize: Skin.text.label
+                            color: Skin.colors.ink
+                            font.weight: Skin.text.medium
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideNone
                         }
-                        Glyph {
-                            name: row.command === "copy" ? row.copied ? "check" : "copy"
-                                : row.modelData.symbol || "spark"
-                            ink: row.copied ? Skin.colors.ok
-                                : row.hovered ? Skin.colors.accent : Skin.colors.muted
-                            size: Skin.sizes.iconSmall
+                        Caption {
+                            Layout.fillWidth: true
+                            visible: !!text
+                            text: row.modelData.detail
+                            color: Skin.colors.muted
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideNone
                         }
+                    }
+                    Glyph {
+                        name: row.command === "copy" ? row.copied ? "check" : "copy"
+                            : row.modelData.symbol || "spark"
+                        ink: row.copied ? Skin.colors.ok
+                            : row.hovered ? Skin.colors.accent : Skin.colors.muted
+                        size: Skin.sizes.iconSmall
                     }
                 }
             }

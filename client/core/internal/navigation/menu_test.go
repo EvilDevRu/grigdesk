@@ -19,7 +19,7 @@ func TestMenu(t *testing.T) {
 	for _, item := range entries {
 		order = append(order, item.Group+"/"+item.ID)
 	}
-	if !slices.Equal(order, []string{"dock/code", "dock/terminal", "rail/a", "rail/z"}) {
+	if !slices.Equal(order, []string{"dock/terminal", "rail/a", "rail/z"}) {
 		t.Fatal(order)
 	}
 }

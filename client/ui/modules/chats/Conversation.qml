@@ -82,6 +82,7 @@ Item {
     Shortcut {
         sequences: Commands.find
         enabled: conversation.visible && !!conversation.desk.chatId && !conversation.desk.dialogOpen
+            && (!conversation.desk.inEditor || conversation.desk.activeFocus)
         onActivated: conversation.toggleSearch()
     }
     Connections {

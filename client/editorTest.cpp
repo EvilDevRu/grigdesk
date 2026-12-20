@@ -1,0 +1,777 @@
+#include "windowTest.h"
+#include "editor/diffLines.h"
+#include "editor/languageClient.h"
+#include "editor/sourceDocument.h"
+
+#include <QSignalSpy>
+
+class EditorTest final : public WindowTest {
+    Q_OBJECT
+    const QString file = "app/Pricing/Discount.php";
+    const QString source = "editor-input-" + file;
+
+    /**
+     * Каждый сценарий использует отдельный профиль. Первая вкладка
+     * открывается после чтения каталога и списка рабочих копий.
+     */
+    void start(QQmlApplicationEngine &engine, const QString &language = "ru") {
+        loadClient(engine, 0, language, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        window->resize(1500, 900);
+        click("rail-editor");
+        QTRY_VERIFY(item(source) && item(source)->isVisible());
+        QTRY_VERIFY(item("editor-node-" + file));
+        QTest::qWait(60);
+    }
+
+    /**
+     * В разделённом редакторе обе панели содержат одинаковые команды.
+     * Ищем кнопку внутри конкретного документа и нажимаем по координатам.
+     */
+    void clickVisible(const QString &name, const QString &path) {
+        auto *control = findItem(item("editor-pane-" + path), name);
+        QVERIFY(control && control->isVisible() && control->isEnabled());
+        QTest::qWait(45);
+        const auto center = control->mapToScene(control->boundingRect().center()).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
+    }
+
+    /**
+     * Внешний сценарий получает отдельный ключ и временный порт от Node.
+     * Файлы, подмена версии и проверка байтов принадлежат только фикстуре.
+     */
+    void worktree(int port) {
+        QQmlApplicationEngine engine;
+        loadClient(engine, port, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        click("rail-editor");
+        QTRY_VERIFY(item("editor-node-demo.py"));
+        click("editor-scope");
+        QTRY_VERIFY(item("editor-root")->isEnabled());
+        choose("editor-root", Qt::Key_End);
+        QTRY_VERIFY(item("editor-root")->property("value").toString().endsWith("/editor tree"));
+        click("editor-scope-done");
+        click("editor-node-demo.py");
+        QTRY_VERIFY(item("editor-input-demo.py"));
+        auto *input = item("editor-input-demo.py");
+        QVERIFY(!input->property("readOnly").toBool());
+        QTRY_COMPARE(input->property("text").toString(), "value = 1\n");
+        click("editor-refresh");
+        QTRY_COMPARE(input->property("text").toString(), "value = 2\n");
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_X);
+        QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
+        click("editor-save");
+        QTRY_VERIFY(item("editor-compare") && item("editor-compare")->isVisible());
+        QCOMPARE(input->property("text").toString(), "value = 2\nx");
+        click("editor-compare");
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        snapshot("editor-external");
+        click("editor-diff-close");
+        click("editor-overwrite");
+        click("editor-confirm");
+        QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
+        click("editor-panel-git");
+        click("editor-change-work-demo.py");
+        QTRY_VERIFY(item("editor-partial")->isEnabled());
+        snapshot("editor-tree-git");
+        click("editor-partial");
+        QTRY_VERIFY(item("editor-change-staged-demo.py"));
+        item("editor-message")->setProperty("text", "Editor fixture");
+        click("editor-commit");
+        click("editor-confirm");
+        QTRY_VERIFY(!item("editor-change-staged-demo.py"));
+        QVERIFY(!item("editor-change-work-demo.py"));
+        click("editor-log");
+        QTRY_COMPARE(item("editor-git-files")->property("count").toInt(), 2);
+        item("editor-filter-log")->setProperty("text", "Editor fixture");
+        QTRY_COMPARE(item("editor-git-files")->property("count").toInt(), 1);
+        click("editor-log-branches");
+        QTRY_VERIFY(item("editor-branch-row-0"));
+        snapshot("editor-branches");
+        click("editor-branch-diff");
+        click("editor-change-commits-demo.py");
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        QVERIFY(!item("editor-partial")->isVisible());
+        click("editor-diff-close");
+        if (qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_QMLLS")) {
+            runDiagnostics();
+        }
+    }
+
+    /**
+     * Даже при наличии программы выбор файла не запускает её. Разрешение
+     * пользователя запрашивается для конкретного пути и конкретного дерева.
+     */
+    void runDiagnostics() {
+        window->resize(1360, 800);
+        click("editor-panel-files");
+        click("editor-node-Demo.qml");
+        QTRY_VERIFY(item("editor-input-Demo.qml"));
+        QTRY_VERIFY(item("editor-lsp")->isVisible());
+        QCOMPARE(item("editor-lsp")->property("text").toString(), "LSP");
+        click("editor-lsp");
+        QTRY_VERIFY(window->property("dialogOpen").toBool());
+        click("editor-confirm");
+        QTRY_COMPARE_WITH_TIMEOUT(item("editor-lsp")->property("text").toString(), "qmlls", 12000);
+        QTRY_VERIFY_WITH_TIMEOUT(item("editor-problems")->isVisible(), 12000);
+        click("editor-problems");
+        auto *pane = item("editor-pane-Demo.qml");
+        QTRY_COMPARE(pane->property("line").toInt(), 3);
+        snapshot("editor-diagnostics");
+        click("editor-lsp");
+        QTRY_VERIFY(!item("editor-problems")->isVisible());
+        QCOMPARE(item("editor-lsp")->property("text").toString(), "LSP");
+    }
+
+private slots:
+    /**
+     * Обычный прогон использует демо. Вторая строка данных появляется
+     * только у процесса, которому фикстура передала порт и ключ.
+     */
+    void editor_data() {
+        QTest::addColumn<int>("port");
+        QTest::newRow("demo") << 0;
+        const int port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_PORT");
+        if (port > 0 && qEnvironmentVariableIsSet("GRIGDESK_WINDOW_KEY_PATH")) {
+            QTest::newRow("worktree") << port;
+        }
+    }
+
+    /**
+     * Редактор открывается из левой панели и сохраняет документ при
+     * возврате из чата. Работаем только на встроенной копии в памяти.
+     */
+    void editor() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QFETCH(int, port);
+        if (port) {
+            worktree(port);
+            return;
+        }
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("rail-editor"));
+        QVERIFY(!item("rail-code"));
+        window->resize(1500, 900);
+        click("rail-editor");
+        QTRY_VERIFY(item("editor-page"));
+        const QString path = "app/Pricing/Discount.php";
+        const QString input = "editor-input-" + path;
+        QTRY_VERIFY(item(input));
+        QTRY_VERIFY(item(input)->isVisible());
+        QTRY_VERIFY(item("editor-node-" + path));
+        QTRY_VERIFY(item(input)->property("text").toString().contains("class Discount"));
+        click("editor-node-app/Models");
+        click("editor-node-app/Models/Cart.php");
+        QTRY_VERIFY(item("editor-input-app/Models/Cart.php"));
+        click("editor-node-tests");
+        click("editor-node-tests/Unit");
+        click("editor-node-tests/Unit/DiscountTest.php");
+        QTRY_VERIFY(item("editor-input-tests/Unit/DiscountTest.php"));
+        click("editor-tab-" + path);
+        QTRY_VERIFY(item(input)->isVisible());
+        snapshot("editor");
+        click("editor-showChat");
+        QTRY_VERIFY(item("conversation")->isVisible());
+        snapshot("editor-chat");
+        click("editor-hideAgent");
+        click("editor-newChat");
+        QTRY_VERIFY(window->property("dialogOpen").toBool());
+        QCOMPARE(item("formRepo")->property("value").toString(), "mobile");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        click("editor-hideAgent");
+        click("editor-panel-git");
+        QTRY_VERIFY(item("editor-change-work-" + path));
+        click("editor-change-work-" + path);
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        QTRY_VERIFY(item("editor-partial")->isEnabled());
+        QTRY_VERIFY(item("editor-preview-0-18"));
+        const auto width = item("editor-preview-0-18")->implicitWidth();
+        const auto character = item("editor-diff")->property("character").toDouble();
+        QVERIFY2(qAbs(width - character * 36) < 2,
+                 qPrintable(QString("Строка %1, символ %2").arg(width).arg(character)));
+        snapshot("editor-git");
+        click("editor-diff-close");
+        click("rail-chats");
+        QTRY_VERIFY(!item(input)->isVisible());
+        QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(item(input)->isVisible());
+    }
+
+    /**
+     * Проверяем ввод через клавиатуру. Уход из раздела и отмена
+     * закрытия окна не должны менять текущий текст и историю отмены.
+     */
+    void typing() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        auto *input = item(source);
+        QVERIFY(input);
+        const auto initial = input->property("text").toString();
+        QVERIFY(!input->property("readOnly").toBool());
+        QVERIFY(!item("editor-page")->property("dirty").toBool());
+
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_COMPARE(input->property("text").toString(), initial + "a");
+        QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
+        QTRY_VERIFY(item("editor-save")->isEnabled());
+        click("rail-chats");
+        QTRY_VERIFY(!input->isVisible());
+        QVERIFY(!window->close());
+        QTRY_VERIFY(window->property("dialogOpen").toBool());
+        click("editor-cancel");
+        click("rail-editor");
+        QTRY_VERIFY(input->isVisible());
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(input->property("text").toString(), initial);
+        QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
+        QTest::keyClick(window, Qt::Key_Y, Qt::ControlModifier);
+        QTRY_COMPARE(input->property("text").toString(), initial + "a");
+
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+        QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
+        QTest::keyClick(window, Qt::Key_W, Qt::ControlModifier);
+        QTRY_VERIFY(!item(source));
+        click("editor-node-" + file);
+        QTRY_VERIFY(item(source));
+        QCOMPARE(item(source)->property("text").toString(), initial + "a");
+        item(source)->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier);
+        QTRY_COMPARE(item(source)->property("text").toString(), initial);
+        QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
+    }
+
+    /**
+     * Собственный источник истории нужен каждой вкладке. Разделитель
+     * меняет размер панелей, скрытый документ не теряет несохранённый текст.
+     */
+    void tabsAndSearch() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        const QString second = "resources/js/price.ts";
+        const QString pane = "editor-input-" + second;
+        QTest::keyClick(window, Qt::Key_P, Qt::ControlModifier);
+        QTRY_VERIFY(item("editor-picker-input") && item("editor-picker-input")->hasActiveFocus());
+        item("editor-picker-input")->setProperty("text", "price.ts");
+        QTRY_VERIFY(item("editor-quick-" + second));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(item(pane) && item(pane)->isVisible());
+        QTRY_COMPARE(item("editor-tabs")->property("count").toInt(), 2);
+        QTRY_VERIFY(!item(source)->isVisible());
+        click("editor-split");
+        QTRY_VERIFY(item(source)->isVisible() && item(pane)->isVisible());
+        snapshot("editor-split");
+        item(pane)->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_H, Qt::ControlModifier);
+        QTRY_VERIFY(findItem(item("editor-pane-" + second), "editor-find-input")->hasActiveFocus());
+        auto *field = findItem(item("editor-pane-" + second), "editor-find-input");
+        auto *replacement = findItem(item("editor-pane-" + second), "editor-replacement");
+        QVERIFY(field && replacement);
+        field->setProperty("text", "amount");
+        replacement->setProperty("text", "total");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(item(pane)->property("selectedText").toString(), "amount");
+        clickVisible("editor-replace-all", second);
+        QTRY_VERIFY(!item(pane)->property("text").toString().contains("amount"));
+        QVERIFY(item(pane)->property("text").toString().count("total") == 2);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!field->isVisible());
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_VERIFY(item(pane)->property("text").toString().count("amount") == 2);
+        click("editor-split");
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(item("editor-project-search")->hasActiveFocus());
+        item("editor-project-search")->setProperty("text", "intdiv");
+        QTRY_COMPARE(item("editor-results")->property("count").toInt(), 1);
+        click("editor-result-0");
+        QTRY_VERIFY(item(source)->isVisible());
+        QTRY_COMPARE(item("editor-pane-" + file)->property("line").toInt(), 22);
+        QTest::keyClick(window, Qt::Key_G, Qt::ControlModifier);
+        QTRY_VERIFY(item("editor-find-input")->hasActiveFocus());
+        item("editor-find-input")->setProperty("text", "18:9");
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(item("editor-pane-" + file)->property("line").toInt(), 18);
+        QTRY_COMPARE(item("editor-pane-" + file)->property("column").toInt(), 9);
+    }
+
+    /**
+     * Сворачивание изменяет только геометрию, предпросмотр светлой темы
+     * сохраняет текст и стек отмены. Привязка цветов проходит через общий профиль.
+     */
+    void foldsAndTheme() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        auto *input = item(source);
+        auto *pane = item("editor-pane-" + file);
+        QVERIFY(pane && input);
+        auto *tools = pane->property("tools").value<SourceDocument *>();
+        QVERIFY(tools);
+        QCOMPARE(tools->language(), "PHP");
+        const auto original = tools->source();
+        const auto height = input->property("contentHeight").toDouble();
+        click("editor-fold-" + file + "-15");
+        QTRY_VERIFY(tools->folded());
+        snapshot("editor-fold");
+        QTRY_VERIFY_WITH_TIMEOUT(input->property("contentHeight").toDouble() < height, 500);
+        QCOMPARE(tools->source(), original);
+        QVERIFY(!tools->modified());
+        click("editor-fold-" + file + "-15");
+        QTRY_VERIFY(!tools->folded());
+        QTRY_COMPARE(input->property("contentHeight").toDouble(), height);
+        click("editor-fold-" + file + "-15");
+        QTRY_VERIFY(tools->folded());
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(!tools->folded());
+        QTRY_VERIFY(tools->modified());
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(tools->source(), original);
+        QTRY_VERIFY(!tools->modified());
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_ParenLeft);
+        QTRY_COMPARE(tools->source(), original + "()");
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(tools->source(), original + "(\n    \n)");
+        click("settings");
+        choose("pref-theme", Qt::Key_Down);
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(tools->modified());
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(tools->source(), original + "()");
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(tools->source(), original);
+        QTRY_VERIFY(!tools->modified());
+        snapshot("editor-light");
+    }
+
+    /**
+     * Выделение уходит в существующий черновик именно открытого разговора.
+     * Редактор не вызывает отправку и не подменяет предыдущий текст сообщения.
+     */
+    void fragment() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        auto *input = item(source);
+        QVERIFY(input);
+        item("input")->setProperty("text", "Вопрос");
+        const auto chat = window->property("chatId");
+        const auto text = input->property("text").toString();
+        const int start = text.indexOf("if ($total");
+        const int end = text.indexOf('\n', start);
+        QVERIFY(start > 0 && end > start);
+        QVERIFY(QMetaObject::invokeMethod(input, "select", Q_ARG(int, start), Q_ARG(int, end)));
+        click("editor-menu-" + file);
+        QTRY_VERIFY(window->property("dialogOpen").toBool());
+        snapshot("editor-actions");
+        click("editor-action-editorExplain");
+        QTRY_VERIFY(item("conversation")->isVisible());
+        const auto draft = item("input")->property("text").toString();
+        QVERIFY(draft.startsWith("Вопрос"));
+        QVERIFY(draft.contains("Discount.php:18"));
+        QVERIFY(draft.contains(text.mid(start, end - start)));
+        QVERIFY(!draft.contains("class Discount"));
+        QCOMPARE(window->property("chatId"), chat);
+        snapshot("editor-draft");
+        item("input")->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(item("searchMessages")->isVisible());
+        QVERIFY(!item("editor-find-input")->isVisible());
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(item("editor-find-input")->isVisible());
+        QCOMPARE(window->property("chatId"), chat);
+    }
+
+    /**
+     * Переносим единственный блок в индекс и обратно. История коммита
+     * должна остаться доступной, не изменяя открытую версию документа.
+     */
+    void gitIndex() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        const auto text = item(source)->property("text").toString();
+        click("editor-panel-git");
+        click("editor-change-work-" + file);
+        QTRY_VERIFY(item("editor-partial")->isEnabled());
+        click("editor-unified");
+        snapshot("editor-unified");
+        click("editor-partial");
+        QTRY_VERIFY(item("editor-change-staged-" + file));
+        QTRY_VERIFY(!item("editor-change-work-" + file));
+        click("editor-change-staged-" + file);
+        QTRY_VERIFY(item("editor-partial")->isEnabled());
+        click("editor-partial");
+        QTRY_VERIFY(item("editor-change-work-" + file));
+        click("editor-log");
+        click("editor-commit-b23af85");
+        QTRY_VERIFY(item("editor-change-commits-" + file));
+        click("editor-change-commits-" + file);
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        QVERIFY(!item("editor-partial")->isVisible());
+        snapshot("editor-history");
+        click("editor-diff-close");
+        QTRY_COMPARE(item(source)->property("text").toString(), text);
+        QVERIFY(!item("editor-page")->property("dirty").toBool());
+    }
+
+    /**
+     * При смене репозитория запрашивается решение по несохранённой вкладке.
+     * Отмена оставляет и адрес, и буфер нетронутыми, подтверждение очищает оба.
+     */
+    void switchRepo() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        item(source)->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
+        click("editor-scope");
+        QTRY_VERIFY(item("editor-repo"));
+        QCOMPARE(item("editor-repo")->property("value").toString(), "mobile");
+        choose("editor-repo", Qt::Key_End);
+        QTRY_VERIFY(item("editor-cancel") && item("editor-cancel")->isVisible());
+        click("editor-cancel");
+        QCOMPARE(item("editor-repo")->property("value").toString(), "mobile");
+        QCOMPARE(item("editor-repo")->property("displayText").toString(), "mobile");
+        QVERIFY(item("editor-page")->property("dirty").toBool());
+        choose("editor-repo", Qt::Key_End);
+        click("editor-confirm");
+        QTRY_COMPARE(item("editor-repo")->property("value").toString(), "api");
+        click("editor-scope-done");
+        QTRY_VERIFY(!item(source));
+        QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
+        click("editor-create");
+        QTRY_VERIFY(item("editor-picker-input")->hasActiveFocus());
+        item("editor-picker-input")->setProperty("text", "new.py");
+        click("editor-create-confirm");
+        QTRY_VERIFY(item("editor-input-new.py"));
+        QTRY_VERIFY(item("editor-node-new.py"));
+        click("editor-newChat");
+        QTRY_COMPARE(item("formRepo")->property("value").toString(), "api");
+    }
+
+    /**
+     * На коротком экране панель файлов и документ сменяют друг друга.
+     * Открытие агента поверх документа не меняет выбранный раздел.
+     */
+    void compactEditor() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        window->resize(390, 844);
+        QTRY_VERIFY(!item("leftRail")->isVisible());
+        QTRY_VERIFY(item(source)->isVisible());
+        snapshot("editor-phone");
+        click("editor-panel");
+        QTRY_VERIFY(item("editor-tree")->isVisible());
+        QVERIFY(!item(source)->isVisible());
+        click("editor-node-" + file);
+        QTRY_VERIFY(item(source)->isVisible());
+        click("editor-showChat");
+        QTRY_VERIFY(item("conversation")->isVisible());
+        QVERIFY(!item(source)->isVisible());
+        QTest::keyClick(window, Qt::Key_Back);
+        QTRY_VERIFY(item(source)->isVisible());
+        window->resize(320, 568);
+        click("editor-panel");
+        click("editor-panel-git");
+        click("editor-change-work-" + file);
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        snapshot("editor-phone-git");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(item("editor-git-files")->isVisible());
+        QVERIFY(item("editor-commit")->isVisible());
+    }
+
+    /**
+     * Переход из ответа в фильтр получает пути структурированных шагов.
+     * Путь с рабочими изменениями открывает сравнение, кнопка имени возвращает код.
+     */
+    void fromConversation() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        window->resize(1500, 900);
+        QTRY_VERIFY(item("thread")->property("atYEnd").toBool());
+        click("editor-turn-4");
+        QTRY_VERIFY(window->property("editing").toBool());
+        QTRY_VERIFY(item("editor-page") && item("editor-page")->isVisible());
+        QTRY_VERIFY(item("editor-turn-files") && item("editor-turn-files")->isVisible());
+        QTRY_COMPARE(item("editor-turn-files")->property("count").toInt(), 2);
+        click("editor-turn-diff-" + file);
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        snapshot("editor-turn");
+        click("editor-open-turn-" + file);
+        QTRY_VERIFY(item(source) && item(source)->isVisible());
+        click("editor-turn-all");
+        QTRY_VERIFY(item("editor-commit")->isVisible());
+    }
+
+    /**
+     * Проверка без запуска программ доступна и на машинах без SDK. Вторая
+     * часть по явному флагу подключает настоящий qmlls к временной папке.
+     */
+    void languageService() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto root = QFileInfo(directory.path()).canonicalFilePath();
+        LanguageClient service;
+        QVERIFY(service.inspect(root, "notes.txt").isEmpty());
+        QVERIFY(service.inspect(root + "/../", "Demo.qml").isEmpty());
+        const auto info = service.inspect(root, "Demo.qml");
+        QCOMPARE(info.value("name").toString(), "qmlls");
+        QSignalSpy failure(&service, &LanguageClient::failure);
+        service.start(root, "Demo.qml", "/not-allowed");
+        QCOMPARE(failure.size(), 1);
+        QVERIFY(!service.ready());
+        if (!qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_QMLLS")) {
+            return;
+        }
+
+        const auto exe = info.value("executable").toString();
+        QVERIFY(!exe.isEmpty());
+        const QString invalid = "import QtQuick\nItem {\n    xyzUnknown: true\n}\n";
+        QFile file(directory.filePath("Demo.qml"));
+        QVERIFY(file.open(QFile::WriteOnly));
+        QCOMPARE(file.write(invalid.toUtf8()), invalid.size());
+        file.close();
+        service.start(root, "Demo.qml", exe);
+        QTRY_VERIFY_WITH_TIMEOUT(service.ready(), 10000);
+        service.sync("Demo.qml", invalid);
+        QTRY_VERIFY_WITH_TIMEOUT(!service.problems().isEmpty(), 10000);
+        QCOMPARE(service.problems().first().toMap().value("line").toInt(), 3);
+        QSignalSpy diagnostics(&service, &LanguageClient::diagnostics);
+        service.sync("Demo.qml", "import QtQuick\nItem {\n    width: 3\n}\n");
+        QTRY_VERIFY_WITH_TIMEOUT(diagnostics.size() >= 2, 10000);
+        QVERIFY(service.problems().isEmpty());
+        QSignalSpy suggestions(&service, &LanguageClient::suggestions);
+        service.query("completion", 3, 5);
+        QTRY_VERIFY_WITH_TIMEOUT(!suggestions.isEmpty(), 10000);
+        const auto words = suggestions.takeFirst().first().toStringList();
+        QVERIFY2(words.contains("height"), qPrintable(words.join(", ")));
+        service.sync("../Demo.qml", invalid);
+        QVERIFY(service.path().isEmpty());
+        service.stop();
+        QCOMPARE(failure.size(), 1);
+        QVERIFY(!service.ready());
+    }
+
+    /**
+     * Повтор Ctrl+D и ввод меняют три вхождения одной операцией.
+     * Локальные подсказки работают в демо при выключенном языковом сервере.
+     */
+    void multiEdit() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        auto *input = item(source);
+        auto *pane = item("editor-pane-" + file);
+        const auto initial = input->property("text").toString();
+        const int from = initial.indexOf("$total");
+        input->forceActiveFocus();
+        QVERIFY(QMetaObject::invokeMethod(input, "select", Q_ARG(int, from), Q_ARG(int, from + 6)));
+        QTest::keyClick(window, Qt::Key_D, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_D, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_X);
+        QTest::keyClick(window, Qt::Key_Y);
+        const auto edited = input->property("text").toString();
+        QCOMPARE(edited.count("xy"), 3);
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(input->property("text").toString(), initial);
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_S);
+        QTest::keyClick(window, Qt::Key_U);
+        QTest::keyClick(window, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(input->property("text").toString(), initial + "subtotal");
+        QTest::keyClick(window, Qt::Key_Slash, Qt::ControlModifier);
+        QTRY_COMPARE(input->property("text").toString(), initial + "// subtotal");
+        QTest::keyClick(window, Qt::Key_Slash, Qt::ControlModifier);
+        QTRY_COMPARE(input->property("text").toString(), initial + "subtotal");
+        const auto version = pane->property("version");
+        QTest::keyClick(window, Qt::Key_ParenLeft);
+        QVERIFY(QMetaObject::invokeMethod(pane, "acknowledge", Q_ARG(QVariant, version),
+                                          Q_ARG(QVariant, initial + "subtotal")));
+        QVERIFY(pane->property("dirty").toBool());
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QTRY_COMPARE(input->property("text").toString(), initial + "subtotal");
+        QTRY_VERIFY(!pane->property("dirty").toBool());
+        QTest::keyClick(window, Qt::Key_Y, Qt::ControlModifier);
+        QTRY_VERIFY(pane->property("dirty").toBool());
+    }
+
+    /**
+     * В сравнении не исполняется даже разметка из файлов HTML. Отступы
+     * сохраняются, а координаты изменения учитывают визуальную ширину табуляции.
+     */
+    void diffText() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        DiffLines before;
+        DiffLines after;
+        const auto size = before.setup("\t  if (x <= 2)\r\n<img src=\"test\">", "item.ts", false);
+        after.setup("\t  if (x < 2)\n", "item.ts", false);
+        QCOMPARE(size.value("count").toInt(), 2);
+        const auto changed = before.line(1, 1, &after);
+        const auto removed = before.line(2, 0, &after);
+        QVERIFY(changed.value("text").toString().contains("&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"));
+        QVERIFY(changed.value("text").toString().contains("<font color="));
+        QVERIFY(!removed.value("text").toString().contains("<img"));
+        QVERIFY(removed.value("text").toString().contains("&lt;"));
+        QVERIFY(removed.value("noEnd").toBool());
+        QCOMPARE(changed.value("start").toInt(), 13);
+        QCOMPARE(changed.value("length").toInt(), 1);
+        QCOMPARE(after.line(1, 1, &before).value("length").toInt(), 0);
+    }
+
+    /**
+     * Без сервера языка переход ищет объявление в проекте. Открытая
+     * по ссылке вкладка участвует в общем обходе и сохранении всех файлов.
+     */
+    void navigation() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine, "en");
+        QCOMPARE(window->property("language").toString(), "en");
+        auto *input = item(source);
+        const auto initial = input->property("text").toString();
+        input->forceActiveFocus();
+        input->setProperty("cursorPosition", initial.indexOf("Cart") + 2);
+        QTest::keyClick(window, Qt::Key_F12);
+        const QString second = "app/Models/Cart.php";
+        QTRY_VERIFY(item("editor-input-" + second));
+        auto *cart = item("editor-input-" + second);
+        QTRY_VERIFY(cart->isVisible());
+        QTRY_COMPARE(item("editor-pane-" + second)->property("line").toInt(), 5);
+        snapshot("editor-navigation-en");
+        cart->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_X);
+        QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier);
+        QTRY_VERIFY(input->isVisible() && input->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_F12, Qt::ShiftModifier);
+        QTRY_VERIFY(item("editor-results")->property("count").toInt() > 2);
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_A);
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(!window->property("switchingBlocked").toBool());
+        QCOMPARE(input->property("text").toString(), initial + "a");
+        QTest::keyClick(window, Qt::Key_Shift);
+        QTest::keyClick(window, Qt::Key_Shift);
+        QTRY_VERIFY(item("editor-picker-input") && item("editor-picker-input")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::keyClick(window, Qt::Key_Tab, Qt::ControlModifier);
+        QTRY_VERIFY(cart->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::keyClick(window, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(!window->property("switchingBlocked").toBool());
+        click("editor-tab-" + file);
+        click("editor-menu-" + file);
+        click("editor-action-editorBlame");
+        QTRY_VERIFY(item("editor-author-" + file + "-18")->isVisible());
+        snapshot("editor-blame-en");
+    }
+
+    /**
+     * Для другой папки выбранный код дожидается создания нового чата.
+     * Публикация сообщения не происходит, папку можно проверить ещё в форме.
+     */
+    void otherChat() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        auto *message = item("input");
+        message->setProperty("text", "Первый черновик");
+        const auto previous = window->property("chatId");
+        click("editor-scope");
+        choose("editor-repo", Qt::Key_End);
+        QTRY_COMPARE(item("editor-repo")->property("value").toString(), "api");
+        click("editor-scope-done");
+        click("editor-node-README.md");
+        QTRY_VERIFY(item("editor-input-README.md"));
+        click("editor-menu-README.md");
+        click("editor-action-editorTest");
+        QTRY_VERIFY(item("formRepo") && item("formRepo")->isVisible());
+        QCOMPARE(item("formRepo")->property("value").toString(), "api");
+        QCOMPARE(message->property("text").toString(), "Первый черновик");
+        QCOMPARE(window->property("chatId"), previous);
+        click("saveOptions");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(window->property("chatId") != previous);
+        QTRY_VERIFY(item("input")->property("text").toString().contains("README.md:1"));
+        QVERIFY(!item("input")->property("text").toString().contains("Первый черновик"));
+    }
+
+    /**
+     * Составные символы должны удаляться целиком у каждого курсора.
+     * Симметричные комментарии CSS снимаются без изменения исходных отступов.
+     */
+    void languageEditing() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        click("editor-node-resources");
+        click("editor-node-resources/css");
+        click("editor-node-resources/css/main.css");
+        const QString path = "resources/css/main.css";
+        QTRY_VERIFY(item("editor-pane-" + path));
+        auto *pane = item("editor-pane-" + path);
+        auto *input = item("editor-input-" + path);
+        auto *tools = pane->property("tools").value<SourceDocument *>();
+        QVERIFY(tools);
+        const auto initial = tools->source();
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Home, Qt::ControlModifier);
+        QTest::keyClick(window, Qt::Key_Slash, Qt::ControlModifier);
+        QTRY_VERIFY(tools->source().startsWith("/* .price { */\n"));
+        QTest::keyClick(window, Qt::Key_Slash, Qt::ControlModifier);
+        QTRY_COMPARE(tools->source(), initial);
+        const QString text = QStringLiteral("🌎 e\u0301!");
+        const QVariantMap where{{"start", 0}, {"end", 0}};
+        QVERIFY(!tools->edit({where}, text).isEmpty());
+        const QVariantMap emoji{{"start", 2}, {"end", 2}};
+        const QVariantMap accent{{"start", 5}, {"end", 5}};
+        QCOMPARE(tools->edit({emoji, accent}, "", -1).size(), 2);
+        QCOMPARE(tools->source(), " !" + initial);
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(tools->source(), text + initial);
+        QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(tools->source(), initial);
+    }
+
+};
+
+QTEST_MAIN(EditorTest)
+#include "editorTest.moc"

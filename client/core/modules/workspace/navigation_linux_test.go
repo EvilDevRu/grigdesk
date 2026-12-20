@@ -35,7 +35,7 @@ func TestNavigation(t *testing.T) {
 	for _, item := range entries {
 		ordered = append(ordered, item.Group+"/"+item.ID)
 	}
-	if !slices.Equal(ordered, []string{"dock/code", "dock/terminal", "dock/custom", "rail/legacy"}) {
+	if !slices.Equal(ordered, []string{"dock/terminal", "dock/custom", "rail/legacy"}) {
 		t.Fatal(ordered)
 	}
 	public, _ := json.Marshal(entries)

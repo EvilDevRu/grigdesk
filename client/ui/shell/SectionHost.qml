@@ -11,6 +11,7 @@ Item {
     property int frameInset: 0
     readonly property var entry: dock ? nav.activeTool : nav.current
     readonly property string page: entry?.id || ""
+    readonly property alias editor: documents.item
     readonly property var reader: dock ? nav.desk.readers.dock : nav.desk.readers.section
     property var memories: new Map()
     property bool initialized: false
@@ -33,7 +34,11 @@ Item {
         if (!memories.has(page)) {
             memories.set(page, {})
         }
-        view.setSource(Qt.resolvedUrl("../modules/" + path), {
+        const target = page === "editor" ? documents : view
+        if (target.item) {
+            return
+        }
+        target.setSource(Qt.resolvedUrl("../modules/" + path), {
             host: slot,
             page: page,
             memory: memories.get(page)
@@ -53,7 +58,20 @@ Item {
     Connections {
         target: slot.events
         function onConnectionChanged() {
+            documents.source = ""
             slot.memories.clear()
+        }
+    }
+    // Вкладки, стек отмены и фоновые запросы редактора переживают смену раздела.
+    // Первое открытие по-прежнему использует только встроенный реестр.
+    Loader {
+        id: documents
+        anchors.fill: parent
+        visible: slot.page === "editor"
+        onStatusChanged: {
+            if (status === Loader.Error) {
+                slot.events.problem("invalid", false)
+            }
         }
     }
     Loader {

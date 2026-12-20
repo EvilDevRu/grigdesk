@@ -5,7 +5,6 @@ import QtQuick
 QtObject {
     required property Catalog catalog
     required property string project
-    required property string repo
     required property bool writing
     required property var excerpts
 }

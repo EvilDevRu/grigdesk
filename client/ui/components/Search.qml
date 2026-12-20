@@ -8,6 +8,7 @@ TextField {
     property real cornerRadius: Skin.radius.field
     property bool invalid: false
     property bool searchIcon: true
+    property bool clearOnEscape: searchIcon
 
     signal cleared()
 
@@ -49,7 +50,7 @@ TextField {
         }
     }
     Keys.onEscapePressed: event => {
-        if (!searchIcon) {
+        if (!clearOnEscape) {
             event.accepted = false
         } else if (text) {
             clear()

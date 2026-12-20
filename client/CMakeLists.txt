@@ -1,9 +1,13 @@
 cmake_minimum_required(VERSION 3.22)
 # Меняется только номер технической сборки отдельного Qt-клиента.
-set(GRIGDESK_QT_BUILD 5)
+set(GRIGDESK_QT_BUILD 6)
 project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
+option(GRIGDESK_KSYNTAX "Использовать установленный KF6 SyntaxHighlighting" ON)
+if(GRIGDESK_KSYNTAX)
+    find_package(KF6SyntaxHighlighting QUIET)
+endif()
 find_program(GO_EXECUTABLE go REQUIRED)
 qt_standard_project_setup(REQUIRES 6.9)
 
@@ -41,12 +45,27 @@ set(catalogs ../shared/i18n/assets/locales)
 file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS ui/*.qml)
 list(APPEND qml_files ui/theme/qmldir ui/services/qmldir)
 
+add_library(client_bridge STATIC
+    bridge.cpp bridge.h
+    editor/sourceDocument.cpp editor/sourceDocument.h
+    editor/diffLines.cpp editor/diffLines.h
+    editor/highlight.cpp editor/highlight.h
+    editor/languageClient.h editor/languageProtocol.cpp editor/languageProcess.cpp)
+set_target_properties(client_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)
+add_dependencies(client_bridge go_core)
+target_include_directories(client_bridge PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(client_bridge PUBLIC Qt6::Quick Qt6::Concurrent "${core}")
+if(TARGET KF6::SyntaxHighlighting)
+    target_link_libraries(client_bridge PRIVATE KF6::SyntaxHighlighting)
+    target_compile_definitions(client_bridge PRIVATE GRIGDESK_KSYNTAX=1)
+endif()
+
 function(add_client name entry)
-    qt_add_executable(${name} ${entry} bridge.cpp bridge.h)
+    qt_add_executable(${name} ${entry})
     add_dependencies(${name} go_core)
     target_compile_definitions(${name} PRIVATE GRIGDESK_CLIENT_VERSION="${PROJECT_VERSION}")
     target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
-    target_link_libraries(${name} PRIVATE Qt6::Quick Qt6::Concurrent "${core}")
+    target_link_libraries(${name} PRIVATE client_bridge)
     qt_add_resources(${name} client_assets PREFIX "/" FILES ${qml_files})
     qt_add_resources(${name} locales PREFIX "/languages" BASE "${catalogs}"
         FILES "${catalogs}/ru/qt.json" "${catalogs}/en/qt.json")
@@ -94,10 +113,15 @@ else()
     if(BUILD_TESTING)
         find_package(Qt6 REQUIRED COMPONENTS Test)
         add_client(qt_smoke smoke.cpp)
+        target_sources(qt_smoke PRIVATE windowTest.h)
         target_link_libraries(qt_smoke PRIVATE Qt6::Test)
+        add_client(qt_editor_test editorTest.cpp)
+        target_sources(qt_editor_test PRIVATE windowTest.h)
+        target_link_libraries(qt_editor_test PRIVATE Qt6::Test)
         add_test(NAME chats COMMAND qt_smoke)
+        add_test(NAME editor COMMAND qt_editor_test)
         add_test(NAME state COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/../tests/qt")
-        set_tests_properties(chats state PROPERTIES
+        set_tests_properties(chats editor state PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
         set_property(TEST state APPEND PROPERTY ENVIRONMENT
             "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/qmltest-config")

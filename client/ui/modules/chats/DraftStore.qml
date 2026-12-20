@@ -70,6 +70,16 @@ QtObject {
     }
 
     /**
+     * Заголовок с путём и блок кода начинают новый абзац. Вложения
+     * и набранная вручную часть исходного черновика остаются на месте.
+     */
+    function appendBlock(id, text) {
+        const draft = get(id)
+        const separator = draft.text && !draft.text.endsWith("\n\n") ? "\n\n" : ""
+        put(id, draft.text + separator + text, draft.files)
+    }
+
+    /**
      * Квитанция относится к тому составу сообщения, который ушёл на сервер.
      * Текст или вложения, изменённые после отправки, сохраняются.
      */

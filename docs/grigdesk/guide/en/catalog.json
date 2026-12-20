@@ -271,6 +271,22 @@
     ]
   },
   {
+    "file": "qt-editor.md",
+    "id": "qt-editor",
+    "title": "Editor in GrigDesk Qt",
+    "section": "Tools",
+    "keywords": [
+      "editor",
+      "highlighting",
+      "code",
+      "qt",
+      "git",
+      "worktree",
+      "lsp",
+      "turn files"
+    ]
+  },
+  {
     "file": "docker.md",
     "id": "docker",
     "title": "Docker",

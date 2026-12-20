@@ -14,6 +14,7 @@ Item {
     required property string text
     required property string files
     required property string tools
+    required property string changed
     required property string actualModel
     required property string effort
     required property double sentAt
@@ -140,6 +141,22 @@ Item {
                 text: message.files
                 color: Skin.colors.accent
                 wrapMode: Text.Wrap
+            }
+            DeskButton {
+                objectName: "editor-turn-" + message.index
+                Layout.maximumWidth: block.width
+                readonly property var dir: message.desk.selected?.workdir
+                readonly property var paths: message.changed ? message.changed.split("\n") : []
+                visible: paths.length > 0 && dir?.kind === "project"
+                symbol: "split"
+                text: message.labels.editorTurnCount.replace("{count}", paths.length)
+                description: message.labels.editorTurnOpen
+                onClicked: message.desk.events.editorChanges({
+                    project: dir.projectId,
+                    repo: dir.repoKey || "",
+                    root: dir.worktreePath || "",
+                    paths
+                })
             }
             CopyAction {
                 visible: !message.mine && message.latest

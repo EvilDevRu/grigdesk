@@ -44,7 +44,6 @@ var builtins = map[string]struct {
 	"telegram": {"tools", 20},
 	"github":   {"tools", 30},
 	"showcase": {"tools", 50},
-	"code":     {"dock", 10},
 	"shelf":    {"dock", 20},
 	"ssh":      {"dock", 40},
 	"db":       {"dock", 50},
@@ -60,7 +59,9 @@ func Menu(plugins []Plugin, sections []string) []Item {
 		Group:  "dock",
 		order:  70,
 	}}
-	reserved := append(slices.Clone(sections), "tools", "terminal")
+	// Серверный плагин code предоставляет API встроенному редактору.
+	// Его устаревший пункт дока не должен возвращаться с обновлением меню.
+	reserved := append(slices.Clone(sections), "tools", "terminal", "code")
 	for _, card := range plugins {
 		nav := card.Nav
 		id := card.ID

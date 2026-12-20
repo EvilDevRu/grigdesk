@@ -54,6 +54,7 @@ Sheet {
         }
         desk.session.perform(section, {
             title: titleField.text.trim() || (selection.creating ? labels.newChat : ""),
+            editorText: selection.editorText,
             options: selection.options()
         })
     }
@@ -211,7 +212,17 @@ Sheet {
                         items: [{id:"", label:pane.labels.projectDefault}].concat(
                             (selection.workspace?.repos || []).map(r => ({id:r.key, label:r.key})))
                         value: selection.repo
-                        onPicked: id => selection.repo = id
+                        onPicked: id => {
+                            if (selection.repo !== id) {
+                                selection.repo = id
+                                selection.worktree = ""
+                                selection.editorText = ""
+                            }
+                        }
+                    }
+                    Hint {
+                        visible: !!selection.worktree
+                        text: selection.worktree
                     }
                     Select {
                         name: "formTask"

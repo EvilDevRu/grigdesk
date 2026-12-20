@@ -1,0 +1,15 @@
+{
+  "app/Pricing/Discount.php": "<?php\n\ndeclare(strict_types=1);\n\nnamespace App\\Pricing;\n\nuse App\\Models\\Cart;\n\nfinal class Discount\n{\n    private const LIMIT = 10_000;\n    private const RATE = 15;\n\n    public function apply(Cart $cart): int\n    {\n        $total = $cart->subtotal();\n\n        if ($total < self::LIMIT) {\n            return $total;\n        }\n\n        $discount = intdiv($total * self::RATE, 100);\n\n        return $total - $discount;\n    }\n}\n",
+  "app/Models/Cart.php": "<?php\n\nnamespace App\\Models;\n\nfinal class Cart\n{\n    public function __construct(private array $prices)\n    {\n    }\n\n    public function subtotal(): int\n    {\n        return array_sum($this->prices);\n    }\n}\n",
+  "app/Pricing/Money.php": "<?php\n\nnamespace App\\Pricing;\n\nfinal class Money\n{\n    public function __construct(public readonly int $value) {}\n}\n",
+  "resources/js/Cart.vue": "<template>\n    <section class=\"cart\">\n        {{ total }}\n    </section>\n</template>\n\n<script setup lang=\"ts\">\ndefineProps<{ total: number }>()\n</script>\n\n<style>\n.cart {\n    padding: 1rem;\n}\n</style>\n",
+  "resources/js/price.ts": "export function formatPrice(amount: number): string {\n    return (amount / 100).toFixed(2)\n}\n",
+  "resources/css/main.css": ".price {\n    display: inline-flex;\n    gap: 8px;\n}\n",
+  "tests/Unit/DiscountTest.php": "<?php\n\nnamespace Tests\\Unit;\n\nuse App\\Models\\Cart;\nuse App\\Pricing\\Discount;\nuse PHPUnit\\Framework\\TestCase;\n\nfinal class DiscountTest extends TestCase\n{\n    public function testThreshold(): void\n    {\n        $discount = new Discount();\n        $cart = new Cart([10_000]);\n        self::assertSame(8_500, $discount->apply($cart));\n    }\n}\n",
+  "database/catalog.sql": "SELECT id, name, price\nFROM products\nWHERE price > 0\nORDER BY name;\n",
+  "scripts/example.py": "from decimal import Decimal\n\n\ndef discount(total: int) -> Decimal:\n    return Decimal(total) * Decimal('0.85')\n",
+  "scripts/run.sh": "#!/bin/sh\nset -eu\nprintf '%s\\n' 'Atlas'\n",
+  "config/settings.yml": "shop:\n  locale: ru\n  discount: 15\n",
+  "composer.json": "{\n    \"name\": \"atlas/shop\",\n    \"require\": {\n        \"php\": \"^8.2\"\n    }\n}\n",
+  "README.md": "# Atlas\n\n- PHP\n- TypeScript\n- Vue\n"
+}

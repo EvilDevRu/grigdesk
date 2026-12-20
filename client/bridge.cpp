@@ -1,4 +1,7 @@
 #include "bridge.h"
+#include "editor/sourceDocument.h"
+#include "editor/diffLines.h"
+#include "editor/languageClient.h"
 
 #include <QClipboard>
 #include <QFile>
@@ -170,6 +173,14 @@ void Microphone::stop(bool discard) {
  */
 void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
                 bool forceLanguage) {
+    static const auto sourceType = qmlRegisterType<SourceDocument>("GrigDesk.Editor", 1, 0,
+                                                                   "SourceDocument");
+    Q_UNUSED(sourceType)
+    static const auto diffType = qmlRegisterType<DiffLines>("GrigDesk.Editor", 1, 0, "DiffLines");
+    Q_UNUSED(diffType)
+    static const auto languageType = qmlRegisterType<LanguageClient>("GrigDesk.Editor", 1, 0,
+                                                                   "LanguageClient");
+    Q_UNUSED(languageType)
     QCoreApplication::setOrganizationName("GrigDesk");
     QVariantMap catalogs;
     for (const auto &code : {"ru", "en"}) {
@@ -188,7 +199,11 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
     for (const auto *name : {"list", "history", "registry", "writer", "monitor",
-                             "dictation", "navigation", "section", "dock"}) {
+                             "dictation", "navigation", "section", "dock", "editorRepos",
+                             "editorList", "editorFile", "editorSave", "editorGit", "editorDiff",
+                             "editorSearch", "editorHistory", "editorCheck", "editorPartial",
+                             "editorAction", "editorAnnotate", "editorPalette",
+                             "editorMarks", "editorTurn"}) {
         readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
     }
     // Сервер определяет видимость плагинов. Только локальный реестр Go

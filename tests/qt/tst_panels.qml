@@ -29,7 +29,6 @@ Item {
         id: contextInfo
         catalog: directory
         project: ""
-        repo: ""
         writing: false
         excerpts: () => []
     }
