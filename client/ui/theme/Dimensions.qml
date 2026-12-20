@@ -78,4 +78,5 @@ QtObject {
     readonly property int avatar: 34
     readonly property int avatarRow: 29
     readonly property int avatarSmall: 25
+    readonly property int avatarGroup: 21
 }
