@@ -4,6 +4,18 @@ import QtQuick
 QtObject {
     readonly property var paths: ({
         allProjects: "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11",
+        kanban: "M3 4h18v16H3zM9 4v16M15 4v16M6 8v5M12 8v2M18 8v7",
+        star: "m12 2 3.2 6.5 7.1 1-5.2 5 1.3 7.1-6.4-3.4-6.4 3.4 1.3-7.1-5.2-5 7.1-1z",
+        calendar: "M4 5h16v16H4zM8 3v4m8-4v4M4 10h16M8 14h2m4 0h2m-8 3h2",
+        clock: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2",
+        pause: "M8 5v14m8-14v14",
+        play: "M6 4v16l14-8z",
+        planned: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0",
+        underway: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v12a6 6 0 0 0 0-12",
+        review: "M2 12q10-16 20 0-10 16-20 0M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+        finished: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M8 12l3 3 5-6",
+        person: "M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21a8 7 0 0 1 16 0",
+        sort: "M7 3v18l-4-4m4 4 4-4M17 21V3l-4 4m4-4 4 4",
         board: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
         pipeline: "M6 3v12m0 0c0-6 12 0 12-8M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0"
             + "M21 5a3 3 0 1 1-6 0 3 3 0 1 1 6 0",

@@ -105,13 +105,13 @@ func TestRegister(t *testing.T) {
 // Пустая команда или некорректный тип не должны запускать никакой обработчик.
 func TestDispatch(t *testing.T) {
 	for _, test := range []struct{ raw, want string }{
-		{`{"module":"board","kind":"list"}`, `"statusLabel":"Atlas"`},
+		{`{"module":"board","kind":"catalog"}`, `"name":"Discript CRM"`},
 		{`{"module":"sandboxes","kind":"list"}`, `"task":"12","profile":"atlas"`},
 		{`{"module":"board","kind":1}`, `"error":"invalid"`},
 		{`{"kind":"list"}`, `"error":"invalid"`},
 		{`{"module":"board"`, `"error":"invalid"`},
 	} {
-		if result := Dispatch(0, []byte(test.raw)); !strings.Contains(string(result), test.want) {
+		if result := Read(Begin(), 0, []byte(test.raw)); !strings.Contains(string(result), test.want) {
 			t.Errorf("%s → %s", test.raw, result)
 		}
 	}
@@ -137,10 +137,10 @@ func TestDispatchRecoversHandlerPanic(t *testing.T) {
 		}
 	}()
 
-	if reply := Dispatch(0, []byte(`{"module":"panic"}`)); string(reply) != `{"error":"invalid"}` {
+	if reply := Read(Begin(), 0, []byte(`{"module":"panic"}`)); string(reply) != `{"error":"invalid"}` {
 		t.Fatalf("Ожидался ответ invalid, получено %s", reply)
 	}
-	reply := Dispatch(0, []byte(`{"module":"board","kind":"list"}`))
+	reply := Read(Begin(), 0, []byte(`{"module":"board","kind":"catalog"}`))
 	if !strings.Contains(string(reply), `"rows"`) {
 		t.Fatalf("Следующий запрос не выполнен: %s", reply)
 	}

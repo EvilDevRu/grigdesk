@@ -1,12 +1,307 @@
-{
-  "tasks": [
-    {
-      "title": "Мобильная версия",
-      "statusLabel": "Atlas"
+[
+  {
+    "id": "discript",
+    "name": "Discript CRM",
+    "capabilities": {
+      "create": true,
+      "projects": true,
+      "timer": true,
+      "complete": true,
+      "renew": true,
+      "review": true,
+      "comments": true,
+      "checklist": true
     },
-    {
-      "title": "План выпуска",
-      "statusLabel": "Harbor"
-    }
-  ]
-}
+    "groups": [
+      {
+        "id": "1",
+        "name": "Витрина"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "1842",
+        "title": "Сохранять фильтры при возврате в каталог",
+        "description": "При возврате из карточки товара сохранять фильтры, сортировку и позицию прокрутки.",
+        "kind": "running",
+        "status": "В работе",
+        "groupId": "1",
+        "project": "Витрина",
+        "responsible": "Вы",
+        "roles": [
+          "mine"
+        ],
+        "position": 0,
+        "day": 0,
+        "hour": 17,
+        "favorite": true,
+        "checks": [
+          {
+            "id": "1",
+            "title": "Сохранять параметры в адресе",
+            "depth": 1,
+            "complete": true
+          },
+          {
+            "id": "2",
+            "title": "Восстановить выбранные фильтры",
+            "depth": 1,
+            "complete": true
+          },
+          {
+            "id": "3",
+            "title": "Проверить возврат на телефоне",
+            "depth": 1,
+            "complete": false
+          }
+        ],
+        "discussion": [
+          {
+            "author": "Анна Сергеева",
+            "text": "Важно сохранить выбранный диапазон цен."
+          },
+          {
+            "author": "Илья Волков",
+            "text": "Добавил сохранение фильтров в адресе страницы."
+          },
+          {
+            "author": "Анна Сергеева",
+            "text": "На компьютере всё в порядке. Осталось проверить на телефоне."
+          }
+        ]
+      },
+      {
+        "id": "1837",
+        "title": "Проверить новую форму оформления заказа",
+        "description": "Проверить обязательные поля, смену города и выбор адреса на карте.",
+        "kind": "my_review",
+        "status": "Нужно принять",
+        "groupId": "1",
+        "project": "Витрина",
+        "responsible": "Анна Сергеева",
+        "roles": [
+          "review",
+          "assigned"
+        ],
+        "position": 3,
+        "day": 0,
+        "hour": 19,
+        "favorite": true
+      },
+      {
+        "id": "1822",
+        "title": "Ускорить поиск по артикулу",
+        "description": "Проверить время отклика поиска на большом каталоге.",
+        "kind": "in_progress",
+        "status": "В работе",
+        "groupId": "1",
+        "project": "Витрина",
+        "responsible": "Илья Волков",
+        "roles": [
+          "assigned",
+          "review"
+        ],
+        "position": 6,
+        "day": 3,
+        "hour": 0
+      }
+    ]
+  },
+  {
+    "id": "bitrix",
+    "name": "Битрикс24",
+    "capabilities": {
+      "create": true,
+      "projects": true,
+      "timer": true,
+      "complete": true,
+      "renew": true,
+      "review": true,
+      "comments": true,
+      "checklist": true
+    },
+    "groups": [
+      {
+        "id": "1",
+        "name": "Логистика"
+      },
+      {
+        "id": "2",
+        "name": "Склад"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "1842",
+        "title": "Согласовать шаблон письма о доставке",
+        "description": "В письме нужны номер заказа, адрес пункта выдачи и срок хранения.",
+        "kind": "await_acceptance",
+        "status": "Жду приёмки",
+        "groupId": "1",
+        "project": "Логистика",
+        "responsible": "Вы",
+        "roles": [
+          "mine"
+        ],
+        "position": 2,
+        "day": 0,
+        "hour": 18
+      },
+      {
+        "id": "1829",
+        "title": "Обновить тарифы для пунктов выдачи",
+        "description": "Сверить тарифы партнёров и обновить цены доставки в калькуляторе.",
+        "kind": "todo",
+        "status": "К выполнению",
+        "groupId": "1",
+        "project": "Логистика",
+        "responsible": "Вы",
+        "roles": [
+          "mine"
+        ],
+        "position": 5,
+        "day": 1,
+        "hour": 15
+      },
+      {
+        "id": "1794",
+        "shelved": true,
+        "title": "Проверить выгрузку остатков по складам",
+        "description": "Сопоставить результаты ночной выгрузки с остатками на складах.",
+        "kind": "await_acceptance",
+        "status": "Жду приёмки",
+        "groupId": "2",
+        "project": "Склад",
+        "responsible": "Вы",
+        "roles": [
+          "mine"
+        ],
+        "position": 8,
+        "day": 5,
+        "hour": 0
+      },
+      {
+        "id": "1790",
+        "title": "Исправить расчёт стоимости доставки",
+        "description": "Учесть скидки на доставку для постоянных клиентов.",
+        "kind": "done",
+        "status": "Завершена",
+        "groupId": "1",
+        "project": "Логистика",
+        "responsible": "Олег Лапин",
+        "roles": [
+          "assigned",
+          "review"
+        ],
+        "position": 10
+      }
+    ]
+  },
+  {
+    "id": "jira",
+    "name": "Jira",
+    "capabilities": {
+      "create": true,
+      "comments": true,
+      "projects": true
+    },
+    "groups": [
+      {
+        "id": "1",
+        "name": "Платежи"
+      },
+      {
+        "id": "2",
+        "name": "Приложение"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "247",
+        "key": "WEB-247",
+        "title": "Убрать дубли заказов при повторной оплате",
+        "description": "После возврата из платёжной формы в списке должен оставаться один заказ.",
+        "kind": "todo",
+        "status": "To Do",
+        "groupId": "1",
+        "project": "Платежи",
+        "responsible": "Вы",
+        "roles": [
+          "mine",
+          "observer"
+        ],
+        "position": 1,
+        "day": -1,
+        "hour": 0,
+        "fresh": true
+      },
+      {
+        "id": "126",
+        "key": "APP-126",
+        "title": "Добавить вход по короткому коду",
+        "description": "Мобильная версия должна принимать код из письма и сохранять сессию.",
+        "kind": "in_progress",
+        "status": "In Progress",
+        "groupId": "2",
+        "project": "Приложение",
+        "responsible": "Михаил Котов",
+        "roles": [
+          "participant"
+        ],
+        "position": 4,
+        "day": 1,
+        "hour": 0,
+        "fresh": true
+      },
+      {
+        "id": "235",
+        "key": "WEB-235",
+        "title": "Показать статус возврата в истории заказов",
+        "description": "Добавить дату возврата и сумму рядом со статусом платежа.",
+        "kind": "todo",
+        "status": "Backlog",
+        "groupId": "1",
+        "project": "Платежи",
+        "responsible": "Вы",
+        "roles": [
+          "mine"
+        ],
+        "position": 7,
+        "day": 4,
+        "hour": 0,
+        "favorite": true
+      },
+      {
+        "id": "109",
+        "key": "APP-109",
+        "title": "Обновить иконку приложения",
+        "description": "Проверить новую иконку в светлой и тёмной темах.",
+        "kind": "done",
+        "status": "Done",
+        "groupId": "2",
+        "project": "Приложение",
+        "responsible": "Вы",
+        "roles": [
+          "observer"
+        ],
+        "position": 9
+      },
+      {
+        "id": "210",
+        "key": "WEB-210",
+        "title": "Добавить чек к письму об оплате",
+        "description": "Добавить ссылку на чек после подтверждения платежа.",
+        "kind": "done",
+        "status": "Done",
+        "groupId": "1",
+        "project": "Платежи",
+        "responsible": "Вы",
+        "roles": [
+          "review",
+          "observer"
+        ],
+        "position": 11
+      }
+    ]
+  }
+]

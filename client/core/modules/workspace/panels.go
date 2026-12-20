@@ -27,7 +27,6 @@ type panelItem struct {
 
 var panelFeeds = map[string]struct{ path, key string }{
 	"inbox":  {"/api/inbox", "items"},
-	"shelf":  {"/api/tracker/task-shelf", "entries"},
 	"ssh":    {"/api/ssh/connections", "connections"},
 	"db":     {"/api/db/profiles", "profiles"},
 	"docker": {"/api/docker/overview", "containers"},
@@ -51,8 +50,6 @@ func info(a, b string) string {
 // данные остаются внутри адаптера и не попадают в общий список строк.
 func (v panelEntry) item(id string) panelItem {
 	switch id {
-	case "shelf":
-		return panelItem{v.text("title"), "#" + v.text("taskId")}
 	case "inbox":
 		source, _ := v["source"].(map[string]any)
 		channel, _ := v["channel"].(map[string]any)

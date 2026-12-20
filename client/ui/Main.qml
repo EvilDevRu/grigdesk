@@ -9,6 +9,7 @@ import "theme"
 import "shell"
 import "modules/settings"
 import "modules/chats"
+import "modules/board"
 
 ApplicationWindow {
     id: app
@@ -22,6 +23,7 @@ ApplicationWindow {
     required property var sections
 
     readonly property bool localMode: port !== 0
+    readonly property alias boardWriter: taskWriter
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
     readonly property alias prefs: userProfile.prefs
@@ -34,7 +36,7 @@ ApplicationWindow {
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
     readonly property bool dialogOpen: preferences.visible || chatArea.editorDialog.visible
-        || sectionMenu.visible
+        || sectionMenu.visible || !!sectionHost.dialog
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
     readonly property real maximumZoom: Math.max(1, Math.min(
         contentItem.width / Skin.limits.minimum, contentItem.height / Skin.limits.minimumHeight))
@@ -89,6 +91,19 @@ ApplicationWindow {
     }
     State.Operations {
         id: jobs
+    }
+    BoardWriter {
+        id: taskWriter
+        registry: jobs
+        reader: app.readers.boardWrite
+        onFinished: (query, reply) => {
+            if (query.kind === "shelf" && !reply.error) {
+                bus.shelfChanged()
+            }
+            if (reply.error && navigator.section !== "board") {
+                bus.problem(taskWriter.reason(reply.error), false)
+            }
+        }
     }
     State.AppEvents {
         id: bus
@@ -167,7 +182,9 @@ ApplicationWindow {
         } else if (navigator.tool) {
             navigator.closeTool()
         } else if (navigator.section !== "chats") {
-            navigator.section = "chats"
+            if (!sectionHost.goBack()) {
+                navigator.section = "chats"
+            }
         } else {
             backToList()
         }
@@ -188,8 +205,9 @@ ApplicationWindow {
         if (Qt.platform.os === "android" && (canGoBack || dialogOpen)) {
             event.accepted = false
             if (dialogOpen) {
-                const front = [preferences, chatArea.editorDialog, sectionMenu].find(p => p.visible)
-                front.close()
+                const front = [preferences, chatArea.editorDialog, sectionMenu, sectionHost.dialog]
+                    .find(p => p?.visible)
+                front?.close()
             } else {
                 goBack()
             }
@@ -306,6 +324,7 @@ ApplicationWindow {
                 }
             }
             SectionHost {
+                id: sectionHost
                 objectName: "sectionPanel"
                 visible: navigator.section !== "chats" && !navigator.cover
                 Layout.fillWidth: true

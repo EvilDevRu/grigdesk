@@ -281,6 +281,155 @@ private slots:
     }
 
     /**
+     * Оба представления должны показывать один набор задач. Совпадающие
+     * номера различаются по источнику, карточка сохраняет контекст поиска.
+     */
+    void boardViews() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-board");
+        QTRY_VERIFY(item("section-list"));
+        const auto count = [this]() { return item("section-list")->property("count").toInt(); };
+        QTRY_COMPARE(count(), 12);
+        snapshot("tasks-list");
+        click("section-row-0");
+        QTRY_VERIFY(item("board-detail-title"));
+        QTRY_VERIFY(item("board-check-1"));
+        snapshot("tasks-detail");
+        click("board-sources");
+        QTRY_VERIFY(item("board-source-jira"));
+        snapshot("tasks-sources");
+        click("board-source-jira");
+        QTRY_COMPARE(count(), 7);
+        click("board-select-all");
+        QTRY_COMPARE(count(), 12);
+        click("board-close-sources");
+        click("board-detail-close");
+        QTRY_VERIFY(!item("board-detail"));
+        click("board-kanban");
+        QTRY_VERIFY(item("board-cards-doing"));
+        QTRY_COMPARE(item("board-cards-doing")->property("count").toInt(), 3);
+        snapshot("tasks-kanban");
+        click("board-card-bitrix-1842");
+        QTRY_VERIFY(item("board-detail-title"));
+        QTRY_VERIFY(item("board-detail-title")->property("text").toString().contains("доставке"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!item("board-detail"));
+
+        click("settings");
+        choose("pref-scale", Qt::Key_Down);
+        click("applySettings");
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.1);
+        auto *columns = item("board-columns");
+        QVERIFY(columns);
+        const auto initialWidth = columns->width();
+        window->resize(1200, 800);
+        QTRY_VERIFY(columns->width() < initialWidth);
+        QTRY_VERIFY(!columns->property("atXEnd").toBool());
+        const auto wide = columns->width();
+        const auto start = columns->mapToScene({wide * 0.8, columns->height() / 2}).toPoint();
+        swipe(start, {qRound(-wide * 0.65), 0});
+        QTRY_VERIFY(columns->property("atXEnd").toBool());
+        QTRY_VERIFY(!columns->property("moving").toBool());
+        click("board-card-bitrix-1790");
+        QTRY_VERIFY(item("board-detail-title"));
+        QTRY_VERIFY(columns->width() < wide);
+        QTRY_VERIFY(columns->property("atXEnd").toBool());
+        snapshot("tasks-kanban-done-detail");
+        click("board-detail-close");
+        QTRY_VERIFY(!item("board-detail"));
+        QTRY_COMPARE(columns->width(), wide);
+        QTRY_VERIFY(columns->property("atXEnd").toBool());
+        QVERIFY(!columns->property("atXBeginning").toBool());
+        snapshot("tasks-kanban-done");
+        window->resize(1360, 900);
+        click("settings");
+        choose("pref-scale", Qt::Key_Up);
+        click("applySettings");
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.0);
+
+        click("board-list");
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(item("section-search")->hasActiveFocus());
+        item("section-search")->setProperty("text", "#1842");
+        QTRY_COMPARE(count(), 2);
+        click("board-role-review");
+        QTRY_COMPARE(count(), 0);
+        click("board-empty-action");
+        QTRY_COMPARE(count(), 12);
+        click("board-favorites");
+        QTRY_COMPARE(count(), 3);
+        click("board-favorites");
+        click("board-fresh");
+        QTRY_COMPARE(count(), 2);
+        click("board-fresh");
+        click("board-filters");
+        snapshot("tasks-filters");
+        click("board-toggle-overdue");
+        QTRY_COMPARE(count(), 1);
+        click("board-reset");
+        click("board-close-filters");
+        QTRY_COMPARE(count(), 12);
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(item("section-search")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_7);
+        QTRY_COMPARE(item("section-search")->property("text").toString(), "7");
+        click("board-filters");
+        click("board-reset");
+        click("board-close-filters");
+        QTRY_COMPARE(item("section-search")->property("text").toString(), "");
+        QTRY_COMPARE(count(), 12);
+        click("board-new");
+        QTRY_VERIFY(item("board-create-title"));
+        snapshot("tasks-create");
+        click("board-create-close");
+        window->resize(392, 850);
+        QTRY_VERIFY(!item("section-refresh")->isVisible());
+        snapshot("tasks-phone");
+        click("section-row-0");
+        QTRY_VERIFY(item("board-check-2"));
+        snapshot("tasks-phone-detail");
+        click("board-back");
+        click("board-kanban");
+        click("board-lane-doing");
+        QTRY_VERIFY(item("board-card-discript-1842"));
+        snapshot("tasks-phone-kanban");
+        swipe({330, 400}, {-255, 0});
+        QTRY_VERIFY(item("board-lane-review")->property("selected").toBool());
+        click("board-lane-doing");
+        window->resize(320, 500);
+        snapshot("tasks-narrow");
+        click("board-list");
+        click("board-sources");
+        QTRY_VERIFY(item("board-close-sources"));
+        click("board-close-sources");
+        click("board-filters");
+        QTRY_VERIFY(item("board-close-filters"));
+        click("board-close-filters");
+        window->resize(1050, 675);
+        snapshot("tasks-medium");
+        window->resize(980, 680);
+        snapshot("tasks-tablet");
+        window->resize(760, 540);
+        snapshot("tasks-small-desktop");
+        window->resize(1360, 900);
+        click("settings");
+        choose("pref-language", Qt::Key_Down);
+        choose("pref-theme", Qt::Key_Down);
+        click("applySettings");
+        QTRY_COMPARE(window->property("language").toString(), "en");
+        click("board-kanban");
+        QTRY_VERIFY(item("board-cards-doing"));
+        snapshot("tasks-light");
+    }
+
+    /**
      * Доска и песочницы загружаются по требованию. При переходе остаются
      * только настройки списка, при возврате получаем свежие данные.
      */
@@ -298,8 +447,8 @@ private slots:
         item("input")->setProperty("text", draft);
         click("rail-board");
         QTRY_VERIFY(item("boardPage") && item("section-list") && item("section-search"));
-        QTRY_COMPARE(item("section-list")->property("count").toInt(), 2);
-        const auto search = QStringLiteral("Мобильная");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 12);
+        const auto search = QStringLiteral("короткому коду");
         item("section-search")->setProperty("text", search);
         QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
         click("rail-sandboxes");
@@ -915,6 +1064,109 @@ private slots:
         const auto widths = root->property("widths").toMap();
         QCOMPARE(widths.value("list").toInt(), 358);
         QCOMPARE(widths.value("tool:code").toInt(), 346);
+    }
+
+    /**
+     * Демо обрабатывает действия через те же очереди, что и Linux с сервером.
+     * Проверяем подтверждения команд, смену карточки и возврат из обсуждения.
+     */
+    void boardActions() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-board");
+        QTRY_VERIFY(item("section-list"));
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 12);
+        click("section-row-0");
+        QTRY_VERIFY(item("board-check-3") && item("board-check-3")->isEnabled());
+        click("board-check-3");
+        QTRY_VERIFY(item("board-check-3") && item("board-check-3")->property("checked").toBool());
+        QTRY_COMPARE(item("board-check-progress")->property("text").toString(), "3 из 3");
+        QTRY_VERIFY(item("board-timer")->isEnabled());
+        click("board-timer");
+        QTRY_COMPARE(item("board-timer")->property("text").toString(), "Запустить");
+        QTRY_VERIFY(item("board-timer")->isEnabled());
+        click("board-timer");
+        QTRY_COMPARE(item("board-timer")->property("text").toString(), "Пауза");
+        QTRY_VERIFY(item("board-detail-star")->isEnabled());
+        click("board-detail-star");
+        QTRY_VERIFY(!item("board-detail-star")->property("marked").toBool());
+        QTRY_VERIFY(item("board-shelf")->isEnabled());
+        click("board-shelf");
+        QTRY_VERIFY(item("board-shelf")->property("selected").toBool());
+        click("rail-shelf");
+        QTRY_VERIFY(item("dock-list"));
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+        click("board-shelf");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        click("rail-shelf");
+        click("board-tab-comments");
+        QTRY_VERIFY(item("board-comments"));
+        QTRY_COMPARE(item("board-comments")->property("count").toInt(), 3);
+        auto *editor = item("board-comment-text");
+        QVERIFY(editor);
+        editor->setProperty("text", QStringLiteral("Проверено"));
+        snapshot("tasks-comments");
+        click("board-send-comment");
+        QTRY_COMPARE(item("board-comments")->property("count").toInt(), 4);
+        QTRY_COMPARE(item("board-comment-text")->property("text").toString(), "");
+        click("board-tab-analysis");
+        QTRY_VERIFY(item("board-analyze") && item("board-analyze")->isEnabled());
+        click("board-analyze");
+        QTRY_VERIFY(item("board-confirm") && item("board-confirm")->isEnabled());
+        click("board-confirm");
+        QTRY_COMPARE(item("board-analyze")->property("text").toString(), "Оценить заново");
+        snapshot("tasks-analysis");
+        click("board-tab-overview");
+        click("board-transition");
+        QTRY_VERIFY(item("board-cancel"));
+        click("board-cancel");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        click("board-transition");
+        QTRY_VERIFY(item("board-confirm") && item("board-confirm")->isEnabled());
+        click("board-confirm");
+        QTRY_COMPARE(item("board-transition")->property("text").toString(), "Возобновить");
+        QTRY_VERIFY(item("board-transition")->isEnabled());
+        click("board-transition");
+        click("board-confirm");
+        QTRY_COMPARE(item("board-transition")->property("text").toString(), "Завершить");
+
+        click("section-row-1");
+        QTRY_VERIFY(!item("board-transition")->isVisible());
+        QVERIFY(!item("board-timer")->isVisible());
+        const auto text = QStringLiteral("Сохранённый черновик ответа");
+        click("board-tab-comments");
+        QTRY_VERIFY(item("board-comment-text"));
+        item("board-comment-text")->setProperty("text", text);
+        click("section-row-0");
+        click("board-tab-comments");
+        QTRY_VERIFY(item("board-comment-text"));
+        QTRY_COMPARE(item("board-comment-text")->property("text").toString(), "");
+        click("section-row-1");
+        click("board-tab-comments");
+        QTRY_VERIFY(item("board-comment-text"));
+        QTRY_COMPARE(item("board-comment-text")->property("text").toString(), text);
+        click("board-detail-close");
+
+        click("board-new");
+        QTRY_VERIFY(item("board-create-title"));
+        item("board-create-title")->setProperty("text", "Проверка создания");
+        item("board-create-description")->setProperty("text", "Описание");
+        QTRY_VERIFY(item("board-create-project")->isEnabled());
+        choose("board-create-project", Qt::Key_Down);
+        QTRY_COMPARE(item("board-create-project")->property("value").toString(), "1");
+        choose("board-create-source", Qt::Key_Down);
+        QTRY_COMPARE(item("board-create-project")->property("value").toString(), "");
+        QTRY_COMPARE(item("board-create-title")->property("text").toString(), "Проверка создания");
+        QTRY_VERIFY(item("board-create-submit")->isEnabled());
+        click("board-create-submit");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 13);
+        QTRY_VERIFY(item("board-detail-title"));
+        QTRY_COMPARE(item("board-detail-title")->property("text").toString(), "Проверка создания");
     }
 };
 

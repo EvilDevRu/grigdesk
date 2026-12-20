@@ -6,6 +6,12 @@ QtObject {
     readonly property int phone: 630
     readonly property int split: 740
     readonly property int dock: 1020
+    readonly property int boardWide: 1120
+    readonly property int boardTools: 940
+    readonly property int boardDetails: 990
+    readonly property int boardTable: 680
+    readonly property int boardRoles: 860
+    readonly property int boardCompact: 435
     readonly property int projects: 900
     readonly property int dockProjects: 1080
     readonly property int sheet: 650

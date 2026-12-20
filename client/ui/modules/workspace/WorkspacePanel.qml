@@ -18,15 +18,36 @@ PanelList {
         return catalog.project(wanted)?.id || catalog.projects[0]?.id || ""
     }
 
-    query: remote && (page !== "routes" || routeProject) ? {
-        module: "panel",
-        kind: "list",
-        filter: page,
-        project: routeProject
-    } : null
+    property var unavailable: []
+
+    Connections {
+        target: workspace.page === "shelf" ? workspace.reader : null
+        function onReceived(reply) {
+            workspace.unavailable = Array.from(reply.unavailable || [])
+        }
+    }
+    Connections {
+        target: workspace.host.events
+        function onShelfChanged() {
+            if (workspace.page === "shelf") {
+                workspace.reloadPage()
+            }
+        }
+    }
+
+    query: {
+        if (page === "shelf") {
+            return {module: "board", kind: "shelfList"}
+        }
+        if (!remote || (page === "routes" && !routeProject)) {
+            return null
+        }
+        return {module: "panel", kind: "list", filter: page, project: routeProject}
+    }
     busy: fromCatalog ? catalog.fetching : fetching
     problem: fromCatalog ? catalog.error : failure
-    hint: page === "browser" ? labels.linksHint
+    hint: page === "shelf" && unavailable.length ? labels.boardUnavailable + " · " + unavailable.join(", ")
+        : page === "browser" ? labels.linksHint
         : page === "terminal" ? labels.commandsHint : page === "code" ? labels.codeHint
         : card ? labels.fullApp : ""
     emptyLabel: page === "terminal" ? labels.noCommands : page === "browser" ? labels.noLinks : labels.noRows

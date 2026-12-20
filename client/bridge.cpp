@@ -6,6 +6,7 @@
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextDocument>
+#include <QThreadPool>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -18,9 +19,9 @@
  * Страница считывается целиком в рабочем потоке. Go возвращает UTF-8 в буфере
  * C.CString, его можно освободить сразу после разбора независимо от жизни модели.
  */
-static QVariantMap readPage(int port, const QVariantMap &query) {
+static QVariantMap readPage(quint64 request, int port, const QVariantMap &query) {
     auto body = QJsonDocument::fromVariant(query).toJson(QJsonDocument::Compact);
-    char *data = GrigdeskRead(port, body.data());
+    char *data = GrigdeskRead(request, port, body.data());
     auto page = QJsonDocument::fromJson(data).object().toVariantMap();
     free(data);
     return page;
@@ -32,6 +33,7 @@ static QVariantMap readPage(int port, const QVariantMap &query) {
  */
 PageReader::PageReader(int port, QObject *parent) : QObject(parent), port(port) {
     connect(&job, &QFutureWatcher<QVariantMap>::finished, this, [this]() {
+        request = 0;
         running = false;
         if (!pending.isEmpty()) {
             fetch(std::exchange(pending, {}));
@@ -53,7 +55,8 @@ void PageReader::fetch(const QVariantMap &query) {
 
     obsolete = false;
     running = true;
-    job.setFuture(QtConcurrent::run(readPage, port, query));
+    request = GrigdeskBegin();
+    job.setFuture(QtConcurrent::run(readPage, request, port, query));
 }
 
 void PageReader::usePort(int number) {
@@ -109,7 +112,14 @@ QString PageReader::markdown(const QString &source, int size) {
     return document.toHtml();
 }
 
+PageReader::~PageReader() {
+    reset();
+}
+
 void PageReader::reset() {
+    if (request) {
+        GrigdeskCancel(std::exchange(request, 0));
+    }
     pending.clear();
     obsolete = true;
 }
@@ -184,11 +194,18 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
 #ifndef Q_OS_ANDROID
     microphone = new Microphone(&engine);
 #endif
+    // Ожидание SSE и чтение внешних досок могут длиться десятки секунд.
+    // На малоядерных машинах оставляем поток для взаимодействия с окном.
+    auto *pool = QThreadPool::globalInstance();
+    pool->setMaxThreadCount(qMax(6, pool->maxThreadCount()));
+
     // У каждого источника собственная очередь. Смена подключения переключает
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
     for (const auto *name : {"list", "history", "registry", "writer", "monitor",
-                             "dictation", "navigation", "section", "dock"}) {
+                             "dictation", "navigation", "section", "dock",
+                             "boardFirst", "boardSecond", "boardWatch", "boardWrite",
+                             "boardDetail", "boardExtra", "boardGroups"}) {
         readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
     }
     // Сервер определяет видимость плагинов. Только локальный реестр Go

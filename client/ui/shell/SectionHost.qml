@@ -14,7 +14,13 @@ Item {
     readonly property var reader: dock ? nav.desk.readers.dock : nav.desk.readers.section
     property var memories: new Map()
     property bool initialized: false
+    readonly property var dialog: view.item?.dialog || null
     signal leaving()
+
+    // Вложенный экран закрывается до перехода в другой раздел.
+    function goBack() {
+        return view.item && typeof view.item.goBack === "function" && view.item.goBack()
+    }
 
     /**
      * Загружаем только выбранное представление. Имя файла берём исключительно
