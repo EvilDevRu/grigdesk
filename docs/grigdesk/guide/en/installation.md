@@ -236,7 +236,9 @@ of each tool. Double-click an edge to restore its default. On Linux, select Open
 separate window. Close the window to dock the same tool with its search intact.
 
 In [Board](tasks.md#board-in-grigdesk-qt), switch between List and Kanban and select sources and a role.
-Search by number, key, title, status, project or assignee. In Sandboxes, search by number or profile.
+Search by number, key, title, status, project or assignee.
+In [Sandboxes](sandboxes.md#sandboxes-in-grigdesk-qt), start a sandbox, check its log
+and open a worktree in the editor.
 When you return, the app refreshes the data and restores your search and scroll position.
 Each section keeps its own search until you switch connections or close the window.
 

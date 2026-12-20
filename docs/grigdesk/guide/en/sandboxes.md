@@ -17,8 +17,37 @@ GrigDesk coordinates launch and displays results.
 5. Open removal controls. Tear down preserves uncommitted copies according to profile rules;
    the explicit including changes option passes forced removal and patch preservation to its script.
 
-Narrow layouts use List / Environment tabs below the header and keep input when switching.
+Narrow web layouts use List / Environment tabs below the header and keep input when switching.
 Refresh precedes Create environment.
+
+## Sandboxes in GrigDesk Qt
+
+On Linux, connect to the local server to work with real environments.
+Demo mode, including Android, changes only the sample data in app memory.
+
+1. Open Sandboxes. Press Ctrl+F and enter a number, task title, branch or path.
+   Filter by project or state. In a narrow window, select a row to see the details.
+   Use Back to return to the filtered list.
+2. Select Start sandbox or “+” and choose a profile. Leave the number blank for automatic
+   assignment or enter a number. Confirm the request. From another section, select the job
+   in the top bar to return to the current step. If the form says the range is full,
+   enter an unused number for your task or free a number in the automatic range.
+3. Select the site or API address to open the system browser. The adjacent button copies
+   the address. In demo mode you can only copy links. “Site responding” refers to the site.
+   An age marked “≈” is estimated from the last registry update.
+4. Under Code and worktrees, select the editor icon next to a worktree.
+   The [editor](qt-editor.md) checks the project path and warns about unsaved files.
+   For a pipeline environment, Open task opens the task card in the web app.
+5. Select a profile action, enter its parameters and review the confirmation.
+   Expand Job log to see the output. If the sandbox never appeared or has been removed,
+   look under Recent jobs at the bottom of the list.
+
+For a manual environment, expand Remove sandbox. Select Keep changes or Discard changes,
+then verify the number and profile before confirming. Forced removal can permanently delete
+uncommitted changes. If you did not receive confirmation, refresh the list and check the log
+before retrying.
+If removal is blocked, read the message next to the lock. When a job is running
+for the sandbox, wait for it to finish before removing the sandbox.
 
 ## Result
 

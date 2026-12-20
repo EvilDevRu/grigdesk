@@ -1,12 +1,260 @@
 {
+  "profiles": [
+    {
+      "id": "atlas",
+      "canRaise": true,
+      "canDismantle": true,
+      "reason": null
+    },
+    {
+      "id": "harbor",
+      "canRaise": true,
+      "canDismantle": true,
+      "reason": null
+    },
+    {
+      "id": "north",
+      "canRaise": true,
+      "canDismantle": true,
+      "reason": null
+    },
+    {
+      "id": "studio",
+      "canRaise": true,
+      "canDismantle": true,
+      "reason": null
+    },
+    {
+      "id": "orbit",
+      "canRaise": false,
+      "canDismantle": true,
+      "reason": "Архивный профиль"
+    }
+  ],
   "sandboxes": [
     {
       "task": "12",
-      "profile": "atlas"
+      "profile": "atlas",
+      "owner": "pipeline",
+      "slot": 3,
+      "fePort": 4303,
+      "apiPort": 8303,
+      "serviceHost": "127.0.0.1",
+      "repos": [
+        {
+          "name": "mobile",
+          "path": "/demo/atlas/mobile",
+          "branch": "feature/discount"
+        },
+        {
+          "name": "api",
+          "path": "/demo/atlas/api",
+          "branch": "feature/discount"
+        }
+      ],
+      "standAlive": true,
+      "feAlive": true,
+      "profileBinding": "verified",
+      "removable": false,
+      "removableReason": "pipeline_owned",
+      "updatedAt": null,
+      "actions": [
+        {
+          "id": "check",
+          "label": "Проверить API",
+          "description": "Проверка ответа тестового сервиса.",
+          "args": [],
+          "confirm": null
+        },
+        {
+          "id": "dataset",
+          "label": "Загрузить данные",
+          "description": "Импорт набора данных в тестовую базу.",
+          "args": [
+            {
+              "key": "project",
+              "label": "Номер проекта",
+              "type": "number",
+              "required": true,
+              "hint": "1"
+            },
+            {
+              "key": "name",
+              "label": "Название набора",
+              "type": "text",
+              "required": false,
+              "hint": "demo"
+            }
+          ],
+          "confirm": "Тестовые данные в базе будут заменены."
+        }
+      ]
+    },
+    {
+      "task": "990001",
+      "profile": "atlas",
+      "owner": "manual",
+      "slot": 1,
+      "fePort": 4301,
+      "apiPort": 8301,
+      "serviceHost": "127.0.0.1",
+      "repos": [
+        {
+          "name": "mobile",
+          "path": "/demo/atlas/mobile",
+          "branch": "feature/discount"
+        }
+      ],
+      "standAlive": true,
+      "feAlive": true,
+      "profileBinding": "inferred",
+      "removable": true,
+      "removableReason": null,
+      "updatedAt": null,
+      "actions": [
+        {
+          "id": "check",
+          "label": "Проверить API",
+          "description": "Проверка ответа тестового сервиса.",
+          "args": [],
+          "confirm": null
+        }
+      ]
     },
     {
       "task": "24",
-      "profile": "harbor"
+      "profile": "harbor",
+      "owner": "manual",
+      "slot": 2,
+      "fePort": 4302,
+      "apiPort": 8302,
+      "serviceHost": "127.0.0.1",
+      "repos": [
+        {
+          "name": "web",
+          "path": "/demo/harbor/web",
+          "branch": "feature/discount"
+        },
+        {
+          "name": "desktop",
+          "path": "/demo/harbor/desktop",
+          "branch": "feature/discount"
+        }
+      ],
+      "standAlive": true,
+      "feAlive": false,
+      "profileBinding": "verified",
+      "removable": true,
+      "removableReason": null,
+      "updatedAt": null,
+      "actions": [
+        {
+          "id": "check",
+          "label": "Проверить API",
+          "description": "Проверка ответа тестового сервиса.",
+          "args": [],
+          "confirm": null
+        }
+      ]
+    },
+    {
+      "task": "990003",
+      "profile": "north",
+      "owner": "manual",
+      "slot": 4,
+      "fePort": 4304,
+      "apiPort": 8304,
+      "serviceHost": "127.0.0.1",
+      "repos": [
+        {
+          "name": "catalog",
+          "path": "/demo/north/catalog",
+          "branch": "feature/discount"
+        }
+      ],
+      "standAlive": true,
+      "feAlive": true,
+      "profileBinding": "verified",
+      "removable": true,
+      "removableReason": null,
+      "updatedAt": null,
+      "actions": [
+        {
+          "id": "check",
+          "label": "Проверить API",
+          "description": "Проверка ответа тестового сервиса.",
+          "args": [],
+          "confirm": null
+        }
+      ]
     }
-  ]
+  ],
+  "jobs": [
+    {
+      "task": "12",
+      "profile": "atlas",
+      "action": "up",
+      "state": "done",
+      "index": 4,
+      "total": 4,
+      "label": "Проверка сервисов",
+      "message": "",
+      "startedAt": "",
+      "finishedAt": null
+    },
+    {
+      "task": "990001",
+      "profile": "atlas",
+      "action": "up",
+      "state": "done",
+      "index": 4,
+      "total": 4,
+      "label": "Проверка сервисов",
+      "message": "",
+      "startedAt": "",
+      "finishedAt": null
+    },
+    {
+      "task": "24",
+      "profile": "harbor",
+      "action": "run",
+      "actionId": "check",
+      "actionLabel": "Проверить API",
+      "state": "failed",
+      "index": 2,
+      "total": 4,
+      "label": "Проверка ответа",
+      "message": "Нет ответа от сайта. Проверьте запуск интерфейса.",
+      "startedAt": "",
+      "finishedAt": null
+    },
+    {
+      "task": "990003",
+      "profile": "north",
+      "action": "up",
+      "state": "done",
+      "index": 4,
+      "total": 4,
+      "label": "Проверка сервисов",
+      "message": "",
+      "startedAt": "",
+      "finishedAt": null
+    },
+    {
+      "task": "990002",
+      "profile": "north",
+      "action": "down",
+      "state": "done",
+      "index": 3,
+      "total": 3,
+      "label": "Остановка сервисов",
+      "message": "",
+      "startedAt": "",
+      "finishedAt": null
+    }
+  ],
+  "manualRange": {
+    "from": 990001,
+    "to": 990999
+  }
 }

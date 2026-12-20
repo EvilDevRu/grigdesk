@@ -4,6 +4,7 @@ import QtTest
 import "../../client/ui/state" as State
 import "../../client/ui/shell" as Shell
 import "../../client/ui/modules/board" as Board
+import "../../client/ui/modules/sandboxes" as Sandboxes
 
 Item {
     id: screen
@@ -46,7 +47,18 @@ Item {
         port: 1
         active: true
     }
-    State.AppEvents { id: bus }
+    Channel { id: sandboxOverview }
+    Channel { id: sandboxPipeline }
+    Channel { id: sandboxWatch }
+    Channel { id: sandboxWrite }
+    Sandboxes.SandboxSession {
+        id: sandboxSession
+        nav: navigation
+    }
+    State.AppEvents {
+        id: bus
+        onConnectionChanged: sandboxSession.clear()
+    }
     State.Catalog {
         id: directory
         reader: channel
@@ -75,12 +87,21 @@ Item {
             }, {get: (values, key) => values[key] || String(key)})
             readonly property bool dialogOpen: !!panel.dialog
             readonly property var boardWriter: writer
+            readonly property var sandboxes: sandboxSession
+            readonly property var operations: jobs
             readonly property var appearance: ({
                 leftOrder: [], rightOrder: [], leftHidden: [], rightHidden: []
             })
             readonly property var readers: ({
                 section: channel, navigation: menuChannel, boardFirst: branch, boardSecond: second,
-                boardWatch: menuChannel, boardDetail: detail, boardExtra: extra, boardGroups: groups
+                boardWatch: menuChannel,
+                boardDetail: detail,
+                boardExtra: extra,
+                boardGroups: groups,
+                sandboxOverview: sandboxOverview,
+                sandboxPipeline: sandboxPipeline,
+                sandboxWatch: sandboxWatch,
+                sandboxWrite: sandboxWrite
             })
             readonly property var catalog: directory
             readonly property int logicalWidth: screen.width
@@ -123,6 +144,151 @@ Item {
             bus.connectionChanged()
             detail.reset()
             write.reset()
+            sandboxWrite.reset()
+        }
+
+        /**
+         * Явный выбор архивного профиля допустим для сноса. Смена владельца
+         * в открытом подтверждении блокирует отправку даже с выбранным профилем.
+         */
+        function test_sandboxConfirmation() {
+            failOnWarning(/.*/)
+            screen.width = 1140
+            navigation.section = "sandboxes"
+            const page = findChild(panel, "sandboxesPage")
+            const old = {
+                task: "1",
+                profile: "",
+                owner: "manual",
+                removable: false,
+                removableReason: "unknown_owner",
+                revision: "v1",
+                repos: [],
+                actions: []
+            }
+            const profiles = [{
+                id: "archive",
+                canRaise: false,
+                canDismantle: true
+            }]
+            const deliverStand = row => sandboxOverview.received({
+                overview: {
+                    profiles,
+                    sandboxes: [row],
+                    jobs: []
+                }
+            })
+
+            compare(sandboxOverview.last.kind, "overview")
+            deliverStand(old)
+            verify(!findChild(panel, "sandbox-new").enabled)
+            const form = page.form
+            form.removeStand(page.view.current, true)
+            tryVerify(() => form.visible)
+            verify(!form.valid)
+            compare(form.profile, "")
+            form.profile = "archive"
+            verify(form.valid)
+            page.session.refresh()
+            deliverStand(Object.assign({}, old, {
+                profile: "atlas",
+                revision: "v2"
+            }))
+            verify(!form.valid)
+            form.send()
+            compare(sandboxWrite.last, null)
+            form.close()
+        }
+
+        /**
+         * Причина блокировки приходит с записью стенда. Журнал другого
+         * профиля не должен менять пояснение у замка.
+         */
+        function test_sandboxRemovalLock() {
+            failOnWarning(/.*/)
+            screen.width = 1140
+            navigation.section = "sandboxes"
+            const page = findChild(panel, "sandboxesPage")
+            sandboxOverview.received({
+                overview: {
+                    profiles: [{id: "a", canDismantle: true}],
+                    sandboxes: [{
+                        task: "1",
+                        profile: "a",
+                        owner: "manual",
+                        removable: false,
+                        removableReason: "job_running",
+                        repos: [],
+                        actions: []
+                    }],
+                    jobs: [{
+                        task: "1",
+                        profile: "z",
+                        action: "run",
+                        state: "running",
+                        startedAt: "2026-01-01T10:00:00Z"
+                    }]
+                }
+            })
+
+            tryVerify(() => page.view.current?.entry?.profile === "a")
+            compare(page.view.current.job, null)
+            compare(page.view.current.running, false)
+            const lock = findChild(page, "sandbox-removal-lock")
+            verify(lock?.visible)
+            compare(lock.text, navigation.desk.labels.sandboxBusy)
+        }
+
+        /**
+         * Длинный список песочниц восстанавливает фильтр и позицию.
+         * Канал обзора не меняет запрос доски при переходе между экранами.
+         */
+        function test_sandboxRestore() {
+            failOnWarning(/.*/)
+            const rows = Array.from({length: 40}, (_, index) => ({
+                task: String(index + 1),
+                profile: "atlas",
+                owner: "manual",
+                removable: true,
+                repos: [],
+                actions: []
+            }))
+            const deliver = stands => sandboxOverview.received({
+                overview: {
+                    profiles: [],
+                    sandboxes: stands,
+                    jobs: []
+                }
+            })
+            navigation.section = "sandboxes"
+            deliver(rows)
+            findChild(panel, "section-search").text = "atlas"
+            const list = findChild(panel, "section-list")
+            tryCompare(list, "count", rows.length)
+            tryVerify(() => list.contentHeight >= list.height + 600)
+            waitForRendering(list)
+            list.contentY = list.originY + 520
+            waitForRendering(list)
+            const first = list.indexAt(10, list.contentY)
+            verify(first > 0)
+            const delta = list.contentY - list.itemAtIndex(first).y
+
+            navigation.section = "board"
+            compare(panel.memories.get("sandboxes").anchor.offset, delta)
+            compare(channel.last.module, "board")
+            compare(sandboxOverview.last, null)
+            navigation.section = "sandboxes"
+            compare(findChild(panel, "section-search").text, "atlas")
+            const added = Object.assign({}, rows[0], {
+                profile: "a",
+                task: "100",
+                repos: [{name: "atlas"}]
+            })
+            deliver([added].concat(rows))
+            const restored = findChild(panel, "section-list")
+            tryVerify(() => restored.indexAt(10, restored.contentY) === first + 1)
+            compare(restored.contentY - restored.itemAtIndex(first + 1).y, delta)
+            waitForRendering(restored)
         }
 
         // Номер и проект намеренно совпадают у всех источников.
@@ -615,7 +781,8 @@ Item {
             compare(page.feed.sources[0].personal.favorites?.ids["9"], true)
             verify(page.view.rows[8].favorite)
             navigation.section = "sandboxes"
-            compare(channel.last.module, "sandboxes")
+            compare(sandboxOverview.last.module, "sandboxes")
+            compare(channel.last, null)
             compare(findChild(panel, "section-search").text, "")
             navigation.section = "board"
             compare(channel.last.module, "board")

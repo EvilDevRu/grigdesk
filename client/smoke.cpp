@@ -10,6 +10,46 @@ class ChatTest final : public WindowTest {
     Q_OBJECT
 
     /**
+     * Скрипты временного профиля создают только запись реестра и тестовый журнал.
+     * При смене задания его новый вывод должен заменить предыдущий на экране.
+     */
+    void sandboxService(int port) {
+        QQmlApplicationEngine engine;
+        loadClient(engine, port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 900);
+        QTRY_VERIFY(item("rail-sandboxes") && item("rail-sandboxes")->isEnabled());
+        click("rail-sandboxes");
+        QTRY_VERIFY(item("sandbox-new") && item("sandbox-new")->isEnabled());
+        click("sandbox-new");
+        click("sandbox-confirm");
+        QTRY_VERIFY_WITH_TIMEOUT(item("sandbox-row-900"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(item("sandbox-action-check") && item("sandbox-action-check")->isEnabled(),
+                                 10000);
+        click("sandbox-copy-api");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "http://sandbox.example:8092");
+        click("sandbox-action-check");
+        QTRY_VERIFY(item("sandbox-argument-n"));
+        item("sandbox-argument-n")->setProperty("text", "77");
+        click("sandbox-confirm");
+        QTRY_VERIFY_WITH_TIMEOUT(item("sandbox-log-output")
+            && item("sandbox-log-output")->property("text").toString().contains("verified 77"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(item("sandbox-removal")->isEnabled(), 10000);
+        snapshot("sandbox-local");
+        click("sandbox-removal");
+        click("sandbox-keep");
+        click("sandbox-confirm");
+        QTRY_VERIFY_WITH_TIMEOUT(item("sandbox-log-output")
+            && item("sandbox-log-output")->property("text").toString().contains("mode keep"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(!item("operation-sandboxes"), 10000);
+        QVERIFY(!item("sandbox-removal")->isVisible());
+    }
+
+    /**
      * Проверяем обе ступени подтверждения режима. Форма для ручного
      * открытия доступна только при включённом сервере и выбранном чате.
      */
@@ -904,6 +944,218 @@ private slots:
         QTRY_VERIFY(!item("boardPage"));
         QCOMPARE(item("input")->property("text").toString(), draft);
         item("input")->setProperty("text", "");
+    }
+
+    /**
+     * Реальные делегаты проверяют фильтрацию, узкий экран, копирование и переход
+     * в конкретную рабочую копию. Данные и журнал принадлежат только примеру.
+     */
+    void sandboxNavigation() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-sandboxes");
+        QTRY_VERIFY(item("sandbox-row-12") && item("sandbox-title"));
+        QTRY_VERIFY(item("sandbox-log-output")->property("text").toString().contains("#12"));
+        QTRY_VERIFY(item("sandbox-editor-1") && item("sandbox-editor-1")->isVisible());
+        QVERIFY(!item("sandbox-removal")->isVisible());
+        snapshot("sandbox-desktop");
+
+        click("sandbox-copy-site");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "http://127.0.0.1:4303");
+        click("sandbox-copy-path-1");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "/demo/atlas/api");
+        click("sandbox-copy-task");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "12");
+        click("sandbox-action-dataset");
+        QTRY_VERIFY(item("sandbox-argument-project"));
+        QVERIFY(!item("sandbox-confirm")->isEnabled());
+        item("sandbox-argument-project")->setProperty("text", "01");
+        QVERIFY(!item("sandbox-confirm")->isEnabled());
+        item("sandbox-argument-project")->setProperty("text", "42");
+        QTRY_VERIFY(item("sandbox-confirm")->isEnabled());
+        snapshot("sandbox-run-form");
+        click("sandbox-cancel");
+
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY(item("section-search")->hasActiveFocus());
+        item("section-search")->setProperty("text", "/demo/harbor");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        QTRY_VERIFY(item("sandbox-log-output")->property("text").toString().contains("#24"));
+        snapshot("sandbox-error");
+        item("section-search")->setProperty("text", "no_such_stand");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 0);
+        click("sandbox-empty-action");
+        QTRY_VERIFY(item("sandbox-row-12"));
+
+        window->resize(390, 844);
+        QTRY_VERIFY(!item("sandboxesPage")->property("split").toBool());
+        snapshot("sandbox-mobile");
+        click("sandbox-row-12");
+        QTRY_VERIFY(item("section-back")->isVisible());
+        snapshot("sandbox-mobile-detail");
+        click("section-back");
+        window->resize(320, 568);
+        click("sandbox-new");
+        QTRY_VERIFY(item("sandbox-number") && item("sandbox-number")->isVisible());
+        snapshot("sandbox-mobile-create");
+        click("sandbox-cancel");
+        window->resize(390, 844);
+        click("sandbox-history");
+        QTRY_VERIFY(item("sandbox-row-990002"));
+        click("sandbox-row-990002");
+        QTRY_VERIFY(item("sandbox-log-output")->property("text").toString().contains("#990002"));
+        snapshot("sandbox-history");
+        click("section-back");
+        click("sandbox-history");
+        window->resize(1360, 900);
+        click("sandbox-row-12");
+        click("sandbox-editor-1");
+        QTRY_VERIFY(item("editor-page") && item("editor-page")->isVisible());
+        click("editor-scope");
+        QTRY_COMPARE(item("editor-root")->property("value").toString(), "/demo/atlas/api");
+    }
+
+    /**
+     * Переход в другую рабочую копию не должен терять правку. Сначала
+     * отменяем запрос, затем повторяем выбор и проверяем фактический путь.
+     */
+    void sandboxEditor() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-editor");
+        const QString file = "editor-input-app/Pricing/Discount.php";
+        QTRY_VERIFY(item(file) && item(file)->isVisible());
+        item(file)->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
+        const auto text = item(file)->property("text");
+        click("rail-sandboxes");
+        QTRY_VERIFY(item("sandbox-editor-1"));
+        click("sandbox-editor-1");
+        QTRY_VERIFY(item("editor-cancel") && item("editor-cancel")->isVisible());
+        click("editor-cancel");
+        QVERIFY(item("editor-page")->property("dirty").toBool());
+        QCOMPARE(item(file)->property("text"), text);
+        click("rail-sandboxes");
+        click("sandbox-editor-1");
+        click("editor-confirm");
+        QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
+        click("editor-scope");
+        QTRY_COMPARE(item("editor-root")->property("value").toString(), "/demo/atlas/api");
+    }
+
+    /**
+     * Смена языка и темы в открытом разделе не сбрасывает номер стенда.
+     * Узкая раскладка сохраняет возможность открыть и отменить подтверждение.
+     */
+    void sandboxAppearance() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-sandboxes");
+        QTRY_VERIFY(item("sandbox-row-12"));
+        click("sandbox-row-12");
+        click("settings");
+        choose("pref-language", Qt::Key_Down);
+        choose("pref-theme", Qt::Key_Down);
+        click("applySettings");
+        QTRY_COMPARE(window->property("language").toString(), "en");
+        QTRY_COMPARE(item("sandbox-new")->property("text").toString(), "Start sandbox");
+        QTRY_VERIFY(item("sandbox-title")->property("text").toString().contains("#12"));
+        snapshot("sandbox-light");
+        window->resize(980, 650);
+        snapshot("sandbox-tablet");
+        window->resize(320, 568);
+        QTRY_VERIFY(item("section-back")->isVisible());
+        snapshot("sandbox-narrow");
+        click("sandbox-new");
+        QTRY_VERIFY(item("sandbox-confirm") && item("sandbox-confirm")->isEnabled());
+        snapshot("sandbox-narrow-form");
+        click("sandbox-cancel");
+        click("section-back");
+        QTRY_VERIFY(item("section-search")->isVisible());
+    }
+
+    /**
+     * Вне интеграционного сценария окно открывает только автономный пример.
+     * Адрес и ключ создаёт тест с отдельным профилем и короткой сессией.
+     */
+    void sandboxLifecycle_data() {
+        QTest::addColumn<int>("port");
+        QTest::newRow("demo") << 0;
+        const int port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_SANDBOX_PORT");
+        if (port > 0 && qEnvironmentVariableIsSet("GRIGDESK_WINDOW_KEY_PATH")) {
+            QTest::newRow("service") << port;
+        }
+    }
+
+    /**
+     * Подъём сначала существует только в журнале. Его можно найти из шапки
+     * после выгрузки страницы. Удаление требует нового явного подтверждения.
+     */
+    void sandboxLifecycle() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QFETCH(int, port);
+        if (port) {
+            sandboxService(port);
+            return;
+        }
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-sandboxes");
+        QTRY_VERIFY(item("sandbox-new") && item("sandbox-new")->isEnabled());
+        click("sandbox-new");
+        QTRY_VERIFY(item("sandbox-number"));
+        item("sandbox-number")->setProperty("text", "012");
+        QVERIFY(!item("sandbox-confirm")->isEnabled());
+        item("sandbox-number")->setProperty("text", "12");
+        QVERIFY(!item("sandbox-confirm")->isEnabled());
+        item("sandbox-number")->setProperty("text", "9223372036854775808");
+        QTRY_VERIFY(item("sandbox-confirm")->isEnabled());
+        snapshot("sandbox-create");
+        click("sandbox-confirm");
+        QTRY_VERIFY(item("operation-sandboxes") && item("sandbox-progress")->isVisible());
+        QTRY_VERIFY(item("sandbox-row-9223372036854775808"));
+        snapshot("sandbox-starting");
+        click("rail-chats");
+        QTRY_VERIFY(!item("sandboxesPage"));
+        QVERIFY(window->property("switchingBlocked").toBool());
+        click("operation-sandboxes");
+        QTRY_VERIFY(item("sandbox-title"));
+        QTRY_VERIFY(item("sandbox-title")->property("text").toString().contains("9223372036854775808"));
+        QTRY_VERIFY_WITH_TIMEOUT(!item("operation-sandboxes"), 12000);
+        QTRY_VERIFY(item("sandbox-removal")->isVisible());
+        QVERIFY(!window->property("switchingBlocked").toBool());
+        click("sandbox-removal");
+        click("sandbox-force");
+        QTRY_VERIFY(item("sandbox-confirm") && item("sandbox-confirm")->isEnabled());
+        snapshot("sandbox-remove");
+        click("sandbox-cancel");
+        QVERIFY(!item("operation-sandboxes"));
+        click("sandbox-keep");
+        click("sandbox-confirm");
+        QTRY_VERIFY(item("operation-sandboxes"));
+        QTRY_VERIFY_WITH_TIMEOUT(!item("operation-sandboxes"), 12000);
+        QTRY_VERIFY(item("sandbox-log-output")->property("text").toString().contains("down"));
+        QVERIFY(!item("sandbox-removal")->isVisible());
     }
 
     /**
