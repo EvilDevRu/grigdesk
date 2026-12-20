@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "state" as State
 import "components"
+import "services"
 import "theme"
 import "shell"
 import "modules/settings"
@@ -35,7 +36,9 @@ ApplicationWindow {
     readonly property bool dialogOpen: preferences.visible || chatArea.editorDialog.visible
         || sectionMenu.visible
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
-    readonly property real zoom: Math.min(appearance.scale / 100, Math.max(1, contentItem.width / 320))
+    readonly property real maximumZoom: Math.max(1, Math.min(
+        contentItem.width / Skin.limits.minimum, contentItem.height / Skin.limits.minimumHeight))
+    readonly property real zoom: Math.min(appearance.scale / 100, maximumZoom)
     readonly property bool windowBarVisible: mainChrome.integrated || !navigator.phone
         || ((!chatId || swiped) && navigator.inChat)
     readonly property int logicalWidth: Math.floor(contentItem.width / zoom)
@@ -45,8 +48,8 @@ ApplicationWindow {
     readonly property int dockWidth: Math.min(Math.max(280, innerWidth - 540),
         Math.max(280, widths["tool:" + navigator.tool] || 304))
     readonly property int workspaceWidth: innerWidth - (showDock && !navigator.cover ? dockWidth + 1 : 0)
-    readonly property bool compact: workspaceWidth < 740
-    readonly property bool rail: workspaceWidth > (showDock ? 1080 : 900)
+    readonly property bool compact: workspaceWidth < Skin.limits.split
+    readonly property bool rail: workspaceWidth > (showDock ? Skin.limits.dockProjects : Skin.limits.projects)
         && appearance.rail && !collapsed && !focusMode
     readonly property int railWidth: rail ? 50 : 0
     readonly property int listWidth: Math.min(workspaceWidth - railWidth - 404,
@@ -60,12 +63,13 @@ ApplicationWindow {
 
     width: 1360
     height: 860
-    minimumWidth: 320
-    minimumHeight: 340
+    minimumWidth: Skin.limits.minimum
+    minimumHeight: Skin.limits.minimumHeight
     title: "GrigDesk Qt"
-    color: Skin.base
-    font.pixelSize: 13
-    font.family: Skin.touch ? "Roboto" : "Noto Sans"
+    color: Skin.colors.base
+    font.pixelSize: Skin.text.body
+    font.family: Skin.text.family
+    font.weight: Skin.text.regular
     visible: Skin.touch
 
     Profile {
@@ -108,18 +112,8 @@ ApplicationWindow {
 
     Binding {
         target: Skin
-        property: "theme"
-        value: app.appearance.theme
-    }
-    Binding {
-        target: Skin
-        property: "tint"
-        value: app.appearance.tint
-    }
-    Binding {
-        target: Skin
-        property: "density"
-        value: app.appearance.density
+        property: "appearance"
+        value: app.appearance
     }
     Binding {
         target: Skin
@@ -202,17 +196,17 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequences: ["Alt+Left", "Back"]
+        sequences: Commands.back
         enabled: app.canGoBack && !app.dialogOpen
         onActivated: app.goBack()
     }
     Shortcut {
-        sequence: "Esc"
+        sequence: Commands.cancelKey
         enabled: (app.focusMode || app.inWorkspace) && !app.dialogOpen && !errorBar.visible
         onActivated: app.goBack()
     }
     Shortcut {
-        sequence: "Ctrl+Shift+F"
+        sequence: Commands.focusMode
         enabled: app.canFocus && !app.dialogOpen
         onActivated: app.focusMode = !app.focusMode
     }
@@ -226,12 +220,12 @@ ApplicationWindow {
         }
     }
     Shortcut {
-        sequence: "Ctrl+,"
+        sequence: Commands.settings
         enabled: !app.dialogOpen
         onActivated: app.settings()
     }
     Shortcut {
-        sequence: "Ctrl+N"
+        sequence: Commands.newChat
         enabled: !app.dialogOpen && !chatArea.writing
         onActivated: bus.compose(null)
     }
@@ -284,11 +278,9 @@ ApplicationWindow {
             operations: jobs
             unread: chatArea.unread
         }
-        Rectangle {
+        Separator {
             visible: app.windowBarVisible
             Layout.fillWidth: true
-            implicitHeight: 1
-            color: Skin.line
         }
         RowLayout {
             Layout.fillWidth: true
@@ -401,9 +393,9 @@ ApplicationWindow {
         visible: navigator.detached && app.visible && !app.focusMode
         width: 420
         height: 660
-        minimumWidth: 320
+        minimumWidth: Skin.limits.minimum
         minimumHeight: 320
-        color: Skin.side
+        color: Skin.colors.side
         // Панель возвращается в рабочую область до закрытия отдельного окна.
         // Отказ в закрытии скрытого окна помешал бы Qt завершить всё приложение.
         onClosing: navigator.detached = false
@@ -412,7 +404,7 @@ ApplicationWindow {
             frame: separate
             labels: app.labels
             systemFrame: app.appearance.systemFrame
-            barHeight: Skin.heading
+            barHeight: Skin.sizes.heading
             closeLabel: app.labels.attachDock
         }
         Item {
@@ -474,23 +466,12 @@ ApplicationWindow {
         y: 58
         z: 50
         onClosed: app.failure = ""
-        background: Rectangle {
-            color: Skin.panel
-            border.color: Skin.warn
-            radius: 11
-        }
-        contentItem: RowLayout {
-            Caption {
-                Layout.fillWidth: true
-                text: app.failure
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
-            }
-            DeskButton {
-                description: app.labels.close
-                symbol: "close"
-                onClicked: app.failure = ""
-            }
+        padding: 0
+        background: Item {}
+        contentItem: Notice {
+            message: app.failure
+            closeLabel: app.labels.close
+            onDismiss: app.failure = ""
         }
     }
 }

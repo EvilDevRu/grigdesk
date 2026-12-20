@@ -13,7 +13,8 @@ Item {
 
     readonly property bool integrated: Qt.platform.os === "linux" && !systemFrame
     readonly property bool maximized: frame.visibility === Window.Maximized
-    readonly property int buttonWidth: width / Skin.zoom < 540 ? 34 : 43
+    readonly property int buttonWidth: width / Skin.zoom < Skin.limits.windowButtons
+        ? Skin.sizes.compactWindowButton : Skin.sizes.windowButton
     readonly property int inset: integrated ? 3 * buttonWidth + 8 : 0
     readonly property real header: Math.round(barHeight * Skin.zoom)
     readonly property int grip: 5
@@ -78,12 +79,13 @@ Item {
         width: chrome.buttonWidth
         height: chrome.barHeight
         flatStyle: true
-        iconSize: 17
-        ink: closing && emphasized ? "white" : emphasized || chrome.frame.active ? Skin.ink : Skin.muted
-        background: Rectangle {
-            color: !button.emphasized ? "transparent" : button.closing ? "#c42b3a" : Skin.hover
-            border.width: button.visualFocus ? 1 : 0
-            border.color: Skin.accent
+        iconSize: Skin.sizes.iconButton
+        ink: closing && emphasized ? Skin.colors.closeInk
+            : emphasized || chrome.frame.active ? Skin.colors.ink : Skin.colors.muted
+        background: ActionSurface {
+            control: button
+            radius: 0
+            hoverColor: button.closing ? Skin.colors.closeHover : Skin.colors.hover
         }
     }
 
@@ -93,11 +95,9 @@ Item {
         anchors.right: parent.right
         scale: Skin.zoom
         transformOrigin: Item.TopRight
-        Rectangle {
-            width: 1
-            height: 16
+        Separator {
+            vertical: true
             anchors.verticalCenter: parent.verticalCenter
-            color: Skin.line
         }
         WindowButton {
             objectName: "windowMinimize"
@@ -116,7 +116,7 @@ Item {
             closing: true
             description: chrome.closeLabel
             symbol: "close"
-            iconSize: 19
+            iconSize: Skin.sizes.iconTitle
             onClicked: chrome.frame.close()
         }
     }

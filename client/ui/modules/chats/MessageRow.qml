@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 Item {
@@ -24,8 +25,8 @@ Item {
     readonly property var labels: desk.labels
     readonly property string dateKey: desk.day(sentAt)
     readonly property bool stamp: !!sentAt && prefs.time
-    readonly property bool newDay: stamp && (index === 0 || Qt.formatDate(new Date(sentAt), "yyyyMMdd")
-        !== Qt.formatDate(new Date(pages.get(index - 1)?.sentAt || 0), "yyyyMMdd"))
+    readonly property bool newDay: stamp && (index === 0
+        || !Format.sameDate(sentAt, pages.get(index - 1)?.sentAt || 0))
     readonly property bool latest: index === pages.count - 1
     height: bubble.height + (newDay ? 44 : 0)
 
@@ -33,71 +34,67 @@ Item {
     RowLayout {
         width: parent.width
         visible: message.newDay
-        spacing: 15
-        Rectangle {
+        spacing: Skin.space.sidebar
+        Separator {
             Layout.fillWidth: true
-            implicitHeight: 1
-            color: Skin.line
         }
         Caption {
-            text: message.dateKey === "earlier" ? Qt.formatDate(new Date(message.sentAt), "dd.MM.yyyy")
+            text: message.dateKey === "earlier" ? Format.date(message.sentAt)
                 : message.labels[message.dateKey]
-            color: Skin.muted
-            font.pixelSize: 12
+            color: Skin.colors.muted
+            font.pixelSize: Skin.text.caption
         }
-        Rectangle {
+        Separator {
             Layout.fillWidth: true
-            implicitHeight: 1
-            color: Skin.line
         }
     }
     Rectangle {
         id: bubble
         y: message.newDay ? 44 : 0
         anchors.right: parent.right
-        anchors.rightMargin: 3
+        anchors.rightMargin: Skin.space.tiny
         width: message.mine ? Math.min(message.width * 0.88, message.width - 39,
             Math.max(100, body.implicitWidth,
             filesText.implicitWidth) + 36 + (time.visible ? time.implicitWidth + 14 : 0)) : message.width - 3
         height: block.implicitHeight + (message.mine ? 24 : 6)
-        radius: 15
-        color: message.mine ? Skin.bubble : "transparent"
-        border.color: message.hit ? Skin.accent : "transparent"
+        radius: Skin.radius.message
+        color: message.mine ? Skin.colors.bubble : "transparent"
+        border.color: message.hit ? Skin.colors.accent : "transparent"
 
         ColumnLayout {
             id: block
             anchors.centerIn: parent
             width: parent.width - (message.mine ? 32 : 12)
-            spacing: 9 + Skin.step * 2
+            spacing: Skin.space.message
             RowLayout {
                 visible: !message.mine
                 Layout.fillWidth: true
-                spacing: 9
+                spacing: Skin.space.inlineGap
                 Rectangle {
                     implicitWidth: 24
                     implicitHeight: 24
-                    color: Skin.active
-                    radius: 7
+                    color: Skin.colors.active
+                    radius: Skin.radius.badge
                     Glyph {
                         anchors.centerIn: parent
                         name: "spark"
-                        ink: Skin.accent
-                        size: 16
+                        ink: Skin.colors.accent
+                        size: Skin.sizes.iconSmall
                     }
                 }
                 Caption {
                     Layout.maximumWidth: block.width * 0.58
                     text: message.actualModel || message.desk.selected?.modelRef?.provider
                         || message.labels.assistant
-                    color: message.role === "error" ? Skin.warn : Skin.ink
-                    font.pixelSize: 14
-                    font.weight: Font.DemiBold
+                    color: message.role === "error" ? Skin.colors.warn : Skin.colors.ink
+                    font.pixelSize: Skin.text.label
+                    font.weight: Skin.text.strong
                 }
                 Caption {
                     visible: message.stamp
-                    text: Qt.formatDateTime(new Date(message.sentAt), "hh:mm")
-                    color: Skin.muted
-                    font.pixelSize: 12
+                    text: Format.time(message.sentAt)
+                    color: Skin.colors.muted
+                    font.pixelSize: Skin.text.caption
                 }
                 Item { Layout.fillWidth: true }
             }
@@ -105,22 +102,24 @@ Item {
                 Layout.fillWidth: true
                 visible: !!message.tools
                 text: message.tools
-                color: Skin.muted
-                font.pixelSize: 12
+                color: Skin.colors.muted
+                font.pixelSize: Skin.text.caption
             }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 14
+                spacing: Skin.space.panel
                 TextEdit {
                     id: body
                     Layout.fillWidth: true
+                    font.family: Skin.text.family
+                    font.weight: Skin.text.regular
                     font.pixelSize: message.prefs.size
-                    color: Skin.ink
+                    color: Skin.colors.ink
                     readOnly: true
                     selectByMouse: true
                     wrapMode: TextEdit.Wrap
-                    selectionColor: Skin.accent
-                    selectedTextColor: Skin.onAccent
+                    selectionColor: Skin.colors.accent
+                    selectedTextColor: Skin.colors.accentInk
                     textFormat: message.rich ? TextEdit.RichText : TextEdit.PlainText
                     text: message.rich ? message.desk.readers.history.markdown(message.text,
                         message.prefs.size) : message.text || message.labels.empty
@@ -129,9 +128,9 @@ Item {
                     id: time
                     visible: message.mine && message.stamp
                     Layout.alignment: Qt.AlignBottom
-                    text: Qt.formatDateTime(new Date(message.sentAt), "hh:mm")
-                    color: Skin.soft
-                    font.pixelSize: 11
+                    text: Format.time(message.sentAt)
+                    color: Skin.colors.soft
+                    font.pixelSize: Skin.text.meta
                 }
             }
             Caption {
@@ -139,13 +138,13 @@ Item {
                 Layout.fillWidth: true
                 visible: !!message.files
                 text: message.files
-                color: Skin.accent
+                color: Skin.colors.accent
                 wrapMode: Text.Wrap
             }
             CopyAction {
                 visible: !message.mine && message.latest
                 text: copied.running ? message.labels.copied : message.labels.copy
-                font.pixelSize: 12
+                font.pixelSize: Skin.text.caption
             }
         }
         CopyAction {
@@ -157,13 +156,13 @@ Item {
     }
     Timer {
         id: copied
-        interval: 1300
+        interval: Skin.motion.copied
     }
     component CopyAction: DeskButton {
         flatStyle: true
         implicitHeight: Skin.touch ? 36 : 25
         symbol: copied.running ? "check" : "copy"
-        iconSize: 15
+        iconSize: Skin.sizes.iconSmall
         description: message.labels.copy
         onClicked: {
             message.desk.readers.history.copy(message.text)

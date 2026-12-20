@@ -5,17 +5,17 @@ Rectangle {
     id: tile
     required property string project
     required property string title
-    property int size: 34
+    property int size: Skin.sizes.avatar
     property bool selected: false
-    readonly property color tone: project ? ["#ef91b2", "#80b9fc", "#f5b477", "#71d0c0", "#afa6ff"]
-        [project.charCodeAt(0) % 5] : Skin.muted
+    readonly property color tone: project
+        ? Skin.colors.avatars[project.charCodeAt(0) % Skin.colors.avatars.length] : Skin.colors.muted
 
     implicitHeight: size
     implicitWidth: size
     color: Qt.alpha(tone, 0.13)
-    border.width: selected ? 2 : 0
-    border.color: Skin.accent
-    radius: size / 3.6
+    border.width: selected ? Skin.sizes.emphasis : 0
+    border.color: Skin.colors.accent
+    radius: Skin.radius.avatar(size)
     Glyph {
         visible: !tile.project
         anchors.centerIn: parent
@@ -25,8 +25,8 @@ Rectangle {
         visible: !!tile.project
         anchors.centerIn: parent
         text: tile.title.charAt(0).toUpperCase()
-        font.pixelSize: tile.size * 0.43
-        font.weight: Font.Bold
-        color: Skin.light ? Skin.ink : tile.tone
+        font.pixelSize: tile.size * Skin.text.initialsRatio
+        font.weight: Skin.text.bold
+        color: Skin.colors.light ? Skin.colors.ink : tile.tone
     }
 }

@@ -4,6 +4,7 @@ import QtQuick.Controls.Basic
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 Rectangle {
@@ -12,8 +13,8 @@ Rectangle {
     required property var labels
     property bool expanded: false
     readonly property var chat: desk.selected || ({})
-    readonly property bool small: width < 525
-    readonly property bool slim: width < (voice.visible ? 410 : 328)
+    readonly property bool small: width < Skin.limits.conversation
+    readonly property bool slim: width < (voice.visible ? Skin.limits.voiceTools : Skin.limits.textTools)
     readonly property bool editable: desk.session.editable
     readonly property var modelInfo: desk.session.modelInfo
     readonly property string mode: desk.localMode
@@ -31,11 +32,12 @@ Rectangle {
     readonly property bool canSend: desk.session.canPost && !desk.voice.busy
         && (!!input.text.trim() || draft.files.length > 0)
 
-    radius: small ? 15 : 17
-    color: Skin.panel
-    border.color: input.activeFocus ? Qt.alpha(Skin.accent, 0.68) : Qt.alpha(Skin.accent, 0.32)
-    implicitHeight: (expanded ? 232 : small ? 104 : 114) + Skin.step * 8
-        + (draft.files.length ? 42 : 0) + (notice ? 22 : 0)
+    radius: small ? Skin.radius.message : Skin.radius.composer
+    color: Skin.colors.panel
+    border.color: input.activeFocus ? Skin.colors.editorFocus : Skin.colors.editorLine
+    implicitHeight: (expanded ? Skin.sizes.expandedComposer
+        : small ? Skin.sizes.compactComposer : Skin.sizes.composer)
+        + (draft.files.length ? Skin.sizes.attachments : 0) + (notice ? Skin.sizes.noticeLine : 0)
 
     /**
      * Черновик привязан к идентификатору, а не к позиции строки. Смена беседы
@@ -53,9 +55,7 @@ Rectangle {
      * и Shift+Enter остаются у редактора, в том числе с экранной клавиатурой.
      */
     function submitKey(event) {
-        const ctrl = !!(event.modifiers & Qt.ControlModifier)
-        if (!input.inputMethodComposing && !(event.modifiers & Qt.ShiftModifier)
-                && ctrl === desk.prefs.ctrl) {
+        if (Commands.submits(event.modifiers, input.inputMethodComposing, desk.prefs.ctrl)) {
             event.accepted = true
             if (canSend) {
                 send()
@@ -91,8 +91,8 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: composer.small ? 7 : 11
-        spacing: 5
+        anchors.margins: composer.small ? Skin.space.compact : Skin.space.itemInset
+        spacing: Skin.space.tool
         ListView {
             Layout.fillWidth: true
             Layout.preferredHeight: 36
@@ -100,7 +100,7 @@ Rectangle {
             clip: true
             orientation: ListView.Horizontal
             model: composer.draft.files
-            spacing: 6
+            spacing: Skin.space.sm
             delegate: DeskButton {
                 required property string modelData
                 required property int index
@@ -123,13 +123,13 @@ Rectangle {
                 id: input
                 objectName: "input"
                 placeholderText: composer.labels.write
-                rightPadding: !composer.small ? 32 : 6
-                leftPadding: 6
-                topPadding: 4
-                placeholderTextColor: Skin.muted
-                color: Skin.ink
-                selectedTextColor: Skin.onAccent
-                selectionColor: Skin.accent
+                rightPadding: !composer.small ? Skin.space.gutter : Skin.space.sm
+                leftPadding: Skin.space.sm
+                topPadding: Skin.space.xs
+                placeholderTextColor: Skin.colors.muted
+                color: Skin.colors.ink
+                selectedTextColor: Skin.colors.accentInk
+                selectionColor: Skin.colors.accent
                 wrapMode: TextEdit.Wrap
                 selectByMouse: true
                 textFormat: TextEdit.PlainText
@@ -148,31 +148,29 @@ Rectangle {
         Caption {
             visible: !!composer.notice
             Layout.fillWidth: true
-            Layout.leftMargin: 6
-            color: Skin.muted
-            font.pixelSize: 12
+            Layout.leftMargin: Skin.space.sm
+            color: Skin.colors.muted
+            font.pixelSize: Skin.text.caption
             text: composer.notice
         }
         RowLayout {
             Layout.fillWidth: true
-            spacing: composer.small ? 1 : 4
+            spacing: composer.small ? Skin.space.hairline : Skin.space.xs
             DeskButton {
                 objectName: "attach"
                 symbol: "clip"
-                iconSize: 20
-                ink: Skin.soft
+                iconSize: Skin.sizes.iconTitle
+                ink: Skin.colors.soft
                 description: composer.labels.addFile
                 flatStyle: true
                 enabled: !composer.posting
                 onClicked: picker.open()
             }
-            Rectangle {
+            Separator {
+                vertical: true
                 visible: !composer.small
-                color: Skin.line
-                implicitHeight: 16
-                implicitWidth: 1
-                Layout.leftMargin: 6
-                Layout.rightMargin: 6
+                Layout.leftMargin: Skin.space.sm
+                Layout.rightMargin: Skin.space.sm
             }
             DeskButton {
                 objectName: "options"
@@ -180,27 +178,27 @@ Rectangle {
                 Layout.minimumWidth: 38
                 flatStyle: true
                 symbol: composer.slim ? "" : "spark"
-                leftPadding: composer.slim ? 3 : 7
+                leftPadding: composer.slim ? Skin.space.tiny : Skin.space.compact
                 dropdown: !composer.slim
-                font.pixelSize: composer.small ? 12 : 13
+                font.pixelSize: composer.small ? Skin.text.caption : Skin.text.body
                 text: composer.chat.modelRef?.model || composer.chat.model || composer.labels.model
                 description: composer.labels.model + " · " + text
-                ink: Skin.ink
+                ink: Skin.colors.ink
                 enabled: composer.editable
                 onClicked: composer.desk.options("options")
             }
             DeskButton {
                 objectName: "permissions"
                 Layout.maximumWidth: composer.small ? 110 : 184
-                Layout.minimumWidth: Skin.button
+                Layout.minimumWidth: Skin.sizes.button
                 flatStyle: true
                 symbol: composer.slim && voice.visible ? "" : "shield"
-                leftPadding: composer.slim ? 3 : 7
+                leftPadding: composer.slim ? Skin.space.tiny : Skin.space.compact
                 dropdown: !composer.small
-                font.pixelSize: composer.small ? 12 : 13
+                font.pixelSize: composer.small ? Skin.text.caption : Skin.text.body
                 text: composer.mode
                 description: composer.labels.mode + " · " + composer.mode
-                ink: composer.chat.mode === "auto" ? Skin.accents[3] : Skin.soft
+                ink: composer.chat.mode === "auto" ? Skin.colors.pending : Skin.colors.soft
                 enabled: composer.editable
                 onClicked: composer.desk.options("options")
             }
@@ -217,7 +215,7 @@ Rectangle {
             ContextButton {
                 visible: !composer.desk.voice.recording || !composer.small
                 desk: composer.desk
-                brief: composer.width < 645
+                brief: composer.width < Skin.limits.context
             }
             DeskButton {
                 visible: composer.desk.voice.recording
@@ -231,7 +229,7 @@ Rectangle {
                 objectName: "voice"
                 visible: composer.desk.voice.available
                 flatStyle: true
-                ink: composer.desk.voice.recording ? Skin.warn : Skin.soft
+                ink: composer.desk.voice.recording ? Skin.colors.warn : Skin.colors.soft
                 enabled: !composer.desk.voice.transcribing && !composer.posting
                 symbol: composer.desk.voice.recording ? "stop" : "mic"
                 description: composer.desk.voice.recording ? composer.labels.stop : composer.labels.mic
@@ -240,11 +238,11 @@ Rectangle {
             DeskButton {
                 objectName: "send"
                 primary: true
-                iconSize: 21
-                implicitHeight: Skin.touch ? 44 : 36
+                iconSize: Skin.sizes.iconAction
+                implicitHeight: Skin.sizes.sendButton
                 symbol: composer.desk.session.running ? "stop" : "up"
                 description: composer.desk.session.running ? composer.labels.stop : composer.labels.send
-                    + (composer.desk.prefs.ctrl ? " · Ctrl + Enter" : " · Enter")
+                    + " · " + Commands.send(composer.desk.prefs.ctrl)
                     + (composer.desk.localMode ? "" : " · " + composer.labels.demoSend)
                 enabled: composer.desk.session.running || composer.canSend
                 onClicked: {
@@ -261,10 +259,10 @@ Rectangle {
         objectName: "expandInput"
         anchors.right: parent.right
         anchors.top: parent.top
-        anchors.margins: 8
+        anchors.margins: Skin.space.md
         visible: !composer.small && !composer.draft.files.length
         symbol: composer.expanded ? "minus" : "maximize"
-        iconSize: 14
+        iconSize: Skin.sizes.iconDetail
         implicitHeight: 27
         description: composer.expanded ? composer.labels.collapse : composer.labels.expand
         flatStyle: true

@@ -1,4 +1,6 @@
 import QtQuick
+import "../services"
+import "../theme"
 
 QtObject {
     id: nav
@@ -7,7 +9,6 @@ QtObject {
     required property var sections
     readonly property var labels: desk.labels
     readonly property var core: sections.map(item => item.id)
-    readonly property var shortcuts: ["code", "shelf", "terminal", "ssh", "db", "docker"]
     readonly property var icons: ({
         chats: "chat",
         projects: "folder",
@@ -31,9 +32,9 @@ QtObject {
     readonly property var right: arrange("right", desk.appearance, false)
     readonly property var current: allLeft.concat(tools).find(item => item.id === section)
     readonly property var activeTool: allRight.find(item => item.id === tool)
-    readonly property bool phone: desk.logicalWidth < 630
+    readonly property bool phone: desk.logicalWidth < Skin.limits.phone
     readonly property bool cover: !!tool && !detached && !desk.focusMode
-        && (desk.logicalWidth < 1020 || expanded)
+        && (desk.logicalWidth < Skin.limits.dock || expanded)
     readonly property bool inChat: section === "chats" && !cover
 
     /**
@@ -57,9 +58,8 @@ QtObject {
     function entry(card) {
         const id = card.id
         const local = (card.system || !desk.localMode) && typeof labels[id] === "string"
-        const icon = core.includes(id) || shortcuts.includes(id)
+        const icon = core.includes(id) || Commands.tools.includes(id)
             || ["inbox", "tools", "video", "telegram", "github", "showcase"].includes(id)
-        const key = shortcuts.indexOf(id)
         return {
             id: id,
             group: card.group,
@@ -67,7 +67,7 @@ QtObject {
             symbol: typeof icons[id] === "string" ? icons[id] : (icon ? id : "spark"),
             count: id === "chats" ? unread
                 : id === "pipeline" ? desk.catalog.tasks.filter(t => t.running).length : 0,
-            shortcut: key < 0 ? "" : "Ctrl+Shift+" + (key + 1),
+            shortcut: Commands.tool(id),
             about: card.about || "",
             version: card.version || ""
         }

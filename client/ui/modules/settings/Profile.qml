@@ -1,22 +1,19 @@
 import QtQuick
 import QtCore
+import "../../theme"
 
 QtObject {
     id: profile
     property var widths: ({})
-    readonly property var defaults: ({
+    readonly property var defaults: Object.assign({}, Skin.options.defaults, {
         language: "ru",
-        theme: 0,
         systemFrame: false,
-        scale: 100,
         measure: 780,
         modelsInList: false,
         leftOrder: [],
         rightOrder: [],
         leftHidden: [],
         rightHidden: [],
-        tint: 0,
-        density: 1,
         rail: true,
         preview: true,
         size: 15,
@@ -88,6 +85,7 @@ QtObject {
         if (value.light && value.theme === undefined) {
             merged.theme = 1
         }
+        Skin.options.normalize(merged)
         merged.systemFrame = value.systemFrame === true
         delete merged.light
 

@@ -10,30 +10,29 @@ Rectangle {
     required property bool rightSide
     required property string label
     signal pick(var entry, Item trigger)
-    readonly property int buttonSize: Skin.button
-    implicitWidth: buttonSize + 12
-    color: Skin.rail
+    readonly property int buttonSize: Skin.sizes.button
+    implicitWidth: buttonSize + Skin.space.lg
+    color: Skin.colors.rail
     Accessible.role: Accessible.ToolBar
     Accessible.name: label
 
-    Rectangle {
+    Separator {
+        vertical: true
         height: parent.height
-        color: Skin.line
-        width: 1
         x: rail.rightSide ? 0 : parent.width - width
     }
     Flickable {
         id: scroll
         anchors.fill: parent
         clip: true
-        contentHeight: buttons.implicitHeight + 14
+        contentHeight: buttons.implicitHeight + buttons.y * 2
         boundsBehavior: Flickable.StopAtBounds
         flickableDirection: Flickable.VerticalFlick
         Column {
             id: buttons
-            y: 7
+            y: Skin.space.compact
             width: parent.width
-            spacing: 4
+            spacing: Skin.space.xs
             Repeater {
                 model: rail.entries
                 delegate: Column {
@@ -47,11 +46,9 @@ Rectangle {
                         visible: row.divide
                         width: parent.width
                         height: 15
-                        Rectangle {
+                        Separator {
                             anchors.centerIn: parent
                             width: 21
-                            height: 1
-                            color: Skin.line
                         }
                     }
                     DeskButton {
@@ -66,7 +63,7 @@ Rectangle {
                             + (row.modelData.shortcut ? "   " + row.modelData.shortcut : "")
                             + (row.modelData.count ? " · " + row.modelData.count : "")
                         flatStyle: true
-                        ink: selected || hovered ? Skin.accent : Skin.muted
+                        ink: selected || hovered ? Skin.colors.accent : Skin.colors.muted
                         bottomPadding: 0
                         topPadding: 0
                         Accessible.checked: selected
@@ -78,16 +75,13 @@ Rectangle {
                                     pos + height + 12 - scroll.height)))
                             }
                         }
-                        Rectangle {
+                        Dot {
                             visible: !!row.modelData.count
                             anchors.right: parent.right
                             anchors.top: parent.top
-                            anchors.margins: 5
-                            width: 7
-                            height: 7
-                            radius: 4
-                            color: row.modelData.id === "pipeline" ? Skin.accents[3] : Skin.accent
-                            border.color: Skin.rail
+                            anchors.margins: Skin.space.tool
+                            color: row.modelData.id === "pipeline" ? Skin.colors.pending : Skin.colors.accent
+                            border.color: Skin.colors.rail
                         }
                     }
                 }

@@ -3,8 +3,10 @@ import "../theme"
 
 Text {
     textFormat: Text.PlainText
-    color: Skin.ink
-    font.pixelSize: 13
+    color: Skin.colors.ink
+    font.family: Skin.text.family
+    font.weight: Skin.text.regular
+    font.pixelSize: Skin.text.body
     elide: Text.ElideRight
     verticalAlignment: Text.AlignVCenter
 }

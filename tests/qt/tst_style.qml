@@ -1,0 +1,145 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtTest
+import "../../client/ui/components"
+import "../../client/ui/theme"
+import "../../client/ui/services"
+
+TestCase {
+    name: "Style"
+
+    DeskButton { id: standard }
+    DeskButton {
+        id: special
+        cornerRadius: 3
+    }
+    Search {
+        id: field
+        clearLabel: "×"
+    }
+    Choice {
+        id: choice
+        label: "Вариант"
+        items: []
+        value: ""
+    }
+    Dot { id: dot }
+    ProgressTrack {
+        id: bar
+        width: 100
+        value: 0.4
+    }
+
+    function init() {
+        failOnWarning(/.*/)
+    }
+
+    function cleanup() {
+        Skin.appearance = Skin.options.defaults
+    }
+
+    function preview(patch) {
+        Skin.appearance = Object.assign({}, Skin.options.defaults, patch)
+    }
+
+    /**
+     * Проверяем обе ступени наследования и локальный радиус компонента.
+     * Прямые углы не должны превращать круглый индикатор в квадрат.
+     */
+    function test_radius() {
+        compare(Skin.radius.button, 5)
+        compare(Skin.radius.field, 5)
+        compare(Skin.radius.card, 6)
+        compare(Skin.radius.message, 8)
+        compare(Skin.radius.dialog, 9)
+        compare((standard.background as Rectangle).radius, Skin.radius.button)
+        compare((field.background as Rectangle).radius, Skin.radius.field)
+        compare((choice.popup.background as Rectangle).radius, Skin.radius.menu)
+        preview({rounding: 0})
+        compare((standard.background as Rectangle).radius, 0)
+        compare((field.background as Rectangle).radius, 0)
+        compare(Skin.radius.avatar(24), 0)
+        compare(dot.radius, dot.width / 2)
+        compare((special.background as Rectangle).radius, 3)
+        preview({rounding: 1})
+        compare((standard.background as Rectangle).radius, 3)
+        preview({rounding: 3})
+        compare((standard.background as Rectangle).radius, 9)
+        compare((special.background as Rectangle).radius, 3)
+    }
+
+    /**
+     * Ввод неконтрастного цвета меняет только визуальный акцент.
+     * Смена темы заново рассчитывает его по исходному RGB.
+     */
+    function test_customAccent() {
+        for (const theme of [0, 1, 3]) {
+            for (const hex of ["#000000", "#FFFFFF", "#123456", "#ff2200", "#00ff88"]) {
+                preview({theme, customAccent: hex})
+                const colors = Skin.colors
+                const ink = colors.luminance(colors.accent)
+                for (const surface of [colors.accentInk, colors.hover]) {
+                    const base = colors.luminance(surface)
+                    const ratio = (Math.max(ink, base) + 0.05) / (Math.min(ink, base) + 0.05)
+                    verify(ratio >= 4.5, hex + " / " + surface + " " + ratio)
+                }
+                compare(Skin.appearance.customAccent, hex)
+            }
+        }
+        preview({customAccent: "#bad"})
+        verify(Qt.colorEqual(Skin.colors.accent, Skin.colors.accents[0]))
+    }
+
+    /**
+     * Отключение анимации должно сохранять задержку подсказок и поиска.
+     * Проверяем, что затронуты и размеры поля, и отступы между сообщениями.
+     */
+    function test_densityAndMotion() {
+        const delay = Skin.motion.search
+        const base = field.implicitHeight
+        const gap = Skin.space.message
+        preview({density: 0, motion: 0})
+        compare(Skin.motion.feedback, 0)
+        compare(Skin.motion.search, delay)
+        verify(field.implicitHeight < base && Skin.space.message < gap)
+        bar.value = 2
+        compare(bar.children[0].width, bar.width)
+        bar.value = -1
+        compare(bar.children[0].width, 0)
+        preview({density: 2, motion: 1})
+        verify(field.implicitHeight > base && Skin.space.message > gap)
+        verify(Skin.motion.feedback > 0)
+    }
+
+    /**
+     * Системная клавиатура и поле ввода используют одинаковую трактовку Enter.
+     * Смена порядка меню не должна переназначать команды панелей.
+     */
+    function test_commands() {
+        compare(Commands.tool("code"), "Ctrl+Shift+1")
+        compare(Commands.tool("docker"), "Ctrl+Shift+6")
+        compare(Commands.tool("external"), "")
+        compare(Commands.display("focusMode", false).replace(/ /g, ""), Commands.focusMode)
+        compare(Commands.display("send", true), Commands.send(true))
+        verify(Commands.submits(0, false, false))
+        verify(Commands.submits(Qt.ControlModifier, false, true))
+        verify(!Commands.submits(Qt.ControlModifier, true, true))
+        verify(!Commands.submits(Qt.ShiftModifier, false, false))
+        verify(!Commands.submits(0, false, true))
+    }
+
+    /**
+     * Метки дня считаются по календарю, в том числе при смене года.
+     * Текст, похожий на разметку, безопасен в подсказках кнопок и строк.
+     */
+    function test_format() {
+        const today = new Date(2026, 0, 1, 12, 0)
+        const stamp = new Date(2025, 11, 31, 23, 55).valueOf()
+        compare(Format.day(stamp, today), "yesterday")
+        compare(Format.day(today.valueOf(), today), "today")
+        compare(Format.time(stamp), "23:55")
+        compare(Format.date(stamp, true), "31.12")
+        compare(Format.date(stamp), "31.12.2025")
+        compare(Format.tooltip("<b>A&B"), "&lt;b>A&amp;B")
+    }
+}

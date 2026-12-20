@@ -14,7 +14,7 @@ ColumnLayout {
     readonly property var entries: nav.arrange(side, draft, true)
     readonly property var hidden: draft[side + "Hidden"]
     signal change(string key, var value)
-    spacing: 4
+    spacing: Skin.space.xs
 
     /**
      * Меняем порядок идентификаторов только для выбранного меню.
@@ -64,15 +64,15 @@ ColumnLayout {
             required property var modelData
             readonly property bool shown: !editor.hidden.includes(modelData.id)
             Layout.fillWidth: true
-            spacing: 4
+            spacing: Skin.space.xs
             Glyph {
                 name: row.modelData.symbol
-                ink: row.shown ? Skin.accent : Skin.muted
+                ink: row.shown ? Skin.colors.accent : Skin.colors.muted
             }
             Caption {
                 Layout.fillWidth: true
-                Layout.leftMargin: 5
-                color: row.shown ? Skin.ink : Skin.muted
+                Layout.leftMargin: Skin.space.tool
+                color: row.shown ? Skin.colors.ink : Skin.colors.muted
                 text: row.modelData.title
             }
             DeskButton {

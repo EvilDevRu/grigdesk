@@ -9,17 +9,15 @@ Rectangle {
     id: bar
     required property Navigation nav
     required property SectionMenu menu
-    implicitHeight: 60
-    color: Skin.rail
-    Rectangle {
+    implicitHeight: Skin.sizes.phoneBar
+    color: Skin.colors.rail
+    Separator {
         width: parent.width
-        height: 1
-        color: Skin.line
     }
     RowLayout {
         anchors.fill: parent
-        anchors.margins: 3
-        spacing: 3
+        anchors.margins: Skin.space.tiny
+        spacing: Skin.space.tiny
         Repeater {
             model: ["sections", "chats", "dock"]
             delegate: AbstractButton {
@@ -47,26 +45,21 @@ Rectangle {
                         bar.menu.show(modelData, button)
                     }
                 }
-                background: Rectangle {
-                    radius: 9
-                    color: button.down ? Skin.hover : "transparent"
-                    border.width: button.visualFocus ? 1 : 0
-                    border.color: Skin.accent
-                }
+                background: ActionSurface { control: button }
                 contentItem: ColumnLayout {
-                    spacing: 1
+                    spacing: Skin.space.hairline
                     Glyph {
                         Layout.alignment: Qt.AlignHCenter
                         name: button.modelData === "dock" ? "tools" : button.modelData === "chats"
                             ? "chat" : "menu"
-                        ink: button.active ? Skin.accent : Skin.soft
+                        ink: button.active ? Skin.colors.accent : Skin.colors.soft
                     }
                     Caption {
                         Layout.alignment: Qt.AlignHCenter
                         text: button.title
-                        font.pixelSize: 11
-                        font.weight: Font.Medium
-                        color: button.active ? Skin.accent : Skin.soft
+                        font.pixelSize: Skin.text.meta
+                        font.weight: Skin.text.medium
+                        color: button.active ? Skin.colors.accent : Skin.colors.soft
                     }
                 }
             }

@@ -21,20 +21,18 @@ Popup {
     parent: Overlay.overlay
     modal: true
     focus: true
-    padding: 14
+    padding: Skin.space.panel
     scale: Skin.zoom
     transformOrigin: Popup.TopLeft
     width: nav.phone ? parent.width / scale : Math.min(352, parent.width / scale - railWidth)
     height: nav.phone ? parent.height / scale
-        : Math.min(136 + entries.length * 44, parent.height / scale - 24)
+        : Math.min(136 + entries.length * Skin.sizes.menuItem, parent.height / scale - 24)
     x: nav.phone ? 0 : railWidth * scale
     y: nav.phone ? 0 : Math.max(12, Math.min(top, parent.height - height * scale - 12))
-    background: Rectangle {
-        color: Skin.side
-        border.color: Skin.line
-        radius: popup.nav.phone ? 0 : 12
+    background: PopupSurface {
+        radius: popup.nav.phone ? 0 : Skin.radius.menu
     }
-    Overlay.modal: Rectangle { color: popup.nav.phone ? Skin.base : "#44050912" }
+    Overlay.modal: Rectangle { color: popup.nav.phone ? Skin.colors.base : Skin.colors.menuShade }
 
     /**
      * Каталог слева примыкает к кнопке. На телефоне на том же месте в дереве
@@ -57,13 +55,13 @@ Popup {
         trigger = null
     }
     contentItem: ColumnLayout {
-        spacing: 10
+        spacing: Skin.space.row
         RowLayout {
             Caption {
                 Layout.fillWidth: true
                 text: popup.group === "sections" ? popup.labels.sections : popup.labels.tools
-                font.pixelSize: 18
-                font.weight: Font.DemiBold
+                font.pixelSize: Skin.text.panelTitle
+                font.weight: Skin.text.strong
             }
             DeskButton {
                 objectName: "refreshSections"
@@ -110,11 +108,11 @@ Popup {
                     popup.nav.choose(item)
                 }
             }
-            Caption {
+            StateMessage {
                 visible: !list.count
                 anchors.centerIn: parent
-                text: popup.labels.noMatch
-                color: Skin.muted
+                labels: popup.labels
+                filtered: true
             }
             delegate: AbstractButton {
                 id: button
@@ -123,32 +121,31 @@ Popup {
                 readonly property bool active: [popup.nav.tool, popup.nav.section].includes(modelData.id)
                 objectName: "entry-" + modelData.id
                 width: list.width
-                height: 44
+                height: Skin.sizes.menuItem
                 Accessible.name: modelData.title
                 onClicked: list.select(index)
-                background: Rectangle {
-                    radius: 8
-                    color: button.active ? Skin.active : button.hovered ? Skin.hover : "transparent"
-                    border.width: button.visualFocus || (button.ListView.isCurrentItem
-                        && list.activeFocus) ? 1 : 0
-                    border.color: Skin.accent
+                background: ActionSurface {
+                    control: button
+                    selected: button.active
+                    radius: Skin.radius.choice
+                    focused: button.visualFocus || (button.ListView.isCurrentItem && list.activeFocus)
                 }
                 contentItem: RowLayout {
-                    spacing: 11
+                    spacing: Skin.space.itemInset
                     Item { implicitWidth: 1 }
                     Glyph {
                         name: button.modelData.symbol
-                        ink: button.active ? Skin.accent : Skin.soft
+                        ink: button.active ? Skin.colors.accent : Skin.colors.soft
                     }
                     Caption {
                         Layout.fillWidth: true
                         text: button.modelData.title
-                        color: button.active ? Skin.accent : Skin.ink
-                        font.pixelSize: 14
+                        color: button.active ? Skin.colors.accent : Skin.colors.ink
+                        font.pixelSize: Skin.text.label
                     }
                     Caption {
                         text: String(button.modelData.count || "")
-                        color: Skin.accent
+                        color: Skin.colors.accent
                     }
                     Item { implicitWidth: 4 }
                 }

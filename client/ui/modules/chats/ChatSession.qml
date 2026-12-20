@@ -33,6 +33,8 @@ QtObject {
     }
     readonly property real usage: threshold ? Math.min(1, (selected?.contextTokens || 0) / threshold) : 0
 
+    readonly property bool nearLimit: usage >= 0.8
+
     signal started()
     signal failed(string reason, bool saved)
     signal committed(string kind)

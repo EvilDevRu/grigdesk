@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 Item {
@@ -12,7 +13,7 @@ Item {
     readonly property var labels: desk.labels
     readonly property var chat: desk.selected || ({})
     readonly property bool compact: desk.compact
-    readonly property int gutter: width < 525 ? 12 : 32
+    readonly property int gutter: width < Skin.limits.conversation ? Skin.space.lg : Skin.space.gutter
     readonly property int measure: Math.max(0, Math.min(width - gutter * 2, desk.appearance.measure || width))
     property bool searching: false
     property var hits: []
@@ -79,7 +80,7 @@ Item {
     }
 
     Shortcut {
-        sequences: [StandardKey.Find]
+        sequences: Commands.find
         enabled: conversation.visible && !!conversation.desk.chatId && !conversation.desk.dialogOpen
         onActivated: conversation.toggleSearch()
     }
@@ -104,7 +105,7 @@ Item {
     Column {
         visible: !conversation.desk.chatId
         anchors.centerIn: parent
-        spacing: 16
+        spacing: Skin.space.xl
         Image {
             anchors.horizontalCenter: parent.horizontalCenter
             source: "qrc:/icon.png"
@@ -113,8 +114,8 @@ Item {
         Caption {
             anchors.horizontalCenter: parent.horizontalCenter
             text: conversation.labels.choose
-            font.pixelSize: 21
-            font.weight: Font.DemiBold
+            font.pixelSize: Skin.text.dialogTitle
+            font.weight: Skin.text.strong
         }
         DeskButton {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -132,9 +133,9 @@ Item {
 
         ThreadHeader {
             Layout.fillWidth: true
-            Layout.preferredHeight: Skin.heading - 1
-            Layout.leftMargin: conversation.compact ? 7 : 24
-            Layout.rightMargin: conversation.compact ? 7 : 14
+            Layout.preferredHeight: Skin.sizes.heading - Skin.sizes.border
+            Layout.leftMargin: conversation.compact ? Skin.space.compact : Skin.space.section
+            Layout.rightMargin: conversation.compact ? Skin.space.compact : Skin.space.panel
             desk: conversation.desk
             chat: conversation.chat
             labels: conversation.labels
@@ -142,16 +143,14 @@ Item {
             searching: conversation.searching
             onFind: conversation.toggleSearch()
         }
-        Rectangle {
+        Separator {
             Layout.fillWidth: true
-            implicitHeight: 1
-            color: Skin.line
         }
         RowLayout {
             visible: conversation.searching
             Layout.fillWidth: true
-            Layout.margins: 10
-            spacing: 4
+            Layout.margins: Skin.space.row
+            spacing: Skin.space.xs
             Search {
                 id: search
                 objectName: "searchMessages"
@@ -165,7 +164,7 @@ Item {
                 visible: !!search.text
                 text: conversation.labels.found.replace("{current}", conversation.current + 1)
                     .replace("{total}", conversation.hits.length)
-                color: Skin.muted
+                color: Skin.colors.muted
             }
             Repeater {
                 model: ["up", "down"]
@@ -183,13 +182,14 @@ Item {
         RowLayout {
             visible: !!conversation.pages.failure || conversation.pages.loading
             Layout.fillWidth: true
-            Layout.margins: 12
-            Caption {
+            Layout.margins: Skin.space.lg
+            StateMessage {
                 Layout.fillWidth: true
-                color: conversation.pages.failure ? Skin.warn : Skin.muted
-                text: conversation.labels[conversation.pages.failure || "loading"]
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
+                horizontalAlignment: Text.AlignLeft
+                labels: conversation.labels
+                failure: conversation.pages.failure
+                busy: !failure && conversation.pages.loading
+                emptyText: ""
             }
             DeskButton {
                 text: conversation.labels.retry
@@ -213,8 +213,8 @@ Item {
                 anchors.fill: parent
                 anchors.leftMargin: (conversation.width - conversation.measure) / 2
                 anchors.rightMargin: anchors.leftMargin
-                spacing: 24 + Skin.step * 6
-                topMargin: 18
+                spacing: Skin.space.thread
+                topMargin: Skin.space.xl + Skin.space.micro
                 footer: Item { height: 18 }
                 model: conversation.pages
                 clip: true
@@ -244,17 +244,17 @@ Item {
                     hit: conversation.hits[conversation.current] === index
                 }
             }
-            Caption {
+            StateMessage {
                 visible: !thread.count && !conversation.pages.loading && !conversation.pages.failure
                 anchors.centerIn: parent
-                text: conversation.labels.noMessages
-                color: Skin.muted
+                labels: conversation.labels
+                emptyText: conversation.labels.noMessages
             }
             DeskButton {
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: 10
+                anchors.bottomMargin: Skin.space.row
                 anchors.right: parent.right
-                anchors.rightMargin: Math.max(12, (conversation.width - conversation.measure) / 2)
+                anchors.rightMargin: Math.max(Skin.space.lg, (conversation.width - conversation.measure) / 2)
                 visible: thread.contentHeight + thread.originY
                     - thread.contentY - thread.height > 55
                 symbol: "down"
@@ -265,16 +265,16 @@ Item {
         RowLayout {
             visible: conversation.desk.session.running && !!conversation.desk.session.activity
             Layout.fillWidth: true
-            Layout.leftMargin: 20
-            Layout.rightMargin: 20
-            Layout.bottomMargin: 6
+            Layout.leftMargin: Skin.space.xxl
+            Layout.rightMargin: Skin.space.xxl
+            Layout.bottomMargin: Skin.space.sm
             Glyph {
                 name: "spark"
-                ink: Skin.ok
+                ink: Skin.colors.ok
             }
             Caption {
                 Layout.fillWidth: true
-                color: Skin.soft
+                color: Skin.colors.soft
                 text: conversation.desk.session.activity
                 maximumLineCount: 2
                 wrapMode: Text.Wrap
@@ -285,8 +285,9 @@ Item {
             objectName: "composer"
             Layout.maximumWidth: conversation.measure
             Layout.alignment: Qt.AlignHCenter
-            Layout.bottomMargin: conversation.width < 525 ? 10 : 24
-            Layout.topMargin: 4
+            Layout.bottomMargin: conversation.width < Skin.limits.conversation
+                ? Skin.space.row : Skin.space.section
+            Layout.topMargin: Skin.space.xs
             Layout.maximumHeight: conversation.height * 0.45
             visible: !conversation.chat.archived
             desk: conversation.desk
@@ -295,7 +296,7 @@ Item {
         DeskButton {
             objectName: "restore"
             Layout.alignment: Qt.AlignHCenter
-            Layout.margins: 16
+            Layout.margins: Skin.space.xl
             visible: !!conversation.chat.archived
             text: conversation.labels.restore
             symbol: "archive"

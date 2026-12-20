@@ -58,4 +58,34 @@ TestCase {
         compare(profile.prefs.theme, 1)
         compare(profile.prefs.systemFrame, true)
     }
+
+    /**
+     * При обновлении профиля старые флаги остаются осмысленными.
+     * Если один параметр повреждён, остальные сохраняют свои значения.
+     */
+    function test_styleMigration() {
+        failOnWarning(/.*/)
+        profile.apply({light: true, density: true, scale: 125}, false)
+        compare(profile.prefs.theme, 1)
+        compare(profile.prefs.density, 0)
+        compare(profile.prefs.scale, 125)
+        compare(profile.prefs.rounding, 2)
+        compare(profile.prefs.typeface, "")
+        profile.apply({
+            theme: -1,
+            scale: 999,
+            tint: 1.5,
+            customAccent: "#bad",
+            typeface: "_missing_font_",
+            weight: null,
+            rounding: "2",
+            motion: 0,
+            density: 2
+        }, false)
+        for (const key of ["theme", "scale", "tint", "customAccent", "weight", "typeface", "rounding"]) {
+            compare(profile.prefs[key], profile.defaults[key], key)
+        }
+        compare(profile.prefs.motion, 0)
+        compare(profile.prefs.density, 2)
+    }
 }

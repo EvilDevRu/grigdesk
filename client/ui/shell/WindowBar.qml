@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import "../components"
+import "../services"
 import "../theme"
 import "../state"
 
@@ -14,16 +15,16 @@ Rectangle {
     required property int unread
     required property int frameInset
     readonly property real available: width - frameInset
-    readonly property bool small: frameInset > 0 && available < 350
+    readonly property bool small: frameInset > 0 && available < Skin.limits.narrowBar
     readonly property var desk: nav.desk
     readonly property var labels: nav.labels
-    implicitHeight: Skin.touch ? 48 : 41
-    color: Skin.rail
+    implicitHeight: Skin.sizes.bar
+    color: Skin.colors.rail
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: bar.small ? 8 : 12
-        anchors.rightMargin: bar.frameInset + (bar.small ? 4 : 8)
-        spacing: bar.small ? 2 : 5
+        anchors.leftMargin: bar.small ? Skin.space.md : Skin.space.lg
+        anchors.rightMargin: bar.frameInset + (bar.small ? Skin.space.xs : Skin.space.md)
+        spacing: bar.small ? Skin.space.micro : Skin.space.tool
         Image {
             source: "qrc:/icon.png"
             sourceSize: Qt.size(76, 76)
@@ -31,19 +32,17 @@ Rectangle {
             Layout.preferredHeight: 23
         }
         Caption {
-            visible: bar.available >= 460 || (!bar.small && !bar.desk.localMode
+            visible: bar.available >= Skin.limits.barLabel || (!bar.small && !bar.desk.localMode
                 && !bar.operations.visible.length && !bar.nav.error)
             text: "GrigDesk"
-            Layout.leftMargin: 5
-            Layout.rightMargin: 12
-            font.pixelSize: 15
-            font.weight: Font.Bold
+            Layout.leftMargin: Skin.space.tool
+            Layout.rightMargin: Skin.space.lg
+            font.pixelSize: Skin.text.brand
+            font.weight: Skin.text.bold
         }
-        Rectangle {
+        Separator {
+            vertical: true
             visible: !bar.nav.phone
-            implicitHeight: 16
-            implicitWidth: 1
-            color: Skin.line
         }
         DeskButton {
             objectName: "collapseList"
@@ -60,7 +59,8 @@ Rectangle {
             flatStyle: true
             selected: bar.desk.focusMode
             symbol: selected ? "restore" : "focus"
-            description: (selected ? bar.labels.exitFocus : bar.labels.focusMode) + "   Ctrl+Shift+F"
+            description: (selected ? bar.labels.exitFocus : bar.labels.focusMode)
+                + "   " + Commands.focusMode
             onClicked: bar.desk.focusMode = !bar.desk.focusMode
         }
         Item { Layout.fillWidth: true }
@@ -70,7 +70,7 @@ Rectangle {
             flatStyle: true
             symbol: "refresh"
             description: bar.labels.menuError + " · " + bar.labels.retry
-            ink: Skin.warn
+            ink: Skin.colors.warn
             enabled: !bar.nav.loading
             onClicked: bar.nav.refresh(false)
         }
@@ -92,16 +92,14 @@ Rectangle {
             dropdown: !bar.nav.phone
             text: bar.small ? "" : bar.desk.localMode ? bar.labels.local + " · " + bar.desk.port
                 : bar.labels.demo
-            font.pixelSize: 12
+            font.pixelSize: Skin.text.caption
             description: bar.labels.connection
-            ink: bar.desk.localMode ? Skin.ok : Skin.muted
+            ink: bar.desk.localMode ? Skin.colors.ok : Skin.colors.muted
             onClicked: bar.desk.settings("connection")
         }
-        Rectangle {
+        Separator {
+            vertical: true
             visible: !bar.nav.phone
-            implicitHeight: 16
-            implicitWidth: 1
-            color: Skin.line
         }
         DeskButton {
             objectName: "unread"
@@ -115,14 +113,11 @@ Rectangle {
                 bar.desk.collapsed = false
                 bar.events.toggleUnread()
             }
-            Rectangle {
+            Dot {
                 visible: bar.unread > 0
-                x: parent.width - 11
-                y: 6
-                width: 6
-                height: 6
-                radius: 3
-                color: Skin.accent
+                x: parent.width - Skin.space.itemInset
+                y: Skin.space.sm
+                width: Skin.space.sm
             }
         }
         DeskButton {

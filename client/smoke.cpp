@@ -3,6 +3,7 @@
 #include <QDir>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSettings>
 #include <QTest>
 #include <QTemporaryDir>
 #include <QTextDocument>
@@ -110,7 +111,17 @@ private slots:
     void initTestCase() {
         QCoreApplication::setApplicationVersion(QStringLiteral(GRIGDESK_CLIENT_VERSION));
         QVERIFY(config.isValid());
-        qputenv("XDG_CONFIG_HOME", config.path().toUtf8());
+        QSettings::setPath(QSettings::NativeFormat, QSettings::SystemScope, config.path());
+    }
+
+    /**
+     * У каждого сценария свой профиль. Задаём путь через QSettings,
+     * поскольку Qt кэширует каталог из XDG_CONFIG_HOME при первом обращении.
+     */
+    void init() {
+        const auto path = QDir(config.path()).filePath(QTest::currentTestFunction());
+        QVERIFY(QDir().mkpath(path));
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, path);
     }
 
     /**
@@ -428,6 +439,136 @@ private slots:
     }
 
     /**
+     * Витрина использует тот же черновик, что и форма. Изменение радиуса
+     * до подтверждения видно в самом чате, закрытие возвращает исходный вид.
+     */
+    void uiKit() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("composer"));
+        const auto regularRadius = item("composer")->property("radius").toInt();
+        QCOMPARE(regularRadius, 9);
+        click("settings");
+        QVERIFY(!item("kit-rounding"));
+        click("section-uiKit");
+        QTRY_VERIFY(item("kit-rounding"));
+        QTest::qWait(150);
+        snapshot("ui-kit");
+        choose("kit-rounding", Qt::Key_Home);
+        QTRY_COMPARE(item("composer")->property("radius").toInt(), 0);
+        QCOMPARE(window->property("prefs").toMap().value("rounding").toInt(), 2);
+        click("kit-tint-2");
+        click("kit-toggle");
+        QTRY_VERIFY(!item("kit-toggle")->property("checked").toBool());
+        click("kit-plus");
+        QTRY_COMPARE(item("kit-progress")->property("value").toDouble(), 0.7);
+        click("kit-input");
+        QTest::keyClick(window, Qt::Key_A);
+        click("kit-show");
+        QTRY_VERIFY(item("kit-notice")->isVisible());
+        QCOMPARE(item("kit-notice")->property("message").toString(), "a");
+        choose("kit-state", Qt::Key_End);
+        QTRY_VERIFY(!item("kit-progress")->isVisible());
+        choose("kit-theme", Qt::Key_Down);
+        snapshot("kit-light");
+        click("section-appearance");
+        QTRY_VERIFY(!item("kit-rounding"));
+        QCOMPARE(item("pref-rounding")->property("currentIndex").toInt(), 0);
+        click("cancelSettings");
+        QTRY_COMPARE(item("composer")->property("radius").toInt(), regularRadius);
+
+        window->resize(390, 844);
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(item("settingsSection") && item("settingsSection")->isVisible());
+        choose("settingsSection", Qt::Key_End);
+        QTRY_VERIFY(item("kit-rounding"));
+        choose("kit-rounding", Qt::Key_End);
+        snapshot("phone-kit");
+        click("kit-show");
+        auto *scroll = item("settingsScroll");
+        auto *notice = item("kit-notice");
+        QVERIFY(scroll && notice);
+        QTRY_VERIFY(notice->isVisible());
+        QTRY_VERIFY(notice->mapToItem(scroll, {0, notice->height()}).y() <= scroll->height());
+        snapshot("phone-kit-notice");
+        click("applySettings");
+        QTRY_COMPARE(window->property("prefs").toMap().value("rounding").toInt(), 3);
+        window->resize(1360, 860);
+        QTRY_COMPARE(item("composer")->property("radius").toInt(), 17);
+        click("settings");
+        click("resetSettings");
+        click("applySettings");
+        QTRY_COMPARE(item("composer")->property("radius").toInt(), regularRadius);
+    }
+
+    /**
+     * Неполный цвет не должен попасть в профиль и нарушить отрисовку темы.
+     * После перезапуска масштаб сохраняется и подстраивается под высоту окна.
+     */
+    void styleProfile() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        {
+            QQmlApplicationEngine engine;
+            loadClient(engine, 0, "ru");
+            window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            QVERIFY(window && QTest::qWaitForWindowExposed(window));
+            QTRY_VERIFY(window->property("ready").toBool());
+            click("settings");
+            click("pref-customAccent");
+            QTest::keyClick(window, '#');
+            QTRY_VERIFY(!item("applySettings")->isEnabled());
+            click("section-uiKit");
+            click("fixAccent");
+            QTRY_VERIFY(item("pref-customAccent")->hasActiveFocus());
+            for (const char digit : QByteArray("91cdef")) {
+                QTest::keyClick(window, digit);
+            }
+            QTRY_VERIFY(item("applySettings")->isEnabled());
+            choose("pref-weight", Qt::Key_End);
+            choose("pref-motion", Qt::Key_Home);
+            choose("pref-rounding", Qt::Key_Up);
+            choose("pref-scale", Qt::Key_End);
+            QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
+            snapshot("kit-scale");
+            click("applySettings");
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        }
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto prefs = window->property("prefs").toMap();
+        QCOMPARE(prefs.value("rounding").toInt(), 1);
+        QCOMPARE(prefs.value("motion").toInt(), 0);
+        QCOMPARE(prefs.value("weight").toInt(), 2);
+        QCOMPARE(prefs.value("customAccent").toString(), "#91cdef");
+        QCOMPARE(prefs.value("scale").toInt(), 150);
+        const auto original = window->size();
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
+        window->resize(original.width(), 340);
+        QTRY_COMPARE(window->contentItem()->height(), 340);
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.0);
+        window->resize(original.width(), 425);
+        QTRY_COMPARE(window->contentItem()->height(), 425);
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.25);
+        window->resize(original);
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
+
+        click("settings");
+        click("tint-1");
+        QTRY_COMPARE(item("pref-customAccent")->property("text").toString(), "");
+        click("resetSettings");
+        click("applySettings");
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.0);
+    }
+
+    /**
      * Временный просмотр меняет размеры и палитру всех видимых частей окна.
      * После отмены возвращаются и скрытые пункты, и выбранный инструмент.
      */
@@ -572,9 +713,9 @@ private slots:
         window->resize(1360, 860);
         QTest::qWait(100);
         click("settings");
+        QTRY_VERIFY(item("pref-language") && item("pref-language")->width() > 150);
+        QTRY_VERIFY(item("pref-language")->mapToScene(QPointF()).x() < 1000);
         snapshot("settings");
-        QVERIFY(item("pref-language")->mapToScene(QPointF()).x() < 1000);
-        QVERIFY(item("pref-language")->width() > 150);
         choose("pref-density", Qt::Key_Up);
         click("section-messages");
         snapshot("settings-messages");
@@ -736,11 +877,34 @@ private slots:
     }
 
     /**
-     * Новый движок читает настройки с диска в изолированном профиле.
-     * Проверяются и язык, и параметр со второй независимой привязкой.
+     * Сохраняем язык, оформление и ширины обычными действиями в окне.
+     * После уничтожения первого движка новый читает тот же профиль с диска.
      */
     void reopen() {
         QTest::failOnWarning(QRegularExpression(".*"));
+        {
+            QQmlApplicationEngine engine;
+            loadClient(engine, 0, "ru");
+            window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            QVERIFY(window && QTest::qWaitForWindowExposed(window));
+            QTRY_VERIFY(window->property("ready").toBool());
+            QCOMPARE(window->property("language").toString(), "ru");
+
+            drag("listDivider", 38);
+            QTRY_COMPARE(window->property("listWidth").toInt(), 358);
+            click("rail-code");
+            QTRY_VERIFY(item("dockDivider") && item("dockDivider")->isVisible());
+            drag("dockDivider", -42);
+            QTRY_COMPARE(window->property("dockWidth").toInt(), 346);
+            click("dock-close");
+            click("settings");
+            choose("pref-language", Qt::Key_Down);
+            choose("pref-density", Qt::Key_Up);
+            choose("pref-theme", Qt::Key_Down);
+            click("applySettings");
+            QTRY_COMPARE(window->property("language").toString(), "en");
+        }
+
         QQmlApplicationEngine engine;
         loadClient(engine, 0, "ru");
         QCOMPARE(engine.rootObjects().size(), 1);

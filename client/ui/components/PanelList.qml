@@ -39,7 +39,7 @@ Rectangle {
     signal invoke(var row)
     signal reload()
 
-    color: dock && !nav.cover ? Skin.side : Skin.base
+    color: dock && !nav.cover ? Skin.colors.side : Skin.colors.base
 
     /**
      * Обновление читает только данные текущего экрана. Отложенная смена фильтра
@@ -114,34 +114,33 @@ Rectangle {
         }
     }
 
-    Rectangle {
+    Separator {
         visible: pane.dock
         width: parent.width
-        y: Skin.heading - 1
-        height: 1
-        color: Skin.line
+        y: Skin.sizes.heading - Skin.sizes.border
     }
     ColumnLayout {
         anchors.centerIn: parent
-        width: Math.min(840, parent.width - (parent.width > 600 ? 64 : 28))
+        width: Math.min(840, parent.width - (parent.width > Skin.limits.panel ? 64 : 28))
         height: parent.height - 12
-        spacing: 12
+        spacing: Skin.space.lg
         RowLayout {
-            Layout.preferredHeight: Skin.heading - 6
-            Layout.rightMargin: Math.max(0, pane.host.frameInset - (pane.width - parent.width) / 2 + 8)
-            spacing: 1
+            Layout.preferredHeight: Skin.sizes.heading - 6
+            Layout.rightMargin: Math.max(0, pane.host.frameInset
+                - (pane.width - parent.width) / 2 + Skin.space.md)
+            spacing: Skin.space.hairline
             Glyph {
                 visible: !pane.dock
                 name: pane.entry?.symbol || ""
-                ink: Skin.accent
-                Layout.rightMargin: 4
-                size: 20
+                ink: Skin.colors.accent
+                Layout.rightMargin: Skin.space.xs
+                size: Skin.sizes.iconTitle
             }
             Caption {
                 Layout.fillWidth: true
                 text: pane.entry?.title || ""
-                font.pixelSize: 18
-                font.weight: Font.DemiBold
+                font.pixelSize: Skin.text.panelTitle
+                font.weight: Skin.text.strong
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
             }
@@ -167,7 +166,7 @@ Rectangle {
             }
             DeskButton {
                 objectName: pane.prefix + "expand"
-                visible: pane.dock && !pane.nav.detached && pane.nav.desk.logicalWidth >= 1020
+                visible: pane.dock && !pane.nav.detached && pane.nav.desk.logicalWidth >= Skin.limits.dock
                 symbol: pane.nav.expanded ? "restore" : "maximize"
                 description: pane.nav.expanded ? pane.labels.restoreDock : pane.labels.expandDock
                 flatStyle: true
@@ -201,7 +200,7 @@ Rectangle {
             objectName: pane.prefix + "search"
             visible: pane.searchable
             Layout.fillWidth: true
-            Layout.topMargin: 5
+            Layout.topMargin: Skin.space.tool
             placeholderText: pane.searchLabel
             clearLabel: pane.labels.clear
         }
@@ -209,8 +208,8 @@ Rectangle {
             visible: !!pane.hint
             Layout.fillWidth: true
             text: pane.hint
-            font.pixelSize: 12
-            color: Skin.muted
+            font.pixelSize: Skin.text.caption
+            color: Skin.colors.muted
             wrapMode: Text.Wrap
             elide: Text.ElideNone
         }
@@ -220,19 +219,18 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            spacing: 4
+            spacing: Skin.space.xs
             model: pane.matches
             ScrollBar.vertical: ScrollBar {}
-            Caption {
+            StateMessage {
                 visible: !list.count
                 anchors.centerIn: parent
-                width: parent.width - 16
-                text: pane.busy ? pane.labels.loading : pane.problem ? pane.labels[pane.problem]
-                    || pane.labels.invalid : search.text ? pane.labels.noMatch
-                    : pane.emptyLabel
-                color: pane.problem ? Skin.warn : Skin.muted
-                horizontalAlignment: Text.AlignHCenter
-                wrapMode: Text.Wrap
+                width: parent.width - Skin.space.xl
+                labels: pane.labels
+                busy: pane.busy
+                failure: pane.problem
+                filtered: !!search.text
+                emptyText: pane.emptyLabel
             }
             delegate: Column {
                 id: group
@@ -243,18 +241,18 @@ Rectangle {
                 RowLayout {
                     visible: group.repo && (!group.index
                         || pane.matches[group.index - 1]?.project !== group.modelData.project)
-                    height: 38 + Skin.step * 4
+                    height: Skin.sizes.panelGroup
                     width: parent.width
-                    spacing: 8
+                    spacing: Skin.space.md
                     Avatar {
                         project: group.modelData.project || ""
                         title: group.modelData.detail || ""
-                        size: 21
+                        size: Skin.sizes.avatarGroup
                     }
                     Caption {
                         Layout.fillWidth: true
                         text: group.modelData.detail || ""
-                        font.weight: Font.DemiBold
+                        font.weight: Skin.text.strong
                     }
                 }
                 AbstractButton {
@@ -265,15 +263,15 @@ Rectangle {
                     readonly property string command: modelData.command || "copy"
                     property bool copied: false
                     width: group.width
-                    implicitHeight: Math.max(group.repo ? Skin.field : Skin.row,
+                    implicitHeight: Math.max(group.repo ? Skin.sizes.field : Skin.sizes.row,
                         contentItem.implicitHeight + verticalPadding * 2)
-                    horizontalPadding: 12
-                    verticalPadding: group.repo ? 6 : 9
+                    horizontalPadding: Skin.space.lg
+                    verticalPadding: group.repo ? Skin.space.sm : Skin.space.inlineGap
                     enabled: !modelData.disabled
                     Accessible.name: modelData.title + " · " + pane.labels[command]
                     ToolTip.visible: hovered && !!ToolTip.text
                     ToolTip.text: copied ? pane.labels.copied : pane.labels[command]
-                    ToolTip.delay: copied ? 0 : 350
+                    ToolTip.delay: copied ? 0 : Skin.motion.action
                     onClicked: {
                         if (command !== "copy") {
                             pane.invoke(modelData)
@@ -285,38 +283,37 @@ Rectangle {
                     }
                     Timer {
                         id: resetCopy
-                        interval: 1200
+                        interval: Skin.motion.copied
                         onTriggered: row.copied = false
                     }
-                    background: Rectangle {
-                        radius: 10
-                        color: row.current ? Skin.active
-                            : row.hovered || row.down ? Skin.hover : "transparent"
-                        border.color: row.visualFocus ? Skin.accent : "transparent"
+                    background: ActionSurface {
+                        control: row
+                        radius: Skin.radius.card
+                        selected: row.current
                     }
                     contentItem: RowLayout {
-                        spacing: 11
+                        spacing: Skin.space.itemInset
                         Glyph {
                             visible: group.repo
                             name: "folder"
-                            ink: row.current ? Skin.accent : Skin.muted
-                            size: 16
+                            ink: row.current ? Skin.colors.accent : Skin.colors.muted
+                            size: Skin.sizes.iconSmall
                         }
                         Avatar {
                             visible: pane.avatars
                             project: row.modelData.project || ""
                             title: row.modelData.title || ""
-                            size: 29
+                            size: Skin.sizes.avatarRow
                         }
                         ColumnLayout {
                             Layout.fillWidth: true
-                            spacing: 4
+                            spacing: Skin.space.xs
                             Caption {
                                 Layout.fillWidth: true
                                 text: row.modelData.title || pane.labels.unnamed
-                                font.pixelSize: group.repo ? 13 : 14
-                                color: row.current ? Skin.accent : Skin.ink
-                                font.weight: group.repo ? Font.Normal : Font.Medium
+                                font.pixelSize: group.repo ? Skin.text.body : Skin.text.label
+                                color: row.current ? Skin.colors.accent : Skin.colors.ink
+                                font.weight: group.repo ? Skin.text.regular : Skin.text.medium
                                 wrapMode: Text.Wrap
                                 elide: Text.ElideNone
                             }
@@ -324,7 +321,7 @@ Rectangle {
                                 Layout.fillWidth: true
                                 visible: !group.repo && !!text
                                 text: row.modelData.detail
-                                color: Skin.muted
+                                color: Skin.colors.muted
                                 wrapMode: Text.Wrap
                                 elide: Text.ElideNone
                             }
@@ -332,8 +329,9 @@ Rectangle {
                         Glyph {
                             name: row.command === "copy" ? row.copied ? "check" : "copy"
                                 : row.modelData.symbol || "spark"
-                            ink: row.copied ? Skin.ok : row.hovered ? Skin.accent : Skin.muted
-                            size: 16
+                            ink: row.copied ? Skin.colors.ok
+                                : row.hovered ? Skin.colors.accent : Skin.colors.muted
+                            size: Skin.sizes.iconSmall
                         }
                     }
                 }

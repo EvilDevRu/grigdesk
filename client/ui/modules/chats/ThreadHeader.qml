@@ -12,7 +12,7 @@ Item {
     required property var labels
     required property var chat
     required property bool searching
-    readonly property bool small: width < 565
+    readonly property bool small: width < Skin.limits.header
     readonly property bool editable: desk.session.editable
     readonly property string project: desk.projectTitle(chat.workdir?.projectId)
         + (chat.workdir?.repoKey ? " / " + chat.workdir.repoKey : "")
@@ -38,7 +38,7 @@ Item {
 
     RowLayout {
         anchors.fill: parent
-        spacing: header.small ? 1 : 5
+        spacing: header.small ? Skin.space.hairline : Skin.space.tool
         DeskButton {
             objectName: "back"
             visible: header.desk.compact
@@ -50,7 +50,7 @@ Item {
         ColumnLayout {
             Layout.fillWidth: header.small
             Layout.maximumWidth: header.small ? header.width : header.width * 0.48
-            spacing: 1
+            spacing: Skin.space.hairline
             AbstractButton {
                 id: title
                 objectName: "rename"
@@ -59,14 +59,14 @@ Item {
                 Accessible.name: header.labels.rename
                 ToolTip.visible: hovered
                 ToolTip.text: header.labels.rename
-                ToolTip.delay: 450
+                ToolTip.delay: Skin.motion.hint
                 enabled: header.desk.ready && !header.desk.session.busy
                 onClicked: header.desk.options("rename")
                 contentItem: Caption {
                     text: header.chat.title || header.labels.unnamed
-                    color: title.hovered || title.visualFocus ? Skin.accent : Skin.ink
-                    font.pixelSize: header.small ? 16 : 17
-                    font.weight: Font.DemiBold
+                    color: title.hovered || title.visualFocus ? Skin.colors.accent : Skin.colors.ink
+                    font.pixelSize: header.small ? Skin.text.compactTitle : Skin.text.title
+                    font.weight: Skin.text.strong
                 }
             }
             AbstractButton {
@@ -78,28 +78,27 @@ Item {
                 Accessible.name: header.labels.workspace + " · " + header.project
                 onClicked: header.desk.options("workspace")
                 contentItem: RowLayout {
-                    spacing: 5
+                    spacing: Skin.space.tool
                     Glyph {
                         name: "folder"
-                        size: 13
-                        ink: Skin.muted
+                        size: Skin.sizes.iconDetail
+                        ink: Skin.colors.muted
                     }
                     Caption {
                         Layout.fillWidth: true
-                        color: location.hovered || location.visualFocus ? Skin.accent : Skin.muted
+                        color: location.hovered || location.visualFocus
+                            ? Skin.colors.accent : Skin.colors.muted
                         text: header.project + (header.chat.taskId ? "  ·  #" + header.chat.taskId : "")
-                        font.pixelSize: 11
+                        font.pixelSize: Skin.text.meta
                     }
                 }
             }
         }
-        Rectangle {
+        Separator {
+            vertical: true
             visible: !header.small
-            Layout.leftMargin: 12
-            Layout.rightMargin: 5
-            implicitWidth: 1
-            implicitHeight: 16
-            color: Skin.line
+            Layout.leftMargin: Skin.space.lg
+            Layout.rightMargin: Skin.space.tool
         }
         DeskButton {
             visible: !header.small
@@ -122,7 +121,7 @@ Item {
             text: header.chat.taskId ? "#" + header.chat.taskId : header.labels.noTask
             description: header.labels.task
             symbol: "task"
-            font.pixelSize: 12
+            font.pixelSize: Skin.text.caption
             flatStyle: true
             enabled: header.editable
             onClicked: header.desk.options("workspace")
@@ -146,18 +145,14 @@ Item {
                 id: menu
                 width: 256
                 height: Math.min(items.implicitHeight + 12, header.desk.height / Skin.zoom - 24)
-                padding: 6
+                padding: Skin.space.sm
                 x: parent.width - width
                 y: parent.height + 5
-                margins: 6
+                margins: Skin.space.sm
                 modal: true
                 focus: true
-                Overlay.modal: Rectangle { color: "#44050912" }
-                background: Rectangle {
-                    color: Skin.side
-                    border.color: Skin.line
-                    radius: 12
-                }
+                Overlay.modal: Rectangle { color: Skin.colors.menuShade }
+                background: PopupSurface {}
                 contentItem: Flickable {
                     contentWidth: width
                     contentHeight: items.implicitHeight
@@ -167,7 +162,7 @@ Item {
                     ColumnLayout {
                         id: items
                         width: parent.width
-                        spacing: 2
+                        spacing: Skin.space.micro
                         Repeater {
                             model: ["rename", "options", "workspace", "context", "pin", "unread",
                                 "archive", "reload", "settings"]

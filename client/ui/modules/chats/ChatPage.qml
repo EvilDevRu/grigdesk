@@ -3,6 +3,8 @@ import QtQuick
 import QtQuick.Layouts
 import "../../components"
 import "../../state"
+import "../../services"
+import "../../theme"
 
 Item {
     id: area
@@ -27,7 +29,7 @@ Item {
 
     readonly property var prefs: profile.prefs
     readonly property string language: prefs.language
-    readonly property bool compact: workspaceWidth < 740
+    readonly property bool compact: workspaceWidth < Skin.limits.split
     readonly property bool localMode: port !== 0
     readonly property alias session: chatSession
     readonly property alias voice: dictation
@@ -120,24 +122,14 @@ Item {
         repeat: true
         onTriggered: {
             const now = new Date()
-            if (now.toDateString() !== area.today.toDateString()) {
+            if (!Format.sameDate(now, area.today)) {
                 area.today = now
             }
         }
     }
 
-    /**
-     * Дни определяются по местному календарю. В день перехода на летнее
-     * время предыдущая полночь может отстоять от сегодняшней не на 24 часа.
-     */
     function day(stamp) {
-        const date = new Date(stamp).toDateString()
-        if (date === today.toDateString()) {
-            return "today"
-        }
-        const previous = new Date(today)
-        previous.setDate(previous.getDate() - 1)
-        return date === previous.toDateString() ? "yesterday" : "earlier"
+        return Format.day(stamp, today)
     }
 
     /**

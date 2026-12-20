@@ -5,30 +5,34 @@ import "../theme"
 TextField {
     id: field
     required property string clearLabel
+    property real cornerRadius: Skin.radius.field
+    property bool invalid: false
     property bool searchIcon: true
 
-    implicitHeight: Skin.field
-    leftPadding: searchIcon ? 36 : 12
-    rightPadding: clearButton.visible ? clearButton.width + 3 : 12
+    signal cleared()
+
+    implicitHeight: Skin.sizes.field
+    leftPadding: searchIcon ? Skin.space.lg * 3 : Skin.space.lg
+    rightPadding: clearButton.visible ? clearButton.width + Skin.space.tiny : Skin.space.lg
     maximumLength: 256
     selectByMouse: true
-    color: Skin.ink
-    placeholderTextColor: Skin.muted
-    selectionColor: Skin.accent
-    selectedTextColor: Skin.onAccent
+    color: Skin.colors.ink
+    placeholderTextColor: Skin.colors.muted
+    selectionColor: Skin.colors.accent
+    selectedTextColor: Skin.colors.accentInk
     Accessible.name: placeholderText
-    background: Rectangle {
-        color: Skin.base
-        border.color: field.activeFocus ? Skin.accent : Skin.line
-        radius: 9
+    background: FieldSurface {
+        focused: field.activeFocus
+        invalid: field.invalid
+        radius: field.cornerRadius
     }
     Glyph {
         visible: field.searchIcon
         anchors.verticalCenter: parent.verticalCenter
-        x: 11
+        x: Skin.space.itemInset
         name: "search"
-        size: 16
-        ink: Skin.muted
+        size: Skin.sizes.iconSmall
+        ink: Skin.colors.muted
     }
     DeskButton {
         id: clearButton
@@ -39,7 +43,10 @@ TextField {
         description: field.clearLabel
         visible: field.text.length > 0
         flatStyle: true
-        onClicked: field.clear()
+        onClicked: {
+            field.clear()
+            field.cleared()
+        }
     }
     Keys.onEscapePressed: event => {
         if (!searchIcon) {

@@ -66,11 +66,11 @@ Sheet {
         property alias name: picker.objectName
         signal picked(string id)
         Layout.fillWidth: true
-        spacing: 5
+        spacing: Skin.space.tool
         Caption {
             text: picker.label
-            color: Skin.soft
-            font.pixelSize: 12
+            color: Skin.colors.soft
+            font.pixelSize: Skin.text.caption
         }
         Choice {
             id: picker
@@ -84,21 +84,21 @@ Sheet {
 
     component Hint: Caption {
         Layout.fillWidth: true
-        color: Skin.muted
+        color: Skin.colors.muted
         wrapMode: Text.Wrap
         elide: Text.ElideNone
-        lineHeight: 1.25
+        lineHeight: Skin.text.reading
     }
 
     contentItem: ColumnLayout {
-        spacing: 16
+        spacing: Skin.space.xl
         RowLayout {
             Layout.fillWidth: true
             Caption {
                 Layout.fillWidth: true
                 text: selection.creating ? pane.labels.newChat : pane.labels[pane.section] || ""
-                font.pixelSize: 20
-                font.weight: Font.DemiBold
+                font.pixelSize: Skin.text.pageTitle
+                font.weight: Skin.text.strong
             }
             DeskButton {
                 flatStyle: true
@@ -119,7 +119,7 @@ Sheet {
             ColumnLayout {
                 id: form
                 width: scroll.width - 6
-                spacing: 13
+                spacing: Skin.space.lg + Skin.space.hairline
                 Search {
                     id: titleField
                     objectName: "chatTitle"
@@ -137,7 +137,7 @@ Sheet {
                 ColumnLayout {
                     visible: selection.showAgent
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: Skin.space.lg
                     Select {
                         label: pane.labels.model
                         name: "model"
@@ -157,8 +157,8 @@ Sheet {
                     }
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: pane.width < 385 ? 1 : 2
-                        columnSpacing: 12
+                        columns: pane.width < Skin.limits.form ? 1 : 2
+                        columnSpacing: Skin.space.lg
                         Select {
                             visible: !!selection.agent?.efforts?.length
                             label: pane.labels.effort
@@ -195,7 +195,7 @@ Sheet {
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 12
+                    spacing: Skin.space.lg
                     visible: selection.showWorkspace
                     Select {
                         label: pane.labels.project
@@ -228,21 +228,14 @@ Sheet {
                 ColumnLayout {
                     visible: pane.section === "context"
                     Layout.fillWidth: true
-                    spacing: 16
+                    spacing: Skin.space.xl
                     Hint {
                         text: pane.desk.session.threshold ? pane.chat.model || "" : pane.labels.noUsage
                     }
-                    Rectangle {
+                    ProgressTrack {
                         Layout.fillWidth: true
-                        implicitHeight: 7
-                        radius: 4
-                        color: Skin.line
-                        Rectangle {
-                            height: parent.height
-                            width: parent.width * pane.desk.session.usage
-                            color: width >= parent.width * 0.8 ? Skin.warn : Skin.accent
-                            radius: 4
-                        }
+                        value: pane.desk.session.usage
+                        fill: pane.desk.session.nearLimit ? Skin.colors.warn : Skin.colors.accent
                     }
                     Repeater {
                         model: ["tokens","threshold","window","input","output"]
@@ -253,7 +246,7 @@ Sheet {
                             Layout.fillWidth: true
                             Caption {
                                 Layout.fillWidth: true
-                                color: Skin.soft
+                                color: Skin.colors.soft
                                 text: pane.labels[usageLine.modelData]
                             }
                             Caption {
@@ -284,7 +277,7 @@ Sheet {
                         Hint {
                             visible: !!pane.confirmation
                             text: pane.labels[pane.confirmation + "Hint"] || ""
-                            color: Skin.warn
+                            color: Skin.colors.warn
                         }
                     }
                 }

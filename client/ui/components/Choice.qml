@@ -8,6 +8,7 @@ ComboBox {
     required property string label
     required property var items
     required property string value
+    property real cornerRadius: Skin.radius.choice
     signal picked(string id)
 
     model: items || []
@@ -17,35 +18,33 @@ ComboBox {
     displayText: currentIndex < 0 ? (value || "—") : currentText
     onActivated: index => picked(model[index].id)
     Accessible.name: label
-    implicitHeight: Skin.field
-    implicitWidth: 188
-    leftPadding: 12
-    rightPadding: 32
+    implicitHeight: Skin.sizes.field
+    implicitWidth: Skin.sizes.choiceWidth
+    leftPadding: Skin.space.lg
+    rightPadding: Skin.space.gutter
     contentItem: Caption {
         text: box.displayText
-        color: box.enabled ? Skin.ink : Skin.muted
+        color: box.enabled ? Skin.colors.ink : Skin.colors.muted
     }
     indicator: Glyph {
         name: "arrow"
         anchors.right: parent.right
-        anchors.rightMargin: 9
+        anchors.rightMargin: Skin.space.inlineGap
         anchors.verticalCenter: parent.verticalCenter
     }
-    background: Rectangle {
-        color: box.hovered ? Skin.hover : Skin.base
-        radius: 8
-        border.color: box.visualFocus || box.popup.opened ? Skin.accent : Skin.line
+    background: FieldSurface {
+        highlighted: box.hovered
+        radius: box.cornerRadius
+        focused: box.visualFocus || box.popup.opened
     }
     popup: Popup {
-        y: box.height + 4
+        y: box.height + Skin.space.xs
         width: box.width
-        implicitHeight: Math.min(contentItem.implicitHeight + 10, 260)
-        padding: 5
-        margins: 8
-        background: Rectangle {
-            color: Skin.side
-            border.color: Skin.line
-            radius: 9
+        implicitHeight: Math.min(contentItem.implicitHeight + padding * 2, Skin.sizes.choicePopupMaxHeight)
+        padding: Skin.space.tool
+        margins: Skin.space.md
+        background: PopupSurface {
+            radius: Skin.radius.menu
         }
         contentItem: ListView {
             clip: true
@@ -59,15 +58,16 @@ ComboBox {
         id: entry
         required property int index
         required property var modelData
-        width: box.width - 10
+        width: box.width - box.popup.padding * 2
         height: box.height
         contentItem: Caption {
             text: entry.modelData.label
-            color: entry.index === box.currentIndex ? Skin.accent : Skin.ink
+            color: entry.index === box.currentIndex ? Skin.colors.accent : Skin.colors.ink
         }
-        background: Rectangle {
-            color: entry.hovered || entry.index === box.highlightedIndex ? Skin.hover : "transparent"
-            radius: 6
+        background: ActionSurface {
+            control: entry
+            highlighted: entry.hovered || entry.index === box.highlightedIndex
+            radius: Skin.radius.menuItem
         }
     }
 }

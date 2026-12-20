@@ -9,21 +9,21 @@ Item {
     signal resizeTo(int value)
     signal finished()
     signal restore()
-    implicitWidth: 1
+    implicitWidth: Skin.sizes.border
     z: 2
 
     Rectangle {
         anchors.centerIn: parent
-        width: drag.containsMouse || drag.pressed ? 3 : 1
+        width: drag.containsMouse || drag.pressed ? Skin.sizes.mark : Skin.sizes.border
         height: parent.height
-        color: width > 1 ? Skin.accent : Skin.line
+        color: width > Skin.sizes.border ? Skin.colors.accent : Skin.colors.line
     }
     MouseArea {
         id: drag
         property int initial: 0
         property real origin: 0
         anchors.centerIn: parent
-        width: Skin.touch ? 14 : 8
+        width: Skin.sizes.grab
         height: parent.height
         hoverEnabled: true
         preventStealing: true

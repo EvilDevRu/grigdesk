@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 # Меняется только номер технической сборки отдельного Qt-клиента.
-set(GRIGDESK_QT_BUILD 3)
+set(GRIGDESK_QT_BUILD 5)
 project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
@@ -39,7 +39,7 @@ add_custom_target(go_core DEPENDS "${core}")
 
 set(catalogs ../shared/i18n/assets/locales)
 file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS ui/*.qml)
-list(APPEND qml_files ui/theme/qmldir)
+list(APPEND qml_files ui/theme/qmldir ui/services/qmldir)
 
 function(add_client name entry)
     qt_add_executable(${name} ${entry} bridge.cpp bridge.h)

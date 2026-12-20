@@ -1,10 +1,12 @@
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import "../services"
 import "../theme"
 
 Button {
-    id: control
+    id: button
+    property real cornerRadius: Skin.radius.button
     property bool selected: false
     property bool primary: false
     property bool flatStyle: false
@@ -12,35 +14,35 @@ Button {
     property bool tabStyle: false
     property bool alignLeft: false
     property string symbol: ""
-    property int iconSize: 17
+    property int iconSize: Skin.sizes.iconButton
     property string description: text
-    property color ink: primary ? Skin.onAccent : selected ? Skin.accent
-        : hovered ? Skin.ink : flatStyle ? Skin.muted : Skin.soft
+    property color ink: primary ? Skin.colors.accentInk : selected ? Skin.colors.accent
+        : hovered ? Skin.colors.ink : flatStyle ? Skin.colors.muted : Skin.colors.soft
 
-    implicitHeight: Skin.button
+    implicitHeight: Skin.sizes.button
     implicitWidth: text ? contentItem.implicitWidth + leftPadding + rightPadding : implicitHeight
-    leftPadding: text ? (flatStyle ? 7 : 12) : 0
+    leftPadding: text ? (flatStyle ? Skin.space.compact : Skin.space.lg) : 0
     rightPadding: leftPadding
-    opacity: enabled ? 1 : primary ? 0.58 : 0.48
+    opacity: enabled ? 1 : primary ? Skin.sizes.disabledPrimary : Skin.sizes.disabled
     Accessible.name: description
     ToolTip.visible: hovered && description !== text && !!description
-    ToolTip.text: description.replace(/&/g, "&amp;").replace(/</g, "&lt;")
-    ToolTip.delay: 450
+    ToolTip.text: Format.tooltip(description)
+    ToolTip.delay: Skin.motion.hint
 
-    background: Rectangle {
-        color: control.primary ? Skin.accent : control.selected && !control.tabStyle ? Skin.active
-            : control.down || control.hovered ? Skin.hover : control.flatStyle ? "transparent" : Skin.panel
-        border.width: control.visualFocus ? 1 : 0
-        border.color: Skin.accent
-        radius: 9
+    background: ActionSurface {
+        control: button
+        primary: button.primary
+        selected: button.selected && !button.tabStyle
+        idle: button.flatStyle ? "transparent" : Skin.colors.panel
+        radius: button.cornerRadius
         Rectangle {
-            visible: control.tabStyle && control.selected
+            visible: button.tabStyle && button.selected
             anchors.bottom: parent.bottom
-            x: 5
-            width: parent.width - 10
-            height: 2
-            color: Skin.accent
-            radius: 1
+            x: Skin.space.tool
+            width: parent.width - x * 2
+            height: Skin.sizes.emphasis
+            color: Skin.colors.accent
+            radius: Skin.radius.underline
         }
     }
     contentItem: Item {
@@ -49,29 +51,29 @@ Button {
         RowLayout {
             id: content
             anchors.verticalCenter: parent.verticalCenter
-            x: control.alignLeft ? 0 : (parent.width - width) / 2
+            x: button.alignLeft ? 0 : (parent.width - width) / 2
             width: Math.min(implicitWidth, parent.width)
-            spacing: 6
+            spacing: Skin.space.sm
             Glyph {
-                visible: !!control.symbol
-                name: control.symbol
-                size: control.iconSize
-                ink: control.ink
+                visible: !!button.symbol
+                name: button.symbol
+                size: button.iconSize
+                ink: button.ink
             }
             Caption {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                visible: !!control.text
-                text: control.text
-                font.pixelSize: control.font.pixelSize
-                font.weight: control.tabStyle && control.selected ? Font.DemiBold : Font.Normal
-                color: control.ink
+                visible: !!button.text
+                text: button.text
+                font.pixelSize: button.font.pixelSize
+                font.weight: button.tabStyle && button.selected ? Skin.text.strong : Skin.text.regular
+                color: button.ink
             }
             Glyph {
-                visible: control.dropdown
+                visible: button.dropdown
                 name: "arrow"
-                size: 12
-                ink: control.ink
+                size: Skin.sizes.iconArrow
+                ink: button.ink
             }
         }
     }

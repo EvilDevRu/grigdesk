@@ -244,11 +244,27 @@ loaded messages. Open the ⋯ menu for chat actions. The paperclip attaches up t
 of 16 MiB each. On Linux the microphone uses the system `parec` utility and transcription
 on the server. Click again to stop recording and review the draft before sending.
 
-Open settings with the gear or the ⋯ menu in a chat. Choose the theme, accent, density
-and scale under Appearance. Use Messages to set the font size, conversation width,
+Open settings with the gear or the ⋯ menu in a chat. Under Appearance, choose a theme,
+density, corner radius, font and font weight. You can speed up animations or turn them off.
+Interface scale ranges from 80% to 150%. Narrow or short windows limit zoom to keep
+controls accessible. Your selected scale stays saved and returns when the window has enough room.
+
+Corners are slightly rounded by default. Under Corner radius, choose Square, Subtle,
+Regular or Large. To match the Regular setting from version 0.3.4, choose Large.
+
+Choose one of five accent colors or enter a custom color as `#RRGGBB`.
+The app adjusts low-contrast colors for the current theme and keeps the original value.
+Clear the field or select a swatch to return to the palette.
+
+Open UI Kit to try the theme, corner radius, density and accent on actual controls.
+On a phone, choose UI Kit from the list below the settings search field. The sample
+buttons, notification, loading and error states only affect this page. Appearance changes
+preview throughout the window. Select Apply to save them on this device. Close settings
+with the × button or press Esc to discard your changes.
+
+Use Messages to set the font size, conversation width,
 model labels, previews and send shortcut. Under Side menus, select a side, use the arrows
-to reorder buttons and the check marks to hide them. Appearance changes show immediately.
-Select Apply to save or close settings with the × button to discard the preview.
+to reorder buttons and the check marks to hide them.
 
 On Linux, the window controls are part of the top bar. Drag an empty area of the bar
 to move the window or double-click it to maximize or restore the window.

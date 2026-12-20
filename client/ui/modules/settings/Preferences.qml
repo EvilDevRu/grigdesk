@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 import "../../shell"
 
@@ -18,29 +19,33 @@ Sheet {
     readonly property bool switching: desk.canSwitch && nextPort !== desk.port
     readonly property bool blocked: desk.switchingBlocked
     readonly property var sections: [
-        "appearance", "messages", "sidebars", "agents", "connection", "shortcuts"
+        "appearance", "messages", "sidebars", "agents", "connection", "shortcuts", "uiKit"
     ]
-    readonly property var icons: ["theme", "chat", "panel", "spark", "server", "keyboard"]
+    readonly property var icons: ["theme", "chat", "panel", "spark", "server", "keyboard", "showcase"]
     readonly property var fields: ({
         appearance: ["language", "theme", "dark", "light", "oled", "accent", "density", "scale"]
+            .concat(["customAccent", "rounding", "typeface", "weight", "motion"], Skin.options.corners)
             .concat(Qt.platform.os === "linux" ? ["systemFrame"] : []),
+        uiKit: ["kitTitle", "kitActions", "kitStates", "kitProgress"],
         messages: ["fontSize", "markdown", "time", "sendKey", "readingWidth", "preview", "modelInList"],
         sidebars: ["leftSide", "rightSide", "projectRail"],
         agents: ["model", "mode", "effort", "speed", "preferredModel"],
         connection: ["version", "technicalBuild", "local", "demo", "serverPort"],
-        shortcuts: ["newChat", "find", "settings", "newLine", "navKeys", "navShortcuts", "focusMode"]
+        shortcuts: Commands.entries.concat(Commands.tools)
     })
     readonly property var matches: sections.filter(key => [key].concat(fields[key]).some(
         item => labels[item].toLowerCase().includes(search.text.trim().toLowerCase())))
     readonly property string current: matches.includes(section) ? section : matches[0] || ""
 
+    readonly property bool validColor: !draft.customAccent || Skin.options.validAccent(draft.customAccent)
+    readonly property bool pagePicker: narrow || height <= Skin.limits.shortSheet
     objectName: "preferences"
-    targetWidth: 830
-    targetHeight: 642
+    targetWidth: 940
+    targetHeight: 808
 
     /**
      * Каждое открытие начинает новую сессию правки. Переходы между разделами
-     * сохраняют общий черновик, отмена не меняет живое окно.
+     * сохраняют общий черновик, отмена сразу восстанавливает прежнее оформление.
      */
     function show(targetPage) {
         section = targetPage
@@ -51,71 +56,45 @@ Sheet {
         open()
     }
 
+    /**
+     * Обновляем черновик целиком, чтобы все окна увидели одну версию.
+     * Выбор готового акцента одновременно снимает пользовательский цвет.
+     */
     function change(key, value) {
         const next = Object.assign({}, draft)
         next[key] = value
+        if (key === "tint") {
+            next.customAccent = ""
+        }
         draft = next
     }
 
-    component Line: Rectangle {
-        id: line
-        required property string label
-        property alias control: field.data
-        Layout.fillWidth: true
-        implicitHeight: pane.narrow ? 53 : 55 + Skin.step * 4
-        color: "transparent"
-        RowLayout {
-            anchors.fill: parent
-            Caption {
-                Layout.fillWidth: true
-                text: line.label
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-            }
-            RowLayout {
-                id: field
-                Layout.maximumWidth: pane.narrow ? 145 : 218
-                Layout.preferredWidth: pane.narrow ? 139 : 196
-            }
-        }
-        Rectangle {
-            anchors.bottom: parent.bottom
-            width: parent.width
-            height: 1
-            color: Skin.line
-        }
+    component Line: FormLine {
+        narrow: pane.narrow
     }
 
     component ToggleLine: Line {
         id: row
         required property string key
-        control: AbstractButton {
-            id: toggle
+        control: DeskToggle {
             objectName: "pref-" + row.key
             Layout.alignment: Qt.AlignRight
-            implicitWidth: 48
-            implicitHeight: 42
-            Accessible.name: row.label
-            Accessible.role: Accessible.CheckBox
+            label: row.label
             checked: !!pane.draft[row.key]
             onClicked: pane.change(row.key, !pane.draft[row.key])
-            background: Item {}
-            Rectangle {
-                anchors.centerIn: parent
-                height: 24
-                width: 44
-                radius: 12
-                color: toggle.checked ? Skin.accent : Skin.line
-                border.color: toggle.visualFocus ? Skin.ink : "transparent"
-                Rectangle {
-                    width: 18
-                    height: width
-                    radius: 9
-                    y: 3
-                    x: toggle.checked ? 23 : 3
-                    color: toggle.checked ? Skin.onAccent : Skin.muted
-                }
-            }
+        }
+    }
+
+    component StyleLine: Line {
+        id: row
+        required property string key
+        label: pane.labels[key]
+        control: StyleChoice {
+            objectName: "pref-" + row.key
+            key: row.key
+            draft: pane.draft
+            labels: pane.labels
+            onChange: (field, next) => pane.change(field, next)
         }
     }
 
@@ -128,8 +107,10 @@ Sheet {
             objectName: "pref-" + row.key
             label: row.label
             Layout.fillWidth: true
-            Layout.preferredWidth: pane.narrow ? 139 : 196
-            items: row.choices.map((v, i) => ({id:String(i), label:v}))
+            items: row.choices.map((v, i) => ({
+                id: String(i),
+                label: v
+            }))
             value: String(row.values.indexOf(pane.draft[row.key]))
             onPicked: id => pane.change(row.key, row.values[Number(id)])
         }
@@ -137,21 +118,21 @@ Sheet {
 
     component Hint: Caption {
         Layout.fillWidth: true
-        color: Skin.muted
+        color: Skin.colors.muted
         wrapMode: Text.Wrap
         elide: Text.ElideNone
-        lineHeight: 1.24
+        lineHeight: Skin.text.reading
     }
 
     contentItem: ColumnLayout {
-        spacing: pane.narrow ? 8 : 14
+        spacing: pane.narrow ? Skin.space.md : Skin.space.panel
         RowLayout {
             Layout.fillWidth: true
             Caption {
                 Layout.fillWidth: true
                 text: pane.labels.settings
-                font.pixelSize: 21
-                font.weight: Font.DemiBold
+                font.pixelSize: Skin.text.dialogTitle
+                font.weight: Skin.text.strong
             }
             DeskButton {
                 objectName: "cancelSettings"
@@ -170,7 +151,7 @@ Sheet {
         }
         Choice {
             objectName: "settingsSection"
-            visible: (pane.narrow || pane.height <= 520) && !!pane.current
+            visible: pane.pagePicker && !!pane.current
             Layout.fillWidth: true
             label: pane.labels.settings
             items: pane.matches.map(key => ({id:key, label:pane.labels[key]}))
@@ -180,13 +161,13 @@ Sheet {
         RowLayout {
             Layout.fillHeight: true
             Layout.fillWidth: true
-            spacing: 20
+            spacing: Skin.space.xxl
             ColumnLayout {
-                visible: !pane.narrow && pane.height > 520
+                visible: !pane.pagePicker
                 Layout.preferredWidth: 184
                 Layout.maximumWidth: 184
                 Layout.alignment: Qt.AlignTop
-                spacing: 6
+                spacing: Skin.space.sm
                 Repeater {
                     model: pane.matches
                     AbstractButton {
@@ -194,39 +175,38 @@ Sheet {
                         required property string modelData
                         objectName: "section-" + modelData
                         Layout.fillWidth: true
-                        implicitHeight: 42
+                        implicitHeight: Skin.sizes.navigation
                         Accessible.name: pane.labels[modelData]
                         onClicked: pane.section = modelData
-                        background: Rectangle {
-                            color: pane.current === nav.modelData ? Skin.active
-                                : nav.hovered ? Skin.hover : "transparent"
-                            radius: 9
+                        background: ActionSurface {
+                            control: nav
+                            selected: pane.current === nav.modelData
                         }
                         contentItem: RowLayout {
-                            spacing: 10
+                            spacing: Skin.space.row
                             Glyph {
-                                Layout.leftMargin: 12
-                                ink: nav.modelData === pane.current ? Skin.accent : Skin.soft
+                                Layout.leftMargin: Skin.space.lg
+                                ink: nav.modelData === pane.current ? Skin.colors.accent : Skin.colors.soft
                                 name: pane.icons[pane.sections.indexOf(nav.modelData)]
                             }
                             Caption {
                                 Layout.fillWidth: true
-                                color: nav.modelData === pane.current ? Skin.accent : Skin.soft
+                                color: nav.modelData === pane.current ? Skin.colors.accent : Skin.colors.soft
                                 text: pane.labels[nav.modelData]
-                                font.weight: Font.Medium
+                                font.weight: Skin.text.medium
                             }
                         }
                     }
                 }
             }
-            Rectangle {
-                visible: !pane.narrow && pane.height > 520
+            Separator {
+                vertical: true
+                visible: !pane.pagePicker
                 Layout.fillHeight: true
-                implicitWidth: 1
-                color: Skin.line
             }
             Flickable {
                 id: scroller
+                objectName: "settingsScroll"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 contentWidth: width
@@ -234,6 +214,22 @@ Sheet {
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
+                /**
+                 * После смены раздела или появления уведомления ждём пересчёта
+                 * высоты формы. Видимый элемент не должен сдвигать страницу.
+                 */
+                function reveal(element) {
+                    if (!element || !element.visible) {
+                        return
+                    }
+                    element.parent.ensurePolished()
+                    form.ensurePolished()
+                    const top = element.mapToItem(form, 0, 0).y
+                    const below = top + element.height + Skin.space.sm - height
+                    const target = Math.min(top, Math.max(contentY, below))
+                    contentY = Math.max(0, Math.min(target, contentHeight - height))
+                }
+
                 Connections {
                     target: pane
                     function onCurrentChanged() {
@@ -242,13 +238,13 @@ Sheet {
                 }
                 ColumnLayout {
                     id: form
-                    width: Math.max(0, scroller.width - 8)
-                    spacing: 5
+                    width: Math.max(0, scroller.width - Skin.space.md)
+                    spacing: Skin.space.tool
                     Caption {
                         Layout.fillWidth: true
                         text: pane.labels[pane.current] || pane.labels.noMatch
-                        font.pixelSize: 17
-                        font.weight: Font.DemiBold
+                        font.pixelSize: Skin.text.title
+                        font.weight: Skin.text.strong
                         visible: !pane.narrow || !pane.current
                     }
                     Hint {
@@ -266,70 +262,66 @@ Sheet {
                             choices: ["Русский","English"]
                             values: ["ru","en"]
                         }
-                        SettingChoice {
-                            key: "theme"
-                            label: pane.labels.theme
-                            choices: [pane.labels.dark, pane.labels.light, pane.labels.followSystem,
-                                pane.labels.oled]
-                        }
+                        StyleLine { key: "theme" }
                         Line {
                             label: pane.labels.accent
-                            control: RowLayout {
-                                spacing: 3
-                                Repeater {
-                                    model: ["lavender", "blue", "green", "accentAmber", "accentPink"]
-                                    AbstractButton {
-                                        id: swatch
-                                        required property int index
-                                        required property string modelData
-                                        objectName: "tint-" + index
-                                        Layout.fillWidth: true
-                                        implicitWidth: pane.narrow ? 25 : 36
-                                        implicitHeight: 40
-                                        Accessible.name: pane.labels[modelData]
-                                        Accessible.checked: pane.draft.tint === index
-                                        ToolTip.visible: hovered
-                                        ToolTip.text: pane.labels[modelData]
-                                        onClicked: pane.change("tint", index)
-                                        Rectangle {
-                                            anchors.centerIn: parent
-                                            width: pane.narrow ? 23 : 27
-                                            height: width
-                                            color: Skin.accents[swatch.index]
-                                            border.color: swatch.visualFocus ? Skin.ink : color
-                                            radius: width / 2
-                                            Glyph {
-                                                anchors.centerIn: parent
-                                                name: "check"
-                                                visible: swatch.index === pane.draft.tint
-                                                ink: Skin.onAccent
-                                            }
-                                        }
-                                    }
-                                }
+                            control: AccentPicker {
+                                Layout.fillWidth: true
+                                draft: pane.draft
+                                labels: pane.labels
+                                onPick: index => pane.change("tint", index)
                             }
                         }
-                        SettingChoice {
-                            key: "density"
-                            label: pane.labels.density
-                            choices: [pane.labels.tight, pane.labels.normal, pane.labels.relaxed]
+                        Line {
+                            label: pane.labels.customAccent
+                            control: Search {
+                                id: accent
+                                objectName: "pref-customAccent"
+                                Layout.fillWidth: true
+                                placeholderText: "#RRGGBB"
+                                Accessible.name: pane.labels.customAccent
+                                searchIcon: false
+                                maximumLength: 7
+                                clearLabel: pane.labels.clear
+                                invalid: !pane.validColor
+                                text: pane.draft.customAccent
+                                onTextEdited: pane.change("customAccent", text)
+                                onCleared: pane.change("customAccent", "")
+                            }
                         }
-                        SettingChoice {
-                            key: "scale"
-                            label: pane.labels.scale
-                            choices: values.map(n => n + "%")
-                            values: [90, 100, 110, 125]
+                        Hint {
+                            visible: !pane.validColor
+                            text: pane.labels.accentError
+                            color: Skin.colors.warn
                         }
+                        StyleLine { key: "density" }
+                        StyleLine { key: "rounding" }
+                        StyleLine { key: "scale" }
+                        StyleLine { key: "typeface" }
+                        StyleLine { key: "weight" }
+                        StyleLine { key: "motion" }
                         ToggleLine {
                             visible: Qt.platform.os === "linux"
                             key: "systemFrame"
                             label: pane.labels.systemFrame
                         }
                     }
+                    Loader {
+                        active: pane.current === "uiKit"
+                        visible: active
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        sourceComponent: UiKit {
+                            labels: pane.labels
+                            draft: pane.draft
+                            onChange: (key, value) => pane.change(key, value)
+                            onReveal: element => Qt.callLater(scroller.reveal, element)
+                        }
+                    }
                     ColumnLayout {
                         visible: pane.current === "sidebars"
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: Skin.space.md
                         Hint { text: pane.labels.sideHint }
                         ToggleLine {
                             key: "rail"
@@ -348,11 +340,11 @@ Sheet {
                         spacing: 0
                         Rectangle {
                             Layout.fillWidth: true
-                            Layout.topMargin: 5
-                            Layout.bottomMargin: 6
+                            Layout.topMargin: Skin.space.tool
+                            Layout.bottomMargin: Skin.space.sm
                             implicitHeight: sample.implicitHeight + 20
-                            radius: 11
-                            color: Skin.bubble
+                            radius: Skin.radius.notice
+                            color: Skin.colors.bubble
                             RowLayout {
                                 id: sample
                                 anchors.centerIn: parent
@@ -367,8 +359,8 @@ Sheet {
                                 Caption {
                                     visible: pane.draft.time
                                     text: "12:30"
-                                    font.pixelSize: 11
-                                    color: Skin.soft
+                                    font.pixelSize: Skin.text.meta
+                                    color: Skin.colors.soft
                                 }
                             }
                         }
@@ -387,7 +379,7 @@ Sheet {
                         SettingChoice {
                             key: "ctrl"
                             label: pane.labels.sendKey
-                            choices: ["Enter","Ctrl + Enter"]
+                            choices: values.map(ctrl => Commands.send(ctrl))
                             values: [false, true]
                         }
                         ToggleLine {
@@ -411,9 +403,9 @@ Sheet {
                     ColumnLayout {
                         visible: pane.current === "agents"
                         Layout.fillWidth: true
-                        spacing: 12
+                        spacing: Skin.space.lg
                         Hint {
-                            font.pixelSize: 13
+                            font.pixelSize: Skin.text.body
                             text: pane.desk.catalog.error ? pane.labels[pane.desk.catalog.error]
                                 : !pane.desk.catalog.models.length ? pane.labels.noModel
                                 : pane.labels.agentHint
@@ -442,7 +434,7 @@ Sheet {
                                 control: Caption {
                                     text: provider.modelData.context
                                         ? provider.modelData.context.toLocaleString() : "—"
-                                    color: Skin.ok
+                                    color: Skin.colors.ok
                                 }
                             }
                         }
@@ -450,7 +442,7 @@ Sheet {
                     ColumnLayout {
                         visible: pane.current === "connection"
                         Layout.fillWidth: true
-                        spacing: 12
+                        spacing: Skin.space.lg
                         Line {
                             label: pane.labels.technicalBuild
                             control: Caption {
@@ -462,7 +454,7 @@ Sheet {
                             label: pane.labels.connection
                             control: Caption {
                                 text: pane.desk.localMode ? "127.0.0.1:" + pane.desk.port : pane.labels.demo
-                                color: Skin.ok
+                                color: Skin.colors.ok
                             }
                         }
                         Line {
@@ -470,7 +462,7 @@ Sheet {
                             label: pane.labels.source
                             control: Choice {
                                 objectName: "source"
-                                Layout.preferredWidth: pane.narrow ? 139 : 196
+                                Layout.fillWidth: true
                                 label: pane.labels.source
                                 value: pane.local ? "local" : "demo"
                                 items: ["demo","local"].map(k => ({id:k, label:pane.labels[k]}))
@@ -483,7 +475,7 @@ Sheet {
                             control: Search {
                                 id: portField
                                 objectName: "portField"
-                                Layout.preferredWidth: pane.narrow ? 139 : 196
+                                Layout.fillWidth: true
                                 searchIcon: false
                                 maximumLength: 5
                                 inputMethodHints: Qt.ImhDigitsOnly
@@ -512,25 +504,22 @@ Sheet {
                         Layout.fillWidth: true
                         visible: pane.current === "shortcuts"
                         Repeater {
-                            model: ["newChat", "find", "settings", "newLine", "send", "navKeys", "focusMode"]
+                            model: Commands.entries
                             Line {
                                 id: hotkey
                                 required property string modelData
-                                required property int index
                                 label: pane.labels[modelData]
                                 control: Caption {
-                                    text: ["Ctrl + N","Ctrl + F","Ctrl + ,","Shift + Enter",
-                                        pane.draft.ctrl ? "Ctrl + Enter" : "Enter",
-                                        pane.labels.panelKeys, "Ctrl + Shift + F"][hotkey.index]
-                                    color: Skin.accent
+                                    text: Commands.display(hotkey.modelData, pane.draft.ctrl)
+                                    color: Skin.colors.accent
                                 }
                             }
                         }
                         Caption {
                             Layout.fillWidth: true
-                            color: Skin.muted
+                            color: Skin.colors.muted
                             wrapMode: Text.Wrap
-                            text: pane.labels.navShortcuts
+                            text: Commands.toolList(pane.labels)
                         }
                     }
                 }
@@ -540,6 +529,7 @@ Sheet {
             Layout.fillWidth: true
             DeskButton {
                 objectName: "resetSettings"
+                visible: !pane.narrow || pane.validColor
                 flatStyle: true
                 text: pane.labels.reset
                 onClicked: {
@@ -550,14 +540,27 @@ Sheet {
             }
             Item { Layout.fillWidth: true }
             DeskButton {
+                objectName: "fixAccent"
+                visible: !pane.validColor
+                flatStyle: true
+                ink: Skin.colors.warn
+                text: pane.labels.fixAccent
+                onClicked: {
+                    search.clear()
+                    pane.section = "appearance"
+                    Qt.callLater(scroller.reveal, accent)
+                    accent.forceActiveFocus()
+                }
+            }
+            DeskButton {
                 visible: !pane.narrow
                 text: pane.labels.cancel
                 onClicked: pane.close()
             }
             DeskButton {
                 objectName: "applySettings"
-                enabled: !pane.switching || (!pane.blocked && (!pane.local
-                    || (portField.acceptableInput && pane.nextPort > 0 && pane.nextPort <= 65535)))
+                enabled: pane.validColor && (!pane.switching || (!pane.blocked && (!pane.local
+                    || (portField.acceptableInput && pane.nextPort > 0 && pane.nextPort <= 65535))))
                 text: pane.labels.apply
                 primary: true
                 onClicked: {

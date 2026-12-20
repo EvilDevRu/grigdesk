@@ -10,29 +10,28 @@ AbstractButton {
     required property bool brief
     readonly property string usage: desk.session.threshold
         ? (desk.selected?.contextIsEstimate ? "≈" : "") + Math.round(desk.session.usage * 100) + "%" : "—"
-    readonly property color tone: desk.session.usage >= 0.8 ? Skin.warn : Skin.ok
+    readonly property color tone: desk.session.nearLimit ? Skin.colors.warn : Skin.colors.ok
     objectName: "context"
-    implicitHeight: Skin.button
-    horizontalPadding: brief ? 4 : 8
+    implicitHeight: Skin.sizes.button
+    horizontalPadding: brief ? Skin.space.xs : Skin.space.md
     Accessible.name: desk.labels.context + " " + usage
     ToolTip.text: Accessible.name
     ToolTip.visible: hovered
-    ToolTip.delay: 450
+    ToolTip.delay: Skin.motion.hint
     onClicked: desk.options("context")
-    background: Rectangle {
-        color: button.hovered || button.down ? Skin.hover : "transparent"
-        border.color: button.visualFocus ? Skin.accent : "transparent"
-        radius: 8
+    background: ActionSurface {
+        control: button
+        radius: Skin.radius.choice
     }
     contentItem: RowLayout {
-        spacing: 5
+        spacing: Skin.space.tool
         Canvas {
             id: meter
             readonly property real fraction: button.desk.session.usage
-            readonly property color track: Skin.line
+            readonly property color track: Skin.colors.line
             readonly property color stroke: button.tone
-            implicitWidth: 18
-            implicitHeight: 18
+            implicitWidth: Skin.sizes.icon
+            implicitHeight: Skin.sizes.icon
             onFractionChanged: requestPaint()
             onTrackChanged: requestPaint()
             onStrokeChanged: requestPaint()
@@ -53,9 +52,9 @@ AbstractButton {
             }
         }
         Caption {
-            font.pixelSize: 12
+            font.pixelSize: Skin.text.caption
             text: (button.brief ? "" : button.desk.labels.context + " ") + button.usage
-            color: button.desk.session.usage >= 0.8 ? Skin.warn : Skin.muted
+            color: button.desk.session.nearLimit ? Skin.colors.warn : Skin.colors.muted
         }
     }
 }

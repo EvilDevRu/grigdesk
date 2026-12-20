@@ -4,6 +4,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 Rectangle {
@@ -15,7 +16,7 @@ Rectangle {
     property string filter: ""
     property string project: ""
     property bool filtersOpen: false
-    color: Skin.side
+    color: Skin.colors.side
 
     /**
      * Поиск и фильтры выполняются сервером для всей выборки. При новом запросе
@@ -58,7 +59,7 @@ Rectangle {
     Component.onCompleted: reload()
     Timer {
         id: delay
-        interval: 260
+        interval: Skin.motion.search
         onTriggered: sidebar.reload()
     }
 
@@ -68,51 +69,50 @@ Rectangle {
 
         Rectangle {
             visible: sidebar.desk.rail
-            color: Skin.rail
+            color: Skin.colors.rail
             Layout.fillHeight: true
             implicitWidth: sidebar.desk.railWidth
             ColumnLayout {
                 anchors.fill: parent
-                anchors.margins: 8
-                spacing: 10
+                anchors.margins: Skin.space.md
+                spacing: Skin.space.row
                 DeskButton {
                     symbol: "allProjects"
                     description: sidebar.labels.allProjects
                     selected: !sidebar.project
                     flatStyle: true
-                    implicitHeight: 34
+                    implicitHeight: Skin.sizes.button
                     Layout.fillWidth: true
                     onClicked: {
                         sidebar.project = ""
                         sidebar.reload()
                     }
                 }
-                Rectangle {
+                Separator {
                     Layout.fillWidth: true
-                    implicitHeight: 1
-                    color: Skin.line
                 }
                 ListView {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    spacing: 8
+                    spacing: Skin.space.md
                     clip: true
                     model: sidebar.desk.catalog.projects
                     delegate: AbstractButton {
                         id: projectBtn
                         required property var modelData
-                        width: 34
-                        height: Skin.touch ? 43 : 34
+                        width: Skin.sizes.avatar
+                        height: Skin.touch ? Skin.sizes.button : width
                         Accessible.name: modelData.title
-                        ToolTip.text: modelData.title.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                        ToolTip.text: Format.tooltip(modelData.title)
                         ToolTip.visible: hovered
+                        ToolTip.delay: Skin.motion.hint
                         onClicked: {
                             sidebar.project = sidebar.project === modelData.id ? "" : modelData.id
                             sidebar.reload()
                         }
                         Avatar {
                             anchors.centerIn: parent
-                            size: projectBtn.hovered ? 32 : 30
+                            size: projectBtn.hovered ? Skin.sizes.avatar - 2 : Skin.sizes.avatar - 4
                             selected: sidebar.project === projectBtn.modelData.id
                             title: projectBtn.modelData.title
                             project: projectBtn.modelData.id
@@ -125,20 +125,20 @@ Rectangle {
         ColumnLayout {
             Layout.fillHeight: true
             Layout.fillWidth: true
-            Layout.leftMargin: 15
-            Layout.rightMargin: 15
-            Layout.bottomMargin: 6
-            spacing: 6
+            Layout.leftMargin: Skin.space.sidebar
+            Layout.rightMargin: Skin.space.sidebar
+            Layout.bottomMargin: Skin.space.sm
+            spacing: Skin.space.sm
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: 3
-                Layout.preferredHeight: Skin.heading - 6
-                spacing: 6
+                Layout.leftMargin: Skin.space.tiny
+                Layout.preferredHeight: Skin.sizes.heading - Skin.space.sm
+                spacing: Skin.space.sm
                 Caption {
                     text: sidebar.project ? sidebar.desk.projectTitle(sidebar.project) : sidebar.labels.chats
                     Layout.fillWidth: true
-                    font.pixelSize: 20
-                    font.weight: Font.DemiBold
+                    font.pixelSize: Skin.text.pageTitle
+                    font.weight: Skin.text.strong
                 }
                 DeskButton {
                     objectName: "refreshList"
@@ -173,7 +173,7 @@ Rectangle {
             }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 4
+                spacing: Skin.space.xs
                 Repeater {
                     model: ["active", "archive"]
                     DeskButton {
@@ -186,9 +186,9 @@ Rectangle {
                         selected: sidebar.archived === archive
                         flatStyle: true
                         tabStyle: true
-                        font.pixelSize: 13
+                        font.pixelSize: Skin.text.body
                         Layout.maximumWidth: (sidebar.width - sidebar.desk.railWidth - 80) * 0.53
-                        implicitHeight: Skin.field + 3
+                        implicitHeight: Skin.sizes.field + Skin.space.tiny
                         onClicked: sidebar.scope(archive)
                     }
                 }
@@ -230,11 +230,9 @@ Rectangle {
                     }
                 }
             }
-            Rectangle {
+            Separator {
                 Layout.fillWidth: true
-                implicitHeight: 1
-                Layout.topMargin: -6
-                color: Skin.line
+                Layout.topMargin: -Skin.space.sm
             }
             ListView {
                 id: list
@@ -242,9 +240,9 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 model: sidebar.pages
-                spacing: 2
-                Layout.leftMargin: -6
-                Layout.rightMargin: -6
+                spacing: Skin.space.micro
+                Layout.leftMargin: -Skin.space.sm
+                Layout.rightMargin: -Skin.space.sm
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
@@ -273,84 +271,82 @@ Rectangle {
                         objectName: "group-" + card.index
                         visible: card.first
                         text: sidebar.labels[card.groupName].toUpperCase()
-                        leftPadding: 11
-                        font.pixelSize: 10
-                        font.letterSpacing: 0.75
-                        font.weight: Font.Bold
-                        height: 35 + Skin.step * 4
-                        color: Skin.muted
+                        leftPadding: Skin.space.itemInset
+                        font.pixelSize: Skin.text.overline
+                        font.letterSpacing: Skin.text.tracking
+                        font.weight: Skin.text.bold
+                        height: Skin.sizes.group
+                        color: Skin.colors.muted
                     }
                     AbstractButton {
                         id: button
                         objectName: "card-" + card.index
                         width: parent.width
-                        height: card.prefs.preview ? Skin.row : 46 + Skin.step * 4
+                        height: card.prefs.preview ? Skin.sizes.row : Skin.sizes.shortRow
                         Accessible.name: card.title || sidebar.labels.unnamed
-                        ToolTip.text: card.modelName.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                        ToolTip.text: Format.tooltip(card.modelName)
                         ToolTip.visible: hovered && !!card.modelName && !card.prefs.modelsInList
-                        ToolTip.delay: 650
+                        ToolTip.delay: Skin.motion.details
                         onClicked: sidebar.desk.openChat(sidebar.pages.get(card.index))
-                        background: Rectangle {
-                            radius: 10
-                            color: card.chosen ? Skin.active : button.hovered ? Skin.hover : "transparent"
-                            border.color: button.visualFocus ? Skin.accent : "transparent"
+                        background: ActionSurface {
+                            control: button
+                            selected: card.chosen
+                            radius: Skin.radius.card
                             Rectangle {
                                 visible: card.chosen
                                 anchors.verticalCenter: parent.verticalCenter
-                                width: 3
+                                width: Skin.sizes.mark
                                 height: parent.height / 2
-                                color: Skin.accent
-                                radius: 2
+                                color: Skin.colors.accent
+                                radius: Skin.radius.mark
                             }
                         }
                         contentItem: RowLayout {
-                            spacing: 10
+                            spacing: Skin.space.row
                             Column {
-                                Layout.leftMargin: 11
+                                Layout.leftMargin: Skin.space.itemInset
                                 Layout.alignment: card.prefs.preview ? Qt.AlignTop : Qt.AlignVCenter
                                 Layout.topMargin: card.prefs.preview ? (button.height - 40) / 2 : 0
-                                spacing: 6
+                                spacing: Skin.space.sm
                                 Avatar {
                                     project: card.project
                                     title: sidebar.desk.projectTitle(card.project)
-                                    size: 25
+                                    size: Skin.sizes.avatarSmall
                                 }
-                                Rectangle {
+                                Dot {
                                     visible: card.unread
                                     anchors.horizontalCenter: parent.horizontalCenter
-                                    width: 7
-                                    height: 7
-                                    radius: 4
-                                    color: Skin.accent
+                                    color: Skin.colors.accent
                                 }
                             }
                             ColumnLayout {
                                 Layout.fillWidth: true
-                                Layout.rightMargin: 11
-                                spacing: 4
+                                Layout.rightMargin: Skin.space.itemInset
+                                spacing: Skin.space.xs
                                 RowLayout {
-                                    spacing: 6
+                                    spacing: Skin.space.sm
                                     Caption {
                                         Layout.fillWidth: true
                                         text: card.title || sidebar.labels.unnamed
-                                        font.weight: Font.DemiBold
+                                        font.weight: Skin.text.strong
                                     }
                                     Caption {
                                         visible: !!card.updated
-                                        text: Qt.formatDateTime(new Date(card.updated),
-                                            sidebar.desk.day(card.updated) === "earlier" ? "dd.MM" : "hh:mm")
-                                        font.pixelSize: 11
-                                        color: card.chosen ? Skin.accent : Skin.muted
+                                        text: sidebar.desk.day(card.updated) === "earlier"
+                                            ? Format.date(card.updated, true) : Format.time(card.updated)
+                                        font.pixelSize: Skin.text.meta
+                                        color: card.chosen ? Skin.colors.accent : Skin.colors.muted
                                     }
                                 }
                                 RowLayout {
                                     visible: card.prefs.preview
                                     Layout.fillWidth: true
-                                    spacing: 6
+                                    spacing: Skin.space.sm
                                     Caption {
                                         Layout.fillWidth: true
-                                        font.pixelSize: 12
-                                        color: card.writing || card.hasDraft ? Skin.accent : Skin.muted
+                                        font.pixelSize: Skin.text.caption
+                                        color: card.writing || card.hasDraft
+                                            ? Skin.colors.accent : Skin.colors.muted
                                         text: (card.writing || card.hasDraft
                                             ? sidebar.labels.draft + " · " : "")
                                             + (card.writing ? card.draft.text : card.preview)
@@ -359,8 +355,8 @@ Rectangle {
                                     Caption {
                                         visible: !!card.modelName && card.prefs.modelsInList
                                         Layout.maximumWidth: 82
-                                        color: Skin.ok
-                                        font.pixelSize: 11
+                                        color: Skin.colors.ok
+                                        font.pixelSize: Skin.text.meta
                                         text: card.modelName
                                     }
                                 }
@@ -371,19 +367,16 @@ Rectangle {
 
                 footer: ColumnLayout {
                     width: list.width
-                    spacing: 10
-                    Caption {
+                    spacing: Skin.space.row
+                    StateMessage {
                         Layout.fillWidth: true
-                        Layout.topMargin: 8
+                        Layout.topMargin: Skin.space.md
                         visible: !!text
-                        color: sidebar.pages.failure ? Skin.warn : Skin.muted
-                        horizontalAlignment: Text.AlignHCenter
-                        wrapMode: Text.Wrap
-                        elide: Text.ElideNone
-                        text: sidebar.pages.failure ? sidebar.labels[sidebar.pages.failure]
-                            : sidebar.pages.loading || delay.running ? sidebar.labels.loading
-                            : sidebar.pages.count ? ""
-                            : search.text ? sidebar.labels.noMatch : sidebar.labels.noChats
+                        labels: sidebar.labels
+                        failure: sidebar.pages.failure
+                        busy: !failure && (sidebar.pages.loading || delay.running)
+                        filtered: !sidebar.pages.count && !!search.text
+                        emptyText: sidebar.pages.count ? "" : sidebar.labels.noChats
                     }
                     DeskButton {
                         Layout.alignment: Qt.AlignHCenter
