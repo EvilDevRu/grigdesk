@@ -8,7 +8,7 @@ QtObject {
     required property int unread
     required property var sections
     readonly property var labels: desk.labels
-    readonly property var core: sections.map(item => item.id)
+    readonly property var core: sections.filter(item => !item.dock).map(item => item.id)
     readonly property var icons: ({
         chats: "chat",
         projects: "folder",
@@ -66,6 +66,7 @@ QtObject {
             title: (local && labels[id]) || card.label || id,
             symbol: typeof icons[id] === "string" ? icons[id] : (icon ? id : "spark"),
             count: id === "chats" ? unread
+                : id === "ssh" ? desk.ssh?.sessions.length || 0
                 : id === "pipeline" ? desk.catalog.tasks.filter(t => t.running).length : 0,
             shortcut: Commands.tool(id),
             about: card.about || "",

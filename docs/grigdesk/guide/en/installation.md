@@ -224,11 +224,33 @@ Chats and Tools at the bottom. Both menus support search. Swipe right from a con
 to see the list and left to return to the same draft. The bottom bar hides while the
 on-screen keyboard is open.
 
-Code lets you start a chat in a repository. The task shelf, SSH, databases and Docker
+Code lets you start a chat in a repository. The task shelf, databases and Docker
 provide searchable lists with a copy action. Browser and Terminal collect links and
-shell snippets from loaded messages. Use the main GrigDesk app to run commands,
-edit files, connect to services and run plugins. Plugins without a native Qt panel
-show an information card.
+shell snippets from loaded messages. Use the main GrigDesk app to manage files and
+run plugins. Plugins without a native Qt panel show an information card.
+
+Open **SSH** on the right (Ctrl+Shift+4). Open sessions appear first, followed by
+servers grouped by project. The current chat's project comes first. Choose a session
+to continue or a server to start a new session. Press + to add a server. Enter the project,
+name, role, host, username and port. Use the pencil to edit or remove a profile.
+Removing a profile ends all its sessions.
+
+In Local mode on Linux, verify a new fingerprint with the administrator.
+Only replace a saved key after checking why it changed. Enter the password and check
+the role on the connection button. The app does not save the password.
+Demo mode simulates commands without a password or access to a server.
+
+Expand the panel to see the list alongside the terminal. Closing the panel keeps sessions
+open. If the connection drops, choose Reconnect. Input is never replayed. If a session ends,
+return to the list and start a new one. To sign out, choose End session and confirm.
+Use the main GrigDesk app to grant agents access. You can revoke access in Qt.
+
+Choose Insert into SSH below a shell snippet in an agent reply. Review the session and line
+before inserting. Press Enter in the terminal to submit the command. Ctrl+Shift+V shows the
+same preview for clipboard text. Only single lines are accepted. Use the search icon or
+Ctrl+Shift+F to search terminal output. Select text and press Ctrl+Shift+C to copy it
+or choose Add to draft to quote it in a chat. Check the recipient and remove secrets
+before sending. You can undo the insertion until the next edit to the draft text.
 
 On Linux, click Demo at the top, choose Local, enter your server port and click Apply.
 This selection lasts until you close the window. You can also run

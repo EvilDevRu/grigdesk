@@ -9,6 +9,7 @@ import "theme"
 import "shell"
 import "modules/settings"
 import "modules/chats"
+import "modules/ssh"
 
 ApplicationWindow {
     id: app
@@ -24,6 +25,7 @@ ApplicationWindow {
     readonly property bool localMode: port !== 0
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
+    readonly property alias ssh: remoteShell
     readonly property alias prefs: userProfile.prefs
     readonly property alias widths: userProfile.widths
     readonly property alias selected: chatArea.selected
@@ -90,6 +92,18 @@ ApplicationWindow {
     State.Operations {
         id: jobs
     }
+    SshState {
+        id: remoteShell
+        readers: app.readers
+        operations: jobs
+        localMode: app.localMode
+        available: navigator.plugins.some(p => p.system && p.group === "dock" && p.id === "ssh")
+        visible: navigator.tool === "ssh" && !app.focusMode
+        chatId: navigator.section === "chats" ? app.chatId : ""
+        chatTitle: chatId ? app.selected?.title || chatId : ""
+        canQuote: !!chatId && chatArea.session.editable && !chatArea.voice.busy
+        undoable: canQuote && chatArea.drafts.canUndoQuote(chatId)
+    }
     State.AppEvents {
         id: bus
         onProblem: (reason, saved) => {
@@ -98,6 +112,32 @@ ApplicationWindow {
         }
         onSettings: section => app.settings(section)
         onRefreshNavigation: navigator.refresh(false)
+        onStageCommand: text => {
+            if (!remoteShell.available || !text) {
+                return
+            }
+            app.focusMode = false
+            remoteShell.stage(text)
+            navigator.tool = "ssh"
+            if (navigator.detached) {
+                separate.requestActivate()
+            }
+        }
+        onQuoteSelection: (id, text) => {
+            if (remoteShell.canQuote && remoteShell.chatId === id) {
+                chatArea.drafts.quote(id, text)
+            }
+        }
+        onUndoQuote: id => {
+            if (remoteShell.undoable && remoteShell.chatId === id) {
+                chatArea.drafts.undoQuote(id)
+            }
+        }
+        onDismissQuote: id => {
+            if (remoteShell.undoable && remoteShell.chatId === id) {
+                chatArea.drafts.lastQuote = null
+            }
+        }
         onProjectChats: {
             navigator.home()
             app.collapsed = false
@@ -317,6 +357,7 @@ ApplicationWindow {
             }
             ChatPage {
                 id: chatArea
+                sshAvailable: remoteShell.available
                 visible: navigator.inChat
                 Layout.fillWidth: true
                 Layout.fillHeight: true

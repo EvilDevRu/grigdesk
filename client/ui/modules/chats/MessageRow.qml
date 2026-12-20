@@ -19,6 +19,8 @@ Item {
     required property double sentAt
     required property bool hit
     readonly property bool mine: role === "user"
+    readonly property var commands: role === "assistant" && desk.sshAvailable
+        ? Format.excerpts("terminal", text) : []
     readonly property bool rich: !mine && role === "assistant"
         && prefs.markdown && /[*#_`]|\n|\[/.test(text)
     readonly property var prefs: desk.appearance
@@ -140,6 +142,32 @@ Item {
                 text: message.files
                 color: Skin.colors.accent
                 wrapMode: Text.Wrap
+            }
+            Repeater {
+                model: message.commands
+                delegate: RowLayout {
+                    id: snippet
+                    required property int index
+                    required property string modelData
+                    Layout.fillWidth: true
+                    spacing: Skin.space.sm
+                    DeskButton {
+                        objectName: "ssh-stage-" + message.index + "-" + snippet.index
+                        flatStyle: true
+                        symbol: "ssh"
+                        text: message.labels.sshStage
+                        font.pixelSize: Skin.text.caption
+                        onClicked: message.desk.events.stageCommand(snippet.modelData)
+                    }
+                    Caption {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: message.commands.length > 1 ? snippet.modelData.split("\n")[0] : ""
+                        font.pixelSize: Skin.text.caption
+                        font.family: Skin.text.mono
+                        color: Skin.colors.muted
+                    }
+                }
             }
             CopyAction {
                 visible: !message.mine && message.latest

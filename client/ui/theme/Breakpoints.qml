@@ -5,6 +5,7 @@ QtObject {
     readonly property int minimumHeight: 340
     readonly property int phone: 630
     readonly property int split: 740
+    readonly property int sshSplit: 820
     readonly property int dock: 1020
     readonly property int projects: 900
     readonly property int dockProjects: 1080

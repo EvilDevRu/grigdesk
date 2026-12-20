@@ -3,6 +3,8 @@ package transport
 import (
 	"context"
 	"io"
+
+	"golang.org/x/net/websocket"
 )
 
 // Доступ к локальному ключу окна есть только у клиента на компьютере.
@@ -19,4 +21,9 @@ func OpenEvents(context.Context, int) (io.ReadCloser, string) {
 
 func Request(context.Context, int, string, string, []byte, string) ([]byte, string) {
 	return nil, "unavailable"
+}
+
+// Демо не открывает сетевых соединений даже при явном указании порта.
+func OpenSocket(context.Context, int, string) *websocket.Conn {
+	return nil
 }

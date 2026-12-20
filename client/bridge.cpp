@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "terminal/terminalView.h"
 
 #include <QClipboard>
 #include <QFile>
@@ -54,6 +55,29 @@ void PageReader::fetch(const QVariantMap &query) {
     obsolete = false;
     running = true;
     job.setFuture(QtConcurrent::run(readPage, port, query));
+}
+
+/**
+ * Вход не ставится в очередь запросов. Пароль остаётся отдельным массивом
+ * байтов до возврата из Go и не попадает в JSON или сообщения об ошибке.
+ */
+bool PageReader::login(const QVariantMap &query, const QString &password) {
+    if (running) {
+        return false;
+    }
+
+    obsolete = false;
+    running = true;
+    auto metadata = QJsonDocument::fromVariant(query).toJson(QJsonDocument::Compact);
+    auto bytes = std::make_unique<QByteArray>(password.toUtf8());
+    job.setFuture(QtConcurrent::run([number = port, metadata, secret = std::move(bytes)]() mutable {
+        char *data = GrigdeskLogin(number, metadata.data(), secret->data(), secret->size());
+        secret->fill(0);
+        const auto page = QJsonDocument::fromJson(data).object().toVariantMap();
+        free(data);
+        return page;
+    }));
+    return true;
 }
 
 void PageReader::usePort(int number) {
@@ -170,6 +194,8 @@ void Microphone::stop(bool discard) {
  */
 void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
                 bool forceLanguage) {
+    static const int terminal = qmlRegisterType<TerminalView>("GrigDesk.Terminal", 1, 0, "TerminalView");
+    Q_UNUSED(terminal)
     QCoreApplication::setOrganizationName("GrigDesk");
     QVariantMap catalogs;
     for (const auto &code : {"ru", "en"}) {
@@ -188,7 +214,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
     for (const auto *name : {"list", "history", "registry", "writer", "monitor",
-                             "dictation", "navigation", "section", "dock"}) {
+                             "dictation", "navigation", "section", "dock", "sshList", "sshAction"}) {
         readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
     }
     // Сервер определяет видимость плагинов. Только локальный реестр Go

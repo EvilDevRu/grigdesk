@@ -93,6 +93,7 @@ TestCase {
         failOnWarning(/.*/)
         draftStore.port = 8140
         draftStore.entries = {}
+        draftStore.lastQuote = null
         session.open({id: "a"}, false)
         writerStub.last = null
         monitorStub.last = null
@@ -115,6 +116,31 @@ TestCase {
         draftStore.detach("a", 0)
         compare(draftStore.get("a").files, ["two"])
         compare(draftStore.get("a").text, "текст")
+    }
+
+    /**
+     * Вывод терминала добавляем в правильное окно редактирования.
+     * Отмена затрагивает только прежнюю версию текста в той же беседе.
+     */
+    function test_terminalQuote() {
+        draftStore.put("a", "текст", ["file"])
+        draftStore.quote("a", "один\r\nдва")
+        compare(draftStore.get("a").text, "текст\n\n> один\n> два\n")
+        compare(draftStore.get("a").files, ["file"])
+        verify(!draftStore.canUndoQuote("b"))
+        draftStore.port = 0
+        verify(!draftStore.canUndoQuote("a"))
+        draftStore.port = 8140
+        draftStore.attach("a", ["new"])
+        draftStore.undoQuote("a")
+        compare(draftStore.get("a").text, "текст")
+        compare(draftStore.get("a").files, ["file", "new"])
+        draftStore.quote("a", "строка")
+        draftStore.append("a", "добавление")
+        verify(!draftStore.canUndoQuote("a"))
+        draftStore.undoQuote("a")
+        verify(draftStore.get("a").text.endsWith("добавление"))
+        compare(writerStub.last, null)
     }
 
     /**

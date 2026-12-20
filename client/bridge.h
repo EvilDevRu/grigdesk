@@ -33,6 +33,7 @@ class PageReader final : public QObject {
 public:
     explicit PageReader(int port, QObject *parent);
     Q_INVOKABLE void fetch(const QVariantMap &query);
+    Q_INVOKABLE bool login(const QVariantMap &query, const QString &password);
     Q_INVOKABLE void reset();
     Q_INVOKABLE void usePort(int number);
     Q_INVOKABLE void copy(const QString &source);

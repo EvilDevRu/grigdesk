@@ -1,9 +1,15 @@
 package main
 
 // #include <stdlib.h>
+// #include <stdint.h>
 import "C"
 
-import "grigdesk.local/tools/client/core/application"
+import (
+	"runtime/cgo"
+	"unsafe"
+
+	"grigdesk.local/tools/client/core/application"
+)
 
 // GrigdeskRead передаёт один запрос зарегистрированному модулю.
 // Память ответа принадлежит вызывающей стороне до освобождения в мосте Qt.
@@ -19,6 +25,85 @@ func GrigdeskRead(port C.int, request *C.char) *C.char {
 //export GrigdeskSections
 func GrigdeskSections() *C.char {
 	return C.CString(string(application.Sections()))
+}
+
+// Метаданные разбираются отдельно. Копия пароля имеет явную длину и живёт
+// только в пределах одного вызова, включая ошибки до отправки запроса.
+//
+//export GrigdeskLogin
+func GrigdeskLogin(port C.int, request, password *C.char, length C.int) *C.char {
+	if length < 0 || length > 16<<10 {
+		return C.CString(`{"error":"sshPasswordRequired"}`)
+	}
+	secret := C.GoBytes(unsafe.Pointer(password), length)
+	reply := application.Login(int(port), []byte(C.GoString(request)), secret)
+	return C.CString(string(reply))
+}
+
+// Идентификатор C ABI владеет ровно одним каналом одной сессии.
+// Никакие адреса объектов Go вызывающая сторона не получает.
+//
+//export GrigdeskAttach
+func GrigdeskAttach(port C.int, id *C.char) C.uintptr_t {
+	channel := application.Attach(int(port), C.GoString(id))
+	if channel == nil {
+		return 0
+	}
+	return C.uintptr_t(cgo.NewHandle(channel))
+}
+
+// Чтение выполняется вне потока интерфейса. Буфер Qt доступен только
+// на время вызова и не сохраняется ни в канале, ни в очереди событий.
+//
+//export GrigdeskReceive
+func GrigdeskReceive(handle C.uintptr_t, data *C.char, length C.int) C.int {
+	// Отрицательная длина вызывает панику в unsafe.Slice.
+	// Возвращаем ошибку чтения до обращения к дескриптору и буферу Qt.
+	if length < 0 {
+		return -1
+	}
+
+	channel := cgo.Handle(handle).Value().(*application.Channel)
+	buf := unsafe.Slice((*byte)(unsafe.Pointer(data)), int(length))
+	return C.int(channel.Read(buf))
+}
+
+// Положительный ответ означает приём в очередь, не исполнение команды.
+// В отличие от идентификатора сессии, ввод может включать нулевые байты.
+//
+//export GrigdeskInput
+func GrigdeskInput(handle C.uintptr_t, data *C.char, length C.int) C.int {
+	channel := cgo.Handle(handle).Value().(*application.Channel)
+	if channel.Input(C.GoStringN(data, length)) {
+		return 1
+	}
+	return 0
+}
+
+// Размер передаётся в ячейках после пересчёта шрифта и геометрии.
+// Отказ обрабатывается в Qt как потеря связи, без повтора очереди.
+//
+//export GrigdeskResize
+func GrigdeskResize(handle C.uintptr_t, cols, rows C.int) C.int {
+	channel := cgo.Handle(handle).Value().(*application.Channel)
+	if channel.Resize(int(cols), int(rows)) {
+		return 1
+	}
+	return 0
+}
+
+// Остановка прерывает текущее чтение, сохраняя дескриптор до его возврата.
+//
+//export GrigdeskDetach
+func GrigdeskDetach(handle C.uintptr_t) {
+	cgo.Handle(handle).Value().(*application.Channel).Stop()
+}
+
+// Владелец освобождает дескриптор после завершения последнего обращения.
+//
+//export GrigdeskRelease
+func GrigdeskRelease(handle C.uintptr_t) {
+	cgo.Handle(handle).Delete()
 }
 
 func main() {}

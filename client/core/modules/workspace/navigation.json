@@ -161,18 +161,6 @@
       "taskId": "24"
     }
   ],
-  "ssh": [
-    {
-      "label": "Atlas",
-      "projectId": "atlas",
-      "role": "dev"
-    },
-    {
-      "label": "Harbor",
-      "projectId": "harbor",
-      "role": "stage"
-    }
-  ],
   "db": [
     {
       "label": "Atlas",

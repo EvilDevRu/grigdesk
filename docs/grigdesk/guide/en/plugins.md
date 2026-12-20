@@ -74,6 +74,13 @@ role and address to pick the session.
 Driver in Databases opens Git installation. Updates distinguish changes in manifest and old/new entry files;
 review them before applying.
 
+### SSH in the separate GrigDesk Qt client
+
+The [Qt client](installation.md) on Linux lets you connect to a server, return to an open
+session, insert a line from a reply and add output to a draft. New sessions have agent
+access off. If access was granted in the main GrigDesk app, Qt shows a warning and a Revoke
+button. Use the main app to manage files and approve agent commands.
+
 ## Result
 
 An enabled compatible package connects its capabilities. Closing installation does not cancel its active job.

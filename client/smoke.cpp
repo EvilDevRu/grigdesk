@@ -1,5 +1,8 @@
 #include "bridge.h"
+#include "terminal/terminalScreen.h"
+#include "terminal/terminalView.h"
 
+#include <QClipboard>
 #include <QDir>
 #include <QQuickItem>
 #include <QQuickWindow>
@@ -319,6 +322,305 @@ private slots:
         QCOMPARE(window->property("chatId"), chat);
         QCOMPARE(item("input")->property("text").toString(), draft);
         item("input")->setProperty("text", "");
+    }
+
+    /**
+     * Данные между фрагментами не теряют кодировку. Проверяем курсор,
+     * служебные клавиши, историю, скрытые символы и дополнительный экран.
+     */
+    void terminalScreen() {
+        TerminalScreen screen({24, 4});
+        const auto text = QStringLiteral("Москва").toUtf8();
+        screen.feed(text.left(3));
+        screen.feed(text.mid(3));
+        QCOMPARE(screen.text(0, 24), QStringLiteral("Москва"));
+        screen.feed("\r\n\x1b[31mred\x1b[0m\x1b[8msecret\x1b[0m");
+        QCOMPARE(screen.text(24, 48), "red");
+        QCOMPARE(screen.cursor(), QPoint(9, 1));
+        screen.feed("\x1b[?1049halt");
+        QVERIFY(!screen.text(0, 96).contains("red"));
+        screen.feed("\x1b[?1049l");
+        QVERIFY(screen.text(0, 96).contains("red"));
+        screen.feed("\r\n1\r\n2\r\n3\r\n4\r\n5");
+        QVERIFY(screen.stored() > 0);
+        screen.resize({30, 8});
+        QVERIFY(screen.text(0, 240).contains("5"));
+
+        QKeyEvent up(QEvent::KeyPress, Qt::Key_Up, Qt::NoModifier);
+        QKeyEvent interrupt(QEvent::KeyPress, Qt::Key_C, Qt::ControlModifier);
+        QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+        QCOMPARE(screen.key(up), QByteArray("\x1b[A"));
+        screen.feed("\x1b[?1h");
+        QCOMPARE(screen.key(up), QByteArray("\x1bOA"));
+        QCOMPARE(screen.key(interrupt), QByteArray("\x03"));
+        QCOMPARE(screen.key(enter), QByteArray("\r"));
+    }
+
+    /**
+     * Пример через настоящий мост Qt и Go воспроизводит вход, чтение,
+     * смену панели и явный выход. Снаружи не требуется ни сеть, ни профиль.
+     */
+    void sshPanel() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-ssh");
+        QTRY_VERIFY(item("dock-list"));
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 7);
+        snapshot("ssh-list");
+        auto *search = item("dock-search");
+        QVERIFY(search);
+        search->setProperty("text", "harbor");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        click("ssh-profile-edge");
+        QTRY_VERIFY(item("ssh-old-key") && item("ssh-old-key")->isVisible());
+        QVERIFY(!item("ssh-password")->isVisible());
+        QVERIFY(!item("ssh-connect")->isVisible());
+        snapshot("ssh-key-changed");
+        click("ssh-profile-edge");
+        search->setProperty("text", "stage");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        click("ssh-profile-stage");
+        QTRY_VERIFY(item("ssh-trust") && item("ssh-trust")->isVisible());
+        QVERIFY(!item("ssh-old-key")->isVisible());
+        snapshot("ssh-key-new");
+        click("ssh-trust");
+        QTRY_VERIFY(item("ssh-connect")->isEnabled());
+        QVERIFY(!item("ssh-password")->isVisible());
+        click("ssh-connect");
+        auto *input = item("input");
+        QVERIFY(input);
+        input->forceActiveFocus();
+        auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
+        QVERIFY(screen);
+        QTRY_COMPARE(screen->phase(), "online");
+        QTRY_VERIFY(screen->findNext("active"));
+        QVERIFY(input->hasActiveFocus());
+        screen->clearSelection();
+        click("ssh-screen");
+        QTest::keyClick(window, Qt::Key_P);
+        QTest::keyClick(window, Qt::Key_W);
+        QTest::keyClick(window, Qt::Key_D);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(screen->findNext("/home/dev"));
+        const QString draft = QStringLiteral("Проверь каталог");
+        item("input")->setProperty("text", draft);
+        snapshot("ssh-selection");
+        click("ssh-quote");
+        QTRY_COMPARE(item("input")->property("text").toString(), draft + "\n\n> /home/dev\n");
+        click("ssh-undo");
+        QTRY_COMPARE(item("input")->property("text").toString(), draft);
+        click("dock-close");
+        QTRY_VERIFY(!item("ssh-screen"));
+        click("rail-ssh");
+        screen = qobject_cast<TerminalView *>(item("ssh-screen"));
+        QVERIFY(screen);
+        QTRY_COMPARE(screen->phase(), "online");
+        QTRY_VERIFY(screen->findNext("/home/dev"));
+        screen->clearSelection();
+        click("dock-expand");
+        QTRY_VERIFY(item("dock-list")->isVisible() && screen->isVisible());
+        item("dock-search")->setProperty("text", "");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 8);
+        snapshot("ssh-expanded");
+        click("ssh-session-demo-1");
+        QTRY_VERIFY(screen->findNext("deploy@api"));
+        QVERIFY(!screen->findNext("/home/dev"));
+        click("dock-expand");
+        QTRY_VERIFY(!item("dock-list")->isVisible());
+        snapshot("ssh-terminal");
+        click("ssh-session-action");
+        QTRY_VERIFY(item("ssh-cancel-decision")->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(item("ssh-cancel-decision") && !item("ssh-cancel-decision")->isVisible());
+        QCOMPARE(screen->phase(), "online");
+        click("ssh-back");
+        search = item("dock-search");
+        search->setProperty("text", "stage");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+        click("ssh-session-demo-3");
+        QTRY_COMPARE(screen->phase(), "online");
+        click("ssh-session-action");
+        snapshot("ssh-end");
+        click("ssh-confirm");
+        QTRY_VERIFY(item("dock-list")->isVisible());
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+    }
+
+    /**
+     * Фрагмент из чата появляется в отдельном просмотре. Даже после
+     * вставки ответ команды нельзя получить без физического нажатия Enter.
+     */
+    void sshExchange() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("card-1");
+        QTRY_COMPARE(window->property("chatId").toString(), "north");
+        click("ssh-stage-1-0");
+        click("ssh-session-demo-2");
+        auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
+        QVERIFY(screen);
+        QTRY_COMPARE(screen->phase(), "online");
+        QTRY_VERIFY(item("ssh-preview")->isVisible());
+        QCOMPARE(item("ssh-preview")->property("text").toString(), "hostname");
+        snapshot("ssh-preview");
+        click("ssh-confirm");
+        QTRY_VERIFY(screen->findNext("hostname"));
+        QVERIFY(!screen->findNext("dev.north.test"));
+        QVERIFY(!screen->insert("one\rtwo"));
+        QVERIFY(!screen->insert("one\ntwo"));
+        QVERIFY(!screen->insert("one\ttwo"));
+        QVERIFY(!screen->insert("\x1b[2J"));
+        QVERIFY(!screen->insert(QStringLiteral("a\u202eb")));
+        QVERIFY(!screen->insert(QString(4097, 'x')));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(screen->findNext("dev.north.test"));
+        snapshot("ssh-quote");
+        click("ssh-quote");
+        QTRY_COMPARE(item("input")->property("text").toString(), "> dev.north.test\n");
+        snapshot("ssh-draft");
+        item("input")->setProperty("text", "ok");
+        QTRY_VERIFY(!item("ssh-undo")->isVisible());
+        click("dock-close");
+    }
+
+    /**
+     * Неопубликованный профиль не должен влиять на список. Отдельно
+     * проверяем порт, изменение реквизитов и явное подтверждение удаления.
+     */
+    void sshProfiles() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "en", true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-ssh");
+        click("ssh-add");
+        QTRY_VERIFY(item("ssh-label"));
+        QVERIFY(!item("ssh-save")->isEnabled());
+        item("ssh-label")->setProperty("text", "Console");
+        item("ssh-role")->setProperty("text", "qa");
+        item("ssh-host")->setProperty("text", "console.atlas.test");
+        item("ssh-user")->setProperty("text", "operator");
+        item("ssh-port")->setProperty("text", "65536");
+        QVERIFY(!item("ssh-save")->isEnabled());
+        item("ssh-port")->setProperty("text", "2202");
+        snapshot("ssh-profile");
+        click("ssh-save");
+        QTRY_VERIFY(!item("ssh-save"));
+        auto *search = item("dock-search");
+        search->setProperty("text", "console.atlas.test");
+        auto *list = item("dock-list");
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        const auto first = list->mapToScene({list->width() / 2, 65}).toPoint();
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, first);
+        click("ssh-edit");
+        QCOMPARE(item("ssh-port")->property("text").toString(), "2202");
+        item("ssh-label")->setProperty("text", "Metrics");
+        click("ssh-save");
+        QTRY_VERIFY(!item("ssh-save"));
+        search->setProperty("text", "Metrics");
+        QTRY_COMPARE(list->property("count").toInt(), 1);
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, first);
+        click("ssh-edit");
+        click("ssh-remove");
+        QTRY_VERIFY(item("ssh-confirm-remove")->isVisible());
+        QCOMPARE(list->property("count").toInt(), 1);
+        snapshot("ssh-remove");
+        click("ssh-confirm-remove");
+        QTRY_COMPARE(list->property("count").toInt(), 0);
+        search->setProperty("text", "");
+        QTRY_COMPARE(list->property("count").toInt(), 7);
+        window->resize(340, 620);
+        snapshot("ssh-phone");
+        click("ssh-session-demo-1");
+        auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
+        QVERIFY(screen);
+        QTRY_COMPARE(screen->phase(), "online");
+        QTRY_VERIFY(screen->findNext("load: 0.21, 0.16, 0.11"));
+        screen->clearSelection();
+        snapshot("ssh-phone-terminal");
+        const auto start = screen->mapToScene({14, 8}).toPoint();
+        QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, start);
+        QTRY_COMPARE(screen->selection(), "GrigDesk");
+        QTest::keyClick(window, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(QGuiApplication::clipboard()->text(), "GrigDesk");
+        click("ssh-clear-selection");
+        click("ssh-screen");
+        QTest::keyClick(window, Qt::Key_F, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(item("ssh-find-input")->isVisible());
+        item("ssh-find-input")->setProperty("text", "Memory");
+        click("ssh-find-next");
+        QTRY_COMPARE(screen->selection(), "Memory");
+        snapshot("ssh-phone-search");
+    }
+
+    /**
+     * При отделении панели сохраняется тот же терминал. Повторный вход
+     * создаёт другую сессию. Её удалённое завершение оставляет доступ к выводу.
+     */
+    void sshSessionLife() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-ssh");
+        click("ssh-profile-api");
+        click("ssh-connect");
+        auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
+        QVERIFY(screen);
+        QTRY_COMPARE(screen->phase(), "online");
+        QTRY_VERIFY(item("ssh-title")->property("text").toString().contains("#2"));
+        click("dock-detach");
+        auto *main = window;
+        QTRY_VERIFY(screen->window() != main);
+        auto *secondary = screen->window();
+        QVERIFY(secondary && QTest::qWaitForWindowExposed(secondary));
+        activate(secondary);
+        QCOMPARE(item("ssh-screen"), screen);
+        QCOMPARE(screen->phase(), "online");
+        snapshot("ssh-detached");
+        click("dock-detach");
+        activate(main);
+        QTRY_COMPARE(item("ssh-screen"), screen);
+        click("ssh-screen");
+        QTest::keyClick(window, Qt::Key_E);
+        QTest::keyClick(window, Qt::Key_X);
+        QTest::keyClick(window, Qt::Key_I);
+        QTest::keyClick(window, Qt::Key_T);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(item("ssh-status")->property("text").toString(), QStringLiteral("Сессия завершена"));
+        QVERIFY(!screen->insert("pwd"));
+        QVERIFY(screen->findNext("exit"));
+        screen->clearSelection();
+        snapshot("ssh-ended");
+        click("ssh-session-action");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 7);
+        click("ssh-session-demo-1");
+        QTRY_COMPARE(screen->phase(), "online");
+        QVERIFY(!screen->findNext("exit"));
+        QVERIFY(screen->hasActiveFocus());
+        const auto modifiers = Qt::ControlModifier | Qt::ShiftModifier;
+        QKeyEvent shifted(QEvent::ShortcutOverride, Qt::Key_Dollar, modifiers);
+        shifted.ignore();
+        QCoreApplication::sendEvent(screen, &shifted);
+        QVERIFY(!shifted.isAccepted());
+        QTest::keyClick(window, Qt::Key_4, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(!item("ssh-screen"));
     }
 
     /**
