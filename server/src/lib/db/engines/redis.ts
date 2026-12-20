@@ -1,3 +1,5 @@
+import type { Duplex } from 'node:stream';
+
 import Redis from 'ioredis';
 
 type Payload = Record<string, unknown>;
@@ -5,6 +7,8 @@ type Payload = Record<string, unknown>;
 // Клиент Redis, как его видит адаптер. Служебное соединение нужно только затянувшемуся
 // скрипту: снять его по занятому сокету нечем.
 interface RedisClient {
+  connect?: () => Promise<unknown>;
+  disconnect?: () => void;
   call: (...args: unknown[]) => Promise<unknown>;
   scan: (cursor: number, ...args: unknown[]) => Promise<unknown>;
   quit?: () => Promise<unknown>;
@@ -73,10 +77,49 @@ async function closeHandle(handle: RedisHandle | RedisClient | null): Promise<vo
   await Promise.allSettled([client?.quit?.(), owner?.control?.quit?.()]);
 }
 
+/**
+ * ioredis выбирает транспорт через Connector. Обычная опция stream
+ * игнорируется, из-за чего клиент мог открыть TCP в обход SSH-туннеля.
+ */
+function tunnelOptions(channel: unknown) {
+  const stream = channel as Duplex;
+
+  return {
+    noDelay: false,
+    keepAlive: false,
+    Connector: class {
+      async connect() {
+        if (stream.destroyed) {
+          throw new Error('SSH-канал закрыт');
+        }
+
+        return stream;
+      }
+
+      check() {
+        return !stream.destroyed;
+      }
+
+      disconnect() {
+        stream.destroy();
+      }
+    },
+  };
+}
+
 export default {
   id: 'redis',
   label: 'Redis',
-  capabilities: { schema: true, readOnly: true, estimate: true, cancel: 'script' },
+  capabilities: {
+    schema: true,
+    readOnly: true,
+    estimate: true,
+    cancel: 'script',
+    defaultPort: 6379,
+    browse: 'keys',
+    liveAnalysis: true,
+    ssh: true,
+  },
   async open({
     profile, password, stream, openStream, driver = Redis as unknown as new (
       options: unknown,
@@ -96,13 +139,30 @@ export default {
       username: profile?.user || undefined,
       password: Buffer.isBuffer(password) ? password.toString('utf8') : String(password || ''),
       db: Number(profile?.database) || 0,
-      lazyConnect: false,
+      lazyConnect: true,
+      retryStrategy: null,
       enableOfflineQueue: false,
     };
-    const client = new driver({
-      ...base,
-      ...(stream ? { stream } : {}),
-    }) as RedisClient;
+    // Сессия становится доступной только после ответа Redis. Драйвер
+    // не переподключается сам без повторной проверки туннеля и прав.
+    async function connect(channel: unknown) {
+      const connection = new driver({
+        ...base,
+        ...(channel ? tunnelOptions(channel) : {}),
+      }) as RedisClient;
+
+      try {
+        await connection.connect?.();
+
+        return connection;
+      } catch (error) {
+        connection.disconnect?.();
+
+        throw error;
+      }
+    }
+
+    const client = await connect(stream);
 
     // Служебное соединение нужно только затянувшемуся скрипту: снять его иначе
     // нечем, а пароль для отдельного подключения позже уже недоступен.
@@ -114,10 +174,7 @@ export default {
         : null;
 
       if (!stream || controlStream) {
-        control = new driver({
-          ...base,
-          ...(controlStream ? { stream: controlStream } : {}),
-        }) as RedisClient;
+        control = await connect(controlStream);
       }
     } catch {
       control = null;
@@ -158,9 +215,11 @@ export default {
       ? 'write'
       : (normalized ? 'read' : 'unknown');
     const keys = keysOf(tokens, normalized);
+
     return {
       queryClass,
       single: true,
+      unsafeRead: !flags.includes('readonly') || flags.includes('admin'),
       text: String(text || '').trim(),
       command,
       tokens,

@@ -78,6 +78,7 @@ Rectangle {
             model: bar.operations.visible
             delegate: DeskButton {
                 required property var modelData
+                objectName: "operation-" + modelData.symbol
                 symbol: modelData.symbol
                 selected: true
                 text: bar.desk.compact ? "" : modelData.label

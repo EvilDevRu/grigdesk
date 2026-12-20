@@ -159,7 +159,15 @@ async function killQuery(
 export default {
   id: 'mysql',
   label: 'MySQL',
-  capabilities: { schema: true, readOnly: true, estimate: true, cancel: 'query' },
+  capabilities: {
+    schema: true,
+    readOnly: true,
+    estimate: true,
+    cancel: 'query',
+    defaultPort: 3306,
+    browse: 'tables',
+    ssh: true,
+  },
 
   async open({ profile, password, stream, openStream, driver = mysql }: {
     profile?: Payload;

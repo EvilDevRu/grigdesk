@@ -29,7 +29,6 @@ var panelFeeds = map[string]struct{ path, key string }{
 	"inbox":  {"/api/inbox", "items"},
 	"shelf":  {"/api/tracker/task-shelf", "entries"},
 	"ssh":    {"/api/ssh/connections", "connections"},
-	"db":     {"/api/db/profiles", "profiles"},
 	"docker": {"/api/docker/overview", "containers"},
 }
 
@@ -60,8 +59,6 @@ func (v panelEntry) item(id string) panelItem {
 		return panelItem{title, info(v.text("project"), v.text("status"))}
 	case "ssh":
 		return panelItem{v.text("label"), info(v.text("projectId"), v.text("role"))}
-	case "db":
-		return panelItem{v.text("label"), info(v.text("projectId"), v.text("engine"))}
 	case "docker":
 		return panelItem{v.text("name"), info(v.text("image"), v.text("state"))}
 	}

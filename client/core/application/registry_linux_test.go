@@ -27,8 +27,10 @@ func TestPanelReads(t *testing.T) {
 			io.WriteString(w, `{"entries":[{"taskId":"12","title":"B","snapshot":{"note":"private"}}]}`)
 		case "/api/inbox":
 			io.WriteString(w, `{"items":[{"source":{"title":"C"},"messages":[{"text":"private"}]}]}`)
+		case "/api/db/engines":
+			io.WriteString(w, `{"engines":[{"id":"mysql","label":"MySQL"}]}`)
 		case "/api/db/profiles":
-			io.WriteString(w, `{"profiles":[{"label":"D","user":"private","engine":"MySQL"}]}`)
+			io.WriteString(w, `{"profiles":[{"label":"D","password":"private","engine":"mysql"}]}`)
 		case "/api/ssh/connections":
 			io.WriteString(w, `{"connections":[{"label":"E","role":"dev","host":"private"}]}`)
 		case "/api/docker/overview":
@@ -49,8 +51,14 @@ func TestPanelReads(t *testing.T) {
 	if !strings.Contains(string(nav), `"id":"terminal"`) {
 		t.Fatal(string(nav))
 	}
+	db := Dispatch(port, []byte(`{"module":"db","kind":"list"}`))
+	if !strings.Contains(string(db), `"profiles":[{"label":"D"`) ||
+		!strings.Contains(string(db), `"engines":[{"id":"mysql"`) || strings.Contains(string(db), "private") {
+		t.Fatal(string(db))
+	}
+
 	checks := map[string]string{
-		"board": "A", "shelf": "B", "inbox": "C", "db": "D", "ssh": "E", "docker": "F",
+		"board": "A", "shelf": "B", "inbox": "C", "ssh": "E", "docker": "F",
 		"sandboxes": "12", "routes": "review",
 	}
 	for id, title := range checks {
@@ -80,6 +88,7 @@ func TestPanelReads(t *testing.T) {
 		`{"module":"panel","kind":"list","filter":"/api/terminal"}`,
 		`{"module":"panel","kind":"list","filter":"routes","project":"../profiles"}`,
 		`{"module":"panel","kind":"list","filter":"board"}`,
+		`{"module":"panel","kind":"list","filter":"db"}`,
 		`{"module":"sandboxes","kind":"send"}`,
 		`{"module":"chats","kind":"panel","filter":"board"}`,
 		`{"module":"unknown","kind":"list"}`,

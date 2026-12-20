@@ -44,7 +44,7 @@ Item {
         desk: QtObject {
             readonly property var labels: ({
                 clear: "x", reload: "refresh", close: "close", searchRows: "search",
-                detach: "detach", expandDock: "expand",
+                detach: "detach", expandDock: "expand", panelBack: "back",
                 noRows: "empty", copy: "copy", loading: "loading", project: "project",
                 noMatch: "none", board: "board", sandboxes: "sandboxes"
             })

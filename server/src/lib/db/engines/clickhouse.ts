@@ -129,7 +129,15 @@ async function closeHandle(handle: ClickHouseHandle | ClickHouseClient | null): 
 export default {
   id: 'clickhouse',
   label: 'ClickHouse',
-  capabilities: { schema: true, readOnly: true, estimate: true, cancel: 'query' },
+  capabilities: {
+    schema: true,
+    readOnly: true,
+    estimate: true,
+    cancel: 'query',
+    defaultPort: 8123,
+    browse: 'tables',
+    ssh: true,
+  },
   async open({
     profile, password, stream, openStream,
     clientFactory = createClient as unknown as (options: Payload) => ClickHouseClient,

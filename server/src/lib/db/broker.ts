@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 
 import { evaluateAutoRead } from './autoRead.ts';
+import { hasUnsafeConstructs, isSingleRead } from './readPolicy.ts';
 import { normalizeDbResult } from './result.ts';
+import { reviewRows, selectedResult } from './review.ts';
 
 type Payload = Record<string, unknown>;
 
@@ -20,6 +22,8 @@ export interface DbBrokerInput {
 export interface DbBrokerScope {
   projectId?: string;
   chatKey?: string;
+  runId?: string;
+  stillActive?: () => boolean;
 }
 
 export interface DbBrokerResult {
@@ -60,7 +64,12 @@ interface LiveQuery {
 }
 
 interface PendingDecision {
-  result: Promise<{ allow?: boolean; error?: string; comment?: string }>;
+  result: Promise<{
+    allow?: boolean;
+    error?: string;
+    comment?: string;
+    answers?: unknown[];
+  }>;
 }
 
 // Рубеж агента: единственный способ дотянуться до базы из чата.
@@ -187,13 +196,41 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
     await audit?.append?.(entry);
   }
 
-  function findSession(projectId: string, input: DbBrokerInput): Payload | null {
+  // Чат и запуск поступают только из доверенной области. Повторный поиск
+  // после ожидания не подменяет одобренное соединение новым с той же меткой.
+  function findSession(scope: DbBrokerScope, input: DbBrokerInput): Payload | null {
     const find = sessions?.findForAgent as
-      ((projectId: string, label?: string, role?: string) => Payload | null) | undefined;
+      ((...selector: (string | undefined)[]) => Payload | null) | undefined;
 
-    return find?.call(sessions, projectId, input.label, input.role) || null;
+    return find?.call(
+      sessions, scope.projectId, input.label, input.role, scope.chatKey, scope.runId,
+    ) || null;
   }
 
+  /**
+   * Если реестр уже забыл сессию, сохранённый снимок не даёт прав на вызов.
+   * У адресного допуска дополнительно проверяем время и получателя.
+   */
+  function currentSession(session: Payload, scope: DbBrokerScope, input: DbBrokerInput) {
+    const lookup = (sessions?.current || sessions?.find) as
+      ((id: unknown) => Payload | null) | undefined;
+    const current = lookup ? lookup.call(sessions, session.id) : session;
+
+    if (!current || current.id !== session.id || current.generation !== session.generation
+      || !current.agentAllowed || !enabled('db') || scope.stillActive?.() === false) {
+      return null;
+    }
+    if (session.chatAccess && findSession(scope, input)?.id !== session.id) {
+      return null;
+    }
+
+    return current;
+  }
+
+  /**
+   * Фиксирует причину отказа в очереди и аудите и завершает живой запрос.
+   * В аудите по умолчанию ставится internal_deny. Для отказа человека передаётся human_deny.
+   */
   async function deny(
     scope: DbBrokerScope,
     input: DbBrokerInput,
@@ -201,6 +238,7 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
     session: Payload | null = null,
     analysis: Payload | null = null,
     query: LiveQuery | null = null,
+    decision: string = 'internal_deny',
   ): Promise<DbBrokerResult> {
     internal({
       origin: 'db',
@@ -211,6 +249,7 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
         queryClass: analysis?.queryClass || 'unknown',
       },
     }, { allow: false, error: code }, code);
+
     await appendAudit({
       projectId: String(scope.projectId || ''),
       sessionId: session?.id,
@@ -218,15 +257,17 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
       query: String(input.text || ''),
       queryClass: analysis?.queryClass || 'unknown',
       tables: analysis?.tables || [],
-      decision: 'internal_deny',
+      decision,
       outcome: code,
     });
+
     updateQuery(query, 'denied', {
       sessionId: session?.id || '',
       queryClass: analysis?.queryClass || 'unknown',
       tables: analysis?.tables || [],
       error: code,
     });
+
     return { ok: false, error: code };
   }
 
@@ -238,13 +279,17 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
     if (!enabled('db')) {
       return { ok: false, error: 'plugin_disabled' };
     }
+    if (scope.stillActive?.() === false) {
+      return input.action === 'list' ? [] : { ok: false, error: 'session_lost' };
+    }
     if (!projectId) {
       return input.action === 'list' ? [] : { ok: false, error: 'project_scope_unavailable' };
     }
     if (input.action === 'list') {
-      const list = sessions?.listForAgent as ((projectId: string) => Payload[]) | undefined;
+      const list = sessions?.listForAgent as
+        ((projectId: string, chatKey?: string, runId?: string) => Payload[]) | undefined;
 
-      return (list?.call(sessions, projectId) || []).map((session) => ({
+      return (list?.call(sessions, projectId, scope.chatKey, scope.runId) || []).map((session) => ({
         label: String(session.label || ''),
         role: String(session.role || ''),
         engine: String(session.engine || ''),
@@ -257,8 +302,12 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
     if (text.length > MAX_QUERY_CHARS) {
       return deny(scope, { ...input, text: `${text.slice(0, 200)}…` }, 'query_too_long');
     }
+    // Снимок команды должен совпасть с текстом и параметрами, которые
+    // человек увидит после всех ожиданий, включая сетевой разбор.
+    input = { ...input, params: Array.isArray(input.params) ? input.params.slice() : input.params };
+
     const liveQuery = startQuery(scope, input, text);
-    const session = await findSession(projectId, input);
+    const session = findSession(scope, input);
     if (!session) return deny(scope, { ...input, text }, 'not_available', null, null, liveQuery);
     if (!session.agentAllowed) {
       return deny(scope, { ...input, text }, 'not_allowed', session, null, liveQuery);
@@ -269,15 +318,34 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
       return deny(scope, { ...input, text }, 'engine_not_found', session, null, liveQuery);
     }
 
-    const config: Payload = settingsOf() || {};
+    const scoped = Boolean(session.chatAccess);
+    const config: Payload = scoped ? { ...settingsOf(), autoRead: false } : settingsOf() || {};
+
+    if (scoped && (session.role !== 'read' || !session.readOnlyActive)) {
+      return deny(scope, { ...input, text }, 'read_only_required', session, null, liveQuery);
+    }
+
+    if (scoped && input.params !== undefined && (!Array.isArray(input.params)
+      || input.params.some((value) => typeof value !== 'string')
+      || JSON.stringify(input.params).length > MAX_QUERY_CHARS)) {
+      return deny(scope, { ...input, text }, 'invalid_params', session, null, liveQuery);
+    }
+
+    // Некоторые движки узнают класс команды только у самого сервера.
+    // Для адресной сессии даже эта операция требует решения человека.
+    const capabilities = engine.capabilities as Payload | undefined;
+    const deferred = scoped && input.action === 'query' && capabilities?.liveAnalysis === true;
+    const analyze = engine.analyze as (text: string, handle?: unknown) => Promise<Payload>;
     let analysis: Payload | null = null;
 
     try {
-      const analyze = engine.analyze as (text: string, handle: unknown) => Promise<Payload>;
-
-      analysis = input.action === 'schema'
-        ? { queryClass: 'read', single: true, tables: [], forbidden: [], tableFunctions: [] }
-        : await analyze.call(engine, text, session.handle);
+      if (input.action === 'schema') {
+        analysis = { queryClass: 'read', single: true };
+      } else if (deferred) {
+        analysis = { queryClass: 'pending' };
+      } else {
+        analysis = await analyze.call(engine, text, scoped ? undefined : session.handle);
+      }
     } catch {
       // Разбор не удался — запрос остаётся неразобранным со всеми последствиями.
       analysis = null;
@@ -290,7 +358,8 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
       queryClass: analysis?.queryClass || 'unknown',
       tables: analysis?.tables || [],
     });
-    if (!text || analysis?.queryClass === 'unknown' || analysis?.single !== true) {
+
+    if (!text.trim() || (!deferred && (analysis.queryClass === 'unknown' || analysis.single !== true))) {
       return deny(
         scope,
         { ...input, text },
@@ -308,8 +377,15 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
     // только с запроса, прошедшего формальный фильтр: ради структуры url(), s3() или
     // remote() ClickHouse сходил бы в сеть сам, а решения это всё равно не меняет.
     // Там, где авто-чтение выключено, оценка не нужна и не оправдывает лишний запуск.
-    const suspicious = Boolean((analysis.tableFunctions as unknown[] | undefined)?.length
-      || (analysis.forbidden as unknown[] | undefined)?.length);
+    const suspicious = hasUnsafeConstructs(analysis);
+
+    if (scoped && !deferred && !isSingleRead(analysis)) {
+      return deny(scope, { ...input, text }, 'read_only_required', session, analysis, liveQuery);
+    }
+    if (scoped && !currentSession(session, scope, input)) {
+      return deny(scope, { ...input, text }, 'session_lost', session, analysis, liveQuery);
+    }
+
     const needsEstimate = !suspicious && (
       analysis.queryClass === 'write'
       || (analysis.queryClass === 'read' && config.autoRead === true)
@@ -393,6 +469,7 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
       chatKey: String(scope.chatKey || ''),
       sessionId: session.id,
       generation: session.generation,
+      ...(scoped ? { dbReview: true, dbParams: input.params || [] } : {}),
       canRemember: false,
       presentation,
     };
@@ -433,13 +510,10 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
       await appendAudit({ projectId, actor: 'agent', query: text, outcome: 'plugin_disabled' });
       return { ok: false, error: 'plugin_disabled' };
     }
-    const currentOf = sessions?.current as ((id: unknown) => Payload | null) | undefined;
-    const findOf = sessions?.find as ((id: unknown) => Payload | null) | undefined;
-    const current = currentOf?.call(sessions, session.id)
-      || findOf?.call(sessions, session.id)
-      || session;
-    if (!current || current.id !== session.id || current.generation !== session.generation
-      || !current.agentAllowed) {
+
+    const current = currentSession(session, scope, input);
+
+    if (!current) {
       updateQuery(liveQuery, 'denied', { error: 'session_lost' });
       await appendAudit({ projectId, actor: 'agent', query: text, outcome: 'session_lost' });
       return { ok: false, error: 'session_lost' };
@@ -452,22 +526,92 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
 
       const schema = engine.schema as (handle: unknown) => Promise<unknown>;
       const execute = engine.execute as (handle: unknown, request: Payload) => Promise<unknown>;
-      const raw = input.action === 'schema'
-        ? await schema.call(engine, current.handle)
-        : await execute.call(engine, current.handle, {
-          text,
-          params: input.params || [],
-          queryId: liveQuery.id,
-          limits: config,
-        });
-      result = {
-        ok: true,
-        ...await normalizeDbResult(raw, {
-          maxRows: Number(config.maxRows) || 1000,
-          maxBytes: Number(config.maxBytes) || 256 * 1024,
-          completed: true,
-        }),
+      const track = sessions?.trackRun as
+        ((id: unknown, run: Payload) => false | (() => void)) | undefined;
+      const run = {
+        id: liveQuery.id,
+        queryId: liveQuery.id,
+        agent: true,
+        command: analysis.command,
       };
+      const untrack = track?.call(sessions, session.id, run);
+
+      if (untrack === false) {
+        const reason = scoped && currentSession(session, scope, input) ? 'session_busy' : 'session_lost';
+
+        return deny(scope, { ...input, text }, reason, session, analysis, liveQuery);
+      }
+
+      let raw: unknown;
+
+      try {
+        if (deferred) {
+          const checked = await analyze.call(engine, text, current.handle);
+
+          if (!isSingleRead(checked)) {
+            return deny(scope, input, 'read_only_required', session, checked, liveQuery);
+          }
+          if (!currentSession(session, scope, input)) {
+            return deny(scope, input, 'session_lost', session, checked, liveQuery);
+          }
+
+          analysis = checked;
+          run.command = checked.command;
+          updateQuery(liveQuery, 'running', { queryClass: 'read', tables: checked.tables || [] });
+        }
+
+        raw = input.action === 'schema'
+          ? await schema.call(engine, current.handle)
+          : await execute.call(engine, current.handle, {
+            text,
+            params: input.params || [],
+            queryId: liveQuery.id,
+            limits: config,
+          });
+      } finally {
+        untrack?.();
+      }
+
+      const limited = await normalizeDbResult(raw, {
+        maxRows: Number(config.maxRows) || 1000,
+        maxBytes: Number(config.maxBytes) || 256 * 1024,
+        completed: true,
+      });
+
+      if (!currentSession(session, scope, input)) {
+        return deny(scope, { ...input, text }, 'session_lost', session, analysis, liveQuery);
+      }
+
+      result = { ok: true, ...limited };
+
+      if (scoped) {
+        const preview = reviewRows(limited);
+        const release = enqueue?.call(queue, { ...request, dbPreview: preview });
+
+        updateQuery(liveQuery, 'waiting');
+
+        const answer = await release?.result;
+
+        if (answer?.allow !== true || !Array.isArray(answer.answers)) {
+          const outcome = answer?.error || 'result_withheld';
+
+          if (typeof answer === 'object' && answer !== null && answer.allow !== true
+            && currentSession(session, scope, input)) {
+            return deny(scope, input, outcome, session, analysis, liveQuery, 'human_deny');
+          }
+
+          return deny(scope, input, outcome, session, analysis, liveQuery);
+        }
+
+        const selected = await selectedResult(preview, answer.answers, config);
+
+        if (!selected || !currentSession(session, scope, input)) {
+          return deny(scope, input, 'result_withheld', session, analysis, liveQuery);
+        }
+
+        result = { ok: true, ...selected };
+      }
+
       updateQuery(liveQuery, 'done', { result });
       await appendAudit({
         projectId,
@@ -482,6 +626,11 @@ export function createDbBroker(options: DbBrokerOptions = {}): DbBroker {
         bytes: result.totalBytes,
         truncated: result.truncated,
       });
+
+      if (scoped && !currentSession(session, scope, input)) {
+        return { ok: false, error: 'session_lost' };
+      }
+
       return result;
     } catch {
       updateQuery(liveQuery, 'error', { error: 'query_failed' });

@@ -3,6 +3,7 @@ import { installError } from '../packageInstall/errors.ts';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 
+import type { ChatGrant } from './chatAccess.ts';
 import type { DbProfile } from './store.ts';
 
 type Payload = Record<string, unknown>;
@@ -20,7 +21,10 @@ export interface PublicDbSession {
   engine: string;
   prod: boolean;
   via: string;
+  sshSessionId?: string;
+  chatOnly?: boolean;
   agentAllowed: boolean;
+  chatAccess?: ChatGrant;
   generation: number;
   readOnlyActive: boolean;
   openedAt: string;
@@ -39,6 +43,9 @@ interface Channel {
 }
 
 interface LiveRun {
+  agent?: boolean;
+  stopping?: boolean;
+  finished?: boolean;
   id?: string;
   queryId?: string;
   resolve?: (result: DbFailure) => void;
@@ -54,12 +61,15 @@ interface LiveSession {
   sshSessionId: string;
   sshGeneration: unknown;
   agentAllowed: boolean;
+  chatAccess?: ChatGrant;
   generation: number;
   readOnlyActive: boolean;
   openedAt: string;
   runs: Set<LiveRun>;
   alive: boolean;
   idleTimer: ReturnType<typeof setTimeout> | null;
+  grantTimer?: ReturnType<typeof setTimeout>;
+  chatOnly?: boolean;
 }
 
 export interface DbSessionManagerOptions {
@@ -69,6 +79,8 @@ export interface DbSessionManagerOptions {
   idleMs?: number | (() => number);
 }
 
+// Копия допуска отделена от данных живой сессии. Внешний получатель
+// не может продлить выданный доступ, изменив сериализуемый снимок.
 function publicSession(session: LiveSession): PublicDbSession {
   return {
     id: session.id,
@@ -79,7 +91,10 @@ function publicSession(session: LiveSession): PublicDbSession {
     engine: session.profile.engine,
     prod: session.profile.prod === true,
     via: session.profile.via,
+    ...(session.sshSessionId ? { sshSessionId: session.sshSessionId } : {}),
+    ...(session.chatOnly ? { chatOnly: true } : {}),
     agentAllowed: session.agentAllowed,
+    ...(session.chatAccess ? { chatAccess: { ...session.chatAccess } } : {}),
     generation: session.generation,
     readOnlyActive: session.readOnlyActive,
     openedAt: session.openedAt,
@@ -181,7 +196,12 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
     session.idleTimer.unref?.();
   }
 
-  async function open({ profile, password, sshSessionId = '' }: {
+  /**
+   * Только одно поколение SSH может владеть обоими каналами открытия.
+   * Пока драйвер входит, соединение учитывается и в запрете замены пакета.
+   */
+  async function open({ profile, password, sshSessionId = '', chatOnly = false }: {
+    chatOnly?: boolean;
     profile?: DbProfile;
     password?: unknown;
     sshSessionId?: string;
@@ -220,6 +240,10 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
             'SSH-сессия для профиля БД недоступна',
           );
         }
+        if ((engine.capabilities as Payload | undefined)?.ssh === false) {
+          throw new DbSessionError('ssh_forward_unavailable', 'Драйвер не поддерживает SSH.');
+        }
+
         sshGeneration = ssh.generation;
 
         const forward = (sshSessions?.forwardOut || sshSessions?.openForward) as
@@ -241,6 +265,10 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
             port: target.port,
           });
 
+          if (!next) {
+            throw new DbSessionError('ssh_forward_unavailable', 'SSH-канал не открыт.');
+          }
+
           channels.push(next);
 
           return next;
@@ -253,6 +281,22 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
         stream: channel,
         openStream,
       });
+
+      // SSH мог завершиться в момент входа в БД, пока сессии ещё нет
+      // в реестре и обработчик потери туннеля не может её найти.
+      if (target.via === 'ssh') {
+        const lookup = sshSessions?.get as AnyFunction | undefined;
+        const live = lookup?.call(sshSessions, sshSessionId as never) as Payload | null;
+
+        if (!live || live.alive === false || live.projectId !== target.projectId
+          || live.generation !== sshGeneration) {
+          const dispose = engine.close as ((value: Payload) => Promise<void>) | undefined;
+
+          await dispose?.call(engine, handle);
+
+          throw new DbSessionError('ssh_session_not_found', 'SSH-сессия уже закрыта.');
+        }
+      }
     } catch (error) {
       channels.forEach(closeChannel);
       active.set(target.engine, (active.get(target.engine) ?? 1) - 1);
@@ -270,6 +314,7 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
       sshSessionId: target.via === 'ssh' ? String(sshSessionId) : '',
       sshGeneration,
       agentAllowed: false,
+      chatOnly,
       generation: 1,
       readOnlyActive: handle?.readOnlyActive === true,
       openedAt: new Date().toISOString(),
@@ -283,14 +328,37 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
     return publicSession(session);
   }
 
-  async function cancelRuns(session: LiveSession, reason: string): Promise<void> {
+  // Отзыв допуска касается только запусков агента. Закрытие соединения
+  // останавливает все работы, в том числе запрос из человеческой консоли.
+  async function cancelRuns(session: LiveSession, reason: string, agentOnly = false): Promise<void> {
     for (const run of [...session.runs]) {
+      if (run.stopping || (agentOnly && !run.agent)) {
+        continue;
+      }
+
       const cancel = session.engine.cancel as
         ((handle: Payload | null, run: LiveRun) => unknown) | undefined;
 
-      await Promise.resolve(cancel?.call(session.engine, session.handle, run)).catch(() => {});
+      let outcome: { method?: string } | undefined;
+
+      run.stopping = true;
+
+      try {
+        outcome = await cancel?.call(session.engine, session.handle, run) as typeof outcome;
+      } catch {
+        // Отзыв и очистка продолжаются и при синхронном отказе драйвера.
+        // Поздний результат всё равно не пройдёт проверку поколения.
+      }
+
+      run.stopping = false;
       run.resolve?.({ ok: false, error: reason });
-      session.runs.delete(run);
+
+      if (!agentOnly || run.finished || outcome?.method === 'connection') {
+        session.runs.delete(run);
+      }
+      if (session.alive && outcome?.method === 'connection') {
+        await close(session.id, 'connection_reset');
+      }
     }
   }
 
@@ -299,12 +367,15 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
     if (!session) return false;
     sessions.delete(session.id);
     session.alive = false;
+    session.agentAllowed = false;
     session.generation += 1;
+    clearTimeout(session.grantTimer);
+    delete session.chatAccess;
+    cancelPending(session.id, reason);
     if (session.idleTimer) clearTimeout(session.idleTimer);
 
     try {
       await cancelRuns(session, reason);
-      cancelPending(session.id, reason);
 
       const handleClose = session.handle?.close as (() => Promise<unknown>) | undefined;
       const engineClose = session.engine.close as
@@ -324,47 +395,198 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
     await Promise.all([...sessions.keys()].map((id) => close(id, reason)));
   }
 
+  /**
+   * Барьер меняется синхронно, до ожидания отмены драйвера. Таймер относится
+   * к одному поколению допуска и не может отозвать последующее разрешение.
+   */
+  function revoke(session: LiveSession): Promise<void> {
+    clearTimeout(session.grantTimer);
+    delete session.chatAccess;
+    session.agentAllowed = false;
+    session.generation += 1;
+    cancelPending(session.id, 'access_revoked');
+    emit('access', session);
+
+    return cancelRuns(session, 'access_revoked', true);
+  }
+
+  /**
+   * Клиент инструмента выбирает метку и роль. Запрещаем неоднозначный
+   * допуск, но разрешаем разным чатам свои соединения одного профиля.
+   */
+  function overlaps(session: LiveSession, chatKey?: string) {
+    const { projectId, label, role } = session.profile;
+
+    return [...sessions.values()].some((other) => {
+      if (other === session || !other.alive || !other.agentAllowed
+        || other.profile.projectId !== projectId || other.profile.label !== label
+        || other.profile.role !== role) {
+        return false;
+      }
+
+      const grant = other.chatAccess;
+
+      if (!grant) {
+        return !!chatKey;
+      }
+
+      return (!grant.expiresAt || Date.now() < grant.expiresAt) && (!chatKey || grant.chatKey === chatKey);
+    });
+  }
+
+  /**
+   * Проектный API остаётся совместимым с прежними подключениями. После привязки
+   * к чату даже повторный вызов из старого окна не расширяет разрешение.
+   */
   async function setAgentAccess(
     idValue: string,
     allowed: boolean,
   ): Promise<PublicDbSession | DbFailure> {
     const session = sessions.get(String(idValue || ''));
-    if (!session?.alive) return { ok: false, error: 'session_lost' };
-    session.agentAllowed = allowed === true;
-    session.generation += 1;
-    if (!session.agentAllowed) {
-      await cancelRuns(session, 'access_revoked');
-      cancelPending(session.id, 'access_revoked');
+
+    if (!session?.alive) {
+      return { ok: false, error: 'session_lost' };
     }
+    if (allowed && session.chatOnly) {
+      return { ok: false, error: 'chat_access_required' };
+    }
+    if (allowed && overlaps(session)) {
+      return { ok: false, error: 'ambiguous_session' };
+    }
+
     resetIdle(session);
-    emit('access', session);
+
+    if (!allowed) {
+      await revoke(session);
+    } else {
+      session.agentAllowed = true;
+      session.generation += 1;
+      emit('access', session);
+    }
+
     return publicSession(session);
   }
 
+  /**
+   * Разрешение выдаётся только на проверенном соединении чтения. Смена
+   * получателя требует явного отзыва, гонку двух окон решает поколение.
+   */
+  function setChatAccess(id: string, generation: number, grant: ChatGrant): PublicDbSession {
+    const session = sessions.get(id);
+
+    if (!session?.alive || session.generation !== generation || session.agentAllowed) {
+      throw new DbSessionError('session_lost', 'Состояние сессии изменилось.');
+    }
+    if (session.runs.size) {
+      throw new DbSessionError('session_busy', 'Завершите текущий запрос перед выдачей доступа.');
+    }
+    if (session.profile.role !== 'read' || !session.readOnlyActive) {
+      throw new DbSessionError('read_only_required', 'Нужно подключение только для чтения.');
+    }
+
+    if (overlaps(session, grant.chatKey)) {
+      throw new DbSessionError('ambiguous_session', 'Чату уже доступна другая сессия с этой меткой и ролью.');
+    }
+
+    session.chatOnly = true;
+    session.chatAccess = { ...grant };
+    session.agentAllowed = true;
+    session.generation += 1;
+
+    if (grant.expiresAt) {
+      const expected = session.generation;
+
+      session.grantTimer = setTimeout(() => {
+        if (session.alive && session.generation === expected) {
+          void revoke(session);
+        }
+      }, Math.max(0, grant.expiresAt - Date.now()));
+      session.grantTimer.unref?.();
+    }
+
+    resetIdle(session);
+    emit('access', session);
+
+    return publicSession(session);
+  }
+
+  /**
+   * Позднее завершение старого хода не срывает работу следующего.
+   * Отзыв не затрагивает человеческую сессию и сам SSH-туннель.
+   */
+  function endTurn(chatKey: string, runId: string): void {
+    for (const session of sessions.values()) {
+      const grant = session.chatAccess;
+
+      if (grant?.chatKey === chatKey && grant.duration === 'turn' && grant.runId === runId) {
+        void revoke(session);
+      }
+    }
+  }
+
+  /**
+   * В адресной сессии служебный KILL относится к единственной операции.
+   * Пока не ответили и запрос, и его отмена, новый запуск отклоняется.
+   */
   function trackRun(idValue: string, run: LiveRun): (() => void) | false {
     const session = sessions.get(String(idValue || ''));
 
-    if (!session?.alive) return false;
+    if (!session?.alive || (session.chatOnly && session.runs.size)) {
+      return false;
+    }
+
     session.runs.add(run);
     resetIdle(session);
-    return () => session.runs.delete(run);
+
+    return () => {
+      run.finished = true;
+
+      if (!run.stopping) {
+        session.runs.delete(run);
+      }
+    };
   }
 
   function internal(idValue: string): LiveSession | null {
     return sessions.get(String(idValue || '')) || null;
   }
 
-  function listForAgent(projectId: string): PublicDbSession[] {
+  /**
+   * Перед каждым действием проверяется и время: просроченный допуск
+   * не работает, даже если обработчик таймера ещё ждёт очереди.
+   */
+  function accessible(session: LiveSession, projectId: string, chatKey: string, runId: string) {
+    if (!session.alive || !session.agentAllowed || session.profile.projectId !== projectId) {
+      return false;
+    }
+
+    const grant = session.chatAccess;
+
+    if (!grant) {
+      return !session.chatOnly;
+    }
+
+    return grant.chatKey === chatKey && (!grant.expiresAt || Date.now() < grant.expiresAt)
+      && (grant.duration !== 'turn' || grant.runId === runId);
+  }
+
+  function listForAgent(projectId: string, chatKey = '', runId = ''): PublicDbSession[] {
     return [...sessions.values()].filter((session) => (
-      session.alive && session.agentAllowed && session.profile.projectId === projectId
+      accessible(session, projectId, chatKey, runId)
     )).map(publicSession);
   }
 
-  function findForAgent(projectId: string, label: string, role: string) {
-    const session = [...sessions.values()].find((item) => (
-      item.alive && item.agentAllowed && item.profile.projectId === projectId
-      && item.profile.label === label && item.profile.role === role
+  /**
+   * Скрытые сессии не влияют на выбор. Если у чата два соединения с одной
+   * меткой и ролью, выбирать первое произвольно нельзя.
+   */
+  function findForAgent(projectId: string, label: string, role: string, chatKey = '', runId = '') {
+    const matches = [...sessions.values()].filter((item) => (
+      accessible(item, projectId, chatKey, runId)
+        && item.profile.label === label && item.profile.role === role
     ));
+    const session = matches.length === 1 ? matches[0] : null;
+
     return session ? { ...publicSession(session), handle: session.handle } : null;
   }
 
@@ -405,6 +627,8 @@ export function createDbSessionManager(options: DbSessionManagerOptions = {}) {
       );
     },
     setAgentAccess,
+    setChatAccess,
+    endTurn,
     trackRun,
     list: () => [...sessions.values()].map(publicSession),
     get: (id: string) => {

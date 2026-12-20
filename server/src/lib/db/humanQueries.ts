@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { cancelDbQuery } from './broker.ts';
+import { isSingleRead } from './readPolicy.ts';
 import { normalizeDbFailure, normalizeDbResult } from './result.ts';
 import type { DbQueryFailure, LimitedDbResult, LimitOptions } from './result.ts';
 import type { createDbSessionManager } from './sessionManager.ts';
@@ -65,6 +66,26 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
     untrack: () => void,
   ): Promise<void> {
     try {
+      if (session.chatOnly && session.profile.role === 'read') {
+        const analyze = session.engine.analyze as (
+          text: string,
+          handle: unknown,
+        ) => Promise<Record<string, unknown>>;
+        const analysis = await analyze.call(session.engine, query.text, session.handle);
+
+        if (!session.readOnlyActive || !isSingleRead(analysis)) {
+          throw Object.assign(new Error('Разрешён только одиночный запрос чтения.'), {
+            code: 'read_only_required',
+          });
+        }
+
+        if (await cancelled(query) || sessions.find(query.sessionId) !== session) {
+          throw Object.assign(new Error('Сессия БД закрыта.'), { code: 'session_lost' });
+        }
+
+        query.queryClass = 'read';
+      }
+
       const run = session.engine.execute as (
         handle: unknown,
         request: Record<string, unknown>,
@@ -117,6 +138,65 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
   }
 
   /**
+   * Проверка и захват соединения происходят в одном такте. При отзыве
+   * разрешения запаздывающая отмена не заденет новую команду человека.
+   */
+  function reserve(session: Session, id: string) {
+    const release = sessions.trackRun(session.id, { id, queryId: id });
+
+    if (release) {
+      return release;
+    }
+    if (sessions.find(session.id)) {
+      throw Object.assign(new Error('Подключение занято.'), { code: 'session_busy' });
+    }
+
+    throw Object.assign(new Error('DB-сессия не найдена'), { code: 'session_not_found' });
+  }
+
+  /**
+   * Чтение схемы и консоль используют один и тот же сокет драйвера.
+   * Закрытие соединения во время ожидания аннулирует и снимок схемы.
+   */
+  async function schema(id: string) {
+    const session = sessions.find(id);
+
+    if (!session) {
+      throw Object.assign(new Error('DB-сессия не найдена'), { code: 'session_not_found' });
+    }
+
+    const read = session.engine.schema as (handle: unknown) => Promise<unknown>;
+    const release = reserve(session, randomUUID());
+    let raw: unknown;
+
+    try {
+      raw = await read.call(session.engine, session.handle);
+    } finally {
+      release();
+    }
+
+    const result = await normalizeDbResult(raw, { ...settings(), completed: true });
+
+    await audit.append({
+      projectId: session.profile.projectId,
+      sessionId: session.id,
+      actor: 'human',
+      query: 'Просмотр схемы',
+      queryClass: 'read',
+      outcome: 'success',
+      rows: result.totalRows,
+      bytes: result.totalBytes,
+      truncated: result.truncated,
+    });
+
+    if (sessions.find(id) !== session) {
+      throw Object.assign(new Error('Сессия БД закрыта.'), { code: 'session_lost' });
+    }
+
+    return { schema: result };
+  }
+
+  /**
    * HTTP получает ID сразу, а параметры остаются только в замыкании выполнения.
    * Сессия и лента принадлежат серверу; повторной команды при обновлении UI нет.
    */
@@ -140,16 +220,9 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
       result: null,
     };
 
+    const untrack = reserve(session, item.id);
+
     queries.set(item.id, item);
-
-    const untrack = sessions.trackRun(session.id, { id: item.id, queryId: item.id });
-
-    if (!untrack) {
-      queries.delete(item.id);
-
-      throw Object.assign(new Error('DB-сессия не найдена'), { code: 'session_not_found' });
-    }
-
     publish(item.id);
     void execute(item, session, input.params || [], untrack);
 
@@ -189,5 +262,9 @@ export function createHumanDbQueries(options: HumanQueriesOptions) {
     return operation;
   }
 
-  return { query, cancel };
+  return {
+    query,
+    schema,
+    cancel,
+  };
 }

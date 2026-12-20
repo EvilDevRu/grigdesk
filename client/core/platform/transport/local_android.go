@@ -17,6 +17,12 @@ func OpenEvents(context.Context, int) (io.ReadCloser, string) {
 	return nil, "unavailable"
 }
 
+// Сборка без сети использует только демонстрационные сессии из памяти.
+// Даже явный запрос с портом не открывает сетевое соединение.
+func SessionRequest(context.Context, int, string, string, []byte, string, string) ([]byte, string) {
+	return nil, "unavailable"
+}
+
 func Request(context.Context, int, string, string, []byte, string) ([]byte, string) {
 	return nil, "unavailable"
 }

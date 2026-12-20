@@ -10,6 +10,7 @@ import (
 	"grigdesk.local/tools/client/core/internal/navigation"
 	"grigdesk.local/tools/client/core/modules/board"
 	"grigdesk.local/tools/client/core/modules/chats"
+	"grigdesk.local/tools/client/core/modules/db"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
 	"grigdesk.local/tools/client/core/modules/workspace"
 	"grigdesk.local/tools/client/core/platform/api"
@@ -18,6 +19,7 @@ import (
 type section struct {
 	ID     string `json:"id"`
 	View   string `json:"view,omitempty"`
+	Plugin bool   `json:"plugin,omitempty"`
 	handle api.Handler
 }
 
@@ -34,6 +36,7 @@ var client = register([]section{
 	{ID: "routes"},
 	{ID: "projects"},
 	{ID: "browser"},
+	{ID: "db", Plugin: true, View: "db/DbPanel.qml", handle: api.BindTimed(db.Handle, db.Timeout)},
 })
 
 // register собирает обработчики до первого запроса. Порядок меню и перечень
@@ -51,7 +54,9 @@ func register(sections []section) registry {
 		if _, taken := handlers[item.ID]; taken || item.ID == "" || item.ID == "tools" || item.ID == "terminal" {
 			panic("Повтор или недопустимое имя раздела " + item.ID)
 		}
-		ids = append(ids, item.ID)
+		if !item.Plugin {
+			ids = append(ids, item.ID)
+		}
 		handlers[item.ID] = item.handle
 	}
 	return registry{sections: sections, handlers: handlers}

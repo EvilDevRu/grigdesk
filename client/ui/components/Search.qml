@@ -41,7 +41,7 @@ TextField {
         width: height
         symbol: "close"
         description: field.clearLabel
-        visible: field.text.length > 0
+        visible: !field.readOnly && field.text.length > 0
         flatStyle: true
         onClicked: {
             field.clear()

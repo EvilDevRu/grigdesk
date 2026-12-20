@@ -68,7 +68,16 @@ class ChatTest final : public QObject {
             return;
         }
         QTest::qWait(100);
-        QVERIFY(window->grabWindow().save(QDir(path).filePath(name + ".png")));
+        const auto frame = window->grabWindow();
+        QVERIFY(frame.save(QDir(path).filePath(name + ".png")));
+
+        if (name.startsWith("db-") && item("databasePanel")) {
+            auto *panel = item("databasePanel");
+            const auto rect = panel->mapRectToScene(panel->boundingRect());
+            const auto scale = frame.devicePixelRatio();
+            const auto crop = QRectF(rect.topLeft() * scale, rect.size() * scale).toAlignedRect();
+            QVERIFY(frame.copy(crop).save(QDir(path).filePath(name + "-panel.png")));
+        }
     }
 
     /**
@@ -436,6 +445,184 @@ private slots:
         QTRY_VERIFY(dock->isVisible());
         click("dock-close");
         QTRY_VERIFY(item("conversation")->isVisible());
+    }
+
+    /**
+     * Два этапа требуют разных нажатий. После выдачи допуска проверяем
+     * и отказ от отправки данных без выбора хотя бы одной колонки.
+     */
+    void database() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru");
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1370, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-db");
+        QTRY_VERIFY(item("db-entry-0"));
+        snapshot("db-catalog");
+        click("db-drivers");
+        QTRY_VERIFY(item("db-driver-mysql"));
+        snapshot("db-drivers");
+        click("db-driver-redis");
+        QTRY_VERIFY(item("db-port"));
+        QTRY_COMPARE(item("db-port")->property("text").toString(), "6379");
+        click("db-ssh");
+        snapshot("db-setup");
+        click("dock-back");
+        click("db-entry-0");
+        QTRY_VERIFY(item("db-submit") && item("db-submit")->isEnabled());
+        QVERIFY(item("db-tunnel")->isVisible());
+        snapshot("db-connection");
+        click("db-open-ssh");
+        click("db-probe");
+        QTRY_VERIFY(item("db-trust") && item("db-trust")->isVisible());
+        snapshot("db-key");
+        click("db-trust");
+        QTRY_VERIFY(item("db-login-ssh")->isVisible());
+        click("db-login-ssh");
+        QTRY_VERIFY(item("db-submit") && item("db-submit")->isEnabled());
+        QTRY_COMPARE(item("db-tunnel")->property("count").toInt(), 2);
+        click("db-stop-ssh");
+        click("db-confirm");
+        QTRY_VERIFY(item("db-submit") && item("db-submit")->isEnabled());
+        QTRY_COMPARE(item("db-tunnel")->property("count").toInt(), 1);
+        click("db-submit");
+        QTRY_VERIFY(item("db-table-0"));
+        snapshot("db-schema");
+        click("db-table-0");
+        QTRY_VERIFY(item("db-row-0"));
+        snapshot("db-data");
+        click("dock-expand");
+        snapshot("db-wide");
+        click("db-row-0");
+        QTRY_VERIFY(item("db-field-back")->isVisible());
+        click("dock-expand");
+        snapshot("db-record");
+        click("db-field-back");
+        click("db-mode-structure");
+        QTRY_VERIFY(item("db-row-0"));
+        snapshot("db-structure");
+        click("db-console");
+        QTRY_VERIFY(item("db-statement")->isVisible());
+        item("db-statement")->setProperty("text", "SELECT id, status FROM orders LIMIT 10");
+        click("db-run");
+        QTRY_VERIFY(item("db-statement")->property("readOnly").toBool());
+        snapshot("db-confirm-query");
+        click("db-run");
+        QTRY_VERIFY(item("db-row-0"));
+        snapshot("db-query");
+        click("dock-back");
+        QTRY_VERIFY(item("db-table-0"));
+        click("db-access");
+        QTRY_VERIFY(item("db-grant") && item("db-grant")->isEnabled());
+        snapshot("db-grant");
+        click("db-grant");
+        QTRY_VERIFY(item("db-access-action") && item("db-access-action")->isVisible());
+        QTRY_COMPARE(item("db-access-action")->property("text").toString(), "Отозвать");
+        click("db-access");
+        QTRY_VERIFY(item("db-example") && item("db-example")->isVisible());
+        click("db-example");
+        QTRY_VERIFY(item("db-pending")->isVisible());
+        click("dock-close");
+        QTRY_VERIFY(!item("databasePanel"));
+        click("operation-shield");
+        QTRY_VERIFY(item("db-approve") && item("db-approve")->isEnabled());
+        snapshot("db-approve");
+        click("db-approve");
+        QTRY_VERIFY(item("db-pending")->isVisible());
+        click("db-pending");
+        QTRY_VERIFY(item("db-approve") && item("db-approve")->isVisible());
+        QTRY_VERIFY(item("db-column-1"));
+        QVERIFY(!item("db-approve")->isEnabled());
+        click("db-column-1");
+        QTRY_VERIFY(item("db-approve")->isEnabled());
+        click("dock-back");
+        QTRY_VERIFY(item("db-pending")->isVisible());
+        click("db-pending");
+        QTRY_VERIFY(item("db-approve") && item("db-approve")->isVisible());
+        QVERIFY(!item("db-approve")->isEnabled());
+        click("db-column-1");
+        QTRY_VERIFY(item("db-approve")->isEnabled());
+        QTRY_VERIFY(item("db-chosen")->property("text").toString().contains("http_code"));
+        snapshot("db-release");
+        window->resize(390, 844);
+        snapshot("db-release-phone");
+        click("db-row-0");
+        QTRY_VERIFY(item("db-field-back")->isVisible());
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QTRY_VERIFY(item("db-approve") && item("db-approve")->isVisible());
+        window->resize(1370, 900);
+        click("db-approve");
+        QTRY_VERIFY(item("db-access-action")->isVisible() && !item("db-pending")->isVisible());
+        click("db-access-action");
+        QTRY_COMPARE(item("db-access-action")->property("text").toString(), "Настроить");
+        click("db-disconnect");
+        click("db-confirm");
+        QTRY_VERIFY(item("dock-list"));
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+    }
+
+    /**
+     * Создание и удаление профиля проходят через настоящие поля формы.
+     * Прямое соединение не требует туннеля, сессия сохраняется при смене ширины.
+     */
+    void databaseDirect() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "en");
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1250, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-db");
+        QTRY_VERIFY(item("db-entry-0"));
+        click("db-new");
+        QTRY_VERIFY(item("db-label"));
+        item("db-label")->setProperty("text", "stock");
+        item("db-host")->setProperty("text", "localhost");
+        item("db-user")->setProperty("text", "reader");
+        item("db-name")->setProperty("text", "catalog");
+        click("db-prod");
+        QTRY_VERIFY(item("db-prod")->property("checked").toBool());
+        QVERIFY(item("db-direct")->property("selected").toBool());
+        QVERIFY(item("db-read")->property("checked").toBool());
+        QTRY_VERIFY(item("db-submit")->isEnabled());
+        click("db-submit");
+        QTRY_COMPARE(item("databasePanel")->property("screen").toString(), "connect");
+        QVERIFY(!item("db-tunnel")->isVisible());
+        click("db-submit");
+        QTRY_VERIFY(item("db-table-0"));
+        click("dock-close");
+        QTRY_VERIFY(!item("databasePanel"));
+        click("rail-db");
+        QTRY_VERIFY(item("db-table-0") && item("db-table-0")->isEnabled());
+        window->resize(320, 568);
+        QTRY_VERIFY(!item("conversation")->isVisible());
+        snapshot("db-phone-en");
+        click("db-table-0");
+        QTRY_VERIFY(item("db-row-0"));
+        window->resize(320, 340);
+        snapshot("db-small");
+        QTest::keyClick(window, Qt::Key_Left, Qt::AltModifier);
+        QTRY_VERIFY(item("db-table-0"));
+        window->resize(1250, 900);
+        click("db-disconnect");
+        click("db-confirm");
+        QTRY_VERIFY(item("dock-list"));
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 3);
+        click("db-entry-2");
+        QTRY_VERIFY(item("db-label"));
+        QCOMPARE(item("db-label")->property("text").toString(), "stock");
+        item("db-password")->setProperty("text", "sample");
+        click("db-profile");
+        QTRY_COMPARE(item("db-password")->property("text").toString(), "");
+        click("db-remove");
+        click("db-confirm");
+        QTRY_VERIFY(item("dock-list"));
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
     }
 
     /**

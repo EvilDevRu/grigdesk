@@ -173,18 +173,6 @@
       "role": "stage"
     }
   ],
-  "db": [
-    {
-      "label": "Atlas",
-      "projectId": "atlas",
-      "engine": "PostgreSQL"
-    },
-    {
-      "label": "North",
-      "projectId": "north",
-      "engine": "MySQL"
-    }
-  ],
   "docker": [
     {
       "name": "atlas-api",

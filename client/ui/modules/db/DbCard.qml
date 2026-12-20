@@ -1,0 +1,104 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import "../../components"
+import "../../theme"
+
+AbstractButton {
+    id: card
+    required property var entry
+    required property var db
+    property bool live: !!entry?.profileId
+    property bool editable: false
+    signal edit()
+    implicitHeight: Skin.sizes.row
+    Accessible.name: projectLabel.text + " " + detail.text
+    background: ActionSurface {
+        control: card
+        idle: card.live ? Skin.colors.panel : "transparent"
+        radius: Skin.radius.card
+        border.width: card.live || card.visualFocus ? Skin.sizes.border : 0
+        border.color: card.visualFocus ? Skin.colors.accent : Skin.colors.line
+    }
+    contentItem: RowLayout {
+        spacing: Skin.space.inlineGap
+        Item {
+            Layout.leftMargin: Skin.space.md
+            implicitWidth: Skin.sizes.iconTitle
+            implicitHeight: width
+            Glyph {
+                anchors.centerIn: parent
+                name: "db"
+                ink: card.live ? Skin.colors.ink : Skin.colors.soft
+            }
+            Dot {
+                anchors.bottom: parent.bottom
+                anchors.right: parent.right
+                visible: card.live
+                color: Skin.colors.ok
+            }
+        }
+        ColumnLayout {
+            spacing: Skin.space.tiny
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Skin.space.sm
+                Caption {
+                    id: projectLabel
+                    Layout.minimumWidth: 0
+                    text: card.entry ? card.db.project(card.entry.projectId) + " / " + card.entry.label : ""
+                    font.weight: Skin.text.strong
+                    font.pixelSize: Skin.text.label
+                }
+                DbBadge {
+                    label: card.db.connectionNumber(card.entry)
+                    visible: !!label
+                    tone: Skin.colors.soft
+                }
+                DbBadge {
+                    visible: !!card.entry?.prod
+                    label: "PROD"
+                    tone: Skin.colors.warn
+                }
+                Glyph {
+                    visible: !!card.entry?.agentAllowed
+                    name: "spark"
+                    size: Skin.sizes.iconDetail
+                    ink: Skin.colors.ok
+                }
+                Item {
+                    Layout.fillWidth: true
+                    implicitWidth: 0
+                }
+            }
+            Caption {
+                id: detail
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                font.pixelSize: Skin.text.caption
+                color: card.live && card.entry?.readOnlyActive ? Skin.colors.ok : Skin.colors.muted
+                text: !card.entry ? "" : card.db.info(card.entry) + " · "
+                    + (card.entry.role !== "read" ? card.db.labels.dbWrite
+                        : card.live ? card.db.labels.dbReading : card.db.labels.read)
+            }
+        }
+        DeskButton {
+            objectName: card.editable ? "db-edit-" + card.entry.id : ""
+            visible: card.editable
+            symbol: "edit"
+            description: card.db.labels.dbEdit
+            flatStyle: true
+            onClicked: card.edit()
+        }
+        Glyph {
+            visible: !card.editable && card.enabled
+            Layout.rightMargin: Skin.space.lg
+            name: "arrow"
+            size: Skin.sizes.iconSmall
+            ink: Skin.colors.muted
+        }
+    }
+}

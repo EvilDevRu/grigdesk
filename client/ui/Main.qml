@@ -9,6 +9,7 @@ import "theme"
 import "shell"
 import "modules/settings"
 import "modules/chats"
+import "modules/db"
 
 ApplicationWindow {
     id: app
@@ -24,6 +25,7 @@ ApplicationWindow {
     readonly property bool localMode: port !== 0
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
+    readonly property alias database: database
     readonly property alias prefs: userProfile.prefs
     readonly property alias widths: userProfile.widths
     readonly property alias selected: chatArea.selected
@@ -90,8 +92,17 @@ ApplicationWindow {
     State.Operations {
         id: jobs
     }
+    DbRuntime {
+        id: database
+        writer: app.readers.dbWrite
+        watcher: app.readers.dbWatch
+        monitor: app.readers.dbQuery
+        registry: jobs
+        nav: navigator
+    }
     State.AppEvents {
         id: bus
+        onConnectionChanged: database.clear()
         onProblem: (reason, saved) => {
             const message = reason ? app.labels[reason] || app.labels.invalid : ""
             app.failure = (saved ? app.labels.saved + " " : "") + message
@@ -165,7 +176,9 @@ ApplicationWindow {
         if (focusMode) {
             focusMode = false
         } else if (navigator.tool) {
-            navigator.closeTool()
+            if (!dockHost.back()) {
+                navigator.closeTool()
+            }
         } else if (navigator.section !== "chats") {
             navigator.section = "chats"
         } else {
@@ -416,6 +429,7 @@ ApplicationWindow {
         }
     }
     SectionHost {
+        id: dockHost
         objectName: "toolPanel"
         frameInset: navigator.detached ? toolChrome.inset : 0
         parent: navigator.detached ? outside : dockSlot

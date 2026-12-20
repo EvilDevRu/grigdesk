@@ -188,7 +188,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
     for (const auto *name : {"list", "history", "registry", "writer", "monitor",
-                             "dictation", "navigation", "section", "dock"}) {
+                             "dictation", "navigation", "section", "dock",
+                             "dbWrite", "dbWatch", "dbQuery"}) {
         readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
     }
     // Сервер определяет видимость плагинов. Только локальный реестр Go

@@ -8,7 +8,7 @@ QtObject {
     required property int unread
     required property var sections
     readonly property var labels: desk.labels
-    readonly property var core: sections.map(item => item.id)
+    readonly property var core: sections.filter(item => !item.plugin).map(item => item.id)
     readonly property var icons: ({
         chats: "chat",
         projects: "folder",
