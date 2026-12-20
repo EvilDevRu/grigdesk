@@ -182,8 +182,7 @@ function registerFactoryOverrides(delivery) {
   testWithDeepSeekBinary(`${delivery}: Factory wrapper читает общие overrides каждого узла`, async (t) => {
     const f = await fixture(t);
     const candidate = await ensureTestDeepSeekBinary();
-    const flash = deepSeekUsesMessages(candidate.info.upstreamVersion)
-      ? 'deepseek-flash' : 'deepseek-v4-flash';
+    const requested = ['deepseek-flash', 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'];
     const mock = await startDeepSeekLoopback();
     const events = [];
     const launches = [];
@@ -211,7 +210,7 @@ function registerFactoryOverrides(delivery) {
       await runDeepSeekFactory([
         '--bin', candidate.binary, '--cache-dir', candidate.cacheDir,
         '--cwd', f.root, '--run-dir', runDir, '--runtime-home', runtimeHome,
-        '--prompt-file', prompt, '--model', JSON.stringify(['deepseek-official', flash]),
+        '--prompt-file', prompt, '--model', JSON.stringify(['deepseek-official', requested[index]]),
         '--effort', 'off', '--mode', 'workspace-write',
       ], {
         PATH: process.env.PATH,
@@ -247,6 +246,10 @@ function registerFactoryOverrides(delivery) {
       await assert.rejects(fs.stat(launches[index].launchDir), { code: 'ENOENT' });
     }
 
+    const flash = deepSeekUsesMessages(candidate.info.upstreamVersion)
+      ? 'deepseek-flash' : 'deepseek-v4-flash';
+
+    assert.deepEqual(mock.payloads.map((payload) => payload.model), requested.map(() => flash));
     assert.deepEqual(mock.payloads.slice(0, 2).map((payload) => payload.max_tokens), [64, 128]);
     assert.notEqual(mock.payloads[2].max_tokens, 128);
     assert.equal(events.filter((event) => event.event === 'result').length, 3);

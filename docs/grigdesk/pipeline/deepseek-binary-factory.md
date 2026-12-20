@@ -5,6 +5,14 @@ Factory и чат используют один async resolver и один ко�
 содержит тот же command, prefixArgs, packageId и identity, что чат. Metadata-команды
 не выполняют prompt и не требуют ключа модели.
 
+В каталоге Factory две официальные модели DeepSeek. Без явного выбора этап использует
+`["deepseek-official","deepseek-flash"]`. Выбор V4 Pro сохраняется. При чтении настроек
+и запуске этапа прежние ID Flash (`deepseek-v4-flash` и `deepseek-v4-flash-vision-exp`)
+переходят на `deepseek-flash`. Файлы настроек при чтении не меняются. Обёртка принимает
+и старые аргументы от ранее установленного движка. Если старый Harness ещё не объявляет
+`deepseek-flash`, обёртка передаёт ему доступный прежний ID Flash из опций ACP.
+Когда нет ни одного подходящего ID, проверка каталога останавливает запуск до запроса.
+
 Для binary observed `runnerVersion` включает полный packageId. Разделитель перед
 `grigdesk` имеет форму `-grigdesk.`, чтобы общий semver parser сохранял suffix и у
 стабильной upstream-версии. Диагностический metadata runtimeVersion не меняется;

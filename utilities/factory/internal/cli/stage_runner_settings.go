@@ -304,6 +304,10 @@ func (s stageSettingsCLI) view(
 		Model:         saved.Selection.Model, Effort: saved.Selection.Effort,
 		Speed: saved.Selection.Speed,
 	}
+	if selection.ParametersFor == "deepseek" && selection.Model != nil {
+		current := runner.CanonicalDeepSeekModel(*selection.Model)
+		selection.Model = &current
+	}
 	sources := stageSettingsPair{Primary: "profile", Model: "profile", Effort: "profile"}
 	if runner.SupportsSpeed(provider, "standard") {
 		sources.Speed = "profile"

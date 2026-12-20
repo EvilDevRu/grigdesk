@@ -2,6 +2,7 @@
 // Аргументы и identity происходят из той же проверки, которую выполняет чатовый адаптер.
 
 import { config } from '../src/config.ts';
+import { DEEPSEEK_FACTORY_MODELS } from '../src/lib/deepseek/contract.ts';
 import { probeDeepSeekRuntime, resolveDeepSeekRuntimeAsync } from '../src/lib/deepseek/runtimeProcess.ts';
 import type { DeepSeekRuntimeConfig } from '../src/lib/deepseek/runtimeProcess.ts';
 
@@ -82,11 +83,8 @@ try {
 
     console.log(runnerVersion);
   } else if (operation === 'catalog') {
-    const models = ['deepseek-v4-flash', 'deepseek-v4-pro', 'deepseek-flash',
-      'deepseek-v4-flash-vision-exp'];
-
-    for (const [index, model] of models.entries()) {
-      console.log([JSON.stringify(['deepseek-official', model]), 'deepseek', 'default',
+    for (const [index, model] of DEEPSEEK_FACTORY_MODELS.entries()) {
+      console.log([model, 'deepseek', 'default',
         1, 'default', 100 - index * 10, 1, 0, 1, runnerVersion,
         runnerVersion].join('\t'));
     }

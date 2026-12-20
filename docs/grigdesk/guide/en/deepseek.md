@@ -21,6 +21,13 @@ Qwen uses the same Harness.
 
 ## Result
 
+### Choose a DeepSeek model
+
+Choose Flash (`deepseek-flash`) for text and images. GrigDesk offers it when you first
+open chat and uses it for pipeline stages without an explicit model selection.
+With the updated Harness, saved V4 Flash and Flash Vision selections use Flash automatically.
+If you selected V4 Pro for text, GrigDesk keeps that choice.
+
 ### Install, update, or remove Harness
 
 1. Open **Settings → AI providers → Providers → DeepSeek, GLM, or Qwen → Overview**.

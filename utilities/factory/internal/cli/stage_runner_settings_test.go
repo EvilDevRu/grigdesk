@@ -88,6 +88,31 @@ func TestViewKeepsFamilyWithoutCatalog(t *testing.T) {
 	}
 }
 
+// Старый выбор этапа читается как текущий Flash без перезаписи исходной записи.
+// Унаследованная модель и проверка усилия согласованы с запуском через Go.
+func TestStageSettingsDeepSeekFlash(t *testing.T) {
+	service := familySettingsCLI(map[string]string{"PROJECT_RUNNER_PRIMARY": "deepseek"})
+	old := `["deepseek-official","deepseek-v4-flash-vision-exp"]`
+	flash := `["deepseek-official","deepseek-flash"]`
+	models := []runner.StageModel{{ID: flash, Efforts: []string{"high"}, Aliases: []string{old}}}
+	saved := state.StageRunnerSettings{
+		Selection: state.StageRunnerSelection{ParametersFor: "deepseek", Model: &old},
+	}
+	view := service.view(saved, "deepseek", models)
+	if view.Inherited.Model != flash || view.Effective.Model != flash || *view.Selection.Model != flash {
+		t.Fatalf("выбор Flash не согласован с запуском: %+v", view)
+	}
+	if *saved.Selection.Model == flash {
+		t.Fatal("чтение изменило сохранённую модель")
+	}
+	effort := "high"
+	saved.Selection.Effort = &effort
+	got, _, _, err := validateStageSettingsPair(saved.Selection, view, "")
+	if err != nil || got != flash {
+		t.Fatalf("проверка старого выбора вернула %q: %v", got, err)
+	}
+}
+
 // TestStageSettingsQwenDefault разрешает менять усилие у модели по умолчанию.
 // Наследуемый id берётся из того же порядка моделей, что использует wrapper.
 func TestStageSettingsQwenDefault(t *testing.T) {

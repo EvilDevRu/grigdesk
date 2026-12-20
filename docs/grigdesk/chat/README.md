@@ -357,7 +357,7 @@
 - [Подтверждение pending после записи истории и ответа сервера](pending-ack.md)
 - [Контекст разговора и его индикатор — подробный контракт](context-measurements.md)
 - [Рабочая папка разговора: проверка принадлежности ворктри и каталог при частичном отказе Git](workdir-reference.md)
-- [DeepSeek Harness — подробный контракт](deepseek-reference.md)
+- [DeepSeek Harness — контракт, выбор Flash и совместимость со старыми ссылками](deepseek-reference.md)
 - [Прогноз лимитов — подробный контракт](usage-forecast-reference.md)
 - [Инструмент справки: выбор RU/EN, версии, порционное чтение и действия без dev-стенда](help-tool.md)
 

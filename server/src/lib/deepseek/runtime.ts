@@ -21,7 +21,7 @@ import type {
 } from './permissions.ts';
 import { createDeepSeekStepNormalizer } from './steps.ts';
 import type { DeepSeekUpdate } from './steps.ts';
-import { DEEPSEEK_BASH_TOOL } from './contract.ts';
+import { DEEPSEEK_BASH_TOOL, DEEPSEEK_FLASH, deepSeekFlashOption } from './contract.ts';
 import { buildLaunchFiles } from './profile.ts';
 import type { PreparedExecutorRuntime, PreparedNativeSettings } from '../executorSettings/types.ts';
 import {
@@ -738,11 +738,18 @@ export async function runDeepSeekTurn({
     }
 
     await onSessionCreated?.(currentSession);
-    assertConfigValue(configOptions, 'model', String(model || ''));
+
+    const selectedModel = model === DEEPSEEK_FLASH
+      ? deepSeekFlashOption(configValues(configOptions, 'model')) ?? model : model;
+
+    assertConfigValue(configOptions, 'model', String(selectedModel || ''));
     assertConfigValue(configOptions, 'reasoning_effort', String(effort || ''));
-    if (model) {
+
+    if (selectedModel) {
       await client.request('session/set_config_option', {
-        sessionId: currentSession, configId: 'model', value: model,
+        sessionId: currentSession,
+        configId: 'model',
+        value: selectedModel,
       }, 15_000);
     }
     if (effort) {

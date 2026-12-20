@@ -326,6 +326,29 @@ test('невалидный MCP command отклоняется до spawn', async
   assert.equal(f.children.length, 0);
 });
 
+test('конвейер выбирает ID Flash из ACP даже при раздельном обновлении Harness и GrigDesk', async (t) => {
+  const flash = '["deepseek-official","deepseek-flash"]';
+  const old = '["deepseek-official","deepseek-v4-flash"]';
+
+  for (const available of [[old], [old, flash], [flash]]) {
+    const f = await fixture(t, {
+      configOptions: [{ id: 'model', options: available.map((value) => ({ value })) }],
+    });
+
+    await runDeepSeekTurn({
+      ...f.base,
+      factory: true,
+      model: flash,
+    });
+
+    const request = (await logEntries(f.logFile)).find((entry) => (
+      entry.message?.method === 'session/set_config_option' && entry.message.params.configId === 'model'
+    ));
+
+    assert.equal(request.message.params.value, available.includes(flash) ? flash : old);
+  }
+});
+
 test('неизвестные model/effort отклоняются после metadata и до prompt', async (t) => {
   const configOptions = [
     {

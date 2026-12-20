@@ -5,6 +5,7 @@ import { config } from '../config.ts';
 import { readGlmFactoryCatalog } from './glm/factoryCatalog.ts';
 import { resolveDeepSeekRuntimeAsync } from './deepseek/runtimeProcess.ts';
 import { readDeepSeekCatalog } from './deepseek/catalog.ts';
+import { DEEPSEEK_FLASH, DEEPSEEK_FLASH_ALIASES, deepSeekFlashOption } from './deepseek/contract.ts';
 import { qwenCatalog, qwenFactoryOptions } from './qwen/catalog.ts';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -106,13 +107,22 @@ export async function collectFactoryRunnerModels(
 
     try {
       const metadata = await readDeepSeekCatalog({ config: { ...config, deepseekRuntimeHome: temporary } });
+      const flash = deepSeekFlashOption(metadata.models.map((model) => model.id));
 
-      models = metadata.models.filter((model) => includes(model.id)).map((model) => ({
-        id: model.id,
-        label: model.name,
-        efforts: model.efforts.filter((effort) => ['off', 'low', 'high', 'max'].includes(effort)),
-        aliases: [],
-      }));
+      models = metadata.models.flatMap((model) => {
+        const id = model.id === flash ? DEEPSEEK_FLASH : model.id;
+
+        if (!includes(id) || DEEPSEEK_FLASH_ALIASES.includes(id)) {
+          return [];
+        }
+
+        return [{
+          id,
+          label: model.name,
+          efforts: model.efforts.filter((effort) => ['off', 'low', 'high', 'max'].includes(effort)),
+          aliases: id === DEEPSEEK_FLASH ? [...DEEPSEEK_FLASH_ALIASES] : [],
+        }];
+      });
     } finally {
       await fs.rm(temporary, { recursive: true, force: true });
     }

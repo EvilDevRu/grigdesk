@@ -4,6 +4,24 @@ export const DEEPSEEK_PIN = Object.freeze({
 });
 
 export const DEEPSEEK_DIALECT = 'deepseek-harness-jsonl-v1';
+export const DEEPSEEK_FLASH = '["deepseek-official","deepseek-flash"]';
+export const DEEPSEEK_FLASH_ALIASES = Object.freeze([
+  '["deepseek-official","deepseek-v4-flash"]',
+  '["deepseek-official","deepseek-v4-flash-vision-exp"]',
+]);
+export const DEEPSEEK_FACTORY_MODELS = Object.freeze([
+  DEEPSEEK_FLASH,
+  '["deepseek-official","deepseek-v4-pro"]',
+]);
+
+/**
+ * Конвейер хранит единый ID Flash. В старом Harness передаём только тот вариант,
+ * который он действительно объявил. Другие модели и поставщики сюда не попадают.
+ */
+export function deepSeekFlashOption(available: readonly string[]): string | undefined {
+  return [DEEPSEEK_FLASH, ...DEEPSEEK_FLASH_ALIASES].find((id) => available.includes(id));
+}
+
 export const DEEPSEEK_SANDBOX_MODES = Object.freeze([
   'read-only',
   'workspace-write',

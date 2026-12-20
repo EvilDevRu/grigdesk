@@ -6,9 +6,22 @@ import (
 	"slices"
 )
 
+const deepSeekFlash = `["deepseek-official","deepseek-flash"]`
+
 var deepSeekModels = []string{
-	`["deepseek-official","deepseek-flash"]`, `["deepseek-official","deepseek-v4-flash"]`,
-	`["deepseek-official","deepseek-v4-pro"]`, `["deepseek-official","deepseek-v4-flash-vision-exp"]`,
+	deepSeekFlash,
+	`["deepseek-official","deepseek-v4-pro"]`,
+}
+
+// CanonicalDeepSeekModel переводит сохранённый выбор этапа на актуальный ID Flash.
+// Только две прежние пары эквивалентны Flash. Остальные проверит каталог адаптера.
+func CanonicalDeepSeekModel(model string) string {
+	switch model {
+	case `["deepseek-official","deepseek-v4-flash"]`, `["deepseek-official","deepseek-v4-flash-vision-exp"]`:
+		return deepSeekFlash
+	default:
+		return model
+	}
 }
 
 // runDeepSeekAdapter принимает только модели закреплённого provider и filesystem mode.

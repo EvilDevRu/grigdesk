@@ -414,6 +414,9 @@ func prepareCandidate(req DispatchRequest, id string) (Candidate, error) {
 	if req.Selection.ParametersFor == id {
 		if req.Selection.Model != nil {
 			model = *req.Selection.Model
+			if id == "deepseek" {
+				model = CanonicalDeepSeekModel(model)
+			}
 		}
 		if req.Selection.Effort != nil {
 			effort = *req.Selection.Effort
@@ -585,9 +588,12 @@ func selectDefaultModel(provider, model string) string {
 	switch provider {
 	case "deepseek":
 		if model == "" || model == "default" {
-			model = "deepseek-v4-flash"
+			return deepSeekFlash
 		}
-		return fmt.Sprintf(`["deepseek-official",%q]`, model)
+		if !strings.HasPrefix(model, "[") {
+			model = fmt.Sprintf(`["deepseek-official",%q]`, model)
+		}
+		return CanonicalDeepSeekModel(model)
 	case "glm":
 		if model == "" || model == "default" {
 			return ""

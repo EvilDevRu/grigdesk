@@ -16,9 +16,12 @@ assert.ok(runIndex >= 0 && runDirectory, 'фикстуре нужен --run-dir'
 const browser = process.env.GRIGDESK_DEEPSEEK_TEST_EXPECT_BROWSER === '1';
 const peer = await startDeepSeekLoopback({
   respond: async (payload, index) => {
+    // У Messages имя лежит в самом инструменте, у прежнего Chat Completions — в function.
+    const tools: string[] = payload.tools.map((item: { function?: { name: string }, name: string }) =>
+      item.function?.name ?? item.name);
+
     if (!browser) {
-      assert.ok(!payload.tools.some((item: { function: { name: string } }) =>
-        item.function.name.endsWith('grigdesk_browser')));
+      assert.ok(!tools.some((name) => name.endsWith('grigdesk_browser')));
     }
 
     const stageIndex = browser ? index - 1 : index;
@@ -29,8 +32,7 @@ const peer = await startDeepSeekLoopback({
 
     const name = stageIndex === -1 ? 'grigdesk_browser'
       : stageIndex === 0 ? 'stage_progress' : 'stage_result';
-    const tool = payload.tools.find((item: { function: { name: string } }) =>
-      item.function.name.endsWith(name));
+    const tool = tools.find((entry) => entry.endsWith(name));
 
     assert.ok(tool, 'инструмент объявляет штатный MCP-клиент DeepSeek');
 
@@ -42,7 +44,7 @@ const peer = await startDeepSeekLoopback({
       id: `go-offline-${index}`,
       type: 'function',
       function: {
-        name: tool.function.name,
+        name: tool,
         arguments: JSON.stringify(args),
       },
     };

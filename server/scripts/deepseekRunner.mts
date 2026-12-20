@@ -3,7 +3,9 @@ import { dataHome } from '../../shared/runtime/dataHome.ts';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DEEPSEEK_DIALECT } from '../src/lib/deepseek/contract.ts';
+import {
+  DEEPSEEK_DIALECT, DEEPSEEK_FACTORY_MODELS, DEEPSEEK_FLASH, DEEPSEEK_FLASH_ALIASES,
+} from '../src/lib/deepseek/contract.ts';
 import { runDeepSeekTurn } from '../src/lib/deepseek/runtime.ts';
 import type { DeepSeekUpdate } from '../src/lib/deepseek/steps.ts';
 import deepseek from '../src/lib/executors/deepseek.ts';
@@ -43,12 +45,6 @@ interface Arguments {
 
 const LABEL = 'DeepSeek Factory';
 const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const MODEL_IDS = new Set([
-  '["deepseek-official","deepseek-flash"]',
-  '["deepseek-official","deepseek-v4-flash"]',
-  '["deepseek-official","deepseek-v4-pro"]',
-  '["deepseek-official","deepseek-v4-flash-vision-exp"]',
-]);
 const EFFORTS = new Set(['', 'off', 'low', 'high', 'max']);
 
 /**
@@ -65,9 +61,15 @@ function parseArguments(argv: readonly string[]): Arguments {
   if (mode !== 'read-only' && mode !== 'workspace-write') {
     throw new Error(`DeepSeek Factory: режим не поддерживается: ${mode}`);
   }
-  const model = required('--model');
+
+  const requested = required('--model');
+  const model = DEEPSEEK_FLASH_ALIASES.includes(requested) ? DEEPSEEK_FLASH : requested;
   const effort = values.get('--effort') || '';
-  if (!MODEL_IDS.has(model)) throw new Error(`DeepSeek Factory: неизвестная модель: ${model}`);
+
+  if (!DEEPSEEK_FACTORY_MODELS.includes(model)) {
+    throw new Error(`DeepSeek Factory: неизвестная модель: ${model}`);
+  }
+
   if (!EFFORTS.has(effort)) throw new Error(`DeepSeek Factory: effort не поддерживается: ${effort}`);
   return {
     bin: required('--bin'),

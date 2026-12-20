@@ -96,7 +96,10 @@ test('binary Factory: descriptor равен чату, probe/catalog/coverage в�
 
   const catalogA = (await f.info(['--catalog'])).stdout.trim().split('\n');
 
-  assert.equal(catalogA.length, 4);
+  assert.deepEqual(catalogA.map((row) => row.split('\t')[0]), [
+    '["deepseek-official","deepseek-flash"]',
+    '["deepseek-official","deepseek-v4-pro"]',
+  ]);
   assert.ok(catalogA.every((row) => row.split('\t').slice(9).every((value) => value === a.runnerVersion)));
   await f.selectB();
 

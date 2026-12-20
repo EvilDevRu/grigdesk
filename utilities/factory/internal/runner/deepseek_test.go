@@ -9,11 +9,33 @@ import (
 	"time"
 )
 
+// Профиль хранит короткое имя или пару ACP. Устаревший выбор в записи этапа
+// должен приводить к тому же результату, что и унаследованная модель.
+func TestDeepSeekModelSelection(t *testing.T) {
+	flash := `["deepseek-official","deepseek-flash"]`
+	pro := `["deepseek-official","deepseek-v4-pro"]`
+	for _, name := range []string{"", "default", "deepseek-flash", "deepseek-v4-flash",
+		"deepseek-v4-flash-vision-exp", flash, `["deepseek-official","deepseek-v4-flash"]`} {
+		if got := selectDefaultModel("deepseek", name); got != flash {
+			t.Fatalf("выбор Flash для %q дал %q", name, got)
+		}
+	}
+	for _, name := range []string{"deepseek-v4-pro", pro} {
+		if got := selectDefaultModel("deepseek", name); got != pro {
+			t.Fatalf("явный выбор Pro для %q дал %q", name, got)
+		}
+	}
+	foreign := `["zai","deepseek-v4-flash"]`
+	if CanonicalDeepSeekModel(foreign) != foreign {
+		t.Fatal("чужой маршрут изменён")
+	}
+}
+
 func TestDeepSeekGlmLaunch(t *testing.T) {
 	for _, provider := range []string{"deepseek", "glm"} {
 		t.Run(provider, func(t *testing.T) {
 			run := adapterFixture(t)
-			run.Model = `["deepseek-official","deepseek-v4-flash"]`
+			run.Model = deepSeekFlash
 			run.Binary = fakeRunnerCLI(t, run.Worktree, "pinned-elf", "")
 			run.Environment = append(run.Environment, "ZAI_API_KEY=fixture",
 				"ZAI_CODING_API_KEY=fixture", "GRIGDESK_GLM_ROUTE_KEY=must-not-inherit")
@@ -103,7 +125,7 @@ func TestDeepSeekNativeStatus(t *testing.T) {
 	run.Binary = dsh
 	run.FactoryHome = filepath.Join(root, "engine")
 	run.Wrapper = filepath.Join(root, "tests/fixtures/serverBinary/factoryGoDeepSeek.mts")
-	run.Model = `["deepseek-official","deepseek-v4-flash"]`
+	run.Model = deepSeekFlash
 	run.Effort = "off"
 	run.CacheDirectory = filepath.Join(run.Worktree, "dsh-cache")
 	run.Timeout = 60 * time.Second

@@ -8,7 +8,7 @@ import type { ChildProcess } from 'node:child_process';
 import { createAcpClient, initializeAcp } from '../acp/client.ts';
 import { buildDeepSeekChildEnv, ensurePrivateDir } from './env.ts';
 import { buildLaunchFiles, DEEPSEEK_PROFILE_REVISION } from './profile.ts';
-import { DEEPSEEK_BASH_TOOL } from './contract.ts';
+import { DEEPSEEK_BASH_TOOL, DEEPSEEK_FLASH, DEEPSEEK_FLASH_ALIASES } from './contract.ts';
 import {
   resolveDeepSeekRuntimeAsync,
   verifyDeepSeekRuntimeDescriptorAsync,
@@ -37,6 +37,7 @@ interface ConfigOption {
 // прочёл бы как версии одной модели. Политика `default` конвейера живёт в его каталоге.
 export interface DeepSeekCatalogModel {
   id: string;
+  modelRefAliases?: string[];
   name: string;
   tier: number;
   efforts: string[];
@@ -49,7 +50,7 @@ export interface DeepSeekCatalogModel {
 /**
  * Зрение объявлено у моделей каталога DeepSeek, которые принимают image во входе.
  * ACP configOptions входы не публикует, поэтому список закреплён рядом с каталогом:
- * `deepseek-flash` (V4.1 Flash) и экспериментальная `deepseek-v4-flash-vision-exp`.
+ * `deepseek-flash` (V4.1 Flash) и прежняя `deepseek-v4-flash-vision-exp` у старых сборок.
  */
 const DEEPSEEK_IMAGE_MODELS = new Set([
   'deepseek-flash',
@@ -91,6 +92,10 @@ function flattenedOptions(value: unknown): Array<{ value: string; name: string }
   return output;
 }
 
+/**
+ * Старый ACP добавляет прежний ID текущей сессии даже рядом с той же моделью из API.
+ * Объединяем только официальные Flash при наличии актуального ID в ответе Harness.
+ */
 export function parseDeepSeekConfigOptions(options: unknown): DeepSeekCatalogResult {
   const entries = Array.isArray(options) ? options as ConfigOption[] : [];
   const model = entries.find((entry) => entry?.id === 'model' || entry?.category === 'model');
@@ -98,11 +103,17 @@ export function parseDeepSeekConfigOptions(options: unknown): DeepSeekCatalogRes
     entry?.id === 'reasoning_effort' || entry?.category === 'thought_level'
   ));
   const efforts = flattenedOptions(effort?.options).map((entry) => entry.value).filter(Boolean);
-  const rawModels = flattenedOptions(model?.options);
+  const listed = flattenedOptions(model?.options);
+  const hasFlash = listed.some((entry) => entry.value === DEEPSEEK_FLASH);
+  const rawModels = hasFlash
+    ? listed.filter((entry) => !DEEPSEEK_FLASH_ALIASES.includes(entry.value))
+    : listed;
+  const current = String(model?.currentValue || '');
 
   return {
     models: rawModels.map((entry, index) => ({
       id: entry.value,
+      ...(entry.value === DEEPSEEK_FLASH ? { modelRefAliases: [...DEEPSEEK_FLASH_ALIASES] } : {}),
       name: entry.name,
       tier: (rawModels.length - index) * 10,
       efforts: [...efforts],
@@ -113,7 +124,7 @@ export function parseDeepSeekConfigOptions(options: unknown): DeepSeekCatalogRes
       contextRuntimeOnly: true,
     })),
     efforts,
-    currentModel: String(model?.currentValue || ''),
+    currentModel: hasFlash && DEEPSEEK_FLASH_ALIASES.includes(current) ? DEEPSEEK_FLASH : current,
     currentEffort: String(effort?.currentValue || ''),
   };
 }
@@ -124,12 +135,13 @@ export function parseDeepSeekConfigOptions(options: unknown): DeepSeekCatalogRes
  */
 export function deepSeekSeedModels(): DeepSeekCatalogModel[] {
   return [{
-    id: '["deepseek-official","deepseek-v4-flash"]',
-    name: 'DeepSeek-V4-Flash',
+    id: DEEPSEEK_FLASH,
+    modelRefAliases: [...DEEPSEEK_FLASH_ALIASES],
+    name: 'DeepSeek-V4.1-Flash',
     tier: 100,
     efforts: ['off', 'low', 'high', 'max'],
     reasoningOff: 'off',
-    inputModalities: ['text'],
+    inputModalities: ['text', 'image'],
     contextRuntimeOnly: true,
     seed: true,
   }];
@@ -162,7 +174,7 @@ export async function deepSeekCatalogCacheKey(
   const runtime = await resolveDeepSeekRuntimeAsync(config);
 
   return [runtime.upstreamVersion, runtime.identity,
-    DEEPSEEK_PROFILE_REVISION, keyFingerprint].join(':');
+    DEEPSEEK_PROFILE_REVISION, DEEPSEEK_FLASH, keyFingerprint].join(':');
 }
 
 function waitForExit(child: ChildProcess): Promise<void> {

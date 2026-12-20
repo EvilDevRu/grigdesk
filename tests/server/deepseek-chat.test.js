@@ -9,6 +9,7 @@ import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
 import { pathToFileURL } from 'node:url';
 
 import deepseek from '../../server/src/lib/executors/deepseek.ts';
+import { deepSeekSeedModels } from '../../server/src/lib/deepseek/catalog.ts';
 import chatModule from '../../server/src/modules/chat/index.ts';
 import { withChatImageHint } from '../../server/src/lib/chat/imageHint.ts';
 
@@ -16,7 +17,7 @@ const requireFromServer = createRequire(new URL('../../server/package.json', imp
 const Fastify = requireFromServer('fastify');
 const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 const FAKE_WEB = path.join(REPO_ROOT, 'tests/fixtures/deepseek-harness/fakeWeb.mjs');
-const MODEL = '["deepseek-official","deepseek-v4-flash"]';
+const MODEL = '["deepseek-official","deepseek-flash"]';
 
 function shellQuote(value) {
   return `'${String(value).replaceAll("'", `'"'"'`)}'`;
@@ -79,22 +80,25 @@ async function fixture(t) {
     claudeAuth: null,
     internalToken: 'test',
     modelsRegistry: async () => ({
-      deepseek: [{ id: MODEL, family: 'default', efforts: ['high'] }],
+      deepseek: deepSeekSeedModels(),
     }),
     executorResolver: async (provider) => (provider === 'deepseek' ? deepseek : null),
   });
   t.after(() => app.close());
+
   const saved = await app.inject({
     method: 'PUT',
     url: '/api/chat/store/chat',
     payload: { chat: {
       id: 'deepseek-chat',
-      modelRef: { provider: 'deepseek', model: MODEL },
+      // Загружаем ссылку старого чата. Дальше клиент использует ответ хранилища.
+      modelRef: { provider: 'deepseek', model: '["deepseek-official","deepseek-v4-flash"]' },
       messages: [],
       revision: 0,
     } },
   });
   assert.equal(saved.statusCode, 200);
+  assert.deepEqual(saved.json().modelRef, { provider: 'deepseek', model: MODEL });
   await fs.writeFile(scenarioFile, JSON.stringify({ updates: [] }));
   return {
     app,
@@ -194,6 +198,11 @@ test('полный fake-чат: permission → binding → resume, шаги ви
   assert.equal(second.json().reply, 'resume ok');
   const requests = (await entries(f.logFile)).filter((entry) => entry.kind === 'request');
   const methods = requests.map((entry) => entry.message?.method);
+  const selected = requests.filter((entry) => entry.message?.method === 'session/selectModel');
+
+  assert.deepEqual(selected.map((entry) => entry.message.params.request.model), [
+    'deepseek-flash', 'deepseek-flash',
+  ]);
   assert.equal(requests.filter((entry) => entry.message?.method === 'session/create'
     && !entry.message?.params?.request?.sessionId).length, 1);
   assert.equal(requests.filter((entry) => entry.message?.method === 'session/create'

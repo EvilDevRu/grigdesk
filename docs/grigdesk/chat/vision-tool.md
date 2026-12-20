@@ -84,9 +84,10 @@
   дополнительно объявляет `input: ['text', 'image']`, потому что установленный каталог
   pi-ai синтезирует модель из `glm-5.3` с текстовыми входами. Model-only транспорт DSH
   принимает `image` в `session/prompt`, поэтому прямой вызов API Z.ai не понадобился.
-- DeepSeek: `inputModalities` объявляет `deepseek-flash` (V4.1 Flash) и экспериментальная
-  `deepseek-v4-flash-vision-exp`. ACP configOptions входы не публикует, поэтому список
-  vision-моделей закреплён рядом с каталогом; `deepseek-v4-pro` остаётся текстовой.
+- У DeepSeek изображения принимает `deepseek-flash` (V4.1 Flash). Старый ID
+  `deepseek-v4-flash-vision-exp` остаётся отдельным пунктом только в каталоге без
+  `deepseek-flash`. ACP configOptions входы не публикует, поэтому список моделей
+  с поддержкой изображений закреплён рядом с каталогом. У `deepseek-v4-pro` текстовый вход.
 - Qwen: `projectQwenModels` и маршрут хода разрешают зрение общим
   `resolveQwenImageInput`: явная запись `generationConfig.modalities.image` сильнее,
   а при молчании живого листинга вход подтверждает `modalities.input` справочника

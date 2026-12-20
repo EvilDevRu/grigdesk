@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
 
+import { resolveLegacyModel, resolveModelRef } from '../../server/src/lib/chat/modelRef.ts';
 import {
   deepSeekAuth,
   deepSeekCatalogCacheKey,
@@ -12,7 +15,8 @@ import {
   parseDeepSeekConfigOptions,
   readDeepSeekCatalog,
 } from '../../server/src/lib/deepseek/catalog.ts';
-import { writeDeepSeekMetadataStub } from '../helpers/deepseekBinaryStub.mts';
+import { writeDeepSeekBinaryStub, writeDeepSeekMetadataStub } from '../helpers/deepseekBinaryStub.mts';
+import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
 
 import deepseek from '../../server/src/lib/executors/deepseek.ts';
 import {
@@ -25,27 +29,112 @@ const REPO_ROOT = path.resolve(import.meta.dirname, '../..');
 const FAKE_ACP = path.join(REPO_ROOT, 'tests/fixtures/deepseek-harness/fakeAcp.mts');
 const METADATA = path.join(REPO_ROOT, 'tests/fixtures/deepseek-harness/metadata/probe-no-key.json');
 
-test('парсер сохраняет opaque model id и берёт efforts только из configOptions', async () => {
+test('каталог сводит старые Flash к доступной V4.1 и берёт усилия из configOptions', async () => {
   const fixture = JSON.parse(await fs.readFile(METADATA, 'utf8'));
   const parsed = parseDeepSeekConfigOptions(fixture.configOptions);
-  assert.equal(parsed.currentModel, '["deepseek-official","deepseek-v4-flash"]');
+
+  assert.equal(parsed.currentModel, '["deepseek-official","deepseek-flash"]');
   assert.equal(parsed.currentEffort, 'high');
   assert.deepEqual(parsed.efforts, ['off', 'low', 'high', 'max']);
   assert.deepEqual(parsed.models.map((model) => [model.id, model.name, model.family]), [
     ['["deepseek-official","deepseek-flash"]', 'DeepSeek-V41-Flash', undefined],
-    ['["deepseek-official","deepseek-v4-flash"]', 'DeepSeek-V4-Flash', undefined],
     ['["deepseek-official","deepseek-v4-pro"]', 'DeepSeek-V4-Pro', undefined],
-    ['["deepseek-official","deepseek-v4-flash-vision-exp"]', 'DeepSeek-V4-Flash-Vision-Exp', undefined],
   ]);
   // Общее семейство на все модели краткий список прочёл бы как версии одной модели.
   assert.equal(deepSeekSeedModels().some((model) => 'family' in model), false);
   assert.equal(String(deepseek.modelFamily?.({ id: 'deepseek-v4-pro' }) ?? ''), '');
   assert.deepEqual(parsed.models.map((model) => model.efforts), [
-    parsed.efforts, parsed.efforts, parsed.efforts, parsed.efforts,
+    parsed.efforts, parsed.efforts,
   ]);
   assert.deepEqual(parsed.models.map((model) => model.inputModalities), [
-    ['text', 'image'], ['text'], ['text'], ['text', 'image'],
+    ['text', 'image'], ['text'],
   ]);
+});
+
+test('старые ссылки чата разрешаются в Flash, включая первый запуск и ответ нового ACP', () => {
+  const flash = '["deepseek-official","deepseek-flash"]';
+  const seed = deepSeekSeedModels();
+  const catalog = parseDeepSeekConfigOptions([{
+    id: 'model',
+    options: [{ value: flash, name: 'DeepSeek-V4.1-Flash' }],
+  }]);
+
+  assert.equal(seed[0].name, 'DeepSeek-V4.1-Flash');
+  assert.deepEqual(seed[0].inputModalities, ['text', 'image']);
+
+  for (const models of [seed, catalog.models]) {
+    const registry = { deepseek: models };
+
+    for (const id of ['deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']) {
+      const model = JSON.stringify(['deepseek-official', id]);
+      const saved = resolveModelRef({ provider: 'deepseek', model }, registry);
+
+      assert.equal(saved.ok, true);
+      assert.equal(saved.modelRef.model, flash);
+      assert.deepEqual(resolveLegacyModel(model, registry), saved);
+    }
+  }
+});
+
+test('без актуальной Flash сохраняются точные ID старого ACP и чужого поставщика', () => {
+  const old = '["deepseek-official","deepseek-v4-flash"]';
+  const other = '["other","deepseek-flash"]';
+  const parsed = parseDeepSeekConfigOptions([{
+    id: 'model',
+    currentValue: old,
+    options: [{ value: old }, { value: other }],
+  }]);
+
+  assert.equal(parsed.currentModel, old);
+  assert.deepEqual(parsed.models.map((model) => model.id), [old, other]);
+  assert.ok(parsed.models.every((model) => !model.modelRefAliases));
+});
+
+test('этап получает единственную Flash и прежние ссылки от старого и нового Harness', async (t) => {
+  const flash = '["deepseek-official","deepseek-flash"]';
+  const pro = '["deepseek-official","deepseek-v4-pro"]';
+  const aliases = [
+    '["deepseek-official","deepseek-v4-flash"]',
+    '["deepseek-official","deepseek-v4-flash-vision-exp"]',
+  ];
+  const { root, binary } = await writeDeepSeekBinaryStub(t, [
+    'if (process.argv.includes("--runtime-info")) {',
+    `  console.log(JSON.stringify(${JSON.stringify(runtimeInfoFixture())}));`,
+    '  process.exit(0);',
+    '}',
+    'process.argv.push("--scenario", process.argv[1] + ".json", "--log", process.argv[1] + ".ndjson");',
+    `await import(${JSON.stringify(pathToFileURL(FAKE_ACP).href)});`,
+  ].join('\n'));
+  const scenario = `${binary}.json`;
+  const helper = path.join(REPO_ROOT, 'server/scripts/factoryRunnerModels.mts');
+
+  for (const available of [aliases, [flash], [...aliases, flash]]) {
+    const options = [...available, pro].map((value) => ({ value }));
+    const configOptions = [
+      { id: 'model', options },
+      { id: 'reasoning_effort', options: [{ value: 'high' }] },
+    ];
+
+    await fs.writeFile(scenario, JSON.stringify({ configOptions }));
+
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      helper, 'deepseek', [flash, pro].join('\n'), binary,
+    ], {
+      cwd: root,
+      env: {
+        HOME: root,
+        TMPDIR: root,
+        PATH: process.env.PATH,
+        GRIGDESK_DEEPSEEK_BIN: binary,
+        DEEPSEEK_API_KEY: 'synthetic-key',
+      },
+    });
+    const { models } = JSON.parse(stdout);
+
+    assert.deepEqual(models.map((model) => model.id), [flash, pro]);
+    assert.deepEqual(models[0].aliases, aliases);
+    assert.deepEqual(models[1].aliases, []);
+  }
 });
 
 test('auth и cache key зависят от наличия ключа, но не раскрывают его', async (t) => {
@@ -87,7 +176,9 @@ test('metadata probe делает initialize/new/close без prompt и возв
       FAKE_ACP, '--scenario', scenarioFile, '--log', logFile,
     ], { detached: options.detached, stdio: ['pipe', 'pipe', 'pipe'] }),
   });
-  assert.equal(result.models.length, 4);
+
+  assert.equal(result.models.length, 2);
+
   const methods = (await fs.readFile(logFile, 'utf8')).trim().split('\n').map(JSON.parse)
     .filter((entry) => entry.kind === 'request')
     .map((entry) => entry.message.method);
@@ -103,7 +194,8 @@ test('metadata probe делает initialize/new/close без prompt и возв
       FAKE_ACP, '--scenario', scenarioFile, '--log', logFile,
     ], { detached: options.detached, stdio: ['pipe', 'pipe', 'pipe'] }),
   });
-  assert.equal(again.models.length, 4);
+
+  assert.deepEqual(again.models, result.models);
 
   const generations = await fs.readdir(path.join(root, 'catalog'));
 

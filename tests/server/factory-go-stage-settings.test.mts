@@ -29,7 +29,7 @@ import {
 } from './helpers/factoryGoRuntime.mts';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
-const flash = '["deepseek-official","deepseek-v4-flash"]';
+const flash = '["deepseek-official","deepseek-flash"]';
 const pro = '["deepseek-official","deepseek-v4-pro"]';
 const runFile = promisify(execFile);
 
