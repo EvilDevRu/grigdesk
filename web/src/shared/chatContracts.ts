@@ -170,6 +170,7 @@ export interface ChatStep extends Record<string, unknown> {
 export interface ChatProjectActivity {
   unread: boolean;
   waiting: boolean;
+  working: boolean;
 }
 
 export interface ChatListRow {

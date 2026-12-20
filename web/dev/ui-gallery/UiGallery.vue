@@ -33,6 +33,21 @@
       </div>
     </section>
 
+    <section id="activity-badges" class="ui-gallery__section">
+      <h2>Индикаторы активности</h2>
+      <div v-for="scale in [0.75, 1, 1.5]" :key="scale" class="ui-gallery__row ui-gallery__badges">
+        <span>×{{ scale }}</span>
+        <UiActivityBadge dot :scale="scale" />
+        <UiActivityBadge spinning :scale="scale" />
+        <UiActivityBadge spinning dot :scale="scale" />
+        <UiActivityBadge spinning dot pulse tone="warning" :scale="scale" />
+        <UiActivityBadge :count="3" tone="warning" :scale="scale" />
+        <UiActivityBadge spinning :count="7" :scale="scale" />
+        <UiActivityBadge spinning :count="24" tone="success" :scale="scale" />
+        <UiActivityBadge spinning :count="128" tone="danger" :scale="scale" />
+      </div>
+    </section>
+
     <section class="ui-gallery__section" data-button-loading-states>
       <h2>Загрузка кнопок</h2>
       <p class="muted">Все варианты и тоны: loading вместе с disabled.</p>
@@ -454,6 +469,7 @@ import { ref } from 'vue';
 import {
   UiRefreshIcon,
   UiActionLink,
+  UiActivityBadge,
   UiButton,
   UiCheckbox,
   UiControlGroup,

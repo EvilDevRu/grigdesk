@@ -123,7 +123,8 @@
           @click="applicationUpdate.open = true">
           <span class="app-update-icon">
             <GrigDeskMark class="logo" />
-            <span v-if="applicationUpdate.available" class="updot" aria-hidden="true"></span>
+            <UiActivityBadge class="updot" :dot="applicationUpdate.available"
+              tone="warning" :scale="0.75" outlined />
           </span>
         </UiPressable>
         <GrigDeskMark v-else class="logo" />
@@ -206,9 +207,9 @@
                       :size="p.id === 'codex' || p.id === 'claude' ? 14 : 13"
                       equal-height
                     />
-                    <span v-if="p.updateAvailable" class="updot" aria-hidden="true"></span>
-                    <span v-if="installation.snapshot.active?.providerId === p.id"
-                      :aria-label="t('settings.providerInstallationRunning')"><UiRefreshIcon /></span>
+                    <UiActivityBadge class="updot" :dot="p.updateAvailable"
+                      :spinning="installation.snapshot.active?.providerId === p.id"
+                      tone="warning" :scale="0.75" outlined />
                   </span>
                   <span class="status-label">{{ p.name }}</span>
                 </UiPressable>
@@ -221,12 +222,13 @@
               </template>
               <template #actions="{ close }">
                 <span class="ptip-actions">
-                  <span
+                  <UiActivityBadge
                     v-if="p.updateAvailable"
                     class="ptip-upd"
+                    dot tone="warning" :scale="0.875"
                     data-testid="provider-popover-update-dot"
                     v-tooltip="t('core.updateAvailable', { pLatest: p.latest })"
-                  ></span>
+                  />
                   <!-- Ставится по нажатию и отсюда: точка сообщала о новой версии, а идти
                        за ней приходилось в настройки. Ход один на весь GrigDesk, поэтому
                        пока ставится один CLI, кнопки соседей заблокированы. -->
@@ -499,6 +501,7 @@ import { storeToRefs } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
 import {
   UiRefreshIcon,
+  UiActivityBadge,
   UiActionLink,
   UiButton,
   UiDialog,
@@ -657,7 +660,9 @@ function provTitle(p: TopbarProvider) {
     value3: p.available ? t('core.available') : t('core.unavailable'),
     pAuthLabel: localizeProviderAuthLabel(p, uiLocale),
   })
-    + (p.version ? ` · ${p.version}` : '');
+    + (p.version ? ` · ${p.version}` : '')
+    + (installation.snapshot.active?.providerId === p.id
+      ? ` · ${t('settings.providerInstallationRunning')}` : '');
 }
 // Кнопка выбирает страницу в общей сессии, не меняя маршрут и текущий инструмент.
 // Popover закрывается вызывающей кнопкой до запроса открытия модала.
@@ -1309,17 +1314,19 @@ watch(connected, (value) => prov.noteUsageConnection(value), { immediate: true, 
 /* Точка обновления привязана к рисунку, а не к большой площадке нажатия.
    Обёртка сохраняет это положение при изменении размера и пропорций логотипа. */
 .prov-mark { position: relative; display: inline-flex; }
-.updot { position: absolute; top: -2px; right: -3px; width: 6px; height: 6px; border-radius: var(--radius-round);
-  background: var(--warn, #e0a33a); box-shadow: 0 0 0 2px var(--surface); }
+.updot {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  translate: 50% -50%;
+  pointer-events: none;
+}
 /* Шапка всплывашки: короткое имя слева, точка обновления — справа. */
 .ptip-name { color: var(--ink); font-weight: 600; }
 .ptip-off { color: var(--bad); font-size: var(--font-sm); }
 /* Точка обновления и переход в настройки живут одной группой у правого края: имя
    слева тянется, а расстояние между индикатором и шестерёнкой не зависит от длины имени. */
 .ptip-actions { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; }
-/* Та же точка, что и в плашке настроек: обновление ручное, поэтому это индикатор. */
-.ptip-upd { flex: none; width: 7px; height: 7px; border-radius: var(--radius-round);
-  background: var(--warn, #e0a33a); }
 /* Ссылка на состояние вендора идёт за текстом одной строкой, а не отдельным блоком.
    Цвет нейтральный: тревожный тон блока — про НАШУ беду с лимитами, а слова вендора о
    своём состоянии («о сбое не сообщает») красным читались бы как ещё одна поломка. */

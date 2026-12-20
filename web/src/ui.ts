@@ -41,6 +41,7 @@ export { default as UiTabs } from './components/composites/UiTabs.vue';
 export { default as UiToggleButton } from './components/composites/UiToggleButton.vue';
 export { default as UiWorkspacePage } from './components/composites/UiWorkspacePage.vue';
 
+export { default as UiActivityBadge } from './components/feedback/UiActivityBadge.vue';
 export { default as UiInlineMessage } from './components/feedback/UiInlineMessage.vue';
 export { default as UiLoadingState } from './components/feedback/UiLoadingState.vue';
 export { default as UiProgress } from './components/feedback/UiProgress.vue';

@@ -324,6 +324,26 @@ test('PHONE-TOPBAR: настоящая оболочка переносит ко�
   assert.equal(browser.getComputedStyle(providerButton.element).width, '32px');
   assert.equal(browser.getComputedStyle(providerButton.element).height, '30px');
 
+  const installation = pinia._s.get('provider-install');
+
+  assert.equal(providerButton.find('.updot').exists(), false);
+  providerStore.providers[0].updateAvailable = true;
+  await nextTick();
+  assert.equal(providerButton.get('.updot').attributes('data-tone'), 'warning');
+  assert.equal(providerButton.find('.ui-spinner').exists(), false);
+  installation.snapshot.active = { providerId: 'codex' };
+  await nextTick();
+  assert.equal(providerButton.find('.updot .ui-activity-badge__dot').exists(), true);
+  assert.equal(providerButton.find('.updot .ui-spinner').exists(), true);
+  assert.match(providerButton.attributes('aria-label'), /Ход установки/);
+  providerStore.providers[0].updateAvailable = false;
+  await nextTick();
+  assert.equal(providerButton.find('.updot .ui-activity-badge__dot').exists(), false);
+  assert.equal(providerButton.find('.updot .ui-spinner').exists(), true);
+  installation.snapshot.active = null;
+  await nextTick();
+  assert.equal(providerButton.find('.updot').exists(), false);
+
   await providerButton.trigger('click');
   await flushPromises();
   assert.equal(usageLoads, 1);

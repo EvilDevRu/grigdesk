@@ -24,6 +24,16 @@
   margin: 10px 0;
 }
 
+.ui-gallery__badges {
+  align-items: center;
+  gap: 18px;
+}
+
+.ui-gallery__badges > span:first-child {
+  width: 48px;
+  color: var(--ink-mid);
+}
+
 .ui-gallery__grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));

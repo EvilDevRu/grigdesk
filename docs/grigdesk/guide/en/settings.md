@@ -18,6 +18,11 @@ When you first open Executors, wait for the list and the card to load.
 The quota auto-refresh setting loads separately at the top of the page.
 If the server returns an error, select Retry loading.
 
+A yellow dot on an executor icon in the top bar means an update is available.
+A ring spins during installation. If the dot is still visible, it stays inside the ring.
+The number on the bell shows how many notifications you missed in this window.
+Open the notification history to mark them as seen.
+
 Interface language is a device preference and changes immediately. English and Russian apply to help contents,
 search and articles as well as buttons. An open help window keeps its selected article when language changes.
 Cancel does not undo a language change. The website link carries the selected language.

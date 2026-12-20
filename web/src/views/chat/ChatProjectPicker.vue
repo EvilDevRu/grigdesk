@@ -85,13 +85,14 @@ const iconOnly = ref(phone?.matches ?? false);
 
 /**
  * В списке и поиске оставляем название проекта. Подсказка и доступное имя
- * сообщают о непрочитанном и ожидающем запросе независимо от цвета точки.
+ * перечисляют все состояния, даже если на значке видна только одна точка.
  */
 function projectChoice({ id, title, icon }: Pick<ProjectSummary, 'id' | 'title' | 'icon'>) {
   const activity = props.activity?.get(id);
   const description = [
     activity?.waiting && t('core.chatFilterWaiting'),
     activity?.unread && t('core.chatFilterUnread'),
+    activity?.working && t('core.chatFilterWorking'),
   ].filter(Boolean).join(' · ');
 
   return {

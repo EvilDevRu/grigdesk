@@ -27,15 +27,17 @@ Use the top list icon or "All chats" in the selector to return
 to the full list. "No project" shows chats without a project. The search field, open
 conversation and its working folder stay in place.
 
-A blue dot at the bottom of a project icon marks unread replies. If an agent
-needs your reply or approval, the dot turns yellow and pulses. With reduced motion
-enabled, the yellow dot stays steady. The tooltip and project menu also describe
-the status. To find the conversation, select the project and turn on “Unread”
-or “Awaiting reply”.
+A small ring spins in the lower right corner of the project icon while an agent
+is working or compacting context in any chat in the project. A blue dot marks
+unread replies. If an agent needs your reply or approval, the dot turns yellow
+and pulses. The dot appears inside the ring while work is in progress and on its
+own when work ends. With reduced motion enabled, both indicators stay still.
 
-The “All chats” dot covers the whole tab. “No project” covers conversations
+The tooltip and project menu list all current states. To find the conversation,
+select the project and turn on “Working”, “Unread” or “Awaiting reply”.
+The “All chats” indicator covers the whole tab. “No project” covers conversations
 without a project. Active and Archive show their own status. Search and filters
-do not affect the dots.
+do not affect the indicators.
 
 On Android phones, tap "New project" at the bottom of the menu. In other layouts,
 use the plus at the bottom of the rail or next to the text selector. In the dialog,

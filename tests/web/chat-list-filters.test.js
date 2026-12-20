@@ -757,7 +757,7 @@ test('PROJECT-STORE-SCOPE: проект получает отдельную ст
   assert.notEqual(chat.pageFor('', false, filters), chat.pageFor('', false));
 });
 
-test('PROJECT-STORE-ACTIVITY: ожидание и непрочитанное за пределами открытой страницы', async (t) => {
+test('PROJECT-STORE-ACTIVITY: работа, ожидание и непрочитанное за пределами страницы', async (t) => {
   const workdir = {
     kind: 'project',
     projectId: 'alpha',
@@ -791,13 +791,23 @@ test('PROJECT-STORE-ACTIVITY: ожидание и непрочитанное з�
   const { chat, sse } = await world.open(network);
   const page = chat.pageFor('', false);
 
-  assert.deepEqual(chat.activeProjectActivity.get('alpha'), { unread: false, waiting: true });
-  assert.deepEqual(chat.archivedProjectActivity.get('@none'), { unread: false, waiting: true });
+  const active = {
+    unread: false,
+    waiting: true,
+    working: true,
+  };
+  const archived = {
+    ...active,
+    working: false,
+  };
+
+  assert.deepEqual(chat.activeProjectActivity.get('alpha'), active);
+  assert.deepEqual(chat.archivedProjectActivity.get('@none'), archived);
 
   await chat.ensureUnreadHeads();
 
-  assert.deepEqual(chat.activeProjectActivity.get('alpha'), { unread: true, waiting: true });
-  assert.deepEqual(chat.archivedProjectActivity.get('@none'), { unread: true, waiting: true });
+  assert.deepEqual(chat.activeProjectActivity.get('alpha'), { ...active, unread: true });
+  assert.deepEqual(chat.archivedProjectActivity.get('@none'), { ...archived, unread: true });
   assert.equal(chat.list('', false).length, 40);
   assert.equal(page.hasMore, true);
   assert.deepEqual(page.overlayIds, []);
@@ -805,13 +815,24 @@ test('PROJECT-STORE-ACTIVITY: ожидание и непрочитанное з�
 
   await chat.loadChatPage('', false);
   assert.equal(chat.list('', false).length, 43);
-  assert.deepEqual(chat.activeProjectActivity.get(''), { unread: true, waiting: true });
+  assert.deepEqual(chat.activeProjectActivity.get(''), { ...active, unread: true });
 
   sse('chat-permission-done', { pid: 'ask' });
-  assert.deepEqual(chat.activeProjectActivity.get('alpha'), { unread: true, waiting: false });
+  assert.deepEqual(chat.activeProjectActivity.get('alpha'), {
+    unread: true,
+    waiting: false,
+    working: true,
+  });
   network.api.get = get;
   await chat._loadWaiting();
-  assert.deepEqual(chat.archivedProjectActivity.get('@none'), { unread: true, waiting: false });
+  assert.deepEqual(chat.archivedProjectActivity.get('@none'), {
+    unread: true,
+    waiting: false,
+    working: false,
+  });
+  await chat._loadActive();
+  assert.equal(chat.activeProjectActivity.get('alpha').working, false);
+  assert.equal(chat.activeProjectActivity.get('alpha').unread, true);
 });
 
 test('PROJECT-STORE-ACTIVITY-RACE: ответ до загрузки шапки гасит точку ожидания', async (t) => {

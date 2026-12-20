@@ -84,7 +84,7 @@
                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M4 5h16l-6.3 7.1v5.4l-3.4 1.7v-7.1z" />
               </svg>
-              <span v-if="activeFilterCount" class="filter-count">{{ activeFilterCount }}</span>
+              <UiActivityBadge class="filter-count" :count="activeFilterCount" :scale="0.95" outlined />
             </UiIconButton>
             <UiIconButton
               role="rail"
@@ -314,9 +314,10 @@
               v-if="r.sleep && !r.sending && !r.compacting"
               :tasks="r.sleep.backgroundTasks"
             />
-            <span
+            <UiActivityBadge
               v-if="r.unread"
               class="udot"
+              dot outlined :scale="1.25"
               v-tooltip="t('core.chatNeprochitannyyOtvet')"
             />
           </span>
@@ -355,9 +356,10 @@
               v-if="r.sleep && !r.sending && !r.compacting"
               :tasks="r.sleep.backgroundTasks"
             />
-            <span
+            <UiActivityBadge
               v-if="r.unread"
               class="udot"
+              dot outlined :scale="1.25"
               v-tooltip="t('core.chatNeprochitannyyOtvet')"
             />
           </span>
@@ -504,7 +506,7 @@ import { useChatProjectFilter } from './useChatProjectFilter.ts';
 import ChatSleepBadge from './ChatSleepBadge.vue';
 import { useChatSleeping } from '../../composables/useChatSleeping.ts';
 import {
-  confirmDialog, UiButton, UiPopover, UiIconButton, UiCreateButton, UiInput,
+  confirmDialog, UiActivityBadge, UiButton, UiPopover, UiIconButton, UiCreateButton, UiInput,
   UiPressable, UiSearchInput, UiSegmentedControl, UiSelect, UiSpinner,
   UiInlineMessage, resolveUiText, showToast, vTooltip,
 } from '../../ui';
@@ -1258,10 +1260,7 @@ async function del(r: ListRow) {
   gap: 6px;
 }
 .filter-toggle { position: relative; flex: none; }
-.filter-count { position: absolute; top: -3px; right: -3px; display: inline-grid; place-items: center;
-  min-width: 14px; height: 14px; padding: 0 3px; border-radius: var(--radius-lg); background: var(--accent);
-  color: var(--surface); font-size: 9.5px; font-weight: 700; line-height: 1;
-  box-shadow: 0 0 0 2px var(--surface); }
+.filter-count { position: absolute; top: -3px; right: -3px; }
 .filterbar {
   display: none;
   flex-direction: column;
@@ -1484,8 +1483,7 @@ async function del(r: ListRow) {
   }
 }
 /* «Непрочитано» — точка на аватаре: не двигает разметку строки и не спорит с кольцом работы */
-.udot { position: absolute; top: -1px; right: -1px; width: 10px; height: 10px; border-radius: var(--radius-round);
-  background: var(--accent); box-shadow: 0 0 0 2px var(--surface); }
+.udot { position: absolute; top: -1px; right: -1px; }
 
 .mid { display: block; flex: 1; min-width: 0; }
 .t1 { display: flex; align-items: baseline; gap: 6px; }

@@ -1168,16 +1168,6 @@
   position: absolute;
   top: -3px;
   right: -4px;
-  min-width: 15px;
-  padding: 0 4px;
-  border-radius: var(--radius-pill);
-  background: var(--warn);
-  color: var(--ground);
-  font-size: var(--font-xs);
-  font-weight: 700;
-  line-height: 15px;
-  white-space: nowrap;
-  text-align: center;
   pointer-events: none;
 }
 
@@ -1226,7 +1216,7 @@ html[data-ui-touch] .ui-icon-button[data-context='alert-history'] .alert-bell-ba
   opacity: 0.45;
 }
 
-.ui-pressable[data-context='provider-status'].upd > .prov-mark {
+.ui-pressable[data-context='provider-status']:is(.upd, .installing) > .prov-mark {
   opacity: 1;
 }
 

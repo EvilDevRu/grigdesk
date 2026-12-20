@@ -18,9 +18,7 @@
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path :d="BELL_ICON" />
         </svg>
-        <span v-if="missedCount" class="alert-bell-badge mono" aria-hidden="true">
-          {{ missedCount > 99 ? '99+' : missedCount }}
-        </span>
+        <UiActivityBadge class="alert-bell-badge mono" :count="missedCount" tone="warning" />
       </UiIconButton>
     </template>
 
@@ -85,7 +83,7 @@ import {
   onMounted,
   shallowRef,
 } from 'vue';
-import { UiButton, UiIconButton, UiTopbarPanel, vTooltip } from '../../ui';
+import { UiActivityBadge, UiButton, UiIconButton, UiTopbarPanel, vTooltip } from '../../ui';
 import {
   clearAlertHistory,
   markAlertHistorySeen,

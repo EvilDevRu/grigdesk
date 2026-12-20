@@ -30,6 +30,102 @@
   border-width: 3px;
 }
 
+/* Масштаб меняет и рисунок, и занимаемое место. Вращается только внешнее кольцо. */
+.ui-activity-badge {
+  --ui-badge-color: var(--accent);
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: max-content;
+  border-radius: var(--radius-pill);
+  font-size: calc(var(--font-xs) * var(--ui-badge-scale, 1));
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.ui-activity-badge[data-tone='neutral'] { --ui-badge-color: var(--ink-mid); }
+.ui-activity-badge[data-tone='success'] { --ui-badge-color: var(--good); }
+.ui-activity-badge[data-tone='warning'] { --ui-badge-color: var(--warn); }
+.ui-activity-badge[data-tone='danger'] { --ui-badge-color: var(--bad); }
+
+.ui-activity-badge[data-outlined] {
+  background: var(--surface);
+  box-shadow: 0 0 0 .16em var(--surface);
+}
+
+.ui-activity-badge__dot,
+.ui-activity-badge__count {
+  border-radius: inherit;
+  background: var(--ui-badge-color);
+}
+
+.ui-activity-badge__dot {
+  width: .8em;
+  height: .8em;
+}
+
+.ui-activity-badge__count {
+  display: grid;
+  place-items: center;
+  min-width: 1.5em;
+  height: 1.5em;
+  padding-inline: .35em;
+  color: var(--ground);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ui-activity-badge[data-spinning] {
+  min-width: 1.3em;
+  min-height: 1.3em;
+  padding: .3em;
+}
+
+.ui-activity-badge[data-spinning] .ui-activity-badge__dot {
+  width: .7em;
+  height: .7em;
+}
+
+/* Под кольцом даже многозначное число вписывается в круг. Без него остаётся компактная плашка. */
+.ui-activity-badge[data-spinning] .ui-activity-badge__count {
+  width: max-content;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.ui-activity-badge > .ui-spinner {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-width: .2em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ui-activity-badge[data-pulse]::after {
+    content: '';
+    position: absolute;
+    inset: -.1em;
+    border: .1em solid var(--ui-badge-color);
+    border-radius: inherit;
+    pointer-events: none;
+    animation: ui-badge-pulse 1.4s ease-out infinite;
+  }
+}
+
+@keyframes ui-badge-pulse {
+  from { opacity: .9; transform: scale(1); }
+  to { opacity: 0; transform: scale(1.9); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-activity-badge > .ui-spinner {
+    animation: none;
+  }
+}
+
 /* Загрузка сохраняет форму будущего содержимого; декоративные строки не изображают
    прогресс и не попадают в дерево доступности. Размер задаёт контейнер потребителя. */
 .ui-loading-state {

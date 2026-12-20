@@ -72,6 +72,7 @@
 
 | Модуль | Назначение |
 |---|---|
+| `web/src/ui.ts` → `UiActivityBadge` | [Точка или число, кольцо работы, пульсация и масштаб](../web/activity-badge.md) для чатов и верхней панели |
 | `web/src/shared/providerModelSelect.ts` | Допуск доступного исполнителя и непрозрачные значения селекта; `ProviderModelSelect.vue` объединяет представление моделей чата, арбитра и плагинов |
 | `web/src/features/providers/providerLocale.ts:providerAvailability`, `providerChatReadiness` | Статус подключения и отдельная готовность чата по установке, доступу и моделям; настройки и подвал выбора модели используют общую проекцию |
 | `server/src/lib/qwen/catalog.ts` | Декларации и паспортные уровни Qwen по модели и API, общий каталог для чата, настроек этапа и запуска через Harness |

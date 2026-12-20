@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { compileModule, compileVue, webFile } from './helpers/compile-vue.js';
@@ -36,6 +37,66 @@ after(() => {
     locale?.setUiLocale('ru');
     delete globalThis.__loadingLocale;
 });
+
+test('UiActivityBadge совмещает число или точку с независимым кольцом', async (t) => {
+    const wrapper = mount(ui.UiActivityBadge, {
+        props: {
+            count: 0,
+            scale: 1.5,
+        },
+    });
+
+    t.after(() => wrapper.unmount());
+    assert.equal(wrapper.find('.ui-activity-badge').exists(), false);
+    await wrapper.setProps({ spinning: true });
+    assert.equal(wrapper.get('.ui-spinner').attributes('aria-hidden'), 'true');
+    assert.equal(wrapper.find('.ui-activity-badge__dot').exists(), false);
+    assert.equal(wrapper.attributes('aria-hidden'), 'true');
+    assert.equal(wrapper.element.style.getPropertyValue('--ui-badge-scale'), '1.5');
+
+    await wrapper.setProps({
+        pulse: true,
+        dot: true,
+        tone: 'warning',
+    });
+    assert.equal(wrapper.attributes('data-tone'), 'warning');
+    assert.equal(wrapper.attributes('data-pulse'), 'true');
+    assert.equal(wrapper.find('.ui-activity-badge__dot').exists(), true);
+    await wrapper.setProps({
+        count: 104,
+        label: 'Пропущено 104',
+    });
+    assert.equal(wrapper.get('.ui-activity-badge__count').text(), '99+');
+    assert.equal(wrapper.find('.ui-activity-badge__dot').exists(), false);
+    assert.equal(wrapper.findAll('.ui-spinner').length, 1);
+    assert.equal(wrapper.attributes('role'), 'status');
+    assert.equal(wrapper.attributes('aria-label'), 'Пропущено 104');
+    assert.equal(wrapper.attributes('aria-hidden'), undefined);
+
+    await wrapper.setProps({
+        max: 999,
+        scale: 0,
+        spinning: false,
+        dot: false,
+    });
+    assert.equal(wrapper.text(), '104');
+    assert.equal(wrapper.element.style.getPropertyValue('--ui-badge-scale'), '1');
+    assert.equal(wrapper.find('.ui-spinner').exists(), false);
+    await wrapper.setProps({ count: -1 });
+    assert.equal(wrapper.find('.ui-activity-badge').exists(), false);
+});
+
+test('UiActivityBadge при уменьшении движения останавливает вращение и пульсацию', async () => {
+    const css = await readFile(webFile('src/styles/components/feedback.css'), 'utf8');
+
+    const motion = css.split('@media (prefers-reduced-motion: ');
+
+    assert.ok(motion.some((rule) =>
+        /^reduce\)\s*\{\s*\.ui-activity-badge > \.ui-spinner\s*\{\s*animation: none;/.test(rule)));
+    assert.ok(motion.some((rule) =>
+        /^no-preference\)\s*\{\s*\.ui-activity-badge\[data-pulse\]/.test(rule)));
+});
+
 test('загрузка объявляет один статус, силуэты скрыты от чтения и не изображают прогресс', async (t) => {
     const wrapper = mount(LoadingState);
 

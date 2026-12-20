@@ -179,7 +179,15 @@ function serverCatalogScope([, query, filters]: CatalogScope): boolean {
 }
 
 /**
- * Собираем признаки непрочитанного и ожидания независимо от выбранного проекта и поиска.
+ * Кольца строки и проекта показывают одну и ту же занятость.
+ * При сжатии обычный ход не идёт, но агент продолжает работать.
+ */
+function isChatWorking(session: ChatSession): boolean {
+  return !!session.sending || !!session.compacting;
+}
+
+/**
+ * Собираем признаки работы, непрочитанного и ожидания независимо от выбранного проекта и поиска.
  * Для связанной задачи ждём подтверждённую метку, прежде чем отмечать конкретный проект.
  */
 function collectProjectActivity(
@@ -192,8 +200,9 @@ function collectProjectActivity(
 
   for (const session of sessions.values()) {
     const pending = waiting.has(session.id);
+    const working = isChatWorking(session);
 
-    if ((!pending && !session.unread) || session.purpose === 'route-editor') {
+    if ((!working && !pending && !session.unread) || session.purpose === 'route-editor') {
       continue;
     }
 
@@ -201,10 +210,15 @@ function collectProjectActivity(
     const project = card ? card.project : catalogProject(session, heads.get(session.id));
 
     for (const key of project === undefined ? [''] : ['', project ?? '@none']) {
-      const status = activity.get(key) ?? { unread: false, waiting: false };
+      const status = activity.get(key) ?? {
+        unread: false,
+        waiting: false,
+        working: false,
+      };
 
       status.unread ||= !!session.unread;
       status.waiting ||= pending;
+      status.working ||= working;
       activity.set(key, status);
     }
   }
@@ -1860,10 +1874,8 @@ export const useChatStore = defineStore('chat', {
           // Модель чата — для текста и цвета чипа в строке списка.
           model: sess.model || sess.modelRef?.model || '',
           modelRef: sess.modelRef || null,
-          // Сжатие для списка — такая же занятость чата, как обычный ход: строке нужен
-          // тот же живой аватар, отличается только подсказка.
           taskId: sess.taskId,
-          sending: !!sess.sending || !!sess.compacting,
+          sending: isChatWorking(sess),
           compacting: !!sess.compacting,
           unread: !!sess.unread,
           // Агент в этом чате упёрся в вопрос и стоит — строке нужен чип «ждёт ответа».
