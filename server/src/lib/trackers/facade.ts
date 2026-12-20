@@ -1,5 +1,5 @@
 import { trackerAccountScope } from './accountScope.ts';
-import { normalizeTrackerError, TrackerError } from './contract.ts';
+import { DASHBOARD_ROLES, normalizeTrackerError, TrackerError } from './contract.ts';
 import type { TaskData, TaskTracker, TrackerIdentity, TrackerReadOptions } from './contract.ts';
 import type { ChecklistItemInput, ChecklistItemUpdate } from './contract.ts';
 import { NO_TRACKER_CAPABILITIES } from '../../../../shared/trackers/contracts.ts';
@@ -226,7 +226,7 @@ export class TrackerFacade {
           // Снимок доступен без identity, но источник для адресных операций неизвестен.
         }
 
-        const roles = Object.fromEntries(['tasks', 'toReview', 'created', 'accomplice', 'auditor']
+        const roles = Object.fromEntries(DASHBOARD_ROLES
           .filter((key) => Array.isArray(snapshot[key]))
           .map((key) => [key, (snapshot[key] as TaskData[]).map(({ source: _source, ...task }) => ({
             ...task,

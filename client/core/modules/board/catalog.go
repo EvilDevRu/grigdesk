@@ -12,11 +12,12 @@ import (
 )
 
 type Driver struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Generation   *int64 `json:"generation"`
-	DataRevision int64  `json:"dataRevision"`
-	Logo         string `json:"logoUrl"`
+	ID           string       `json:"id"`
+	Name         string       `json:"name"`
+	Generation   *int64       `json:"generation"`
+	DataRevision int64        `json:"dataRevision"`
+	Logo         string       `json:"logoUrl"`
+	Capabilities Capabilities `json:"capabilities"`
 }
 
 type catalogData struct {

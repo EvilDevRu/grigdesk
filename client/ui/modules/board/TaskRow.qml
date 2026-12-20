@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 AbstractButton {
@@ -12,6 +13,7 @@ AbstractButton {
     required property bool compact
     property bool card: false
     readonly property bool narrow: compact || card
+    readonly property bool timing: board.view.timersOnly
     readonly property bool current: board.view.selectedKey === task.uid
     readonly property var lane: board.view.lanes[task.lane]
     readonly property var due: board.view.due(task, board.today)
@@ -19,6 +21,7 @@ AbstractButton {
     readonly property int statusWidth: Skin.sizes.taskStatus
     readonly property int dueWidth: Skin.sizes.taskDue
     readonly property int personWidth: Skin.sizes.taskPerson
+    readonly property int trailing: statusWidth + (timing ? Skin.sizes.taskSession : dueWidth + personWidth)
     readonly property int starWidth: Skin.sizes.button + Skin.space.xs
     implicitHeight: card ? Math.max(Skin.sizes.taskCard, body.implicitHeight + 2 * inset)
         : compact ? Math.max(Skin.sizes.taskPhone, body.implicitHeight + Skin.space.xl) : Skin.sizes.taskRow
@@ -68,7 +71,7 @@ AbstractButton {
             RowLayout {
                 Layout.fillWidth: true
                 Layout.leftMargin: tile.narrow ? 0 : tile.starWidth
-                Layout.rightMargin: tile.narrow ? 0 : tile.statusWidth + tile.dueWidth + tile.personWidth
+                Layout.rightMargin: tile.narrow ? 0 : tile.trailing
                 spacing: Skin.space.sm
                 Rectangle {
                     visible: !!tile.task.fresh
@@ -93,7 +96,7 @@ AbstractButton {
                 visible: !tile.narrow
                 Layout.fillWidth: true
                 Layout.leftMargin: tile.starWidth
-                Layout.rightMargin: tile.statusWidth + tile.dueWidth + tile.personWidth
+                Layout.rightMargin: tile.trailing
                 task: tile.task
                 project: true
             }
@@ -111,7 +114,7 @@ AbstractButton {
                 ink: tile.lane.color
             }
             RowLayout {
-                visible: tile.narrow
+                visible: tile.narrow && !(tile.card && tile.timing)
                 Layout.fillWidth: true
                 spacing: Skin.space.md
                 TaskLine {
@@ -123,7 +126,7 @@ AbstractButton {
                     ink: tile.lane.color
                 }
                 TaskLine {
-                    visible: !!tile.due.text
+                    visible: !tile.timing && !!tile.due.text
                     Layout.fillWidth: tile.card
                     Layout.minimumWidth: 0
                     symbol: "calendar"
@@ -137,7 +140,7 @@ AbstractButton {
                 TaskLine {
                     visible: tile.card && !!tile.task.running
                     symbol: "clock"
-                    label: visible ? tile.board.view.elapsed(tile.task, tile.board.now).slice(0, -3) : ""
+                    label: visible ? Format.elapsed(tile.task, tile.board.now).slice(0, -3) : ""
                     ink: Skin.colors.ok
                 }
                 TaskPerson {
@@ -145,6 +148,12 @@ AbstractButton {
                     task: tile.task
                     labels: tile.board.labels
                 }
+            }
+            Loader {
+                Layout.fillWidth: true
+                active: tile.narrow && tile.timing
+                visible: active
+                sourceComponent: timerActions
             }
         }
         RowLayout {
@@ -161,18 +170,26 @@ AbstractButton {
                 ink: tile.lane.color
             }
             TaskLine {
+                visible: !tile.timing
                 Layout.preferredWidth: tile.dueWidth
                 symbol: tile.due.text ? "calendar" : ""
                 label: tile.due.text || "—"
                 ink: tile.due.color
             }
             Item {
+                visible: !tile.timing
                 Layout.preferredWidth: tile.personWidth
                 TaskPerson {
                     anchors.centerIn: parent
                     task: tile.task
                     labels: tile.board.labels
                 }
+            }
+            Loader {
+                Layout.preferredWidth: Skin.sizes.taskSession
+                active: !tile.narrow && tile.timing
+                visible: active
+                sourceComponent: timerActions
             }
         }
         TaskStar {
@@ -181,6 +198,31 @@ AbstractButton {
             y: tile.narrow ? body.y + (Skin.sizes.taskSource - height) / 2 : (parent.height - height) / 2
             board: tile.board
             task: tile.task
+        }
+    }
+    Component {
+        id: timerActions
+        RowLayout {
+            spacing: Skin.space.sm
+            Glyph {
+                name: "clock"
+                ink: Skin.colors.ok
+                size: Skin.sizes.iconDetail
+            }
+            TimerValue {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                task: tile.task
+                now: tile.board.now
+            }
+            DeskButton {
+                objectName: "board-pause-" + tile.task.driver.id + "-" + tile.task.id
+                symbol: "pause"
+                text: tile.board.labels.boardPause
+                description: [text, tile.task.driver.name, tile.task.ref, tile.task.title].join(" · ")
+                enabled: tile.board.writable(tile.task)
+                onClicked: tile.board.act(tile.task, "pause")
+            }
         }
     }
 }

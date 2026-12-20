@@ -27,6 +27,7 @@ ApplicationWindow {
 
     readonly property bool localMode: port !== 0
     readonly property alias boardWriter: taskWriter
+    readonly property alias boardTimers: taskTimers
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
     readonly property alias database: database
@@ -125,6 +126,19 @@ ApplicationWindow {
             if (reply.error && navigator.section !== "board") {
                 bus.problem(taskWriter.reason(reply.error), false)
             }
+        }
+    }
+    BoardTimers {
+        id: taskTimers
+        reader: app.readers.boardTimers
+        watcher: app.readers.boardWatch
+        writer: taskWriter
+        board: sectionHost.board
+        port: app.port
+        active: app.visible && app.visibility !== Window.Minimized
+        onOpenRequested: address => {
+            navigator.choose(navigator.allLeft.find(item => item.id === "board"))
+            sectionHost.board?.showTimers(address)
         }
     }
     DbRuntime {

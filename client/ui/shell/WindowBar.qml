@@ -71,6 +71,17 @@ Rectangle {
             desk: bar.desk
             phone: bar.nav.phone
             draggable: bar.frameInset > 0
+            readonly property int gap: bar.nav.phone ? Skin.space.xs : Skin.space.md
+            rightInset: timers.width ? timers.width + gap : 0
+            TimerStrip {
+                id: timers
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right
+                labels: bar.labels
+                timers: bar.desk.boardTimers
+                room: providers.width - providers.reserveWidth - providers.gap
+                    - (providers.total ? providers.minWidth : 0)
+            }
         }
         DeskButton {
             objectName: "retryMenu"

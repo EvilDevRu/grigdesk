@@ -9,6 +9,7 @@ Item {
     required property var desk
     required property bool phone
     required property bool draggable
+    property real rightInset: 0
 
     readonly property alias panel: popup
     readonly property var providers: desk.catalog.providers
@@ -16,7 +17,9 @@ Item {
     readonly property int inset: phone ? 0 : Skin.space.lg
     readonly property int logo: Skin.sizes.iconTitle
     readonly property real counter: total > 1 ? extraSize.advanceWidth : 0
-    readonly property real room: width - inset - (draggable ? Skin.space.xxl : Skin.space.xs)
+    readonly property real reserveWidth: inset + (!draggable ? Skin.space.xs : phone ? Skin.space.md
+        : Skin.space.xxl)
+    readonly property real room: width - rightInset - reserveWidth
     readonly property int reserve: draggable && !phone ? Skin.sizes.button : 0
 
     // Сначала оставляем место для перетаскивания окна. Когда справа появляются
@@ -41,7 +44,7 @@ Item {
         id: trigger
         objectName: "providerLimits"
         anchors.right: parent.right
-        anchors.rightMargin: strip.inset
+        anchors.rightMargin: strip.inset + strip.rightInset
         anchors.verticalCenter: parent.verticalCenter
         visible: strip.total > 0 && strip.room >= strip.minWidth
         selected: popup.visible
@@ -104,6 +107,7 @@ Item {
         visible: trigger.visible && !strip.phone
         vertical: true
         anchors.right: parent.right
+        anchors.rightMargin: strip.rightInset
         anchors.verticalCenter: parent.verticalCenter
     }
 

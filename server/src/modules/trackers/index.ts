@@ -12,8 +12,10 @@ import {
 } from '../../../../shared/trackers/settingsValidation.ts';
 import { TrackerError } from '../../lib/trackers/contract.ts';
 import { readDriverSources } from '../../lib/trackers/driverSources.ts';
+import { withTrackerRequestRead } from '../../lib/trackers/requestRead.ts';
 import type { TrackerRuntime } from '../../lib/trackers/runtime.ts';
 import { createSerialQueue } from '../../lib/trackers/serialQueue.ts';
+import { readTimerSummary } from '../../lib/trackers/timerSummary.ts';
 import installRoutes from './installRoutes.ts';
 
 class TrackerTokenError extends TrackerError {
@@ -154,6 +156,14 @@ async function trackersModule(app: FastifyInstance, options: {
   );
 
   app.get('/api/trackers', async () => runtime.catalog());
+  app.get('/api/trackers/timers', async (request, reply) => {
+    const background = request.headers['x-grigdesk-tracker-refresh'] === 'background';
+
+    reply.header('Cache-Control', 'no-store');
+
+    return withTrackerRequestRead(request, reply,
+      (options) => readTimerSummary(runtime, { ...options, background }));
+  });
   app.get('/api/trackers/sources', async () => ({
     sources: await readDriverSources(options.driverSourcesPath, app.log),
   }));

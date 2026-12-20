@@ -28,6 +28,15 @@ QtObject {
         return Qt.formatDateTime(new Date(stamp), "hh:mm")
     }
 
+    // Часы с начала сессии могут выходить за сутки. Накопленное время
+    // используется только при отсутствии отметки старта или на паузе.
+    function elapsed(item, now) {
+        const value = item.running !== false && item.started ? Math.max(0, now / 1000 - item.started)
+            : item.elapsed
+        const part = n => String(Math.floor(n)).padStart(2, "0")
+        return part(value / 3600) + ":" + part((value / 60) % 60) + ":" + part(value % 60)
+    }
+
     function date(stamp, compact = false) {
         return Qt.formatDate(new Date(stamp), compact ? "dd.MM" : "dd.MM.yyyy")
     }

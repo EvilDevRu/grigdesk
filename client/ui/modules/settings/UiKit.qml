@@ -267,6 +267,33 @@ ColumnLayout {
                 value: kit.progress / 100
                 visible: kit.stateKey === "kitReady"
             }
+            RowLayout {
+                visible: kit.stateKey === "kitReady"
+                Layout.fillWidth: true
+                spacing: Skin.space.sm
+                Caption {
+                    Layout.fillWidth: true
+                    text: kit.labels.boardTimer
+                    color: Skin.colors.soft
+                }
+                Glyph {
+                    name: "clock"
+                    ink: Skin.colors.ok
+                    size: Skin.sizes.iconDetail
+                }
+                TimerValue {
+                    id: exampleTimer
+                    readonly property double started: Math.floor(Date.now() / 1000)
+                    task: ({started})
+                    now: Date.now()
+                    Timer {
+                        interval: 1000
+                        repeat: true
+                        running: exampleTimer.visible
+                        onTriggered: exampleTimer.now = Date.now()
+                    }
+                }
+            }
         }
     }
     Notice {

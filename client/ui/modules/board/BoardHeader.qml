@@ -15,7 +15,8 @@ ColumnLayout {
     readonly property bool full: board.width >= Skin.limits.boardTools
     readonly property bool split: board.width < Skin.limits.boardRoles
     readonly property bool phone: board.width < Skin.limits.phone
-    readonly property bool iconOnly: board.width < Skin.limits.header || (!split && !wide)
+    readonly property bool iconOnly: board.width < Skin.limits.header || (!timing && !split && !wide)
+    readonly property bool timing: view.timersOnly
     readonly property var dialog: [sources, filters, roles.popup, projects.popup].find(p => p.visible) || null
     readonly property var selected: view.chosen
     readonly property string sourceText: !selected.length ? labels.boardNone
@@ -32,15 +33,17 @@ ColumnLayout {
     GridLayout {
         Layout.fillWidth: true
         Layout.topMargin: Skin.space.lg
+        Layout.bottomMargin: bar.timing ? Skin.space.lg : 0
         Layout.leftMargin: bar.inset
         Layout.rightMargin: bar.inset
         columns: 4
         rowSpacing: Skin.space.xs
         columnSpacing: bar.phone ? Skin.space.md : Skin.space.lg
         RowLayout {
+            visible: !bar.timing || bar.board.width >= Skin.limits.boardCompact
             Layout.row: 0
             Layout.column: 0
-            Layout.fillWidth: bar.split
+            Layout.fillWidth: bar.split && !bar.timing
             spacing: Skin.space.md
             Glyph {
                 visible: bar.board.width >= Skin.limits.narrowBar
@@ -62,12 +65,60 @@ ColumnLayout {
         }
         TaskRoles {
             id: roles
+            visible: !bar.timing
             Layout.row: bar.split ? 1 : 0
             Layout.column: bar.split ? 0 : 1
             Layout.columnSpan: bar.split ? 4 : 1
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             board: bar.board
+        }
+        RowLayout {
+            visible: bar.timing
+            Layout.row: 0
+            Layout.column: 1
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            spacing: bar.phone ? Skin.space.xs : Skin.space.md
+            DeskButton {
+                objectName: "board-close-timers"
+                Layout.minimumWidth: 0
+                symbol: "clock"
+                text: bar.labels.boardTiming
+                description: bar.labels.boardExitTimers
+                selected: true
+                rightPadding: Skin.sizes.iconDetail + Skin.space.xl
+                onClicked: bar.board.closeTimers()
+                Glyph {
+                    anchors.verticalCenter: parent.verticalCenter
+                    anchors.right: parent.right
+                    anchors.rightMargin: Skin.space.md
+                    name: "close"
+                    size: Skin.sizes.iconDetail
+                    ink: Skin.colors.accent
+                }
+            }
+            Caption {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: !bar.phone
+                text: bar.view.timersIncomplete ? bar.labels.boardTimerPartial : bar.labels.boardAllSources
+                color: bar.view.timersIncomplete ? Skin.colors.pending : Skin.colors.muted
+                font.pixelSize: Skin.text.caption
+            }
+            Item {
+                Layout.fillWidth: true
+                visible: bar.phone
+            }
+            DeskButton {
+                objectName: "board-refresh-timers"
+                flatStyle: true
+                symbol: "refresh"
+                ink: bar.view.timersIncomplete ? Skin.colors.pending : Skin.colors.muted
+                description: bar.view.timersIncomplete ? bar.labels.boardTimerPartial : bar.labels.reload
+                enabled: !bar.feed.busy && !bar.feed.writer.running
+                onClicked: bar.feed.refresh()
+            }
         }
         Rectangle {
             Layout.row: 0
@@ -100,6 +151,7 @@ ColumnLayout {
         }
         DeskButton {
             objectName: "board-new"
+            visible: !bar.timing
             Layout.row: 0
             Layout.column: 3
             enabled: bar.feed.targets.length > 0 && !bar.feed.writer.running
@@ -112,6 +164,7 @@ ColumnLayout {
     }
 
     RowLayout {
+        visible: !bar.timing
         Layout.fillWidth: true
         Layout.leftMargin: bar.inset
         Layout.rightMargin: bar.inset

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
 Flickable {
@@ -125,7 +126,7 @@ Flickable {
                 Caption {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: info.item.timerKnown ? info.view.elapsed(info.item, info.board.now)
+                    text: info.item.timerKnown ? Format.elapsed(info.item, info.board.now)
                         : info.labels.boardTimerUnknown
                     font.pixelSize: info.item.timerKnown ? Skin.text.compactTitle : Skin.text.caption
                     font.weight: Skin.text.strong

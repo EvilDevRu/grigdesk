@@ -52,15 +52,12 @@ QtObject {
     function start() {
         active = true
         refresh()
-        watch()
     }
 
-    // Освобождаем чтения при размонтировании, включая ожидание событий.
-    // Запись принадлежит окну и остаётся активной до ответа сервера.
+    // У страницы остаются только чтения доски и карточки. Ожидание событий
+    // и очередь записи принадлежат окну и переживают переход в другой раздел.
     function stop() {
         active = false
-        delay.stop()
-        readers.boardWatch.reset()
         readers.boardDetail.reset()
         readers.boardExtra.reset()
         readers.boardGroups.reset()
@@ -237,12 +234,6 @@ QtObject {
         }
     }
 
-    function watch() {
-        if (active && desk.localMode) {
-            readers.boardWatch.fetch({module: "board", kind: "watch"})
-        }
-    }
-
     property BoardBranch first: BoardBranch {
         reader: feed.readers.boardFirst
         onReceived: (id, reply) => feed.accept(id, reply)
@@ -255,31 +246,6 @@ QtObject {
         target: feed.host.reader
         function onReceived(reply) {
             feed.catalog(reply)
-        }
-    }
-    property Connections events: Connections {
-        target: feed.readers.boardWatch
-        function onReceived(reply) {
-            if (!feed.active) {
-                return
-            }
-            if (reply.error) {
-                feed.delay.restart()
-                return
-            }
-            if (reply.changed || !feed.busy) {
-                feed.refresh(true)
-            }
-            feed.watch()
-        }
-    }
-    property Timer delay: Timer {
-        interval: 30000
-        onTriggered: {
-            if (!feed.busy) {
-                feed.refresh(true)
-            }
-            feed.watch()
         }
     }
 }

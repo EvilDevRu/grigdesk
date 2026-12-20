@@ -3,6 +3,7 @@ package board
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -104,7 +105,7 @@ func baseline(ctx context.Context, port int, q Query, rows []Task, data personal
 	}
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
-		if row.Roles[0] == "mine" {
+		if slices.Contains(row.Roles, "mine") {
 			ids = append(ids, row.ID)
 		}
 	}

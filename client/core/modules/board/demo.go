@@ -26,15 +26,41 @@ type exampleTask struct {
 
 type exampleBoard struct {
 	Driver
-	Capabilities Capabilities
-	Source       string
-	Groups       []Group
-	Tasks        []exampleTask
-	Personal     Personal
+	Source   string
+	Groups   []Group
+	Tasks    []exampleTask
+	Personal Personal
 }
 
 var demo = sync.OnceValue(newExample)
 var demoLock sync.Mutex
+
+// Та же проекция, что у серверного запроса. Для демонстрации берём
+// текущее состояние задач после всех команд, выполненных в этом окне.
+func exampleTimers() Page {
+	demoLock.Lock()
+	defer demoLock.Unlock()
+	rows := []timerRow{}
+	for _, board := range demo() {
+		for _, task := range board.Tasks {
+			if board.Capabilities.Timer && task.TimerKnown && task.Running {
+				rows = append(rows, timerRow{
+					Driver:     board.ID,
+					Name:       board.Name,
+					Generation: board.Generation,
+					Source:     board.Source,
+					ID:         task.ID,
+					Key:        task.Key,
+					Title:      task.Title,
+					Started:    task.Started,
+					Elapsed:    task.Elapsed,
+				})
+			}
+		}
+	}
+
+	return Page{Rows: rows}
+}
 
 // В автономном режиме даты отсчитываются от запуска. Изменения хранятся
 // только в процессе клиента, ни одна команда не доходит до рабочего сервера.
