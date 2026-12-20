@@ -22,8 +22,13 @@ export interface DbService {
   createProfile?: (input: unknown) => unknown;
   updateProfile?: (id: string, input: unknown) => unknown;
   deleteProfile?: (id: string) => unknown;
-  openSession?: (id: string, password: Buffer, sshSessionId: string) => unknown;
+  openSession?: (id: string, password: Buffer, sshSessionId: string, chatOnly: boolean) => unknown;
   listSessions?: () => unknown;
+  listTargets?: (id: string) => unknown;
+  grantChatAccess?: (id: string, input: Payload) => unknown;
+  listRequests?: () => unknown;
+  getRequest?: (pid: string) => unknown;
+  answerRequest?: (pid: string, input: Payload) => unknown;
   setAgentAccess?: (id: string, allowed: boolean) => unknown;
   closeSession?: (id: string) => unknown;
   schema?: (id: string) => unknown;
@@ -95,6 +100,18 @@ function sendError(reply: FastifyReply, error: unknown) {
   const status: Record<string, number> = {
     not_found: 404,
     session_not_found: 404,
+    session_lost: 409,
+    session_busy: 409,
+    ambiguous_session: 409,
+    chat_access_required: 409,
+    engine_not_found: 409,
+    ssh_session_not_found: 409,
+    ssh_forward_unavailable: 409,
+    turn_lost: 409,
+    read_only_required: 409,
+    chat_scope_unavailable: 409,
+    invalid_grant: 400,
+    invalid_fields: 400,
     engine_replacing: 409,
     engine_restart_required: 409,
     engine_recovery_required: 409,
@@ -165,11 +182,13 @@ export default async function dbModule(
     const password = Buffer.isBuffer(request.body)
       ? request.body
       : Buffer.from((request.body || '') as string);
+
     try {
       return await call('openSession', null)(
         String(request.params.id),
         password,
         String(request.headers['x-grigdesk-ssh-session-id'] || ''),
+        objectOrEmpty(request.query).access === 'chat',
       );
     } catch (error) {
       return sendError(reply, error);
@@ -178,6 +197,39 @@ export default async function dbModule(
     }
   });
   fastify.get('/api/db/sessions', async () => ({ sessions: await call('listSessions', [])() }));
+  fastify.get<SessionRoute>('/api/db/sessions/:sid/targets', async (request, reply) => {
+    try {
+      return { targets: await call('listTargets', [])(request.params.sid) };
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+  fastify.put<SessionRoute>('/api/db/sessions/:sid/chat-access', async (request, reply) => {
+    try {
+      return await call('grantChatAccess', { ok: false, error: 'not_available' })(
+        request.params.sid, objectOrEmpty(request.body),
+      );
+    } catch (error) {
+      return sendError(reply, error);
+    }
+  });
+  fastify.get('/api/db/requests', async () => ({ waiting: await call('listRequests', [])() }));
+  // Фоновый опрос получает только идентификаторы. Поля конкретной
+  // карточки читаются при открытии и не должны остаться в кэше.
+  fastify.get<ApprovalRoute>('/api/db/requests/:pid', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+
+    const detail = await call('getRequest', null)(request.params.pid);
+
+    return detail ? { detail } : sendError(reply, { code: 'already_resolved' });
+  });
+  fastify.post<ApprovalRoute>('/api/db/requests/:pid', async (request, reply) => {
+    const result = await call('answerRequest', { ok: false, error: 'not_found' })(
+      request.params.pid, objectOrEmpty(request.body),
+    );
+
+    return objectOrEmpty(result).ok === false ? sendError(reply, result) : result;
+  });
   fastify.put<SessionRoute>('/api/db/sessions/:sid/agent-access', async (request, reply) => {
     try {
       return await call('setAgentAccess', null)(

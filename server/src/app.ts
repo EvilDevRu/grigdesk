@@ -112,6 +112,8 @@ import { createDbStore } from './lib/db/store.ts';
 import { createDbSessionManager } from './lib/db/sessionManager.ts';
 import { createDbAudit } from './lib/db/audit.ts';
 import { createDbBroker } from './lib/db/broker.ts';
+import { createDbChatAccess } from './lib/db/chatAccess.ts';
+import { createDbReview } from './lib/db/review.ts';
 import { createHumanDbQueries } from './lib/db/humanQueries.ts';
 import type { DbQueryRecord } from './lib/db/humanQueries.ts';
 import type { LimitedDbResult } from './lib/db/result.ts';
@@ -121,7 +123,6 @@ import type { GitHubModuleOptions } from './modules/github/index.ts';
 import type { TelegramModuleOptions } from './modules/telegram/index.ts';
 import type { SshModuleOptions } from './modules/ssh/index.ts';
 import type { SettingsModuleOptions } from './modules/settings/index.ts';
-import { normalizeDbResult } from './lib/db/result.ts';
 import { createDockerService } from './lib/docker/service.ts';
 import { createSandboxActivityGuard } from './lib/sandboxes/activityGuard.ts';
 import { createSandboxService } from './lib/sandboxes/service.ts';
@@ -715,7 +716,14 @@ async function build(desktopParent: DesktopParent | null) {
     onAuditError: () => fastify.log.error('Не удалось записать журнал запроса БД'),
   });
 
+  const dbChatAccess = createDbChatAccess(dbSessions);
+  const dbReview = createDbReview(permissionQueue);
   const dbService = {
+    listTargets: dbChatAccess.targets,
+    grantChatAccess: dbChatAccess.grant,
+    listRequests: dbReview.list,
+    getRequest: dbReview.get,
+    answerRequest: dbReview.answer,
     listEngines: () => dbEngines.list(),
     /**
      * Дополнительные сведения относятся только к активному startup-снимку.
@@ -749,48 +757,29 @@ async function build(desktopParent: DesktopParent | null) {
         .map((session) => dbSessions.close(session.id, 'profile_deleted')));
       return dbProfiles.remove(id);
     },
-    async openSession(id: string, password?: string, sshSessionId?: string) {
+    async openSession(id: string, password?: Buffer, sshSessionId?: string, chatOnly = false) {
       const profile = dbProfiles.get(id);
       if (!profile) {
         throw Object.assign(new Error('Профиль БД не найден'), { code: 'not_found' });
       }
-      return { session: await dbSessions.open({ profile, password, sshSessionId }) };
+
+      return { session: await dbSessions.open({
+        profile,
+        password,
+        sshSessionId,
+        chatOnly,
+      }) };
     },
     listSessions: () => dbSessions.list(),
     setAgentAccess: (id: string, allowed: boolean) => dbSessions.setAgentAccess(id, allowed),
     closeSession: (id: string) => dbSessions.close(id),
-    async schema(id: string) {
-      const session = dbSessions.find(id);
-      if (!session) {
-        throw Object.assign(new Error('DB-сессия не найдена'), { code: 'session_not_found' });
-      }
-      // Движки лежат в runtime-реестре и объявлены словарём: конкретный класс движка
-      // сюда не импортируется намеренно. Приведение — на месте вызова, как в самом менеджере.
-      const readSchema = session.engine.schema as (handle: unknown) => Promise<unknown>;
-      const raw = await readSchema(session.handle);
-      const result = await normalizeDbResult(raw, { ...dbSettings(), completed: true });
-      await dbAudit.append({
-        projectId: session.profile.projectId,
-        sessionId: session.id,
-        actor: 'human',
-        query: 'Просмотр схемы',
-        queryClass: 'read',
-        outcome: 'success',
-        rows: result.totalRows,
-        bytes: result.totalBytes,
-        truncated: result.truncated,
-      });
-      return { schema: result };
-    },
+    schema: humanDbQueries.schema,
     query: humanDbQueries.query,
     listQueries: () => [...dbQueries.values()].map(publicDbQuery),
     getQuery: (id: string) => publicDbQuery(dbQueries.get(id)),
     cancelQuery: humanDbQueries.cancel,
     listAudit: (query: Parameters<typeof dbAuditStore.list>[0]) => dbAuditStore.list(query),
-    answerApproval: (
-      pid: string,
-      body: Parameters<typeof permissionQueue.answer>[2],
-    ) => permissionQueue.answer(pid, 'db', body),
+    answerApproval: dbReview.answerLegacy,
     async disable() {
       permissionQueue.cancelWhere(
         (entry) => entry.origin === 'db',
@@ -1472,6 +1461,7 @@ async function build(desktopParent: DesktopParent | null) {
     permissionQueue,
     sshBroker,
     dbBroker,
+    dbChatAccess,
     documentReader,
   });
   // `config` и `claudeAuth` сюда не передаются: раздел «Настройки» их не читает —

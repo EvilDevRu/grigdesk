@@ -5,6 +5,7 @@ package transport
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -159,6 +160,23 @@ func Request(ctx context.Context, port int, method, path string, body []byte, mi
 func Exchange(
 	ctx context.Context, port int, method, path string, body []byte, opts Options,
 ) ([]byte, string) {
+	return send(ctx, port, method, path, body, opts, "", false)
+}
+
+// SessionRequest применяет сессионный протокол панели БД. Идентификатор туннеля
+// передаётся только в отдельном заголовке, пароль остаётся телом запроса.
+func SessionRequest(ctx context.Context, port int, method, path string,
+	body []byte, mime, tunnel string) ([]byte, string) {
+	if !strings.HasPrefix(path, "/api/db/") && !strings.HasPrefix(path, "/api/ssh/") {
+		return nil, "invalid"
+	}
+	return send(ctx, port, method, path, body, Options{MIME: mime}, tunnel, true)
+}
+
+// Один транспорт сохраняет проверку ключа окна, порта и лимита тела.
+// Ошибка операции не даёт оснований повторять запись с тем же паролем.
+func send(ctx context.Context, port int, method, path string, body []byte,
+	opts Options, tunnel string, wantCode bool) ([]byte, string) {
 	if port < 1 || port > 65535 {
 		return nil, "invalid"
 	}
@@ -173,8 +191,13 @@ func Exchange(
 	if err != nil {
 		return nil, "invalid"
 	}
+	if tunnel != "" {
+		req.Header.Set("X-GrigDesk-SSH-Session-Id", tunnel)
+	}
 	if opts.MIME != "" {
 		req.Header.Set("Content-Type", opts.MIME)
+	}
+	if opts.MIME != "" || wantCode && method != "GET" {
 		req.Header.Set("Origin", origin)
 	}
 	if opts.Generation != nil {
@@ -191,6 +214,14 @@ func Exchange(
 	defer res.Body.Close()
 	if !apiVersion.MatchString(res.Header.Get("X-GrigDesk-Api")) {
 		return nil, "invalid"
+	}
+
+	if wantCode && res.StatusCode >= 400 && res.StatusCode != 401 && res.StatusCode != 403 {
+		var failure struct{ Error string }
+		limited := io.LimitReader(res.Body, 16<<10)
+		if json.NewDecoder(limited).Decode(&failure) == nil && failure.Error != "" {
+			return nil, "api:" + failure.Error
+		}
 	}
 
 	switch res.StatusCode {

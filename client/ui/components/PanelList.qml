@@ -124,68 +124,12 @@ Rectangle {
         width: Math.min(840, parent.width - (parent.width > Skin.limits.panel ? 64 : 28))
         height: parent.height - 12
         spacing: Skin.space.lg
-        RowLayout {
-            Layout.preferredHeight: Skin.sizes.heading - 6
-            Layout.rightMargin: Math.max(0, pane.host.frameInset
-                - (pane.width - parent.width) / 2 + Skin.space.md)
-            spacing: Skin.space.hairline
-            Glyph {
-                visible: !pane.dock
-                name: pane.entry?.symbol || ""
-                ink: Skin.colors.accent
-                Layout.rightMargin: Skin.space.xs
-                size: Skin.sizes.iconTitle
-            }
-            Caption {
-                Layout.fillWidth: true
-                text: pane.entry?.title || ""
-                font.pixelSize: Skin.text.panelTitle
-                font.weight: Skin.text.strong
-                wrapMode: Text.Wrap
-                maximumLineCount: 2
-            }
-            DeskButton {
-                objectName: pane.prefix + "refresh"
-                flatStyle: true
-                visible: pane.reloadable
-                symbol: "refresh"
-                description: pane.labels.reload
-                enabled: !pane.busy && !pane.nav.loading
-                onClicked: pane.reloadPage()
-            }
-            DeskButton {
-                objectName: pane.prefix + "detach"
-                visible: pane.dock && !Skin.touch && (!pane.nav.phone || pane.nav.detached)
-                symbol: pane.nav.detached ? "panel" : "detach"
-                description: pane.nav.detached ? pane.labels.attachDock : pane.labels.detach
-                flatStyle: true
-                onClicked: {
-                    pane.nav.expanded = false
-                    pane.nav.detached = !pane.nav.detached
-                }
-            }
-            DeskButton {
-                objectName: pane.prefix + "expand"
-                visible: pane.dock && !pane.nav.detached && pane.nav.desk.logicalWidth >= Skin.limits.dock
-                symbol: pane.nav.expanded ? "restore" : "maximize"
-                description: pane.nav.expanded ? pane.labels.restoreDock : pane.labels.expandDock
-                flatStyle: true
-                onClicked: pane.nav.expanded = !pane.nav.expanded
-            }
-            DeskButton {
-                objectName: pane.prefix + "close"
-                visible: !pane.host.frameInset
-                symbol: "close"
-                description: pane.labels.close
-                flatStyle: true
-                onClicked: {
-                    if (pane.dock) {
-                        pane.nav.closeTool()
-                    } else {
-                        pane.nav.section = "chats"
-                    }
-                }
-            }
+        PanelHeader {
+            host: pane.host
+            inset: (pane.width - parent.width) / 2
+            reloadable: pane.reloadable
+            busy: pane.busy
+            onReloadPage: pane.reloadPage()
         }
         Choice {
             Layout.fillWidth: true

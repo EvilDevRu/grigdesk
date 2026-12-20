@@ -183,6 +183,7 @@ import type { ExecutorAdapter, ExecutorRunInput, ExecutorRunResult } from '../..
 import { isChatModeSelection } from '../../../../shared/chat/chatPermissionModes.ts';
 import { PERMISSION_WAIT_MS } from '../../lib/chat/permissionQueue.ts';
 import type { SshBroker, BrokerScope, BrokerInput } from '../../lib/ssh/broker.ts';
+import type { DbChatPort } from '../../lib/db/chatAccess.ts';
 import type { DbBroker, DbBrokerScope, DbBrokerInput } from '../../lib/db/broker.ts';
 import type { SpeechRuntime } from '../../lib/speech/runtime.ts';
 
@@ -321,6 +322,7 @@ interface InteractionDecision {
 }
 
 interface PendingInteraction {
+  dbReview?: boolean;
   origin?: string;
   chatKey?: string;
   at: number;
@@ -412,6 +414,7 @@ interface ChatModuleOptions {
   speechRuntime?: SpeechRuntime;
   sshBroker?: SshBroker;
   dbBroker?: DbBroker;
+  dbChatAccess?: DbChatPort;
   browser?: BrowserService;
   permissionQueue?: PermissionQueue;
   speechStreamStartTimeoutMs?: number;
@@ -1183,6 +1186,36 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   // и уже показанную ленту шагов текущего хода. ──
   // Ключ чата → { startedAt, tokens, steps[], ac, compact }.
   const activeRuns = new Map<string | undefined, RunningTurn>();
+
+  // Каталог доступен человеку. Авторитет хода остаётся в активной записи:
+  // долгоживущий MCP не удерживает идентификатор первого запуска в замыкании.
+  const activeDbRun = (key: string) => {
+    const run = activeRuns.get(key);
+
+    return run && !run.ac.signal.aborted && !run.compact ? run.runId : '';
+  };
+
+  /**
+   * Соединение MCP может жить дольше одного хода. Захватываем запуск
+   * именно на время вызова, чтобы поздний ответ не создал новый вопрос.
+   */
+  function dbScope(scope: DbBrokerScope) {
+    const key = String(scope.chatKey || '');
+    const runId = activeDbRun(key);
+
+    return {
+      ...scope,
+      runId,
+      stillActive: () => !!runId && activeDbRun(key) === runId,
+    };
+  }
+
+  opts.dbChatAccess?.attach({
+    heads: () => history.webHeads(),
+    head: (key) => history.webHead(key),
+    project: trustedWorkProject,
+    active: activeDbRun,
+  });
   // Сервер останавливается: новые ходы получают 503, идущие сливает drainTurns ниже.
   let draining = false;
   const shutdownGraceMs = Number.isInteger(opts.shutdownGraceMs) && opts.shutdownGraceMs! >= 0
@@ -2474,7 +2507,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const includeSupervised = request.authKind === 'session';
     const entries = [...pendingPerms.entries()].filter(([, pending]) => (
       !['ssh', 'db'].includes(pending.origin!)
-      || (includeSupervised && included.has(pending.origin!))
+      || (includeSupervised && !pending.dbReview && included.has(pending.origin!))
     ));
     return {
       waiting: await Promise.all(entries.map(async ([pid, p]) => {
@@ -4046,7 +4079,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         : Promise.resolve({ ok: false, error: 'not_available' })),
       pluginEnabled: (pluginId: string) => fastify.pluginEnabled?.(pluginId) === true,
       dbInvoke: (scope: DbBrokerScope, input: DbBrokerInput) => (dbBroker
-        ? dbBroker.invoke(scope, input)
+        ? dbBroker.invoke(dbScope(scope), input)
         : Promise.resolve({ ok: false, error: 'not_available' })),
     });
     const workIpc = executor.workToolsTransport === 'mcp'
@@ -4360,6 +4393,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
       if (chatKey) {
         activeRuns.set(chatKey, runRec);
+        ac.signal.addEventListener('abort', () => opts.dbChatAccess?.endTurn(chatKey, runId), {
+          once: true,
+        });
         backgroundRuns.hide(chatKey);
         // Канал уточнений открывается на этот запуск; транспорт зарегистрирует порт сам.
 
@@ -5295,6 +5331,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         await inTurnMessages.closeRun(runId, 'Ход завершён.').catch(() => {});
 
         const current = activeRuns.get(chatKey)?.runId === runId;
+
+        opts.dbChatAccess?.endTurn(chatKey, runId);
 
         if (current) {
           activeRuns.delete(chatKey);

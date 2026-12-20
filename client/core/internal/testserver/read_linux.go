@@ -13,6 +13,20 @@ import (
 // Обработчик теста определяет разрешённые пути и данные конкретного модуля.
 func ReadOnly(t *testing.T, reply func(http.ResponseWriter, string)) int {
 	t.Helper()
+	return Session(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" {
+			t.Error("Панель разрешает только чтение в сессии")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		reply(w, r.URL.RequestURI())
+	})
+}
+
+// Session проверяет обмен ключа окна на короткую cookie до любой команды.
+// Собственный обработчик теста видит только запросы установившейся сессии.
+func Session(t *testing.T, reply http.HandlerFunc) int {
+	t.Helper()
 	Prepare(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-GrigDesk-Api", "0.1")
@@ -22,13 +36,13 @@ func ReadOnly(t *testing.T, reply func(http.ResponseWriter, string)) int {
 			w.Header().Set("Set-Cookie", "grigdesk_sid=test; Path=/; HttpOnly; SameSite=Lax; Max-Age=600")
 			return
 		}
-		if r.Method != "GET" || key != "" || r.Header.Get("Cookie") != "grigdesk_sid=test" {
-			t.Error("Панель разрешает только чтение в сессии")
+		if key != "" || r.Header.Get("Cookie") != "grigdesk_sid=test" {
+			t.Error("Ожидалась cookie тестовой сессии без ключа окна")
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 
-		reply(w, r.URL.RequestURI())
+		reply(w, r)
 	}))
 	t.Cleanup(server.Close)
 	return server.Listener.Addr().(*net.TCPAddr).Port

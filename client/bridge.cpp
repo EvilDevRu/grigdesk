@@ -205,7 +205,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     for (const auto *name : {"list", "history", "registry", "writer", "monitor",
                              "dictation", "navigation", "section", "dock",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite",
-                             "boardDetail", "boardExtra", "boardGroups"}) {
+                             "boardDetail", "boardExtra", "boardGroups",
+                             "dbWrite", "dbWatch", "dbQuery"}) {
         readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
     }
     // Сервер определяет видимость плагинов. Только локальный реестр Go

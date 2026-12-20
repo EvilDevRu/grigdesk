@@ -60,6 +60,7 @@ async function humanApi(t, engine, auditFailure = false) {
   return {
     audit,
     auditErrors,
+    session,
     start: async () => {
       const response = await app.inject({
         method: 'POST',
@@ -75,6 +76,52 @@ async function humanApi(t, engine, auditFailure = false) {
     get: async (id) => (await app.inject(`/api/db/queries/${id}`)).json(),
   };
 }
+
+test('Консоль Qt соблюдает роль чтения даже у движка без транзакций', async (t) => {
+  let runs = 0;
+  let analysis = {};
+
+  const api = await humanApi(t, {
+    analyze: () => analysis,
+    execute() {
+      runs += 1;
+
+      return [{ ok: true }];
+    },
+  });
+
+  api.session.chatOnly = true;
+  api.session.profile.role = 'read';
+  api.session.readOnlyActive = true;
+
+  for (const patch of [
+    { queryClass: 'write' },
+    { single: false },
+    { forbidden: ['lock'] },
+    { tableFunctions: ['url'] },
+    { unsafeRead: true },
+  ]) {
+    analysis = {
+      single: true,
+      queryClass: 'read',
+      ...patch,
+    };
+
+    const id = await api.start();
+
+    await flush();
+    assert.equal((await api.get(id)).error, 'read_only_required');
+  }
+
+  assert.equal(runs, 0);
+  analysis = { single: true, queryClass: 'read' };
+
+  const id = await api.start();
+
+  await flush();
+  assert.equal((await api.get(id)).state, 'done');
+  assert.equal(runs, 1);
+});
 
 for (const late of ['success', 'failure']) {
   test(`отмена сохраняет cancelled после позднего ${late} движка`, async (t) => {

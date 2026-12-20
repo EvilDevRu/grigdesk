@@ -47,7 +47,7 @@
 - [guide/ru/projects.md](grigdesk/guide/ru/projects.md) — паспорт проекта, его репозитории и API раздела.
 - [guide/ru/routes.md](grigdesk/guide/ru/routes.md) — черновики маршрутов, проверка, публикация и откат.
 - [reference/runtime-contracts.md](grigdesk/reference/runtime-contracts.md) — SSH-плагин, надзорный
-  доступ к базам и Telegram-пульт.
+  доступ к базам, выдача допуска одному чату и Telegram-пульт.
 
 ## Движок фабрики
 

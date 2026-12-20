@@ -74,6 +74,41 @@ role and address to pick the session.
 Driver in Databases opens Git installation. Updates distinguish changes in manifest and old/new entry files;
 review them before applying.
 
+### Databases in GrigDesk Qt
+
+1. Open Databases in the right panel. Select the plus button, choose a project and driver,
+   then enter the address and choose a role. Mark production databases as PROD. Select Save profile.
+2. Enter the database password for a direct connection. For Via SSH, enter the database
+   address as seen by the SSH server and choose a live session in the same project.
+   You can also select Open SSH and sign in using a saved connection. Verify the server
+   key fingerprint before accepting it. Profiles do not store passwords.
+3. Open an object in the schema or run a command in the console. For PROD or read/write
+   profiles, confirm the console command a second time. Closing the database leaves SSH
+   open. Close SSH ends both the terminal and every database session using that tunnel.
+
+If a driver is missing, open Database drivers → Install from Git… and enter the repository URL
+and a stable version. Check the commit, changed files and warnings before applying.
+Install only trusted drivers. The driver receives the database password. Restart the server
+manually to load the installed code.
+
+**Agent access** starts off. For PROD use a separate account with read access limited
+to the data you need. Choose a read-only profile.
+
+1. In the database session select Set up. Choose a chat with a working folder in this
+   project or a chat for one of its tasks. Grant access for 15 minutes or until the database
+   session closes. You can limit access to the current turn while the agent is working.
+2. Select Allow requests. The agent sees the label, role and engine. SSH commands require
+   a separate permission. This grant does not allow writes.
+3. Open Agent request. Verify the chat, connection, query and parameters. Select Run once
+   for each read or schema request, even in automatic mode.
+4. In the preview, select column headings and choose Share or Withhold. No columns start
+   selected. The agent receives those fields for every displayed row, including whole nested values.
+
+Hiding the panel keeps access active. Select the shield in the window header to return
+to a pending request. Reopening the preview clears the column selection.
+Select Revoke to stop access immediately.
+In demo mode select Show sample request after granting access to try both steps offline.
+
 ## Result
 
 An enabled compatible package connects its capabilities. Closing installation does not cancel its active job.

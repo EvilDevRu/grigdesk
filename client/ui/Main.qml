@@ -10,6 +10,7 @@ import "shell"
 import "modules/settings"
 import "modules/chats"
 import "modules/board"
+import "modules/db"
 
 ApplicationWindow {
     id: app
@@ -26,6 +27,7 @@ ApplicationWindow {
     readonly property alias boardWriter: taskWriter
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
+    readonly property alias database: database
     readonly property alias prefs: userProfile.prefs
     readonly property alias widths: userProfile.widths
     readonly property alias selected: chatArea.selected
@@ -105,8 +107,17 @@ ApplicationWindow {
             }
         }
     }
+    DbRuntime {
+        id: database
+        writer: app.readers.dbWrite
+        watcher: app.readers.dbWatch
+        monitor: app.readers.dbQuery
+        registry: jobs
+        nav: navigator
+    }
     State.AppEvents {
         id: bus
+        onConnectionChanged: database.clear()
         onProblem: (reason, saved) => {
             const message = reason ? app.labels[reason] || app.labels.invalid : ""
             app.failure = (saved ? app.labels.saved + " " : "") + message
@@ -180,7 +191,9 @@ ApplicationWindow {
         if (focusMode) {
             focusMode = false
         } else if (navigator.tool) {
-            navigator.closeTool()
+            if (!dockHost.goBack()) {
+                navigator.closeTool()
+            }
         } else if (navigator.section !== "chats") {
             if (!sectionHost.goBack()) {
                 navigator.section = "chats"
@@ -435,6 +448,7 @@ ApplicationWindow {
         }
     }
     SectionHost {
+        id: dockHost
         objectName: "toolPanel"
         frameInset: navigator.detached ? toolChrome.inset : 0
         parent: navigator.detached ? outside : dockSlot

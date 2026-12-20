@@ -17,9 +17,13 @@ Item {
     readonly property var dialog: view.item?.dialog || null
     signal leaving()
 
-    // Вложенный экран закрывается до перехода в другой раздел.
+    // Вложенный экран обрабатывает «Назад» до перехода оболочки.
     function goBack() {
-        return view.item && typeof view.item.goBack === "function" && view.item.goBack()
+        const item = view.item
+        if (typeof item?.goBack === "function") {
+            return item.goBack()
+        }
+        return typeof item?.navigateBack === "function" && item.navigateBack()
     }
 
     /**

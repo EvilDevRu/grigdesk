@@ -3,6 +3,11 @@ import QtQuick
 
 QtObject {
     readonly property var paths: ({
+        lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
+        key: "M10 15a5 5 0 1 1-2-2L18 3h3v3h-3v3h-3v2Z",
+        tableGrid: "M3 4h18v16H3zM3 10h18M3 15h18M10 10v10",
+        timer: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z",
+        play: "M6 4v16l14-8z",
         allProjects: "M4 6h1m4 0h11M4 12h1m4 0h11M4 18h1m4 0h11",
         kanban: "M3 4h18v16H3zM9 4v16M15 4v16M6 8v5M12 8v2M18 8v7",
         star: "m12 2 3.2 6.5 7.1 1-5.2 5 1.3 7.1-6.4-3.4-6.4 3.4 1.3-7.1-5.2-5 7.1-1z",

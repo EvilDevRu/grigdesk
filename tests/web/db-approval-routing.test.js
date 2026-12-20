@@ -7,12 +7,18 @@ import { protocolPage } from './helpers/chat-protocol.js';
 
 const CHAT_STORE = webFile('src/stores/chat.ts');
 
+/**
+ * Проверяем прежний маршрут надзора в настоящем хранилище чата.
+ * Подменяем HTTP, но оставляем тип ошибок общим со сторами проекта.
+ */
 async function chatStore(t, api) {
   await installUiBrowser(t, 'http://grigdesk.test/#/chats');
   globalThis.__dbApprovalApi = api;
+
   const module = await compileModule(CHAT_STORE, {
     stubs: {
-      '../shared/apiClient.ts': 'export const api = globalThis.__dbApprovalApi;',
+      '../shared/apiClient.ts': 'export const api = globalThis.__dbApprovalApi;'
+        + '\nexport { ApiError } from "./src/shared/apiClient.ts";',
       '../composables/useSse.ts': 'export const sseSubscribe = () => () => {};',
       '../router.ts': 'export const router = { currentRoute: { value: {} }, push() {} };',
       './uiContext.ts': 'export const useUiContextStore = () => ({ current: null });',
@@ -25,11 +31,14 @@ async function chatStore(t, api) {
     '../../web/node_modules/pinia/dist/pinia.mjs'
   );
   setActivePinia(createPinia());
+
   const store = module.useChatStore();
+
   t.after(() => {
     store.$dispose();
     delete globalThis.__dbApprovalApi;
   });
+
   return store;
 }
 
