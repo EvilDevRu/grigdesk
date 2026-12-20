@@ -33,6 +33,7 @@
 | --- | --- |
 | `grigdesk-ctl` | Меню в терминале, иначе справка |
 | `grigdesk-ctl open [--force]` | Окно; без `runtime.json` — ещё запрос запуска службы |
+| `grigdesk-ctl open-qt [--force]` | Qt-клиент из Linux checkout; подключение к работающему локальному серверу |
 | `grigdesk-ctl status [--json]` | Сервер, окно и связи посредников |
 | `grigdesk-ctl server start [--wait] [--json]` | `start --no-block`; работающий сервер сохраняется. В зарегистрированной установке `--json` ждёт готовности и возвращает статус сервера |
 | `grigdesk-ctl server stop [--force]` | Остановка с ожиданием systemd |
@@ -46,7 +47,7 @@
 | `grigdesk-ctl device revoke <id>` | Отзыв сертификата и разрыв соединений |
 | `grigdesk-ctl desktop …`, `mobile …`, `release …` | Передача прежним скриптам |
 | `grigdesk-ctl tracker …` | Собранный `bin/utilities/tracker` в рабочей копии ([команда tracker](../b24/binary-cli.md)) |
-| `grigdesk-ctl build [all\|server\|web\|window\|factory\|apk]` | Сборка и установка; без цели — сервер, веб, окно; `factory` — сборка движка, `apk` — Android-приложение ([контракт](ctl-build.md)) |
+| `grigdesk-ctl build [all\|server\|web\|window\|factory\|apk\|qt]` | Сборка и установка; `factory` — движок, `apk` — Android-приложение, `qt` — настольный Qt-клиент для Linux ([контракт](ctl-build.md)) |
 | `grigdesk-ctl dev`, `deps`, `run` | Прежние команды разработки |
 | `grigdesk-ctl --help`, `-h`, `help`; `--help` или `-h` в любой команде | Справка без внешних вызовов |
 | `grigdesk-ctl --version` | Версия собственной копии из VERSION |

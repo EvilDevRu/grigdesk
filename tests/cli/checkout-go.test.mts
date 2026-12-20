@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, readFile, rename, stat, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
@@ -11,6 +12,8 @@ import { down, menuTitle, up, visibleLines } from './helpers/menuFixture.mts';
 import { assertRestored, startPty } from './helpers/pty.mts';
 import { acquireDirectoryLock } from '../../shared/node/directoryLock.ts';
 import { DAY, oldTree, retentionFixture } from '../helpers/deepseekRetentionFixture.mts';
+
+const qtMenuOffset = Number(process.platform === 'linux');
 
 test('CTL-GO-01: состояние берётся из указанного физического checkout', async (t) => {
   const fixture = await createSandbox(t, { go: true });
@@ -69,7 +72,7 @@ test('CTL-GO-02: меню запускает web-сборку, сохраняе�
   const fixture = await terminalBuildFixture(t, true);
   const session = launchBuild(t, fixture, 'web', true);
 
-  await chooseBuild(session, 'web');
+  await chooseBuild(session, 'web', true);
   await session.wait(/50%.*Веб: сборка/u);
   await session.wait(/Сборка завершена|Сборка выполнена/iu);
 
@@ -90,7 +93,7 @@ test('CTL-GO-BUILD-GROUPS: отдельные сборки видны, стре�
 
   const beforeBuild = session.output().length;
 
-  session.write(down.repeat(5) + '\r');
+  session.write(down.repeat(5 + qtMenuOffset) + '\r');
   await session.wait(/Esc назад/u, 4000, beforeBuild);
 
   const rows = visibleLines(session.output().slice(beforeBuild))
@@ -99,6 +102,10 @@ test('CTL-GO-BUILD-GROUPS: отдельные сборки видны, стре�
   const expected = [
     'ПРИЛОЖЕНИЕ', 'Окно вместе с вебом', 'ОТДЕЛЬНЫЕ СБОРКИ', 'Android APK',
   ];
+
+  if (qtMenuOffset) {
+    expected.push('Qt-клиент');
+  }
 
   assert.deepEqual(buildRows.filter((line) => expected.includes(line)), expected);
   assert.ok(!buildRows.includes('DeepSeek Harness'));
@@ -116,6 +123,87 @@ test('CTL-GO-BUILD-GROUPS: отдельные сборки видны, стре�
   assertRestored(result, session.output());
 });
 
+test('CTL-GO-QT: отдельная сборка и открытие Qt через меню', {
+  skip: process.platform !== 'linux',
+}, async (t) => {
+  const box = await createSandbox(t, { go: true });
+  const output = path.join(box.root, 'bin/qt-client');
+  const launch = path.join(box.home, 'qt-launch');
+  const key = path.join(box.home, 'window-key');
+  const environment = {
+    LC_ALL: 'ru_RU.UTF-8',
+    DISPLAY: ':99',
+    GRIGDESK_WINDOW_KEY_PATH: key,
+    CMAKE_BUILD_PARALLEL_LEVEL: '',
+  };
+  const cmake = path.join(box.home, 'stubs/cmake');
+
+  await writeFile(cmake, [
+    '#!/bin/bash',
+    'printf "cmake %s\\n" "$*" >> "$STUB_HOME/calls.log"',
+    'if [[ $1 == --build ]]; then',
+    '  if [[ ${QT_TEST_FAIL:-} == 1 ]]; then exit 17; fi',
+    '  cat > "$2/grigdesk-qt" <<\'APP\'',
+    '#!/bin/bash',
+    'printf "%s\\n" "$@" "$GRIGDESK_WINDOW_KEY_PATH" > "$STUB_HOME/qt-launch"',
+    'APP',
+    '  chmod +x "$2/grigdesk-qt"',
+    'fi',
+  ].join('\n'), { mode: 0o755 });
+
+  const missing = await box.run(['open-qt'], environment);
+
+  assert.equal(missing.code, 1);
+  assert.match(missing.stderr, /grigdesk-ctl build qt/u);
+  assert.deepEqual(box.calls(), []);
+
+  const built = await box.run(['build', 'qt'], environment);
+
+  assert.equal(built.code, 0, built.stderr);
+  assert.ok(built.stdout.includes(path.join(output, 'grigdesk-qt')));
+  assert.deepEqual(box.calls(), [
+    `cmake -S ${path.join(box.root, 'client')} -B ${output} -G Ninja` +
+      ' -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF',
+    `cmake --build ${output} --target grigdesk-qt --parallel 3`,
+  ]);
+
+  const noTools = { ...environment, PATH: path.join(box.home, 'empty-path') };
+  const noCMake = await box.run(['build', 'qt'], noTools);
+
+  assert.equal(noCMake.code, 1);
+  assert.match(noCMake.stderr, /CMake не найден/u);
+
+  const session = startPty(t, {
+    argv: box.argv(),
+    env: {
+      ...box.environment,
+      ...environment,
+      TERM: 'xterm',
+    },
+  });
+
+  await session.wait(menuTitle);
+  session.write('\r');
+  await session.wait(/Qt-клиент открывается/u);
+  await box.waitFor(() => existsSync(launch) && readFileSync(launch, 'utf8').includes(key));
+  assert.equal(await readFile(launch, 'utf8'), `--local\n${box.port}\n${key}\n`);
+  assert.ok(!box.calls().some((call) => call.startsWith('app ') || call.includes('systemctl --user start')));
+  session.write('\x03');
+  assert.equal((await session.done).code, 130);
+
+  const localTools = path.join(box.root, 'bin/qt-toolchain/bin');
+
+  await mkdir(localTools, { recursive: true });
+  await rename(cmake, path.join(localTools, 'cmake'));
+
+  const failed = await box.run(['build', 'qt'], { ...noTools, QT_TEST_FAIL: '1' });
+  const refused = await box.run(['open-qt'], environment);
+
+  assert.equal(failed.code, 17);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /grigdesk-ctl build qt/u);
+});
+
 for (const outcome of ['failed', 'cancelled'] as const) {
   test(`CTL-GO-07: исход сборки ${outcome} остаётся внутри меню`, async (t) => {
     const fixture = await terminalBuildFixture(t, true);
@@ -126,7 +214,7 @@ for (const outcome of ['failed', 'cancelled'] as const) {
 
     const session = launchBuild(t, fixture, 'web', true);
 
-    await chooseBuild(session, 'web');
+    await chooseBuild(session, 'web', true);
 
     if (outcome === 'cancelled') {
       await session.wait(/Веб: зависимости/u);
@@ -195,7 +283,7 @@ for (const [index, target, label] of [
 
     const root = session.output().length;
 
-    session.write(down.repeat(8) + '\r');
+    session.write(down.repeat(8 + qtMenuOffset) + '\r');
     await session.wait(/› Linux x64/u, 4000, root);
 
     if (index > 0) {
@@ -229,7 +317,7 @@ test('CTL-GO-DIST: заблокированные платформы сохра�
   const session = launchBuild(t, fixture, 'apk', true);
 
   await session.wait(menuTitle);
-  session.write(down.repeat(8) + '\r');
+  session.write(down.repeat(8 + qtMenuOffset) + '\r');
   await session.wait(/› Linux x64/u);
   session.write(down.repeat(3));
 
@@ -283,6 +371,7 @@ for (const mode of ['color', 'no-color', 'dumb'] as const) {
     const root = session.output();
 
     assert.match(root, /› Открыть окно/u);
+    assert.match(root, /Открыть окно \(legacy\)/u);
     assert.match(root, /Сервер [○●✗]/u);
     assert.match(root, /ПРИЛОЖЕНИЕ/u);
     assert.match(root, /РАЗРАБОТЧИКУ/u);
@@ -299,7 +388,7 @@ for (const mode of ['color', 'no-color', 'dumb'] as const) {
 
     const before = session.output().length;
 
-    session.write(down.repeat(2) + '\r');
+    session.write(down.repeat(2 + qtMenuOffset) + '\r');
     await session.wait(/› Запустить/u, 4000, before);
 
     const resizedAt = session.output().length;
@@ -348,7 +437,7 @@ test('CTL-GO-06: подтверждение уборки листает отчё
   });
 
   await session.wait(menuTitle);
-  session.write(down.repeat(7) + '\r');
+  session.write(down.repeat(7 + qtMenuOffset) + '\r');
   await session.wait(/PgUp\/PgDn/u);
 
   const preview = session.output().length;

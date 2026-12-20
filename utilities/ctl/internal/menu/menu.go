@@ -83,9 +83,9 @@ func Run(ctx context.Context, settings service.Settings, termIO service.Terminal
 	items := rootItems()
 	if settings.Portable || settings.Registered != "" {
 		items = slices.DeleteFunc(items, func(item item) bool {
-			return slices.Contains([]string{"build", "development", "dist"}, item.label) ||
+			return slices.Contains([]string{"build", "development", "dist", "openQt"}, item.label) ||
 				settings.Registered == "remote" && slices.Contains([]string{"server", "relay", "devices"}, item.label) ||
-				settings.Registered == "server" && item.label == "open"
+				settings.Registered == "server" && item.label == "openLegacy"
 		})
 	}
 	code := controller.choose("question", items, true)
@@ -124,9 +124,19 @@ func ConfirmCleanup(
 func rootItems() []item {
 	linux := runtime.GOOS == "linux"
 	linuxX64 := linux && runtime.GOARCH == "amd64"
+	builds := []item{
+		{label: "all", group: "application", argv: []string{"build", "all"}},
+		{label: "serverOnly", group: "application", argv: []string{"build", "server"}},
+		{label: "web", group: "application", argv: []string{"build", "web"}},
+		{label: "window", group: "application", argv: []string{"build", "window"}},
+		{label: "apk", group: "separateBuilds", argv: []string{"build", "apk"}},
+	}
+	if linux {
+		builds = append(builds, item{label: "qt", group: "separateBuilds", argv: []string{"build", "qt"}})
+	}
 
-	return []item{
-		{label: "open", argv: []string{"open"}},
+	items := []item{
+		{label: "openLegacy", argv: []string{"open"}},
 		{label: "status", argv: []string{"status"}},
 		{label: "server", desc: "serviceDescription", children: []item{
 			{label: "start", argv: []string{"server", "start"}},
@@ -144,13 +154,7 @@ func rootItems() []item {
 			{label: "list", argv: []string{"device", "list"}},
 			{label: "revoke", argv: []string{"device", "revoke"}, prompt: "idPrompt"},
 		}},
-		{label: "build", children: []item{
-			{label: "all", group: "application", argv: []string{"build", "all"}},
-			{label: "serverOnly", group: "application", argv: []string{"build", "server"}},
-			{label: "web", group: "application", argv: []string{"build", "web"}},
-			{label: "window", group: "application", argv: []string{"build", "window"}},
-			{label: "apk", group: "separateBuilds", argv: []string{"build", "apk"}},
-		}},
+		{label: "build", children: builds},
 		{label: "development", children: []item{
 			{label: "dev", argv: []string{"dev"}},
 			{label: "deps", argv: []string{"deps"}},
@@ -179,6 +183,10 @@ func rootItems() []item {
 		}},
 		{label: "exit"},
 	}
+	if linux {
+		items = slices.Insert(items, 0, item{label: "openQt", argv: []string{"open-qt"}})
+	}
+	return items
 }
 
 // choose сохраняет активный пункт при возврате из дочернего меню или действия.

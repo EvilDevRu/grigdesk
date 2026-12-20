@@ -21,6 +21,10 @@
   },
   "open": "Open window",
   "openDescription": "start GrigDesk",
+  "openLegacy": "Open window (legacy)",
+  "openLegacyDescription": "start GrigDesk in Electron",
+  "openQt": "Open window",
+  "openQtDescription": "start the GrigDesk Qt client",
   "openWindowQuestion": "Open the GrigDesk window?",
   "skipOpen": "Do not open",
   "openWindowNavigation": "↑↓ select · Enter confirm · Y/N · Esc do not open",
@@ -78,6 +82,17 @@
     "deepseek_package_unavailable": "DSH is unavailable at the saved path."
   },
   "apk": "Android APK",
+  "qt": "Qt client",
+  "qtDescription": "build the desktop application from client/",
+  "qtClient": {
+    "noCMake": "CMake was not found. Add it to PATH or provide bin/qt-toolchain/bin/cmake.",
+    "linuxOnly": "The desktop Qt client is available from source on Linux.",
+    "busy": "The Qt client is building. Try again when it finishes.",
+    "missing": "Build the Qt client with grigdesk-ctl build qt.",
+    "noDisplay": "A graphical session is required to open the Qt client.",
+    "built": "Qt client built: {path}",
+    "opening": "Opening the Qt client."
+  },
   "apkDescription": "build the app with embedded web UI",
   "dev": "Dev mode",
   "devDescription": "server and web with live updates",
@@ -125,6 +140,10 @@
     "closed": "closed"
   },
   "steps": {
+    "qt": {
+      "configure": "Qt: configure CMake",
+      "build": "Qt: build client"
+    },
     "apk": {
       "build": "APK: build web UI and Android app"
     },

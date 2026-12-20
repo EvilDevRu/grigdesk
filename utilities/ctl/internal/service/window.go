@@ -97,14 +97,23 @@ func OpenWindow(settings Settings, term Terminal) int {
 	if !settings.Portable {
 		argv = append(argv, "--grigdesk-url="+settings.Origin+"/")
 	}
+	if err := StartWindow(settings, app, argv...); err != nil {
+		return term.Fail(err.Error(), 1)
+	}
+	return term.Say("Окно открывается")
+}
+
+// StartWindow отделяет графический процесс от терминала.
+// Явный путь ключа используется обоими клиентами с их обычным окружением.
+func StartWindow(settings Settings, app string, argv ...string) error {
 	command := exec.Command(app, argv...)
 	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if settings.WindowKey != "" {
 		command.Env = append(os.Environ(), "GRIGDESK_WINDOW_KEY_PATH="+settings.WindowKey)
 	}
 	if err := command.Start(); err != nil {
-		return term.Fail(err.Error(), 1)
+		return err
 	}
 	_ = command.Process.Release()
-	return term.Say("Окно открывается")
+	return nil
 }

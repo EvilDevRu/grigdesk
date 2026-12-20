@@ -128,7 +128,17 @@ Confirmation screens start on Cancel. Set `NO_COLOR=1` for text without color.
 With `TERM=dumb`, progress stages appear on separate lines.
 
 The **Application** section of the **Build** menu lists the GrigDesk targets.
-DeepSeek Harness and Android APK are listed below under **Separate builds**.
+Android APK and the Linux Qt client are listed below under **Separate builds**.
+
+In a Linux checkout, select **Build → Qt client** or run `grigdesk-ctl build qt`.
+You need CMake, Ninja, a C++17 compiler, Go with cgo, OpenGL headers, and Qt 6.9 or
+later with Quick and Concurrent. If Qt is outside the system paths, set
+`CMAKE_PREFIX_PATH` to the Qt SDK prefix. To use a local toolchain without setting
+`PATH`, put the CMake executable or wrapper at `bin/qt-toolchain/bin/cmake` inside the checkout.
+
+After building, select **Open window** or run `grigdesk-ctl open-qt`. The Qt client
+connects to the running local server. To launch Electron, select **Open window (legacy)**
+or run `grigdesk-ctl open`.
 
 ## Checking a candidate from source
 

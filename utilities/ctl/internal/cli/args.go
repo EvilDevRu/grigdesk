@@ -44,7 +44,7 @@ func parse(argv []string) (arguments, error) {
 
 	switch args.kind {
 	case "build":
-		targets := []string{"all", "server", "web", "window", "factory", "apk"}
+		targets := []string{"all", "server", "web", "window", "factory", "apk", "qt"}
 		if len(args.tail) <= 1 && (len(args.tail) == 0 ||
 			slices.Contains(targets, args.tail[0])) {
 			return args, nil
@@ -68,7 +68,7 @@ func parse(argv []string) (arguments, error) {
 		return arguments{}, fmt.Errorf("Укажите задание: grigdesk-ctl recover-update --job <uuid> [--json]")
 	case "artifacts-cleanup", "device":
 		return args, nil
-	case "open", "status":
+	case "open", "open-qt", "status":
 	case "server", "relay":
 		if len(args.tail) == 0 {
 			actions := "start | stop | restart | status | logs"
@@ -104,8 +104,7 @@ func parse(argv []string) (arguments, error) {
 		case flag == "--json" && (args.kind == "status" || args.action.Name == "status" ||
 			args.kind == "server" && args.action.Name == "start"):
 			args.json = true
-		case flag == "--force" && (args.kind == "open" ||
-			args.kind == "server" && (args.action.Name == "stop" || args.action.Name == "restart")):
+		case flag == "--force" && args.guarded():
 			args.force = true
 		case flag == "--wait" && args.kind == "server" && (args.action.Name == "start" || args.action.Name == "restart"):
 			args.action.Wait = true
@@ -131,6 +130,6 @@ func parse(argv []string) (arguments, error) {
 }
 
 func (args arguments) guarded() bool {
-	return args.kind == "open" || args.kind == "server" &&
+	return args.kind == "open" || args.kind == "open-qt" || args.kind == "server" &&
 		(args.action.Name == "stop" || args.action.Name == "restart")
 }

@@ -109,18 +109,21 @@ export function launchBuild(t: TestContext, box: Awaited<ReturnType<typeof termi
 }
 
 /**
- * Порядок пунктов совпадает с меню: all/server/web/window/apk.
+ * Порядок пунктов совпадает с меню: all/server/web/window/apk/qt.
  * Ожидание подменю не зависит от скорости запуска Node или системных команд.
  */
-export async function chooseBuild(session: ReturnType<typeof startPty>, target: string) {
+export async function chooseBuild(session: ReturnType<typeof startPty>, target: string,
+  useGo = process.env.GRIGDESK_CTL_TEST_GO === '1') {
   await session.wait(menuTitle);
 
   const before = session.output().length;
 
-  session.write(down.repeat(5) + '\r');
+  const buildIndex = useGo && process.platform === 'linux' ? 6 : 5;
+
+  session.write(down.repeat(buildIndex) + '\r');
   await session.wait(/Android APK/iu, 4000, before);
 
-  const targets = ['all', 'server', 'web', 'window', 'apk'];
+  const targets = ['all', 'server', 'web', 'window', 'apk', 'qt'];
 
   session.write(down.repeat(targets.indexOf(target)) + '\r');
 }

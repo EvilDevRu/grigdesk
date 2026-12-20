@@ -98,6 +98,10 @@ web/.generated/markdown/
 /bin/grigdesk-app
 /bin/.grigdesk-app.*
 
+# Локальная сборка Qt-клиента и набор инструментов для неё.
+/bin/qt-client/
+/bin/qt-toolchain/
+
 # Встроенный общий интерфейс готовит tools/client-ui.mts.
 mobile/android/client/src/main/assets/ui/
 

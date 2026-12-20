@@ -22,7 +22,7 @@ func registered(ctx context.Context, root string, argv []string, args arguments,
 		group = argv[0]
 	}
 	if slices.Contains([]string{"tracker", "routes", "voice", "desktop", "dev", "deps", "run", "build",
-		"dist", "mobile", "release"}, group) {
+		"dist", "mobile", "release", "open-qt"}, group) {
 		if slices.Contains(argv, "--help") || slices.Contains(argv, "-h") {
 			_, _ = io.WriteString(terminal.Stdout, help)
 			return 0
@@ -157,7 +157,8 @@ func portable(ctx context.Context, root string, args arguments, env map[string]s
 		return terminal.Fail(binary.Exec(args.tail, installation.Environ(env)).Error(), 1)
 	}
 	if slices.Contains(delegated, args.kind) || args.kind == "run" || args.kind == "dev" || args.kind == "deps" ||
-		args.kind == "build" || args.kind == "server" && slices.Contains(updateActions, args.action.Name) {
+		args.kind == "build" || args.kind == "open-qt" ||
+		args.kind == "server" && slices.Contains(updateActions, args.action.Name) {
 		return terminal.Fail("Операция недоступна в переносимой установке.", 2)
 	}
 	settings, err := service.ReadSettings(root, env, true)

@@ -203,7 +203,7 @@ test('CE-11 справка команд разработчика ничего н
     const result = await box.run(argv);
 
     assert.equal(result.code, 0, `${argv.join(' ')}: ${result.stderr}`);
-    assert.match(result.stdout, /grigdesk-ctl build \[all\|server\|web\|window(?:\|factory)?\|apk\]/,
+    assert.match(result.stdout, /grigdesk-ctl build \[all\|server\|web\|window(?:\|factory)?\|apk(?:\|qt)?\]/,
       argv.join(' '));
     assert.doesNotMatch(result.stdout + result.stderr, /Сборка web|npm i|уже слушает/, argv.join(' '));
   }

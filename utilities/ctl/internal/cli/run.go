@@ -123,6 +123,8 @@ func dispatch(ctx context.Context, args arguments, settings service.Settings, tt
 			return window
 		}
 		return server
+	case "open-qt":
+		return source.OpenQt(settings, terminal)
 	case "server":
 		switch args.action.Name {
 		case "start":

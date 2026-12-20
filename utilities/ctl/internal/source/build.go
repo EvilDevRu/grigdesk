@@ -131,6 +131,7 @@ func buildStageCount(target string) int {
 	}
 	return map[string]int{
 		"apk":     1,
+		"qt":      2,
 		"factory": 1,
 		"web":     2,
 		"window":  5,
@@ -238,6 +239,8 @@ func (runner *builder) run(ctx context.Context) int {
 		return runner.factory(ctx)
 	case "apk":
 		return runner.step(ctx, "apk.build", root, filepath.Join(root, "tools", "mobile"), "build")
+	case "qt":
+		return runner.qt(ctx)
 	case "server":
 		if code := runner.dependencies(ctx, false, false); code != 0 {
 			return code

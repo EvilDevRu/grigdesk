@@ -3,6 +3,7 @@ GrigDesk — окно и управление локальными компон�
 grigdesk-ctl                     Меню в терминале, иначе справка
 grigdesk-ctl open [--force]       Открыть окно GrigDesk; сервер поднимает само окно
                                 (без runtime.json — через службу)
+grigdesk-ctl open-qt [--force]    Открыть Qt-клиент из checkout на Linux
 grigdesk-ctl status [--json]
 grigdesk-ctl server start [--wait] [--json]
                                 --json в зарегистрированной установке возвращает статус после запуска
@@ -28,10 +29,11 @@ grigdesk-ctl artifacts-cleanup --inventory [--topic <имя>] [--json]
                                 Занятое место по категориям и крупнейшим папкам, без удаления
 grigdesk-ctl desktop … | tracker … | pipeline … | voice … | mobile … | release …
 grigdesk-ctl desktop use-server <ELF|R>  Выбрать серверный ELF или прежний SEA-комплект для окна
-grigdesk-ctl build [all|server|web|window|factory|apk]
+grigdesk-ctl build [all|server|web|window|factory|apk|qt]
                                 Без аргументов: сервер, окно, tasks и voice (all)
                                 factory: автономный движок в bin/factory
                                 apk: Android-приложение со встроенным вебом
+                                qt: настольный Qt-клиент на Linux
 grigdesk-ctl deepseek install [--tag <тег>|latest] [--yes]  Установить Harness через запущенный сервер (требуется вход)
 grigdesk-ctl dist build [--target linux-x64|windows-x64] [--channel release|dev]
                                 Прогон в снимке исходников; Windows x64 — локальный ZIP канала dev

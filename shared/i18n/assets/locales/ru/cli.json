@@ -21,6 +21,10 @@
   },
   "open": "Открыть окно",
   "openDescription": "запустить GrigDesk",
+  "openLegacy": "Открыть окно (legacy)",
+  "openLegacyDescription": "запустить GrigDesk в Electron",
+  "openQt": "Открыть окно",
+  "openQtDescription": "запустить Qt-клиент GrigDesk",
   "openWindowQuestion": "Открыть окно GrigDesk?",
   "skipOpen": "Не открывать",
   "openWindowNavigation": "↑↓ выбор · Enter подтвердить · Д/Н · Esc не открывать",
@@ -79,6 +83,17 @@
   },
   "apk": "Android APK",
   "apkDescription": "собрать приложение со встроенным вебом",
+  "qt": "Qt-клиент",
+  "qtDescription": "собрать настольное приложение из client/",
+  "qtClient": {
+    "noCMake": "CMake не найден. Добавьте его в PATH или подготовьте bin/qt-toolchain/bin/cmake.",
+    "linuxOnly": "Настольный Qt-клиент доступен в исходниках на Linux.",
+    "busy": "Идёт сборка Qt-клиента. Повторите после её завершения.",
+    "missing": "Соберите Qt-клиент командой grigdesk-ctl build qt.",
+    "noDisplay": "Нет графического сеанса для запуска Qt-клиента.",
+    "built": "Собран Qt-клиент: {path}",
+    "opening": "Qt-клиент открывается."
+  },
   "dev": "Dev-режим",
   "devDescription": "сервер и веб с обновлением при правке",
   "deps": "Зависимости",
@@ -125,6 +140,10 @@
     "closed": "закрыто"
   },
   "steps": {
+    "qt": {
+      "configure": "Qt: конфигурация CMake",
+      "build": "Qt: сборка клиента"
+    },
     "apk": {
       "build": "APK: сборка веба и Android-приложения"
     },
