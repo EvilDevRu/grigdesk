@@ -60,7 +60,7 @@ Item {
                 ToolTip.visible: hovered
                 ToolTip.text: header.labels.rename
                 ToolTip.delay: Skin.motion.hint
-                enabled: header.desk.ready && !header.desk.session.busy
+                enabled: header.desk.connected && header.desk.ready && !header.desk.session.busy
                 onClicked: header.desk.options("rename")
                 contentItem: Caption {
                     text: header.chat.title || header.labels.unnamed
@@ -176,7 +176,7 @@ Item {
                                 enabled: ["workspace","options"].includes(modelData) ? header.editable
                                     : modelData === "settings" ? true
                                     : modelData === "reload" ? !header.pages.loading
-                                    : header.desk.ready && !header.desk.session.busy
+                                    : header.desk.connected && header.desk.ready && !header.desk.session.busy
                                         && !(modelData === "archive" && header.desk.session.running)
                                 symbol: ["edit","options","folder","context","pin","unread","archive",
                                     "refresh","settings"][index]

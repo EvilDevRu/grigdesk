@@ -6,9 +6,12 @@ QtObject {
     required property var session
     readonly property var labels: session.labels
     readonly property var active: session.files.current
-    readonly property var info: session.desk.localMode && active && session.root
+    // Путь на другой машине может совпасть с местной папкой. Подсказки
+    // местного процесса доступны только для документов этого компьютера.
+    readonly property bool local: session.desk.port > 0
+    readonly property var info: local && active && session.root
         ? service.inspect(session.root, active.path) : ({})
-    readonly property bool connected: service.ready && !!active && service.path === active.path
+    readonly property bool connected: local && service.ready && !!active && service.path === active.path
     readonly property var problems: connected && !delay.running ? service.problems : []
     readonly property bool offered: !!service.name || !!info.name
     readonly property string title: service.name
@@ -39,7 +42,7 @@ QtObject {
         const exe = info.executable
         const prompt = labels.editorLspHint + "\n\n" + exe + "\n\n" + folder
         session.prompt(title, prompt, labels.confirm, () => {
-            if (session.root === folder && active?.path === path) {
+            if (local && session.root === folder && active?.path === path) {
                 service.start(folder, path, exe)
             }
         })
@@ -62,7 +65,7 @@ QtObject {
      */
     function sync() {
         delay.stop()
-        if (!service.ready) {
+        if (!local || !service.ready) {
             return
         }
         if (active && active.loaded && !active.special && active.writable) {
@@ -105,6 +108,11 @@ QtObject {
         }
     }
 
+    onLocalChanged: {
+        if (!local && service.name) {
+            stop()
+        }
+    }
     onActiveChanged: {
         pending = ""
         details = false

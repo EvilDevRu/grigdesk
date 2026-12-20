@@ -9,6 +9,7 @@ QtObject {
     required property DraftStore drafts
     required property Catalog catalog
     required property bool canSend
+    property bool connected: true
     required property int compactWindow
 
     property var selected: null
@@ -19,7 +20,7 @@ QtObject {
     readonly property bool ready: !!selected && !history.failure && !history.loading
     readonly property bool busy: !!action
     readonly property bool running: !!turn && turn.chatId === chatId
-    readonly property bool editable: ready && !busy && !running && !selected.archived
+    readonly property bool editable: connected && ready && !busy && !running && !selected.archived
     readonly property bool posting: action?.kind === "send" && action.chatId === chatId
     readonly property bool canPost: editable && canSend && !turn
     readonly property var modelInfo: catalog.modelByKey(catalog.key(selected?.modelRef))
@@ -66,7 +67,7 @@ QtObject {
      * к исходной ревизии, даже если пользователь уже открыл другую карточку.
      */
     function perform(kind, fields) {
-        if (busy || (kind === "send" && !canPost)) {
+        if (!connected || busy || (kind === "send" && !canPost)) {
             return
         }
         started()
@@ -164,7 +165,7 @@ QtObject {
     }
     property OperationMonitor progress: OperationMonitor {
         reader: session.monitor
-        request: session.turn ? Object.assign({module: "chats"}, session.turn) : null
+        request: session.connected && session.turn ? Object.assign({module: "chats"}, session.turn) : null
         onReceived: page => {
             if (page.error) {
                 session.failed(page.error, false)

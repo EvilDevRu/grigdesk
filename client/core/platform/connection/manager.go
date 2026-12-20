@@ -1,0 +1,353 @@
+package connection
+
+import (
+	"context"
+	"crypto/tls"
+	"net"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+
+	"grigdesk.local/tools/client/core/platform/transport"
+)
+
+const here = 1
+
+type Query struct {
+	Kind   string
+	Target int
+	Text   string
+}
+
+type computer struct {
+	ID      int    `json:"id"`
+	Name    string `json:"name"`
+	Address string `json:"address"`
+}
+
+type Reply struct {
+	Computers []computer `json:"computers,omitempty"`
+	Target    int        `json:"target,omitempty"`
+	Port      int        `json:"port,omitempty"`
+	Waiting   bool       `json:"waiting,omitempty"`
+	Preview   string     `json:"preview,omitempty"`
+	Error     string     `json:"error,omitempty"`
+}
+
+type installation struct {
+	port    int
+	failure string
+	start   func(context.Context) (<-chan int, string)
+}
+
+type manager struct {
+	dir      string
+	explicit int
+	vault    func(string) (string, bool)
+	discover func() installation
+	check    func(context.Context, int) string
+
+	local      installation
+	saved      profiles
+	current    int
+	activePort int
+	remote     *transport.Remote
+	cert       tls.Certificate
+	pending    pairing
+	expires    time.Time
+	deadline   time.Time
+	child      <-chan int
+	loaded     bool
+}
+
+var localStartTimeout = 30 * time.Second
+
+var shared struct {
+	sync.Mutex
+	client *manager
+}
+
+// Configure привязывает приложение к путям и хранилищу самой ОС.
+// Команды QML не могут назначить исполняемый файл или путь к секрету.
+func Configure(dir string, port int, vault func(string) (string, bool)) {
+	shared.Lock()
+	defer shared.Unlock()
+	transport.Select(nil)
+	shared.client = &manager{
+		dir:      dir,
+		explicit: port,
+		vault:    vault,
+		discover: detectLocal,
+		check:    transport.CheckLocal,
+	}
+}
+
+// Handle сериализует проверку, привязку и публикацию выбора. Остальные
+// модули продолжают работать через последний подтверждённый транспорт.
+func Handle(ctx context.Context, _ int, q Query) Reply {
+	shared.Lock()
+	defer shared.Unlock()
+	if shared.client == nil || !filepath.IsAbs(shared.client.dir) {
+		return Reply{Error: "profilesUnavailable"}
+	}
+	return shared.client.request(ctx, q)
+}
+
+// В обычном режиме только connect может инициировать запуск службы.
+// Фоновое восстановление проверяет прежнюю машину и не меняет выбор.
+func (m *manager) request(ctx context.Context, q Query) Reply {
+	if q.Kind == "discover" {
+		return m.load()
+	}
+	if !m.loaded {
+		return Reply{Error: "profilesUnavailable"}
+	}
+
+	switch q.Kind {
+	case "connect", "recover":
+		m.deadline = time.Time{}
+		if q.Target == here {
+			return m.openLocal(ctx, q.Kind == "connect")
+		}
+		if q.Target < 0 && q.Target >= -len(m.saved.Remotes) {
+			return m.openRemote(ctx, m.saved.Remotes[-q.Target-1].Server, "")
+		}
+	case "wait":
+		if !m.deadline.IsZero() {
+			return m.openLocal(ctx, false)
+		}
+	case "ping":
+		return m.ping(ctx)
+	case "preview":
+		pending, failure := decodePairing(q.Text)
+		m.pending = pending
+		if failure != "" {
+			return Reply{Error: failure}
+		}
+		m.expires = time.Now().Add(10 * time.Minute)
+		return Reply{Preview: pending.server.Address()}
+	case "cancel":
+		m.pending = pairing{}
+		return Reply{}
+	case "pair":
+		pending := m.pending
+		m.pending = pairing{}
+		if pending.code == "" || time.Now().After(m.expires) {
+			return Reply{Error: "pairExpired"}
+		}
+		return m.openRemote(ctx, pending.server, pending.code)
+	}
+	return Reply{Error: "invalid"}
+}
+
+// Выбор человека сохраняет приоритет даже при отсутствии сети. Наличие
+// установки выясняем без запуска и опроса произвольного порта на компьютере.
+func (m *manager) load() Reply {
+	m.loaded = false
+	m.pending = pairing{}
+	m.deadline = time.Time{}
+	saved, err := readProfiles(m.dir)
+	if err != nil {
+		return Reply{Error: "profilesUnavailable"}
+	}
+	m.saved = saved
+	m.loaded = true
+	m.local = m.detect()
+
+	target := 0
+	if m.explicit == 0 && saved.Selected != "" && saved.Selected != localID {
+		_, target = saved.find(saved.Selected)
+	} else if m.local.port != 0 || m.local.failure != "" || saved.Selected == localID {
+		target = here
+	}
+	return m.snapshot(target, 0)
+}
+
+// Для ручного повтора заново читаем описание. При открытии через ctl
+// можно поднять только сервер, зарегистрированный на запрошенном порту.
+func (m *manager) detect() installation {
+	local := m.discover()
+	if m.explicit != 0 && local.port != m.explicit {
+		return installation{port: m.explicit}
+	}
+	return local
+}
+
+// Идентификаторы меню не являются адресами. Номер для запросов разделов
+// появляется только в ответе на успешное подключение.
+func (m *manager) snapshot(target, port int) Reply {
+	reply := Reply{Target: target, Port: port}
+	if m.local.port != 0 || m.local.failure != "" || m.saved.Selected == localID {
+		var address string
+		if m.local.port > 0 {
+			address = net.JoinHostPort("127.0.0.1", strconv.Itoa(m.local.port))
+		}
+		reply.Computers = append(reply.Computers, computer{ID: here, Address: address})
+	}
+	for i, entry := range m.saved.Remotes {
+		reply.Computers = append(reply.Computers, computer{
+			ID:      -i - 1,
+			Name:    entry.Name,
+			Address: entry.Address(),
+		})
+	}
+	return reply
+}
+
+// Одна попытка может запросить запуск ровно один раз. До готовности сервера
+// короткие проверки оставляют интерфейс отзывчивым и не удерживают поток Qt.
+func (m *manager) openLocal(ctx context.Context, start bool) Reply {
+	if start {
+		m.local = m.detect()
+	}
+	if m.local.failure != "" {
+		return Reply{Error: m.local.failure}
+	}
+	if m.local.port == 0 {
+		return Reply{Error: "installationMissing"}
+	}
+
+	if start {
+		m.deadline = time.Now().Add(localStartTimeout)
+	}
+	if !m.deadline.IsZero() {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithDeadline(ctx, m.deadline)
+		defer cancel()
+	}
+	failure := m.check(ctx, m.local.port)
+	if failure == "" {
+		m.deadline = time.Time{}
+		return m.commit(here, profile{}, nil)
+	}
+	if start && failure == "refused" && m.local.start != nil {
+		if reason := m.startLocal(ctx, m.local); reason != "" {
+			m.deadline = time.Time{}
+			return Reply{Error: reason}
+		}
+		return Reply{Waiting: true}
+	}
+
+	if !start && !m.deadline.IsZero() && (failure == "refused" || failure == "offline" || failure == "access") {
+		if time.Now().Before(m.deadline) {
+			return Reply{Waiting: true}
+		}
+		if failure != "access" {
+			failure = "startTimeout"
+		}
+	}
+	m.deadline = time.Time{}
+	return Reply{Error: reason(failure)}
+}
+
+// Под shared.Lock регистрируем только процесс, запущенный окном.
+// Повтор в момент выхода отдаёт решение о следующем запуске наблюдателю.
+func (m *manager) startLocal(ctx context.Context, local installation) string {
+	if m.child != nil {
+		return ""
+	}
+	child, failure := local.start(ctx)
+	if child != nil {
+		m.child = child
+		go m.watchChild(child)
+	}
+	return failure
+}
+
+// Старое поколение уже закрыло канал и освободило блокировку установки.
+// У рестарта свой срок и снимок установки, независимые от выбора машины в окне.
+func (m *manager) watchChild(child <-chan int) {
+	code := <-child
+	shared.Lock()
+	defer shared.Unlock()
+
+	m.child = nil
+	if code != 75 || shared.client != m {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), localStartTimeout)
+	defer cancel()
+	local := m.detect()
+	if local.failure == "" && local.start != nil && m.check(ctx, local.port) == "refused" {
+		m.startLocal(ctx, local)
+	}
+}
+
+func reason(failure string) string {
+	if failure == "refused" {
+		return "offline"
+	}
+	return failure
+}
+
+// Для нового компьютера сначала расходуем подтверждённый код, затем
+// проверяем доступ нового TLS-соединения. На отказе прежний профиль остаётся активным.
+func (m *manager) openRemote(ctx context.Context, server transport.Server, code string) Reply {
+	cert, failure := m.identity(code != "")
+	if failure != "" {
+		return Reply{Error: failure}
+	}
+	_, id := m.saved.find(server.Pin)
+	remote := transport.NewRemote(id, server, cert)
+	if remote == nil {
+		return Reply{Error: "invalidPairing"}
+	}
+	if code != "" {
+		if failure := remote.Pair(ctx, code); failure != "" {
+			return Reply{Error: failure}
+		}
+	}
+	name, failure := remote.Check(ctx)
+	if failure != "" {
+		return Reply{Error: failure}
+	}
+	return m.commit(id, profile{Server: server, Name: name}, remote)
+}
+
+// Обновляем профиль и указатель выбора одной записью. Явный --local действует
+// только для этого запуска и сам по себе не перезаписывает выбор человека.
+func (m *manager) commit(id int, next profile, remote *transport.Remote) Reply {
+	saved := m.saved
+	saved.Selected = localID
+	port := m.local.port
+	remember := m.explicit == 0 || m.current < 0
+	change := remember && len(saved.Remotes) != 0 && saved.Selected != m.saved.Selected
+	if remote != nil {
+		port = id
+		saved.Selected = next.Pin
+		previous, _ := saved.find(next.Pin)
+		change = saved.Selected != m.saved.Selected || previous != next
+		saved.Remotes = append([]profile(nil), saved.Remotes...)
+		if previous.Pin == "" {
+			saved.Remotes = append(saved.Remotes, next)
+		} else {
+			saved.Remotes[-id-1] = next
+		}
+	}
+	if change {
+		if err := saveProfiles(m.dir, saved); err != nil {
+			return Reply{Error: "profilesUnavailable"}
+		}
+		m.saved = saved
+	}
+
+	m.current = id
+	m.activePort = port
+	m.remote = remote
+	transport.Select(remote)
+	return m.snapshot(id, port)
+}
+
+// При потере связи проверяем только действующую сессию. Заново открыть
+// рабочую область или сменить сервер по результату опроса нельзя.
+func (m *manager) ping(ctx context.Context) Reply {
+	if m.current == here {
+		return Reply{Error: reason(m.check(ctx, m.activePort))}
+	}
+	if m.remote != nil {
+		_, failure := m.remote.Check(ctx)
+		return Reply{Error: failure}
+	}
+	return Reply{Error: "invalid"}
+}

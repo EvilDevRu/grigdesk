@@ -15,7 +15,7 @@ class EditorTest final : public WindowTest {
      * открывается после чтения каталога и списка рабочих копий.
      */
     void start(QQmlApplicationEngine &engine, const QString &language = "ru") {
-        loadClient(engine, 0, language, true);
+        loadClient(engine, 0, language, true, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
@@ -45,7 +45,10 @@ class EditorTest final : public WindowTest {
     void worktree(int port) {
         QQmlApplicationEngine engine;
         loadClient(engine, port, "ru");
-        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         click("rail-editor");
         QTRY_VERIFY(item("editor-node-demo.py"));
@@ -123,8 +126,15 @@ class EditorTest final : public WindowTest {
         auto *pane = item("editor-pane-Demo.qml");
         QTRY_COMPARE(pane->property("line").toInt(), 3);
         snapshot("editor-diagnostics");
-        click("editor-lsp");
+
+        // Эмулируем смену компьютера при том же абсолютном пути проекта.
+        // Местный языковой сервер должен отключиться до сброса самой вкладки.
+        const auto localPort = window->property("port");
+        QVERIFY(window->setProperty("port", -1));
         QTRY_VERIFY(!item("editor-problems")->isVisible());
+        QTRY_VERIFY(!item("editor-lsp")->isVisible());
+        QVERIFY(window->setProperty("port", localPort));
+        QTRY_VERIFY(item("editor-lsp")->isVisible());
         QCOMPARE(item("editor-lsp")->property("text").toString(), "LSP");
     }
 
@@ -154,7 +164,7 @@ private slots:
             return;
         }
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
@@ -512,7 +522,7 @@ private slots:
     void fromConversation() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());

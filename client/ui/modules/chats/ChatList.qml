@@ -158,7 +158,7 @@ Rectangle {
                     description: sidebar.labels.newChat
                     symbol: "plus"
                     primary: true
-                    enabled: !sidebar.desk.session.busy
+                    enabled: sidebar.desk.connected && !sidebar.desk.session.busy
                     onClicked: sidebar.desk.options("new")
                 }
             }

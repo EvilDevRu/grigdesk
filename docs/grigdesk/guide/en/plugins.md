@@ -111,7 +111,7 @@ In demo mode select Show sample request after granting access to try both steps 
 
 ### SSH in the separate GrigDesk Qt client
 
-The [Qt client](installation.md) on Linux lets you connect to a server, return to an open
+The [Qt client](installation.md) lets you connect to an SSH server, return to an open
 session, insert a line from a reply and add output to a draft. New sessions have agent
 access off. If access was granted in the main GrigDesk app, Qt shows a warning and a Revoke
 button. Use the main app to manage files and approve agent commands.

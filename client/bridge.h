@@ -38,6 +38,7 @@ public:
     Q_INVOKABLE void reset();
     Q_INVOKABLE void usePort(int number);
     Q_INVOKABLE bool openWebLink(const QString &source);
+    Q_INVOKABLE void previewPairing();
     Q_INVOKABLE void copy(const QString &source);
     Q_INVOKABLE QString markdown(const QString &source, int size);
 
@@ -53,5 +54,7 @@ private:
     bool obsolete = false;
 };
 
+int deviceVault(const char *input, char *output, int capacity);
+
 void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
-                bool forceLanguage = false);
+                bool forceLanguage = false, bool demo = false);

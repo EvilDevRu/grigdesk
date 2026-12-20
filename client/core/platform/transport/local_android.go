@@ -2,41 +2,21 @@ package transport
 
 import (
 	"context"
-	"io"
-
-	"golang.org/x/net/websocket"
+	"net/http"
 )
 
-// Доступ к локальному ключу окна есть только у клиента на компьютере.
-// Android не пытается войти на произвольный сервер по loopback.
-func Get(context.Context, int, string) ([]byte, string) {
-	return nil, "unavailable"
+// На телефоне нет локального сервера. Даже явный запрос с номером
+// порта не должен искать файл ключа или обращаться к loopback.
+func local(context.Context, int) (endpoint, string) {
+	return endpoint{}, "unavailable"
 }
 
-// OpenEvents недоступен в автономной сборке. Подписчик получает
-// обычный отказ подключения без попытки открыть сетевой сокет.
-func OpenEvents(context.Context, int) (io.ReadCloser, string) {
-	return nil, "unavailable"
+func forget(*http.Cookie) {
+	// На Android локальная сессия не создаётся.
 }
 
-// Сборка без сети использует только демонстрационные сессии из памяти.
-// Даже явный запрос с портом не открывает сетевое соединение.
-func SessionRequest(context.Context, int, string, string, []byte, string, string) ([]byte, string) {
-	return nil, "unavailable"
-}
-
-func Request(context.Context, int, string, string, []byte, string) ([]byte, string) {
-	return nil, "unavailable"
-}
-
-// В автономном клиенте нет сетевого разрешения. Дополнительные параметры
-// запроса доски не должны открывать отдельный путь к локальному серверу.
-func Exchange(context.Context, int, string, string, []byte, Options) ([]byte, string) {
-	return nil, "unavailable"
-}
-
-// Android работает с демонстрационными каналами в памяти.
-// Указание порта не открывает сетевое соединение.
-func OpenSocket(context.Context, int, string) *websocket.Conn {
-	return nil
+// CheckLocal доступна в общем цикле подключения. На Android создать
+// локальную машину нельзя, доступны только подтверждённые профили TLS.
+func CheckLocal(context.Context, int) string {
+	return "unavailable"
 }

@@ -1,6 +1,9 @@
 import QtQuick
 
 QtObject {
+    readonly property color splashBase: "#15191f"
+    readonly property color splashText: "#e7eaf0"
+    readonly property color splashDot: "#8acbff"
     required property int theme
     required property int tint
     required property string customAccent

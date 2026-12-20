@@ -23,7 +23,8 @@ Rectangle {
     readonly property string details: labels.speed + " · "
         + (labels[chat.speed] || chat.speed || labels.defaults)
         + "\n" + labels.effort + " · " + (labels[chat.effort] || chat.effort || labels.defaults)
-    readonly property string notice: !desk.session.canSend ? labels.oldServer
+    readonly property string notice: !desk.connected ? labels.disconnectHint
+        : !desk.session.canSend ? labels.oldServer
         : desk.voice.recording ? labels.recording
         : desk.voice.transcribing ? labels.transcribing : desk.session.turn ? labels.running : ""
     readonly property string chatId: desk.chatId
@@ -230,7 +231,7 @@ Rectangle {
                 visible: composer.desk.voice.available
                 flatStyle: true
                 ink: composer.desk.voice.recording ? Skin.colors.warn : Skin.colors.soft
-                enabled: !composer.desk.voice.transcribing && !composer.posting
+                enabled: composer.desk.connected && !composer.desk.voice.transcribing && !composer.posting
                 symbol: composer.desk.voice.recording ? "stop" : "mic"
                 description: composer.desk.voice.recording ? composer.labels.stop : composer.labels.mic
                 onClicked: composer.desk.voice.toggle()
@@ -244,7 +245,7 @@ Rectangle {
                 description: composer.desk.session.running ? composer.labels.stop : composer.labels.send
                     + " · " + Commands.send(composer.desk.prefs.ctrl)
                     + (composer.desk.localMode ? "" : " · " + composer.labels.demoSend)
-                enabled: composer.desk.session.running || composer.canSend
+                enabled: composer.desk.connected && (composer.desk.session.running || composer.canSend)
                 onClicked: {
                     if (composer.desk.session.running) {
                         composer.desk.session.follow("stop")

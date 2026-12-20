@@ -20,11 +20,12 @@ ApplicationWindow {
     required property string initialLanguage
     required property bool forceLanguage
     required property int port
-    required property bool canSwitch
+    property State.Computers machines: null
     required property var microphone
     required property var readers
     required property var sections
 
+    readonly property bool connected: !machines || (machines.online && !machines.switching)
     readonly property bool localMode: port !== 0
     readonly property alias boardWriter: taskWriter
     readonly property alias profile: userProfile
@@ -45,12 +46,13 @@ ApplicationWindow {
     readonly property bool chatOverEditor: editorChat && logicalWidth < Skin.limits.dock
     readonly property int agentWidth: agentPaneWidth(widths.agent || Skin.sizes.agentWidth)
     readonly property bool switchingBlocked: jobs.busy || browserState.writing || !!editor?.dirty
+    readonly property bool dictating: chatArea.voice.recording
 
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
     readonly property bool dialogOpen: preferences.visible || chatArea.editorDialog.visible
         || sectionMenu.visible || mainBar.usagePanel.visible || mainBar.resourcePopup.visible
-        || !!sectionHost.dialog || !!editor?.dialogOpen
+        || !!sectionHost.dialog || !!editor?.dialogOpen || !!mainBar.machineMenu?.visible
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
     readonly property real maximumZoom: Math.max(1, Math.min(
         contentItem.width / Skin.limits.minimum, contentItem.height / Skin.limits.minimumHeight))
@@ -235,7 +237,7 @@ ApplicationWindow {
      * идентификаторов пользователь не увидит чужой черновик или прошлые модели.
      */
     function connectTo(number) {
-        if (!canSwitch || number === port || switchingBlocked) {
+        if (number === port) {
             return
         }
         swiped = false
@@ -247,6 +249,21 @@ ApplicationWindow {
         navigator.refresh(true)
         bus.connectionChanged()
         directory.refresh(true)
+    }
+
+    Connections {
+        target: app.machines
+        // Обновляем только данные, чтение которых прервалось. Исправные
+        // списки сохраняют прокрутку, а редактор остаётся на месте.
+        function onRestored() {
+            if (navigator.error) {
+                navigator.refresh(false)
+            }
+            if (directory.error) {
+                directory.refresh()
+            }
+            chatArea.recover()
+        }
     }
 
     // На компьютере сначала применяем сохранённое оформление. Тогда первое
@@ -296,9 +313,12 @@ ApplicationWindow {
             event.accepted = false
             if (dialogOpen) {
                 const front = [
-                    preferences, chatArea.editorDialog, sectionMenu,
-                    mainBar.usagePanel, mainBar.resourcePopup, sectionHost.dialog
+                    preferences, chatArea.editorDialog, sectionMenu, mainBar.usagePanel,
+                    mainBar.resourcePopup, sectionHost.dialog, mainBar.machineMenu
                 ].find(p => p?.visible)
+                if (front && front === mainBar.machineMenu && !front.canClose) {
+                    return
+                }
                 if (front) {
                     front.close()
                 } else {
@@ -342,7 +362,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: Commands.newChat
-        enabled: !app.dialogOpen && !chatArea.writing
+        enabled: app.connected && !app.dialogOpen && !chatArea.writing
         onActivated: bus.compose(null)
     }
     Navigation {
@@ -454,6 +474,7 @@ ApplicationWindow {
                 readers: app.readers
                 browserSession: browserState
                 port: app.port
+                connected: app.connected
                 catalog: directory
                 events: bus
                 operations: jobs

@@ -50,6 +50,15 @@ function gateway(fixture, tree, key, cookie) {
     res.setHeader('X-GrigDesk-Api', '0.1');
     res.setHeader('Content-Type', 'application/json');
 
+    if (req.url === '/api/auth/state') {
+      res.end(JSON.stringify({
+        method: 'window-key',
+        configured: true,
+        authenticated: req.headers.cookie === cookie,
+      }));
+
+      return;
+    }
     if (req.url === '/api/auth/window-session?short=1' && req.headers['x-grigdesk-window-key'] === key) {
       res.setHeader('Set-Cookie', cookie + '; HttpOnly; SameSite=Lax; Path=/; Max-Age=120');
       res.end('{}');

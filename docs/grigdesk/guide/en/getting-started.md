@@ -8,6 +8,10 @@ its server stores the data and performs actions.
 Install the application and prepare at least one executor in settings. There is no separate first-run
 wizard. A free conversation is enough to begin; connecting a tracker or pipeline can wait.
 
+In the separate [GrigDesk Qt client](installation.md) on Linux, open the window.
+The client starts the installed local server if needed. If you have only the client,
+[connect a computer](connections.md) using a pairing string.
+
 ## What to do
 
 1. Open the physical `GrigDesk` file from the extracted package. On first launch, wait for local server preparation.

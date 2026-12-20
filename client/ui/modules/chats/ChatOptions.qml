@@ -130,7 +130,7 @@ Sheet {
                     placeholderText: pane.labels.title
                     clearLabel: pane.labels.clear
                     onAccepted: {
-                        if (selection.valid && !pane.desk.session.busy) {
+                        if (pane.desk.connected && selection.valid && !pane.desk.session.busy) {
                             pane.commit()
                         }
                     }
@@ -274,7 +274,8 @@ Sheet {
                         Layout.fillWidth: true
                         GridLayout {
                             columns: pane.narrow ? 1 : 2
-                            enabled: !pane.desk.session.busy && !pane.desk.session.running
+                            enabled: pane.desk.connected && !pane.desk.session.busy
+                                && !pane.desk.session.running
                             Repeater {
                                 model: ["compact", "forget"]
                                 DeskButton {
@@ -307,7 +308,7 @@ Sheet {
                 primary: true
                 text: pane.desk.session.busy ? pane.labels.loading : pane.confirmation ? pane.labels.confirm
                     : pane.section === "context" ? pane.labels.close : pane.labels.apply
-                enabled: !pane.desk.session.busy && selection.valid
+                enabled: pane.desk.connected && !pane.desk.session.busy && selection.valid
                 onClicked: pane.commit()
             }
         }

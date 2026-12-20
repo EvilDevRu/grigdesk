@@ -3,9 +3,9 @@
 package transport
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -14,16 +14,20 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
-
-	"golang.org/x/net/websocket"
 )
 
+type keyLocation struct {
+	port int
+	path string
+}
+
 var (
+	customKey     atomic.Pointer[keyLocation]
 	keyPattern    = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 	cookiePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	apiVersion    = regexp.MustCompile(`^0\.[1-9][0-9]*$`)
 	session       struct {
 		sync.Mutex
 		port    int
@@ -31,17 +35,29 @@ var (
 		expires time.Time
 	}
 	transport = http.Client{
-		Transport: &http.Transport{IdleConnTimeout: 30 * time.Second},
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
+		Transport:     &http.Transport{IdleConnTimeout: 30 * time.Second},
+		CheckRedirect: noRedirect,
 	}
 )
+
+// SetWindowKeyPath учитывает настройку файла установки без изменения окружения.
+// Даже при смене машины переопределение относится только к выбранному порту.
+func SetWindowKeyPath(port int, path string, enabled bool) {
+	if enabled {
+		customKey.Store(&keyLocation{port: port, path: path})
+	} else {
+		customKey.Store(nil)
+	}
+}
 
 // Настройки адреса повторяют shared/desktop/windowKeyPath.ts для Linux.
 // Явный, но некорректный путь не разрешает искать ключ в другой установке.
 func windowPath(port int) string {
-	if path, ok := os.LookupEnv("GRIGDESK_WINDOW_KEY_PATH"); ok {
+	path, ok := os.LookupEnv("GRIGDESK_WINDOW_KEY_PATH")
+	if custom := customKey.Load(); !ok && custom != nil && custom.port == port {
+		path, ok = custom.path, true
+	}
+	if ok {
 		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
 			return ""
 		}
@@ -105,6 +121,10 @@ func signIn(ctx context.Context, port int, origin string) (*http.Cookie, string)
 	if session.port == port && session.cookie != nil && time.Now().Before(session.expires) {
 		return session.cookie, ""
 	}
+	if failure := investigate(ctx, origin, nil); failure != "" {
+		return nil, failure
+	}
+
 	key := windowKey(port)
 	if key == "" {
 		return nil, "access"
@@ -145,177 +165,79 @@ func signIn(ctx context.Context, port int, origin string) (*http.Cookie, string)
 	return c, ""
 }
 
-// Get обращается только к локальному серверу, без прокси и переходов.
-// Для чтения действуют общие ограничения размера и сессии.
-func Get(ctx context.Context, port int, path string) ([]byte, string) {
-	return Request(ctx, port, "GET", path, nil, "")
-}
-
-// Все действия проходят через тот же вход, включая загрузку файла и опрос итогов.
-// На сетевом сбое запись не повторяется: сервер мог уже принять запрос.
-func Request(ctx context.Context, port int, method, path string, body []byte, mime string) ([]byte, string) {
-	return Exchange(ctx, port, method, path, body, Options{MIME: mime})
-}
-
-// Exchange принимает только предусмотренные транспортом параметры. Поколение
-// передаём и при нуле, иначе новая установка трекера могла бы принять старую запись.
-func Exchange(
-	ctx context.Context, port int, method, path string, body []byte, opts Options,
-) ([]byte, string) {
-	return send(ctx, port, method, path, body, opts, "", false)
-}
-
-// SessionRequest применяет сессионный протокол панели БД. Идентификатор туннеля
-// передаётся только в отдельном заголовке, пароль остаётся телом запроса.
-func SessionRequest(ctx context.Context, port int, method, path string,
-	body []byte, mime, tunnel string) ([]byte, string) {
-	if !strings.HasPrefix(path, "/api/db/") && !strings.HasPrefix(path, "/api/ssh/") {
-		return nil, "invalid"
-	}
-	return send(ctx, port, method, path, body, Options{MIME: mime}, tunnel, true)
-}
-
-// Один транспорт сохраняет проверку ключа окна, порта и лимита тела.
-// Ошибка операции не даёт оснований повторять запись с тем же паролем.
-func send(ctx context.Context, port int, method, path string, body []byte,
-	opts Options, tunnel string, wantCode bool) ([]byte, string) {
-	if port < 1 || port > 65535 {
-		return nil, "invalid"
-	}
-
-	origin := "http://127.0.0.1:" + strconv.Itoa(port)
-	cookie, failure := signIn(ctx, port, origin)
-	if failure != "" {
-		return nil, failure
-	}
-
-	req, err := http.NewRequestWithContext(ctx, method, origin+path, bytes.NewReader(body))
+// Первую проверку выполняем без секрета. Только явный отказ TCP разрешает
+// запросить старт службы. Занятый порт и тайм-аут не равнозначны остановке.
+func investigate(ctx context.Context, origin string, cookie *http.Cookie) string {
+	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(bounded, "GET", origin+"/api/auth/state", nil)
 	if err != nil {
-		return nil, "invalid"
+		return "invalid"
 	}
-	if tunnel != "" {
-		req.Header.Set("X-GrigDesk-SSH-Session-Id", tunnel)
+	if cookie != nil {
+		req.AddCookie(cookie)
 	}
-	if opts.MIME != "" {
-		req.Header.Set("Content-Type", opts.MIME)
-	}
-	if opts.MIME != "" || wantCode && method != "GET" {
-		req.Header.Set("Origin", origin)
-	}
-	if opts.Generation != nil {
-		req.Header.Set("X-GrigDesk-Tracker-Generation", strconv.FormatInt(*opts.Generation, 10))
-	}
-	if opts.Background {
-		req.Header.Set("X-GrigDesk-Tracker-Refresh", "background")
-	}
-	req.AddCookie(cookie)
+
 	res, err := transport.Do(req)
+	if errors.Is(err, syscall.ECONNREFUSED) {
+		return "refused"
+	}
 	if err != nil {
-		return nil, "offline"
+		return "offline"
 	}
 	defer res.Body.Close()
+	var state struct {
+		Method        string
+		Configured    *bool
+		Authenticated *bool
+	}
+	body, failure := readBody(res, 64<<10)
+	if res.StatusCode != http.StatusOK || failure != "" || json.Unmarshal(body, &state) != nil ||
+		state.Method != "window-key" || state.Configured == nil || state.Authenticated == nil {
+		return "portConflict"
+	}
 	if !apiVersion.MatchString(res.Header.Get("X-GrigDesk-Api")) {
-		return nil, "invalid"
+		return "incompatible"
 	}
-
-	rawCode := wantCode && res.StatusCode >= 400 && res.StatusCode != 401 && res.StatusCode != 403
-	mappedCode := opts.ErrorCodes != nil &&
-		res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != 401
-	if rawCode || mappedCode {
-		var failure struct{ Error string }
-		limit := int64(8 << 10)
-		if rawCode {
-			limit = 16 << 10
-		}
-		if json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(&failure) == nil && failure.Error != "" {
-			if rawCode {
-				return nil, "api:" + failure.Error
-			}
-			if reason := opts.ErrorCodes[failure.Error]; reason != "" {
-				return nil, reason
-			}
-		}
+	if !*state.Configured || (cookie != nil && !*state.Authenticated) {
+		return "access"
 	}
-	switch res.StatusCode {
-	case 401, 403:
-		session.Lock()
-		if session.cookie == cookie {
-			session.cookie = nil
-		}
-		session.Unlock()
-		return nil, "access"
-	case 404, 409, 410:
-		return nil, "expired"
-	case 400, 422:
-		return nil, "rejected"
-	case 413:
-		return nil, "largeFile"
-	case 200, 201, 202:
-	default:
-		return nil, "offline"
-	}
-
-	const limit = 8 << 20
-	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil {
-		return nil, "offline"
-	}
-	if len(data) > limit {
-		return nil, "oversized"
-	}
-	return data, ""
+	return ""
 }
 
-// OpenEvents открывает поток той же сессии, что используется для запросов JSON.
-// Чтение ограничивает подписчик. Отмена контекста закрывает длительное соединение.
-func OpenEvents(ctx context.Context, port int) (io.ReadCloser, string) {
-	if port < 1 || port > 65535 {
-		return nil, "invalid"
-	}
-	origin := "http://127.0.0.1:" + strconv.Itoa(port)
-	cookie, failure := signIn(ctx, port, origin)
-	if failure != "" {
-		return nil, failure
-	}
-
-	req, err := http.NewRequestWithContext(ctx, "GET", origin+"/api/events", nil)
-	if err != nil {
-		return nil, "invalid"
-	}
-	req.AddCookie(cookie)
-	req.Header.Set("Accept", "text/event-stream")
-	res, err := transport.Do(req)
-	if err != nil {
-		return nil, "offline"
-	}
-	if res.StatusCode != 200 || !strings.HasPrefix(res.Header.Get("Content-Type"), "text/event-stream") {
-		res.Body.Close()
-		return nil, "invalid"
-	}
-	return res.Body, ""
+func local(ctx context.Context, port int) (endpoint, string) {
+	address := "http://127.0.0.1:" + strconv.Itoa(port)
+	cookie, failure := signIn(ctx, port, address)
+	return endpoint{origin: address, cookie: cookie, client: &transport}, failure
 }
 
-// Открываем WebSocket с тем же коротким билетом, что и HTTP. Адрес сервера,
-// Origin и cookie определяет клиент. В URL нет ключа окна и реквизитов входа.
-func OpenSocket(ctx context.Context, port int, path string) *websocket.Conn {
-	if port < 1 || port > 65535 || !strings.HasPrefix(path, "/api/") {
-		return nil
+// Запоздалый отказ одного запроса не должен сбрасывать новую сессию,
+// которую успела открыть другая очередь после того же обрыва.
+func forget(cookie *http.Cookie) {
+	session.Lock()
+	defer session.Unlock()
+	if session.cookie == cookie {
+		session.cookie = nil
 	}
-	host := "127.0.0.1:" + strconv.Itoa(port)
-	origin := "http://" + host
-	cookie, failure := signIn(ctx, port, origin)
-	if failure != "" {
-		return nil
-	}
+}
 
-	cfg, err := websocket.NewConfig("ws://"+host+path, origin)
-	if err != nil {
-		return nil
+// CheckLocal проверяет действительность сессии, в том числе после перезапуска.
+// Повтор разрешён только для проверки входа, ни одна запись не отправляется заново.
+func CheckLocal(ctx context.Context, port int) string {
+	for attempt := 0; attempt < 2; attempt++ {
+		e, failure := local(ctx, port)
+		if failure != "" {
+			return failure
+		}
+
+		failure = investigate(ctx, e.origin, e.cookie)
+		if failure == "" {
+			return ""
+		}
+		forget(e.cookie)
+		if failure != "access" {
+			return failure
+		}
 	}
-	cfg.Header.Set("Cookie", cookie.Name+"="+cookie.Value)
-	conn, err := cfg.DialContext(ctx)
-	if err != nil {
-		return nil
-	}
-	return conn
+	return "access"
 }

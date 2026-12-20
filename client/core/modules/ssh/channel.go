@@ -59,7 +59,7 @@ type Channel struct {
 // Новый объект всегда получает собственную очередь. При разрыве связи
 // невыполненный ввод никогда не переходит к следующей попытке подключения.
 func NewChannel(port int, id string) *Channel {
-	if port < 0 || port > 65535 || !validID.MatchString(id) {
+	if !transport.Valid(port) || !validID.MatchString(id) {
 		return nil
 	}
 	ctx, cancel := context.WithCancel(context.Background())
