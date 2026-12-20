@@ -25,6 +25,9 @@ func TestEditorHTTP(t *testing.T) {
 	var saved atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-GrigDesk-Api", "0.1")
+		if testserver.AuthState(w, r) {
+			return
+		}
 		key := r.Header.Get("X-GrigDesk-Window-Key")
 		if r.Method == "POST" && r.URL.Path == "/api/auth/window-session" && key == testserver.Key {
 			w.Header().Set("Set-Cookie", "grigdesk_sid=editor; Path=/; HttpOnly; SameSite=Lax; Max-Age=600")

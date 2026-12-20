@@ -14,14 +14,10 @@ Sheet {
     readonly property var labels: desk.labels
     property var draft: desk.prefs
     property string section: "appearance"
-    property bool local: false
-    readonly property int nextPort: local ? Number(portField.text) : 0
-    readonly property bool switching: desk.canSwitch && nextPort !== desk.port
-    readonly property bool blocked: desk.switchingBlocked
     readonly property var sections: [
-        "appearance", "messages", "sidebars", "agents", "connection", "shortcuts", "uiKit"
+        "appearance", "messages", "sidebars", "agents", "about", "shortcuts", "uiKit"
     ]
-    readonly property var icons: ["theme", "chat", "panel", "spark", "server", "keyboard", "showcase"]
+    readonly property var icons: ["theme", "chat", "panel", "spark", "info", "keyboard", "showcase"]
     readonly property var fields: ({
         appearance: ["language", "theme", "dark", "light", "oled", "accent", "density", "scale"]
             .concat(["customAccent", "rounding", "typeface", "weight", "motion"], Skin.options.corners)
@@ -30,7 +26,7 @@ Sheet {
         messages: ["fontSize", "markdown", "time", "sendKey", "readingWidth", "preview", "modelInList"],
         sidebars: ["leftSide", "rightSide", "projectRail"],
         agents: ["model", "mode", "effort", "speed", "preferredModel"],
-        connection: ["version", "technicalBuild", "local", "demo", "serverPort"],
+        about: ["version", "technicalBuild"],
         shortcuts: Commands.entries.concat(Commands.tools)
     })
     readonly property var matches: sections.filter(key => [key].concat(fields[key]).some(
@@ -49,8 +45,6 @@ Sheet {
      */
     function show(targetPage) {
         section = targetPage
-        local = desk.localMode
-        portField.text = String(desk.port || 8140)
         search.clear()
         draft = Object.assign({}, desk.prefs)
         open()
@@ -440,7 +434,7 @@ Sheet {
                         }
                     }
                     ColumnLayout {
-                        visible: pane.current === "connection"
+                        visible: pane.current === "about"
                         Layout.fillWidth: true
                         spacing: Skin.space.lg
                         Line {
@@ -450,54 +444,8 @@ Sheet {
                                 text: "GrigDesk Qt  " + Qt.application.version
                             }
                         }
-                        Line {
-                            label: pane.labels.connection
-                            control: Caption {
-                                text: pane.desk.localMode ? "127.0.0.1:" + pane.desk.port : pane.labels.demo
-                                color: Skin.colors.ok
-                            }
-                        }
-                        Line {
-                            visible: pane.desk.canSwitch
-                            label: pane.labels.source
-                            control: Choice {
-                                objectName: "source"
-                                Layout.fillWidth: true
-                                label: pane.labels.source
-                                value: pane.local ? "local" : "demo"
-                                items: ["demo","local"].map(k => ({id:k, label:pane.labels[k]}))
-                                onPicked: id => pane.local = id === "local"
-                            }
-                        }
-                        Line {
-                            visible: pane.desk.canSwitch && pane.local
-                            label: pane.labels.serverPort
-                            control: Search {
-                                id: portField
-                                objectName: "portField"
-                                Layout.fillWidth: true
-                                searchIcon: false
-                                maximumLength: 5
-                                inputMethodHints: Qt.ImhDigitsOnly
-                                validator: IntValidator {
-                                    bottom: 1
-                                    top: 65535
-                                }
-                                placeholderText: pane.labels.serverPort
-                                clearLabel: pane.labels.clear
-                            }
-                        }
                         Hint {
-                            visible: pane.switching
-                            text: pane.blocked ? pane.labels.switchBusy : pane.labels.switchHint
-                        }
-                        Hint {
-                            text: pane.local ? pane.labels.localHint : pane.labels.sampleHint
-                        }
-                        Hint {
-                            visible: !pane.desk.canSwitch && !pane.desk.localMode
-                            text: Qt.platform.os === "android" ? pane.labels.unavailable
-                                : pane.labels.linuxHint
+                            text: pane.labels.aboutQt
                         }
                     }
                     ColumnLayout {
@@ -559,14 +507,10 @@ Sheet {
             }
             DeskButton {
                 objectName: "applySettings"
-                enabled: pane.validColor && (!pane.switching || (!pane.blocked && (!pane.local
-                    || (portField.acceptableInput && pane.nextPort > 0 && pane.nextPort <= 65535))))
+                enabled: pane.validColor
                 text: pane.labels.apply
                 primary: true
                 onClicked: {
-                    if (pane.switching) {
-                        pane.desk.connectTo(pane.nextPort)
-                    }
                     pane.desk.profile.apply(pane.draft, true)
                     pane.close()
                 }

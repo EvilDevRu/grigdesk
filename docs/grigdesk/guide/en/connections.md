@@ -23,6 +23,40 @@ the app uses the existing pairing and the saved server certificate.
 In the Android probe APK, select **This device** and choose **Connect now** to restart
 the local server if its process has exited. The workspace opens when the server is ready.
 
+## Connecting in GrigDesk Qt
+
+On Linux with a local server installed, the client opens it automatically on first launch.
+To use another computer, click the machine name in the top bar and select Connect computer.
+In a narrow window, click the computer icon. If only the client is installed, pairing opens
+automatically on first launch.
+
+1. On the server, open Server access. Choose Connect computer in the device list
+   and copy the pairing string.
+2. In GrigDesk Qt, click Paste pairing string or press Ctrl+V. Verify the address
+   with the server owner and click Connect. Use the same direct pairing option in Qt
+   on Android. Pasting leaves the string in the clipboard.
+   This build does not support QR scanning or relay connections.
+3. Check the machine name in the top bar. Click it to switch computers or view the address
+   in Connection details. Computers with the same name appear by address.
+   If an operation is in progress, wait for it to finish first.
+
+The client returns to your chosen machine on the next launch. If it is unavailable,
+you can select another machine or click Another computer during the background check.
+If the local server times out, the message stays visible during background checks.
+Click Retry to request another start.
+
+When a connection drops, the open chat and draft stay in place.
+Wait for recovery or click Reconnect in the machine menu. Check the
+history before sending again. If the server no longer recognizes the device,
+obtain a new pairing string. If access was revoked, contact the server owner or choose
+another computer. A revoked certificate cannot be reused.
+
+Reconnect is disabled while dictation is recording. You can close the menu while waiting
+for the server. If Qt started the Linux server itself, Restart in the server settings starts
+a new server process while the window is open. Startup output goes to
+`state/grigdesk-server.log` in the data folder or to the path set in `GRIGDESK_LOG`.
+You can close the startup window from the splash screen.
+
 ## Remote access and replacing a VPS
 
 On the home server, open Settings → Connections → Server access → Remote access

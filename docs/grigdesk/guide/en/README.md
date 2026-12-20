@@ -3,6 +3,9 @@
 This guide covers the released GrigDesk application, from installation to tasks and recovery.
 The version appears below the contents. When connected remotely, the guide belongs to the selected server.
 
+For the separate GrigDesk Qt client, see [installation](installation.md)
+and [computer selection and connection recovery](connections.md).
+
 ## Before you begin
 
 Built-in articles need neither internet access nor a paid model request. The contents, search and articles

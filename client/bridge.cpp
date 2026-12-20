@@ -8,6 +8,8 @@
 #include <QDesktopServices>
 #include <QFile>
 #include <QUrl>
+#include <QSettings>
+#include <QStandardPaths>
 #include <QGuiApplication>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -105,6 +107,15 @@ bool PageReader::openWebLink(const QString &source) {
     }
 
     return QDesktopServices::openUrl(url);
+}
+
+/**
+ * Читаем буфер только по явной команде. Одноразовая строка не становится
+ * свойством QML, предпросмотр вернёт лишь адрес проверенного формата.
+ */
+void PageReader::previewPairing() {
+    const auto text = QGuiApplication::clipboard()->text();
+    fetch({{"module", "connection"}, {"kind", "preview"}, {"text", text.left(1025)}});
 }
 
 void PageReader::copy(const QString &source) {
@@ -222,7 +233,7 @@ void Microphone::stop(bool discard) {
  * а сообщения и заголовки остаются текстом даже при совпадении с ключом каталога.
  */
 void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
-                bool forceLanguage) {
+                bool forceLanguage, bool demo) {
     static const int terminal = qmlRegisterType<TerminalView>("GrigDesk.Terminal", 1, 0, "TerminalView");
     Q_UNUSED(terminal)
     static const auto sourceType = qmlRegisterType<SourceDocument>("GrigDesk.Editor", 1, 0,
@@ -272,15 +283,30 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     const auto sections = QJsonDocument::fromJson(raw).array().toVariantList();
     free(raw);
 
-    engine.setInitialProperties({
+    QVariantMap options = {
         {"sections", sections},
         {"readers", readers},
         {"microphone", QVariant::fromValue(microphone)},
-        {"canSwitch", !qEnvironmentVariableIsSet("GRIGDESK_WINDOW_KEY_PATH") && microphone != nullptr},
         {"catalogs", catalogs},
         {"initialLanguage", language},
         {"forceLanguage", forceLanguage},
         {"port", port}
+    };
+    if (demo) {
+        engine.setInitialProperties(options);
+        engine.load(QUrl("qrc:/ui/Main.qml"));
+        return;
+    }
+
+    auto dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8();
+    GrigdeskConfigure(dir.data(), port, deviceVault);
+    auto stored = QSettings().value("client/preferences").toByteArray();
+    const auto saved = QJsonDocument::fromJson(stored).object().value("language").toString();
+    const bool useSaved = !forceLanguage && catalogs.contains(saved);
+    engine.setInitialProperties({
+        {"options", options},
+        {"welcomeLabels", catalogs.value(useSaved ? saved : language)},
+        {"reader", QVariant::fromValue(new PageReader(0, &engine))}
     });
-    engine.load(QUrl("qrc:/ui/Main.qml"));
+    engine.load(QUrl("qrc:/ui/Startup.qml"));
 }

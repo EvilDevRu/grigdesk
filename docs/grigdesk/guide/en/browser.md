@@ -5,7 +5,7 @@ and allowing the agent to use the tab are separate decisions.
 
 ## Agent browser in GrigDesk Qt on Linux
 
-1. Connect to the local server and click the globe on the right to open Agent browser.
+1. Check the computer in the top bar and click the globe on the right to open Agent browser.
 2. Click Enable, then Enable on server. This choice applies to chats and eligible pipeline
    stages. Electron stops receiving agent commands. Its tabs and sign-ins stay in that window.
 3. Ask the agent to open a site. During a turn, click Watch to see the chat’s tab.

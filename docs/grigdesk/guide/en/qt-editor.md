@@ -2,11 +2,12 @@
 
 In the [GrigDesk Qt client](installation.md), choose Editor on the left or press Ctrl+Shift+1.
 On narrow screens open Sections. Demo mode lets you edit sample files and make practice
-commits in memory. The changes disappear when you quit. Android uses demo mode.
+commits in memory. The changes disappear when you quit. On Android,
+[pair a computer](connections.md) to work with its files.
 
 ## Open a working tree
 
-On Linux, connect to the local server. Check the project, repository and working tree at
+Check the computer in the top bar, then the project, repository and working tree at
 the top of the window. The editor uses the selected chat’s working directory on first
 open when available. The Code plugin must be enabled on the server to work with real files.
 Files open read-only if the server does not yet support saving from the editor.
@@ -68,7 +69,8 @@ want to keep before closing the window or switching working trees.
 
 The file name determines the language. Syntax highlighting runs locally. Ctrl+Space
 completes names from the current file. F12 looks for matching declarations in the project.
-On Linux, click LSP in the status bar for language-aware completions and diagnostics.
+On Linux, choose This computer and click LSP in the status bar for completions and diagnostics.
+Switching computers stops the local language server.
 The client shows the executable path and working directory. Allow this only for trusted
 projects. A language server can see the active document, including unsaved edits, and may
 run project tools.

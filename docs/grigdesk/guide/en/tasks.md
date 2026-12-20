@@ -103,8 +103,8 @@ revocation of access, clears previous server data.
 ## Board in GrigDesk Qt
 
 Open Board in the [separate Qt client](installation.md#grigdesk-qt-client).
-Try actions in demo mode until the app closes. On Linux, a local connection
-uses the boards enabled on your server.
+The client uses the boards enabled on the selected server. Demo mode lets you
+try actions until the app closes.
 
 1. Pick a role. All roles shows each task once. Open More for Co-assignee
    and Observer. Delegated is also under More on narrow screens.

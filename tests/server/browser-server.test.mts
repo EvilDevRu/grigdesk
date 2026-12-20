@@ -252,6 +252,11 @@ async function qtFixture(f: Awaited<ReturnType<typeof fixture>>) {
   app.addHook('onRequest', async (_request, reply) => {
     reply.header('X-GrigDesk-Api', '0.1');
   });
+  app.get('/api/auth/state', async (request) => ({
+    method: 'window-key',
+    configured: true,
+    authenticated: request.headers.cookie === cookie,
+  }));
   app.post('/api/auth/window-session', async (request, reply) => {
     if (request.headers['x-grigdesk-window-key'] !== key) {
       return reply.code(403).send({});

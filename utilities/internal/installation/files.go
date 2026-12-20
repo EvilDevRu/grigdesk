@@ -45,14 +45,28 @@ func UUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", value[:4], value[4:6], value[6:8], value[8:10], value[10:])
 }
 
+// ReadOrdinary читает обычный файл в пределах указанного размера.
+// Этот вариант подходит для файлов, чей состав проверяет вызывающий.
 func ReadOrdinary(path string, maximum int64) ([]byte, error) {
+	return readOrdinary(path, maximum, false)
+}
+
+// ReadOwnedOrdinary проверяет права открытого файла до чтения.
+// Подходит для настроек, которые определяют запуск от имени владельца.
+func ReadOwnedOrdinary(path string, maximum int64) ([]byte, error) {
+	return readOrdinary(path, maximum, true)
+}
+
+// Общие ограничения на тип, ссылки и размер действуют для обоих читателей.
+// Проверка прав выполняется по дескриптору того же файла, который читаем.
+func readOrdinary(path string, maximum int64, requireOwner bool) ([]byte, error) {
 	file, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maximum {
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maximum || requireOwner && !owned(info) {
 		return nil, errors.New("installation_file_invalid")
 	}
 	data, err := io.ReadAll(io.LimitReader(file, maximum+1))

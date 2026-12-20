@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"grigdesk.local/tools/client/core/modules/ssh"
+	"grigdesk.local/tools/client/core/platform/transport"
 )
 
 type Channel = ssh.Channel
@@ -15,7 +16,7 @@ type Channel = ssh.Channel
 func Login(port int, metadata, password []byte) []byte {
 	defer clear(password)
 	var q ssh.Query
-	if port < 0 || port > 65535 || json.Unmarshal(metadata, &q) != nil {
+	if !transport.Valid(port) || json.Unmarshal(metadata, &q) != nil {
 		return []byte(`{"error":"invalid"}`)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)

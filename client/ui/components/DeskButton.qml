@@ -15,6 +15,7 @@ Button {
     property bool alignLeft: false
     property string symbol: ""
     property int iconSize: Skin.sizes.iconButton
+    property int labelWeight: tabStyle && selected ? Skin.text.strong : Skin.text.regular
     property string description: text
     property color ink: primary ? Skin.colors.accentInk : selected ? Skin.colors.accent
         : hovered ? Skin.colors.ink : flatStyle ? Skin.colors.muted : Skin.colors.soft
@@ -66,7 +67,7 @@ Button {
                 visible: !!button.text
                 text: button.text
                 font.pixelSize: button.font.pixelSize
-                font.weight: button.tabStyle && button.selected ? Skin.text.strong : Skin.text.regular
+                font.weight: button.labelWeight
                 color: button.ink
             }
             Glyph {

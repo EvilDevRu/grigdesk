@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 # Меняется только номер технической сборки отдельного Qt-клиента.
-set(GRIGDESK_QT_BUILD 7)
+set(GRIGDESK_QT_BUILD 8)
 project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
@@ -29,6 +29,11 @@ endif()
 # Go генерирует общую библиотеку и заголовок C ABI в каталоге сборки.
 # Имя в DT_NEEDED не должно включать путь машины сборки.
 file(GLOB_RECURSE go_sources CONFIGURE_DEPENDS core/*.go core/*.json)
+if(NOT ANDROID)
+    file(GLOB_RECURSE server_control CONFIGURE_DEPENDS
+        ../utilities/ctl/desktop/*.go ../utilities/ctl/internal/*.go ../utilities/internal/*.go)
+    list(APPEND go_sources ${server_control})
+endif()
 list(FILTER go_sources EXCLUDE REGEX "_test[.]go$|/internal/testserver/")
 add_custom_command(
     OUTPUT "${core}" "${CMAKE_CURRENT_BINARY_DIR}/libgrigdesk_core.h"
@@ -47,7 +52,7 @@ file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEP
 list(APPEND qml_files ui/theme/qmldir ui/services/qmldir)
 
 add_library(client_bridge STATIC
-    bridge.cpp bridge.h
+    bridge.cpp bridge.h vault.cpp
     ${terminal_sources}
     editor/sourceDocument.cpp editor/sourceDocument.h
     editor/diffLines.cpp editor/diffLines.h
@@ -73,6 +78,8 @@ function(add_client name entry)
     qt_add_resources(${name} client_assets PREFIX "/" FILES ${qml_files})
     qt_add_resources(${name} locales PREFIX "/languages" BASE "${catalogs}"
         FILES "${catalogs}/ru/qt.json" "${catalogs}/en/qt.json")
+    qt_add_resources(${name} splash PREFIX "/splash" BASE "../desktop/assets/splash"
+        FILES ../desktop/assets/splash/background.png ../desktop/assets/splash/wordmark.svg)
     qt_add_resources(${name} brand PREFIX "/" BASE "../desktop/build" FILES ../desktop/build/icon.png)
 endfunction()
 
@@ -80,6 +87,8 @@ add_client(grigdesk-qt main.cpp)
 if(ANDROID)
     set(android_package "${CMAKE_CURRENT_BINARY_DIR}/package")
     file(MAKE_DIRECTORY "${android_package}/res/drawable-nodpi")
+    configure_file(android/src/local/grigdesk/qtpreview/DeviceVault.java
+        "${android_package}/src/local/grigdesk/qtpreview/DeviceVault.java" COPYONLY)
     configure_file(android/AndroidManifest.xml "${android_package}/AndroidManifest.xml" COPYONLY)
     configure_file(../desktop/build/icon.png "${android_package}/res/drawable-nodpi/icon.png" COPYONLY)
     # До введения счётчика последний APK имел код 4. Новые коды идут с 5 по порядку.
@@ -115,10 +124,10 @@ else()
     install(SCRIPT ${deploy_client})
     include(CTest)
     if(BUILD_TESTING)
-        find_package(Qt6 REQUIRED COMPONENTS Test)
+        find_package(Qt6 REQUIRED COMPONENTS Test Network)
         add_client(qt_smoke smoke.cpp)
         target_sources(qt_smoke PRIVATE windowTest.h)
-        target_link_libraries(qt_smoke PRIVATE Qt6::Test)
+        target_link_libraries(qt_smoke PRIVATE Qt6::Test Qt6::Network)
         add_client(qt_editor_test editorTest.cpp)
         target_sources(qt_editor_test PRIVATE windowTest.h)
         target_link_libraries(qt_editor_test PRIVATE Qt6::Test)
@@ -127,6 +136,14 @@ else()
         add_test(NAME state COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/../tests/qt")
         set_tests_properties(chats editor state PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+        # Даже при ошибке стенда клиент не должен обнаружить установку пользователя.
+        set(fixture "${CMAKE_CURRENT_BINARY_DIR}/test-home")
+        file(MAKE_DIRECTORY "${fixture}/runtime")
+        file(CHMOD "${fixture}/runtime" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+        set_property(TEST chats APPEND PROPERTY ENVIRONMENT
+            "HOME=${fixture}" "XDG_DATA_HOME=${fixture}/data" "XDG_CONFIG_HOME=${fixture}/config"
+            "GRIGDESK_QT_TEST_ROOT=${fixture}" "XDG_RUNTIME_DIR=${fixture}/runtime"
+            "GRIGDESK_WINDOW_KEY_PATH=${fixture}/runtime/key" "GRIGDESK_PORT=" "GRIGDESK_ENV_FILE=")
         set_property(TEST state APPEND PROPERTY ENVIRONMENT
             "XDG_CONFIG_HOME=${CMAKE_CURRENT_BINARY_DIR}/qmltest-config")
     endif()

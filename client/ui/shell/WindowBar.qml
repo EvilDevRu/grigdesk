@@ -19,6 +19,8 @@ Rectangle {
     readonly property var desk: nav.desk
     readonly property var labels: nav.labels
     readonly property alias usagePanel: providers.panel
+    readonly property var machineMenu: connectionLoader.item
+    readonly property var machines: desk.machines
     implicitHeight: Skin.sizes.bar
     color: Skin.colors.rail
     RowLayout {
@@ -95,16 +97,32 @@ Rectangle {
             }
         }
         DeskButton {
+            id: computer
             objectName: "connectionStatus"
-            symbol: "server"
+            readonly property string title: bar.machines
+                ? bar.machines.title(bar.machines.current, bar.labels) : bar.labels.demo
+            Layout.maximumWidth: bar.small ? Skin.sizes.button : Math.max(100, bar.available * 0.32)
+            Layout.minimumWidth: Skin.sizes.button
+            symbol: bar.machines?.current < 0 ? "rack" : "server"
             flatStyle: true
-            dropdown: !bar.nav.phone
-            text: bar.small ? "" : bar.desk.localMode ? bar.labels.local + " · " + bar.desk.port
-                : bar.labels.demo
-            font.pixelSize: Skin.text.caption
-            description: bar.labels.connection
-            ink: bar.desk.localMode ? Skin.colors.ok : Skin.colors.muted
-            onClicked: bar.desk.settings("connection")
+            dropdown: !!bar.machines && !bar.nav.phone
+            enabled: !!bar.machines
+            selected: !!bar.machineMenu?.visible
+            text: bar.small ? "" : bar.machines && !bar.machines.online ? bar.labels.offlineState : title
+            font.pixelSize: Skin.text.body
+            description: bar.labels.connection + " · " + title
+            ink: !bar.machines ? Skin.colors.muted : bar.machines.switching ? Skin.colors.pending
+                : bar.machines.online ? Skin.colors.ok : Skin.colors.warn
+            onClicked: bar.machineMenu.open()
+            Loader {
+                id: connectionLoader
+                active: !!bar.machines
+                sourceComponent: ConnectionMenu {
+                    machines: bar.machines
+                    labels: bar.labels
+                    trigger: computer
+                }
+            }
         }
         Separator {
             vertical: true

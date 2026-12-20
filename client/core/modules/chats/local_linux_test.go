@@ -21,6 +21,9 @@ func TestLocalReader(t *testing.T) {
 	var sessions atomic.Int32
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-GrigDesk-Api", "0.1")
+		if testserver.AuthState(w, r) {
+			return
+		}
 		key := r.Header.Get("X-GrigDesk-Window-Key")
 		if r.Method == "POST" && r.URL.RequestURI() == "/api/auth/window-session?short=1" {
 			sessions.Add(1)

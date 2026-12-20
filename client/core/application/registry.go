@@ -5,6 +5,7 @@ package application
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"grigdesk.local/tools/client/core/catalog"
 	"grigdesk.local/tools/client/core/internal/navigation"
@@ -17,6 +18,8 @@ import (
 	"grigdesk.local/tools/client/core/modules/ssh"
 	"grigdesk.local/tools/client/core/modules/workspace"
 	"grigdesk.local/tools/client/core/platform/api"
+	"grigdesk.local/tools/client/core/platform/connection"
+	"grigdesk.local/tools/client/core/platform/transport"
 )
 
 type section struct {
@@ -50,6 +53,12 @@ var client = register([]section{
 func register(sections []section) registry {
 	ids := make([]string, 0, len(sections))
 	handlers := map[string]api.Handler{
+		"connection": api.BindTimed(connection.Handle, func(q connection.Query) time.Duration {
+			if q.Kind == "ping" || q.Kind == "wait" {
+				return 5 * time.Second
+			}
+			return 12 * time.Second
+		}),
 		"catalog": api.List(catalog.Load),
 		"usage":   api.BindTimed(catalog.Usage, catalog.UsageTimeout),
 		"panel":   api.Bind(workspace.Panel),
@@ -71,6 +80,12 @@ func register(sections []section) registry {
 	return registry{sections: sections, handlers: handlers}
 }
 
+// Configure связывает хранилище нативного приложения с модулем подключения.
+// Команды от страниц не содержат расположения профилей и ключей.
+func Configure(dir string, port int, vault func(string) (string, bool)) {
+	connection.Configure(dir, port, vault)
+}
+
 // Sections возвращает оболочке только описания встроенных разделов.
 // Запрос не читает пользовательские настройки, сервер или данные разделов.
 func Sections() []byte {
@@ -85,7 +100,7 @@ func Sections() []byte {
 // Ошибки обработчика возвращаются через C ABI, чтобы сохранить окно и черновики.
 func dispatch(ctx context.Context, port int, raw []byte) []byte {
 	var header struct{ Module string }
-	if port < 0 || port > 65535 || json.Unmarshal(raw, &header) != nil {
+	if !transport.Valid(port) || json.Unmarshal(raw, &header) != nil {
 		return []byte(`{"error":"invalid"}`)
 	}
 	handler := client.handlers[header.Module]

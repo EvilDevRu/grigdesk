@@ -137,7 +137,8 @@ later with Quick and Concurrent. If Qt is outside the system paths, set
 `PATH`, put the CMake executable or wrapper at `bin/qt-toolchain/bin/cmake` inside the checkout.
 
 After building, select **Open window** or run `grigdesk-ctl open-qt`. The Qt client
-connects to the running local server. To launch Electron, select **Open window (legacy)**
+checks the port configured in `ctl`. If the local server registered for that port
+is stopped, the client starts it. To launch Electron, select **Open window (legacy)**
 or run `grigdesk-ctl open`.
 
 ## Checking a candidate from source
@@ -208,14 +209,20 @@ This build is distributed separately. Run `bin/grigdesk-qt` from the extracted L
 The `--lang ru|en` option sets the language for the current launch only and leaves the saved profile language intact.
 Install the APK alongside GrigDesk on ARM64 devices with Android 11 or later.
 
-Find the Qt technical build number (`0.3.x`) under Settings → Connection.
+Find the Qt technical build number (`0.3.x`) under Settings → About.
 On Linux, run `bin/grigdesk-qt --version` to see the same number. The main app
 and server have their own version numbers.
 
-The app opens in demo mode. Android only supports this mode. Click + to choose a model
-and workspace. You can write, pin, archive and restore chats. Demo changes last until you
-close the app. It displays attachment names only and does not run agents. Each chat keeps
-its own draft when you switch within the window.
+Open the client normally. On Linux with a local GrigDesk server installed, wait for
+the startup window to close. On first launch the client connects to this computer
+and starts its server if necessary. Later launches return to your chosen machine.
+
+If you installed only the client, including GrigDesk Qt on Android, use
+[direct computer pairing](connections.md) on first launch. On Linux, pairing requires
+a Secret Service keyring and libsecret.
+
+Click + to choose a model and workspace. You can write, pin, archive and restore chats.
+Each chat on each computer keeps its own draft until you close the window.
 
 Select the group of provider icons next to the connection in the top bar to see
 [provider limits](usage-forecast.md#limits-in-grigdesk-qt). The “+N” count shows how many
@@ -242,7 +249,7 @@ on-screen keyboard is open.
 Open [Editor](qt-editor.md) on the left or press Ctrl+Shift+1 to work with files,
 Git and chat for a working tree. In the editor, Ctrl+Shift+F searches the project.
 The task shelf and Docker provide searchable lists with a copy action. Terminal
-collects shell snippets from loaded messages. In local mode on Linux, [Agent browser](browser.md)
+collects shell snippets from loaded messages. When connected, [Agent browser](browser.md)
 lets you view and take over server tabs. Use the main GrigDesk app to run shell commands
 and plugins. Plugins without a native Qt panel show an information card.
 
@@ -252,7 +259,7 @@ to continue or a server to start a new session. Press + to add a server. Enter t
 name, role, host, username and port. Use the pencil to edit or remove a profile.
 Removing a profile ends all its sessions.
 
-In Local mode on Linux, verify a new fingerprint with the administrator.
+When signing in, verify a new fingerprint with the administrator.
 Only replace a saved key after checking why it changed. Enter the password and check
 the role on the connection button. The app does not save the password.
 Demo mode simulates commands without a password or access to a server.
@@ -273,13 +280,14 @@ In [Databases](plugins.md) on the right, choose a driver, connect directly or ov
 open a table and run a query. To allow agent requests, choose a chat and a duration.
 Demo lets you try both approval steps offline using sample data.
 
-On Linux, click Demo at the top, choose Local, enter your server port and click Apply.
-This selection lasts until you close the window. You can also run
-`bin/grigdesk-qt --local 8140` with your own port. Use the command line if you set
-a custom window key path. Local mode changes chats and tasks. Other participants can see
-your task comments. Assessing a task can use quota. Check the model,
-permissions, task and working directory before sending. Running an agent or compacting
-context can use quota.
+To choose the local port on Linux for one launch, run `bin/grigdesk-qt --local 8140`
+with your own port. To explore the client offline, run `bin/grigdesk-qt --demo`.
+Demo changes last until you close the window. It displays attachment names only
+and does not run agents.
+
+Before sending, check the selected computer, model, permissions, task and working directory.
+Changes affect chats and tasks. Other participants can see your task comments.
+Assessing tasks, running an agent and compacting context can use quota.
 
 The chat list groups pinned chats first, followed by date groups. Click the conversation
 title to rename it. Click its folder to pick the project, repository and task.

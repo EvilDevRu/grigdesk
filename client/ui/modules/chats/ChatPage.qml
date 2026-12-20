@@ -19,6 +19,7 @@ FocusScope {
     required property AppEvents events
     required property Operations operations
     required property int port
+    required property bool connected
     required property bool foreground
     required property bool dialogOpen
     required property bool collapsed
@@ -60,7 +61,7 @@ FocusScope {
         microphone: area.microphone
         chatId: area.chatId
         drafts: draftStore
-        active: area.foreground
+        active: area.foreground && area.connected
         localMode: area.localMode
         onFailed: reason => area.events.problem(reason, false)
     }
@@ -71,6 +72,7 @@ FocusScope {
         monitor: area.readers.monitor
         drafts: draftStore
         catalog: area.catalog
+        connected: area.connected
         canSend: !area.localMode || chats.turnReady
         compactWindow: chats.compactWindow
         onStarted: area.events.problem("", false)
@@ -153,6 +155,19 @@ FocusScope {
             }
         }
         return snippets
+    }
+
+    /**
+     * Сохраняем рабочую ленту и положение прокрутки при кратком обрыве.
+     * Заново читаем только те страницы, которые не удалось получить.
+     */
+    function recover() {
+        if (chats.failure) {
+            chats.fetch(false)
+        }
+        if (transcript.failure && chatId) {
+            transcript.fetch(false)
+        }
     }
 
     function toggleUnread() {

@@ -41,6 +41,9 @@
 В `modules/editor` находятся проверка области файловых запросов, сравнение строк и привязка
 файлов хода к рабочим копиям. В `client/editor/` общая для документа и сравнения
 фабрика `highlightSource` выбирает доступную подсветку по имени файла и теме окна.
+`platform/connection` и `ui/state/Computers.qml` ведут выбор машины до входа и в шапке окна.
+Для запуска службы на Linux `utilities/ctl/desktop` использует общие проверки установки и CLI.
+Метод `installation.Executable.CommandContext` передаёт дочернему процессу уже проверенный файл.
 Оболочка `client/ui/shell/` загружает страницы из `modules/`. Для повторного использования
 служат `components/PanelList.qml`, кнопки окна и панели в `components/PanelActions.qml`,
 каталог, события и фоновые операции в `state/`. В `client/terminal/` находятся

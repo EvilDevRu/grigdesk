@@ -89,7 +89,8 @@ func TestRegister(t *testing.T) {
 	if len(page.Rows) != 1 || page.Rows[0] != 42 || client.handlers["reports"] != nil {
 		t.Fatal(page)
 	}
-	for _, id := range []string{"catalog", "terminal", "tools", "navigation", "panel", "reports", ""} {
+	reserved := []string{"connection", "catalog", "terminal", "tools", "navigation", "panel", "reports", ""}
+	for _, id := range reserved {
 		t.Run(id, func(t *testing.T) {
 			defer func() {
 				if recover() == nil {

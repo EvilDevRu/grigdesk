@@ -29,6 +29,9 @@ func serve(t *testing.T, run http.HandlerFunc) int {
 	testserver.Prepare(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-GrigDesk-Api", "0.1")
+		if testserver.AuthState(w, r) {
+			return
+		}
 		if r.URL.RequestURI() == "/api/auth/window-session?short=1" &&
 			r.Header.Get("X-GrigDesk-Window-Key") == testserver.Key {
 			w.Header().Set("Set-Cookie", "grigdesk_sid=test; Path=/; HttpOnly; SameSite=Lax; Max-Age=600")

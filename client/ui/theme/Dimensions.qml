@@ -1,6 +1,10 @@
 import QtQuick
 
 QtObject {
+    readonly property int startupWidth: 540
+    readonly property int startupHeight: 360
+    readonly property int machineIcon: 26
+    readonly property int connectionMenu: 352
     required property bool touch
     required property int density
     readonly property int step: density - 1

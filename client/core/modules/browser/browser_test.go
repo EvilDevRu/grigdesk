@@ -73,6 +73,9 @@ func TestBrowserSession(t *testing.T) {
 	var writes atomic.Int32
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-GrigDesk-Api", "0.1")
+		if testserver.AuthState(w, r) {
+			return
+		}
 		if r.URL.Path == "/api/auth/window-session" && r.Header.Get("X-GrigDesk-Window-Key") == testserver.Key {
 			w.Header().Set("Set-Cookie", "grigdesk_sid=test; Path=/; HttpOnly; SameSite=Lax; Max-Age=600")
 			return

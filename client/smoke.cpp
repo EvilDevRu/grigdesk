@@ -1,6 +1,7 @@
 #include "windowTest.h"
 #include "terminal/terminalScreen.h"
 #include "terminal/terminalView.h"
+#include "connection_fixture.h"
 
 #include <QBuffer>
 #include <QClipboard>
@@ -44,7 +45,171 @@ class ChatTest final : public WindowTest {
         QTRY_VERIFY(!item("browserFrame")->isVisible());
     }
 
+    /**
+     * Проверяем окно запуска отдельно от рабочего. Нулевой порт при обычном
+     * входе не должен загружать демонстрационные разговоры.
+     */
+    void startup(QQmlApplicationEngine &engine) {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        loadClient(engine, 0, "ru", true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *root = engine.rootObjects().first();
+        window = root->property("landing").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QVERIFY(!root->property("workspace").value<QObject *>());
+    }
+
 private slots:
+    /**
+     * Нет регистрации сервера. Привязка требует явного чтения буфера,
+     * затем подтверждения адреса. Отмена не открывает сетевую сессию.
+     */
+    void clientOnly() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QQmlApplicationEngine engine;
+        startup(engine);
+        QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
+        QVERIFY(!item("list"));
+        snapshot("client-only");
+        QGuiApplication::clipboard()->setText("invalid");
+        click("pastePairing");
+        QTRY_VERIFY(item("pairProblem")->isVisible());
+        window->resize(320, 400);
+        snapshot("pair-invalid");
+
+        QGuiApplication::clipboard()->setText("GRIGDESK:PAIR:1:ATAAAAQBED5QAAICAMCAKBQHBAEQUCYMBUHA6EARCI"
+            "JRIFIWC4MBSGQ3DQOR4HYAAEBAGBAFAYDQQCIKBMGA2DQPCAIREEYUCULBO");
+        QTest::keyClick(window, Qt::Key_V, Qt::ControlModifier);
+        QTRY_VERIFY(item("confirmPairing")->isVisible());
+        QCOMPARE(item("pairAddress")->property("text").toString(), "192.0.2.1:8443");
+        window->resize(540, 360);
+        snapshot("pair-confirm");
+        click("cancelPairing");
+        QTRY_VERIFY(item("pastePairing")->isVisible());
+        QVERIFY(!item("pairAddress")->isVisible());
+    }
+
+    /**
+     * Повреждённая установка требует исправления или явного выбора другой
+     * машины. Повтор заново читает описание и не подставляет демо.
+     */
+    void failedInstallation() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        ConnectionFixture fixture;
+        fixture.install(true);
+        QQmlApplicationEngine engine;
+        startup(engine);
+        QTRY_VERIFY(item("retryConnection") && item("retryConnection")->isVisible());
+        QVERIFY(!item("pastePairing")->isVisible());
+        snapshot("launch-error");
+        click("retryConnection");
+        QTRY_VERIFY(item("retryConnection")->isVisible());
+        click("otherComputer");
+        QTRY_VERIFY(item("pastePairing")->isVisible());
+        click("cancelPairing");
+        QTRY_VERIFY(item("retryConnection")->isVisible());
+        QCOMPARE(fixture.launches(), 0);
+    }
+
+    /**
+     * У работающего сервера уже есть слушатель. Успешный вход использует
+     * ровно его, не создавая ребёнка и не показывая ручной выбор.
+     */
+    void runningInstallation() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "en", true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *root = engine.rootObjects().first();
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QCOMPARE(window->property("port").toInt(), fixture.port);
+        QTRY_VERIFY(item("card-0"));
+        QCOMPARE(fixture.launches(), 0);
+        window->resize(390, 700);
+        QTRY_VERIFY(item("connectionStatus") && item("connectionStatus")->isVisible());
+        click("connectionStatus");
+        QTRY_VERIFY(item("computer-1") && item("computer-1")->isVisible());
+        QCOMPARE(item("computer-1")->property("text").toString(), "This computer");
+        const auto bounds = item("computer-1")->mapRectToScene(item("computer-1")->boundingRect());
+        QVERIFY(bounds.left() >= 0 && bounds.right() <= window->width());
+        snapshot("connection-narrow");
+        click("addComputer");
+        QTRY_VERIFY(item("pastePairing")->isVisible());
+        snapshot("add-computer");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    /**
+     * Остановленная установка переходит от заставки к рабочей области.
+     * Порт скрыт до запроса сведений. Потеря связи сохраняет ввод и выбор.
+     */
+    void automaticConnection() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        ConnectionFixture fixture;
+        fixture.install();
+        QQmlApplicationEngine engine;
+        startup(engine);
+        auto *root = engine.rootObjects().first();
+        auto *splash = window;
+        QTRY_COMPARE(fixture.launches(), 1);
+        QTRY_VERIFY(item("splash")->isVisible());
+        QVERIFY(!item("pastePairing")->isVisible());
+        QTest::qWait(840);
+        snapshot("local-launch");
+        fixture.listen();
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QVERIFY(!splash->isVisible());
+        QCOMPARE(window->property("port").toInt(), fixture.port);
+        QCOMPARE(item("connectionStatus")->property("text").toString(), "Этот компьютер");
+        QTRY_VERIFY(item("card-0"));
+        click("card-0");
+        QTRY_VERIFY(window->property("ready").toBool());
+        item("input")->setProperty("text", "Проверить первый запуск");
+        QTRY_VERIFY(item("send")->isEnabled());
+        click("connectionStatus");
+        QTRY_VERIFY(item("computer-1") && item("computer-1")->isVisible());
+        QVERIFY(item("computer-1")->property("selected").toBool());
+        QVERIFY(!item("connectionAddress")->isVisible());
+        snapshot("connection-menu");
+        click("connectionInfo");
+        QVERIFY(item("connectionAddress")->isVisible());
+        QCOMPARE(item("connectionAddress")->property("text").toString(),
+                 "127.0.0.1:" + QString::number(fixture.port));
+        click("addComputer");
+        QTRY_VERIFY(item("pastePairing")->isVisible());
+        click("cancelPairing");
+        click("reconnect");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(item("input")->property("text").toString(), "Проверить первый запуск");
+        fixture.disconnect();
+        QTRY_VERIFY_WITH_TIMEOUT(!window->property("connected").toBool(), 8500);
+        QVERIFY(!item("send")->isEnabled());
+        snapshot("connection-lost");
+        fixture.listen();
+        QTRY_VERIFY_WITH_TIMEOUT(window->property("connected").toBool(), 8500);
+        QTRY_VERIFY(item("send")->isEnabled());
+        QCOMPARE(item("input")->property("text").toString(), "Проверить первый запуск");
+        QCOMPARE(window->property("chatId").toString(), "release");
+        QCOMPARE(fixture.launches(), 1);
+    }
+
     /**
      * Принудительный язык должен иметь приоритет над сохранённым профилем.
      * Загрузка окна с таким параметром не меняет язык будущих запусков.
@@ -52,7 +217,7 @@ private slots:
     void startupLanguage() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "en", true);
+        loadClient(engine, 0, "en", true, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         auto *root = engine.rootObjects().first();
         QTRY_VERIFY(root->property("ready").toBool());
@@ -85,7 +250,7 @@ private slots:
     void projectIcons() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         const auto avatarVisible = [this](const QString &name, bool withImage) {
@@ -143,7 +308,7 @@ private slots:
     void chatRows() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
@@ -216,7 +381,7 @@ private slots:
     void providerLimits() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
@@ -281,7 +446,7 @@ private slots:
     void windowChrome() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
@@ -336,7 +501,7 @@ private slots:
         QTest::failOnWarning(QRegularExpression(".*"));
         {
             QQmlApplicationEngine engine;
-            loadClient(engine, 0, "ru");
+            loadClient(engine, 0, "ru", false, true);
             window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
             QVERIFY(window && QTest::qWaitForWindowExposed(window));
             QTRY_VERIFY(window->property("ready").toBool());
@@ -391,7 +556,7 @@ private slots:
             QTRY_VERIFY(!window->flags().testFlag(Qt::FramelessWindowHint));
         }
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "en", true);
+        loadClient(engine, 0, "en", true, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QVERIFY(!window->flags().testFlag(Qt::FramelessWindowHint));
@@ -411,7 +576,7 @@ private slots:
     void boardViews() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -560,7 +725,7 @@ private slots:
     void moduleLifecycle() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -635,7 +800,7 @@ private slots:
     void sshPanel() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -730,7 +895,7 @@ private slots:
     void sshExchange() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -772,7 +937,7 @@ private slots:
     void sshProfiles() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "en", true);
+        loadClient(engine, 0, "en", true, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -845,7 +1010,7 @@ private slots:
     void sshSessionLife() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -902,7 +1067,7 @@ private slots:
     void sideMenus() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -1012,7 +1177,7 @@ private slots:
     void database() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
@@ -1130,7 +1295,7 @@ private slots:
     void databaseDirect() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "en");
+        loadClient(engine, 0, "en", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         window->resize(1250, 900);
@@ -1190,7 +1355,7 @@ private slots:
     void uiKit() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
@@ -1258,7 +1423,7 @@ private slots:
         QTest::failOnWarning(QRegularExpression(".*"));
         {
             QQmlApplicationEngine engine;
-            loadClient(engine, 0, "ru");
+            loadClient(engine, 0, "ru", false, true);
             window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
             QVERIFY(window && QTest::qWaitForWindowExposed(window));
             QTRY_VERIFY(window->property("ready").toBool());
@@ -1284,7 +1449,7 @@ private slots:
         }
 
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
@@ -1320,7 +1485,7 @@ private slots:
     void appearance() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
@@ -1375,7 +1540,7 @@ private slots:
     void layout() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
@@ -1439,7 +1604,7 @@ private slots:
     void navigate() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window);
@@ -1466,10 +1631,11 @@ private slots:
         choose("pref-density", Qt::Key_Up);
         click("section-messages");
         snapshot("settings-messages");
-        click("section-connection");
+        QVERIFY(!item("section-connection"));
+        click("section-about");
         QCOMPARE(item("clientVersion")->property("text").toString(),
                  QStringLiteral("GrigDesk Qt  ") + QCoreApplication::applicationVersion());
-        snapshot("connection");
+        snapshot("about");
         click("section-agents");
         snapshot("agents");
         item("settingsSearch")->setProperty("text", "Клавиши");
@@ -1641,7 +1807,10 @@ private slots:
         QCOMPARE(qgetenv("GRIGDESK_WINDOW_KEY_PATH"), qgetenv("GRIGDESK_QT_TEST_BROWSER_KEY"));
         QQmlApplicationEngine engine;
         loadClient(engine, port, "ru");
-        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         window->resize(1440, 900);
         click("card-0");
@@ -1701,7 +1870,7 @@ private slots:
         QTest::failOnWarning(QRegularExpression(".*"));
         {
             QQmlApplicationEngine engine;
-            loadClient(engine, 0, "ru");
+            loadClient(engine, 0, "ru", false, true);
             window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
             QVERIFY(window && QTest::qWaitForWindowExposed(window));
             QTRY_VERIFY(window->property("ready").toBool());
@@ -1723,7 +1892,7 @@ private slots:
         }
 
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         auto *root = engine.rootObjects().first();
         QCOMPARE(root->property("language").toString(), "en");
@@ -1741,7 +1910,7 @@ private slots:
     void boardActions() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru");
+        loadClient(engine, 0, "ru", false, true);
         QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));

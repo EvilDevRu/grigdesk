@@ -2,6 +2,10 @@ package main
 
 // #include <stdlib.h>
 // #include <stdint.h>
+// typedef int (*DeviceVault)(const char*, char*, int);
+// static inline int deviceSecret(DeviceVault vault, const char* input, char* output, int size) {
+//     return vault(input, output, size);
+// }
 import "C"
 
 import (
@@ -25,6 +29,28 @@ func GrigdeskBegin() C.ulonglong {
 //export GrigdeskCancel
 func GrigdeskCancel(id C.ulonglong) {
 	application.Cancel(uint64(id))
+}
+
+// GrigdeskConfigure принимает путь профилей и функцию хранилища до первого запроса.
+// Ключ не передаётся ни в JSON, ни в объект окна, ни в строку командного запуска.
+//
+//export GrigdeskConfigure
+func GrigdeskConfigure(directory *C.char, port C.int, vault C.DeviceVault) {
+	application.Configure(C.GoString(directory), int(port), func(value string) (string, bool) {
+		if vault == nil {
+			return "", false
+		}
+		input := C.CString(value)
+		defer C.free(unsafe.Pointer(input))
+
+		var buffer [16384]C.char
+		defer clear(buffer[:])
+		n := C.deviceSecret(vault, input, &buffer[0], C.int(len(buffer)))
+		if n < 0 || int(n) > len(buffer) {
+			return "", false
+		}
+		return C.GoStringN(&buffer[0], n), true
+	})
 }
 
 // GrigdeskRead передаёт один запрос зарегистрированному модулю.

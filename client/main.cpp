@@ -6,8 +6,8 @@
 #include <QLocale>
 
 /**
- * Пример не требует запущенного сервера. На компьютере порт задаётся явно,
- * неверный аргумент завершает запуск до первого обращения к локальному ключу.
+ * Обычный запуск возвращает последнюю машину или обнаруживает установку.
+ * Неверный аргумент завершает запуск до первого обращения к локальному ключу.
  */
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
@@ -19,16 +19,19 @@ int main(int argc, char **argv) {
     QString language = russian ? "ru" : "en";
     int port = 0;
     bool forceLanguage = false;
+    bool demo = false;
 #ifndef Q_OS_ANDROID
     QCommandLineParser parser;
+    parser.addOption({QStringLiteral("demo"), QStringLiteral("Offline example")});
     parser.addOption({QStringLiteral("local"), QStringLiteral("127.0.0.1"), QStringLiteral("port")});
     parser.addOption({QStringLiteral("lang"), QStringLiteral("ru | en"), QStringLiteral("language")});
     parser.addHelpOption();
     parser.addVersionOption();
     parser.process(app);
+    demo = parser.isSet("demo");
     if (parser.isSet("local")) {
         port = parser.value("local").toInt();
-        if (port < 1 || port > 65535) {
+        if (demo || port < 1 || port > 65535) {
             parser.showHelp(2);
         }
     }
@@ -42,7 +45,7 @@ int main(int argc, char **argv) {
 #endif
 
     QQmlApplicationEngine engine;
-    loadClient(engine, port, language, forceLanguage);
+    loadClient(engine, port, language, forceLanguage, demo);
     if (engine.rootObjects().isEmpty()) {
         return 1;
     }

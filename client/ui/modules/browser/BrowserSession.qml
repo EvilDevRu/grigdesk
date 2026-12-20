@@ -27,7 +27,7 @@ QtObject {
     readonly property var tab: tabs.find(item => item.tabId === selected) || null
     readonly property var chatTab: tabs.find(item => item.kind === "chat" && item.key === chatId)
     readonly property bool canInput: watching && !!tab?.paused && !tab.busy && !!frameId && !busy
-    readonly property bool active: mounted && port > 0 && (watching || running)
+    readonly property bool active: mounted && port !== 0 && (watching || running)
 
     /**
      * На смене порта и вкладки удаляем старый кадр до следующего запроса.
@@ -70,7 +70,7 @@ QtObject {
     }
 
     function refresh() {
-        if (mounted && port > 0 && (watching || running) && !busy) {
+        if (mounted && port !== 0 && (watching || running) && !busy) {
             send("status")
         }
     }

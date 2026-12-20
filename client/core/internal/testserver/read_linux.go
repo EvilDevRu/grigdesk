@@ -3,6 +3,7 @@
 package testserver
 
 import (
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +31,9 @@ func Session(t *testing.T, reply http.HandlerFunc) int {
 	Prepare(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-GrigDesk-Api", "0.1")
+		if AuthState(w, r) {
+			return
+		}
 		key := r.Header.Get("X-GrigDesk-Window-Key")
 		if r.Method == "POST" && r.URL.RequestURI() == "/api/auth/window-session?short=1" &&
 			key == Key && r.Header.Get("Cookie") == "" {
@@ -46,4 +50,20 @@ func Session(t *testing.T, reply http.HandlerFunc) int {
 	}))
 	t.Cleanup(server.Close)
 	return server.Listener.Addr().(*net.TCPAddr).Port
+}
+
+// AuthState выдаёт признак GrigDesk до обмена ключа. После входа та же
+// проверка должна увидеть именно ту сессию, которую выдал стенд.
+func AuthState(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != "GET" || r.URL.Path != "/api/auth/state" {
+		return false
+	}
+	if r.Header.Get("X-GrigDesk-Window-Key") != "" {
+		w.WriteHeader(403)
+		return true
+	}
+
+	authorized := r.Header.Get("Cookie") == "grigdesk_sid=test"
+	fmt.Fprintf(w, `{"method":"window-key","configured":true,"authenticated":%t}`, authorized)
+	return true
 }
