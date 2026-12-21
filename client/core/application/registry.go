@@ -13,6 +13,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/browser"
 	"grigdesk.local/tools/client/core/modules/chats"
 	"grigdesk.local/tools/client/core/modules/db"
+	"grigdesk.local/tools/client/core/modules/docker"
 	"grigdesk.local/tools/client/core/modules/editor"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
 	"grigdesk.local/tools/client/core/modules/ssh"
@@ -50,6 +51,12 @@ var client = register([]section{
 	{ID: "browser", Dock: true, View: "browser/BrowserPanel.qml", handle: api.Bind(browser.Handle)},
 	{ID: "db", Plugin: true, View: "db/DbPanel.qml", handle: api.BindTimed(db.Handle, db.Timeout)},
 	{ID: "ssh", Plugin: true, View: "ssh/SshPage.qml", handle: api.BindTimed(ssh.Handle, ssh.Timeout)},
+	{
+		ID:     "docker",
+		Plugin: true,
+		View:   "docker/DockerPage.qml",
+		handle: api.BindTimed(docker.Handle, docker.Timeout),
+	},
 })
 
 // register собирает обработчики до первого запроса. Порядок меню и перечень

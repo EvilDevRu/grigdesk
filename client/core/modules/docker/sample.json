@@ -1,0 +1,292 @@
+{
+  "services": [
+    {
+      "project": "atlas",
+      "name": "atlas-api",
+      "image": "atlas/api:dev",
+      "port": 8080,
+      "target": 3000,
+      "cpu": 12.4,
+      "memory": 248,
+      "minutes": 134
+    },
+    {
+      "project": "atlas",
+      "name": "atlas-web",
+      "image": "nginx:1.27-alpine",
+      "port": 8081,
+      "target": 80,
+      "cpu": 0.6,
+      "memory": 18,
+      "minutes": 134
+    },
+    {
+      "project": "atlas",
+      "name": "atlas-worker",
+      "image": "atlas/worker:dev",
+      "port": 0,
+      "target": 0,
+      "cpu": 3.2,
+      "memory": 124,
+      "minutes": 134
+    },
+    {
+      "project": "atlas",
+      "name": "atlas-postgres",
+      "image": "postgres:17",
+      "port": 5432,
+      "target": 5432,
+      "cpu": 1.8,
+      "memory": 316,
+      "minutes": 135
+    },
+    {
+      "project": "atlas",
+      "name": "atlas-redis",
+      "image": "redis:7-alpine",
+      "port": 6379,
+      "target": 6379,
+      "cpu": 0.2,
+      "memory": 24,
+      "minutes": 135
+    },
+    {
+      "project": "atlas",
+      "name": "atlas-mailpit",
+      "image": "axllent/mailpit:latest",
+      "port": 8025,
+      "target": 8025,
+      "cpu": 0,
+      "memory": 0,
+      "minutes": 0
+    },
+    {
+      "project": "north",
+      "name": "north-web",
+      "image": "north/web:stable",
+      "port": 8090,
+      "target": 80,
+      "cpu": 0.4,
+      "memory": 64,
+      "minutes": 47
+    },
+    {
+      "project": "north",
+      "name": "north-db",
+      "image": "postgres:16-alpine",
+      "port": 5433,
+      "target": 5432,
+      "cpu": 0.9,
+      "memory": 182,
+      "minutes": 48
+    },
+    {
+      "project": "north",
+      "name": "north-worker",
+      "image": "north/worker:stable",
+      "port": 0,
+      "target": 0,
+      "cpu": 0,
+      "memory": 0,
+      "minutes": 0
+    },
+    {
+      "project": "monitoring",
+      "name": "grafana",
+      "image": "grafana/grafana:11",
+      "port": 3100,
+      "target": 3000,
+      "cpu": 2.3,
+      "memory": 207,
+      "minutes": 1620
+    },
+    {
+      "project": "monitoring",
+      "name": "prometheus",
+      "image": "prom/prometheus:v3",
+      "port": 9090,
+      "target": 9090,
+      "cpu": 5.2,
+      "memory": 323,
+      "minutes": 1620
+    },
+    {
+      "project": "monitoring",
+      "name": "node-exporter",
+      "image": "prom/node-exporter:v1",
+      "port": 9100,
+      "target": 9100,
+      "cpu": 0.3,
+      "memory": 23,
+      "minutes": 1620
+    }
+  ],
+  "cpu": [
+    6,
+    9,
+    8,
+    12,
+    10,
+    8,
+    18,
+    11,
+    12,
+    8,
+    7,
+    13,
+    9,
+    12,
+    21,
+    43,
+    26,
+    13,
+    12,
+    19,
+    9,
+    15,
+    13,
+    10,
+    16,
+    11,
+    13,
+    9,
+    14,
+    11,
+    15,
+    16,
+    23,
+    12,
+    9,
+    10,
+    11,
+    17,
+    15,
+    12,
+    12.4
+  ],
+  "memory": [
+    177,
+    174,
+    178,
+    179,
+    179,
+    180,
+    191,
+    197,
+    197,
+    201,
+    202,
+    202,
+    203,
+    205,
+    206,
+    243,
+    260,
+    261,
+    264,
+    242,
+    238,
+    239,
+    239,
+    241,
+    238,
+    239,
+    237,
+    236,
+    238,
+    240,
+    240,
+    242,
+    263,
+    269,
+    268,
+    248,
+    247,
+    247,
+    249,
+    249,
+    248
+  ],
+  "logs": [
+    {
+      "ago": 113,
+      "text": "INFO Connected to postgres:5432"
+    },
+    {
+      "ago": 110,
+      "text": "INFO Cache ready · redis:6379"
+    },
+    {
+      "ago": 105,
+      "text": "INFO GET /health 200 3 ms"
+    },
+    {
+      "ago": 102,
+      "text": "INFO GET /api/users/me 200 12 ms"
+    },
+    {
+      "ago": 88,
+      "text": "INFO GET /api/projects 200 42 ms"
+    },
+    {
+      "ago": 82,
+      "text": "INFO POST /api/tasks 201 57 ms"
+    },
+    {
+      "ago": 79,
+      "text": "INFO GET /api/tasks/142 200 18 ms"
+    },
+    {
+      "ago": 77,
+      "text": "INFO GET /api/projects/7 200 21 ms"
+    },
+    {
+      "ago": 75,
+      "text": "WARN Slow query · project_tasks · 842 ms"
+    },
+    {
+      "ago": 74,
+      "text": "INFO GET /api/projects/7/tasks 200 851 ms"
+    },
+    {
+      "ago": 58,
+      "text": "INFO GET /api/projects/7 200 29 ms"
+    },
+    {
+      "ago": 53,
+      "text": "INFO GET /health 200 2 ms"
+    },
+    {
+      "ago": 49,
+      "text": "INFO POST /api/tasks/142/notes 201 36 ms"
+    },
+    {
+      "ago": 37,
+      "text": "INFO GET /api/projects/7/tasks 200 48 ms"
+    },
+    {
+      "ago": 33,
+      "text": "INFO GET /api/users/me 200 12 ms"
+    },
+    {
+      "ago": 24,
+      "text": "INFO GET /health 200 3 ms"
+    },
+    {
+      "ago": 16,
+      "text": "INFO GET /api/projects 200 24 ms"
+    },
+    {
+      "ago": 12,
+      "text": "INFO GET /api/tasks/142 200 15 ms"
+    },
+    {
+      "ago": 4,
+      "text": "INFO GET /api/projects/7/tasks 200 41 ms"
+    },
+    {
+      "ago": 0,
+      "text": "INFO GET /health 200 2 ms"
+    }
+  ]
+}

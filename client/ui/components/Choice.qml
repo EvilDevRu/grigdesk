@@ -58,7 +58,7 @@ ComboBox {
         id: entry
         required property int index
         required property var modelData
-        width: box.width - box.popup.padding * 2
+        width: box.popup.availableWidth
         height: box.height
         contentItem: Caption {
             text: entry.modelData.label

@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "feedReader.h"
 #include "terminal/terminalView.h"
 #include "editor/sourceDocument.h"
 #include "editor/diffLines.h"
@@ -271,13 +272,17 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "sandboxOverview", "sandboxPipeline", "sandboxWatch", "sandboxWrite",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite", "boardTimers",
                              "boardDetail", "boardExtra", "boardGroups", "dbWrite", "dbWatch", "dbQuery",
-                             "sshList", "sshAction",
+                             "sshList", "sshAction", "dockerWrite", "dockerInspect", "dockerUsage",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit", "editorDiff",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
                              "editorAction", "editorAnnotate", "editorPalette",
                              "editorMarks", "editorTurn"}) {
         readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
     }
+    for (const auto *name : {"dockerLogs", "dockerStats"}) {
+        readers.insert(name, QVariant::fromValue(new FeedReader(port, &engine)));
+    }
+
     // Сервер определяет видимость плагинов. Только локальный реестр Go
     // может назначить разделу собственное представление из ресурсов Qt.
     char *raw = GrigdeskSections();

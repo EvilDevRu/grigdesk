@@ -19,6 +19,16 @@ QtObject {
     readonly property int formField: 196
     readonly property int narrowField: 139
     readonly property int choiceWidth: 188
+    readonly property int dockerMenu: 244
+    readonly property int dockerFilter: 166
+    readonly property int dockerPorts: 128
+    readonly property int dockerChart: 122 + step * 6
+    readonly property int dockerCompactChart: 90
+    readonly property int dockerLogTime: 76
+    readonly property int dockerLogLevel: 50
+    readonly property int dockerLogLine: touch ? 34 : 25 + step * 2
+    readonly property int dockerChartTop: 36
+    readonly property int dockerChartSmallTop: 46
     readonly property int sshDirectory: 316
     readonly property int sandboxList: 400
     readonly property int sandboxMinList: 318

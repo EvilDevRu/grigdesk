@@ -17,14 +17,42 @@ Check the selected environment: actions affect a real daemon.
 5. Refresh after the operation and use the daemon's stated reason if it fails.
 
 Compose-group actions affect the entire project even if filters hide some rows.
-Search matches name, image, project and ports; include stopped containers using its checkbox.
+Search matches names, images, projects and ports. In the web interface, use the checkbox to include stopped containers.
 Container terminals depend on exec permission settings.
 Volume removal and clearing all unused images may be separately prohibited.
+
+## Docker in GrigDesk Qt
+
+On Linux and Android, the panel controls Docker on the computer selected in GrigDesk.
+Check its name in the header before taking action. When you start the Linux client
+with `--demo`, changes affect only the in-memory example.
+
+1. In Containers, search by name, service, image or port. Use the state filter next to the search field.
+   Click a project to collapse it. The project’s “…” menu applies to the whole Compose group.
+   Review the full list before confirming. Restarting a project can start stopped containers too.
+2. Select a container row. A wide panel shows details on the right. In a narrow panel,
+   use Back to return to the filtered list. Details include ports, networks and mounts.
+   With a local connection on Linux, click a published TCP port to open its HTTP
+   address if it is available on 127.0.0.1. For a paired computer, demo mode and
+   other ports, the button copies the port number.
+3. In Logs, select a timestamped line to mark the nearest sample on the CPU and memory charts.
+   The client keeps the last two minutes of observations. If the line is too old or no sample
+   matches, the panel says so. Pause the display to search or copy a fixed set of log entries.
+   New lines continue to arrive in the buffer.
+4. Select Terminal to start a shell in a running container. Ctrl+Shift+V previews a command
+   before pasting. Press Enter separately to run it. Leaving the tab ends the connection.
+   Reopening it starts a new shell.
+5. To remove an image, volume or network, open its details. In Cleanup, select the categories
+   to remove and review the confirmation. Cleanup affects the entire daemon.
+   The report shows each result, including failures.
+
+When the connection returns, the panel refreshes the list. Check the container
+state before retrying an action. Reopen the terminal if needed.
 
 ## Result
 
 The panel shows actual Docker state. Space measurements come from the daemon and differ by resource type.
-Loading placeholders preserve row spacing, including narrow layouts.
+In the web interface, loading placeholders preserve row spacing, including narrow layouts.
 
 ## Limits and recovery
 

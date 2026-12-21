@@ -134,11 +134,31 @@ func GrigdeskResize(handle C.uintptr_t, cols, rows C.int) C.int {
 	return 0
 }
 
+// Подписка передаёт типизированные пакеты, не байты терминала.
+// Дескриптор остаётся во владении Qt до завершения ожидающего чтения.
+//
+//export GrigdeskSubscribe
+func GrigdeskSubscribe(port C.int, request *C.char) C.uintptr_t {
+	feed := application.Subscribe(int(port), []byte(C.GoString(request)))
+	if feed == nil {
+		return 0
+	}
+	return C.uintptr_t(cgo.NewHandle(feed))
+}
+
+// Каждый вызов читает один пакет. Память результата освобождает мост.
+//
+//export GrigdeskNext
+func GrigdeskNext(handle C.uintptr_t) *C.char {
+	feed := cgo.Handle(handle).Value().(*application.Feed)
+	return C.CString(string(feed.Next()))
+}
+
 // Остановка прерывает текущее чтение, сохраняя дескриптор до его возврата.
 //
 //export GrigdeskDetach
 func GrigdeskDetach(handle C.uintptr_t) {
-	cgo.Handle(handle).Value().(*application.Channel).Stop()
+	cgo.Handle(handle).Value().(interface{ Stop() }).Stop()
 }
 
 // Владелец освобождает дескриптор после завершения последнего обращения.

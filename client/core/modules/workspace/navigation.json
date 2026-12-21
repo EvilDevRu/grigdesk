@@ -144,22 +144,5 @@
       "title": "Индекс для каталога",
       "project": "North"
     }
-  ],
-  "docker": [
-    {
-      "name": "atlas-api",
-      "image": "atlas:dev",
-      "state": "running"
-    },
-    {
-      "name": "atlas-postgres",
-      "image": "postgres:17",
-      "state": "running"
-    },
-    {
-      "name": "north-web",
-      "image": "north:stable",
-      "state": "exited"
-    }
   ]
 }

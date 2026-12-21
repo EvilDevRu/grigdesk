@@ -75,7 +75,7 @@ func TestPanelReads(t *testing.T) {
 	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
 		switch path {
 		case "/api/plugins":
-			io.WriteString(w, `{"plugins":[]}`)
+			io.WriteString(w, `{"plugins":[{"id":"docker","enabled":true,"system":true}]}`)
 		case "/api/tracker/atlas/dashboard":
 			io.WriteString(w, `{"trackerId":"atlas","generation":0,"tasks":[{"id":"12","title":"A","status":2}]}`)
 		case "/api/inbox":
@@ -85,7 +85,8 @@ func TestPanelReads(t *testing.T) {
 		case "/api/db/profiles":
 			io.WriteString(w, `{"profiles":[{"label":"D","password":"private","engine":"mysql"}]}`)
 		case "/api/docker/overview":
-			io.WriteString(w, `{"containers":[{"name":"F","image":"image","command":"private"}]}`)
+			io.WriteString(w, `{"containers":[{"id":"abc123abc123","name":"F","image":"image",
+                "state":"running","command":"private"}],"images":[],"volumes":[],"networks":[]}`)
 		case "/api/sandboxes":
 			io.WriteString(w, `{"sandboxes":[{"task":"12","profile":"project","repos":["private"]}]}`)
 		case "/api/routes/project/revisions":
@@ -108,8 +109,12 @@ func TestPanelReads(t *testing.T) {
 		t.Fatal(string(db))
 	}
 
+	docker := Read(Begin(), port, []byte(`{"module":"docker","kind":"list"}`))
+	if !strings.Contains(string(docker), `"name":"F"`) || strings.Contains(string(docker), "private") {
+		t.Fatal(string(docker))
+	}
 	checks := map[string]string{
-		"board": "A", "inbox": "C", "docker": "F",
+		"board": "A", "inbox": "C",
 		"sandboxes": "12", "routes": "review",
 	}
 	for id, title := range checks {
@@ -144,6 +149,7 @@ func TestPanelReads(t *testing.T) {
 		`{"module":"panel","kind":"list","filter":"routes","project":"../profiles"}`,
 		`{"module":"panel","kind":"list","filter":"board"}`,
 		`{"module":"panel","kind":"list","filter":"db"}`,
+		`{"module":"panel","kind":"list","filter":"docker"}`,
 		`{"module":"panel","kind":"list","filter":"ssh"}`,
 		`{"module":"ssh","kind":"open","password":"ignored"}`,
 		`{"module":"sandboxes","kind":"send"}`,
