@@ -26,8 +26,7 @@ type panelItem struct {
 }
 
 var panelFeeds = map[string]struct{ path, key string }{
-	"inbox":  {"/api/inbox", "items"},
-	"docker": {"/api/docker/overview", "containers"},
+	"inbox": {"/api/inbox", "items"},
 }
 
 type panelEntry map[string]any
@@ -53,13 +52,11 @@ func (v panelEntry) item(id string) panelItem {
 		channel, _ := v["channel"].(map[string]any)
 		title := cmp.Or(v.text("title"), panelEntry(source).text("title"), panelEntry(channel).text("label"))
 		return panelItem{title, info(v.text("project"), v.text("status"))}
-	case "docker":
-		return panelItem{v.text("name"), info(v.text("image"), v.text("state"))}
 	}
 	return panelItem{}
 }
 
-// Обе панели читаются только после выбора. Имя из каталога никогда не используется
+// Данные читаются только после выбора. Имя из каталога никогда не используется
 // как URL. Неизвестный модуль открывает свою карточку в интерфейсе, без запроса.
 func Panel(ctx context.Context, port int, q Query) api.Page[[]panelItem] {
 	if q.Kind != "list" {

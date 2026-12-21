@@ -7,6 +7,11 @@ QtObject {
     readonly property int split: 740
     readonly property int sandboxSplit: 860
     readonly property int sandboxDetails: 520
+    readonly property int dockerSplit: 1050
+    readonly property int dockerColumns: 590
+    readonly property int dockerTabs: 740
+    readonly property int dockerStatus: 985
+    readonly property int dockerSlim: 440
     readonly property int sshSplit: 820
     readonly property int dock: 1020
     readonly property int boardWide: 1120

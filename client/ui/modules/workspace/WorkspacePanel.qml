@@ -5,7 +5,7 @@ import "../../components"
 PanelList {
     id: workspace
     readonly property var catalog: host.context.catalog
-    readonly property bool remote: ["inbox", "docker", "shelf", "routes"].includes(page)
+    readonly property bool remote: ["inbox", "shelf", "routes"].includes(page)
     readonly property bool fromCatalog: ["pipeline", "projects"].includes(page)
     readonly property bool fromChat: page === "terminal"
     readonly property bool card: !remote && !fromCatalog && !fromChat

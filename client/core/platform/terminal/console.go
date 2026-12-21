@@ -1,4 +1,4 @@
-package ssh
+package terminal
 
 import (
 	"io"
@@ -9,19 +9,19 @@ import (
 
 // Демо имитирует лишь вывод нескольких команд. Пользовательская строка
 // никогда не передаётся оболочке, процессу или сетевому клиенту.
-type console struct {
+type Console struct {
 	sync.Mutex
-	profile Profile
-	prompt  string
-	input   []rune
-	output  []byte
-	start   int
-	wake    chan struct{}
-	closed  bool
+	user, host, label string
+	prompt            string
+	input             []rune
+	output            []byte
+	start             int
+	wake              chan struct{}
+	closed            bool
 }
 
 type viewer struct {
-	*console
+	*Console
 	exit   func()
 	offset int
 	stop   chan struct{}
@@ -29,39 +29,44 @@ type viewer struct {
 
 // При первом входе показываем короткий пример вывода и приглашение.
 // Маркеры цвета проходят тот же разбор, что и данные настоящего терминала.
-func newConsole(p Profile) *console {
-	prompt := "\x1b[1;36m" + p.User + "@" + strings.Split(p.Host, ".")[0] + "\x1b[0m \x1b[34m~\x1b[0m $ "
+func NewConsole(user, host, label string) *Console {
+	prompt := "\x1b[1;36m" + user + "@" + strings.Split(host, ".")[0] + "\x1b[0m \x1b[34m~\x1b[0m $ "
 	welcome := "\x1b[90mGrigDesk · demo · help\x1b[0m\r\n\r\n" + prompt
 	welcome += "uptime\r\n 09:42:18  up 12 days,  1 user\r\n load: 0.21, 0.16, 0.11\r\n\r\n"
-	welcome += prompt + "status\r\n\x1b[32m●\x1b[0m " + p.Label + "  \x1b[32mactive\x1b[0m\r\n"
+	welcome += prompt + "status\r\n\x1b[32m●\x1b[0m " + label + "  \x1b[32mactive\x1b[0m\r\n"
 	welcome += "  PID     2184\r\n  Memory  124 MB\r\n  Uptime  3h 16m\r\n\r\n" + prompt
-	return &console{profile: p, prompt: prompt, output: []byte(welcome), wake: make(chan struct{})}
-}
-
-// Каждый зритель читает свой участок общего журнала. Переключение панелей
-// не закрывает консоль и не сбрасывает строку на сервере примера.
-func (e *example) attach(id string) stream {
-	e.Lock()
-	defer e.Unlock()
-	c := e.shells[id]
-	if c == nil {
-		return nil
+	return &Console{
+		user:   user,
+		host:   host,
+		label:  label,
+		prompt: prompt,
+		output: []byte(welcome),
+		wake:   make(chan struct{}),
 	}
-	return &viewer{console: c, stop: make(chan struct{}), exit: func() {
-		e.Lock()
-		defer e.Unlock()
-		e.close(id, "")
-	}}
 }
 
-func (c *console) finish() {
+// Для каждого присоединения свой указатель в журнале. Выход из оболочки
+// обрабатывает владелец, который управляет списком своих сеансов.
+func (c *Console) Attach(exit func()) Stream {
+	return &viewer{
+		Console: c,
+		stop:    make(chan struct{}),
+		exit:    exit,
+	}
+}
+
+// Завершение консоли будит всех читателей. В отличие от отключения
+// одного окна, следующие попытки чтения этой консоли получат EOF.
+func (c *Console) Finish() {
 	c.Lock()
 	defer c.Unlock()
-	c.closed = true
-	close(c.wake)
+	if !c.closed {
+		c.closed = true
+		close(c.wake)
+	}
 }
 
-func (v *viewer) interrupt() {
+func (v *viewer) Interrupt() {
 	close(v.stop)
 }
 
@@ -92,7 +97,7 @@ func (v *viewer) Read(buf []byte) (int, error) {
 
 // Ввод в примере ограничен одной строкой. Команда exit завершает сессию
 // после освобождения блокировки, как выход из реальной оболочки.
-func (v *viewer) send(f frame) error {
+func (v *viewer) Send(f Frame) error {
 	if f.Type == "resize" {
 		return nil
 	}
@@ -149,22 +154,22 @@ func (v *viewer) send(f frame) error {
 
 // Фиксированный набор ответов помогает проверить обмен текстом с чатом.
 // Для неизвестной команды выводим список примеров без запуска процессов.
-func (c *console) answer(cmd string) string {
+func (c *Console) answer(cmd string) string {
 	switch cmd {
 	case "":
 		return ""
 	case "clear":
 		return "\x1b[2J\x1b[H"
 	case "whoami":
-		return c.profile.User + "\r\n"
+		return c.user + "\r\n"
 	case "hostname":
-		return c.profile.Host + "\r\n"
+		return c.host + "\r\n"
 	case "pwd":
-		return "/home/" + c.profile.User + "\r\n"
+		return "/home/" + c.user + "\r\n"
 	case "uptime":
 		return "up 12 days, load 0.21\r\n"
 	case "status":
-		return "\x1b[32m●\x1b[0m " + c.profile.Label + "  active\r\n"
+		return "\x1b[32m●\x1b[0m " + c.label + "  active\r\n"
 	default:
 		return "demo: whoami, hostname, pwd,\r\nuptime, status, clear, exit\r\n"
 	}

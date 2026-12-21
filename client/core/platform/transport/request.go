@@ -157,7 +157,7 @@ func Exchange(
 
 	rawCode := opts.session && res.StatusCode >= 400 && res.StatusCode != 401 && res.StatusCode != 403
 	mappedCode := opts.ErrorCodes != nil &&
-		res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != 401
+		res.StatusCode >= 400 && (res.StatusCode < 500 || opts.MapServerErrors) && res.StatusCode != 401
 	if rawCode || mappedCode {
 		var failure struct{ Error string }
 		limit := int64(8 << 10)

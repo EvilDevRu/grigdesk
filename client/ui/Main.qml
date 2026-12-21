@@ -14,6 +14,7 @@ import "modules/sandboxes"
 import "modules/db"
 import "modules/browser"
 import "modules/ssh"
+import "modules/docker"
 
 ApplicationWindow {
     id: app
@@ -31,6 +32,7 @@ ApplicationWindow {
     readonly property alias boardWriter: taskWriter
     readonly property alias boardTimers: taskTimers
     readonly property alias sandboxes: stands
+    readonly property alias dockerWriter: containerWriter
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
     readonly property alias database: database
@@ -55,7 +57,8 @@ ApplicationWindow {
     readonly property var labels: catalogs[language]
     readonly property bool dialogOpen: preferences.visible || chatArea.editorDialog.visible
         || sectionMenu.visible || mainBar.usagePanel.visible || mainBar.resourcePopup.visible
-        || !!sectionHost.dialog || !!editor?.dialogOpen || !!mainBar.machineMenu?.visible
+        || !!sectionHost.dialog || !!dockHost.dialog || !!editor?.dialogOpen
+        || !!mainBar.machineMenu?.visible
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
     readonly property real maximumZoom: Math.max(1, Math.min(
         contentItem.width / Skin.limits.minimum, contentItem.height / Skin.limits.minimumHeight))
@@ -138,6 +141,24 @@ ApplicationWindow {
             }
         }
     }
+    DockerWriter {
+        id: containerWriter
+        registry: jobs
+        reader: app.readers.dockerWrite
+        label: app.labels.docker
+        description: app.labels.dockerWorking
+        symbol: "docker"
+        onActivate: {
+            if (navigator.tool !== "docker" && navigator.allRight.some(item => item.id === "docker")) {
+                navigator.choose({id: "docker", group: "dock"})
+            }
+        }
+        onFinished: reply => {
+            if (navigator.tool !== "docker" && containerWriter.problem) {
+                bus.problem(containerWriter.problem, false)
+            }
+        }
+    }
     BoardTimers {
         id: taskTimers
         reader: app.readers.boardTimers
@@ -175,6 +196,7 @@ ApplicationWindow {
         id: bus
         onConnectionChanged: {
             database.clear()
+            containerWriter.result = null
             stands.clear()
         }
         onProblem: (reason, saved) => {
@@ -343,7 +365,7 @@ ApplicationWindow {
             if (dialogOpen) {
                 const front = [
                     preferences, chatArea.editorDialog, sectionMenu, mainBar.usagePanel,
-                    mainBar.resourcePopup, sectionHost.dialog, mainBar.machineMenu
+                    mainBar.resourcePopup, dockHost.dialog, sectionHost.dialog, mainBar.machineMenu
                 ].find(p => p?.visible)
                 if (front && front === mainBar.machineMenu && !front.canClose) {
                     return

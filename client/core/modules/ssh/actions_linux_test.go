@@ -15,6 +15,7 @@ import (
 	"golang.org/x/net/websocket"
 
 	"grigdesk.local/tools/client/core/internal/testserver"
+	"grigdesk.local/tools/client/core/platform/terminal"
 )
 
 // Временный сервер повторяет обмен ключа окна и проверяет происхождение
@@ -133,7 +134,7 @@ func TestSessionProtocol(t *testing.T) {
 // Закрытие вида прерывает незавершённое чтение без удаления сессии.
 func TestTerminalStream(t *testing.T) {
 	const replay = "\x1b[32mпривет\x1b[0m\r\n"
-	messages := make(chan frame, 2)
+	messages := make(chan terminal.Frame, 2)
 	closed := make(chan struct{})
 	changed := make(chan struct{})
 	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +161,7 @@ func TestTerminalStream(t *testing.T) {
 				return
 			}
 			for {
-				var f frame
+				var f terminal.Frame
 				if err := websocket.JSON.Receive(socket, &f); err != nil {
 					return
 				}
@@ -186,7 +187,7 @@ func TestTerminalStream(t *testing.T) {
 		t.Fatal("Терминал потерял данные")
 	}
 
-	expect := []frame{{Type: "resize", Cols: 80, Rows: 24}, {Type: "in", Data: "pwd\r"}}
+	expect := []terminal.Frame{{Type: "resize", Cols: 80, Rows: 24}, {Type: "in", Data: "pwd\r"}}
 	for _, want := range expect {
 		select {
 		case got := <-messages:

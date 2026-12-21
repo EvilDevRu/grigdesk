@@ -250,10 +250,11 @@ on-screen keyboard is open.
 
 Open [Editor](qt-editor.md) on the left or press Ctrl+Shift+1 to work with files,
 Git and chat for a working tree. In the editor, Ctrl+Shift+F searches the project.
-The task shelf and Docker provide searchable lists with a copy action. Terminal
-collects shell snippets from loaded messages. When connected, [Agent browser](browser.md)
-lets you view and take over server tabs. Use the main GrigDesk app to run shell commands
-and plugins. Plugins without a native Qt panel show an information card.
+Search and copy items on the task shelf. Open [Docker](docker.md) with Ctrl+Shift+6.
+Pick a container to see its logs and CPU and memory charts. The project menu controls
+the whole Compose group. The Terminal tool collects shell snippets from loaded messages. When connected, [Agent browser](browser.md)
+lets you view and take over server tabs. For a live shell, open SSH or the Terminal tab
+of a running container. Plugins without a native Qt panel show an information card.
 
 Open **SSH** on the right (Ctrl+Shift+4). Open sessions appear first, followed by
 servers grouped by project. The current chat's project comes first. Choose a session

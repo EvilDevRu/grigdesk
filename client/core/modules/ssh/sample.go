@@ -5,6 +5,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"grigdesk.local/tools/client/core/platform/terminal"
 )
 
 // Пример живёт только в памяти автономного клиента. Профили, решения
@@ -14,7 +16,7 @@ type example struct {
 	Directory
 	serial  int
 	trusted map[string]bool
-	shells  map[string]*console
+	shells  map[string]*terminal.Console
 }
 
 var sample = newExample()
@@ -34,7 +36,7 @@ func newExample() *example {
 			Sessions: []Session{},
 		},
 		trusted: map[string]bool{"api.atlas.test:22": true, "jobs.atlas.test:22": true},
-		shells:  make(map[string]*console),
+		shells:  make(map[string]*terminal.Console),
 	}
 	e.open(e.Profiles[0])
 	e.open(e.Profiles[3])
@@ -67,7 +69,7 @@ func (e *example) nextID() string {
 func (e *example) open(p Profile) Reply {
 	s := Session{e.nextID(), p.ID, p.Target, new(bool), 1, time.Now().UTC()}
 	e.Sessions = append(e.Sessions, s)
-	e.shells[s.ID] = newConsole(p)
+	e.shells[s.ID] = terminal.NewConsole(p.User, p.Host, p.Label)
 	return Reply{Session: &s}
 }
 
@@ -78,7 +80,7 @@ func (e *example) close(id, connection string) {
 		if s.ID != id && s.Connection != connection {
 			return false
 		}
-		e.shells[s.ID].finish()
+		e.shells[s.ID].Finish()
 		delete(e.shells, s.ID)
 		return true
 	})
@@ -143,4 +145,20 @@ func (e *example) handle(q Query) Reply {
 		return Reply{}
 	}
 	return Reply{Error: "expired"}
+}
+
+// Каждый зритель читает свой участок общего журнала. Переключение панелей
+// не закрывает консоль и не сбрасывает строку на сервере примера.
+func (e *example) attach(id string) terminal.Stream {
+	e.Lock()
+	defer e.Unlock()
+	c := e.shells[id]
+	if c == nil {
+		return nil
+	}
+	return c.Attach(func() {
+		e.Lock()
+		defer e.Unlock()
+		e.close(id, "")
+	})
 }

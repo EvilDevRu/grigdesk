@@ -1570,9 +1570,10 @@ private slots:
         QTRY_VERIFY(!dock->isVisible());
         QTest::keyClick(window, Qt::Key_6, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_COMPARE(dock->property("page").toString(), "docker");
-        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 3);
+        // В каталоге Docker отдельные строки проектов и контейнеров.
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 15);
         item("dock-search")->setProperty("text", "postgres");
-        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 4);
         window->resize(900, 650);
         QTRY_VERIFY(!item("conversation")->isVisible());
         snapshot("tablet-dock");
