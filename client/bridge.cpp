@@ -1,5 +1,9 @@
 #include "bridge.h"
 #include "feedReader.h"
+#include "video/recordings.h"
+#ifdef QT_MULTIMEDIA_LIB
+#include "video/softwareVideo.h"
+#endif
 #include "terminal/terminalView.h"
 #include "editor/sourceDocument.h"
 #include "editor/diffLines.h"
@@ -32,6 +36,18 @@
  * C.CString, его можно освободить сразу после разбора независимо от жизни модели.
  */
 static QVariantMap readPage(quint64 request, int port, const QVariantMap &query) {
+    if (query.value("module") == "video" && query.value("kind") == "files") {
+        GrigdeskCancel(request);
+        return Recordings::inspect(query.value("urls").toList());
+    }
+    if (query.value("module") == "video" && query.value("kind") == "upload") {
+        return Recordings::upload(request, port, query);
+    }
+    if (query.value("module") == "video" && query.value("kind") == "export") {
+        GrigdeskCancel(request);
+        const auto url = query.value("url").toUrl();
+        return {{"saved", Recordings::saveText(url, query.value("text").toString())}};
+    }
     auto body = QJsonDocument::fromVariant(query).toJson(QJsonDocument::Compact);
     char *data = GrigdeskRead(request, port, body.data());
     auto page = QJsonDocument::fromJson(data).object().toVariantMap();
@@ -363,6 +379,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "inboxDetail", "inboxWatch", "channelWrite",
                              "projectsList", "projectDetail", "projectStatus", "projectCheck",
                              "projectLinks", "projectConfig", "projectWrite",
+                             "videoFiles", "videoJob", "videoPlan", "videoSettings",
+                             "videoFrame", "videoClip", "videoTarget", "videoWrite",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit", "editorDiff",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
                              "editorAction", "editorAnnotate", "editorPalette",
@@ -379,7 +397,16 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     const auto sections = QJsonDocument::fromJson(raw).array().toVariantList();
     free(raw);
 
+    // Урезанная поставка Qt сохраняет обработку встречи и работу с текстом.
+    // Сам проигрыватель подгружается только при наличии модуля в путях движка.
+#ifdef QT_MULTIMEDIA_LIB
+    static const auto frames = qmlRegisterType<SoftwareVideo>("GrigDesk.Video", 1, 0, "SoftwareVideo");
+    const bool multimedia = frames >= 0;
+#else
+    const bool multimedia = false;
+#endif
     QVariantMap options = {
+        {"multimedia", multimedia},
         {"sections", sections},
         {"readers", readers},
         {"microphone", QVariant::fromValue(microphone)},

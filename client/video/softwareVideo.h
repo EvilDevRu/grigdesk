@@ -1,0 +1,29 @@
+#pragma once
+
+#include <QQuickPaintedItem>
+#include <QVideoFrame>
+#include <QVideoSink>
+
+/**
+ * Программный рендерер Qt Quick не выводит текстуру VideoOutput. Забираем
+ * только последний кадр того же декодера и рисуем его штатными средствами Qt.
+ */
+class SoftwareVideo : public QQuickPaintedItem {
+    Q_OBJECT
+
+public:
+    explicit SoftwareVideo(QQuickItem *parent = nullptr) : QQuickPaintedItem(parent) {
+        connect(&sink, &QVideoSink::videoFrameChanged, this, [this]() { update(); });
+    }
+
+    Q_INVOKABLE QVideoSink *videoSink() {
+        return &sink;
+    }
+
+    void paint(QPainter *painter) override {
+        sink.videoFrame().paint(painter, boundingRect(), {});
+    }
+
+private:
+    QVideoSink sink;
+};

@@ -4,6 +4,7 @@ set(GRIGDESK_QT_BUILD 8)
 project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
+find_package(Qt6Multimedia 6.9 QUIET)
 option(GRIGDESK_KSYNTAX "Использовать установленный KF6 SyntaxHighlighting" ON)
 if(GRIGDESK_KSYNTAX)
     find_package(KF6SyntaxHighlighting QUIET)
@@ -49,10 +50,11 @@ add_custom_target(go_core DEPENDS "${core}")
 
 set(catalogs ../shared/i18n/assets/locales)
 file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS ui/*.qml)
-list(APPEND qml_files ui/theme/qmldir ui/services/qmldir)
+list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.jpg)
 
 add_library(client_bridge STATIC
     bridge.cpp bridge.h vault.cpp feedReader.cpp feedReader.h
+    video/recordings.cpp video/recordings.h
     ${terminal_sources}
     editor/sourceDocument.cpp editor/sourceDocument.h
     editor/diffLines.cpp editor/diffLines.h
@@ -62,6 +64,10 @@ set_target_properties(client_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_dependencies(client_bridge go_core)
 target_include_directories(client_bridge PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(client_bridge PUBLIC Qt6::Quick Qt6::Concurrent "${core}" grigdesk_vterm)
+if(TARGET Qt6::Multimedia)
+    target_sources(client_bridge PRIVATE video/softwareVideo.h)
+    target_link_libraries(client_bridge PRIVATE Qt6::Multimedia)
+endif()
 if(TARGET KF6::SyntaxHighlighting)
     target_link_libraries(client_bridge PRIVATE KF6::SyntaxHighlighting)
     target_compile_definitions(client_bridge PRIVATE GRIGDESK_KSYNTAX=1)
@@ -138,17 +144,22 @@ else()
         target_sources(qt_projects_test PRIVATE windowTest.h)
         target_link_libraries(qt_projects_test PRIVATE Qt6::Test)
         add_test(NAME projects COMMAND qt_projects_test)
+        add_client(qt_video_test videoTest.cpp)
+        target_sources(qt_video_test PRIVATE windowTest.h)
+        target_link_libraries(qt_video_test PRIVATE Qt6::Test Qt6::Network)
         add_test(NAME chats COMMAND qt_smoke)
         add_test(NAME docker COMMAND qt_docker_test)
         add_test(NAME editor COMMAND qt_editor_test)
+        add_test(NAME video COMMAND qt_video_test)
+        set_tests_properties(chats docker projects video PROPERTIES RESOURCE_LOCK test_home)
         add_test(NAME state COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/../tests/qt")
-        set_tests_properties(chats editor docker projects state PROPERTIES
+        set_tests_properties(chats editor docker projects video state PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
         # Даже при ошибке стенда клиент не должен обнаружить установку пользователя.
         set(fixture "${CMAKE_CURRENT_BINARY_DIR}/test-home")
         file(MAKE_DIRECTORY "${fixture}/runtime")
         file(CHMOD "${fixture}/runtime" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-        set_property(TEST chats docker projects APPEND PROPERTY ENVIRONMENT
+        set_property(TEST chats docker projects video APPEND PROPERTY ENVIRONMENT
             "HOME=${fixture}" "XDG_DATA_HOME=${fixture}/data" "XDG_CONFIG_HOME=${fixture}/config"
             "GRIGDESK_QT_TEST_ROOT=${fixture}" "XDG_RUNTIME_DIR=${fixture}/runtime"
             "GRIGDESK_WINDOW_KEY_PATH=${fixture}/runtime/key" "GRIGDESK_PORT=" "GRIGDESK_ENV_FILE=")

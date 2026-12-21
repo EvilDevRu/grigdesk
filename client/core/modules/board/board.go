@@ -26,17 +26,20 @@ type Query struct {
 	Group      string
 	Item       string
 	Value      bool
+	Meeting    *Meeting
 }
 
 type Capabilities struct {
-	Create    bool `json:"create"`
-	Projects  bool `json:"projects"`
-	Timer     bool `json:"timer"`
-	Complete  bool `json:"complete"`
-	Renew     bool `json:"renew"`
-	Review    bool `json:"review"`
-	Comments  bool `json:"comments"`
-	Checklist bool `json:"checklist"`
+	Create      bool `json:"create"`
+	Projects    bool `json:"projects"`
+	Users       bool `json:"users"`
+	Attachments bool `json:"attachments"`
+	Timer       bool `json:"timer"`
+	Complete    bool `json:"complete"`
+	Renew       bool `json:"renew"`
+	Review      bool `json:"review"`
+	Comments    bool `json:"comments"`
+	Checklist   bool `json:"checklist"`
 }
 
 type identity struct {
@@ -49,6 +52,8 @@ type Page struct {
 	Unavailable  []string      `json:"unavailable,omitempty"`
 	Error        string        `json:"error,omitempty"`
 	Rows         any           `json:"rows,omitempty"`
+	Groups       []Group       `json:"groups,omitempty"`
+	Users        []Group       `json:"users,omitempty"`
 	Default      string        `json:"default,omitempty"`
 	Source       string        `json:"source,omitempty"`
 	Capabilities *Capabilities `json:"capabilities,omitempty"`
@@ -91,8 +96,8 @@ func Timeout(q Query) time.Duration {
 	return 45 * time.Second
 }
 
-// Handle проверяет адрес до обращения к сети. Только загрузка снимка может
-// начаться без полного источника. Номер сам по себе не адресует карточку.
+// Handle проверяет адрес до обращения к сети. Снимок и параметры новой задачи
+// определяют источник, последующие команды обязаны передавать его полностью.
 func Handle(ctx context.Context, port int, q Query) Page {
 	switch q.Kind {
 	case "timers":
@@ -113,7 +118,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 			return Page{Error: "invalid"}
 		}
 		return watch(ctx, port)
-	case "list", "groups", "create":
+	case "list", "createOptions", "groups", "create":
 	case "detail", "comments", "analysis", "favorite", "shelf", "seen", "check", "comment",
 		"start", "pause", "stop", "complete", "renew", "approve", "disapprove", "analyze":
 		if !numberPattern.MatchString(q.ID) {
@@ -125,7 +130,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 	if !q.validInput() || !validDriver(q.Driver) || q.Generation == nil || *q.Generation < 0 {
 		return Page{Error: "invalid"}
 	}
-	if q.Kind != "list" && !validSource(q.Driver, q.Source) {
+	if q.Kind != "list" && q.Kind != "createOptions" && !validSource(q.Driver, q.Source) {
 		return Page{Error: "invalid"}
 	}
 	if port == 0 {
@@ -134,12 +139,15 @@ func Handle(ctx context.Context, port int, q Query) Page {
 	if q.Kind == "list" {
 		return dashboard(ctx, port, q)
 	}
+	if q.Kind == "createOptions" {
+		return createOptions(ctx, port, q)
+	}
 
 	caps, failure := confirm(ctx, port, q)
 	if failure != "" {
 		return Page{Error: failure}
 	}
-	if !caps.permits(q.Kind) || q.Kind == "create" && q.Group != "" && !caps.Projects {
+	if !caps.permits(q.Kind) || !q.canAssign(caps) {
 		return Page{Error: "boardUnsupported"}
 	}
 	switch q.Kind {
@@ -179,15 +187,29 @@ func (c Capabilities) permits(kind string) bool {
 // Перед записью и чтением карточки заново проверяем владельца.
 // Изменение основной доски не перенаправляет запрос к соседнему драйверу.
 func confirm(ctx context.Context, port int, q Query) (Capabilities, string) {
-	var current identity
-	failure := readJSON(ctx, port, q.prefix()+"/context", transport.Options{}, &current)
+	current, failure := loadIdentity(ctx, port, q)
 	if failure != "" {
 		return Capabilities{}, failure
 	}
-	if current.Source != q.Source || current.Generation == nil || *current.Generation != *q.Generation {
+	if current.Source != q.Source {
 		return Capabilities{}, "expired"
 	}
 	return current.Capabilities, ""
+}
+
+// Контекст не требует загрузки всех карточек. Справочники и отправка задачи
+// обязаны относиться к тому же поколению, которое выбрали в каталоге.
+func loadIdentity(ctx context.Context, port int, q Query) (identity, string) {
+	var current identity
+	failure := readJSON(ctx, port, q.prefix()+"/context", transport.Options{}, &current)
+	if failure != "" {
+		return identity{}, failure
+	}
+	if !validSource(q.Driver, current.Source) || current.Generation == nil ||
+		*current.Generation != *q.Generation {
+		return identity{}, "expired"
+	}
+	return current, ""
 }
 
 // Ответы не содержат транспорта, реквизитов и неконтролируемого тела ошибки.

@@ -105,6 +105,20 @@ QtObject {
     readonly property int taskFooter: 38 + step * 4
     readonly property int taskEditor: 112
 
+    readonly property int meetingWidth: 1032
+    readonly property int videoStep: 22 + step * 2
+    readonly property int videoTimeline: touch ? 44 : 39
+    readonly property int videoPoster: 68
+    readonly property int videoDrop: 186 + step * 8
+    readonly property int videoTime: 58
+    readonly property int videoDraft: touch ? 52 : 46 + step * 4
+    readonly property int videoDrafts: 320
+    readonly property int videoEvidence: 410
+    readonly property int videoText: 148
+    readonly property int videoHint: 108
+    readonly property int videoStepArrow: 36
+    readonly property int videoVolume: 88
+
     readonly property int icon: 18
     readonly property int iconButton: 17
     readonly property int iconSmall: 16

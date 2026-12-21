@@ -69,7 +69,14 @@ func destination(ctx context.Context, port int) (endpoint, string) {
 // запрещены также для потока событий, отправка записи не повторяется.
 func (e endpoint) send(ctx context.Context, method, path string,
 	body []byte, opts Options) (*http.Response, string) {
-	req, err := http.NewRequestWithContext(ctx, method, e.origin+path, bytes.NewReader(body))
+	return e.sendReader(ctx, method, path, bytes.NewReader(body), opts)
+}
+
+// Потоковая загрузка пользуется теми же правилами авторизации и отмены, что JSON.
+// Тело записи не буферизуем и не перематываем для повторной отправки.
+func (e endpoint) sendReader(ctx context.Context, method, path string,
+	body io.Reader, opts Options) (*http.Response, string) {
+	req, err := http.NewRequestWithContext(ctx, method, e.origin+path, body)
 	if err != nil || !strings.HasPrefix(path, "/api/") {
 		return nil, "invalid"
 	}
@@ -139,6 +146,14 @@ func SessionRequest(ctx context.Context, port int, method, path string,
 func Exchange(
 	ctx context.Context, port int, method, path string, body []byte, opts Options,
 ) ([]byte, string) {
+	return ExchangeReader(ctx, port, method, path, bytes.NewReader(body), opts)
+}
+
+// ExchangeReader позволяет отправить большой файл с диска в один проход.
+// Ограничение на распакованный ответ действует независимо от размера тела запроса.
+func ExchangeReader(
+	ctx context.Context, port int, method, path string, body io.Reader, opts Options,
+) ([]byte, string) {
 	e, failure := destination(ctx, port)
 	if failure == "refused" {
 		return nil, "offline"
@@ -146,7 +161,7 @@ func Exchange(
 	if failure != "" {
 		return nil, failure
 	}
-	res, failure := e.send(ctx, method, path, body, opts)
+	res, failure := e.sendReader(ctx, method, path, body, opts)
 	if failure != "" {
 		return nil, failure
 	}
