@@ -36,10 +36,26 @@ QtObject {
     }
 
     /**
+     * Сохранённые права относятся только к точно совпавшей модели.
+     * Режимы с обязательным явным выбором не наследуются ни при каких условиях.
+     */
+    function useDefaults(preferred, preferences) {
+        if (preferred.modes?.some(m => !m.requiresExplicitSelection && m.id === preferences.preferredMode)) {
+            mode = preferences.preferredMode
+        }
+        if (preferred.efforts?.includes(preferences.preferredEffort)) {
+            effort = preferences.preferredEffort
+        }
+        if (preferred.chatSpeedModes?.includes(preferences.preferredSpeed)) {
+            speed = preferences.preferredSpeed
+        }
+    }
+
+    /**
      * Для нового чата учитывается текущий фильтр. Выбор папки существующего чата
      * живёт отдельно от прав, чтобы не выполнять два перехода одним нажатием.
      */
-    function prepare(kind, source, projectFilter, preferredKey) {
+    function prepare(kind, source, projectFilter, preferredKey, preferences = {}) {
         section = kind
         project = creating ? (source?.project ?? projectFilter) : chat.workdir?.projectId || ""
         repo = creating ? (source?.repo || "") : chat.workdir?.repoKey || ""
@@ -47,8 +63,12 @@ QtObject {
         editorText = creating ? source?.draft || "" : ""
         task = creating ? (source?.task || "") : String(chat.taskId || "")
         if (creating) {
-            const preferred = catalog.modelByKey(preferredKey)
-            choose(catalog.key(preferred || catalog.models[0]))
+            const visible = catalog.choices.find(option => option.id === preferredKey)
+            const preferred = visible ? catalog.modelByKey(preferredKey) : null
+            choose(visible?.id || catalog.choices[0]?.id || "")
+            if (preferred) {
+                useDefaults(preferred, preferences)
+            }
         } else {
             modelKey = catalog.key(chat.modelRef)
             speed = chat.speed || ""

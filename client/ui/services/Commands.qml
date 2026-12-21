@@ -4,16 +4,25 @@ import QtQuick
 QtObject {
     readonly property var back: ["Alt+Left", "Back"]
     readonly property string cancelKey: "Esc"
-    readonly property string focusMode: "Ctrl+Shift+F"
-    readonly property string settings: "Ctrl+,"
-    readonly property string newChat: "Ctrl+N"
+    property var bindings: ({})
+    readonly property var alternatives: ({
+        keyNew: ["Ctrl+N", "Ctrl+Shift+N"],
+        keySettings: ["Ctrl+,", "Alt+,"],
+        keyFocus: ["Ctrl+Shift+F", "Alt+F"],
+        keySave: ["Ctrl+S", "Alt+S"],
+        keyFile: ["Ctrl+P", "Ctrl+E"],
+        keyProject: ["Ctrl+Shift+F", "Ctrl+Alt+F"]
+    })
+    readonly property string focusMode: shortcut("keyFocus")
+    readonly property string settings: shortcut("keySettings")
+    readonly property string newChat: shortcut("keyNew")
     readonly property var find: [StandardKey.Find]
-    readonly property string saveFile: "Ctrl+S"
-    readonly property string quickFile: "Ctrl+P"
+    readonly property string saveFile: shortcut("keySave")
+    readonly property string quickFile: shortcut("keyFile")
     readonly property string replaceText: "Ctrl+H"
     readonly property string closeFile: "Ctrl+W"
     readonly property string goToLine: "Ctrl+G"
-    readonly property string projectSearch: "Ctrl+Shift+F"
+    readonly property string projectSearch: shortcut("keyProject")
     readonly property string definition: "F12"
     readonly property string usages: "Shift+F12"
     readonly property string nextChange: "F7"
@@ -38,6 +47,10 @@ QtObject {
     readonly property var entries: [
         "newChat", "find", "settings", "newLine", "send", "navKeys", "focusMode"
     ]
+
+    function shortcut(key) {
+        return alternatives[key][bindings[key]] || alternatives[key][0]
+    }
 
     function tool(id) {
         const index = tools.indexOf(id)

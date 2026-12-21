@@ -6,7 +6,64 @@ Settings opens above the current screen and keeps drafts until application.
 
 Check the selected machine: server configuration and device preferences have different scopes.
 
-## What to do
+## Settings in GrigDesk Qt
+
+Select the gear or press Ctrl+comma. Use Ctrl+F to find a section, tab or individual
+setting. On a phone, use the magnifying glass to search and the top arrow to open the
+section list. When tabs do not fit, pick a tab from the drop-down list.
+Search uses labels and descriptions. Results exclude field values, access profiles and pairing strings.
+
+**Device.** Under Appearance, preview a theme, accent, density and scale throughout the
+window. The language changes when you apply your preferences. Under Chats, pick a model
+and its options for new conversations. Existing conversations keep their own settings.
+Modes that require explicit selection are never inherited. Under Editor, set
+wrapping and indentation. Enable saving on focus loss and trimming trailing whitespace
+independently. Use Shortcuts to change the key combination for opening settings.
+
+Under Notifications, select events and send a test notification. When the window is
+inactive, the running client can report completion of the turn it is tracking or a
+database access request. Notifications omit message text. Quiet hours use device time.
+Matching start and end hours mute notifications all day.
+
+**Server.** Check the computer name in the header. Changes affect its connected devices.
+Demo mode does not connect accounts or install software.
+
+- Under Connections → Direct access on the server computer, pick a network and port, then apply
+  the changes. Under Devices, select Pair a device, name it, check the address and select
+  Create pairing string. Copy the single-use string to the other device. You can also
+  revoke another device’s access here.
+- Under Agents → Access, choose an agent and select Add profile. Follow the sign-in steps.
+  Select Activate to use the new profile. On the Installation tab, read the command
+  and warnings before approving.
+- Under Automation, configure pipeline start, context compaction and the arbiter.
+  Under Speech and meetings, choose a dictation language and recognition models.
+- Under Integrations, connect GitHub and Telegram. For GitHub, enter the owner and
+  repository. Each name starts with an ASCII letter or digit and can contain ASCII
+  letters, digits, hyphens, periods and underscores. In Trackers, select Configure next to
+  the driver, test the connection and save the credentials. Use the main Apply button
+  to enable a board and choose the default board.
+- Under Plugins, pick a module to change its settings. To install a package, choose a
+  catalog entry or Install from Git. Check the source and version, then select Prepare.
+  Review the commit, the version being replaced and any warnings. Install only from
+  a trusted source or cancel the installation. Return to Plugins when installation
+  finishes to update the list and menu. You can also refresh them from Plugins.
+- System provides autostart, VPN, response compression, a server version check,
+  session status and logging level. Checking the version does not install an update.
+
+**Review and cancel.** Dots in the menu mark edited sections. Select the count at the
+bottom to compare old and new values. Select a row to return to the setting or use its
+undo arrow to revert the change. Undoing the arbiter model also restores its previous
+effort. For secret fields, review shows that the value changed. Select Apply to save.
+If someone changed a value on the server, compare the values and select Keep my change or undo the row. When a
+request fails, accepted changes remain on the server. Retrying sends only pending changes.
+
+Cancel discards the draft. Closing Settings with unsaved changes prompts you to discard them.
+On desktop, the system close button dismisses a nested dialog first. If you have a draft,
+confirm discarding it to close the application. If a message says the client is busy, wait for the operation.
+Separately confirmed actions on profiles, devices, connections and packages take effect
+immediately. Discarding the draft leaves these actions in effect.
+
+## Settings in the web interface
 
 1. Open settings with the gear icon in the top bar or through the application menu.
 2. Find a page using search or the section tree. Choose an executor's own card for its settings.

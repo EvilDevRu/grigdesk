@@ -19,6 +19,7 @@ QtObject {
         studio3d: "cube"
     })
     property string section: "chats"
+    property string restore: ""
     property string tool: ""
     property bool expanded: false
     property bool detached: false
@@ -101,6 +102,13 @@ QtObject {
             nav.error = page.error || ""
             if (!nav.error) {
                 nav.plugins = Array.from(page.rows)
+                // Только начальное чтение меню может вернуть раздел прошлого
+                // запуска. Уже выбранный человеком раздел всегда имеет приоритет.
+                if (nav.restore && nav.section === "chats"
+                        && nav.left.concat(nav.tools).some(item => item.id === nav.restore)) {
+                    nav.section = nav.restore
+                }
+                nav.restore = ""
                 if (!nav.activeTool) {
                     nav.closeTool()
                 }

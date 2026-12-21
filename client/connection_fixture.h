@@ -8,6 +8,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
+#include <functional>
 
 /**
  * Синтетическая установка живёт в отдельном HOME из CTest. Сценарий
@@ -27,8 +28,20 @@ class ConnectionFixture final {
      */
     void answer(QTcpSocket *socket) {
         const auto request = socket->peek(16384);
-        if (!request.contains("\r\n\r\n")) {
+        const auto boundary = request.indexOf("\r\n\r\n");
+        if (boundary < 0) {
             return;
+        }
+
+        // Тело POST и PUT может прийти после заголовков. Обработчик формы
+        // должен видеть только полный запрос, даже при двух readyRead.
+        const auto header = request.left(boundary).toLower();
+        const auto length = header.indexOf("\r\ncontent-length:");
+        if (length >= 0) {
+            const auto digits = header.sliced(length + 17).split('\r').first().trimmed();
+            if (request.size() - boundary - 4 < digits.toInt()) {
+                return;
+            }
         }
         socket->readAll();
         const auto path = request.split(' ').value(1).split('?').first();
@@ -49,6 +62,13 @@ class ConnectionFixture final {
         } else {
             QVERIFY(authenticated && !lower.contains("x-grigdesk-window-key:"));
             body = page(path);
+            if (route) {
+                const auto json = QJsonDocument::fromJson(request.mid(boundary + 4)).object();
+                const auto reply = route(request.split(' ').first(), path, json);
+                if (!reply.isEmpty()) {
+                    body = reply;
+                }
+            }
             QVERIFY2(!body.isEmpty(), path.constData());
         }
         socket->write(headers + "Content-Type: application/json\r\nContent-Length: "
@@ -109,6 +129,7 @@ class ConnectionFixture final {
 
 public:
     quint16 port = 0;
+    std::function<QByteArray(QByteArray, QByteArray, QJsonObject)> route;
 
     static bool isolated() {
         const auto test = qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT");

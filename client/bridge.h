@@ -31,6 +31,9 @@ class PageReader final : public QObject {
     Q_OBJECT
 
 public:
+    enum NotificationEvent { Answer, Decision, TestNotification };
+    Q_ENUM(NotificationEvent)
+
     explicit PageReader(int port, QObject *parent);
     ~PageReader() override;
     Q_INVOKABLE void fetch(const QVariantMap &query);
@@ -39,13 +42,17 @@ public:
     Q_INVOKABLE void usePort(int number);
     Q_INVOKABLE bool openWebLink(const QString &source);
     Q_INVOKABLE void previewPairing();
+    Q_INVOKABLE void notify(NotificationEvent event, const QString &language, bool sound);
+    Q_INVOKABLE void requestNotifications();
     Q_INVOKABLE void copy(const QString &source);
     Q_INVOKABLE QString markdown(const QString &source, int size);
 
 signals:
     void received(const QVariantMap &page);
+    void notificationTested(bool accepted);
 
 private:
+    void postNotification(const QString &message, bool sound, bool test);
     QFutureWatcher<QVariantMap> job;
     QVariantMap pending;
     quint64 request = 0;
@@ -55,6 +62,7 @@ private:
 };
 
 int deviceVault(const char *input, char *output, int capacity);
+const QVariantMap &clientCatalogs();
 
 void loadClient(QQmlApplicationEngine &engine, int port, const QString &language,
                 bool forceLanguage = false, bool demo = false);

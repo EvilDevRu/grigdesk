@@ -6,513 +6,405 @@ import "../../components"
 import "../../services"
 import "../../theme"
 import "../../shell"
+import "../../state"
 
 Sheet {
-    id: pane
+    id: preferencesPane
+
     required property var desk
     required property Navigation nav
+
+    readonly property alias book: index
+    readonly property alias session: edits
+    readonly property alias draft: edits.draft
+    readonly property alias actions: operations
     readonly property var labels: desk.labels
-    property var draft: desk.prefs
+    readonly property bool phone: width < Skin.limits.split
+    readonly property bool shortForm: height < Skin.limits.shortSheet
+    readonly property bool listing: phone && menu
+    readonly property bool searching: !!query.trim()
+    readonly property bool reviewing: review && !searching
+    readonly property bool editing: !listing && !searching && !reviewing
+    readonly property bool busy: edits.saving || actions.busy
+    readonly property var current: index.section(section)
+    readonly property bool server: index.server(section)
+    readonly property string machine: !desk.port ? labels.prefDemo : desk.port > 0
+        ? labels.prefLocal + "  ·  " + desk.port
+        : desk.machines?.title(desk.machines.current, labels) || labels.prefServer
+    readonly property int inset: phone ? Skin.space.panel : width < Skin.limits.dock
+        ? Skin.space.xxl : Skin.space.gutter
+    readonly property string title: searching ? labels.prefFind : reviewing ? labels.prefReview
+        : index.title(section)
+    readonly property var fields: index.rows.filter(row => row.section === section && row.tab === tab)
+
     property string section: "appearance"
-    readonly property var sections: [
-        "appearance", "messages", "sidebars", "agents", "about", "shortcuts", "uiKit"
-    ]
-    readonly property var icons: ["theme", "chat", "panel", "spark", "info", "keyboard", "showcase"]
-    readonly property var fields: ({
-        appearance: ["language", "theme", "dark", "light", "oled", "accent", "density", "scale"]
-            .concat(["customAccent", "rounding", "typeface", "weight", "motion"], Skin.options.corners)
-            .concat(Qt.platform.os === "linux" ? ["systemFrame"] : []),
-        uiKit: ["kitTitle", "kitActions", "kitStates", "kitProgress"],
-        messages: ["fontSize", "markdown", "time", "sendKey", "readingWidth", "preview", "modelInList"],
-        sidebars: ["leftSide", "rightSide", "projectRail"],
-        agents: ["model", "mode", "effort", "speed", "preferredModel"],
-        about: ["version", "technicalBuild"],
-        shortcuts: Commands.entries.concat(Commands.tools)
-    })
-    readonly property var matches: sections.filter(key => [key].concat(fields[key]).some(
-        item => labels[item].toLowerCase().includes(search.text.trim().toLowerCase())))
-    readonly property string current: matches.includes(section) ? section : matches[0] || ""
+    property int tab: 0
+    property string query: ""
+    property bool review: false
+    property bool menu: false
+    property string provider: ""
+    property string plugin: ""
+    property string target: ""
+    property string message: ""
+    property bool notifyEnabled: false
+    property bool closingWindow: false
 
-    readonly property bool validColor: !draft.customAccent || Skin.options.validAccent(draft.customAccent)
-    readonly property bool pagePicker: narrow || height <= Skin.limits.shortSheet
     objectName: "preferences"
-    targetWidth: 940
-    targetHeight: 808
+    targetWidth: Skin.sizes.settingsWidth
+    targetHeight: Skin.sizes.settingsHeight
+    padding: 0
+    closePolicy: Popup.NoAutoClose
 
-    /**
-     * Каждое открытие начинает новую сессию правки. Переходы между разделами
-     * сохраняют общий черновик, отмена сразу восстанавливает прежнее оформление.
-     */
-    function show(targetPage) {
-        section = targetPage
-        search.clear()
-        draft = Object.assign({}, desk.prefs)
+    // Общее окно получает только адрес страницы. Черновик и сетевые очереди
+    // не должны пережить смену сервера или повторный вход в настройки.
+    function show(key) {
+        if (visible) {
+            go(key)
+            return
+        }
+        notifyEnabled = !desk.prefs.notifications
+        edits.start()
+        provider = ""
+        plugin = ""
         open()
+        go(key)
     }
 
     /**
-     * Обновляем черновик целиком, чтобы все окна увидели одну версию.
-     * Выбор готового акцента одновременно снимает пользовательский цвет.
+     * Сброс адреса возвращает форму в начало. Поиск передаёт конкретную
+     * строку, которую следует показать после загрузки страницы и её данных.
+     */
+    function go(key, number = 0, field = "", entity = "") {
+        if (busy) {
+            message = labels.settingsBusy
+            return
+        }
+        if (key === "uiKit") {
+            key = "about"
+            number = 2
+        }
+        if (key === "agents" && entity) {
+            provider = entity
+        }
+        if (key === "plugins" && entity) {
+            plugin = entity
+        }
+        tab = 0
+        section = index.section(key)[0]
+        tab = number
+        menu = false
+        review = false
+        query = ""
+        target = field
+        message = ""
+        scroll.contentY = 0
+        form.forceActiveFocus()
+        Qt.callLater(locate)
+    }
+
+    // Вложенные формы и незавершённый ввод имеют приоритет над закрытием.
+    // Явная «Отмена» отбрасывает черновик, крестик и Escape предлагают выбор.
+    function back() {
+        if (busy) {
+            message = labels.settingsBusy
+            return
+        }
+        if (actions.dismiss()) {
+            return
+        }
+        if (searching) {
+            query = ""
+        } else if (reviewing || listing) {
+            review = false
+            menu = false
+        } else {
+            requestClose()
+        }
+    }
+
+    // Системный крестик сначала закрывает вложенный диалог. Повторный
+    // desk.close() после явного отказа от черновика проходит без второго вопроса.
+    function allowClose() {
+        if (closingWindow) {
+            return true
+        }
+        if (busy) {
+            message = labels.settingsBusy
+            if (actions.dialog?.visible) {
+                actions.error = "settingsBusy"
+            }
+            return false
+        }
+        if (actions.dismiss()) {
+            return false
+        }
+        if (!edits.dirty) {
+            return true
+        }
+        requestClose(true)
+        return false
+    }
+
+    // Обе команды закрытия используют одно подтверждение. Источник команды
+    // определяет, нужно ли после отказа от черновика закрыть главное окно.
+    function requestClose(closeWindow = false) {
+        if (busy) {
+            message = labels.settingsBusy
+            return
+        }
+        if (edits.dirty) {
+            actions.ask(labels.prefDiscard, labels.prefDiscardHint, labels.prefThrowAway, () => {
+                closingWindow = closeWindow
+                preferencesPane.close()
+                if (closeWindow) {
+                    desk.close()
+                }
+                closingWindow = false
+            })
+        } else {
+            close()
+        }
+    }
+
+    // Сверка доступна с любой страницы и возвращает к исходной вкладке.
+    // Её список не зависит от оставшегося поискового запроса.
+    function openReview() {
+        query = ""
+        target = ""
+        menu = false
+        review = !review
+        scroll.contentY = 0
+    }
+
+    // На телефоне поиск принадлежит отдельному меню. Фокус можно передать
+    // только после появления поля в новом расположении.
+    function findSettings() {
+        if (!busy && !actions.opened) {
+            menu = phone
+            review = false
+            Qt.callLater(sidebar.focusSearch)
+        }
+    }
+
+    /**
+     * Оформление применяется к живому окну. Остальные настройки устройства
+     * используются рабочими разделами только после подтверждения.
      */
     function change(key, value) {
-        const next = Object.assign({}, draft)
-        next[key] = value
         if (key === "tint") {
-            next.customAccent = ""
+            edits.put(index.field("customAccent"), "")
         }
-        draft = next
-    }
-
-    component Line: FormLine {
-        narrow: pane.narrow
-    }
-
-    component ToggleLine: Line {
-        id: row
-        required property string key
-        control: DeskToggle {
-            objectName: "pref-" + row.key
-            Layout.alignment: Qt.AlignRight
-            label: row.label
-            checked: !!pane.draft[row.key]
-            onClicked: pane.change(row.key, !pane.draft[row.key])
-        }
-    }
-
-    component StyleLine: Line {
-        id: row
-        required property string key
-        label: pane.labels[key]
-        control: StyleChoice {
-            objectName: "pref-" + row.key
-            key: row.key
-            draft: pane.draft
-            labels: pane.labels
-            onChange: (field, next) => pane.change(field, next)
-        }
-    }
-
-    component SettingChoice: Line {
-        id: row
-        required property string key
-        required property var choices
-        property var values: choices.map((v, i) => i)
-        control: Choice {
-            objectName: "pref-" + row.key
-            label: row.label
-            Layout.fillWidth: true
-            items: row.choices.map((v, i) => ({
-                id: String(i),
-                label: v
-            }))
-            value: String(row.values.indexOf(pane.draft[row.key]))
-            onPicked: id => pane.change(row.key, row.values[Number(id)])
-        }
-    }
-
-    component Hint: Caption {
-        Layout.fillWidth: true
-        color: Skin.colors.muted
-        wrapMode: Text.Wrap
-        elide: Text.ElideNone
-        lineHeight: Skin.text.reading
-    }
-
-    contentItem: ColumnLayout {
-        spacing: pane.narrow ? Skin.space.md : Skin.space.panel
-        RowLayout {
-            Layout.fillWidth: true
-            Caption {
-                Layout.fillWidth: true
-                text: pane.labels.settings
-                font.pixelSize: Skin.text.dialogTitle
-                font.weight: Skin.text.strong
-            }
-            DeskButton {
-                objectName: "cancelSettings"
-                flatStyle: true
-                description: pane.labels.cancel
-                symbol: "close"
-                onClicked: pane.close()
+        if (key === "preferred" && value !== draft.preferred) {
+            for (const name of ["preferredMode", "preferredEffort", "preferredSpeed"]) {
+                edits.put(index.field(name), "")
             }
         }
-        Search {
-            id: search
-            objectName: "settingsSearch"
-            Layout.fillWidth: true
-            clearLabel: pane.labels.clear
-            placeholderText: pane.labels.settingsFind
+        const invalid = key === "customAccent" && !!value && !Skin.options.validAccent(value)
+        edits.put(index.field(key), value, invalid)
+    }
+
+    // Сбрасываем локальные параметры всего раздела, сохраняя выбранный язык.
+    // Поля других разделов и серверные значения остаются в черновике.
+    function resetPage() {
+        for (const field of index.rows) {
+            if (field.section === section && field.resource === "device" && field.key !== "language") {
+                change(field.key, desk.profile.defaults[field.key])
+            }
         }
-        Choice {
-            objectName: "settingsSection"
-            visible: pane.pagePicker && !!pane.current
-            Layout.fillWidth: true
-            label: pane.labels.settings
-            items: pane.matches.map(key => ({id:key, label:pane.labels[key]}))
-            value: pane.current
-            onPicked: id => pane.section = id
+    }
+
+    // Поиск идёт только по визуальным потомкам формы. Невыбранные разделы
+    // выгружены, строка, полученная с сервера, не используется как QML-код.
+    function lookup(parent, name) {
+        if (parent.objectName === name) {
+            return parent
         }
-        RowLayout {
+        for (const child of parent.children) {
+            const found = lookup(child, name)
+            if (found) {
+                return found
+            }
+        }
+        return null
+    }
+
+    // После загрузки поля переводим на него фокус только один раз.
+    // Ответы остальных запросов не должны прерывать дальнейший ввод.
+    function locate() {
+        if (!target || !visible || !editing) {
+            return
+        }
+        const item = lookup(form, "pref-" + target)
+        if (item?.visible) {
+            target = ""
+            reveal(item)
+            item.forceActiveFocus(Qt.ShortcutFocusReason)
+        }
+    }
+
+    // После смены ширины Qt может ещё не пересчитать вложенные раскладки.
+    // Сначала завершаем их, затем прокручиваем ровно до границы видимости.
+    function reveal(element) {
+        if (!element?.visible) {
+            return
+        }
+        for (let ancestor = element.parent; ancestor && ancestor !== scroll; ancestor = ancestor.parent) {
+            ancestor.ensurePolished()
+        }
+        const top = element.mapToItem(form, 0, 0).y + form.y
+        const below = top + element.height + Skin.space.xl - scroll.height
+        const dest = Math.min(top - Skin.space.md, Math.max(scroll.contentY, below))
+        scroll.contentY = Math.max(0, Math.min(dest, scroll.contentHeight - scroll.height))
+    }
+
+    onClosed: {
+        actions.clear()
+        edits.clear()
+        query = ""
+        target = ""
+    }
+    onQueryChanged: scroll.contentY = 0
+
+    onPhoneChanged: {
+        if (!phone) {
+            menu = false
+        }
+    }
+
+    Shortcut {
+        sequences: Commands.find
+        enabled: preferencesPane.visible && !preferencesPane.actions.opened && !preferencesPane.busy
+        onActivated: preferencesPane.findSettings()
+    }
+    Shortcut {
+        sequences: Commands.back.concat([Commands.cancelKey])
+        enabled: preferencesPane.visible && !preferencesPane.actions.opened
+        onActivated: preferencesPane.back()
+    }
+
+    SettingsIndex {
+        id: index
+        desk: preferencesPane.desk
+        session: edits
+    }
+    SettingsSession {
+        id: edits
+        reader: preferencesPane.desk.readers.settingsRead
+        writer: preferencesPane.desk.readers.settingsWrite
+        profile: preferencesPane.desk.profile
+        onPagesChanged: Qt.callLater(preferencesPane.locate)
+        onUpdated: resource => preferencesPane.desk.settingsUpdated(resource, page(resource).values)
+        onSaved: {
+            if (preferencesPane.desk.prefs.restoreSection) {
+                preferencesPane.desk.profile.lastSection = preferencesPane.nav.section
+            }
+            if (preferencesPane.desk.prefs.notifications && preferencesPane.notifyEnabled) {
+                preferencesPane.notifyEnabled = false
+                preferencesPane.desk.readers.settingsAction.requestNotifications()
+            }
+            if (restart) {
+                preferencesPane.message = preferencesPane.labels.prefRestart
+                preferencesPane.review = false
+                restart = false
+            } else {
+                preferencesPane.close()
+            }
+        }
+    }
+    SettingsActions {
+        id: operations
+        pane: preferencesPane
+    }
+    Operation {
+        registry: preferencesPane.desk.operations
+        running: preferencesPane.busy
+    }
+
+    contentItem: RowLayout {
+        id: container
+        objectName: "settingsSurface"
+        spacing: 0
+
+        SettingsSidebar {
+            id: sidebar
+            pane: preferencesPane
             Layout.fillHeight: true
-            Layout.fillWidth: true
-            spacing: Skin.space.xxl
-            ColumnLayout {
-                visible: !pane.pagePicker
-                Layout.preferredWidth: 184
-                Layout.maximumWidth: 184
-                Layout.alignment: Qt.AlignTop
-                spacing: Skin.space.sm
-                Repeater {
-                    model: pane.matches
-                    AbstractButton {
-                        id: nav
-                        required property string modelData
-                        objectName: "section-" + modelData
-                        Layout.fillWidth: true
-                        implicitHeight: Skin.sizes.navigation
-                        Accessible.name: pane.labels[modelData]
-                        onClicked: pane.section = modelData
-                        background: ActionSurface {
-                            control: nav
-                            selected: pane.current === nav.modelData
-                        }
-                        contentItem: RowLayout {
-                            spacing: Skin.space.row
-                            Glyph {
-                                Layout.leftMargin: Skin.space.lg
-                                ink: nav.modelData === pane.current ? Skin.colors.accent : Skin.colors.soft
-                                name: pane.icons[pane.sections.indexOf(nav.modelData)]
-                            }
-                            Caption {
-                                Layout.fillWidth: true
-                                color: nav.modelData === pane.current ? Skin.colors.accent : Skin.colors.soft
-                                text: pane.labels[nav.modelData]
-                                font.weight: Skin.text.medium
-                            }
-                        }
-                    }
-                }
-            }
-            Separator {
-                vertical: true
-                visible: !pane.pagePicker
-                Layout.fillHeight: true
-            }
-            Flickable {
-                id: scroller
-                objectName: "settingsScroll"
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: width
-                contentHeight: form.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {}
-                /**
-                 * После смены раздела или появления уведомления ждём пересчёта
-                 * высоты формы. Видимый элемент не должен сдвигать страницу.
-                 */
-                function reveal(element) {
-                    if (!element || !element.visible) {
-                        return
-                    }
-                    element.parent.ensurePolished()
-                    form.ensurePolished()
-                    const top = element.mapToItem(form, 0, 0).y
-                    const below = top + element.height + Skin.space.sm - height
-                    const target = Math.min(top, Math.max(contentY, below))
-                    contentY = Math.max(0, Math.min(target, contentHeight - height))
-                }
-
-                Connections {
-                    target: pane
-                    function onCurrentChanged() {
-                        scroller.contentY = 0
-                    }
-                }
-                ColumnLayout {
-                    id: form
-                    width: Math.max(0, scroller.width - Skin.space.md)
-                    spacing: Skin.space.tool
-                    Caption {
-                        Layout.fillWidth: true
-                        text: pane.labels[pane.current] || pane.labels.noMatch
-                        font.pixelSize: Skin.text.title
-                        font.weight: Skin.text.strong
-                        visible: !pane.narrow || !pane.current
-                    }
-                    Hint {
-                        visible: ["appearance","messages"].includes(pane.current)
-                        text: pane.labels.appearanceHint
-                    }
-                    ColumnLayout {
-                        visible: pane.current === "appearance"
-                        Layout.fillWidth: true
-                        spacing: 0
-                        SettingChoice {
-                            key: "language"
-                            enabled: !pane.desk.profile.overrideLanguage
-                            label: pane.labels.language
-                            choices: ["Русский","English"]
-                            values: ["ru","en"]
-                        }
-                        StyleLine { key: "theme" }
-                        Line {
-                            label: pane.labels.accent
-                            control: AccentPicker {
-                                Layout.fillWidth: true
-                                draft: pane.draft
-                                labels: pane.labels
-                                onPick: index => pane.change("tint", index)
-                            }
-                        }
-                        Line {
-                            label: pane.labels.customAccent
-                            control: Search {
-                                id: accent
-                                objectName: "pref-customAccent"
-                                Layout.fillWidth: true
-                                placeholderText: "#RRGGBB"
-                                Accessible.name: pane.labels.customAccent
-                                searchIcon: false
-                                maximumLength: 7
-                                clearLabel: pane.labels.clear
-                                invalid: !pane.validColor
-                                text: pane.draft.customAccent
-                                onTextEdited: pane.change("customAccent", text)
-                                onCleared: pane.change("customAccent", "")
-                            }
-                        }
-                        Hint {
-                            visible: !pane.validColor
-                            text: pane.labels.accentError
-                            color: Skin.colors.warn
-                        }
-                        StyleLine { key: "density" }
-                        StyleLine { key: "rounding" }
-                        StyleLine { key: "scale" }
-                        StyleLine { key: "typeface" }
-                        StyleLine { key: "weight" }
-                        StyleLine { key: "motion" }
-                        ToggleLine {
-                            visible: Qt.platform.os === "linux"
-                            key: "systemFrame"
-                            label: pane.labels.systemFrame
-                        }
-                    }
-                    Loader {
-                        active: pane.current === "uiKit"
-                        visible: active
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        sourceComponent: UiKit {
-                            labels: pane.labels
-                            draft: pane.draft
-                            onChange: (key, value) => pane.change(key, value)
-                            onReveal: element => Qt.callLater(scroller.reveal, element)
-                        }
-                    }
-                    ColumnLayout {
-                        visible: pane.current === "sidebars"
-                        Layout.fillWidth: true
-                        spacing: Skin.space.md
-                        Hint { text: pane.labels.sideHint }
-                        ToggleLine {
-                            key: "rail"
-                            label: pane.labels.projectRail
-                        }
-                        RailEditor {
-                            Layout.fillWidth: true
-                            nav: pane.nav
-                            draft: pane.draft
-                            onChange: (key, value) => pane.change(key, value)
-                        }
-                    }
-                    ColumnLayout {
-                        visible: pane.current === "messages"
-                        Layout.fillWidth: true
-                        spacing: 0
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.topMargin: Skin.space.tool
-                            Layout.bottomMargin: Skin.space.sm
-                            implicitHeight: sample.implicitHeight + 20
-                            radius: Skin.radius.notice
-                            color: Skin.colors.bubble
-                            RowLayout {
-                                id: sample
-                                anchors.centerIn: parent
-                                width: parent.width - 26
-                                Caption {
-                                    Layout.fillWidth: true
-                                    text: pane.labels.sampleMessage
-                                    font.pixelSize: pane.draft.size
-                                    wrapMode: Text.Wrap
-                                    elide: Text.ElideNone
-                                }
-                                Caption {
-                                    visible: pane.draft.time
-                                    text: "12:30"
-                                    font.pixelSize: Skin.text.meta
-                                    color: Skin.colors.soft
-                                }
-                            }
-                        }
-                        SettingChoice {
-                            key: "measure"
-                            label: pane.labels.readingWidth
-                            values: [620, 780, 960, 0]
-                            choices: ["620", "780", "960", pane.labels.fullWidth]
-                        }
-                        SettingChoice {
-                            key: "size"
-                            values: [13,14,15,16,17,18,19,20]
-                            label: pane.labels.fontSize
-                            choices: values.map(v => String(v))
-                        }
-                        SettingChoice {
-                            key: "ctrl"
-                            label: pane.labels.sendKey
-                            choices: values.map(ctrl => Commands.send(ctrl))
-                            values: [false, true]
-                        }
-                        ToggleLine {
-                            key: "time"
-                            label: pane.labels.time
-                        }
-                        ToggleLine {
-                            key: "markdown"
-                            label: pane.labels.markdown
-                        }
-                        ToggleLine {
-                            key: "preview"
-                            label: pane.labels.preview
-                        }
-                        ToggleLine {
-                            key: "modelsInList"
-                            label: pane.labels.modelInList
-                            enabled: pane.draft.preview
-                        }
-                    }
-                    ColumnLayout {
-                        visible: pane.current === "agents"
-                        Layout.fillWidth: true
-                        spacing: Skin.space.lg
-                        Hint {
-                            font.pixelSize: Skin.text.body
-                            text: pane.desk.catalog.error ? pane.labels[pane.desk.catalog.error]
-                                : !pane.desk.catalog.models.length ? pane.labels.noModel
-                                : pane.labels.agentHint
-                        }
-                        Caption { text: pane.labels.preferredModel }
-                        Choice {
-                            Layout.fillWidth: true
-                            label: pane.labels.preferredModel
-                            value: pane.draft.preferred
-                            items: [{id:"", label:pane.labels.defaults}].concat(
-                                pane.desk.catalog.choices)
-                            onPicked: id => pane.change("preferred", id)
-                        }
-                        DeskButton {
-                            symbol: "refresh"
-                            text: pane.labels.reload
-                            enabled: !pane.desk.catalog.fetching
-                            onClicked: pane.desk.catalog.refresh()
-                        }
-                        Repeater {
-                            model: pane.desk.catalog.models
-                            Line {
-                                id: provider
-                                required property var modelData
-                                label: modelData.provider + "  ·  " + modelData.name
-                                control: Caption {
-                                    text: provider.modelData.context
-                                        ? provider.modelData.context.toLocaleString() : "—"
-                                    color: Skin.colors.ok
-                                }
-                            }
-                        }
-                    }
-                    ColumnLayout {
-                        visible: pane.current === "about"
-                        Layout.fillWidth: true
-                        spacing: Skin.space.lg
-                        Line {
-                            label: pane.labels.technicalBuild
-                            control: Caption {
-                                objectName: "clientVersion"
-                                text: "GrigDesk Qt  " + Qt.application.version
-                            }
-                        }
-                        Hint {
-                            text: pane.labels.aboutQt
-                        }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        visible: pane.current === "shortcuts"
-                        Repeater {
-                            model: Commands.entries
-                            Line {
-                                id: hotkey
-                                required property string modelData
-                                label: pane.labels[modelData]
-                                control: Caption {
-                                    text: Commands.display(hotkey.modelData, pane.draft.ctrl)
-                                    color: Skin.colors.accent
-                                }
-                            }
-                        }
-                        Caption {
-                            Layout.fillWidth: true
-                            color: Skin.colors.muted
-                            wrapMode: Text.Wrap
-                            text: Commands.toolList(pane.labels)
-                        }
-                    }
-                }
-            }
+            Layout.fillWidth: preferencesPane.phone
+            Layout.preferredWidth: Skin.sizes.settingsMenu
+            visible: !preferencesPane.phone || preferencesPane.listing
+            enabled: !preferencesPane.busy
         }
-        RowLayout {
+        Separator {
+            vertical: true
+            visible: !preferencesPane.phone
+            Layout.fillHeight: true
+        }
+        Rectangle {
+            visible: !preferencesPane.listing
             Layout.fillWidth: true
-            DeskButton {
-                objectName: "resetSettings"
-                visible: !pane.narrow || pane.validColor
-                flatStyle: true
-                text: pane.labels.reset
-                onClicked: {
-                    pane.draft = Object.assign({}, pane.desk.profile.defaults, {
-                        language: pane.draft.language
-                    })
+            Layout.fillHeight: true
+            Layout.minimumWidth: 0
+            color: Skin.colors.base
+            topRightRadius: preferencesPane.narrow ? 0 : preferencesPane.cornerRadius
+            bottomRightRadius: topRightRadius
+
+            ColumnLayout {
+                anchors.fill: parent
+                spacing: 0
+
+                SettingsHeader {
+                    Layout.fillWidth: true
+                    pane: preferencesPane
+                    enabled: !preferencesPane.busy
                 }
-            }
-            Item { Layout.fillWidth: true }
-            DeskButton {
-                objectName: "fixAccent"
-                visible: !pane.validColor
-                flatStyle: true
-                ink: Skin.colors.warn
-                text: pane.labels.fixAccent
-                onClicked: {
-                    search.clear()
-                    pane.section = "appearance"
-                    Qt.callLater(scroller.reveal, accent)
-                    accent.forceActiveFocus()
+                Flickable {
+                    id: scroll
+                    objectName: "settingsScroll"
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    enabled: !preferencesPane.busy
+                    clip: true
+                    contentWidth: width
+                    contentHeight: form.implicitHeight + form.y * 2
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+
+                    ColumnLayout {
+                        id: form
+                        width: Math.max(0, scroll.width - preferencesPane.inset * 2)
+                        x: preferencesPane.inset
+                        y: preferencesPane.shortForm ? Skin.space.md : Skin.space.xl
+                        spacing: Skin.space.lg
+
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            active: preferencesPane.visible && (preferencesPane.reviewing
+                                || preferencesPane.searching && !preferencesPane.phone)
+                            visible: active
+                            sourceComponent: SettingsResults { pane: preferencesPane }
+                        }
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            active: preferencesPane.visible && preferencesPane.editing
+                                && !preferencesPane.server
+                            visible: active
+                            sourceComponent: DeviceSettings { pane: preferencesPane }
+                        }
+                        Loader {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            active: preferencesPane.visible && preferencesPane.editing
+                                && preferencesPane.server
+                            visible: active
+                            sourceComponent: ServerSettings { pane: preferencesPane }
+                        }
+                    }
                 }
-            }
-            DeskButton {
-                visible: !pane.narrow
-                text: pane.labels.cancel
-                onClicked: pane.close()
-            }
-            DeskButton {
-                objectName: "applySettings"
-                enabled: pane.validColor
-                text: pane.labels.apply
-                primary: true
-                onClicked: {
-                    pane.desk.profile.apply(pane.draft, true)
-                    pane.close()
+                SettingsFooter {
+                    pane: preferencesPane
+                    Layout.fillWidth: true
                 }
             }
         }

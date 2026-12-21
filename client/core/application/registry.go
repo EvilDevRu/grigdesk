@@ -15,6 +15,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/db"
 	"grigdesk.local/tools/client/core/modules/editor"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
+	"grigdesk.local/tools/client/core/modules/settings"
 	"grigdesk.local/tools/client/core/modules/ssh"
 	"grigdesk.local/tools/client/core/modules/workspace"
 	"grigdesk.local/tools/client/core/platform/api"
@@ -59,6 +60,7 @@ func register(sections []section) registry {
 			}
 			return 12 * time.Second
 		}),
+		"settings":  api.BindTimed(settings.Handle, settings.Timeout),
 		"catalog":   api.List(catalog.Load),
 		"usage":     api.BindTimed(catalog.Usage, catalog.UsageTimeout),
 		"panel":     api.Bind(workspace.Panel),

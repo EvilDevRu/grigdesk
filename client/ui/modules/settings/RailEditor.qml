@@ -31,19 +31,11 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Repeater {
-            model: ["left", "right"]
-            DeskButton {
-                required property string modelData
-                objectName: "customize-" + modelData
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                flatStyle: true
-                tabStyle: true
-                text: editor.labels[modelData + "Side"]
-                selected: editor.side === modelData
-                onClicked: editor.side = modelData
-            }
+        Caption {
+            Layout.fillWidth: true
+            text: editor.side === "left" ? editor.labels.prefSideOrder : editor.labels.prefToolOrder
+            font.pixelSize: Skin.text.brand
+            font.weight: Skin.text.strong
         }
         DeskButton {
             objectName: "resetSide"

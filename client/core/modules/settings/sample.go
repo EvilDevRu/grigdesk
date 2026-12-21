@@ -1,0 +1,163 @@
+package settings
+
+import (
+	"encoding/json"
+	"maps"
+	"strings"
+	"sync"
+
+	"grigdesk.local/tools/client/core/catalog"
+)
+
+var samples = struct {
+	sync.Mutex
+	changes map[string]fields
+}{changes: map[string]fields{}}
+
+// В автономном режиме карточки берут те же модели, что и форма разговора.
+// Профили приведены только для просмотра, ввод настоящих ключей отключён.
+func exampleProviders() Reply {
+	cards := []provider{}
+	for _, model := range catalog.Sample().Models {
+		item := provider{
+			ID:        model.Provider,
+			Name:      model.Provider,
+			Available: true,
+			Installed: true,
+		}
+		item.AccessProfiles.Supported = true
+		item.Models = append(item.Models, model)
+		cards = append(cards, item)
+	}
+	return Reply{Items: cards}
+}
+
+// Демонстрационная карточка показывает различие между профилями.
+// Переключение отключено, учётных данных в примере нет.
+func exampleAccess() Reply {
+	return Reply{Info: accessList{
+		Revision: 1,
+		Active:   "a",
+		Profiles: []profile{
+			{ID: "a", Name: "Atlas", Method: "api", State: "ready", Revision: 1},
+			{ID: "b", Name: "North", Method: "api", State: "ready", Revision: 1},
+		},
+		Methods: []method{{loginField: loginField{ID: "api", Label: "API", Kind: "api-key"}}},
+	}}
+}
+
+// Меню автономного примера разделяет с настройками идентификаторы плагинов.
+// Сетевые действия не эмулируют подключение компьютера или установку.
+func examplePlugins() Reply {
+	var data struct{ Plugins []manifest }
+	json.Unmarshal(catalog.SampleNavigation(), &data)
+	data.Plugins = append(data.Plugins,
+		manifest{plugin: plugin{ID: "analysis", System: true, Enabled: true}},
+		manifest{plugin: plugin{ID: "code", System: true, Enabled: true}},
+	)
+	values := fields{}
+	items := []plugin{}
+	for _, item := range data.Plugins {
+		items = append(items, item.card(values))
+	}
+	return Reply{Items: items, Values: values}
+}
+
+// Для чтения в демо применяются те же ключи, единицы измерения и типы,
+// что и в снимке сервера, без записей в настройки установленного приложения.
+func examplePage(resource string) Reply {
+	switch resource {
+	case "prefs":
+		return Reply{Values: fields{
+			"gitRefreshBeforeRun":      true,
+			"pipelineAutoStart":        true,
+			"providerUsageAutoRefresh": false,
+			"showAllModels":            false,
+			"chatLiveSessions":         true,
+			"chatAutoContinue":         true,
+			"chatAutoCompactWindow":    float64(200000),
+			"stageAutoCompactWindow":   float64(200000),
+			"runSilenceWindow":         float64(900),
+			"httpCompression":          true,
+			"arbiterAuto":              false,
+			"arbiterModel":             "",
+			"arbiterEffort":            "",
+		}}
+	case "plugins":
+		return examplePlugins()
+	case "providers":
+		return exampleProviders()
+	case "access":
+		return exampleAccess()
+	case "speech":
+		return Reply{Values: fields{
+			"language":                "auto",
+			"quality":                 "balanced",
+			"videoQuality":            "balanced",
+			"dictionary":              "",
+			"model":                   "",
+			"videoModel":              "",
+			"device":                  "auto",
+			"computeType":             "",
+			"conditionOnPreviousText": true,
+			"resident":                false,
+			"keepAliveMin":            float64(5),
+			"vadSilenceMs":            float64(500),
+		}}
+	case "vpn":
+		return Reply{Values: fields{"requireVpn": false, "iface": "", "probe": ""}}
+	case "autostart":
+		return Reply{Values: fields{"enabled": false}}
+	case "logging":
+		return Reply{Values: fields{"level": "inherit"}, Info: fields{"effective": "errors"}}
+	case "devices":
+		return Reply{Info: deviceList{Devices: []device{{ID: "sample", Name: "Atlas"}}}}
+	case "processes":
+		return Reply{Info: pool{Sessions: []session{}, Max: 4}}
+	case "trackers":
+		return Reply{Values: fields{"default": "atlas", "driver/atlas": true}, Items: []driver{
+			{ID: "atlas", Name: "Atlas", Configured: true, Status: "active"},
+		}}
+	}
+	return failure("settingsDemoOnly")
+}
+
+// Источник демо живёт до завершения процесса, в том числе после повторного
+// открытия окна. Набор ключей ограничен исходным примером и схемой ресурса.
+func example(q Query) Reply {
+	samples.Lock()
+	defer samples.Unlock()
+	result := examplePage(q.Resource)
+	if result.Error != "" {
+		return result
+	}
+	maps.Copy(result.Values, samples.changes[q.Resource])
+	if q.Kind == "read" {
+		return result
+	}
+
+	if _, ok := compare(result.Values, q.Before, q.Patch); !ok {
+		return failure("settingsConflict")
+	}
+	switch q.Resource {
+	case "plugins":
+		enabled, ok := q.Patch[q.ID+"/enabled"].(bool)
+		if !ok || len(q.Patch) != 1 {
+			return failure("invalid")
+		}
+		catalog.ToggleSample(q.ID, enabled)
+	case "trackers":
+		for key, value := range q.Patch {
+			if key == "default" && !oneOf("atlas", "")(value) ||
+				strings.HasPrefix(key, "driver/") && !boolean(value) {
+				return failure("invalid")
+			}
+		}
+	default:
+		if !validPatch(q.Patch, resources[q.Resource].rules) {
+			return failure("invalid")
+		}
+	}
+	samples.changes[q.Resource] = merged(result.Values, q.Patch)
+	return Reply{Values: maps.Clone(samples.changes[q.Resource])}
+}

@@ -1,0 +1,200 @@
+//go:build linux && !android
+
+package settings
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"grigdesk.local/tools/client/core/internal/testserver"
+)
+
+type request struct {
+	method   string
+	path     string
+	body     string
+	response string
+	status   int
+}
+
+// Каждый запрос попадает на одноразовый стенд с ключом теста. Проверяем
+// порядок, адреса и всё тело, чтобы случайные данные профиля не ушли в сеть.
+func run(t *testing.T, q Query, calls ...request) Reply {
+	t.Helper()
+	var count atomic.Int32
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		i := int(count.Add(1)) - 1
+		if i >= len(calls) {
+			t.Errorf("Лишний запрос %s %s", r.Method, r.URL)
+			w.WriteHeader(400)
+			return
+		}
+		want := calls[i]
+		if want.method != r.Method || want.path != r.URL.RequestURI() {
+			t.Errorf("Запрос %d: %s %s, ожидался %s %s", i, r.Method, r.URL, want.method, want.path)
+		}
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Error(err)
+		}
+		checkBody(t, raw, want.body)
+		if want.status != 0 {
+			w.WriteHeader(want.status)
+		}
+		fmt.Fprint(w, want.response)
+	})
+	result := Handle(t.Context(), port, q)
+	if got := int(count.Load()); got != len(calls) {
+		t.Errorf("Выполнено %d из %d запросов, ошибка %q", got, len(calls), result.Error)
+	}
+	return result
+}
+
+// Разовый номер операции генерируется клиентом. Его формат проверяется
+// прямо на приёме, для сравнения остальных полей заменяем его маркером.
+func checkBody(t *testing.T, raw []byte, body string) {
+	t.Helper()
+	if len(raw) == 0 && body == "" {
+		return
+	}
+	var actual, want fields
+	if json.Unmarshal(raw, &actual) != nil || json.Unmarshal([]byte(body), &want) != nil {
+		t.Errorf("Неожиданное тело запроса %q, ожидалось %q", raw, body)
+		return
+	}
+
+	if want["operationId"] == "*" && pattern("^[0-9a-f]{32}$")(actual["operationId"]) {
+		actual["operationId"] = "*"
+	}
+	if !reflect.DeepEqual(actual, want) {
+		t.Errorf("Получено %v, ожидалось %v", actual, want)
+	}
+}
+
+func get(path, response string) request {
+	return request{method: "GET", path: path, response: response}
+}
+
+func send(method, path, body, response string) request {
+	return request{method: method, path: path, body: body, response: response}
+}
+
+// Проверяем весь сериализованный ответ, включая структурные поля карточек.
+// Окну нельзя передавать секреты, ссылки с паролем и текст произвольных ошибок.
+func expect(t *testing.T, result Reply, reason string) {
+	t.Helper()
+	data, err := json.Marshal(result)
+	if err != nil || strings.Contains(string(data), "HIDDEN") || result.Error != reason {
+		t.Fatalf("Ожидалась ошибка %q, ответ %s (%v)", reason, data, err)
+	}
+}
+
+// Параллельное изменение незатронутого поля арбитра должно сохраниться.
+// Модель с разделителем внутри имени возвращается серверу целиком.
+func TestPreferences(t *testing.T) {
+	const path = "/api/settings/prefs"
+	const snapshot = `{"chatAutoContinue":true,"other":"HIDDEN",
+		"arbiter":{"modelRef":{"provider":"agent","model":"a/b"},"effort":"high","auto":false}}`
+	const updated = `{"arbiter":{"auto":true,"effort":"high","modelRef":{"model":"a/b","provider":"agent"}}}`
+	q := Query{Kind: "read", Resource: "prefs"}
+	result := run(t, q, get(path, snapshot))
+	expect(t, result, "")
+	if len(result.Values) != 4 || result.Values["arbiterModel"] != "agent/a/b" {
+		t.Fatal(result.Values)
+	}
+
+	q.Kind = "write"
+	q.Before = fields{"arbiterAuto": false, "arbiterEffort": "low"}
+	q.Patch = fields{"arbiterAuto": true}
+	expect(t, run(t, q, get(path, snapshot), send("POST", path, updated, updated)), "")
+	expect(t, run(t, q, get(path, updated)), "")
+
+	q.Patch = fields{"arbiterEffort": "medium"}
+	expect(t, run(t, q, get(path, snapshot)), "settingsConflict")
+	const partial = `{"chatAutoContinue":false,"arbiter":{"effort":"low"}}`
+	expect(t, run(t, q, get(path, partial)), "settingsConflict")
+}
+
+// Успех требует совпадения результата с вводом. Неоднозначный ответ
+// не даёт разрешения на повторный POST без новой сверки с источником.
+func TestUnknownSave(t *testing.T) {
+	const path = "/api/settings/prefs"
+	const before = `{"showAllModels":false}`
+	const after = `{"showAllModels":true}`
+	q := Query{
+		Kind: "write", Resource: "prefs",
+		Patch: fields{"showAllModels": true}, Before: fields{"showAllModels": false},
+	}
+	expect(t, run(t, q, get(path, before), send("POST", path, after, before)), "settingsNotSaved")
+	result := run(t, q, get(path, before), send("POST", path, after, "{"))
+	expect(t, result, "invalid")
+	if !result.Unknown || len(result.Values) != 0 {
+		t.Fatal("Потерянный ответ должен оставить запись неподтверждённой и не подставлять значения")
+	}
+	expect(t, run(t, q, get(path, after)), "")
+
+	q.Kind = "read"
+	bad := get(path, "")
+	bad.status = 503
+	result = run(t, q, bad)
+	if result.Error == "" || len(result.Values) != 0 {
+		t.Fatalf("Сетевая ошибка вернула значения: %+v", result)
+	}
+}
+
+// У разных ресурсов разные формы записи. Поле по умолчанию в речи
+// обнуляется, VPN получает полную конфигурацию, журнал — команду очистки.
+func TestResources(t *testing.T) {
+	const speechPath = "/api/settings/speech"
+	const loggingPath = "/api/settings/factory-debug"
+	const vpnPath = "/api/system/vpn-gate"
+	const launchPath = "/api/system/launcher"
+	q := Query{Kind: "write", Resource: "speech", Patch: fields{"model": ""}, Before: fields{"model": "medium"}}
+	expect(t, run(t, q,
+		get(speechPath, `{"settings":{"model":"medium","credential":"HIDDEN"}}`),
+		send("POST", speechPath, `{"model":null}`, `{"settings":{"model":null,"dictionary":""}}`)), "")
+
+	q.Resource = "logging"
+	q.Patch, q.Before = fields{"level": "inherit"}, fields{"level": "errors"}
+	expect(t, run(t, q,
+		get(loggingPath, `{"configured":"errors","effective":"errors"}`),
+		send("POST", loggingPath, `{"clear":true}`, `{"configured":"inherit","effective":"off"}`)), "")
+
+	q.Resource = "vpn"
+	q.Patch, q.Before = fields{"iface": "tun1"}, fields{"iface": "tun0"}
+	const changed = `{"requireVpn":true,"iface":"tun1","probe":"example.org"}`
+	expect(t, run(t, q,
+		get(vpnPath, `{"requireVpn":true,"iface":"tun0","probe":"example.org","extra":"HIDDEN"}`),
+		send("PUT", vpnPath, changed, changed)), "")
+
+	q.Resource = "autostart"
+	q.Patch, q.Before = fields{"enabled": true}, fields{"enabled": false}
+	expect(t, run(t, q,
+		get(launchPath, `{"autostart":{"unit":"disabled","mode":"user"}}`),
+		send("PUT", launchPath+"/autostart", `{"enabled":true}`, `{"autostart":{"unit":"enabled"}}`)), "")
+}
+
+// Маршруты и поля выбираются клиентом из закрытого списка. Неподдерживаемые
+// команды и идентификаторы отвергаются до обращения к машине.
+func TestInvalidQueries(t *testing.T) {
+	queries := []Query{
+		{Kind: "read", Resource: "/api/settings/prefs"},
+		{Kind: "write", Resource: "prefs", Patch: fields{"providerSettings": true}},
+		{Kind: "write", Resource: "speech", Patch: fields{"vadSilenceMs": 12.5}},
+		{Kind: "write", Resource: "access", Patch: fields{"name": "new"}},
+		{Kind: "read", Resource: "access", ID: "../another"},
+		{Kind: "action", Resource: "access", ID: "sample", Action: "delete", Target: "a/b"},
+		{Kind: "action", Resource: "installation", ID: "sample", Action: "start", Target: "install"},
+		{Kind: "action", Resource: "version", Action: "update"},
+		{Kind: "action", Resource: "devices", Action: "pair", Input: map[string]string{"name": " "}},
+	}
+	for _, query := range queries {
+		expect(t, run(t, query), "invalid")
+	}
+}

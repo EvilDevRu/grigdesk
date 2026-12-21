@@ -62,10 +62,15 @@ type Model struct {
 	Context       int64    `json:"context"`
 	NonChat       bool     `json:"nonChat,omitempty"`
 	Hidden        bool     `json:"hidden,omitempty"`
+	Extra         bool     `json:"extra,omitempty"`
+	UntrustedText bool     `json:"untrustedText,omitempty"`
 }
 
 type Provider struct {
-	Capabilities                              struct{ ChatAutoCompact bool }
+	Capabilities struct {
+		ChatAutoCompact bool
+		UntrustedText   bool
+	}
 	ID                                        string
 	Name                                      any
 	Color                                     any
@@ -99,6 +104,7 @@ func AvailableModels(providers []Provider) []Model {
 			}
 
 			model.AutoCompact = p.Capabilities.ChatAutoCompact
+			model.UntrustedText = p.Capabilities.UntrustedText
 			model.Provider = p.ID
 			model.ProviderName = name
 			model.ProviderColor = color

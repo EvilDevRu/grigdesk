@@ -41,9 +41,10 @@ type Task struct {
 }
 
 type Catalog struct {
-	Models   []directory.Model `json:"models"`
-	Projects []Project         `json:"projects"`
-	Tasks    []Task            `json:"tasks"`
+	ShowAllModels bool              `json:"showAllModels,omitempty"`
+	Models        []directory.Model `json:"models"`
+	Projects      []Project         `json:"projects"`
+	Tasks         []Task            `json:"tasks"`
 }
 
 // Каталог исполнителей может содержать настройки и сведения об учётных записях.
@@ -70,6 +71,9 @@ func Load(ctx context.Context, port int) api.Page[Catalog] {
 	if failure != "" {
 		return api.Page[Catalog]{Error: failure}
 	}
+	var visibility struct{ ShowAllModels bool }
+	json.Unmarshal(providers, &visibility)
+	data.ShowAllModels = visibility.ShowAllModels
 	data.Models = Models(providers)
 
 	var projects struct{ Projects []Project }

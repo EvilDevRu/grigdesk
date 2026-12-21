@@ -52,11 +52,11 @@ protected:
      * скрыл бы перекрытие кнопки и ошибки переключения раскладки.
      */
     void click(const QString &name) {
-        QTRY_VERIFY(item(name));
+        QTRY_VERIFY2(item(name), qPrintable(name));
         QTest::qWait(45);
         auto *target = item(name);
-        QVERIFY(target && target->isVisible());
-        QVERIFY(target->isEnabled());
+        QVERIFY2(target && target->isVisible(), qPrintable(name));
+        QVERIFY2(target->isEnabled(), qPrintable(name));
         const auto center = target->mapToScene(target->boundingRect().center()).toPoint();
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, center);
     }

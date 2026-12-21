@@ -1,11 +1,11 @@
 import QtQuick
 import QtQuick.Layouts
-import "../../components"
-import "../../theme"
+import "../theme"
 
 Sheet {
     id: dialog
     required property var labels
+    property string prefix: "editor-"
     property string title: ""
     property string body: ""
     property string action: ""
@@ -58,12 +58,12 @@ Sheet {
             spacing: Skin.space.md
             Item { Layout.fillWidth: true }
             DeskButton {
-                objectName: "editor-cancel"
+                objectName: dialog.prefix + "cancel"
                 text: dialog.labels.cancel
                 onClicked: dialog.close()
             }
             DeskButton {
-                objectName: "editor-confirm"
+                objectName: dialog.prefix + "confirm"
                 Layout.maximumWidth: dialog.availableWidth - Skin.sizes.narrowField
                 text: dialog.action
                 primary: true

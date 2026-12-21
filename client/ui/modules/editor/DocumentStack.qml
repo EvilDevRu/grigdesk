@@ -134,6 +134,9 @@ Item {
         session.failure = ""
         saving = tab
         session.operation = "editorSave"
+        if (session.desk.prefs.editorTrim) {
+            tab.tools.replaceAll("[ \\t]+(?=\\n|$)", "", true, true)
+        }
         const content = tab.value()
         const args = {path: tab.path, version: version || tab.version, content}
         session.request(session.saving, "save", args, receipt => {
