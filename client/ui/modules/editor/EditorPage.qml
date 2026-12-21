@@ -168,6 +168,7 @@ FocusScope {
     EditorKeys { surface: screen }
     ConfirmAction {
         id: confirmation
+        prefix: "editor"
         labels: screen.labels
     }
     ScopePicker {

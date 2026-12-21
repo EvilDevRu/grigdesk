@@ -48,6 +48,14 @@ Item {
         if (target.item) {
             return
         }
+
+        // После выгрузки большой карточки в Qt 6.10.2 обработчик Connections
+        // мог исчезнуть во время создания редактора. Завершаем сборку мусора
+        // до первой загрузки редактора, повторное открытие идёт через target.item.
+        if (target === documents) {
+            gc()
+        }
+
         target.setSource(Qt.resolvedUrl("../modules/" + path), {
             host: slot,
             page: page,

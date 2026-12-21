@@ -250,7 +250,16 @@ func send(ctx context.Context, port int, method, path string, body []byte,
 		return nil, "rejected"
 	case 413:
 		return nil, "largeFile"
+	case http.StatusNoContent:
+		if method == http.MethodDelete && opts.NoContent {
+			return nil, ""
+		}
+
+		return nil, "invalid"
 	case 200, 201, 202:
+		if opts.NoContent {
+			return nil, "invalid"
+		}
 	default:
 		return nil, "offline"
 	}

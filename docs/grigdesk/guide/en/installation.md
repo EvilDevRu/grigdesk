@@ -221,8 +221,9 @@ Select the group of provider icons next to the connection in the top bar to see
 [provider limits](usage-forecast.md#limits-in-grigdesk-qt). The “+N” count shows how many
 icons did not fit. The panel includes all providers available for chat. Demo mode uses sample values.
 
-Use the left menu to switch sections. Select Projects to filter chats by project. Pipeline
-lets you start a chat for a task. The four squares open the tools menu. Choose a tool
+Use the left menu to switch sections. In [Projects](projects.md#projects-in-grigdesk-qt),
+select a row to open the project or its chat icon to see conversations for that project.
+Pipeline lets you start a chat for a task. The four squares open the tools menu. Choose a tool
 on the right to open it alongside your chat. Select it again to close the panel.
 Drag the edge of the chat list or tool panel to resize it. The app remembers the width
 of each tool. Double-click an edge to restore its default. On Linux, select Open in a

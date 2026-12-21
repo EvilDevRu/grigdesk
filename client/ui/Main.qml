@@ -13,6 +13,7 @@ import "modules/board"
 import "modules/db"
 import "modules/browser"
 import "modules/ssh"
+import "modules/projects"
 
 ApplicationWindow {
     id: app
@@ -26,6 +27,7 @@ ApplicationWindow {
     required property var sections
 
     readonly property bool localMode: port !== 0
+    readonly property alias projectSession: projects
     readonly property alias boardWriter: taskWriter
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
@@ -45,11 +47,13 @@ ApplicationWindow {
     readonly property bool chatOverEditor: editorChat && logicalWidth < Skin.limits.dock
     readonly property int agentWidth: agentPaneWidth(widths.agent || Skin.sizes.agentWidth)
     readonly property bool switchingBlocked: jobs.busy || browserState.writing || !!editor?.dirty
+        || projects.dirty
 
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
-    readonly property bool dialogOpen: preferences.visible || chatArea.editorDialog.visible
-        || sectionMenu.visible || mainBar.usagePanel.visible || !!sectionHost.dialog || !!editor?.dialogOpen
+    readonly property bool dialogOpen: projectPrompt.visible || preferences.visible
+        || chatArea.editorDialog.visible || sectionMenu.visible || mainBar.usagePanel.visible
+        || !!sectionHost.dialog || !!editor?.dialogOpen
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
     readonly property real maximumZoom: Math.max(1, Math.min(
         contentItem.width / Skin.limits.minimum, contentItem.height / Skin.limits.minimumHeight))
@@ -114,6 +118,18 @@ ApplicationWindow {
     State.Operations {
         id: jobs
     }
+    ProjectSession {
+        id: projects
+        desk: app
+        nav: navigator
+        events: bus
+        prompt: projectPrompt
+    }
+    ConfirmAction {
+        id: projectPrompt
+        labels: app.labels
+        prefix: "project"
+    }
     BoardWriter {
         id: taskWriter
         registry: jobs
@@ -149,7 +165,10 @@ ApplicationWindow {
     }
     State.AppEvents {
         id: bus
-        onConnectionChanged: database.clear()
+        onConnectionChanged: {
+            database.clear()
+            projects.clear()
+        }
         onProblem: (reason, saved) => {
             const message = reason ? app.labels[reason] || app.labels.invalid : ""
             app.failure = (saved ? app.labels.saved + " " : "") + message
@@ -194,6 +213,9 @@ ApplicationWindow {
             navigator.choose(navigator.allLeft.find(item => item.id === "editor"))
             Qt.callLater(() => app.editor?.session.showTurn(source))
         }
+        onProjectEditor: (project, repo, root, changes) => {
+            Qt.callLater(app.openProjectRepository, project, repo, root, changes)
+        }
         onProjectChats: {
             navigator.home()
             app.collapsed = false
@@ -216,6 +238,20 @@ ApplicationWindow {
         property: "zoom"
         value: app.zoom
     }
+    /**
+     * Меню папки принадлежит выгружаемой странице. Сначала завершаем его
+     * нажатие, затем из окна загружаем редактор и передаём ему адрес копии.
+     */
+    function openProjectRepository(project, repo, root, changes) {
+        if (navigator.section !== "projects" || projects.selected !== project) {
+            return
+        }
+
+        navigator.closeTool()
+        navigator.choose(navigator.allLeft.find(item => item.id === "editor"))
+        Qt.callLater(() => app.editor?.session.openRepository(project, repo, root, changes))
+    }
+
     function settings(section) {
         preferences.show(section || 'appearance')
     }
@@ -295,7 +331,8 @@ ApplicationWindow {
             event.accepted = false
             if (dialogOpen) {
                 const front = [
-                    preferences, chatArea.editorDialog, sectionMenu, mainBar.usagePanel, sectionHost.dialog
+                    projectPrompt, preferences, chatArea.editorDialog, sectionMenu,
+                    mainBar.usagePanel, sectionHost.dialog
                 ].find(p => p?.visible)
                 if (front) {
                     front.close()
@@ -305,7 +342,7 @@ ApplicationWindow {
             } else {
                 goBack()
             }
-        } else if (editor && !editor.allowClose()) {
+        } else if (!projects.allowClose() || (editor && !editor.allowClose())) {
             event.accepted = false
         }
     }

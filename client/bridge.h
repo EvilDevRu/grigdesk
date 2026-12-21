@@ -39,6 +39,8 @@ public:
     Q_INVOKABLE void usePort(int number);
     Q_INVOKABLE bool openWebLink(const QString &source);
     Q_INVOKABLE void copy(const QString &source);
+    Q_INVOKABLE QString projectIconFilter() const;
+    Q_INVOKABLE QString projectIcon(const QUrl &file);
     Q_INVOKABLE QString markdown(const QString &source, int size);
 
 signals:

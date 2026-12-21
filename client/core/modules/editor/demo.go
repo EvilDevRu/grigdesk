@@ -72,7 +72,10 @@ func (m *memory) respond(q Query) Reply {
 			continue
 		}
 		for _, repo := range project.Repos {
-			id := "/demo/" + project.ID + "/" + repo.Key
+			id := repo.DemoDir
+			if id == "" {
+				id = "/demo/" + project.ID + "/" + repo.Key
+			}
 			root := tree{Path: id, Branch: "feature/discount", Name: repo.Key, Main: true}
 			repos = append(repos, repository{Key: repo.Key, Trees: []tree{root}})
 			if repo.Key == q.Repo && q.Root == id {

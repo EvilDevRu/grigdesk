@@ -15,6 +15,12 @@ QtObject {
     readonly property int formField: 196
     readonly property int narrowField: 139
     readonly property int choiceWidth: 188
+    readonly property int projectDirectory: 304
+    readonly property int projectMin: 260
+    readonly property int projectMax: 405
+    readonly property int projectBranch: 168
+    readonly property int projectChanges: 150
+    readonly property int projectActions: 400
     readonly property int sshDirectory: 316
     readonly property int choicePopupMaxHeight: 260
     readonly property int swatch: 27

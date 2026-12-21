@@ -1,6 +1,7 @@
 import QtQuick
 
 QtObject {
+    signal projectEditor(string project, string repo, string root, bool changes)
     signal projectChats(string project)
     signal toggleUnread()
     signal compose(var source)

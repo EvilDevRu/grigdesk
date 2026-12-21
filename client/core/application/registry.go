@@ -13,6 +13,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/chats"
 	"grigdesk.local/tools/client/core/modules/db"
 	"grigdesk.local/tools/client/core/modules/editor"
+	"grigdesk.local/tools/client/core/modules/projects"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
 	"grigdesk.local/tools/client/core/modules/ssh"
 	"grigdesk.local/tools/client/core/modules/workspace"
@@ -39,11 +40,26 @@ var client = register([]section{
 	{ID: "chats", handle: api.BindTimed(chats.Handle, chats.Timeout)},
 	{ID: "editor", View: "editor/EditorPage.qml", handle: api.BindTimed(editor.Handle, editor.Timeout)},
 	{ID: "routes"},
-	{ID: "projects"},
+	{
+		ID:     "projects",
+		View:   "projects/ProjectsPage.qml",
+		handle: api.BindTimed(projects.New(demoGit), projects.Timeout),
+	},
 	{ID: "browser", Dock: true, View: "browser/BrowserPanel.qml", handle: api.Bind(browser.Handle)},
 	{ID: "db", Plugin: true, View: "db/DbPanel.qml", handle: api.BindTimed(db.Handle, db.Timeout)},
 	{ID: "ssh", Plugin: true, View: "ssh/SshPage.qml", handle: api.BindTimed(ssh.Handle, ssh.Timeout)},
 })
+
+// В автономном окне счётчик проекта должен меняться после правок в редакторе.
+// Связываем снимок виртуального Git с каталогом только в точке сборки модулей.
+func demoGit(ctx context.Context, id, key, root string) any {
+	return editor.Handle(ctx, 0, editor.Query{
+		Kind:    "git",
+		Project: id,
+		Repo:    key,
+		Root:    root,
+	}).Data
+}
 
 // register собирает обработчики до первого запроса. Порядок меню и перечень
 // занятых имён приходят из одной таблицы, плагины не выбирают файл QML.

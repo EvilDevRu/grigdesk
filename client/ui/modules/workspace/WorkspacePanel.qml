@@ -6,7 +6,7 @@ PanelList {
     id: workspace
     readonly property var catalog: host.context.catalog
     readonly property bool remote: ["inbox", "docker", "shelf", "routes"].includes(page)
-    readonly property bool fromCatalog: ["pipeline", "projects"].includes(page)
+    readonly property bool fromCatalog: page === "pipeline"
     readonly property bool fromChat: page === "terminal"
     readonly property bool card: !remote && !fromCatalog && !fromChat
 
@@ -52,7 +52,6 @@ PanelList {
     emptyLabel: page === "terminal" ? labels.noCommands : labels.noRows
     searchable: !card
     reloadable: !fromChat
-    avatars: page === "projects"
     choice: routeProject
     choices: catalog.projects.map(p => ({id:p.id, label:p.title || p.id}))
     rows: collect()
@@ -65,9 +64,7 @@ PanelList {
         }
     }
     onInvoke: row => {
-        if (row.command === "projectChats") {
-            host.events.projectChats(row.project)
-        } else if (row.command === "quickChat") {
+        if (row.command === "quickChat") {
             host.events.compose(row)
         }
     }
@@ -77,16 +74,6 @@ PanelList {
      * рабочей папки или номера задачи и не отправляет сообщение автоматически.
      */
     function collect() {
-        if (page === "projects") {
-            return catalog.projects.map(p => ({
-                title: p.title || p.id,
-                detail: p.id,
-                project: p.id,
-                projectIcon: p.icon,
-                symbol: "chat",
-                command: "projectChats"
-            }))
-        }
         if (page === "pipeline") {
             return catalog.tasks.map(t => ({
                 title: t.title || "#" + t.id,

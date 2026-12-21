@@ -4,7 +4,10 @@
 #include "editor/diffLines.h"
 #include "editor/languageClient.h"
 
+#include <QBuffer>
 #include <QClipboard>
+#include <QFileInfo>
+#include <QImageReader>
 #include <QDesktopServices>
 #include <QFile>
 #include <QUrl>
@@ -155,6 +158,89 @@ QString PageReader::markdown(const QString &source, int size) {
     return document.toHtml();
 }
 
+/**
+ * В поставке Qt декодеры JPEG и WebP могут быть отдельными плагинами.
+ * Диалог предлагает только доступные здесь форматы из разрешённого списка.
+ */
+QString PageReader::projectIconFilter() const {
+    const auto formats = QImageReader::supportedImageFormats();
+    QStringList masks{QStringLiteral("*.png")};
+
+    if (formats.contains("jpeg")) {
+        masks << QStringLiteral("*.jpg") << QStringLiteral("*.jpeg");
+    }
+    if (formats.contains("webp")) {
+        masks << QStringLiteral("*.webp");
+    }
+
+    return masks.join(' ');
+}
+
+/**
+ * В паспорт уходит только уменьшенный PNG. Проверяем размер и формат
+ * до декодирования, обрезаем метаданные и не открываем адреса из сети.
+ */
+QString PageReader::projectIcon(const QUrl &file) {
+    if (!file.isLocalFile() || !file.host().isEmpty()) {
+        return {};
+    }
+
+    const QFileInfo info(file.toLocalFile());
+    constexpr int limit = 5 * 1024 * 1024;
+
+    if (!info.isAbsolute() || !info.isFile() || info.size() > limit) {
+        return {};
+    }
+
+    QFile input(info.absoluteFilePath());
+
+    if (!input.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+
+    QByteArray bytes = input.read(limit + 1);
+
+    if (bytes.size() > limit) {
+        return {};
+    }
+
+    QBuffer source(&bytes);
+    source.open(QIODevice::ReadOnly);
+    QImageReader reader(&source);
+    reader.setDecideFormatFromContent(true);
+    const auto format = reader.format();
+
+    if (format != "png" && format != "jpeg" && format != "webp") {
+        return {};
+    }
+
+    const auto size = reader.size();
+
+    if (size.isEmpty() || size.width() > 4096 || size.height() > 4096) {
+        return {};
+    }
+
+    reader.setAutoTransform(true);
+    reader.setScaledSize(size.scaled(64, 64, Qt::KeepAspectRatio).expandedTo(QSize(1, 1)));
+    const auto image = reader.read();
+
+    if (image.isNull()) {
+        return {};
+    }
+
+    const auto rgba = image.convertToFormat(QImage::Format_RGBA8888);
+    QImage icon(rgba.constBits(), rgba.width(), rgba.height(), rgba.bytesPerLine(), rgba.format());
+    QBuffer png;
+
+    if (!png.open(QIODevice::WriteOnly) || !icon.save(&png, "PNG")) {
+        return {};
+    }
+
+    const auto data = "data:image/png;base64," + png.data().toBase64();
+
+    return data.size() <= 32768 ? QString::fromLatin1(data) : QString();
+}
+
 PageReader::~PageReader() {
     reset();
 }
@@ -260,6 +346,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite",
                              "boardDetail", "boardExtra", "boardGroups", "dbWrite", "dbWatch", "dbQuery",
                              "sshList", "sshAction",
+                             "projectsList", "projectDetail", "projectStatus", "projectCheck",
+                             "projectLinks", "projectConfig", "projectWrite",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit", "editorDiff",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
                              "editorAction", "editorAnnotate", "editorPalette",

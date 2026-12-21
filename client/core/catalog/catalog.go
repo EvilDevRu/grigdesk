@@ -5,6 +5,8 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"slices"
+	"sync"
 
 	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/api"
@@ -14,22 +16,59 @@ import (
 //go:embed catalog.json
 var sample []byte
 
-// Sample возвращает свежий набор демонстрационных данных.
-// Действия над чатом не меняют доступные другим разделам проекты и модели.
+var directorySample struct {
+	sync.RWMutex
+	projects []Project
+}
+
+// ReplaceSampleProjects публикует отдельный снимок активных демопроектов.
+// Паспорт, чаты и редактор работают с одними путями, не касаясь диска.
+func ReplaceSampleProjects(rows []Project) {
+	directorySample.Lock()
+	defer directorySample.Unlock()
+
+	directorySample.projects = cloneProjects(rows)
+}
+
+// Копируем и вложенные списки, чтобы потребители каталога не могли
+// переименовать папки уже выданного снимка из другого запроса.
+func cloneProjects(rows []Project) []Project {
+	result := slices.Clone(rows)
+
+	for i, row := range result {
+		result[i].Repos = slices.Clone(row.Repos)
+	}
+
+	return result
+}
+
+// Sample возвращает свежий набор демонстрационных данных. Изменения каталога
+// в автономном окне не попадают в ответы реального подключения.
 func Sample() Catalog {
 	var c Catalog
 	json.Unmarshal(sample, &c)
+
+	directorySample.RLock()
+	defer directorySample.RUnlock()
+
+	if directorySample.projects != nil {
+		c.Projects = cloneProjects(directorySample.projects)
+	}
+
 	return c
 }
 
 type Project struct {
-	ID         string      `json:"id"`
-	Title      string      `json:"title"`
-	Icon       ProjectIcon `json:"icon,omitempty"`
-	ArchivedAt string      `json:"archivedAt,omitempty"`
-	Repos      []struct {
-		Key string `json:"key"`
-	} `json:"repos"`
+	ID         string       `json:"id"`
+	Title      string       `json:"title"`
+	Icon       ProjectIcon  `json:"icon,omitempty"`
+	ArchivedAt string       `json:"archivedAt,omitempty"`
+	Repos      []Repository `json:"repos"`
+}
+
+type Repository struct {
+	Key     string `json:"key"`
+	DemoDir string `json:"-"`
 }
 
 type Task struct {

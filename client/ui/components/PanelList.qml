@@ -29,7 +29,6 @@ Rectangle {
     property string searchLabel: labels.searchRows
     property bool searchable: true
     property bool reloadable: true
-    property bool avatars: false
     property string choice: ""
     property var choices: []
     property bool mounted: false
@@ -212,14 +211,6 @@ Rectangle {
                 }
                 contentItem: RowLayout {
                     spacing: Skin.space.itemInset
-                    Avatar {
-                        objectName: pane.prefix + "rowAvatar-" + row.index
-                        visible: pane.avatars
-                        project: row.modelData.project || ""
-                        title: row.modelData.title || ""
-                        icon: visible ? row.modelData.projectIcon || "" : ""
-                        size: Skin.sizes.avatarRow
-                    }
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: Skin.space.xs
