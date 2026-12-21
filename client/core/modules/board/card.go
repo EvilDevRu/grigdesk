@@ -67,25 +67,11 @@ func readCard(ctx context.Context, port int, q Query, caps Capabilities) Page {
 	opts := transport.Options{Generation: q.Generation}
 	switch q.Kind {
 	case "groups":
-		var data struct {
-			Groups []struct {
-				ID   json.Number
-				Name string
-			}
+		rows, failure := choices(ctx, port, q, "groups")
+		return Page{
+			Rows:  rows,
+			Error: failure,
 		}
-		if failure := readJSON(ctx, port, q.prefix()+"/groups", opts, &data); failure != "" {
-			return Page{Error: failure}
-		}
-		if data.Groups == nil {
-			return Page{Error: "invalid"}
-		}
-		groups := make([]Group, 0, len(data.Groups))
-		for _, raw := range data.Groups {
-			if numberPattern.MatchString(raw.ID.String()) && strings.TrimSpace(raw.Name) != "" {
-				groups = append(groups, Group{ID: raw.ID.String(), Name: strings.TrimSpace(raw.Name)})
-			}
-		}
-		return Page{Rows: groups}
 	case "comments":
 		var data struct{ Comments []Comment }
 		if failure := readJSON(ctx, port, q.path()+"/comments", opts, &data); failure != "" {

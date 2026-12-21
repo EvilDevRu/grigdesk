@@ -61,6 +61,15 @@ func GrigdeskRead(id C.ulonglong, port C.int, request *C.char) *C.char {
 	return C.CString(string(application.Read(uint64(id), int(port), []byte(C.GoString(request)))))
 }
 
+// GrigdeskUploadRecording принимает открытый Qt файл. Дескриптор недоступен
+// из QML и не входит в сериализуемые параметры сетевого запроса.
+//
+//export GrigdeskUploadRecording
+func GrigdeskUploadRecording(id C.ulonglong, port, fd C.int, name *C.char, size C.longlong) *C.char {
+	reply := application.UploadRecording(uint64(id), int(port), int(fd), C.GoString(name), int64(size))
+	return C.CString(string(reply))
+}
+
 // GrigdeskSections передаёт список встроенных разделов до загрузки окна.
 // Источником путей экранов служит только локальная таблица приложения.
 //

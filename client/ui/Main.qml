@@ -14,6 +14,7 @@ import "modules/sandboxes"
 import "modules/db"
 import "modules/browser"
 import "modules/ssh"
+import "modules/video"
 
 ApplicationWindow {
     id: app
@@ -25,6 +26,7 @@ ApplicationWindow {
     required property var microphone
     required property var readers
     required property var sections
+    property bool multimedia: false
 
     readonly property bool connected: !machines || (machines.online && !machines.switching)
     readonly property bool localMode: port !== 0
@@ -35,6 +37,7 @@ ApplicationWindow {
     readonly property alias catalog: directory
     readonly property alias database: database
     readonly property alias ssh: remoteShell
+    readonly property alias video: meetingState
     readonly property alias prefs: userProfile.prefs
     readonly property alias widths: userProfile.widths
     readonly property alias browserSession: browserState
@@ -124,6 +127,13 @@ ApplicationWindow {
         id: stands
         nav: navigator
         onProblem: reason => bus.problem(reason, false)
+    }
+    VideoSession {
+        id: meetingState
+        nav: navigator
+        readers: app.readers
+        registry: jobs
+        available: navigator.plugins.some(p => p.system && p.group === "tools" && p.id === "video")
     }
     BoardWriter {
         id: taskWriter
@@ -274,6 +284,7 @@ ApplicationWindow {
         for (const reader of Object.values(readers)) {
             reader.usePort(number)
         }
+        meetingState.reset()
         port = number
         navigator.refresh(true)
         bus.connectionChanged()

@@ -11,7 +11,7 @@ import (
 func (q Query) validInput() bool {
 	switch q.Kind {
 	case "create":
-		return strings.TrimSpace(q.Title) != "" && (q.Group == "" || numberPattern.MatchString(q.Group))
+		return strings.TrimSpace(q.Title) != "" && optionalID(q.Group) && q.Meeting.valid()
 	case "check":
 		return numberPattern.MatchString(q.Item)
 	case "comment":
@@ -51,6 +51,9 @@ func write(ctx context.Context, port int, q Query) Page {
 		payload["description"] = q.Text
 		if q.Group != "" {
 			payload["groupId"] = q.Group
+		}
+		if q.Meeting != nil {
+			q.Meeting.fill(payload)
 		}
 	case "check":
 		method = "PUT"

@@ -28,6 +28,7 @@ type exampleBoard struct {
 	Driver
 	Source   string
 	Groups   []Group
+	Users    []Group
 	Tasks    []exampleTask
 	Personal Personal
 }
@@ -144,7 +145,18 @@ func example(q Query) Page {
 	defer demoLock.Unlock()
 	for i := range demo() {
 		b := &demo()[i]
-		if b.ID != q.Driver || *q.Generation != *b.Generation || q.Kind != "list" && q.Source != b.Source {
+		if b.ID != q.Driver || *q.Generation != *b.Generation {
+			continue
+		}
+		if q.Kind == "createOptions" {
+			return Page{
+				Source:       b.Source,
+				Capabilities: &b.Capabilities,
+				Groups:       b.Groups,
+				Users:        b.Users,
+			}
+		}
+		if q.Kind != "list" && q.Source != b.Source {
 			continue
 		}
 		if q.Kind == "list" {
@@ -156,7 +168,7 @@ func example(q Query) Page {
 			}
 			return Page{Rows: rows, Source: b.Source, Capabilities: &b.Capabilities, Personal: b.marks()}
 		}
-		if !b.Capabilities.permits(q.Kind) {
+		if !b.Capabilities.permits(q.Kind) || !q.canAssign(b.Capabilities) {
 			return Page{Error: "boardUnsupported"}
 		}
 		switch q.Kind {
@@ -190,6 +202,13 @@ func (b *exampleBoard) create(q Query) Page {
 		}
 		if t.GroupID == "" {
 			return Page{Error: "invalid"}
+		}
+	}
+	if q.Meeting != nil && q.Meeting.Responsible != "" {
+		for _, user := range b.Users {
+			if user.ID == q.Meeting.Responsible {
+				t.Responsible = user.Name
+			}
 		}
 	}
 	b.Tasks = append(b.Tasks, exampleTask{Task: t})

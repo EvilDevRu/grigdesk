@@ -8,6 +8,7 @@
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
+#include <functional>
 
 /**
  * Синтетическая установка живёт в отдельном HOME из CTest. Сценарий
@@ -26,8 +27,14 @@ class ConnectionFixture final {
      * Все пути рабочей области требуют уже полученную тестовую cookie.
      */
     void answer(QTcpSocket *socket) {
-        const auto request = socket->peek(16384);
+        const auto request = socket->peek(extra ? 4 << 20 : 16384);
         if (!request.contains("\r\n\r\n")) {
+            return;
+        }
+        // Тестовая загрузка приходит частями. Сохраняем запрос до последней
+        // границы, чтобы проверять содержимое, а не только заголовки.
+        if (extra && request.contains("Transfer-Encoding: chunked\r\n")
+            && !request.endsWith("\r\n0\r\n\r\n")) {
             return;
         }
         socket->readAll();
@@ -54,7 +61,12 @@ class ConnectionFixture final {
                 socket->disconnectFromHost();
                 return;
             }
-            body = page(path);
+            if (extra) {
+                body = extra(path, request);
+            }
+            if (body.isEmpty()) {
+                body = page(path);
+            }
             QVERIFY2(!body.isEmpty(), path.constData());
         }
         socket->write(headers + "Content-Type: application/json\r\nContent-Length: "
@@ -120,6 +132,7 @@ class ConnectionFixture final {
 
 public:
     quint16 port = 0;
+    std::function<QByteArray(const QByteArray &, const QByteArray &)> extra;
 
     static bool isolated() {
         const auto test = qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT");

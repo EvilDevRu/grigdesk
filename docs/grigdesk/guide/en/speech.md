@@ -15,6 +15,23 @@ for server recognition; browser recognition availability depends on the device.
 4. Wait for transcription and analysis, review topics/frames, edit tasks and choose project/assignee.
 5. Check task splitting and attached materials before confirming creation.
 
+### Working with a meeting in the Qt client
+
+1. Open Tools → Video. Choose up to 12 audio or video files, each up to 3 GiB.
+   Check the order of the parts and use the arrows to rearrange them if needed.
+2. If a model is configured in the plugin, check the Draft tasks switch.
+   When enabled, the server sends the transcript to that model. You can add instructions.
+   Select Start transcription. You can visit other sections while processing continues.
+3. In Review, search for a phrase and select it to jump to that point in the recording.
+   Switch to Full text, copy the transcript or save it as a TXT file.
+   Use Create draft to prepare a task manually even without a model.
+4. In Tasks, check the text, tracker, project and people. Choose a frame or clip if available.
+   Review the list and confirm before submitting one task or the entire batch.
+
+Playback requires the original files and a build with Qt Multimedia. Transcripts and tasks work without it.
+Drafts stay in this window until you start a new meeting, switch machines or disable the section.
+If a creation receipt is missing, check the tracker before allowing another attempt.
+
 ## Result
 
 Text is editable and tasks are created after human review. Meeting analysis survives leaving the page.
