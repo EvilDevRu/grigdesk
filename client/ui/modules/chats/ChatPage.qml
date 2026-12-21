@@ -49,6 +49,7 @@ FocusScope {
     property date today: new Date()
     property bool firstLoad: true
     signal showThread()
+    signal answered()
     signal hideAgent()
 
     DraftStore {
@@ -76,6 +77,7 @@ FocusScope {
         canSend: !area.localMode || chats.turnReady
         compactWindow: chats.compactWindow
         onStarted: area.events.problem("", false)
+        onAnswered: area.answered()
         onFailed: (reason, saved) => area.events.problem(reason, saved)
         onCommitted: kind => {
             if (editor.section === kind || editor.confirmation === kind) {
@@ -133,6 +135,10 @@ FocusScope {
                 area.today = now
             }
         }
+    }
+
+    function setCompactWindow(limit) {
+        chats.compactWindow = limit
     }
 
     function day(stamp) {

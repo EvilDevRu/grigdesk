@@ -29,7 +29,7 @@ Sheet {
      */
     function show(kind, source) {
         confirmation = ""
-        selection.prepare(kind, source, projectFilter, desk.prefs.preferred)
+        selection.prepare(kind, source, projectFilter, desk.prefs.preferred, desk.prefs)
         titleField.text = selection.creating ? "" : chat.title || ""
         scroll.contentY = 0
         open()

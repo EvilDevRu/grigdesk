@@ -4,6 +4,7 @@ QtObject {
     id: catalog
     required property var reader
     property var models: []
+    property bool showAllModels: false
     property var projects: []
     property var tasks: []
     property string error: ""
@@ -54,7 +55,9 @@ QtObject {
         return projects.find(p => p.id === id)
     }
 
-    readonly property var choices: models.map(m => ({
+    // Скрытая старая версия остаётся в каталоге для открытых чатов.
+    // В новый выбор она попадает только с разрешения сервера.
+    readonly property var choices: models.filter(m => showAllModels || !m.extra).map(m => ({
         id: key(m),
         label: m.provider + "  ·  " + (m.name || m.id)
     }))
@@ -65,6 +68,7 @@ QtObject {
      */
     function refresh(reset = false) {
         if (reset) {
+            showAllModels = false
             models = []
             projects = []
             tasks = []
@@ -81,6 +85,7 @@ QtObject {
             catalog.error = page.error || ""
             if (!page.error) {
                 catalog.projects = Array.from(page.rows.projects || [])
+                catalog.showAllModels = !!page.rows.showAllModels
                 catalog.models = Array.from(page.rows.models || [])
                 catalog.tasks = Array.from(page.rows.tasks || [])
             }

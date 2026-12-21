@@ -25,6 +25,8 @@ if(ANDROID)
     list(APPEND go_env GOOS=android GOARCH=arm64 "CC=${llvm_bin}/aarch64-linux-android30-clang")
 elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
     message(FATAL_ERROR "Прототип поддерживает Linux и Android")
+else()
+    find_package(Qt6 REQUIRED COMPONENTS DBus)
 endif()
 
 # Go генерирует общую библиотеку и заголовок C ABI в каталоге сборки.
@@ -53,7 +55,7 @@ file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEP
 list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.jpg)
 
 add_library(client_bridge STATIC
-    bridge.cpp bridge.h film.cpp vault.cpp feedReader.cpp feedReader.h
+    bridge.cpp bridge.h film.cpp vault.cpp notifications.cpp feedReader.cpp feedReader.h
     video/recordings.cpp video/recordings.h
     ${terminal_sources}
     editor/sourceDocument.cpp editor/sourceDocument.h
@@ -67,6 +69,9 @@ target_link_libraries(client_bridge PUBLIC Qt6::Quick Qt6::Concurrent "${core}" 
 if(TARGET Qt6::Multimedia)
     target_sources(client_bridge PRIVATE video/softwareVideo.h)
     target_link_libraries(client_bridge PRIVATE Qt6::Multimedia)
+endif()
+if(NOT ANDROID)
+    target_link_libraries(client_bridge PRIVATE Qt6::DBus)
 endif()
 if(TARGET KF6::SyntaxHighlighting)
     target_link_libraries(client_bridge PRIVATE KF6::SyntaxHighlighting)
@@ -95,6 +100,8 @@ if(ANDROID)
     file(MAKE_DIRECTORY "${android_package}/res/drawable-nodpi")
     configure_file(android/src/local/grigdesk/qtpreview/DeviceVault.java
         "${android_package}/src/local/grigdesk/qtpreview/DeviceVault.java" COPYONLY)
+    configure_file(android/src/local/grigdesk/qtpreview/Notifications.java
+        "${android_package}/src/local/grigdesk/qtpreview/Notifications.java" COPYONLY)
     configure_file(android/AndroidManifest.xml "${android_package}/AndroidManifest.xml" COPYONLY)
     configure_file(../desktop/build/icon.png "${android_package}/res/drawable-nodpi/icon.png" COPYONLY)
     # До введения счётчика последний APK имел код 4. Новые коды идут с 5 по порядку.

@@ -132,7 +132,7 @@ Android APK and the Linux Qt client are listed below under **Separate builds**.
 
 In a Linux checkout, select **Build → Qt client** or run `grigdesk-ctl build qt`.
 You need CMake, Ninja, a C++17 compiler, Go with cgo, OpenGL headers, and Qt 6.9 or
-later with Quick and Concurrent. If Qt is outside the system paths, set
+later with Quick, Concurrent and DBus. If Qt is outside the system paths, set
 `CMAKE_PREFIX_PATH` to the Qt SDK prefix. To use a local toolchain without setting
 `PATH`, put the CMake executable or wrapper at `bin/qt-toolchain/bin/cmake` inside the checkout.
 
@@ -218,7 +218,9 @@ the startup window to close. On first launch the client connects to this compute
 and starts its server if necessary. Later launches return to your chosen machine.
 
 If you installed only the client, including GrigDesk Qt on Android, use
-[direct computer pairing](connections.md) on first launch. On Linux, pairing requires
+[direct computer pairing](connections.md) on first launch. In Qt on the server computer,
+open Settings → Connections → Devices → Pair a device to create the string.
+See [how to grant or revoke access](settings.md). On Linux, pairing requires
 a Secret Service keyring and libsecret.
 
 Click + to choose a model and workspace. You can write, pin, archive and restore chats.
@@ -312,20 +314,21 @@ Choose one of five accent colors or enter a custom color as `#RRGGBB`.
 The app adjusts low-contrast colors for the current theme and keeps the original value.
 Clear the field or select a swatch to return to the palette.
 
-Open UI Kit to try the theme, corner radius, density and accent on actual controls.
-On a phone, choose UI Kit from the list below the settings search field. The sample
+Open About → UI Kit to try the theme, corner radius, density and accent on actual controls.
+On a phone, use the arrow in the header to open the section list. The sample
 buttons, notification, loading and error states only affect this page. Appearance changes
-preview throughout the window. Select Apply to save them on this device. Close settings
-with the × button or press Esc to discard your changes.
+preview throughout the window. Select Apply to save them on this device. The count at the
+bottom opens [change review](settings.md). Cancel discards the draft. Closing with × or
+Esc asks for confirmation if you have unsaved changes.
 
-Use Messages to set the font size, conversation width,
+Use Chats to set the font size, conversation width,
 model labels, previews and send shortcut. Under Side menus, select a side, use the arrows
 to reorder buttons and the check marks to hide them.
 
 On Linux, the window controls are part of the top bar. Drag an empty area of the bar
 to move the window or double-click it to maximize or restore the window.
 Drag an edge or corner to resize it. Closing a detached tool returns it to the main window.
-To restore the system title bar for both windows, go to Settings → Appearance,
+To restore the system title bar for both windows, go to Settings → Appearance → Behavior,
 turn on “Use system window frame” and select Apply.
 
 Click the model below the input to change the model, permissions, speed and effort.
@@ -334,8 +337,9 @@ shows usage and the working threshold. If a session is available, compaction and
 reset each require confirmation. Both keep your chat history.
 
 The window tracks one of its own turns at a time. If delivery fails, refresh the history
-before resending. Use the main app to answer agent permission requests, handle memory
-transfer when changing workspaces and administer the server.
+before resending. General agent permission requests and memory transfer when changing
+workspaces are unavailable in this version. Use [Qt settings](settings.md) to manage
+access profiles, server preferences and plugins.
 
 ## Related articles
 

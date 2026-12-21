@@ -27,7 +27,10 @@ FocusScope {
     readonly property bool compact: width < Skin.limits.editorTabs
     property string version: ""
     property string newline: "\n"
-    property string indent: "    "
+    readonly property var style: session.desk.appearance
+    readonly property string indent: style.editorIndent === "tab" ? "\t"
+        : style.editorIndent === "2" ? "  " : style.editorIndent === "4" ? "    " : detectedIndent
+    property string detectedIndent: "    "
     property string bom: ""
     property string missing: ""
     property bool readOnlyFile: false
@@ -56,7 +59,7 @@ FocusScope {
         newline = original.includes("\r\n") ? "\r\n" : "\n"
         const text = original.slice(bom.length).replace(/\r\n/g, "\n")
         const leading = text.match(/^(?:\t| {2,8})(?=\S)/m)
-        indent = leading ? leading[0] : "    "
+        detectedIndent = leading ? leading[0] : "    "
         version = data.version
         readOnlyFile = !!data.readOnly
         loaded = false
@@ -228,7 +231,7 @@ FocusScope {
                 ScrollBar.vertical: ScrollBar {}
                 ScrollBar.horizontal: ScrollBar {}
                 Rectangle {
-                    visible: pane.active
+                    visible: pane.active && pane.style.editorHighlight !== false
                     width: input.width
                     height: input.cursorRectangle.height
                     y: input.cursorRectangle.y
@@ -250,17 +253,18 @@ FocusScope {
                 TextEdit {
                     id: input
                     objectName: "editor-input-" + pane.path
-                    width: Math.max(viewport.width, contentWidth + Skin.space.gutter)
+                    width: pane.style.editorWrap ? viewport.width
+                        : Math.max(viewport.width, contentWidth + Skin.space.gutter)
                     height: Math.max(viewport.height, contentHeight + Skin.space.section)
                     topPadding: Skin.space.lg
                     leftPadding: Skin.space.lg
                     focus: true
                     readOnly: !pane.writable
-                    font.family: tools.family
-                    font.pixelSize: pane.session.desk.appearance.size
+                    font.family: pane.style.editorFont || tools.family
+                    font.pixelSize: pane.style.editorSize || pane.style.size
                     font.preferShaping: false
                     textFormat: TextEdit.PlainText
-                    wrapMode: TextEdit.NoWrap
+                    wrapMode: pane.style.editorWrap ? TextEdit.Wrap : TextEdit.NoWrap
                     selectByMouse: true
                     persistentSelection: true
                     selectionColor: Skin.colors.editorLine
@@ -280,6 +284,10 @@ FocusScope {
                         }
                         if (!activeFocus) {
                             actions.clearMenu()
+                            if (pane.session.desk.prefs.editorBlur && pane.loaded && pane.dirty
+                                && !pane.external && pane.active && !pane.session.writing) {
+                                pane.session.files.save(pane)
+                            }
                         }
                     }
                     onTextChanged: {

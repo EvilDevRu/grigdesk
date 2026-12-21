@@ -1,0 +1,151 @@
+package settings
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"grigdesk.local/tools/client/core/internal/directory"
+)
+
+type setting struct {
+	option
+	ID      string
+	Kind    string
+	Value   any
+	Confirm struct {
+		On  struct{ Text string }
+		Off struct{ Text string }
+	}
+}
+
+type provider struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Color          string `json:"color"`
+	Version        string `json:"version"`
+	Latest         string `json:"latest"`
+	AuthLabel      string `json:"authLabel"`
+	Available      bool   `json:"available"`
+	Installed      bool   `json:"installed"`
+	MCP            bool   `json:"mcp"`
+	AccessProfiles struct {
+		Supported bool `json:"supported"`
+	} `json:"accessProfiles"`
+	Installation    *installation     `json:"installation,omitempty"`
+	UpdateAvailable bool              `json:"updateAvailable"`
+	Settings        []option          `json:"settings"`
+	Models          []directory.Model `json:"models"`
+}
+
+type providerRecord struct {
+	provider
+	Controls []setting `json:"settings"`
+}
+
+// Данные доступа, окружения, команд CLI и путей установки остаются в Go.
+// Редактор общих настроек принимает только объявленные переключатели и числа.
+func (p providerRecord) card(values fields) provider {
+	card := p.provider
+	card.Settings = nil
+	for _, control := range p.Controls {
+		if !identifier.MatchString(control.ID) || control.ID == "nativeSettings" ||
+			!oneOf("toggle", "number", "range")(control.Kind) {
+			continue
+		}
+		spec := control.option
+		spec.Key = p.ID + "/" + control.ID
+		spec.Type = control.Kind
+		spec.ConfirmOn = control.Confirm.On.Text
+		spec.ConfirmOff = control.Confirm.Off.Text
+		if spec.accepts(control.Value) {
+			values[spec.Key] = control.Value
+			card.Settings = append(card.Settings, spec)
+		}
+	}
+	return card
+}
+
+// У исполнителя одна операция соответствует одному полю. Подтверждение
+// передаём только после явного согласия с текущим текстом декларации.
+func writeControl(ctx context.Context, port int, q Query, card provider) Reply {
+	if len(q.Patch) != 1 {
+		return failure("invalid")
+	}
+	for _, spec := range card.Settings {
+		next, ok := q.Patch[spec.Key]
+		if !ok || spec.Disabled || !spec.accepts(next) {
+			continue
+		}
+
+		prompt := spec.ConfirmOn
+		if next == false || next == float64(0) {
+			prompt = spec.ConfirmOff
+		}
+		if prompt != "" && q.Input["confirm"] != prompt {
+			return failure("settingsConflict")
+		}
+		body := fields{
+			"settingId": strings.TrimPrefix(spec.Key, q.ID+"/"),
+			"value":     next,
+			"confirmed": prompt != "",
+		}
+		raw, reason := exchange(ctx, port, "POST", "/api/providers/"+q.ID+"/settings", body)
+		if reason != "" {
+			return mutationError(reason)
+		}
+		var ack struct {
+			OK       bool
+			Settings []setting
+		}
+		if json.Unmarshal(raw, &ack) != nil || !ack.OK || ack.Settings == nil {
+			return mutationError("invalid")
+		}
+		values := fields{}
+		providerRecord{provider: card, Controls: ack.Settings}.card(values)
+		return confirmed(q.Patch, values)
+	}
+	return failure("settingsConflict")
+}
+
+// Показываем также исполнителей без входа или без моделей, чтобы их можно
+// было настроить. У каталога для создания чата другие критерии доступности.
+func providers(ctx context.Context, port int, q Query) Reply {
+	path := "/api/providers"
+	if q.Kind == "read" && q.Action == "refresh" {
+		path += "?refresh=1"
+	}
+	raw, reason := exchange(ctx, port, "GET", path, nil)
+	if reason != "" {
+		return failure(reason)
+	}
+	var data struct{ Providers []providerRecord }
+	if json.Unmarshal(raw, &data) != nil || data.Providers == nil {
+		return failure("invalid")
+	}
+
+	values := fields{}
+	cards := []provider{}
+	for _, item := range data.Providers {
+		if !identifier.MatchString(item.ID) || q.Kind == "write" && item.ID != q.ID {
+			continue
+		}
+		card := item.card(values)
+		if q.Kind == "read" {
+			cards = append(cards, card)
+			continue
+		}
+		pending, ok := compare(values, q.Before, q.Patch)
+		if !ok {
+			return Reply{Error: "settingsConflict", Values: values}
+		}
+		if len(pending) == 0 {
+			return Reply{Values: q.Patch}
+		}
+		return writeControl(ctx, port, q, card)
+	}
+	if q.Kind == "write" {
+		return failure("settingsConflict")
+	}
+	return Reply{Values: values, Items: cards}
+}

@@ -1,0 +1,203 @@
+//go:build linux && !android
+
+package settings
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+)
+
+// Неопубликованные значения остаются только внутри Go. Меняем один ключ
+// из декларации, не теряя остальные значения при полной замене схемы.
+func TestPluginForm(t *testing.T) {
+	const list = `{"plugins":[{"id":"sample","enabled":false,
+		"settings":[{"key":"weight","type":"number","min":1,"max":5,"step":2},
+		{"key":"unseen","type":"secret"},{"key":"custom","type":"model"},
+		{"key":"credential","type":"string","secret":true}],
+		"placements":[{"slot":"task.head","enabled":false,"label":"Task"}],
+		"values":{"weight":1,"unseen":"HIDDEN","custom":null,"credential":"HIDDEN","injected":"HIDDEN"}}]}`
+	const path = "/api/plugins"
+	const endpoint = path + "/sample/settings"
+	const key = "sample/field/weight"
+	const slot = "sample/slot/task.head"
+	q := Query{Kind: "read", Resource: "plugins"}
+	initial := run(t, q, get(path, list))
+	expect(t, initial, "")
+	if len(initial.Values) != 4 || initial.Values[key] != float64(1) || initial.Values[slot] != false {
+		t.Fatal(initial.Values)
+	}
+	q.Kind, q.ID = "write", "sample"
+	q.Before = initial.Values
+	q.Patch = fields{key: float64(3), slot: true}
+	const payload = `{"placements":{"task.head":true},
+		"values":{"unseen":"HIDDEN","custom":null,"credential":"HIDDEN","weight":3}}`
+	const ack = `{"ok":true,"values":{"weight":3,"unseen":"HIDDEN","custom":null},
+		"placements":[{"slot":"task.head","enabled":true}]}`
+	result := run(t, q, get(path, list), send("PUT", endpoint, payload, ack))
+	expect(t, result, "")
+	if len(result.Values) != 2 || result.Values[slot] != true {
+		t.Fatal(result.Values)
+	}
+	result = run(t, q, get(path, list), send("PUT", endpoint, payload, `{"ok":true,"values":{"weight":3}}`))
+	expect(t, result, "settingsNotSaved")
+	if len(result.Values) != 1 || result.Values[key] != float64(3) {
+		t.Fatal("Потеряно частичное подтверждение")
+	}
+
+	q.Patch = fields{key: float64(2)}
+	expect(t, run(t, q, get(path, list)), "invalid")
+	q.Patch = fields{"sample/enabled": true}
+	const toggle = `{"ok":true,"enabled":true,"needsRestart":true}`
+	result = run(t, q, get(path, list), send("POST", path+"/sample/toggle", `{"enabled":true}`, toggle))
+	expect(t, result, "")
+	if result.Info.(fields)["restart"] != true {
+		t.Fatal("Сервер ожидает перезапуска")
+	}
+}
+
+// Подтверждение даётся конкретному тексту и направлению действия.
+// При смене предупреждения окно не вправе молча сохранить переключатель.
+func TestProviderControl(t *testing.T) {
+	const path = "/api/providers"
+	const list = `{"providers":[{"id":"agent","available":false,"version":null,
+		"accessProfiles":{"supported":true,"token":"HIDDEN"},"settings":[
+		{"id":"mode","label":"Allow","kind":"toggle","value":false,"confirm":{"on":{"text":"Confirm"}}},
+		{"id":"nativeSettings","value":{"hidden":"HIDDEN"}},
+		{"id":"path","kind":"text","value":"HIDDEN"}]}]}`
+	q := Query{Kind: "read", Resource: "providers", Action: "refresh"}
+	initial := run(t, q, get(path+"?refresh=1", list))
+	expect(t, initial, "")
+	cards := initial.Items.([]provider)
+	if len(cards) != 1 || !cards[0].AccessProfiles.Supported || len(cards[0].Settings) != 1 ||
+		cards[0].Settings[0].ConfirmOn != "Confirm" || initial.Values["agent/mode"] != false {
+		t.Fatal(cards)
+	}
+
+	q.Kind, q.ID, q.Action = "write", "agent", ""
+	q.Patch, q.Before = fields{"agent/mode": true}, initial.Values
+	expect(t, run(t, q, get(path, list)), "settingsConflict")
+	q.Input = map[string]string{"confirm": "Confirm"}
+	const payload = `{"settingId":"mode","value":true,"confirmed":true}`
+	const ack = `{"ok":true,"settings":[{"id":"mode","kind":"toggle","value":true}]}`
+	expect(t, run(t, q, get(path, list), send("POST", path+"/agent/settings", payload, ack)), "")
+}
+
+// Списки досок сохраняются с последней ревизией. Недоступный выбор
+// не должен оставлять выключенного драйвера источником задач по умолчанию.
+func TestTrackers(t *testing.T) {
+	const path = "/api/trackers"
+	const list = `{"drivers":[{"id":"a"},{"id":"b"}],"enabledIds":["a"],"default":"a","revision":2}`
+	q := Query{
+		Kind: "write", Resource: "trackers", Patch: fields{"driver/a": false},
+		Before: fields{"driver/a": true, "driver/b": false, "default": "a"},
+	}
+	expect(t, run(t, q, get(path, list)), "settingsChooseDriver")
+	q.Patch = fields{"driver/b": true, "default": "b"}
+	const body = `{"expectedRevision":2,"drivers":["a","b"],"default":"b"}`
+	const ack = `{"revision":3,"drivers":["a","b"],"default":"b"}`
+	expect(t, run(t, q, get(path, list), send("POST", path+"/settings", body, ack)), "")
+}
+
+// Включение порта допустимо только на сети из последнего снимка.
+// Настроенные вручную адреса не теряются при отправке одиночного адреса.
+func TestDirectAccess(t *testing.T) {
+	const path = "/api/devices/access"
+	const base = `{"networks":[{"host":"192.0.2.1"}],"direct":{"state":"disabled","enabled":false}}`
+	const changed = `{"enabled":true,"addresses":[{"host":"192.0.2.1","port":8145}]}`
+	const online = `{"networks":[],"direct":{"state":"online","enabled":true,
+		"addresses":[{"host":"192.0.2.1","port":8145}]}}`
+	q := Query{
+		Kind: "write", Resource: "direct",
+		Patch: fields{"enabled": true, "host": "192.0.2.2"}, Before: fields{"enabled": false, "host": ""},
+	}
+	expect(t, run(t, q, get(path, base)), "settingsAddressRequired")
+	q.Patch["host"] = "192.0.2.1"
+	expect(t, run(t, q, get(path, base), send("PUT", path+"/direct", changed, online)), "")
+	const multiple = `{"networks":[],"direct":{"state":"online","addresses":[{},{}]}}`
+	expect(t, run(t, q, get(path, multiple)), "settingsConflict")
+	expect(t, Handle(t.Context(), -1, q), "settingsLocalOnly")
+}
+
+// Вход и восстановление используют публичный номер операции. Секреты
+// шага не должны вернуться вместе с подтверждением или ошибкой от сервера.
+func TestAccess(t *testing.T) {
+	const path = "/api/providers/agent/access-profiles"
+	const begin = `{"operationId":"*","methodId":"api","name":"Demo"}`
+	const pending = `{"id":"try","methodId":"api","state":"pending","revision":1,
+		"step":{"id":"ask","kind":"fields","url":"file:///HIDDEN",
+		"fields":[{"id":"key","kind":"secret","value":"HIDDEN"}]}}`
+	q := Query{
+		Kind: "action", Resource: "access", ID: "agent", Action: "begin",
+		Input: map[string]string{"name": " Demo ", "methodId": "api"},
+	}
+	result := run(t, q, send("POST", path+"/attempts", begin, pending))
+	expect(t, result, "")
+	if result.Info.(attempt).Step.URL != "" {
+		t.Fatal("Ожидалась очистка адреса")
+	}
+
+	q.Action, q.Target, q.Step, q.Revision = "submit", "try", "ask", 1
+	q.Input = map[string]string{"key": "HIDDEN"}
+	const submit = `{"operationId":"*","expectedRevision":1,"input":{"key":"HIDDEN"}}`
+	result = run(t, q, send("POST", path+"/attempts/try/steps/ask", submit, "{"))
+	expect(t, result, "invalid")
+	if !result.Unknown || len(result.Operation) != 32 {
+		t.Fatal("Для проверки результата нужен номер операции")
+	}
+	q.Action, q.Target, q.Input = "resolve", result.Operation, nil
+	expect(t, run(t, q,
+		get(path+"/operations/"+result.Operation, `{"state":"completed","attemptId":"try"}`),
+		get(path+"/attempts/try", pending)), "")
+
+	q.Action, q.Target = "activate", "second"
+	stale := send("POST", path+"/second/activate", `{"operationId":"*","expectedRevision":1}`,
+		`{"error":"stale_revision","message":"HIDDEN"}`)
+	stale.status = 409
+	expect(t, run(t, q, stale), "settingsConflict")
+}
+
+// Подготовка только выдаёт предварительный просмотр. Отдельная команда
+// запуска несёт одноразовое подтверждение без команды и путей из UI.
+func TestInstallation(t *testing.T) {
+	const path = "/api/providers/installations/v2/sample/install"
+	q := Query{
+		Kind:     "action",
+		Resource: "installation",
+		ID:       "sample",
+		Action:   "prepare",
+		Target:   "install",
+		Protocol: 2,
+	}
+	const template = `{"providerId":"sample","operation":"install","expiresAt":%d,"token":"accepted",
+		"command":"example","warnings":[],"shellChanges":[],"affectedProviderIds":["sample"],
+		"footprint":[],"holders":[]}`
+	preview := fmt.Sprintf(template, time.Now().Add(time.Minute).UnixMilli())
+	expect(t, run(t, q, send("POST", path+"/prepare", "{}", preview)), "")
+	held := strings.Replace(preview, `"holders":[]`, `"holders":[{"id":"HIDDEN"}]`, 1)
+	expect(t, run(t, q, send("POST", path+"/prepare", "{}", held)), "prefInstallHeld")
+	q.Action = "start"
+	q.Input = map[string]string{"token": "accepted"}
+	expect(t, run(t, q, send("POST", path+"/start", `{"preparationToken":"accepted"}`,
+		`{"active":{"providerId":"sample","status":"running"},"recent":{}}`)), "")
+
+	for _, test := range []struct {
+		code string
+		want string
+	}{
+		{"busy", "settingsBusy"},
+		{"preparation_invalid", "settingsConflict"},
+		{"preparation_changed", "settingsConflict"},
+		{"preparation_expired", "settingsConflict"},
+		{"preparation_consumed", "settingsConflict"},
+		{"recovery_not_resolved", "prefRecoveryRequired"},
+	} {
+		t.Run(test.code, func(t *testing.T) {
+			failure := send("POST", path+"/start", `{"preparationToken":"accepted"}`,
+				fmt.Sprintf(`{"error":%q}`, test.code))
+			failure.status = 409
+			expect(t, run(t, q, failure), test.want)
+		})
+	}
+}

@@ -90,7 +90,7 @@ func TestRegister(t *testing.T) {
 		t.Fatal(page)
 	}
 	reserved := []string{
-		"connection", "catalog", "terminal", "tools", "navigation", "usage", "panel", "resources",
+		"settings", "connection", "catalog", "terminal", "tools", "navigation", "usage", "panel", "resources",
 		"reports", "",
 	}
 	for _, id := range reserved {

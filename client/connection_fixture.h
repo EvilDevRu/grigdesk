@@ -34,7 +34,8 @@ class ConnectionFixture final {
      */
     void answer(QTcpSocket *socket) {
         const auto request = socket->peek(extra ? 4 << 20 : 16384);
-        if (!request.contains("\r\n\r\n")) {
+        const auto boundary = request.indexOf("\r\n\r\n");
+        if (boundary < 0) {
             return;
         }
         // Тестовая загрузка приходит частями. Сохраняем запрос до последней
@@ -42,6 +43,17 @@ class ConnectionFixture final {
         if (extra && request.contains("Transfer-Encoding: chunked\r\n")
             && !request.endsWith("\r\n0\r\n\r\n")) {
             return;
+        }
+
+        // Тело POST и PUT может прийти после заголовков. Обработчик формы
+        // должен видеть только полный запрос, даже при двух readyRead.
+        const auto header = request.left(boundary).toLower();
+        const auto length = header.indexOf("\r\ncontent-length:");
+        if (length >= 0) {
+            const auto digits = header.sliced(length + 17).split('\r').first().trimmed();
+            if (request.size() - boundary - 4 < digits.toInt()) {
+                return;
+            }
         }
         socket->readAll();
         const auto path = request.split(' ').value(1).split('?').first();

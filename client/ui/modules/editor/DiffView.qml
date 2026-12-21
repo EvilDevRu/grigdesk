@@ -14,8 +14,9 @@ ColumnLayout {
     readonly property var delta: viewer.data
     readonly property bool columns: width >= Skin.limits.editorTabs && !unified
     readonly property int gutter: width < Skin.limits.form ? Skin.space.gutter : Skin.sizes.shortRow
-    readonly property int lineHeightPx: session.desk.appearance.size + Skin.space.row
-    readonly property string family: mapping.oldLines.family
+    readonly property int codeSize: session.desk.appearance.editorSize || session.desk.appearance.size
+    readonly property int lineHeightPx: codeSize + Skin.space.row
+    readonly property string family: session.desk.appearance.editorFont || mapping.oldLines.family
     readonly property real character: metrics.averageCharacterWidth
     property bool unified: false
     spacing: 0
@@ -41,7 +42,7 @@ ColumnLayout {
     FontMetrics {
         id: metrics
         font.family: review.family
-        font.pixelSize: review.session.desk.appearance.size
+        font.pixelSize: review.codeSize
     }
     DiffRows {
         id: mapping
@@ -208,7 +209,7 @@ ColumnLayout {
                                 height: parent.height
                                 color: row.changed ? Skin.colors.ink : Skin.colors.soft
                                 font.family: review.family
-                                font.pixelSize: review.session.desk.appearance.size
+                                font.pixelSize: review.codeSize
                                 font.preferShaping: false
                                 textFormat: Text.StyledText
                                 text: side.value.text

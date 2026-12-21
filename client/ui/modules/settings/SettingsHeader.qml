@@ -1,0 +1,132 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import "../../components"
+import "../../theme"
+
+ColumnLayout {
+    id: bar
+    required property var pane
+    readonly property var labels: pane.labels
+    readonly property var tabs: pane.current[3]
+    readonly property int tabCount: tabs.length
+    readonly property bool compact: pane.shortForm || pane.phone
+    readonly property bool picker: tabsLine.implicitWidth > width - pane.inset * 2 || pane.shortForm
+    objectName: "settingsHeader"
+    spacing: 0
+
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: bar.pane.phone ? Skin.space.sm : bar.pane.inset
+        Layout.rightMargin: bar.pane.phone ? Skin.space.sm : Skin.space.xl
+        Layout.preferredHeight: bar.compact ? Skin.sizes.formRow : Skin.sizes.heading + Skin.space.lg
+        spacing: Skin.space.md
+
+        DeskButton {
+            visible: bar.pane.phone || bar.pane.reviewing
+            objectName: "settingsSection"
+            symbol: "back"
+            description: bar.labels.prefGoBack
+            flatStyle: true
+            onClicked: {
+                if (bar.pane.reviewing) {
+                    bar.pane.openReview()
+                } else {
+                    bar.pane.menu = true
+                }
+            }
+        }
+        Caption {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: bar.pane.title
+            font.pixelSize: bar.compact ? Skin.text.panelTitle : Skin.text.resourceValue
+            font.weight: Skin.text.strong
+        }
+        Glyph {
+            visible: scope.visible
+            name: bar.pane.server ? "rack" : "server"
+            ink: Skin.colors.muted
+        }
+        Caption {
+            id: scope
+            Layout.maximumWidth: bar.width * 0.41
+            visible: bar.pane.editing && !bar.pane.phone
+            text: bar.pane.server ? bar.pane.machine : bar.labels.prefHere
+            color: Skin.colors.muted
+        }
+        Separator {
+            visible: scope.visible
+            vertical: true
+            Layout.leftMargin: Skin.space.md
+            Layout.rightMargin: Skin.space.xs
+        }
+        DeskButton {
+            objectName: "settingsFindButton"
+            visible: bar.pane.phone
+            flatStyle: true
+            description: bar.labels.settingsFind
+            symbol: "search"
+            onClicked: bar.pane.findSettings()
+        }
+        DeskButton {
+            objectName: "closeSettings"
+            flatStyle: true
+            description: bar.labels.prefClose
+            symbol: "close"
+            onClicked: bar.pane.requestClose()
+        }
+    }
+    Caption {
+        visible: bar.pane.phone && bar.pane.editing && !bar.pane.shortForm
+        Layout.fillWidth: true
+        Layout.leftMargin: bar.pane.inset
+        Layout.rightMargin: bar.pane.inset
+        Layout.bottomMargin: Skin.space.sm
+        text: bar.pane.server ? bar.pane.machine : bar.labels.prefHere
+        font.pixelSize: Skin.text.caption
+        color: Skin.colors.muted
+    }
+    Choice {
+        visible: bar.pane.editing && bar.picker
+        objectName: "settingsTabs"
+        Layout.fillWidth: true
+        Layout.leftMargin: bar.pane.inset
+        Layout.rightMargin: bar.pane.inset
+        Layout.bottomMargin: Skin.space.sm
+        label: bar.pane.title
+        items: bar.tabs.map((name, i) => ({
+            id: String(i),
+            label: bar.pane.book.tabTitle(bar.pane.section, i)
+        }))
+        value: String(bar.pane.tab)
+        onPicked: id => bar.pane.go(bar.pane.section, Number(id))
+    }
+    RowLayout {
+        id: tabsLine
+        visible: bar.pane.editing && !bar.picker
+        Layout.leftMargin: bar.pane.inset - Skin.space.sm
+        spacing: bar.pane.phone ? 0 : Skin.space.panel
+        Repeater {
+            model: bar.tabs
+            DeskButton {
+                required property int index
+                objectName: bar.pane.section === "sidebars" ? "customize-" + (index ? "right" : "left")
+                    : "settingsTab-" + index
+                Layout.preferredHeight: Skin.sizes.settingsTab
+                text: bar.pane.book.tabTitle(bar.pane.section, index)
+                font.pixelSize: bar.pane.phone ? Skin.text.body : Skin.text.label
+                selected: bar.pane.tab === index
+                ink: selected ? Skin.colors.accent : hovered ? Skin.colors.ink : Skin.colors.muted
+                tabStyle: true
+                flatStyle: true
+                onClicked: bar.pane.go(bar.pane.section, index)
+            }
+        }
+    }
+    Separator {
+        Layout.fillWidth: true
+        Layout.leftMargin: bar.pane.inset
+        Layout.rightMargin: bar.pane.inset
+    }
+}

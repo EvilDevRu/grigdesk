@@ -1,0 +1,259 @@
+import QtQuick
+import QtTest
+import "../../client/ui/modules/settings" as SettingsUI
+
+TestCase {
+    id: suite
+    name: "SettingsDraft"
+
+    component Channel: QtObject {
+        property var calls: []
+        signal received(var page)
+        function reset() {
+            calls = []
+        }
+        function fetch(request) {
+            calls = calls.concat([request])
+        }
+    }
+
+    Channel { id: reads }
+    Channel { id: writes }
+    QtObject {
+        id: profile
+        property var prefs
+        function apply(draft, save) {
+            suite.verify(save)
+            prefs = draft
+        }
+    }
+
+    SettingsUI.SettingsSession {
+        id: form
+        reader: reads
+        writer: writes
+        profile: profile
+    }
+
+    SettingsUI.SettingsIndex {
+        id: book
+        desk: ({
+            labels: {prefNone: "Пусто"},
+            profile
+        })
+        session: form
+    }
+
+    SignalSpy {
+        id: saved
+        target: form
+        signalName: "saved"
+    }
+
+    SignalSpy {
+        id: updated
+        target: form
+        signalName: "updated"
+    }
+
+    // В каждом тесте имитируется новое открытие клиента. Профиль хранится
+    // отдельно от серверных ответов и не зависит от настроек машины.
+    function init() {
+        failOnWarning(/.*/)
+        saved.clear()
+        updated.clear()
+        profile.prefs = {theme: 0}
+        form.start()
+    }
+
+    function cleanup() {
+        form.clear()
+    }
+
+    function read(name, values) {
+        form.load(name)
+        compare(form.reading.name, name)
+        reads.received({values})
+    }
+
+    // Дубликат запроса от другой вкладки должен использовать общий ответ.
+    // Данные закрытого окна больше не участвуют в очереди следующего.
+    function test_queueAndClose() {
+        form.load("access", "first")
+        form.load("access", "second")
+        form.load("access", "first")
+        compare(reads.calls.length, 1)
+        reads.received({error: "offline"})
+        compare(form.problem("access", "first"), "offline")
+        compare(reads.calls.length, 2)
+        compare(reads.calls[1].id, "second")
+        form.clear()
+        reads.received({info: {name: "second"}})
+        verify(!form.ready("access", "second"))
+    }
+
+    // Сортировка свойств в JSON не меняет модель, а порядок панелей важен.
+    // Повторная правка хранит исходное значение вплоть до возврата к нему.
+    function test_nestedValue() {
+        const original = {model: "one", provider: "agent"}
+        const field = {resource: "plugins", entity: "sample", key: "sample/field/model"}
+        read("plugins", {[field.key]: original})
+        form.put(field, {provider: "agent", model: "one"})
+        verify(!form.dirty)
+        verify(!form.same(["left", "right"], ["right", "left"]))
+        form.put(field, null)
+        form.put(field, {provider: "agent", model: "other"})
+        compare(form.edits[0].before, original)
+        form.put(field, null)
+        form.apply()
+        writes.received({values: {[field.key]: null}})
+        compare(saved.count, 1)
+        verify(!form.dirty)
+    }
+
+    // Изменение, уже подтверждённое сервером, не повторяется при исправлении
+    // следующего шага. Список полей устройства никогда не содержит ключей API.
+    function test_partialSave() {
+        const toggle = {resource: "plugins", key: "first/enabled", entity: "first"}
+        const limit = {resource: "plugins", key: "first/field/limit", entity: "first"}
+        read("plugins", {[toggle.key]: false, [limit.key]: 1})
+        form.put({resource: "device", key: "theme"}, 2)
+        form.put(toggle, true)
+        form.put(limit, 3)
+        form.apply()
+        compare(writes.calls.length, 1)
+        compare(writes.calls[0].patch, {[limit.key]: 3})
+        writes.received({values: {[limit.key]: 3}})
+        compare(writes.calls[1].patch, {[toggle.key]: true})
+        writes.received({error: "offline", unknown: true})
+        compare(form.edits.length, 2)
+        compare(profile.prefs.theme, 0)
+        compare(form.error, "settingsUnknown")
+        compare(form.reading.name, "plugins")
+        compare(updated.count, 1)
+        verify(form.verifying)
+        form.apply()
+        compare(writes.calls.length, 2)
+        reads.received({values: {[limit.key]: 3, [toggle.key]: true}})
+        compare(form.edits.length, 1)
+        compare(form.error, "")
+        verify(!form.verifying)
+        compare(updated.count, 2)
+        form.apply()
+        compare(saved.count, 1)
+        compare(writes.calls.length, 2)
+        compare(profile.prefs, {theme: 2})
+    }
+
+    // Ввод с ошибкой и параллельная правка не уходят на сервер вслепую.
+    // Осознанный выбор своего варианта меняет базу для следующей сверки.
+    function test_conflict() {
+        const field = {resource: "prefs", key: "window"}
+        read("prefs", {window: 10})
+        form.put(field, "-", true)
+        form.apply()
+        verify(!form.valid)
+        compare(writes.calls.length, 0)
+        form.put(field, 20)
+        form.apply()
+        writes.received({error: "settingsConflict", values: {window: 30}})
+        verify(form.blocked[0].conflict)
+        form.keep(Object.assign({}, form.blocked[0]))
+        verify(form.valid)
+        form.apply()
+        compare(writes.calls[1].before, {window: 30})
+        writes.received({error: "settingsConflict", values: {window: 40}})
+        form.undo(Object.assign({}, form.edits[0]))
+        compare(form.value("prefs", "window"), 40)
+        verify(!form.dirty)
+        compare(saved.count, 0)
+    }
+
+    // Удалённое поле не должно снова появиться при объединении ответа
+    // с остальной схемой. Соседний плагин в том же ответе не участвует.
+    function test_missingSetting() {
+        const field = {resource: "plugins", entity: "first", key: "first/field/key"}
+        const other = "second/enabled"
+        read("plugins", {[field.key]: "a", [other]: true})
+        form.put(field, "b")
+        form.apply()
+        writes.received({error: "settingsConflict", values: {"first/enabled": true}})
+        verify(form.blocked[0].conflict)
+        form.keep(form.blocked[0])
+        verify(!form.valid)
+        form.undo(form.blocked[0])
+        compare(form.value("plugins", field.key), undefined)
+        compare(form.value("plugins", other), true)
+        verify(!form.dirty)
+    }
+
+    // В выдачу попадает подпись строкового параметра, а не его значение.
+    // В сверке обычная строка видна, секрет маскируется независимо от значения.
+    function test_searchAndDisplay() {
+        const label = "Папка экспорта"
+        const value = "synth-export-value"
+        const field = {
+            key: "sample/field/path",
+            label,
+            type: "string"
+        }
+        const card = {
+            id: "sample",
+            name: "Отчёты",
+            settings: [field]
+        }
+        form.load("plugins")
+        reads.received({
+            items: [card],
+            values: {[field.key]: value}
+        })
+        compare(book.results(label).length, 1)
+        compare(book.results(value).length, 0)
+        const ordinary = book.dynamic(card, field, "plugins")
+        compare(book.display(ordinary, value), value)
+        for (const spec of [{type: "secret"}, {secret: true}]) {
+            const secret = book.dynamic(card, Object.assign({}, field, spec), "plugins")
+            verify(secret.secret)
+            compare(book.display(secret, value), "••••")
+        }
+    }
+
+    // Отмена новой модели восстанавливает усилие прежней модели.
+    // Остальные изменения в автоматизации остаются в черновике.
+    function test_undoArbiterModel() {
+        read("prefs", {
+            arbiterModel: "provider/first",
+            arbiterEffort: "high",
+            arbiterAuto: false
+        })
+        form.put(book.field("arbiterModel", "prefs"), "provider/second")
+        form.put(book.field("arbiterEffort", "prefs"), "")
+        form.put(book.field("arbiterAuto", "prefs"), true)
+        form.undo(form.edit("prefs", "arbiterModel"))
+        compare(form.value("prefs", "arbiterModel"), "provider/first")
+        compare(form.value("prefs", "arbiterEffort"), "high")
+        compare(form.value("prefs", "arbiterAuto"), true)
+        compare(form.edits.length, 1)
+    }
+
+    // Отказ при записи не отменяет догрузку смежных разделов. После обрыва
+    // прежде всего сверяется ресурс записи, не повторяя принудительный опрос.
+    function test_pendingReads() {
+        read("prefs", {window: 10})
+        form.put({resource: "prefs", key: "window"}, 20)
+        form.load("speech")
+        form.load("providers")
+        form.apply()
+        writes.received({error: "offline", unknown: true})
+        compare(reads.calls[0].resource, "prefs")
+        compare(reads.calls[0].action, "")
+        reads.received({values: {window: 10}})
+        compare(reads.calls[1].resource, "speech")
+        reads.received({error: "offline"})
+        compare(reads.calls[2].resource, "providers")
+        reads.received({items: []})
+        verify(form.dirty)
+        verify(form.valid)
+        verify(!form.saving)
+    }
+}

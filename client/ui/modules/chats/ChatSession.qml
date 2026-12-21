@@ -42,6 +42,7 @@ QtObject {
     signal created(var row)
     signal archived()
     signal refreshList()
+    signal answered()
 
     /**
      * Карточка принадлежит списку, который можно обновить независимо от истории.
@@ -173,6 +174,9 @@ QtObject {
             session.activity = page.details || ""
             if (page.state === "done" || page.error === "unknownTurn") {
                 const id = session.turn.chatId
+                if (page.state === "done" && !page.error) {
+                    session.answered()
+                }
                 session.turn = null
                 session.refresh(id)
             }

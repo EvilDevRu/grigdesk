@@ -1,6 +1,15 @@
 import QtQuick
 
 QtObject {
+    readonly property int settingsWidth: 1144
+    readonly property int settingsHeight: 840
+    readonly property int settingsMenu: 252
+    readonly property int settingsTab: 46
+    readonly property int settingsFooter: touch ? 68 : 64
+    readonly property int settingsLine: touch ? 70 : 62 + step * 6
+    readonly property int themeTile: 122
+    readonly property int themeSmall: 102
+    readonly property int settingsChoice: 255
     readonly property int startupWidth: 540
     readonly property int startupHeight: 360
     readonly property int machineIcon: 26

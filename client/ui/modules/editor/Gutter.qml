@@ -77,8 +77,9 @@ Item {
                 anchors.right: fold.left
                 anchors.rightMargin: Skin.space.xs
                 height: parent.height
+                visible: strip.pane.style.editorNumbers !== false
                 text: row.number
-                font.family: strip.tools.family
+                font.family: strip.input.font.family
                 font.pixelSize: Skin.text.caption
                 color: strip.pane.line === row.number ? Skin.colors.accent : Skin.colors.muted
             }

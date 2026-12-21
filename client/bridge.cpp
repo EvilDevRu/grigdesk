@@ -333,6 +333,25 @@ void Microphone::stop(bool discard) {
 #endif
 
 /**
+ * Окно и системные уведомления используют один набор подписей.
+ * Каталоги читаются из ресурсов приложения при первом обращении.
+ */
+const QVariantMap &clientCatalogs() {
+    static const auto catalogs = [] {
+        QVariantMap result;
+        for (const auto &code : {"ru", "en"}) {
+            QFile file(QString(":/languages/%1/qt.json").arg(code));
+            if (!file.open(QFile::ReadOnly)) {
+                return QVariantMap{};
+            }
+            result.insert(code, QJsonDocument::fromJson(file.readAll()).object().toVariantMap());
+        }
+        return result;
+    }();
+    return catalogs;
+}
+
+/**
  * Обе платформы открывают одни ресурсы. Язык меняет только собственные подписи,
  * а сообщения и заголовки остаются текстом даже при совпадении с ключом каталога.
  */
@@ -348,14 +367,14 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     static const auto languageType = qmlRegisterType<LanguageClient>("GrigDesk.Editor", 1, 0,
                                                                    "LanguageClient");
     Q_UNUSED(languageType)
+    static const auto notificationType = qmlRegisterUncreatableType<PageReader>(
+        "GrigDesk.Notifications", 1, 0, "NotificationEvent",
+        QStringLiteral("Доступны только виды уведомлений"));
+    Q_UNUSED(notificationType)
     QCoreApplication::setOrganizationName("GrigDesk");
-    QVariantMap catalogs;
-    for (const auto &code : {"ru", "en"}) {
-        QFile file(QString(":/languages/%1/qt.json").arg(code));
-        if (!file.open(QFile::ReadOnly)) {
-            return;
-        }
-        catalogs.insert(code, QJsonDocument::fromJson(file.readAll()).object().toVariantMap());
+    const auto &catalogs = clientCatalogs();
+    if (catalogs.isEmpty()) {
+        return;
     }
 
     QObject *microphone = nullptr;
@@ -384,7 +403,9 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "videoFrame", "videoClip", "videoTarget", "videoWrite",
                              "filmList", "filmVoices", "filmEdit", "filmWatch",
                              "filmFrame", "filmFile",
-                             "editorRepos", "editorList", "editorFile", "editorSave", "editorGit", "editorDiff",
+                             "settingsRead", "settingsWrite", "settingsAction",
+                             "editorRepos", "editorList", "editorFile", "editorSave", "editorGit",
+                             "editorDiff",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
                              "editorAction", "editorAnnotate", "editorPalette",
                              "editorMarks", "editorTurn"}) {

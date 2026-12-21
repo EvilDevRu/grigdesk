@@ -280,4 +280,48 @@ TestCase {
         form.chooseProject("other")
         compare(form.options().workdir.repoKey, "")
     }
+
+    // Старую модель можно использовать в уже открытом чате. Новая беседа
+    // должна учитывать видимость и не унаследовать чужие параметры.
+    function test_modelVisibility() {
+        directory.showAllModels = false
+        directory.models = [
+            {provider: "A", id: "old", extra: true},
+            {provider: "B", id: "new", efforts: ["high"]}
+        ]
+        compare(directory.choices.length, 1)
+        compare(directory.chatModel("A", "old").id, "old")
+        form.prepare("new", null, "", "A/old", {preferredEffort: "high"})
+        compare(form.modelKey, "B/new")
+        compare(form.effort, "")
+        directory.showAllModels = true
+        form.prepare("new", null, "", "A/old")
+        compare(form.modelKey, "A/old")
+        directory.showAllModels = false
+    }
+
+    // Модель и поддерживаемые параметры заполняются при создании беседы.
+    // Режим, требующий решения пользователя, никогда не выбирается сам.
+    function test_newChatDefaults() {
+        directory.models = [{
+            provider: "A",
+            id: "one",
+            modes: [{id: "read"}, {id: "full", requiresExplicitSelection: true}],
+            chatSpeedModes: ["standard", "fast"],
+            efforts: ["high"]
+        }]
+        const prefs = {preferredMode: "read", preferredSpeed: "fast", preferredEffort: "high"}
+        form.prepare("new", null, "", "A/one", prefs)
+        verify(form.valid)
+        compare(form.options().mode, "read")
+        compare(form.options().speed, "fast")
+        compare(form.options().effort, "high")
+        form.prepare("new", null, "", "A/one", {
+            preferredMode: "full", preferredSpeed: "unknown", preferredEffort: "unknown"
+        })
+        verify(!form.valid)
+        compare(form.mode, "")
+        compare(form.speed, "standard")
+        compare(form.effort, "")
+    }
 }

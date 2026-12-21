@@ -1,0 +1,385 @@
+import QtQuick
+
+QtObject {
+    id: state
+
+    required property var reader
+    required property var writer
+    required property var profile
+    property var draft: profile.prefs
+    property var edits: []
+    property var pages: ({})
+    property var failures: ({})
+    property string error: ""
+    property string refreshedPackage: ""
+    property bool saving: false
+    property bool restart: false
+    property bool opened: false
+    property var reading: null
+    property var waiting: []
+    property var sending: null
+
+    readonly property bool dirty: edits.length > 0
+    readonly property bool verifying: !!reading?.check
+    readonly property var blocked: edits.filter(edit => edit.invalid || edit.conflict)
+    readonly property bool valid: blocked.length === 0
+
+    signal saved()
+    signal updated(string resource)
+
+    // Каждое открытие привязано к одному подключению. Очереди чтения и
+    // записи раздельны, устаревшие снимки не могут подтвердить новое окно.
+    function start() {
+        clear()
+        draft = Object.assign({}, profile.prefs)
+        opened = true
+    }
+
+    // Сброс прерывает подписки на результаты текущего подключения.
+    // Данные машины не должны участвовать в следующем черновике.
+    function clear() {
+        opened = false
+        reader.reset()
+        writer.reset()
+        edits = []
+        reading = null
+        waiting = []
+        sending = null
+        saving = false
+        pages = {}
+        failures = {}
+        error = ""
+        refreshedPackage = ""
+        restart = false
+    }
+
+    function source(resource, id = "") {
+        return id ? resource + ":" + id : resource
+    }
+
+    function ready(resource, id = "") {
+        return !!pages[source(resource, id)]
+    }
+
+    function page(resource, id = "") {
+        return pages[source(resource, id)] || {}
+    }
+
+    function problem(resource, id = "") {
+        return failures[source(resource, id)] || ""
+    }
+
+    function loading(resource, id = "") {
+        const name = source(resource, id)
+        return reading?.name === name || waiting.some(job => job.name === name)
+    }
+
+    /**
+     * PageReader схлопывает промежуточные вызовы. Последовательно читаем
+     * независимые ресурсы, повторный вход переиспользует готовую страницу.
+     */
+    function load(resource, id = "", refresh = false) {
+        if (!opened || saving || !resource || resource === "device" || loading(resource, id)) {
+            return
+        }
+        const name = source(resource, id)
+        if (!refresh && (pages[name] || failures[name])) {
+            return
+        }
+
+        failures = Object.assign({}, failures, {[name]: ""})
+        waiting = waiting.concat([{name, resource, id, refresh}])
+        readNext()
+    }
+
+    // Один канал чтения обслуживает все страницы. Адрес текущего запроса
+    // хранится до ответа и не зависит от того, где пользователь сейчас.
+    function readNext() {
+        if (reading || !waiting.length || saving) {
+            return
+        }
+        reading = waiting[0]
+        waiting = waiting.slice(1)
+        reader.fetch({
+            module: "settings",
+            kind: "read",
+            resource: reading.resource,
+            id: reading.id,
+            action: reading.refresh ? "refresh" : ""
+        })
+    }
+
+    // Составные значения приходят из Go с другим порядком ключей, чем в QML.
+    // Для списка порядок важен, у объекта сравниваются пары ключ и значение.
+    function same(a, b) {
+        if (a === b) {
+            return true
+        }
+        if (!a || !b || typeof a !== "object" || typeof b !== "object"
+                || Array.isArray(a) !== Array.isArray(b)) {
+            return false
+        }
+        const keys = Object.keys(a)
+        return keys.length === Object.keys(b).length && keys.every(key =>
+            Object.prototype.hasOwnProperty.call(b, key) && same(a[key], b[key]))
+    }
+
+    // Делегат Qt может вернуть копию записи из QVariant. Пара ресурс и ключ
+    // остаётся стабильной при любом пересоздании списка результатов.
+    function matches(left, right) {
+        return !!right && left.resource === right.resource && left.key === right.key
+    }
+
+    function edit(resource, key) {
+        return edits.find(item => item.resource === resource && item.key === key)
+    }
+
+    // Данные профиля видны в предпросмотре. Серверное поле использует
+    // ввод человека, пока изменение не подтверждено и не отменено.
+    function value(resource, key) {
+        if (resource === "device") {
+            return draft[key]
+        }
+        const change = edit(resource, key)
+        return change ? change.value : page(resource).values?.[key]
+    }
+
+    /**
+     * Старое значение остаётся неизменным при повторном вводе. Число
+     * с ошибкой тоже живёт в черновике, чтобы не потеряться при переходе.
+     */
+    function put(field, value, invalid = false) {
+        if (!opened || saving) {
+            return
+        }
+        const resource = field.resource
+        const key = field.key
+        const local = resource === "device"
+        const old = local ? profile.prefs[key] : page(resource).values?.[key]
+        if (old === undefined) {
+            return
+        }
+
+        const previous = edit(resource, key)
+        const remaining = edits.filter(item => !matches(item, previous))
+        if (!same(old, value) || invalid) {
+            remaining.push(Object.assign({}, field, {
+                before: previous ? previous.before : old,
+                conflict: !!previous?.conflict,
+                value,
+                invalid
+            }))
+        }
+        edits = remaining
+        if (local) {
+            draft = Object.assign({}, draft, {[key]: value})
+        }
+        error = ""
+    }
+
+    // Возвращаем последнее известное значение сервера. Усилие в черновике
+    // относится к выбранной модели арбитра и отменяется вместе с ней.
+    function undo(item) {
+        if (saving) {
+            return
+        }
+        const model = item.resource === "prefs" && item.key === "arbiterModel"
+        edits = edits.filter(other => !matches(other, item)
+            && !(model && other.resource === "prefs" && other.key === "arbiterEffort"))
+        if (item.resource === "device") {
+            draft = Object.assign({}, draft, {[item.key]: profile.prefs[item.key]})
+        }
+        error = ""
+    }
+
+    // После явного решения принимаем текущий снимок за исходную точку.
+    // При исчезновении параметра в новой схеме запись недоступна.
+    function keep(item) {
+        const live = page(item.resource).values?.[item.key]
+        if (live !== undefined && !saving) {
+            edits = edits.map(other => matches(other, item)
+                ? Object.assign({}, item, {before: live, conflict: false}) : other)
+            error = ""
+        }
+    }
+
+    /**
+     * При перечитывании снимаем изменения, уже принятые сервером. Чужое
+     * значение оставляет намерение видимым до отдельного решения пользователя.
+     */
+    function reconcile(resource, values) {
+        edits = edits.filter(item => item.resource !== resource || item.invalid
+            || !same(item.value, values[item.key])).map(item => {
+            if (item.resource !== resource) {
+                return item
+            }
+            const conflict = !same(item.before, values[item.key])
+            return item.conflict === conflict ? item : Object.assign({}, item, {conflict})
+        })
+    }
+
+    // Даже при неудаче одного чтения очередь продолжается. Готовый снимок
+    // сохраняется до успешного обновления, в том числе при потере связи.
+    function received(reply) {
+        if (!reading || !opened) {
+            return
+        }
+        const job = reading
+        reading = null
+        if (reply.error) {
+            failures = Object.assign({}, failures, {[job.name]: reply.error})
+        } else {
+            pages = Object.assign({}, pages, {[job.name]: reply})
+            const values = reply.values || {}
+            reconcile(job.name, values)
+            if (job.check) {
+                verifyWrite(job, values)
+            }
+        }
+        readNext()
+    }
+
+    // Сверка после потери ответа может оказаться единственным подтверждением.
+    // Обновляем рабочие панели и снимаем предупреждение лишь при полном совпадении.
+    function verifyWrite(job, values) {
+        const keys = Object.keys(job.check)
+        const accepted = keys.filter(key => same(job.check[key], values[key]))
+        if (accepted.length) {
+            updated(job.name)
+        }
+        if (accepted.length === keys.length && error === "settingsUnknown") {
+            error = ""
+        }
+    }
+
+    // Сохраняем один ресурс за запрос. У исполнителей один POST на поле,
+    // настройки плагина должны попасть на сервер раньше его включения.
+    function group(item) {
+        if (item.resource === "providers") {
+            return "providers/" + item.key
+        }
+        if (item.resource === "plugins") {
+            const parts = item.key.split("/")
+            return "plugins/" + parts[0] + (parts[1] === "enabled" ? "/2" : "/1")
+        }
+        return item.resource
+    }
+
+    // Приостанавливаем чтение на время записи, сохраняя адреса запросов.
+    // При отказе пользователь останется в окне и сможет продолжить работу.
+    function apply() {
+        if (!opened || saving || verifying || !valid) {
+            return
+        }
+        saving = true
+        error = ""
+        if (reading) {
+            waiting = [reading].concat(waiting)
+            reading = null
+            reader.reset()
+        }
+        writeNext()
+    }
+
+    /**
+     * Запись локального профиля завершает серию. Подтверждённые серверные
+     * изменения не попадают в QSettings или в повтор после частичного успеха.
+     */
+    function writeNext() {
+        const remote = edits.filter(item => item.resource !== "device")
+        if (!remote.length) {
+            if (edits.length) {
+                profile.apply(draft, true)
+            }
+            draft = profile.prefs
+            edits = []
+            saving = false
+            saved()
+            if (opened) {
+                readNext()
+            }
+            return
+        }
+
+        const selected = remote.map(item => group(item)).sort()[0]
+        const entries = remote.filter(item => group(item) === selected)
+        const first = entries[0]
+        const patch = {}
+        const before = {}
+        for (const item of entries) {
+            patch[item.key] = item.value
+            before[item.key] = item.before
+        }
+        sending = {
+            module: "settings",
+            kind: "write",
+            resource: first.resource,
+            id: first.entity || "",
+            input: {confirm: first.confirm || ""},
+            before,
+            patch
+        }
+        writer.fetch(sending)
+    }
+
+    /**
+     * Неподтверждённый ключ не считаем записанным. При обрыве ответ мог
+     * потеряться уже после записи, поэтому сверяем состояние без повтора POST.
+     */
+    function written(reply) {
+        if (!sending || !saving || !opened) {
+            return
+        }
+        const sent = sending
+        sending = null
+        const name = sent.resource
+        const previous = page(name)
+        const values = Object.assign({}, previous.values, reply.values || {})
+        // Успех может содержать только принятые ключи. При конфликте сервер
+        // возвращает актуальные значения всего изменяемого объекта.
+        if (reply.error === "settingsConflict" && reply.values) {
+            for (const key of Object.keys(sent.patch)) {
+                if (reply.values[key] === undefined) {
+                    delete values[key]
+                }
+            }
+        }
+        pages = Object.assign({}, pages, {
+            [name]: Object.assign({}, previous, reply.info ? {info: reply.info} : {}, {values})
+        })
+        reconcile(name, values)
+
+        restart = restart || !!reply.info?.restart
+        if (reply.values) {
+            updated(name)
+        }
+        const missing = Object.keys(sent.patch).some(key => !same(sent.patch[key], reply.values?.[key]))
+        if (reply.error || missing) {
+            saving = false
+            error = reply.unknown ? "settingsUnknown" : reply.error || "settingsNotSaved"
+            if (reply.unknown || !reply.values) {
+                waiting = waiting.filter(job => job.name !== name)
+                failures = Object.assign({}, failures, {[name]: ""})
+                const check = reply.unknown ? sent.patch : null
+                waiting = [{name, resource: name, id: "", refresh: false, check}].concat(waiting)
+            }
+            readNext()
+            return
+        }
+        writeNext()
+    }
+
+    property Connections reads: Connections {
+        target: state.reader
+        function onReceived(page) {
+            state.received(page)
+        }
+    }
+
+    property Connections writes: Connections {
+        target: state.writer
+        function onReceived(page) {
+            state.written(page)
+        }
+    }
+}

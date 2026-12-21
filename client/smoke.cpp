@@ -1,7 +1,7 @@
 #include "windowTest.h"
 #include "terminal/terminalScreen.h"
 #include "terminal/terminalView.h"
-#include "connection_fixture.h"
+#include "settingsFixture.h"
 
 #include <QBuffer>
 #include <QClipboard>
@@ -97,6 +97,173 @@ class ChatTest final : public WindowTest {
         window = root->property("landing").value<QQuickWindow *>();
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QVERIFY(!root->property("workspace").value<QObject *>());
+    }
+
+    // Сначала показываем поле в области прокрутки, чтобы центр клика
+    // не совпал с закреплённой кнопкой действия на маленьком экране.
+    void scrollToSetting(const QString &name) {
+        QTest::qWait(50);
+        auto *area = item("settingsScroll");
+        auto *field = item(name);
+        QVERIFY2(area && field, qPrintable(name));
+        const auto top = field->mapToItem(area, QPointF()).y();
+        const auto current = area->property("contentY").toReal();
+        const auto last = area->property("contentHeight").toReal() - area->height();
+        const auto next = qMax(0., qMin(last, current + top - area->height() / 3));
+        area->setProperty("contentY", next);
+    }
+
+    /**
+     * Меню вкладок заменяет строку кнопок в узком или низком окне.
+     * Переход проверяется тем же вводом, что используется с клавиатуры.
+     */
+    void settingsTab(int tab) {
+        QTest::qWait(45);
+        auto *choice = item("settingsTabs");
+        if (choice && choice->isVisible()) {
+            click("settingsTabs");
+            QTest::keyClick(window, Qt::Key_Home);
+            for (int step = 0; step < tab; ++step) {
+                QTest::keyClick(window, Qt::Key_Down);
+            }
+            QTest::keyClick(window, Qt::Key_Return);
+        } else if (item("customize-left")) {
+            click(tab ? "customize-right" : "customize-left");
+        } else {
+            click(QString("settingsTab-%1").arg(tab));
+        }
+    }
+
+    // Снимки делаются до ввода синтетического ключа. Ввод проверяется
+    // настоящим событием клавиатуры, ответ завершает только эту попытку.
+    void checkProfileWizard(SettingsFixture &fixture) {
+        click("section-agents");
+        settingsTab(1);
+        QTRY_VERIFY(item("settingsAddProfile") && item("settingsAddProfile")->isEnabled());
+        snapshot("preferences-profiles", "settingsSurface");
+        window->resize(390, 844);
+        QTRY_VERIFY(item("settingsAgentChoice") && item("settingsAgentChoice")->isVisible());
+        snapshot("preferences-profiles-phone");
+        window->resize(1440, 960);
+        QTRY_VERIFY(!item("settingsAgentChoice")->isVisible());
+        click("settingsAddProfile");
+        QTRY_VERIFY(item("settingsProfileName") && item("settingsProfileName")->isVisible());
+        item("settingsProfileName")->setProperty("text", "Atlas");
+        snapshot("preferences-profile-add", "settingsSurface");
+        click("settingsDialogProceed");
+        QTRY_VERIFY(item("settingsCredential-token") && item("settingsCredential-token")->isVisible());
+        auto *input = item("settingsCredential-token");
+        QVERIFY(input->property("echoMode").toInt() != 0);
+        snapshot("preferences-profile-input", "settingsSurface");
+        click("settingsCredential-token");
+        QTest::keyClick(window, Qt::Key_Q);
+        QTRY_VERIFY(item("settingsDialogProceed")->isEnabled());
+        click("settingsDialogProceed");
+        QTRY_COMPARE(fixture.submitted, 1);
+        QTRY_VERIFY(!item("settingsCredential-token"));
+        click("settingsDialogProceed");
+        QTRY_VERIFY(!item("settingsProfileName") || !item("settingsProfileName")->isVisible());
+        QVERIFY(!item("reviewSettings")->isVisible());
+    }
+
+    // Секрет видит только тестовый обработчик. После пробы поле остаётся
+    // доступным для сохранения, при закрытии форма полностью уничтожается.
+    void checkChannelForms(SettingsFixture &fixture) {
+        click("section-integrations");
+        QTRY_VERIFY(item("setupTracker-atlas") && item("setupTracker-atlas")->isVisible());
+        click("setupTracker-atlas");
+        QTRY_VERIFY(item("trackerField-secret") && item("trackerField-secret")->isVisible());
+        QVERIFY(item("trackerField-secret")->property("echoMode").toInt() != 0);
+        snapshot("preferences-tracker", "settingsSurface");
+        click("trackerField-secret");
+        QTest::keyClick(window, Qt::Key_Q);
+        click("trackerTest");
+        QTRY_COMPARE(fixture.checked, 1);
+        QCOMPARE(fixture.configured, 0);
+        QTRY_VERIFY(item("settingsDialogProceed")->isEnabled());
+        click("settingsDialogProceed");
+        QTRY_COMPARE(fixture.configured, 1);
+        QTRY_VERIFY(!item("trackerField-secret"));
+        settingsTab(1);
+        QTRY_VERIFY(item("channelConnect") && item("channelConnect")->isEnabled());
+        click("channelConnect");
+        QTRY_VERIFY(item("channelToken") && item("channelToken")->isVisible());
+        QVERIFY(item("channelToken")->property("echoMode").toInt() != 0);
+        snapshot("preferences-github", "settingsSurface");
+        item("channelRepo")->setProperty("text", "sample");
+        click("channelToken");
+        QTest::keyClick(window, Qt::Key_Q);
+        item("channelOwner")->setProperty("text", "sample-owner");
+        QTRY_VERIFY(item("settingsDialogProceed")->isEnabled());
+        item("channelOwner")->setProperty("text", "sample owner");
+        QTRY_VERIFY(item("channelGithubInvalid")->isVisible());
+        QVERIFY(!item("settingsDialogProceed")->isEnabled());
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(fixture.githubConnects, 0);
+        click("settingsDialogCancel");
+        settingsTab(2);
+        QTRY_VERIFY(item("channelDisconnect") && item("channelDisconnect")->isEnabled());
+        click("channelDisconnect");
+        click("settings-cancel");
+    }
+
+    // Установка завершилась на другой странице, когда список уже был
+    // загружен. Состояние очереди и навигация должны обновиться по одному разу.
+    void checkPackageAfterSection(SettingsFixture &fixture) {
+        auto *search = item("settingsSearch");
+        QVERIFY(search);
+        search->setProperty("text", QStringLiteral("Отчёты по проектам"));
+        QTRY_VERIFY(item("result-reports/enabled"));
+        search->setProperty("text", "");
+        QVERIFY(!item("rail-published"));
+
+        const auto reads = fixture.pluginReads;
+        fixture.finishedAway = true;
+        click("section-plugins");
+        QTRY_VERIFY(item("plugin-published") && item("plugin-published")->isVisible());
+        QTRY_VERIFY(item("rail-published") && item("rail-published")->isVisible());
+        QCOMPARE(fixture.pluginReads, reads + 2);
+
+        click("reloadPlugins");
+        QTRY_COMPARE(fixture.pluginReads, reads + 4);
+        fixture.finishedAway = false;
+    }
+
+    // Отказ в диалоге проверки пакета не отправляет apply и позволяет
+    // вернуться к той же операции без второго запроса загрузки.
+    void checkPackageReview(SettingsFixture &fixture) {
+        click("section-plugins");
+        QTRY_VERIFY(item("packageAdd") && item("packageAdd")->isEnabled());
+        click("packageAdd");
+        QTRY_VERIFY(item("packageUrl") && item("packageUrl")->isVisible());
+        item("packageUrl")->setProperty("text", "https://example.org/plugins/issues.git");
+        click("settingsDialogProceed");
+        QTRY_VERIFY(item("packageVersion") && item("packageVersion")->isVisible());
+        snapshot("preferences-plugin-install", "settingsSurface");
+        click("settingsDialogProceed");
+        QTRY_COMPARE(fixture.prepared, 1);
+        QTRY_VERIFY(item("packageReview") && item("packageReview")->isVisible());
+        click("packageReview");
+        snapshot("preferences-plugin-review", "settingsSurface");
+        click("settings-cancel");
+        QCOMPARE(fixture.applied, 0);
+        click("packageReview");
+        click("settings-confirm");
+        QTRY_COMPARE(fixture.applied, 1);
+        QCOMPARE(fixture.prepared, 1);
+        QTRY_VERIFY(!item("packageReview")->isVisible());
+        QTRY_VERIFY(item("pref-reports/field/completed"));
+        snapshot("preferences-plugins", "settingsSurface");
+        window->resize(390, 844);
+        QTRY_VERIFY(item("settingsPluginChoice") && item("settingsPluginChoice")->isVisible());
+        snapshot("preferences-plugins-phone");
+        window->resize(1440, 960);
+        QTRY_VERIFY(!item("settingsPluginChoice")->isVisible());
+        click("pref-reports/field/completed");
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(fixture.saved, 1);
+        QVERIFY(fixture.completed);
     }
 
 private slots:
@@ -578,6 +745,7 @@ private slots:
 
         click("settings");
         click("section-messages");
+        settingsTab(2);
         click("pref-modelsInList");
         click("applySettings");
         QTRY_VERIFY(item("chatModel-1") && item("chatModel-1")->isVisible());
@@ -600,6 +768,7 @@ private slots:
 
         click("settings");
         click("section-messages");
+        settingsTab(2);
         click("pref-preview");
         click("applySettings");
         QTRY_VERIFY(!item("chatProject-1")->isVisible());
@@ -656,8 +825,11 @@ private slots:
         window->resize(1180, 780);
         QTRY_COMPARE(item("mainBar")->width(), 1180);
         click("settings");
+        settingsTab(2);
         choose("pref-language", Qt::Key_Down);
-        choose("pref-theme", Qt::Key_Down);
+        settingsTab(0);
+        click("theme-1");
+        settingsTab(1);
         choose("pref-scale", Qt::Key_End);
         click("applySettings");
         QTRY_COMPARE(window->property("language").toString(), "en");
@@ -841,6 +1013,7 @@ private slots:
             auto *main = window;
             activate(main);
             click("settings");
+            settingsTab(2);
             click("pref-systemFrame");
             QTRY_VERIFY(!window->flags().testFlag(Qt::FramelessWindowHint));
             QTRY_VERIFY(!tool->flags().testFlag(Qt::FramelessWindowHint));
@@ -848,6 +1021,7 @@ private slots:
             QVERIFY(!item("windowDrag")->isVisible());
             QVERIFY(!window->property("prefs").toMap().value("systemFrame").toBool());
             QTest::keyClick(window, Qt::Key_Escape);
+            click("settings-confirm");
             QTRY_VERIFY(!window->property("dialogOpen").toBool());
             QTRY_VERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
             QTRY_VERIFY(tool->flags().testFlag(Qt::FramelessWindowHint));
@@ -868,6 +1042,7 @@ private slots:
             activate(main);
             QCOMPARE(item("dock-search")->property("text").toString(), "План");
             click("settings");
+            settingsTab(2);
             click("pref-systemFrame");
             click("applySettings");
             QTRY_VERIFY(!window->flags().testFlag(Qt::FramelessWindowHint));
@@ -879,6 +1054,7 @@ private slots:
         QVERIFY(!window->flags().testFlag(Qt::FramelessWindowHint));
         QVERIFY(!item("windowControls")->isVisible());
         click("settings");
+        settingsTab(2);
         QVERIFY(item("pref-systemFrame")->property("checked").toBool());
         click("resetSettings");
         click("applySettings");
@@ -929,6 +1105,7 @@ private slots:
         QTRY_VERIFY(!item("board-detail"));
 
         click("settings");
+        settingsTab(1);
         choose("pref-scale", Qt::Key_Down);
         click("applySettings");
         QTRY_COMPARE(window->property("zoom").toDouble(), 1.1);
@@ -956,6 +1133,7 @@ private slots:
         snapshot("tasks-kanban-done");
         window->resize(1360, 900);
         click("settings");
+        settingsTab(1);
         choose("pref-scale", Qt::Key_Up);
         click("applySettings");
         QTRY_COMPARE(window->property("zoom").toDouble(), 1.0);
@@ -1026,8 +1204,10 @@ private slots:
         snapshot("tasks-small-desktop");
         window->resize(1360, 900);
         click("settings");
+        settingsTab(2);
         choose("pref-language", Qt::Key_Down);
-        choose("pref-theme", Qt::Key_Down);
+        settingsTab(0);
+        click("theme-1");
         click("applySettings");
         QTRY_COMPARE(window->property("language").toString(), "en");
         click("board-kanban");
@@ -2026,7 +2206,9 @@ private slots:
         window->resize(390, 844);
         QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
         QTRY_VERIFY(item("settingsSection") && item("settingsSection")->isVisible());
-        choose("settingsSection", Qt::Key_End);
+        click("settingsSection");
+        click("section-about");
+        settingsTab(2);
         QTRY_VERIFY(item("kit-rounding"));
         choose("kit-rounding", Qt::Key_End);
         snapshot("phone-kit");
@@ -2045,6 +2227,204 @@ private slots:
         click("resetSettings");
         click("applySettings");
         QTRY_COMPARE(item("composer")->property("radius").toInt(), regularRadius);
+    }
+
+    /**
+     * Общий черновик охватывает несколько вкладок и оба хранилища. На сервер
+     * уходит только подтверждённая часть, затронутую строку можно снять отдельно.
+     */
+    void settingsDraft() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("settings");
+        click("tint-1");
+        snapshot("preferences-style", "settingsSurface");
+        click("section-messages");
+        choose("pref-preferred", Qt::Key_Down);
+        snapshot("preferences-chat", "settingsSurface");
+        click("section-automation");
+        QTRY_VERIFY(item("pref-pipelineAutoStart") && item("pref-pipelineAutoStart")->isVisible());
+        const auto first = item("pref-pipelineAutoStart")->property("checked").toBool();
+        click("pref-pipelineAutoStart");
+        QTRY_COMPARE(item("pref-pipelineAutoStart")->property("checked").toBool(), !first);
+        snapshot("preferences-automation", "settingsSurface");
+        click("reviewSettings");
+        QTRY_VERIFY(item("undo-preferred") && item("undo-pipelineAutoStart"));
+        snapshot("preferences-changes", "settingsSurface");
+        click("undo-preferred");
+        QTRY_VERIFY(!item("undo-preferred"));
+        click("result-pipelineAutoStart");
+        QTRY_VERIFY(item("pref-pipelineAutoStart"));
+        QCOMPARE(item("pref-pipelineAutoStart")->property("checked").toBool(), !first);
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(window->property("prefs").toMap().value("tint").toInt(), 1);
+        QCOMPARE(window->property("prefs").toMap().value("preferred").toString(), "");
+        click("settings");
+        click("section-automation");
+        QTRY_VERIFY(item("pref-pipelineAutoStart") && item("pref-pipelineAutoStart")->isVisible());
+        QCOMPARE(item("pref-pipelineAutoStart")->property("checked").toBool(), !first);
+        click("pref-pipelineAutoStart");
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    // Системное закрытие оставляет черновик до явного решения. После
+    // подтверждения закрывается главное окно и профиль сохраняет прежнюю тему.
+    void settingsWindowClose() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto theme = window->property("prefs").toMap().value("theme").toInt();
+        click("settings");
+        click("section-appearance");
+        click(QString("theme-%1").arg((theme + 1) % 4));
+        QTRY_VERIFY(item("reviewSettings") && item("reviewSettings")->isVisible());
+
+        window->close();
+        QTRY_VERIFY(item("settings-confirm") && item("settings-confirm")->isVisible());
+        QVERIFY(window->isVisible());
+        window->close();
+        QTRY_VERIFY(!item("settings-confirm") || !item("settings-confirm")->isVisible());
+        QVERIFY(window->isVisible());
+        window->close();
+        click("settings-confirm");
+        QTRY_VERIFY(!window->isVisible());
+        QCOMPARE(window->property("prefs").toMap().value("theme").toInt(), theme);
+    }
+
+    /**
+     * Тестовый HTTP-сервер проверяет сквозной путь от доступного элемента
+     * на экране до подтверждения сервера. Реальные установки не участвуют.
+     */
+    void settingsOnline() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        SettingsFixture fixture;
+        fixture.server.install();
+        fixture.server.listen();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *root = engine.rootObjects().first();
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(item("card-0"));
+        click("settings");
+        checkProfileWizard(fixture);
+        QVERIFY(!QTest::currentTestFailed());
+        click("section-connection");
+        settingsTab(1);
+        QTRY_VERIFY(item("pairDevice") && item("pairDevice")->isEnabled());
+        snapshot("preferences-devices", "settingsSurface");
+        click("pairDevice");
+        QTRY_VERIFY(item("settingsPairName") && item("settingsPairName")->isVisible());
+        item("settingsPairName")->setProperty("text", QStringLiteral("Планшет"));
+        click("settingsDialogProceed");
+        QTRY_VERIFY(item("settingsPairAddress")->property("readOnly").toBool());
+        click("settingsDialogProceed");
+        auto *clipboard = QGuiApplication::clipboard();
+        QTRY_VERIFY(clipboard->text().contains("synth-pair-window-settings"));
+        clipboard->clear();
+        click("settingsDialogCancel");
+        for (const auto &query : {QStringLiteral("synth-pair-window-settings"), QStringLiteral("Команда")}) {
+            item("settingsSearch")->setProperty("text", query);
+            QTRY_VERIFY(item("settingsResults"));
+            QTRY_COMPARE(item("settingsResults")->property("resultCount").toInt(), 0);
+        }
+        item("settingsSearch")->setProperty("text", "");
+        checkChannelForms(fixture);
+        QVERIFY(!QTest::currentTestFailed());
+        checkPackageAfterSection(fixture);
+        QVERIFY(!QTest::currentTestFailed());
+        checkPackageReview(fixture);
+    }
+
+    /**
+     * На всех страницах проверяются в том числе пустые ответы автономного
+     * режима, недоступные действия и совместимость со второй локалью.
+     */
+    void settingsSections() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "en", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("settings");
+        const QList<QPair<QString, int>> sections = {
+            {"appearance", 3}, {"sidebars", 2}, {"messages", 3}, {"editor", 2},
+            {"alerts", 2}, {"shortcuts", 2},
+            {"automation", 5}, {"integrations", 5}, {"tools", 4}, {"speech", 3}, {"plugins", 2},
+            {"system", 5}, {"connection", 3}, {"agents", 7}, {"about", 3}
+        };
+        for (const auto &[name, count] : sections) {
+            click("section-" + name);
+            QTRY_COMPARE(item("settingsHeader")->property("tabCount").toInt(), count);
+            if (name == "sidebars") {
+                QCOMPARE(item("customize-left")->property("text").toString(), "Left menu");
+            }
+            for (int i = 0; i < count; ++i) {
+                if (i) {
+                    settingsTab(i);
+                }
+                QTest::qWait(70);
+                snapshot(QString("preferences-%1-%2").arg(name).arg(i), "settingsSurface");
+            }
+        }
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    /**
+     * Поиск переводит на конкретную настройку, даже когда меню и страница
+     * не помещаются рядом. Назад сначала закрывает результаты поиска.
+     */
+    void settingsPhone() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        window->resize(390, 844);
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(item("settingsSection") && item("settingsSection")->isVisible());
+        snapshot("preferences-phone");
+        click("settingsFindButton");
+        QTRY_VERIFY(item("settingsSearch")->hasActiveFocus());
+        item("settingsSearch")->setProperty("text", "Порог сжатия");
+        QTRY_VERIFY(item("result-stageAutoCompactWindow"));
+        snapshot("preferences-phone-search");
+        click("result-stageAutoCompactWindow");
+        QTRY_VERIFY(item("pref-stageAutoCompactWindow") && item("pref-stageAutoCompactWindow")->isVisible());
+        QTRY_VERIFY(item("settingsTabs")->isVisible() && !item("settingsTab-0")->isVisible());
+        QTRY_VERIFY(item("pref-stageAutoCompactWindow")->hasActiveFocus());
+        snapshot("preferences-phone-field");
+        click("pref-chatLiveSessions");
+        click("reviewSettings");
+        QTRY_VERIFY(item("undo-chatLiveSessions"));
+        snapshot("preferences-phone-review");
+        click("closeSettings");
+        click("settings-cancel");
+        QVERIFY(window->property("dialogOpen").toBool());
+        click("closeSettings");
+        click("settings-confirm");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
     }
 
     /**
@@ -2070,9 +2450,13 @@ private slots:
                 QTest::keyClick(window, digit);
             }
             QTRY_VERIFY(item("applySettings")->isEnabled());
+            settingsTab(1);
             choose("pref-weight", Qt::Key_End);
+            settingsTab(2);
             choose("pref-motion", Qt::Key_Home);
+            settingsTab(0);
             choose("pref-rounding", Qt::Key_Up);
+            settingsTab(1);
             choose("pref-scale", Qt::Key_End);
             QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
             snapshot("kit-scale");
@@ -2126,14 +2510,16 @@ private slots:
         QTRY_COMPARE(item("thread")->width(), 780);
         QCOMPARE(item("composer")->width(), item("thread")->width());
         click("settings");
-        choose("pref-theme", Qt::Key_End);
+        click("theme-3");
         QTRY_COMPARE(window->color(), QColor(Qt::black));
         QCOMPARE(window->property("prefs").toMap().value("theme").toInt(), 0);
         click("tint-2");
-        choose("pref-density", Qt::Key_Down);
+        click("density-2");
+        settingsTab(1);
         choose("pref-scale", Qt::Key_Down);
         QTRY_COMPARE(window->property("zoom").toDouble(), 1.1);
         click("section-messages");
+        settingsTab(1);
         choose("pref-measure", Qt::Key_Up);
         QTRY_COMPARE(item("composer")->width(), 620);
         click("section-sidebars");
@@ -2146,19 +2532,20 @@ private slots:
         click("toggle-shelf");
         QTRY_VERIFY(!item("rail-shelf"));
         QTest::keyClick(window, Qt::Key_Escape);
+        click("settings-confirm");
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
         QTRY_COMPARE(window->color(), original);
         QTRY_COMPARE(window->property("zoom").toDouble(), 1.0);
         QTRY_VERIFY(item("rail-board") && item("rail-shelf"));
         QTRY_COMPARE(item("thread")->width(), 780);
         click("settings");
-        choose("pref-theme", Qt::Key_End);
+        click("theme-3");
         click("tint-2");
         click("applySettings");
         QTRY_COMPARE(window->color(), QColor(Qt::black));
         snapshot("oled");
         click("settings");
-        choose("pref-theme", Qt::Key_Up);
+        click("theme-2");
         QTRY_COMPARE(window->property("appearance").toMap().value("theme").toInt(), 2);
         click("resetSettings");
         click("applySettings");
@@ -2257,13 +2644,15 @@ private slots:
         window->resize(1360, 860);
         QTest::qWait(100);
         click("settings");
+        settingsTab(2);
         QTRY_VERIFY(item("pref-language") && item("pref-language")->width() > 150);
         QTRY_VERIFY(item("pref-language")->mapToScene(QPointF()).x() < 1000);
+        settingsTab(0);
         snapshot("settings");
-        choose("pref-density", Qt::Key_Up);
+        click("density-0");
         click("section-messages");
         snapshot("settings-messages");
-        QVERIFY(!item("section-connection"));
+        QVERIFY(item("section-connection"));
         click("section-about");
         QCOMPARE(item("clientVersion")->property("text").toString(),
                  QStringLiteral("GrigDesk Qt  ") + QCoreApplication::applicationVersion());
@@ -2271,7 +2660,8 @@ private slots:
         click("section-agents");
         snapshot("agents");
         item("settingsSearch")->setProperty("text", "Клавиши");
-        QTRY_VERIFY(item("section-shortcuts"));
+        QTRY_VERIFY(item("result-keyNew"));
+        snapshot("settings-hotkeys-search", "settingsSurface");
         click("cancelSettings");
         QCOMPARE(window->property("prefs").toMap().value("density").toInt(), 1);
         click("options");
@@ -2351,7 +2741,10 @@ private slots:
         click("actions");
         click("menu-settings");
         snapshot("phone-settings");
+        settingsTab(2);
         choose("pref-language", Qt::Key_Down);
+        settingsTab(0);
+        scrollToSetting("pref-density");
         choose("pref-density", Qt::Key_Up);
         click("applySettings");
         QCOMPARE(window->property("language").toString(), "en");
@@ -2396,7 +2789,7 @@ private slots:
         click("card-0");
         QTRY_VERIFY(window->property("ready").toBool());
         click("settings");
-        choose("pref-theme", Qt::Key_Down);
+        click("theme-1");
         click("applySettings");
         QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
         snapshot("light");
@@ -2516,9 +2909,11 @@ private slots:
             QTRY_COMPARE(window->property("dockWidth").toInt(), 346);
             click("dock-close");
             click("settings");
+            settingsTab(2);
             choose("pref-language", Qt::Key_Down);
-            choose("pref-density", Qt::Key_Up);
-            choose("pref-theme", Qt::Key_Down);
+            settingsTab(0);
+            click("density-0");
+            click("theme-1");
             click("applySettings");
             QTRY_COMPARE(window->property("language").toString(), "en");
         }

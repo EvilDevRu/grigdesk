@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"grigdesk.local/tools/client/core/catalog"
 	"grigdesk.local/tools/client/core/incoming"
 	"grigdesk.local/tools/client/core/platform/api"
 	"grigdesk.local/tools/client/core/platform/transport"
@@ -79,7 +80,7 @@ func Panel(ctx context.Context, port int, q Query) api.Page[[]panelItem] {
 	}
 
 	var payload map[string]json.RawMessage
-	raw := demoNavigation
+	raw := catalog.SampleNavigation()
 	key := q.Filter
 	if port != 0 {
 		body, err := transport.Get(ctx, port, feed.path)

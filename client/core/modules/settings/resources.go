@@ -1,0 +1,266 @@
+package settings
+
+import (
+	"encoding/json"
+	"regexp"
+	"strings"
+)
+
+var resources = map[string]resource{
+	"prefs": {
+		path:   "/api/settings/prefs",
+		method: "POST",
+		decode: preferences,
+		encode: preferencesPatch,
+		rules:  prefRules,
+	},
+	"speech": {
+		path:   "/api/settings/speech",
+		method: "POST",
+		decode: speech,
+		encode: speechPatch,
+		rules:  speechRules,
+	},
+	"vpn": {
+		path:   "/api/system/vpn-gate",
+		method: "PUT",
+		decode: vpnGate,
+		encode: merged,
+		rules:  vpnRules,
+	},
+	"autostart": {
+		path:   "/api/system/launcher",
+		method: "PUT",
+		decode: launcher,
+		rules:  map[string]rule{"enabled": boolean},
+	},
+	"logging": {
+		path:   "/api/settings/factory-debug",
+		method: "POST",
+		decode: logging,
+		encode: loggingPatch,
+		rules:  map[string]rule{"level": logLevel},
+	},
+}
+
+var prefRules = map[string]rule{
+	"providerUsageAutoRefresh": boolean,
+	"gitRefreshBeforeRun":      boolean,
+	"pipelineAutoStart":        boolean,
+	"chatLiveSessions":         boolean,
+	"chatAutoContinue":         boolean,
+	"showAllModels":            boolean,
+	"httpCompression":          boolean,
+	"chatAutoCompactWindow":    number(0, 2147483647),
+	"stageAutoCompactWindow":   number(0, 2147483647),
+	"runSilenceWindow":         number(0, 2147483647),
+	"arbiterAuto":              boolean,
+	"arbiterModel":             modelKey,
+	"arbiterEffort":            text(32),
+}
+
+// Разделителем служит только первая косая черта. Пустое значение
+// возвращает автоматический выбор модели серверу.
+func modelKey(value any) bool {
+	if value == "" {
+		return true
+	}
+	key, ok := value.(string)
+	provider, name, found := strings.Cut(key, "/")
+	return ok && found && identifier.MatchString(provider) && name != "" && text(256)(name)
+}
+
+// Отбираем публичные поля формы. Ни настройки плагинов, ни произвольные
+// вложенные данные машины не переходят в общий черновик или локальный профиль.
+func project(data fields, rules map[string]rule) Reply {
+	selected := fields{}
+	for key, check := range rules {
+		if value, exists := data[key]; exists && check(value) {
+			selected[key] = value
+		}
+	}
+	if len(selected) == 0 {
+		return failure("invalid")
+	}
+	return Reply{Values: selected}
+}
+
+// Настройки арбитра на сервере образуют один объект. Держим три поля
+// раздельно, чтобы можно было отменить изменение одного из них.
+func preferences(raw []byte) Reply {
+	var data fields
+	if json.Unmarshal(raw, &data) != nil || data == nil {
+		return failure("invalid")
+	}
+	arbiter, ok := data["arbiter"].(map[string]any)
+	for _, key := range []string{"arbiterAuto", "arbiterEffort", "arbiterModel"} {
+		delete(data, key)
+	}
+	if ok && boolean(arbiter["auto"]) && text(32)(arbiter["effort"]) {
+		ref, exists := arbiter["modelRef"]
+		key := ""
+		if value, valid := ref.(map[string]any); valid {
+			provider, _ := value["provider"].(string)
+			model, _ := value["model"].(string)
+			key = provider + "/" + model
+		}
+		if exists && (ref == nil || key != "" && modelKey(key)) {
+			data["arbiterAuto"] = arbiter["auto"]
+			data["arbiterEffort"] = arbiter["effort"]
+			data["arbiterModel"] = key
+		}
+	}
+	return project(data, prefRules)
+}
+
+// В POST передаём только затронутые предпочтения. Пустая модель означает
+// снятие выбора, а символы / в имени модели сохраняются без изменений.
+func preferencesPatch(before, patch fields) fields {
+	all := merged(before, patch)
+	result := fields{}
+	for key, value := range patch {
+		if !strings.HasPrefix(key, "arbiter") {
+			result[key] = value
+			continue
+		}
+		var ref any
+		model, _ := all["arbiterModel"].(string)
+		if provider, name, ok := strings.Cut(model, "/"); ok {
+			ref = fields{"provider": provider, "model": name}
+		}
+		result["arbiter"] = fields{
+			"auto":     all["arbiterAuto"],
+			"modelRef": ref,
+			"effort":   all["arbiterEffort"],
+		}
+	}
+	return result
+}
+
+var quality = oneOf("fast", "balanced", "accurate")
+var model = oneOf("", "small", "medium", "large-v3", "large-v3-turbo")
+
+var speechRules = map[string]rule{
+	"language":                oneOf("ru", "en", "auto"),
+	"quality":                 quality,
+	"videoQuality":            quality,
+	"dictionary":              text(800),
+	"device":                  oneOf("auto", "cpu", "cuda"),
+	"model":                   model,
+	"videoModel":              model,
+	"computeType":             oneOf("", "int8", "int8_float16", "float16", "float32"),
+	"conditionOnPreviousText": boolean,
+	"vadSilenceMs":            number(100, 5000),
+	"resident":                boolean,
+	"keepAliveMin":            number(0, 60),
+}
+
+// Контракт модели речи использует null для возврата к пресету.
+// В поле выбора такой вариант представлен пустой строкой.
+func speech(raw []byte) Reply {
+	var reply struct {
+		Settings     fields
+		Capabilities struct {
+			Local struct{ Ready bool }
+			Cuda  struct{ State string }
+		}
+	}
+	if json.Unmarshal(raw, &reply) != nil || reply.Settings == nil {
+		return failure("invalid")
+	}
+	for _, key := range []string{"model", "videoModel", "computeType"} {
+		if value, ok := reply.Settings[key]; ok && value == nil {
+			reply.Settings[key] = ""
+		}
+	}
+	result := project(reply.Settings, speechRules)
+	result.Info = fields{
+		"ready": reply.Capabilities.Local.Ready,
+		"cuda":  reply.Capabilities.Cuda.State,
+	}
+	return result
+}
+
+// Очищаем только явно снятые переопределения. Очистка словаря остаётся
+// пустой строкой, отдельные согласия браузера не входят в поля Qt.
+func speechPatch(_ fields, patch fields) fields {
+	for _, key := range []string{"model", "videoModel", "computeType"} {
+		if patch[key] == "" {
+			patch[key] = nil
+		}
+	}
+	return patch
+}
+
+// Шаблоны определяет клиент при создании деклараций формы.
+// Проверка отклоняет нестроковые значения без приведения типов.
+func pattern(expression string) rule {
+	match := regexp.MustCompile(expression)
+	return func(value any) bool {
+		s, ok := value.(string)
+		return ok && match.MatchString(s)
+	}
+}
+
+var vpnRules = map[string]rule{
+	"requireVpn": boolean,
+	"iface":      pattern(`^[A-Za-z0-9_.:+-]{0,15}$`),
+	"probe":      pattern(`^[A-Za-z0-9.:%-]{0,64}$`),
+}
+
+// Ворота проверяются при следующем запуске. Состояние запущенного процесса
+// и параметры файла показываем отдельно и не передаём служебные поля обратно.
+func vpnGate(raw []byte) Reply {
+	var data fields
+	if json.Unmarshal(raw, &data) != nil {
+		return failure("invalid")
+	}
+	result := project(data, vpnRules)
+	if len(result.Values) != len(vpnRules) {
+		return failure("invalid")
+	}
+	active, _ := data["active"].(map[string]any)
+	result.Info = fields{
+		"restart": data["restartRequired"] == true,
+		"active":  project(active, vpnRules).Values,
+	}
+	return result
+}
+
+// Отсутствие службы отличается от выключенного автозапуска. Недоступное
+// действие блокируется и в форме, и при повторной сверке перед записью.
+func launcher(raw []byte) Reply {
+	var data struct{ Autostart struct{ Unit, Mode string } }
+	if json.Unmarshal(raw, &data) != nil || data.Autostart.Unit == "" {
+		return failure("invalid")
+	}
+	result := Reply{Info: fields{"mode": data.Autostart.Mode}}
+	if data.Autostart.Mode != "unavailable" && oneOf("enabled", "disabled")(data.Autostart.Unit) {
+		result.Values = fields{"enabled": data.Autostart.Unit == "enabled"}
+	}
+	return result
+}
+
+var logLevel = oneOf("inherit", "off", "errors", "decisions", "verbose")
+
+// Заданный уровень журнала и фактически действующий могут различаться.
+// В черновике разрешено редактировать только первый.
+func logging(raw []byte) Reply {
+	var data struct{ Configured, Effective string }
+	if json.Unmarshal(raw, &data) != nil || !logLevel(data.Configured) || !logLevel(data.Effective) {
+		return failure("invalid")
+	}
+	return Reply{
+		Values: fields{"level": data.Configured},
+		Info:   fields{"effective": data.Effective},
+	}
+}
+
+// Наследование возвращает управление среде запуска. Сервер ожидает
+// команду снятия переопределения, а не новый уровень журнала.
+func loggingPatch(_ fields, patch fields) fields {
+	if patch["level"] == "inherit" {
+		return fields{"clear": true}
+	}
+	return patch
+}

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import GrigDesk.Notifications
 import "state" as State
 import "components"
 import "services"
@@ -362,6 +363,56 @@ ApplicationWindow {
         Qt.callLater(() => app.editor?.session.openRepository(project, repo, root, changes))
     }
 
+    Binding {
+        target: Commands
+        property: "bindings"
+        value: app.prefs
+    }
+
+    // Записи идут в разные ресурсы. Потребители обновляются при подтверждении
+    // каждого ресурса, даже если следующий шаг всей серии завершится ошибкой.
+    function settingsUpdated(resource, values = {}) {
+        if (resource === "plugins") {
+            navigator.refresh(false)
+        }
+        if (resource === "prefs" && values.chatAutoCompactWindow !== undefined) {
+            chatArea.setCompactWindow(values.chatAutoCompactWindow)
+        }
+        if (["prefs", "providers", "access", "installation"].includes(resource)) {
+            directory.refresh()
+        }
+    }
+
+    // Переход между машинами закрывает текущую форму. Пока есть правки
+    // или выполняется запрос, окно выбора не должно её подменять.
+    function chooseComputer() {
+        if (mainBar.machineMenu && !preferences.session.dirty && !preferences.busy) {
+            preferences.close()
+            mainBar.machineMenu.open()
+        }
+    }
+
+    // Даже при явно включённых уведомлениях не передаём ОС запросы, ответы,
+    // заголовки диалогов и данные соединений. Важен только вид события.
+    function notifyEvent(allowed, event) {
+        if (allowed && prefs.notifications && Application.state !== Qt.ApplicationActive
+                && !userProfile.quietAt(prefs, new Date().getHours())) {
+            readers.settingsAction.notify(event, language, prefs.notifySound)
+        }
+    }
+
+    Connections {
+        target: database
+        property var pending: []
+        function onWaitingChanged() {
+            const ids = database.waiting.map(request => request.pid)
+            if (ids.some(id => !pending.includes(id))) {
+                app.notifyEvent(app.prefs.notifyDecision, NotificationEvent.Decision)
+            }
+            pending = ids
+        }
+    }
+
     function settings(section) {
         preferences.show(section || 'appearance')
     }
@@ -383,6 +434,7 @@ ApplicationWindow {
         if (number === port) {
             return
         }
+        preferences.close()
         swiped = false
         failure = ""
         for (const reader of Object.values(readers)) {
@@ -415,6 +467,7 @@ ApplicationWindow {
     Component.onCompleted: {
         userProfile.restore(initialLanguage, forceLanguage)
         visible = true
+        navigator.restore = app.prefs.restoreSection ? userProfile.lastSection : ""
         navigator.refresh(true)
         directory.refresh()
     }
@@ -453,7 +506,12 @@ ApplicationWindow {
     }
     readonly property bool canGoBack: focusMode || inWorkspace || (compact && !!selected && !swiped)
     onClosing: function(event) {
-        if (Qt.platform.os === "android" && (canGoBack || dialogOpen)) {
+        if (preferences.visible && Qt.platform.os === "android") {
+            event.accepted = false
+            preferences.back()
+        } else if (preferences.visible && !preferences.allowClose()) {
+            event.accepted = false
+        } else if (Qt.platform.os === "android" && (canGoBack || dialogOpen)) {
             event.accepted = false
             if (dialogOpen) {
                 const front = [
@@ -515,6 +573,11 @@ ApplicationWindow {
         desk: app
         unread: chatArea.unread
         sections: app.sections
+        onSectionChanged: {
+            if (app.prefs.restoreSection) {
+                userProfile.lastSection = section
+            }
+        }
     }
 
     SectionMenu {
@@ -609,6 +672,7 @@ ApplicationWindow {
             }
             ChatPage {
                 id: chatArea
+                onAnswered: app.notifyEvent(app.prefs.notifyAnswer, NotificationEvent.Answer)
                 sshAvailable: remoteShell.available
                 visible: navigator.inChat || app.editorChat
                 Layout.fillWidth: !app.editorChat || app.chatOverEditor
