@@ -118,6 +118,8 @@ interface InboxSource {
   threadId: string | null;
 }
 
+type SourceFilter = Pick<InboxSource, 'id' | 'threadId'>;
+
 interface InboxBatch {
   activationEpoch: number;
   source: InboxSource;
@@ -301,6 +303,27 @@ function validateLimit(value: unknown): number {
     fail('invalid_limit', `limit должен быть целым 1..${MAX_LIMIT}.`, 400);
   }
   return value as number;
+}
+
+/**
+ * Фильтр только сужает разрешённую очередь. null выбирает весь источник
+ * вместе с темами. Пустое или пропущенное поле не расширяет выборку.
+ */
+function sourceFilter(value: unknown): SourceFilter {
+  exactObject(value, ['sourceId', 'threadId'], 'source', 'invalid_request');
+
+  const { sourceId, threadId } = value as Payload;
+
+  function identifier(raw: unknown): string {
+    if (typeof raw !== 'string' || !raw.trim() || raw.trim() !== raw
+        || Buffer.byteLength(raw, 'utf8') > MAX_POLICY_STRING_BYTES) {
+      fail('invalid_request', 'Некорректный идентификатор источника.', 400);
+    }
+
+    return raw;
+  }
+
+  return { id: identifier(sourceId), threadId: threadId === null ? null : identifier(threadId) };
 }
 
 function validateNow(value: unknown): number {
@@ -788,6 +811,7 @@ export class InboxCoordinator {
    */
   async _readLease<Item>(
     meta: ChannelMeta, lease: InboxLease, nowMs: number, render: InboxItemProjector<Item>,
+    source?: SourceFilter,
   ): Promise<ChannelReadResult<Item>> {
     await this._assertCurrent(lease);
     const before = await lease.inboxState.read();
@@ -868,6 +892,13 @@ export class InboxCoordinator {
       });
 
       for (const bundle of bundles) {
+        // Окна приёма, группировка и проверка полноты едины с общей очередью.
+        // Пропускаем чужие карточки до формирования черновиков и до лимита.
+        if (source && (bundle.source.id !== source.id
+            || (source.threadId !== null && bundle.source.threadId !== source.threadId))) {
+          continue;
+        }
+
         const messageRefs = bundle.messages.map((message) => (
           lease.refCodec.message(message.source.id, message.id)
         ));
@@ -896,6 +927,7 @@ export class InboxCoordinator {
    */
   async _listChannel<Item>(
     meta: ChannelMeta, { nowMs, limit }: { nowMs: number; limit: number }, render: InboxItemProjector<Item>,
+    source?: SourceFilter,
   ): Promise<{
     items: Item[];
     decisions: InboxDecisionRecord[];
@@ -915,7 +947,7 @@ export class InboxCoordinator {
       lease = await this._acquire(meta);
 
       try {
-        const result = await this._readLease(meta, lease, nowMs, render);
+        const result = await this._readLease(meta, lease, nowMs, render, source);
         if (!await this._enabled(meta)) fail('channel_disabled', `Channel ${meta.id} выключен.`, 404);
         const latestState = await this._rawState(meta);
         const state = sanitizeState(meta, true, latestState, result.activation);
@@ -946,15 +978,22 @@ export class InboxCoordinator {
     }
   }
 
-  async list({ nowMs = Date.now(), limit = this.limit }: {
+  /**
+   * Источник выбирает ровно один канал. Обычная выдача по-прежнему читает
+   * все каналы, сортирует общую очередь и только затем применяет лимит.
+   */
+  async list({ nowMs = Date.now(), limit = this.limit, source }: {
     nowMs?: number;
     limit?: number;
+    source?: { channel: string; filter: unknown };
   } = {}) {
     validateNow(nowMs);
     validateLimit(limit);
 
-    const results = await Promise.all(this.channels.map((meta) => (
-      this._listChannel(meta, { nowMs, limit }, inboxCard)
+    const filter = source ? sourceFilter(source.filter) : undefined;
+    const channels = source ? [this._channel(source.channel)] : this.channels;
+    const results = await Promise.all(channels.map((meta) => (
+      this._listChannel(meta, { nowMs, limit }, inboxCard, filter)
     )));
     const internal = results.flatMap((result) => result.items).sort(itemOrder);
     const truncated = results.some((result) => result.state.truncated) || internal.length > limit;

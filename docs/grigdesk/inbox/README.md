@@ -15,7 +15,8 @@
 - [Три независимых состояния](independent-states.md)
 - [Activation и решения](activation-and-decisions.md)
 - [GitHub Issues](github-issues.md)
-- [HTTP, сводка по решениям и real-time](http-and-realtime.md)
+- [HTTP, сводка по решениям и real-time](http-and-realtime.md), включая
+  [выборку по источнику](http-and-realtime.md#выборка-по-источнику) для клиента Qt
 - [Identity, leases и stores](identity-leases-and-stores.md)
 - [Каркас первого чтения очереди: каталог, вкладки и переписка](loading-layout.md)
 - [Telegram](telegram.md)

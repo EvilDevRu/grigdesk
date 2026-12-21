@@ -33,6 +33,7 @@ ApplicationWindow {
     readonly property alias boardTimers: taskTimers
     readonly property alias sandboxes: stands
     readonly property alias dockerWriter: containerWriter
+    readonly property alias channelWriter: channelWriter
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
     readonly property alias database: database
@@ -128,6 +129,18 @@ ApplicationWindow {
         nav: navigator
         onProblem: reason => bus.problem(reason, false)
     }
+    State.ChannelWriter {
+        id: channelWriter
+        available: app.localMode && app.connected
+        registry: jobs
+        reader: app.readers.channelWrite
+        onFinished: (query, reply) => {
+            const reason = reply.error || reply.notice
+            if (reason && navigator.section !== query.module) {
+                bus.problem(reason, false)
+            }
+        }
+    }
     BoardWriter {
         id: taskWriter
         registry: jobs
@@ -205,6 +218,17 @@ ApplicationWindow {
         }
         onSettings: section => app.settings(section)
         onRefreshNavigation: navigator.refresh(false)
+        onOpenInbox: target => {
+            const entry = navigator.allLeft.concat(navigator.tools).find(item => item.id === "inbox")
+            if (!entry) {
+                bus.problem("tgInboxUnavailable", false)
+                return
+            }
+            const memory = sectionHost.memories.get("inbox") || {}
+            memory.target = target
+            sectionHost.memories.set("inbox", memory)
+            navigator.choose(entry)
+        }
         onViewBrowser: {
             app.focusMode = false
             if (browserState.chatTab) {

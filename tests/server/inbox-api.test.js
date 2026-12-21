@@ -94,6 +94,7 @@ test('plugin gate возвращает 404 до любого чтения или
     ['GET', '/api/inbox'],
     ['GET', '/api/inbox/summary'],
     ['GET', '/api/inbox/status'],
+    ['POST', '/api/inbox/channels/telegram/source', { sourceId: '-1001', threadId: '4' }],
     ['POST', '/api/inbox/channels/github/activate', { activationVersion: 0 }],
     ['POST', '/api/inbox/channels/github/deactivate', { activationVersion: 1 }],
     ['POST', '/api/inbox/items/item-ref/task', { revision: 'x', messageRefs: ['m'] }],
@@ -129,6 +130,22 @@ test('read routes передают limit, добавляют worker status и з
   assert.equal(summary.json().reviewCount, 0);
   assert.equal(calls.status, 1);
   assert.deepEqual(status.json().worker, { running: true, readiness: 'ready' });
+});
+
+test('фильтр источника читает общий список без побочных эффектов и кэша', async (t) => {
+  const { app, calls, events } = await fixture(t);
+  const filter = { sourceId: '-1001', threadId: '4' };
+  const read = await app.inject({
+    method: 'POST',
+    url: '/api/inbox/channels/telegram/source',
+    payload: filter,
+  });
+
+  assert.equal(read.statusCode, 200);
+  assert.equal(read.headers['cache-control'], 'no-store');
+  assert.deepEqual(calls.list, [{ source: { channel: 'telegram', filter } }]);
+  assert.deepEqual(read.json().items, []);
+  assert.deepEqual(events, []);
 });
 
 test('activate/deactivate публикуют inbox-changed только после успешного commit', async (t) => {

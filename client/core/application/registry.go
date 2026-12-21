@@ -15,8 +15,10 @@ import (
 	"grigdesk.local/tools/client/core/modules/db"
 	"grigdesk.local/tools/client/core/modules/docker"
 	"grigdesk.local/tools/client/core/modules/editor"
+	"grigdesk.local/tools/client/core/modules/inbox"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
 	"grigdesk.local/tools/client/core/modules/ssh"
+	"grigdesk.local/tools/client/core/modules/telegram"
 	"grigdesk.local/tools/client/core/modules/workspace"
 	"grigdesk.local/tools/client/core/platform/api"
 	"grigdesk.local/tools/client/core/platform/connection"
@@ -57,6 +59,9 @@ var client = register([]section{
 		View:   "docker/DockerPage.qml",
 		handle: api.BindTimed(docker.Handle, docker.Timeout),
 	},
+	{ID: "inbox", Plugin: true, View: "inbox/InboxPage.qml", handle: api.BindTimed(inbox.Handle, inbox.Timeout)},
+	{ID: "telegram", Plugin: true, View: "telegram/TelegramPage.qml",
+		handle: api.BindTimed(telegram.Handle, telegram.Timeout)},
 })
 
 // register собирает обработчики до первого запроса. Порядок меню и перечень

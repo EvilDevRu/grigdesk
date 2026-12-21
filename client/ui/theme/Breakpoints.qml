@@ -13,6 +13,7 @@ QtObject {
     readonly property int dockerStatus: 985
     readonly property int dockerSlim: 440
     readonly property int sshSplit: 820
+    readonly property int telegramColumns: 1080
     readonly property int dock: 1020
     readonly property int boardWide: 1120
     readonly property int boardTools: 940

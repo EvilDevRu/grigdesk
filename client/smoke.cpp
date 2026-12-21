@@ -256,6 +256,196 @@ private slots:
     }
 
     /**
+     * Только локальная фикстура выдаёт порт и временную сессию. Изменяем
+     * правила, разрешение поиска и часть обращения через реальные кнопки.
+     */
+    void telegramServer() {
+        const auto port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_TELEGRAM_PORT");
+        if (!port || qEnvironmentVariableIsEmpty("GRIGDESK_WINDOW_KEY_PATH")) {
+            QSKIP("Нужна фикстура tests/qt/telegram-server.test.mjs");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1380, 1000);
+        click("rail-tools");
+        click("entry-telegram");
+        QTRY_VERIFY(item("tg-messages"));
+        QTRY_COMPARE(item("tg-messages")->property("count").toInt(), 2);
+        QTRY_COMPARE(item("tg-thread-title")->property("text").toString(), "Поставка");
+        QTRY_VERIFY(item("tg-agent")->isEnabled());
+        click("tg-notify");
+        QTRY_VERIFY(item("tg-save")->isEnabled());
+        QVERIFY(!item("tg-agent")->isEnabled());
+        click("tg-save");
+        QTRY_VERIFY(item("tg-agent")->isEnabled());
+        QVERIFY(item("tg-notify")->property("checked").toBool());
+        click("tg-agent");
+        click("confirm-cancel");
+        click("tg-agent");
+        click("confirm-accept");
+        QTRY_COMPARE(item("tg-agent")->property("text").toString(), "Разрешён");
+
+        click("tg-add");
+        click("tg-by-name");
+        item("tg-new-name")->setProperty("text", "@sample_team");
+        click("tg-new-go");
+        QTRY_COMPARE(item("tg-thread-title")->property("text").toString(), "@sample_team");
+        choose("tg-project", Qt::Key_Down);
+        click("tg-automatic");
+        QTRY_VERIFY(item("tg-confidence")->isVisible());
+        QTRY_VERIFY(item("tg-save")->isEnabled());
+        click("tg-save");
+        QTRY_VERIFY(item("tg-remove")->isVisible() && item("tg-remove")->isEnabled());
+        QTRY_COMPARE(item("tg-thread-title")->property("text").toString(), "@sample_team");
+        QVERIFY(item("tg-automatic")->property("checked").toBool());
+        click("tg-remove");
+        click("confirm-accept");
+        QTRY_COMPARE(item("tg-thread-title")->property("text").toString(), "Поставка");
+        QTRY_COMPARE(item("tg-messages")->property("count").toInt(), 2);
+
+        click("tg-bot");
+        choose("tg-service", Qt::Key_End);
+        click("confirm-accept");
+        QTRY_COMPARE(item("tg-service")->property("value").toString(), "8741");
+        click("tg-chats");
+        QTRY_VERIFY(item("tg-open-inbox")->isVisible());
+        snapshot("telegram-server");
+        click("tg-open-inbox");
+        QTRY_VERIFY(item("inbox-messages"));
+        QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 2);
+        click("inbox-check-1");
+        QTRY_VERIFY(!item("inbox-check-1")->property("selected").toBool());
+        click("inbox-dismiss");
+        click("confirm-accept");
+        QTRY_VERIFY(item("inbox-check-0") && !item("inbox-check-0")->isVisible());
+        QTRY_VERIFY(item("inbox-check-1") && item("inbox-check-1")->isVisible());
+        snapshot("telegram-reviewed");
+        click("inbox-reset-0");
+        click("confirm-accept");
+        QTRY_VERIFY(item("inbox-check-0") && item("inbox-check-0")->isVisible());
+        click("inbox-check-0");
+        QTRY_VERIFY(!item("inbox-check-0")->property("selected").toBool());
+        click("inbox-task");
+        click("confirm-accept");
+        QTRY_COMPARE(item("inbox-receipt")->property("text").toString(), "Создана задача №5150");
+        QTRY_VERIFY(item("inbox-check-0") && item("inbox-check-0")->isVisible());
+        QVERIFY(!item("inbox-check-1")->isVisible());
+        QVERIFY(!item("inbox-reset-1")->isVisible());
+        snapshot("telegram-task");
+        click("inbox-close");
+        click("rail-tools");
+        click("entry-telegram");
+        QTRY_VERIFY(item("tg-messages"));
+        QTRY_COMPARE(item("tg-messages")->property("count").toInt(), 2);
+        click("tg-bot");
+        QTRY_VERIFY(item("tg-intake")->property("checked").toBool());
+        click("tg-intake");
+        click("confirm-accept");
+        QTRY_VERIFY(!item("tg-intake")->property("checked").toBool());
+        QVERIFY(item("tg-disconnect")->isVisible());
+    }
+
+    /**
+     * При смене адреса пользователь может вернуться к несохранённому
+     * правилу. Проверяем развёрнутую форму на светлой теме с английским UI.
+     */
+    void telegramDraft() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "en", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 960);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("settings");
+        choose("pref-theme", Qt::Key_Down);
+        click("applySettings");
+        click("rail-tools");
+        click("entry-telegram");
+        QTRY_VERIFY(item("tg-messages"));
+        QTRY_COMPARE(item("tg-messages")->property("count").toInt(), 3);
+        click("tg-add");
+        click("tg-by-name");
+        item("tg-new-name")->setProperty("text", "@sample_team");
+        click("tg-new-go");
+        QTRY_COMPARE(item("tg-thread-title")->property("text").toString(), "@sample_team");
+        choose("tg-project", Qt::Key_Down);
+        click("tg-automatic");
+        QTRY_VERIFY(item("tg-confidence")->isVisible());
+        snapshot("telegram-light");
+        click("tg-row--1001951034501/124");
+        click("confirm-cancel");
+        QTRY_COMPARE(item("tg-thread-title")->property("text").toString(), "@sample_team");
+        QVERIFY(item("tg-automatic")->property("checked").toBool());
+        click("tg-row--1001951034501/124");
+        click("confirm-accept");
+        QTRY_COMPARE(item("tg-messages")->property("count").toInt(), 3);
+    }
+
+    /**
+     * Раздел открывается из каталога инструментов. На узком экране каждая
+     * ступень возврата сохраняет выбранную тему и её привязку.
+     */
+    void telegram() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-tools");
+        click("entry-telegram");
+        QTRY_VERIFY(item("telegram-page"));
+        QTRY_COMPARE(item("tg-messages")->property("count").toInt(), 3);
+        QTRY_COMPARE(item("tg-thread-title")->property("text").toString(), "Каталог");
+        snapshot("telegram");
+        click("tg-bot");
+        QTRY_VERIFY(item("tg-service")->isVisible());
+        QVERIFY(!item("tg-disconnect")->isEnabled());
+        snapshot("telegram-bot");
+        click("tg-chats");
+        click("tg-uncovered");
+        click("tg-row--1001951034505/0");
+        QTRY_COMPARE(item("tg-thread-title")->property("text").toString(), "Дизайн-система");
+        QVERIFY(!item("tg-save")->isEnabled());
+        snapshot("telegram-new");
+        click("tg-all");
+        click("tg-row--1001951034501/124");
+        QTRY_COMPARE(item("tg-messages")->property("count").toInt(), 3);
+        window->resize(984, 735);
+        QTRY_VERIFY(item("tg-edit")->isVisible());
+        snapshot("telegram-medium");
+        window->resize(390, 844);
+        QTRY_VERIFY(item("tg-thread-back")->isVisible());
+        snapshot("telegram-phone");
+        click("tg-edit");
+        QTRY_VERIFY(item("tg-rule-back")->isVisible());
+        snapshot("telegram-rule");
+        click("tg-rule-back");
+        click("tg-thread-back");
+        QTRY_VERIFY(item("tg-directory")->isVisible());
+        snapshot("telegram-list");
+        window->resize(320, 570);
+        click("tg-bot");
+        snapshot("telegram-mini");
+        window->resize(1360, 860);
+        click("tg-chats");
+        click("tg-open-inbox");
+        QTRY_VERIFY(item("inbox-messages"));
+        QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 3);
+        snapshot("telegram-inbox");
+    }
+
+    /**
      * Принудительный язык должен иметь приоритет над сохранённым профилем.
      * Загрузка окна с таким параметром не меняет язык будущих запусков.
      */

@@ -10,6 +10,7 @@ QtObject {
     signal settings(string section)
     signal refreshNavigation()
     signal viewBrowser()
+    signal openInbox(var target)
     signal problem(string reason, bool saved)
     signal shelfChanged()
     signal connectionChanged()

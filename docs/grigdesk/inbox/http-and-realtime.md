@@ -3,6 +3,7 @@
 - `/inbox`: общая очередь и управление participation;
 - `GET /api/inbox`, `/api/inbox/summary`, `/api/inbox/status`;
 - `POST /api/inbox/channels/:channel/activate|deactivate`;
+- `POST /api/inbox/channels/:channel/source` читает обращения выбранного источника;
 - `POST /api/inbox/items/:ref/task|dismiss|reset`;
 - SSE `inbox-changed` сообщает, что снимок надо перечитать; payload не является append log;
 - навигационный store дополнительно читает summary раз в минуту, потому что Telegram bundle
@@ -55,3 +56,20 @@ degraded и не публикует частичный список — поте
 Удалённые `/api/telegram/inbox*`, событие `telegram-inbox`, store `telegram/inbox.json` и
 Telegram-owned triage model не поддерживаются: Inbox до этой архитектуры публично не
 выпускался, поэтому aliases, importer и dual-read отсутствуют.
+
+## Выборка по источнику
+
+[Панель Telegram в Qt](../overview/qt-client.md#telegram-и-входящие) уже знает числовой адрес
+чата и темы из каталога бота. Для чтения она передаёт их строками в теле
+`POST /api/inbox/channels/telegram/source`, например `{"sourceId":"-1001234567890","threadId":"42"}`.
+Оба поля обязательны. Явный `threadId: null` выбирает чат вместе со всеми темами.
+Пустые, лишние и пропущенные поля отклоняются. Адрес не попадает в URL.
+
+Координатор читает только указанный канал с обычными проверками доступа, окнами приёма,
+правилами и проверкой полноты выборки. Он сверяет адрес после группировки и до построения
+карточек и применения лимита. Это позволяет открыть обсуждение, даже если его вытеснили
+другие чаты с первой страницы общей очереди.
+
+Ответ содержит `items`, `channels`, `errors`, `limit` и `truncated` без состояния общего
+воркера. Карточки используют обычную публичную проекцию. Их непрозрачные ссылки,
+ревизии и решения обрабатываются общими маршрутами `/api/inbox/items/:ref/…`.

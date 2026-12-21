@@ -1,0 +1,69 @@
+{
+  "channels": [
+    {
+      "id": "telegram",
+      "plugin": "enabled",
+      "connection": "connected",
+      "participation": "active",
+      "activationVersion": 1,
+      "readOnly": false
+    }
+  ],
+  "errors": [],
+  "items": [
+    {
+      "ref": "demo_mayak",
+      "revision": "v1_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "project": "mayak-web",
+      "channel": {
+        "id": "telegram",
+        "label": "Telegram"
+      },
+      "status": "new",
+      "title": "У рюкзака «Тропа» не меняется фото",
+      "source": {
+        "title": "Каталог",
+        "url": "https://t.me/c/1951034501/124/143"
+      },
+      "messages": [
+        {
+          "messageRef": "demo_0",
+          "occurredAt": 1797838320,
+          "author": {
+            "name": "Анна Крылова"
+          },
+          "text": "У рюкзака «Тропа» не меняется фото. Выбираю зелёный цвет, но всё равно вижу оранжевый.",
+          "decision": null,
+          "attachments": [
+            {
+              "kind": "image",
+              "displayLabel": "Фото",
+              "name": "Тропа.png",
+              "size": 485120
+            }
+          ]
+        },
+        {
+          "messageRef": "demo_1",
+          "occurredAt": 1797838500,
+          "author": {
+            "name": "Илья Лебедев"
+          },
+          "text": "А в корзине какой цвет?",
+          "decision": null,
+          "attachments": []
+        },
+        {
+          "messageRef": "demo_2",
+          "occurredAt": 1797838680,
+          "author": {
+            "name": "Анна Крылова"
+          },
+          "text": "В корзине зелёный. Проверила в Chrome и Safari — проблема только в карточке товара.",
+          "decision": null,
+          "attachments": []
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+// Package inbox открывает точное обращение и передаёт решения общей очереди.
+// В списке оболочки остаются только краткие подписи и непрозрачные ссылки.
+package inbox
+
+import (
+	"context"
+	"encoding/json"
+	"time"
+
+	"grigdesk.local/tools/client/core/incoming"
+	"grigdesk.local/tools/client/core/platform/events"
+	"grigdesk.local/tools/client/core/platform/transport"
+)
+
+type Query struct {
+	Kind            string
+	Ref             string
+	ChatID          int64
+	ThreadID        int64
+	Revision        string
+	MessageRefs     []string
+	DecisionID      string
+	DecisionVersion int
+	Note            string
+}
+
+type Reply struct {
+	Error    string         `json:"error,omitempty"`
+	Item     *incoming.Card `json:"item,omitempty"`
+	ReadOnly bool           `json:"readOnly,omitempty"`
+	Changed  bool           `json:"changed,omitempty"`
+	TaskID   string         `json:"taskId,omitempty"`
+	Notice   string         `json:"notice,omitempty"`
+}
+
+// Постановка задачи может потребовать разбора вложений. У ожидания SSE
+// свой короткий срок, чтобы переснять состояние после разрыва потока.
+func Timeout(q Query) time.Duration {
+	if q.Kind == "task" {
+		return 5 * time.Minute
+	}
+	return 40 * time.Second
+}
+
+// Открытие сверяет ref в свежей разрешённой очереди. Если сообщения
+// перегруппировались, соседнее обращение вместо исходного не открываем.
+func Handle(ctx context.Context, port int, q Query) Reply {
+	if q.Kind == "watch" && port != 0 {
+		return watch(ctx, port)
+	}
+	if !incoming.ValidRef(q.Ref) {
+		return Reply{Error: "invalid"}
+	}
+	if q.Kind != "detail" {
+		return decide(ctx, port, q)
+	}
+	feed, failure := incoming.Read(ctx, port, q.ChatID, q.ThreadID)
+	if failure != "" {
+		return Reply{Error: failure}
+	}
+	for i, item := range feed.Items {
+		if item.Ref == q.Ref {
+			channel := feed.Channel(item.Channel.ID)
+			locked := port == 0 || channel == nil || channel.ReadOnly || channel.Connection != "connected"
+			return Reply{
+				Item:     &feed.Items[i],
+				ReadOnly: locked,
+			}
+		}
+	}
+	return Reply{Error: "inboxChanged"}
+}
+
+// Все вкладки делят один поток событий. Отменяется подписка именно
+// текущего чтения, чтобы не закрывать соединение других разделов.
+func watch(ctx context.Context, port int) Reply {
+	wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	stream := events.Shared.Subscribe(wait, port, "inbox-changed")
+	select {
+	case <-wait.Done():
+		return Reply{}
+	case _, ok := <-stream:
+		if !ok {
+			return Reply{Error: "offline"}
+		}
+		return Reply{Changed: true}
+	}
+}
+
+var failures = map[string]string{
+	"stale_item":                   "inboxChanged",
+	"stale_decision":               "inboxChanged",
+	"stale_policy":                 "inboxChanged",
+	"account_changed":              "inboxChanged",
+	"no_b24":                       "inboxNoTracker",
+	"attachments_skipped":          "inboxAttachment",
+	"attachment_analysis_required": "inboxAttachment",
+	"indeterminate_task_commit":    "inboxUncertain",
+}
+
+// Записываем только выбранные сообщения. Восстановление решения дополнительно
+// привязано к его версии. При сетевой ошибке повтор постановки недопустим.
+func decide(ctx context.Context, port int, q Query) Reply {
+	if port == 0 || !incoming.ValidRevision(q.Revision) || len(q.MessageRefs) == 0 {
+		return Reply{Error: "invalid"}
+	}
+	seen := make(map[string]bool)
+	for _, id := range q.MessageRefs {
+		if seen[id] || !incoming.ValidRef(id) {
+			return Reply{Error: "invalid"}
+		}
+		seen[id] = true
+	}
+
+	body := map[string]any{
+		"revision":    q.Revision,
+		"messageRefs": q.MessageRefs,
+	}
+	switch q.Kind {
+	case "task":
+		if q.Note != "" {
+			body["operatorNote"] = q.Note
+		}
+	case "dismiss":
+	case "reset":
+		if q.DecisionID == "" || q.DecisionVersion < 1 {
+			return Reply{Error: "invalid"}
+		}
+		body["decisionId"] = q.DecisionID
+		body["decisionVersion"] = q.DecisionVersion
+	default:
+		return Reply{Error: "invalid"}
+	}
+	data, _ := json.Marshal(body)
+	path := "/api/inbox/items/" + q.Ref + "/" + q.Kind
+	raw, failure := transport.Exchange(ctx, port, "POST", path, data, transport.Options{
+		MIME:       "application/json",
+		ErrorCodes: failures,
+	})
+	var receipt struct {
+		TaskID       string
+		Decision     json.RawMessage
+		Notification struct {
+			Enabled bool
+			Sent    bool
+		}
+	}
+	if failure == "" && (json.Unmarshal(raw, &receipt) != nil || len(receipt.Decision) == 0 ||
+		q.Kind == "task" && receipt.TaskID == "") {
+		failure = "invalid"
+	}
+	if q.Kind == "task" && (failure == "offline" || failure == "invalid" || failure == "oversized") {
+		failure = "inboxUncertain"
+	}
+	if failure != "" {
+		return Reply{Error: failure}
+	}
+
+	// Уведомление доставляется после создания задачи. Неудача этой
+	// отправки не должна предлагать повторную постановку в трекере.
+	reply := Reply{TaskID: receipt.TaskID}
+	if receipt.Notification.Enabled && !receipt.Notification.Sent {
+		reply.Notice = "inboxNotifyFailed"
+	}
+
+	return reply
+}
