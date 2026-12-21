@@ -128,6 +128,12 @@ When a connection drops, the last loaded list remains available with a timestamp
 Open Sources and retry the affected board. If you did not receive confirmation
 of a change, check the task before sending it again.
 
+### Show the result to users
+
+Open a completed task and select **Create presentation**. This action requires
+a working board connection and the Presentations section enabled. Check the task
+text, pick an environment and [prepare the script](showcase.md). The task stays completed.
+
 ### Timers in the Qt title bar
 
 When one timer is running, the title bar shows the task number or key and the elapsed

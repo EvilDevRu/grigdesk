@@ -112,6 +112,7 @@ bool PageReader::login(const QVariantMap &query, const QString &password) {
 
 void PageReader::usePort(int number) {
     reset();
+    preview.reset();
     port = number;
 }
 
@@ -381,6 +382,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "projectLinks", "projectConfig", "projectWrite",
                              "videoFiles", "videoJob", "videoPlan", "videoSettings",
                              "videoFrame", "videoClip", "videoTarget", "videoWrite",
+                             "filmList", "filmVoices", "filmEdit", "filmWatch",
+                             "filmFrame", "filmFile",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit", "editorDiff",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
                              "editorAction", "editorAnnotate", "editorPalette",

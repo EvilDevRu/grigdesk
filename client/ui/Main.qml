@@ -17,6 +17,7 @@ import "modules/ssh"
 import "modules/docker"
 import "modules/projects"
 import "modules/video"
+import "modules/showcase"
 
 ApplicationWindow {
     id: app
@@ -46,6 +47,7 @@ ApplicationWindow {
     readonly property alias prefs: userProfile.prefs
     readonly property alias widths: userProfile.widths
     readonly property alias browserSession: browserState
+    readonly property alias showcase: films
     readonly property alias selected: chatArea.selected
     readonly property alias ready: chatArea.ready
     readonly property alias chatId: chatArea.chatId
@@ -63,8 +65,8 @@ ApplicationWindow {
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
     readonly property bool dialogOpen: projectPrompt.visible || preferences.visible
-        || chatArea.editorDialog.visible || sectionMenu.visible || mainBar.usagePanel.visible
-        || mainBar.resourcePopup.visible
+        || chatArea.editorDialog.visible || filmSetup.visible || sectionMenu.visible
+        || mainBar.usagePanel.visible || mainBar.resourcePopup.visible
         || !!sectionHost.dialog || !!dockHost.dialog || !!editor?.dialogOpen
         || !!mainBar.machineMenu?.visible
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
@@ -209,6 +211,28 @@ ApplicationWindow {
         onOpenRequested: address => {
             navigator.choose(navigator.allLeft.find(item => item.id === "board"))
             sectionHost.board?.showTimers(address)
+        }
+    }
+    ShowcaseSession {
+        id: films
+        registry: jobs
+        nav: navigator
+        onConfigure: (task, existing, draft) => filmSetup.show(task, existing, draft)
+    }
+    FilmSetup {
+        id: filmSetup
+        studio: films
+    }
+    Connections {
+        target: bus
+
+        function onConnectionChanged() {
+            filmSetup.clear()
+            films.clear()
+        }
+
+        function onPresentTask(task) {
+            films.start(task)
         }
     }
     DbRuntime {
@@ -433,8 +457,9 @@ ApplicationWindow {
             event.accepted = false
             if (dialogOpen) {
                 const front = [
-                    projectPrompt, preferences, chatArea.editorDialog, sectionMenu, mainBar.usagePanel,
-                    mainBar.resourcePopup, dockHost.dialog, sectionHost.dialog, mainBar.machineMenu
+                    projectPrompt, preferences, chatArea.editorDialog, filmSetup, sectionMenu,
+                    mainBar.usagePanel, mainBar.resourcePopup, dockHost.dialog,
+                    sectionHost.dialog, mainBar.machineMenu
                 ].find(p => p?.visible)
                 if (front && front === mainBar.machineMenu && !front.canClose) {
                     return

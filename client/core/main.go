@@ -177,4 +177,14 @@ func GrigdeskRelease(handle C.uintptr_t) {
 	cgo.Handle(handle).Delete()
 }
 
+// GrigdeskFilm передаёт ролик или субтитры в открытый приложением файл.
+// Возвращается только ключ ошибки, пустая строка означает полную запись.
+//
+//export GrigdeskFilm
+func GrigdeskFilm(id C.ulonglong, port C.int, project, artifact, kind *C.char, fd C.int) *C.char {
+	reason := application.Film(uint64(id), int(port), C.GoString(project), C.GoString(artifact),
+		C.GoString(kind), int(fd))
+	return C.CString(reason)
+}
+
 func main() {}

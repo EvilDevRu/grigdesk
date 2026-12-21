@@ -9,7 +9,37 @@ Presentations is enabled by default. Check the recording browser, ffmpeg, storag
 Use a suitable voice or your own audio. Cloud speech and model requests may send
 text to providers and incur charges.
 
+## Create a video from a task in GrigDesk Qt
+
+1. On the [board](tasks.md), open a completed task and select **Create presentation**.
+   To start without a task, go to **Tools → Presentations → New video**.
+2. Check the title and description. For the primary board, Qt fills in the numeric task
+   ID. The server can also use that number to read the title and description from
+   the tracker. Tasks from other boards supply text only.
+3. Choose an audience and approximate duration. Describe the result you want to show,
+   such as where a customer can see a delivery discount. Under **Where to stop**,
+   enter “Show the total before confirming the order.” These are script instructions.
+   Use an environment with test data.
+4. Check the environment, voice and speech rate. Qt suggests a sandbox when exactly
+   one ready sandbox matches the primary task number. Editing the number clears
+   the automatic choice. Pick another environment or leave the field empty
+   and select **Save draft**.
+5. Select **Prepare script**. The agent may already perform actions on the environment
+   at this point. You start video production separately. Review each scene in the strip.
+   On narrow screens, use the **Plan**, **Scene** and **Video** tabs. Use **Edit scene**
+   to adjust the narration, on-screen caption and subtitles. To replace the script,
+   open video settings and confirm another analysis.
+6. Select **Record and assemble**, or **Assemble video** if the clips are current.
+   You can visit another section or stop production. After a connection failure,
+   **Check production** retrieves the status of the original run.
+7. Select **Watch** to open the result in your system player. Save the MP4 and, if
+   available, SRT subtitles. Check that you are reviewing the latest version.
+
+Demo mode simulates this workflow with sample data. It produces no downloadable files.
+
 ## What to do
+
+The main application has additional voice and editing options.
 
 1. Click New video in the section header. The editor opens; creation does not start a build.
 2. Choose a permanent project environment or sandbox and click Attach environment.

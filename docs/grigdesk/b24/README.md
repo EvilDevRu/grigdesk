@@ -59,7 +59,7 @@
 - [Полка не является фильтром доски и не связана с избранным](task-shelf-independence.md)
 - [Протокол портала](portal-protocol.md)
 - [Статусы и приоритет обработки](statuses-and-priority.md)
-- [Действия завершённой задачи в карточке](completed-task-actions.md)
+- [Действия завершённой задачи и создание презентации в Qt](completed-task-actions.md)
 - [CLI агента: создание без браузера, явная доска, проверка возможности и ошибки](agent-and-operator-cli.md)
 - [Команда tracker: настройки, коды выхода и установка](binary-cli.md) — нативная команда Go и проверки транспорта на локальных фикстурах.
 - [HTTP API GrigDesk](http-api-grigdesk.md)

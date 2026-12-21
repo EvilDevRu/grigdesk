@@ -2,6 +2,7 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -15,6 +16,11 @@
  * не запускает приложение пользователя и не получает его ключ окна.
  */
 class ConnectionFixture final {
+    struct Response {
+        QByteArray body;
+        QByteArray mime;
+    };
+    QHash<QByteArray, Response> responses;
     QTcpServer server;
     const QString root = qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT");
     const QString runtime = root + "/data/grigdesk/desktop/runtime.json";
@@ -44,6 +50,7 @@ class ConnectionFixture final {
         const bool signedIn = path == "/api/auth/window-session";
         QByteArray headers = "HTTP/1.1 200 OK\r\nX-GrigDesk-Api: 0.1\r\nConnection: close\r\n";
         QByteArray body;
+        QByteArray mime = "application/json";
 
         if (signedIn) {
             QVERIFY(!authenticated && lower.contains("x-grigdesk-window-key: " + secret.toLower()));
@@ -65,11 +72,17 @@ class ConnectionFixture final {
                 body = extra(path, request);
             }
             if (body.isEmpty()) {
-                body = page(path);
+                const auto response = responses.constFind(path);
+                if (response != responses.cend()) {
+                    body = response->body;
+                    mime = response->mime;
+                } else {
+                    body = page(path);
+                }
             }
             QVERIFY2(!body.isEmpty(), path.constData());
         }
-        socket->write(headers + "Content-Type: application/json\r\nContent-Length: "
+        socket->write(headers + "Content-Type: " + mime + "\r\nContent-Length: "
             + QByteArray::number(body.size()) + "\r\n\r\n" + body);
         socket->disconnectFromHost();
     }
@@ -155,6 +168,13 @@ public:
             QFile::remove(runtime);
             QFile::remove(key);
         }
+    }
+
+    // Сценарий добавляет только известные ему документы. Вход и проверка
+    // cookie остаются общими с остальными тестами подключения.
+    void respond(const QByteArray &path, const QByteArray &body,
+                 const QByteArray &mime = "application/json") {
+        responses.insert(path, {body, mime});
     }
 
     void listen() {

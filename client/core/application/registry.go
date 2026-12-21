@@ -18,6 +18,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/inbox"
 	"grigdesk.local/tools/client/core/modules/projects"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
+	"grigdesk.local/tools/client/core/modules/showcase"
 	"grigdesk.local/tools/client/core/modules/ssh"
 	"grigdesk.local/tools/client/core/modules/telegram"
 	"grigdesk.local/tools/client/core/modules/video"
@@ -56,6 +57,8 @@ var client = register([]section{
 		View:   "projects/ProjectsPage.qml",
 		handle: api.BindTimed(projects.New(demoGit), projects.Timeout),
 	},
+	{ID: "showcase", Plugin: true, View: "showcase/ShowcasePage.qml",
+		handle: api.BindTimed(showcase.Handle, showcase.Timeout)},
 	{ID: "browser", Dock: true, View: "browser/BrowserPanel.qml", handle: api.Bind(browser.Handle)},
 	{ID: "db", Plugin: true, View: "db/DbPanel.qml", handle: api.BindTimed(db.Handle, db.Timeout)},
 	{ID: "ssh", Plugin: true, View: "ssh/SshPage.qml", handle: api.BindTimed(ssh.Handle, ssh.Timeout)},

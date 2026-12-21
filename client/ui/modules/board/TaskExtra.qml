@@ -101,7 +101,7 @@ ColumnLayout {
         }
     }
 
-    TaskText {
+    MultilineInput {
         id: editor
         visible: extra.discussion && !extra.detail.readonlyMode
         Layout.fillWidth: true

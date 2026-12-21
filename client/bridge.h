@@ -2,7 +2,10 @@
 
 #include <QFutureWatcher>
 #include <QQmlApplicationEngine>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <QVariantMap>
+#include <memory>
 
 #ifndef Q_OS_ANDROID
 #include <QProcess>
@@ -38,6 +41,9 @@ public:
     Q_INVOKABLE void reset();
     Q_INVOKABLE void usePort(int number);
     Q_INVOKABLE bool openWebLink(const QString &source);
+    Q_INVOKABLE bool fetchFilm(const QString &project, const QString &artifact,
+                               const QString &kind, const QUrl &destination);
+    Q_INVOKABLE bool playFilm();
     Q_INVOKABLE void previewPairing();
     Q_INVOKABLE void copy(const QString &source);
     Q_INVOKABLE QString projectIconFilter() const;
@@ -49,6 +55,7 @@ signals:
 
 private:
     QFutureWatcher<QVariantMap> job;
+    std::shared_ptr<QTemporaryDir> preview;
     QVariantMap pending;
     quint64 request = 0;
     int port;
