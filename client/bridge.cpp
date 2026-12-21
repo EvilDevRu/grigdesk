@@ -272,6 +272,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite", "boardTimers",
                              "boardDetail", "boardExtra", "boardGroups", "dbWrite", "dbWatch", "dbQuery",
                              "sshList", "sshAction",
+                             "telegramTopics", "telegramTracker", "telegramSource",
+                             "inboxDetail", "inboxWatch", "channelWrite",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit", "editorDiff",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
                              "editorAction", "editorAnnotate", "editorPalette",

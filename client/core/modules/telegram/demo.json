@@ -1,0 +1,258 @@
+{
+  "projectNames": {
+    "mayak-web": "Маяк Web",
+    "mayak-erp": "Маяк ERP",
+    "north-app": "Север Mobile"
+  },
+  "status": {
+    "bot": {
+      "botId": 819123456,
+      "username": "mayak_demo_bot",
+      "configured": true,
+      "serviceChatId": 8141235,
+      "serviceChatTitle": "Илья Лебедев",
+      "canReadAllGroupMessages": true
+    },
+    "pult": {
+      "confirmed": false,
+      "pending": false
+    },
+    "poll": {
+      "running": true,
+      "conflict": false,
+      "lastMessageAt": 1797838680000
+    },
+    "connection": "connected"
+  },
+  "chats": {
+    "chats": [
+      {
+        "id": -1001951034501,
+        "title": "Маяк · Поддержка",
+        "isForum": true,
+        "type": "supergroup",
+        "lastAt": 1797838680
+      },
+      {
+        "id": -1001951034502,
+        "title": "Маяк · Разработка",
+        "isForum": false,
+        "type": "supergroup",
+        "lastAt": 1797837120
+      },
+      {
+        "id": -1001951034503,
+        "title": "Север · Приложение",
+        "isForum": false,
+        "type": "supergroup",
+        "lastAt": 1797835500
+      },
+      {
+        "id": -1001951034504,
+        "title": "Склад и логистика",
+        "isForum": false,
+        "type": "supergroup",
+        "lastAt": 1797827400
+      },
+      {
+        "id": -1001951034505,
+        "title": "Дизайн-система",
+        "isForum": false,
+        "type": "supergroup",
+        "lastAt": 1797823680
+      },
+      {
+        "id": -1001951034506,
+        "title": "Обратная связь",
+        "isForum": false,
+        "type": "supergroup",
+        "lastAt": 1797772920
+      },
+      {
+        "id": 8141235,
+        "title": "Илья Лебедев",
+        "isForum": false,
+        "type": "private",
+        "lastAt": 1797748920
+      }
+    ]
+  },
+  "topics": {
+    "topics": [
+      {
+        "title": "Каталог",
+        "id": 124,
+        "lastAt": 1797838680
+      },
+      {
+        "title": "Оплата",
+        "id": 162,
+        "lastAt": 1797834300
+      },
+      {
+        "title": "Доставка",
+        "id": 210,
+        "lastAt": 1797829440
+      }
+    ]
+  },
+  "rules": {
+    "rules": [
+      {
+        "project": "mayak-web",
+        "chatId": -1001951034501,
+        "username": null,
+        "threadId": 124,
+        "title": "Маяк · Поддержка",
+        "kind": "bug",
+        "draft": "manual",
+        "b24": {
+          "groupId": 4,
+          "responsibleId": 14,
+          "priority": 1
+        },
+        "autoTask": {
+          "enabled": false,
+          "minConfidence": 0.7,
+          "maxPerDay": 10
+        },
+        "agentSearch": false,
+        "notifyTaskCreated": true
+      },
+      {
+        "project": "mayak-web",
+        "chatId": -1001951034501,
+        "username": null,
+        "threadId": 162,
+        "title": "Маяк · Поддержка",
+        "kind": "bug",
+        "draft": "manual",
+        "b24": {
+          "groupId": 4,
+          "responsibleId": 14,
+          "priority": 1
+        },
+        "autoTask": {
+          "enabled": false,
+          "minConfidence": 0.7,
+          "maxPerDay": 10
+        },
+        "agentSearch": false,
+        "notifyTaskCreated": false
+      },
+      {
+        "project": "mayak-erp",
+        "chatId": -1001951034501,
+        "username": null,
+        "threadId": 210,
+        "title": "Маяк · Поддержка",
+        "kind": "bug",
+        "draft": "manual",
+        "b24": {
+          "groupId": 4,
+          "responsibleId": 14,
+          "priority": 1
+        },
+        "autoTask": {
+          "enabled": false,
+          "minConfidence": 0.7,
+          "maxPerDay": 10
+        },
+        "agentSearch": false,
+        "notifyTaskCreated": false
+      },
+      {
+        "project": "mayak-web",
+        "chatId": -1001951034502,
+        "username": null,
+        "threadId": null,
+        "title": "Маяк · Разработка",
+        "kind": "bug",
+        "draft": "manual",
+        "b24": {
+          "groupId": 4,
+          "responsibleId": 14,
+          "priority": 1
+        },
+        "autoTask": {
+          "enabled": false,
+          "minConfidence": 0.7,
+          "maxPerDay": 10
+        },
+        "agentSearch": false,
+        "notifyTaskCreated": false
+      },
+      {
+        "project": "north-app",
+        "chatId": -1001951034503,
+        "username": null,
+        "threadId": null,
+        "title": "Север · Приложение",
+        "kind": "bug",
+        "draft": "manual",
+        "b24": {
+          "groupId": 4,
+          "responsibleId": 14,
+          "priority": 1
+        },
+        "autoTask": {
+          "enabled": false,
+          "minConfidence": 0.7,
+          "maxPerDay": 10
+        },
+        "agentSearch": false,
+        "notifyTaskCreated": false
+      },
+      {
+        "project": "mayak-erp",
+        "chatId": -1001951034504,
+        "username": null,
+        "threadId": null,
+        "title": "Склад и логистика",
+        "kind": "bug",
+        "draft": "manual",
+        "b24": {
+          "groupId": 4,
+          "responsibleId": 14,
+          "priority": 1
+        },
+        "autoTask": {
+          "enabled": false,
+          "minConfidence": 0.7,
+          "maxPerDay": 10
+        },
+        "agentSearch": false,
+        "notifyTaskCreated": false
+      }
+    ],
+    "projects": [
+      "mayak-web",
+      "north-app",
+      "mayak-erp"
+    ],
+    "policyFingerprint": "telegram-rules-v1:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "ownerBound": true
+  },
+  "tracker": {
+    "users": [
+      {
+        "id": 14,
+        "name": "Илья Лебедев"
+      },
+      {
+        "id": 18,
+        "name": "Анна Крылова"
+      }
+    ],
+    "groups": [
+      {
+        "id": 4,
+        "name": "Интернет-магазин"
+      },
+      {
+        "id": 8,
+        "name": "Мобильная разработка"
+      }
+    ]
+  }
+}

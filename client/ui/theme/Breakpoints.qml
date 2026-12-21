@@ -8,6 +8,7 @@ QtObject {
     readonly property int sandboxSplit: 860
     readonly property int sandboxDetails: 520
     readonly property int sshSplit: 820
+    readonly property int telegramColumns: 1080
     readonly property int dock: 1020
     readonly property int boardWide: 1120
     readonly property int boardTools: 940

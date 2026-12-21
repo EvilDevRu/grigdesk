@@ -218,6 +218,15 @@ async function inboxModule(fastify: FastifyInstance, opts: InboxModuleOptions): 
     ...(await coordinator.list(listOptions(request))),
     worker: await workerStatus(),
   })));
+
+  // Идентификаторы источника остаются в теле запроса. Ответ использует
+  // обычную проекцию карточек, без адресов архива и состояния соседних каналов.
+  fastify.post<ChannelRoute>(
+    '/api/inbox/channels/:channel/source',
+    run<ChannelRoute['Params']>((request) => coordinator.list({
+      source: { channel: request.params.channel, filter: request.body },
+    })),
+  );
   fastify.get<ListRoute>(
     '/api/inbox/summary',
     run((request) => coordinator.summary(listOptions(request))),

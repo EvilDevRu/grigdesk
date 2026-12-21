@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"grigdesk.local/tools/client/core/incoming"
 	"grigdesk.local/tools/client/core/platform/api"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
@@ -21,8 +22,10 @@ type Query struct {
 // В строки не попадают пароли, адреса серверов, команды контейнеров, тексты
 // входящих и содержимое файлов. Терминал SSH обслуживает собственный модуль.
 type panelItem struct {
-	Title  string `json:"title"`
-	Detail string `json:"detail"`
+	Title   string `json:"title"`
+	Detail  string `json:"detail"`
+	Ref     string `json:"ref,omitempty"`
+	Command string `json:"command,omitempty"`
 }
 
 var panelFeeds = map[string]struct{ path, key string }{
@@ -52,9 +55,14 @@ func (v panelEntry) item(id string) panelItem {
 		source, _ := v["source"].(map[string]any)
 		channel, _ := v["channel"].(map[string]any)
 		title := cmp.Or(v.text("title"), panelEntry(source).text("title"), panelEntry(channel).text("label"))
-		return panelItem{title, info(v.text("project"), v.text("status"))}
+		row := panelItem{Title: title, Detail: info(v.text("project"), v.text("status"))}
+		if ref := v.text("ref"); incoming.ValidRef(ref) {
+			row.Ref = ref
+			row.Command = "inboxOpen"
+		}
+		return row
 	case "docker":
-		return panelItem{v.text("name"), info(v.text("image"), v.text("state"))}
+		return panelItem{Title: v.text("name"), Detail: info(v.text("image"), v.text("state"))}
 	}
 	return panelItem{}
 }
@@ -149,7 +157,7 @@ func publishedRoutes(ctx context.Context, port int, profile string) api.Page[[]p
 	slices.Sort(names)
 	rows := []panelItem{}
 	for _, name := range names {
-		rows = append(rows, panelItem{strings.TrimSpace(name), profile})
+		rows = append(rows, panelItem{Title: strings.TrimSpace(name), Detail: profile})
 	}
 	return api.Page[[]panelItem]{Rows: rows}
 }

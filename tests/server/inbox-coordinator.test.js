@@ -140,6 +140,71 @@ const batch = (msg, over = {}) => ({
   ...over,
 });
 
+test('выбор темы ограничивает готовые группы до лимита, одноимённые чаты изолированы', async (t) => {
+  const channel = 'telegram';
+  const accountRef = 'acc_coord_telegram_01';
+  const state = await stateFixture(t, channel, accountRef);
+  const counters = {};
+  const rows = [['-123', '1'], ['-123', '2'], ['-456', '1']];
+  const batches = rows.map(([id, threadId], index) => batch(message({
+    channel,
+    accountRef,
+    id: String(index + 1),
+    over: {
+      source: {
+        id,
+        title: 'Та же тема',
+        threadId,
+      },
+      text: 'Текст ' + index,
+      occurredAt: T0 + index,
+    },
+  })));
+  const coordinator = new InboxCoordinator({
+    limit: 1,
+    channels: [channelFixture({
+      id: channel,
+      label: 'Telegram',
+      accountRef,
+      ...state,
+      batches,
+      counters,
+    })],
+  });
+  const read = (filter) => coordinator.list({ source: { channel, filter } });
+  const topic = await read({ sourceId: '-123', threadId: '1' });
+
+  assert.equal(topic.items.length, 1);
+  assert.equal(topic.items[0].messages[0].text, 'Текст 0');
+  assert.equal(topic.truncated, false);
+  assert.equal(counters.urls, 1);
+  assert.deepEqual(Object.keys(topic.items[0].source), ['title', 'url']);
+
+  const all = await read({ sourceId: '-123', threadId: null });
+
+  assert.equal(all.items[0].messages[0].text, 'Текст 1');
+  assert.equal(all.truncated, true);
+  assert.deepEqual((await read({ sourceId: '-888', threadId: null })).items, []);
+
+  for (const bad of [
+    null,
+    {},
+    { sourceId: '-123' },
+    { sourceId: 123, threadId: '1' },
+    { sourceId: ' ', threadId: null },
+    { sourceId: '-123', threadId: '' },
+    {
+      sourceId: '-123',
+      threadId: null,
+      target: 'x',
+    },
+  ]) {
+    await assert.rejects(read(bad), { code: 'invalid_request' });
+  }
+
+  assert.equal(counters.release, 3);
+});
+
 test('два канала с одинаковыми native IDs merge независимо и сортируются детерминированно', async (t) => {
   const telegramAccount = 'acc_coord_telegram_01';
   const githubAccount = 'acc_coord_github_0001';
