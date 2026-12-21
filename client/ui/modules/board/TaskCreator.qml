@@ -211,7 +211,7 @@ Sheet {
                     color: Skin.colors.muted
                     font.pixelSize: Skin.text.caption
                 }
-                TaskText {
+                MultilineInput {
                     id: description
                     Layout.fillWidth: true
                     label: creator.labels.boardDescription

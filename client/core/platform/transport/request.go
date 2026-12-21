@@ -158,13 +158,17 @@ func Exchange(
 	rawCode := opts.session && res.StatusCode >= 400 && res.StatusCode != 401 && res.StatusCode != 403
 	mappedCode := opts.ErrorCodes != nil &&
 		res.StatusCode >= 400 && res.StatusCode < 500 && res.StatusCode != 401
-	if rawCode || mappedCode {
-		var failure struct{ Error string }
+	declared := opts.Problem != nil && res.StatusCode >= 400 && res.StatusCode != 401
+	if rawCode || mappedCode || declared {
+		var failure Problem
 		limit := int64(8 << 10)
 		if rawCode {
 			limit = 16 << 10
 		}
 		if json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(&failure) == nil && failure.Error != "" {
+			if declared {
+				*opts.Problem = failure
+			}
 			if rawCode {
 				return nil, "api:" + failure.Error
 			}

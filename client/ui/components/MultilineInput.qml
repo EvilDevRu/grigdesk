@@ -1,8 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
-import "../../components"
-import "../../theme"
+import "../theme"
 
 ScrollView {
     id: edit

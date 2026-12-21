@@ -15,6 +15,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/db"
 	"grigdesk.local/tools/client/core/modules/editor"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
+	"grigdesk.local/tools/client/core/modules/showcase"
 	"grigdesk.local/tools/client/core/modules/ssh"
 	"grigdesk.local/tools/client/core/modules/workspace"
 	"grigdesk.local/tools/client/core/platform/api"
@@ -43,6 +44,8 @@ var client = register([]section{
 	{ID: "editor", View: "editor/EditorPage.qml", handle: api.BindTimed(editor.Handle, editor.Timeout)},
 	{ID: "routes"},
 	{ID: "projects"},
+	{ID: "showcase", Plugin: true, View: "showcase/ShowcasePage.qml",
+		handle: api.BindTimed(showcase.Handle, showcase.Timeout)},
 	{ID: "browser", Dock: true, View: "browser/BrowserPanel.qml", handle: api.Bind(browser.Handle)},
 	{ID: "db", Plugin: true, View: "db/DbPanel.qml", handle: api.BindTimed(db.Handle, db.Timeout)},
 	{ID: "ssh", Plugin: true, View: "ssh/SshPage.qml", handle: api.BindTimed(ssh.Handle, ssh.Timeout)},

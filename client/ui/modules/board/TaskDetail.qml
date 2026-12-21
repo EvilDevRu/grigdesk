@@ -24,6 +24,8 @@ Rectangle {
     readonly property string stateKind: item.kind || task.kind
     readonly property bool review: stateKind === "my_review" && caps.review
     readonly property bool done: stateKind === "done"
+    readonly property var studio: board.host.nav.desk.showcase
+    readonly property bool canPresent: done && !!studio?.available && !readonlyMode
     readonly property bool complete: !done && !review && stateKind !== "await_acceptance" && caps.complete
     readonly property var tabs: [
         {key: "overview", label: labels.boardOverview},
@@ -115,6 +117,22 @@ Rectangle {
         reader.copy(driver.name + " " + task.ref + " · " + item.title)
         copied = true
         revert.restart()
+    }
+
+    // Снимок карточки ограничен тем, что человек увидит в форме. Серверное поле
+    // taskId адресует основную доску, поэтому номера других источников не подставляем.
+    function present() {
+        if (!canPresent || !writable || !studio.writable || studio.failed) {
+            return
+        }
+        const primary = feed.primary === driver.id && /^[0-9]{1,12}$/.test(item.id)
+        board.host.events.presentTask({
+            taskId: primary ? item.id : "",
+            label: driver.name + " · " + task.ref,
+            project: item.project || task.project,
+            title: item.title,
+            description: item.description || ""
+        })
     }
 
     Component.onCompleted: {
@@ -310,7 +328,7 @@ Rectangle {
             Layout.margins: Skin.space.lg
             spacing: Skin.space.sm
             visible: pane.readonlyMode || pane.driver.hasShelf || pane.review || pane.complete
-                || (pane.done && pane.caps.renew)
+                || (pane.done && pane.caps.renew) || pane.canPresent
             Caption {
                 visible: pane.readonlyMode
                 Layout.fillWidth: true
@@ -326,7 +344,8 @@ Rectangle {
                 flatStyle: false
                 selected: pane.task.shelved
                 description: pane.task.shelved ? pane.labels.boardUnshelf : pane.labels.boardShelf
-                text: pane.review || pane.width < Skin.limits.narrowBar ? "" : description
+                text: pane.review || pane.width < Skin.limits.narrowBar
+                    || (pane.canPresent && pane.width < Skin.limits.phone) ? "" : description
                 onClicked: pane.board.act(pane.task, "shelf", {
                     title: pane.item.title,
                     value: !pane.task.shelved
@@ -346,13 +365,25 @@ Rectangle {
                 visible: !pane.readonlyMode
                     && (pane.review || pane.complete || (pane.done && pane.caps.renew))
                 enabled: pane.writable
-                primary: true
+                primary: !pane.canPresent
                 symbol: pane.done ? "refresh" : "check"
-                text: pane.review ? pane.labels.boardApprove
+                text: pane.canPresent && pane.width < Skin.limits.form ? "" : actionLabel
+                description: actionLabel
+                readonly property string actionLabel: pane.review ? pane.labels.boardApprove
                     : pane.done ? pane.labels.boardRenew : pane.labels.boardComplete
                 readonly property string actionName: pane.review ? "approve"
                     : pane.done ? "renew" : "complete"
-                onClicked: pane.board.ask(pane.task, actionName, text)
+                onClicked: pane.board.ask(pane.task, actionName, actionLabel)
+            }
+            DeskButton {
+                objectName: "board-present"
+                visible: pane.canPresent
+                enabled: pane.writable && !!pane.studio?.writable && !pane.studio.failed
+                Layout.minimumWidth: 0
+                primary: true
+                symbol: "showcase"
+                text: pane.labels.filmFromTask
+                onClicked: pane.present()
             }
         }
     }

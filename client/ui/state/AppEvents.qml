@@ -9,6 +9,7 @@ QtObject {
     signal settings(string section)
     signal refreshNavigation()
     signal viewBrowser()
+    signal presentTask(var task)
     signal problem(string reason, bool saved)
     signal shelfChanged()
     signal connectionChanged()
