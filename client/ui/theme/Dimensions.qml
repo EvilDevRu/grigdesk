@@ -29,6 +29,12 @@ QtObject {
     readonly property int dockerLogLine: touch ? 34 : 25 + step * 2
     readonly property int dockerChartTop: 36
     readonly property int dockerChartSmallTop: 46
+    readonly property int projectDirectory: 304
+    readonly property int projectMin: 260
+    readonly property int projectMax: 405
+    readonly property int projectBranch: 168
+    readonly property int projectChanges: 150
+    readonly property int projectActions: 400
     readonly property int sshDirectory: 316
     readonly property int sandboxList: 400
     readonly property int sandboxMinList: 318

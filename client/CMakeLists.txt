@@ -134,17 +134,21 @@ else()
         add_client(qt_docker_test dockerTest.cpp)
         target_sources(qt_docker_test PRIVATE windowTest.h)
         target_link_libraries(qt_docker_test PRIVATE Qt6::Test)
+        add_client(qt_projects_test projectsTest.cpp)
+        target_sources(qt_projects_test PRIVATE windowTest.h)
+        target_link_libraries(qt_projects_test PRIVATE Qt6::Test)
+        add_test(NAME projects COMMAND qt_projects_test)
         add_test(NAME chats COMMAND qt_smoke)
         add_test(NAME docker COMMAND qt_docker_test)
         add_test(NAME editor COMMAND qt_editor_test)
         add_test(NAME state COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/../tests/qt")
-        set_tests_properties(chats editor docker state PROPERTIES
+        set_tests_properties(chats editor docker projects state PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
         # Даже при ошибке стенда клиент не должен обнаружить установку пользователя.
         set(fixture "${CMAKE_CURRENT_BINARY_DIR}/test-home")
         file(MAKE_DIRECTORY "${fixture}/runtime")
         file(CHMOD "${fixture}/runtime" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-        set_property(TEST chats docker APPEND PROPERTY ENVIRONMENT
+        set_property(TEST chats docker projects APPEND PROPERTY ENVIRONMENT
             "HOME=${fixture}" "XDG_DATA_HOME=${fixture}/data" "XDG_CONFIG_HOME=${fixture}/config"
             "GRIGDESK_QT_TEST_ROOT=${fixture}" "XDG_RUNTIME_DIR=${fixture}/runtime"
             "GRIGDESK_WINDOW_KEY_PATH=${fixture}/runtime/key" "GRIGDESK_PORT=" "GRIGDESK_ENV_FILE=")

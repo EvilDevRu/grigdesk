@@ -45,9 +45,35 @@ with larger text.
 See `docs/engine/NEW-PROJECT.md` in the GrigDesk repository to connect and check a factory
 profile. Open [Routes](routes.md) to change an existing profile’s catalog with the agent.
 
+## Projects in GrigDesk Qt
+
+Select a project in the list on the left. On a narrow screen, the project fills the
+screen. Use the back arrow to return to the list. Select the chat icon beside a project
+to see its conversations. Search matches names, IDs, tags, folder keys and paths.
+
+- Working copies shows the primary folder, Git branches and changed file counts.
+  Select a folder to start a chat there or open it in the [editor](qt-editor.md).
+  Use Modified to see only copies with known changes.
+- To add a folder, select +, enter its absolute path on the server and check the path.
+  The folder name suggests a key. Folders from the factory profile are read-only.
+  Enter the canonical Git path in Details, since a path through a symbolic link shows
+  “Git unavailable” in Working copies and “No working trees available” in the editor.
+- In Details, change the name, description, tags, primary folder or icon.
+  Choose a PNG or JPEG up to 5 MiB and 4096×4096 pixels. WebP depends on the Qt build.
+  On Android, choosing or replacing a project icon in Details is unavailable.
+  Save applies your changes to the details and folders together. If another edit
+  conflicts with yours, the form keeps your input. Copy any changes you want to keep
+  before discarding them and loading the new version.
+- Open Links to check what prevents archiving or removing a registration.
+  To restore a project, open Archive, select the project and choose Restore.
+- In Factory, select a group of runner, model or variable settings. Finish editing the
+  project details first, then review and confirm changes to the group.
+
+In demo mode, project changes last until you close the client.
+
 ## Project icon
 
-In the project's basic details, choose "Upload icon" next to the preview. Choose
+In the web app, choose "Upload icon" next to the preview in the project's basic details. Choose
 "Replace icon" if an image is already set. Select a PNG, JPEG, WebP, or SVG up to 5 MiB
 and 4096×4096 pixels. GrigDesk preserves proportions, centers transparent artwork with padding,
 and converts the file to PNG. The colored tile is used for letter avatars. Choose Save to

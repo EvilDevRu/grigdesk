@@ -132,6 +132,23 @@ QtObject {
     }
 
     /**
+     * Переход из паспорта указывает конкретную копию. Сохраняем открытые вкладки
+     * при совпадении пути, а перед сменой области проверяем несохранённые файлы.
+     */
+    function openRepository(id, key, path, changes) {
+        const panel = changes ? "git" : "files"
+        if (project === id && repo === key && root === path && ready) {
+            surface.showPanel(panel)
+            return
+        }
+        change(() => {
+            initialized = true
+            surface.showPanel(panel)
+            selectProject(id, key, path)
+        })
+    }
+
+    /**
      * Учитываем явно указанный ключ репозитория даже при неполном каталоге.
      * Выбор первой доступной папки допустим только при отсутствии ключа.
      */

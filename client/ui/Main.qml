@@ -15,6 +15,7 @@ import "modules/db"
 import "modules/browser"
 import "modules/ssh"
 import "modules/docker"
+import "modules/projects"
 
 ApplicationWindow {
     id: app
@@ -29,6 +30,7 @@ ApplicationWindow {
 
     readonly property bool connected: !machines || (machines.online && !machines.switching)
     readonly property bool localMode: port !== 0
+    readonly property alias projectSession: projects
     readonly property alias boardWriter: taskWriter
     readonly property alias boardTimers: taskTimers
     readonly property alias sandboxes: stands
@@ -52,12 +54,14 @@ ApplicationWindow {
     readonly property bool chatOverEditor: editorChat && logicalWidth < Skin.limits.dock
     readonly property int agentWidth: agentPaneWidth(widths.agent || Skin.sizes.agentWidth)
     readonly property bool switchingBlocked: jobs.busy || browserState.writing || !!editor?.dirty
+        || projects.dirty
     readonly property bool dictating: chatArea.voice.recording
 
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
-    readonly property bool dialogOpen: preferences.visible || chatArea.editorDialog.visible
-        || sectionMenu.visible || mainBar.usagePanel.visible || mainBar.resourcePopup.visible
+    readonly property bool dialogOpen: projectPrompt.visible || preferences.visible
+        || chatArea.editorDialog.visible || sectionMenu.visible || mainBar.usagePanel.visible
+        || mainBar.resourcePopup.visible
         || !!sectionHost.dialog || !!dockHost.dialog || !!editor?.dialogOpen
         || !!mainBar.machineMenu?.visible
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
@@ -141,6 +145,18 @@ ApplicationWindow {
             }
         }
     }
+    ProjectSession {
+        id: projects
+        desk: app
+        nav: navigator
+        events: bus
+        prompt: projectPrompt
+    }
+    ConfirmAction {
+        id: projectPrompt
+        labels: app.labels
+        prefix: "project"
+    }
     BoardWriter {
         id: taskWriter
         registry: jobs
@@ -211,6 +227,7 @@ ApplicationWindow {
             database.clear()
             containerWriter.result = null
             stands.clear()
+            projects.clear()
         }
         onProblem: (reason, saved) => {
             const message = reason ? app.labels[reason] || app.labels.invalid : ""
@@ -272,6 +289,9 @@ ApplicationWindow {
             navigator.choose(navigator.allLeft.find(item => item.id === "editor"))
             app.editor?.session.openWorkspace(project, path)
         }
+        onProjectEditor: (project, repo, root, changes) => {
+            Qt.callLater(app.openProjectRepository, project, repo, root, changes)
+        }
         onProjectChats: {
             navigator.home()
             app.collapsed = false
@@ -294,6 +314,20 @@ ApplicationWindow {
         property: "zoom"
         value: app.zoom
     }
+    /**
+     * Меню папки принадлежит выгружаемой странице. Сначала завершаем его
+     * нажатие, затем из окна загружаем редактор и передаём ему адрес копии.
+     */
+    function openProjectRepository(project, repo, root, changes) {
+        if (navigator.section !== "projects" || projects.selected !== project) {
+            return
+        }
+
+        navigator.closeTool()
+        navigator.choose(navigator.allLeft.find(item => item.id === "editor"))
+        Qt.callLater(() => app.editor?.session.openRepository(project, repo, root, changes))
+    }
+
     function settings(section) {
         preferences.show(section || 'appearance')
     }
@@ -388,7 +422,7 @@ ApplicationWindow {
             event.accepted = false
             if (dialogOpen) {
                 const front = [
-                    preferences, chatArea.editorDialog, sectionMenu, mainBar.usagePanel,
+                    projectPrompt, preferences, chatArea.editorDialog, sectionMenu, mainBar.usagePanel,
                     mainBar.resourcePopup, dockHost.dialog, sectionHost.dialog, mainBar.machineMenu
                 ].find(p => p?.visible)
                 if (front && front === mainBar.machineMenu && !front.canClose) {
@@ -402,7 +436,7 @@ ApplicationWindow {
             } else {
                 goBack()
             }
-        } else if (editor && !editor.allowClose()) {
+        } else if (!projects.allowClose() || (editor && !editor.allowClose())) {
             event.accepted = false
         }
     }

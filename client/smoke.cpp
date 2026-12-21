@@ -520,7 +520,7 @@ private slots:
         QTRY_VERIFY(avatarVisible("editor-project-icon", true));
         click("rail-projects");
         QTRY_VERIFY(avatarVisible("section-rowAvatar-0", true));
-        click("section-row-0");
+        click("project-chats-0");
         QTRY_VERIFY(avatarVisible("railAvatar-atlas", true));
         QTRY_VERIFY(item("railAvatar-atlas")->property("selected").toBool());
         QTRY_VERIFY(item("chatProject-0") && !item("chatProject-0")->isVisible());
@@ -1731,8 +1731,9 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
         click("rail-projects");
+        QTRY_VERIFY(item("project-copy-mobile"));
         snapshot("projects");
-        click("section-row-0");
+        click("project-chats-0");
         QTRY_COMPARE(item("sidebar")->property("project").toString(), "atlas");
         QTRY_VERIFY(item("conversation")->isVisible());
         click("rail-tools");
