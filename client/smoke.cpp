@@ -347,6 +347,14 @@ private slots:
         QCOMPARE(fixture.launches(), 0);
         QTRY_VERIFY(item("resourceCpu") && item("resourceCpu")->property("text").toString() == "42%");
         QTRY_COMPARE(item("taskTimers")->property("reference").toString(), "#73");
+        auto *connection = item("connectionStatus");
+        QVERIFY(connection && connection->isVisible());
+        for (const int width : {1320, 1600}) {
+            window->resize(width, 700);
+            QTRY_COMPARE(item("mainBar")->width(), width);
+            QCOMPARE(connection->property("text").toString(), "This computer");
+            QTRY_VERIFY(qAbs(connection->width() - connection->implicitWidth()) <= 1);
+        }
         window->resize(390, 700);
         QTRY_VERIFY(item("connectionStatus") && item("connectionStatus")->isVisible());
         click("connectionStatus");

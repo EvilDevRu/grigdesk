@@ -179,7 +179,8 @@ Rectangle {
             objectName: "connectionStatus"
             readonly property string title: bar.machines
                 ? bar.machines.title(bar.machines.current, bar.labels) : bar.labels.demo
-            Layout.maximumWidth: bar.small ? Skin.sizes.button : Math.max(100, bar.available * 0.32)
+            Layout.maximumWidth: bar.small ? Skin.sizes.button
+                : Math.min(implicitWidth, Math.max(100, bar.available * 0.32))
             Layout.minimumWidth: bar.small ? bar.minimumAction : Skin.sizes.button
             symbol: bar.machines?.current < 0 ? "rack" : "server"
             flatStyle: true

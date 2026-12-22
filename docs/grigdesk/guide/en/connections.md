@@ -26,9 +26,10 @@ the local server if its process has exited. The workspace opens when the server 
 ## Connecting in GrigDesk Qt
 
 On Linux with a local server installed, the client opens it automatically on first launch.
-To use another computer, click the machine name in the top bar and select Connect computer.
-In a narrow window, click the computer icon. If only the client is installed, pairing opens
-automatically on first launch.
+To use another computer, click the button with the machine name in the top bar and select
+Connect computer. Hover over the button to see the full name if it is shortened. In a narrow
+window, click the computer icon. If only the client is installed, pairing opens automatically
+on first launch.
 
 1. On the server, open Server access. Choose Connect computer in the device list
    and copy the pairing string.
