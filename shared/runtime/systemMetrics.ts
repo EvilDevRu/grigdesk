@@ -53,4 +53,5 @@ export interface SystemMetrics {
   gpus?: Gpu[];
   disks?: Disk[];
   storageCleanup?: true;
+  projectStorage?: true;
 }

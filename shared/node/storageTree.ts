@@ -8,11 +8,15 @@ export const STORAGE_DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTOR
 const MEDIA = /\.(?:png|jpe?g|gif|webp|wav|mp3|m4a|aac|ogg|oga|opus|flac|webm|vtt|srt)$/iu;
 const IMAGE = /\.(?:png|jpe?g|gif|webp)$/iu;
 
-type SnapshotRow = {
+export type SnapshotRow = {
   name: string;
   stat: Stats;
   kept: boolean;
 };
+
+// Ограничение размера списка относится к просмотру одного проекта. Общая
+// уборка работает без такого лимита и сохраняет собственный перечень причин.
+export class StorageTreeLimitError extends Error {}
 
 export class StorageTreeError extends Error {
   readonly reason: 'mount' | 'changed' | 'protected-media' | 'pinned';
@@ -58,6 +62,7 @@ async function walk(
     mount?: string;
     signal?: AbortSignal;
     partial?: () => void;
+    exclude?: (relative: string) => boolean;
   },
   prefix = '', expected?: Stats,
 ): Promise<void> {
@@ -88,6 +93,10 @@ async function walk(
 
       const relative = path.join(prefix, name);
       const child = path.join(base, name);
+
+      if (options.exclude?.(relative)) {
+        continue;
+      }
 
       try {
         const info = await fs.lstat(child);
@@ -143,6 +152,7 @@ async function checkStorageFileMount(source: string, stat: Stats, mount: string)
  */
 export async function measureStorageTree(
   source: string, seen: Set<string>, excluded: ReadonlySet<string>, signal?: AbortSignal,
+  measure?: (name: string, stat: Stats, bytes: number) => void,
 ) {
   let bytes = 0;
   let partial = false;
@@ -163,6 +173,7 @@ export async function measureStorageTree(
     }
 
     bytes += stat.blocks * 512;
+    measure?.(name, stat, stat.blocks * 512);
 
     return true;
   }, { signal, partial: () => {
@@ -173,11 +184,39 @@ export async function measureStorageTree(
 }
 
 /**
+ * Перечисляет обычные независимые файлы рабочей копии без чтения содержимого.
+ * Фильтр закрытых ветвей применяется до входа в них, ошибки отмечают неполный индекс.
+ */
+export async function listStorageFiles(
+  root: string, exclude: (relative: string) => boolean,
+  file: (relative: string, size: number) => void, signal: AbortSignal,
+) {
+  let partial = false;
+
+  await walk(root, (name, stat) => {
+    if (stat.isFile() && stat.nlink === 1) {
+      file(name, stat.size);
+    }
+
+    return true;
+  }, {
+    signal,
+    exclude,
+    partial: () => {
+      partial = true;
+    },
+  });
+
+  return !partial;
+}
+
+/**
  * Запоминает состав папки и распознаёт файлы, которым нужен прежний путь.
  * Ссылки на медиа сохраняются вместе с подтверждённой целью внутри запуска.
  */
 export async function snapshotStorageTree(
-  source: string, preserve: boolean, signal?: AbortSignal, mount?: string,
+  source: string, preserve: boolean | 'project', signal?: AbortSignal, mount?: string,
+  limit = Infinity,
 ) {
   const root = await fs.realpath(source);
   const hash = createHash('sha256');
@@ -190,7 +229,11 @@ export async function snapshotStorageTree(
       throw new StorageTreeError('pinned');
     }
 
-    const media = !stat.isDirectory() && MEDIA.test(name);
+    if (rows.size >= limit) {
+      throw new StorageTreeLimitError('review-limit');
+    }
+
+    const media = preserve !== 'project' && !stat.isDirectory() && MEDIA.test(name);
 
     if (media && !preserve) {
       throw new StorageTreeError('protected-media');
@@ -209,7 +252,7 @@ export async function snapshotStorageTree(
     rows.set(name, {
       name,
       stat,
-      kept: media || preserve && stat.isSymbolicLink(),
+      kept: media || preserve === true && stat.isSymbolicLink(),
     });
 
     return true;

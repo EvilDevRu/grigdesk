@@ -6,12 +6,16 @@ import path from 'node:path';
 import { cleanupArtifacts, type CleanupEntry } from '../../../shared/node/artifactsCleanup.ts';
 import { measureStorageTree } from '../../../shared/node/storageTree.ts';
 import type {
-  StorageCapacity, StorageInventory, StorageOperation, StorageRow, StorageSelection,
+  StorageInventory, StorageLimits, StorageOperation, StoragePageView, StorageProjectChoice, StorageRow,
+  StorageSelection,
 } from '../../../shared/runtime/storageCleanup.ts';
 import type {
   ArtifactRunStorageEntry, ArtifactRunStoragePlan, ChatArtifactRuns,
 } from './chat/artifactRuns.ts';
 import { writeDurableFile } from './durableFile.ts';
+import { PROFILE_RE } from './profiles.ts';
+import { ProjectStorageReview, projectInventory, type StorageProject } from './projectStorage.ts';
+import { capacity } from './storageBudget.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 const PREVIEW_LIFETIME = 30 * 60 * 1000;
@@ -37,6 +41,7 @@ interface Preview {
   now: number;
   runs: Map<string, ArtifactRunStoragePlan>;
   caches: Map<string, string>;
+  project?: ProjectStorageReview;
 }
 
 interface Options {
@@ -47,6 +52,14 @@ interface Options {
   runs: ChatArtifactRuns;
   areas: Record<StorageInventory['areas'][number]['kind'], readonly string[]>;
   protectedPaths: readonly string[];
+  project?: (id: string) => Promise<StorageProject>;
+  projects?: () => Promise<Array<Pick<StorageProject, 'id' | 'title'>>>;
+  applicationRoot?: string;
+}
+
+interface ProjectApproval {
+  projectId: string;
+  choice: StorageProjectChoice;
 }
 
 type JournalEvent = {
@@ -76,20 +89,6 @@ function within(root: string, child: string): boolean {
 
   return relative === '' || relative !== '..'
     && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
-}
-
-/**
- * Снимает свежую ёмкость именно раздела указанной папки. Отсутствующая или
- * непрочитанная файловая система отображается отдельно от нуля байт.
- */
-async function capacity(directory: string): Promise<StorageCapacity | null> {
-  const stat = await fs.statfs(directory).catch(() => null);
-
-  return stat ? {
-    freeBytes: stat.bavail * stat.bsize,
-    totalBytes: stat.blocks * stat.bsize,
-    measuredAt: Date.now(),
-  } : null;
 }
 
 /**
@@ -157,6 +156,48 @@ function cacheRow(entry: CleanupEntry): StorageRow {
   return { ...entry, status: entry.status === 'would-delete' ? 'candidate' : entry.status };
 }
 
+/**
+ * Файлы выбираются из серверного снимка. Неверный или чужой номер запрещает
+ * всю операцию, а не превращается в выбор по умолчанию или пустой фильтр.
+ */
+function chooseProjectFiles(preview: Preview, choice: StorageProjectChoice) {
+  const { mode, fileIds, acceptLoss } = choice;
+  const selected = new Set(fileIds);
+  const runs = new Map<string, ArtifactRunStoragePlan>();
+
+  if (!['safe', 'selective', 'full'].includes(mode)
+    || (mode === 'selective' ? !selected.size || selected.size !== fileIds?.length : fileIds !== undefined)) {
+    throw new StorageRequestError('invalid-selection', 400);
+  }
+
+  let risky = mode === 'full';
+
+  for (const [directory, plan] of preview.runs) {
+    const all = plan.files!;
+    const files = all.filter((row) => mode === 'selective' ? selected.delete(row.file!.id)
+      : mode === 'full' || !!row.file!.copy);
+
+    if (files.length) {
+      risky ||= files.some((row) => !row.file!.copy);
+      runs.set(directory, {
+        ...plan,
+        files,
+        partial: files.length !== all.length,
+      });
+    }
+  }
+
+  if (selected.size || !runs.size) {
+    throw new StorageRequestError('invalid-selection', 400);
+  }
+
+  if (risky && acceptLoss !== true) {
+    throw new StorageRequestError('confirm-loss', 409);
+  }
+
+  return { ...preview, runs };
+}
+
 export class StorageCleanupService {
   private inventory: StorageInventory | null = null;
   private active: Job | null = null;
@@ -172,6 +213,7 @@ export class StorageCleanupService {
     durable: Promise<void>;
   } | null = null;
   private task: Promise<void> | null = null;
+  private expiry?: NodeJS.Timeout;
   private readonly stop = new AbortController();
   private readonly journal: string;
   private readonly recovery: Promise<void>;
@@ -199,6 +241,8 @@ export class StorageCleanupService {
       inventory: this.inventory,
       active: active?.state.kind === 'preview' && active.owner !== owner ? null : active?.state ?? null,
       latestCleanup: this.latest?.state ?? null,
+      projectPreview: this.preview?.project && this.preview.job.owner === owner
+        ? this.preview.job.state : undefined,
     };
   }
 
@@ -206,7 +250,7 @@ export class StorageCleanupService {
    * Список строк отдаётся порциями, а готовый предпросмотр доступен только
    * той сессии или устройству, которое запросило его.
    */
-  async page(id: string, offset: number, owner: string) {
+  async page(id: string, offset: number, owner: string, view: StoragePageView = 'all') {
     await this.recovery;
 
     const job = [this.active, this.lastPreview, this.lastInventory, this.latest]
@@ -216,12 +260,19 @@ export class StorageCleanupService {
       throw new StorageRequestError('not-found', 404);
     }
 
-    const rows = job.rows.slice(offset, offset + PAGE_SIZE);
+    const source = view === 'all' ? job.rows : job.rows.filter((row) => {
+      if (view === 'issues') {
+        return row.status === 'skipped' || row.status === 'error';
+      }
+
+      return row.file && (view === 'copies' ? !!row.file.copy : !row.file.copy);
+    });
+    const rows = source.slice(offset, offset + PAGE_SIZE);
 
     return {
       operation: job.state,
       rows,
-      next: offset + rows.length < job.rows.length ? offset + rows.length : null,
+      next: offset + rows.length < source.length ? offset + rows.length : null,
     };
   }
 
@@ -248,19 +299,54 @@ export class StorageCleanupService {
   }
 
   /**
-   * Передаёт серверный выбор фильтров штатным механизмам уборки. Здесь
-   * просматриваются только метаданные, ни один файловый эффект не выполняется.
+   * Рабочие копии приходят только из текущего паспорта проекта. Клиент
+   * не может подставить в поиск копий путь, произвольную папку или фильтр кэша.
    */
-  async previewJob(selection: StorageSelection, owner: string) {
+  private async project(id: string) {
+    const value = PROFILE_RE.test(id) && this.options.project
+      ? await this.options.project(id).catch(() => null) : null;
+
+    if (!value || value.id !== id) {
+      throw new StorageRequestError('unknown-project', 404);
+    }
+
+    return value;
+  }
+
+  /**
+   * Настройки доступны только для существующего проекта. Простое открытие
+   * карточки не обходит файлы и не создаёт пустого файла ограничений.
+   */
+  async projectSettings(id: string, limits?: StorageLimits) {
+    const source = await this.project(id);
+    const { budget } = this.options.runs;
+
+    return limits ? budget.save(id, source.title, limits) : budget.settings(id, source.title);
+  }
+
+  /**
+   * Общая уборка читает метаданные. Только явная проверка проекта сопоставляет
+   * содержимое с рабочими копиями и формирует пофайловый снимок без изменений на диске.
+   */
+  async previewJob(selection: StorageSelection, owner: string, projectId?: string, compare = true) {
     await this.recovery;
+
+    const source = projectId === undefined ? null : await this.project(projectId);
+
+    if (source && (selection.cacheDays !== undefined || selection.runDays !== null)) {
+      throw new StorageRequestError('invalid-selection', 400);
+    }
 
     const job = this.start('preview', owner);
 
+    clearTimeout(this.expiry);
     this.preview = null;
     this.lastPreview = job;
 
     this.run(job, async () => {
       const roots = await this.roots();
+      const project = source
+        ? new ProjectStorageReview(source, roots.directory, this.stop.signal, compare) : undefined;
       const preview: Preview = {
         job,
         roots,
@@ -268,7 +354,17 @@ export class StorageCleanupService {
         now: Date.now(),
         runs: new Map(),
         caches: new Map(),
+        project,
       };
+
+      if (project) {
+        job.state.project = project.summary;
+        job.state.current = project.summary.title;
+
+        const protectedPaths = roots.protectedPaths.filter((dir) => dir !== this.options.applicationRoot);
+
+        await project.prepare([roots.directory, await fs.realpath(this.options.dataHome), ...protectedPaths]);
+      }
 
       if (selection.runDays !== undefined) {
         await this.options.runs.previewStorage(this.runInput(preview), (entry) => {
@@ -278,8 +374,15 @@ export class StorageCleanupService {
             preview.runs.set(entry.path, entry.plan);
           }
 
-          addRow(job, runRow(entry, true));
+          if (entry.plan?.files) {
+            for (const row of entry.plan.files) {
+              addRow(job, row);
+            }
+          } else {
+            addRow(job, runRow(entry, true));
+          }
         });
+        project?.releaseIndex();
       }
 
       if (selection.cacheDays !== undefined) {
@@ -293,9 +396,17 @@ export class StorageCleanupService {
       this.stop.signal.throwIfAborted();
 
       job.rows.sort((left, right) =>
-        Number(right.status === 'candidate') - Number(left.status === 'candidate'));
+        Number(right.status === 'candidate') - Number(left.status === 'candidate')
+        || (project ? (right.bytes ?? 0) - (left.bytes ?? 0) : 0));
+      job.state.freeBefore = await capacity(roots.directory);
       job.state.expiresAt = Date.now() + PREVIEW_LIFETIME;
       this.preview = preview;
+      this.expiry = setTimeout(() => {
+        if (this.preview === preview) {
+          this.preview = null;
+          this.lastPreview = null;
+        }
+      }, PREVIEW_LIFETIME).unref();
     });
 
     return job.state.id;
@@ -305,7 +416,7 @@ export class StorageCleanupService {
    * Повтор подтверждения возвращает идентификатор той же операции. Запись
    * журнала принимается до запуска файловых эффектов и ответа клиенту.
    */
-  async confirm(id: string, owner: string) {
+  async confirm(id: string, owner: string, project?: ProjectApproval) {
     await this.recovery;
 
     const retry = this.confirmed(id, owner);
@@ -321,6 +432,16 @@ export class StorageCleanupService {
       throw new StorageRequestError('stale-preview', 409);
     }
 
+    if (preview.project?.summary.id !== project?.projectId) {
+      throw new StorageRequestError('stale-preview', 409);
+    }
+
+    if (project && !preview.project?.matches(await this.project(project.projectId))) {
+      throw new StorageRequestError('changed', 409);
+    }
+
+    const approved = project ? chooseProjectFiles(preview, project.choice) : preview;
+
     await this.validateRoot(preview.roots);
 
     const concurrent = this.confirmed(id, owner);
@@ -334,6 +455,12 @@ export class StorageCleanupService {
     }
 
     const job = this.start('cleanup', owner);
+
+    if (project) {
+      job.state.project = preview.project!.summary;
+      job.state.mode = project.choice.mode;
+    }
+
     const header: JournalEvent = {
       job: job.state,
       owner,
@@ -352,8 +479,10 @@ export class StorageCleanupService {
       await admitted;
       this.latest = job;
       this.approval = id;
+      clearTimeout(this.expiry);
       this.preview = null;
-      await this.apply(preview, job);
+      this.lastPreview = null;
+      await this.apply(approved, job);
     });
 
     try {
@@ -386,6 +515,7 @@ export class StorageCleanupService {
   async close() {
     this.stop.abort();
     await this.task;
+    clearTimeout(this.expiry);
   }
 
   /**
@@ -523,6 +653,7 @@ export class StorageCleanupService {
     const paths = new Map<string, StorageInventory['areas'][number]['kind']>();
     const areas: StorageInventory['areas'] = [];
     const seen = new Set<string>();
+    const projects = projectInventory();
 
     for (const [kind, configured] of Object.entries(this.options.areas) as Array<[
       StorageInventory['areas'][number]['kind'], readonly string[],
@@ -555,7 +686,8 @@ export class StorageCleanupService {
         .filter((dir) => directory !== dir && within(directory, dir)));
 
       try {
-        const result = await measureStorageTree(directory, seen, excluded, this.stop.signal);
+        const measure = kind === 'artifacts' && this.options.project ? projects.measure : undefined;
+        const result = await measureStorageTree(directory, seen, excluded, this.stop.signal, measure);
 
         area.bytes = (area.bytes ?? 0) + result.bytes;
         area.partial ||= result.partial;
@@ -571,9 +703,26 @@ export class StorageCleanupService {
       fs.stat(this.options.dataHome).catch(() => null), fs.stat(this.options.artifacts).catch(() => null),
     ]);
 
+    const groups = projects.sorted();
+    const registered = groups.length && this.options.projects
+      ? await this.options.projects().catch(() => null) : null;
+
+    if (registered) {
+      const names = new Map(registered.map((item) => [item.id, item.title]));
+
+      for (const group of groups) {
+        if (names.has(group.id)) {
+          group.title = names.get(group.id);
+        } else {
+          group.unregistered = true;
+        }
+      }
+    }
+
     return {
       measuredAt: Date.now(),
       areas,
+      projects: groups,
       separateArtifactsDisk: dataStat?.dev !== artifactsStat?.dev,
       dataDisk: await capacity(this.options.dataHome),
       artifactsDisk: await capacity(this.options.artifacts),
@@ -586,13 +735,14 @@ export class StorageCleanupService {
    */
   private runInput(preview: Preview) {
     return {
+      project: preview.project,
       root: preview.roots.directory,
       rootStat: preview.roots.stat,
       now: preview.now,
       cutoff: preview.now - (preview.selection.runDays ?? 0) * DAY,
       signal: this.stop.signal,
-      protected: (dir: string) => preview.roots.protectedPaths.some((root) =>
-        within(root, dir) || within(dir, root)),
+      protected: (dir: string) => !!preview.project?.protects(dir)
+        || preview.roots.protectedPaths.some((root) => within(root, dir) || within(dir, root)),
     };
   }
 
@@ -647,6 +797,10 @@ export class StorageCleanupService {
       });
 
       await this.record(job, runRow(result, false));
+    }
+
+    if (preview.project) {
+      job.state.remaining = await preview.project.remaining().catch(() => undefined);
     }
 
     if (preview.caches.size) {
@@ -755,12 +909,13 @@ export class StorageCleanupService {
             this.latest.pending = null;
           }
         } else if ('result' in event && this.latest) {
-          const { status, freeBefore, freeAfter } = event.result;
+          const { status, freeBefore, freeAfter, remaining } = event.result;
 
           Object.assign(this.latest.state, {
             status,
             freeBefore,
             freeAfter,
+            remaining,
           });
         }
       }

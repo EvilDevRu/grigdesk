@@ -202,11 +202,12 @@ async function mountView(t, {
   query = {},
   dockCapable = true,
   chatState = {},
+  openStorage = null,
   confirmed = true,
   saveResult = { ok: true, error: '', fieldErrors: [] },
 } = {}) {
   const browser = await installUiBrowser(t, 'http://grigdesk.test/#/projects');
-  const { reactive } = await import('../../web/node_modules/vue/index.mjs');
+  const { computed, reactive } = await import('../../web/node_modules/vue/index.mjs');
   const locale = await import('../../web/src/services/locale.ts');
 
   locale.setUiLocale('ru');
@@ -368,6 +369,8 @@ async function mountView(t, {
 
   const component = await compileVue(VIEW, {
     stubs: {
+      '../shared/layout/projectStorageAction.ts':
+        'export const projectStorageAction = Symbol.for("storage");',
       '../stores/chat.ts': `
         export const useChatStore = () => globalThis.__projectsViewHarness.chat;
       `,
@@ -384,7 +387,10 @@ async function mountView(t, {
   const { mount, flushPromises } = await import(
     '../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'
   );
-  const wrapper = mount(component, { attachTo: browser.document.querySelector('#mount') });
+  const wrapper = mount(component, {
+    attachTo: browser.document.querySelector('#mount'),
+    global: { provide: { [Symbol.for('storage')]: computed(() => openStorage) } },
+  });
 
   t.after(() => {
     wrapper.unmount();
@@ -395,6 +401,26 @@ async function mountView(t, {
 
   return { wrapper, harness };
 }
+
+test('кнопка артефактов передаёт сохранённый ID открытого проекта на нужную машину', async (t) => {
+  const opened = [];
+  const { wrapper, harness } = await mountView(t, {
+    opened: DETAIL,
+    params: { id: 'demo' },
+    openStorage: (id) => opened.push(id),
+  });
+
+  harness.store.draft.title = 'Новая подпись';
+  await wrapper.find('[data-role="project-storage"]').trigger('click');
+  assert.deepEqual(opened, ['demo']);
+  assert.equal(harness.store.draft.title, 'Новая подпись');
+});
+
+test('на сервере без поддержки проектной очистки кнопка артефактов скрыта', async (t) => {
+  const { wrapper } = await mountView(t, { opened: DETAIL, params: { id: 'demo' } });
+
+  assert.equal(wrapper.find('[data-role="project-storage"]').exists(), false);
+});
 
 test('строки списка показывают название, число репозиториев и предупреждения', async (t) => {
   const items = [summary({

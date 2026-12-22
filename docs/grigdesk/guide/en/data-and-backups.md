@@ -80,6 +80,53 @@ deletion. The operation continues after you close the window. Reopen it to see p
 the report with free space and reasons for skips.
 Chat history, uploaded attachments, speech and transcription are protected.
 
+## Free space in one project today
+
+In the web interface connected to a Linux server, open **Projects → your project → Artifacts**.
+You can also open **GrigDesk storage** and select a name under **Chat artifacts by project**.
+The largest projects appear first.
+
+1. If your disk is filling up, select **Sizes only**. The report groups data by type and
+   lists large files first, including files from runs completed today. This option skips
+   content comparisons.
+2. If you have moved results to the project, select **Verify copies**. GrigDesk compares
+   file contents against the project's saved working folders. Each match includes its
+   location. Large files take time to check. You can close the window and return later.
+3. Choose a mode. **Safe** selects only files with an independent copy. **Selective**
+   lets you choose up to 5,000 items. **Full** includes every eligible run in the snapshot,
+   including images and files that may be the only copy.
+4. Select **Review selection**. Check the project, estimated size and count of items without
+   verified copies. Filters only change which rows are visible. The total covers all pages.
+   Full cleanup or any selection without a verified copy requires an explicit acknowledgement
+   of the risk. Select **Delete**. This action is under your control and uses no AI model.
+5. Check the remaining volume, free space and reasons for skips. Changes to run folders or
+   missing copies can reduce the amount removed. A preview is valid for 30 minutes.
+
+Deletion is permanent. Chat links to deleted files will stop working. Back up important
+results and finish editing before verification. Files in hidden, temporary or inaccessible
+directories may have no reported match. GrigDesk checks matches again before removal.
+Active, unfinished, pinned and unregistered runs are skipped. Files left after partial
+cleanup are protected from automatic expiry and can be reviewed again here. Working copies,
+chat messages, separate attachments and pipeline runs are preserved.
+
+## Protect the disk during a run
+
+Go to **Artifacts → Disk protection**. All three fields default to zero. Zero disables
+that particular limit. Enter whole numbers in GiB.
+
+- **Disk reserve** sets the minimum free space for all projects on this machine.
+- **Project quota** counts all chat artifacts for this project, including pinned files.
+- **Per run** sets the space that must be available before a turn starts. GrigDesk also
+  counts the unused part of space reserved for concurrent runs.
+
+For example, 12 GiB free with an 8 GiB reserve and no other restrictions leaves 4 GiB.
+A 6 GiB run requires another 2 GiB. Select **Save limits**. The limits apply to new
+turns with artifact folders. If the space check fails, the turn cannot start. If GrigDesk
+fails to prepare the folder, the turn continues without a dedicated artifact folder.
+If a running turn reaches a limit, GrigDesk requests a stop and preserves the generated files.
+Checks are periodic, so fast writes can exceed a limit. Leave headroom for the system,
+pipelines and external processes that operate independently of chat.
+
 ## Find what takes up space
 
 Run `grigdesk-ctl artifacts-cleanup --inventory` to see disk usage by category and the

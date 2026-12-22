@@ -14,6 +14,7 @@ import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts'
 import { applyWebPending } from '../../lib/chat/webPendingHistory.ts';
 import { ChatProjectWorkspaces } from '../../lib/chat/projectWorkspaces.ts';
 import { ChatArtifactRuns } from '../../lib/chat/artifactRuns.ts';
+import { StorageBudgetError } from '../../lib/storageBudget.ts';
 import { isProjectDeleted, readProjectsMeta, readProjectRecord, projectRepos } from '../../lib/projects.ts';
 import type { ProjectsService } from '../projects/service.ts';
 import { projectDeletionError } from '../projects/errors.ts';
@@ -3915,11 +3916,15 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const workProjectId = await trustedWorkProject(id, target.record?.workdir);
 
     if (!plan && !slash && artifactsReady) {
-      artifactRun = await artifactRuns?.begin(chatKey || '', runId, workProjectId).catch(() => {
-        fastify.log.warn('чат: не удалось подготовить папку артефактов запуска');
+      try {
+        artifactRun = await artifactRuns?.begin(chatKey || '', runId, workProjectId) ?? null;
+      } catch (error) {
+        if (error instanceof StorageBudgetError) {
+          return channel.refuse(507, { error: error.code, message: error.message });
+        }
 
-        return null;
-      }) ?? null;
+        fastify.log.warn({ err: error }, 'чат: не удалось подготовить папку артефактов запуска');
+      }
     }
 
     const outputDir = artifactRun?.directory ?? artifactsDir;
@@ -4305,6 +4310,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
     let scheduleDispatchAttempted = false;
     const ac = new AbortController();
+    const storageStop: { problem?: StorageBudgetError } = {};
     // compact — служебный ход сжатия: окна показывают его не «думает…», а вертящимся
     // кольцом контекста. Флаг обязан быть здесь, а не только в затеявшем окне: у родного
     // компакта нет ни шагов, ни прогресса (см. ниже), так что второму устройству
@@ -4461,6 +4467,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           });
         }, { once: true });
       }
+
+      artifactRun?.watch?.((problem) => {
+        if (!ac.signal.aborted) {
+          storageStop.problem = problem;
+          ac.abort();
+        }
+      });
 
       if (chatKey && target.record && turnLedger.mobileTurns(chatKey).length) {
         // Новый запуск владеет памятью до executor, даже если завершится ошибкой.
@@ -4811,6 +4824,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // модель, права и вложения уже зафиксированы исходным ходом. Оба пути —
       // живой и разовый — получают одинаковые значения, иначе они разошлись бы.
       const runTurn = (attempt?: { message: string; sessionId: string }): Promise<ExecutorRunResult> => {
+        if (storageStop.problem) {
+          return Promise.reject(storageStop.problem);
+        }
+
         const attemptArgs = attempt
           ? {
             ...runArgs,
@@ -4873,7 +4890,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // небезопасен (например claude /clear начал бы ещё одну сессию).
       attemptSteps = [];
 
-      if (!slash && mayRetryEmptyRun(executor, out, { compact: !!plan })) {
+      if (!ac.signal.aborted && !slash && mayRetryEmptyRun(executor, out, { compact: !!plan })) {
         fastify.log.warn({ chatKey, subtype: out.subtype }, 'чат: ход пустой (ноль шагов) — повторяю один раз');
         // Повтор человек видит вторым «стартом» в ленте, и без объяснения это читается
         // как дубль показа. Отметку ставит GrigDesk: у исполнителя события на это нет, а
@@ -4931,6 +4948,14 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       await assistantPublisher.flush(runId);
       out = normalizeExecutorContextCache(out);
+
+      if (storageStop.problem) {
+        throw Object.assign(storageStop.problem, {
+          stopped: true,
+          steps: out.steps,
+          sessionId: out.sessionId,
+        });
+      }
 
       if (chatKey && !slash && !plan && !summaryWorkspace && out.turnTokens) {
         fastify.recordProviderTurnTokens?.(executor.id, out.turnTokens);
@@ -5135,7 +5160,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       const err = errValue as ChatFailure;
       const turnFailure = isRecord(err.turnFailure) ? err.turnFailure : null;
 
-      outcome = err?.stopped ? 'stopped' : 'failed';
+      outcome = storageStop.problem || err?.stopped ? 'stopped' : 'failed';
       failureKind = outcome === 'failed'
         ? classifyTurnFailure(err, executor.turnFailureRules).kind
         : undefined;
@@ -5175,7 +5200,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         err.cost = summaryCost;
       }
 
-      if (err.stopped) {
+      if (storageStop.problem || err.stopped) {
         // Оборванную session СОХРАНЯЕМ: следующий ход сделает resume и агент продолжит
         // с полным контекстом — не теряется ни работа, ни память. Баг pinned 0.31.1
         // (после cancel CLI принимал prompt без нового llm.request) на 0.33.0 не
@@ -5188,9 +5213,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         // Прерывание сливом остановки — не «стоп» человека: текст называет причину, а
         // пометка даёт окну предложить продолжение уже после перезапуска.
         const shutdownCut = runRec.interruptedBy === 'server_shutdown';
+
         await discardAbandoned();
+
         const stoppedOut = finishChatTitleHook({
-          reply: shutdownCut ? SHUTDOWN_CUT_REPLY : '⏹ Ход остановлен.', steps: err.steps || [],
+          reply: shutdownCut ? SHUTDOWN_CUT_REPLY
+            : storageStop.problem?.message ?? '⏹ Ход остановлен.',
+          steps: err.steps || [],
           sessionId: err.sessionId || runRec.sessionId || sessionId || null,
           ...(shutdownCut ? { interruptedBy: 'server_shutdown' } : {}),
           // Размер контекста берём тот, что исполнитель успел увидеть в потоке: раньше здесь
@@ -5203,7 +5232,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           // попыток уже оплачена, и человек вправе её увидеть.
           cost: summaryCost === undefined ? null : summaryCost,
           autoContinued: summaryContinued,
-          model: model || null, effort: runEffort || null, stopped: true,
+          model: model || null,
+          effort: runEffort || null,
+          stopped: true,
           runId,
           ...(seedReset ? EMPTY_WORKDIR_MEMORY : {}),
           sessionReset: seedReset,

@@ -459,6 +459,9 @@
     <ProviderInstallDialog />
     <ComputerResourcesDialog v-model:open="resourcesOpen" :metrics="sys" :stale="sysStale"
                              :snapshot-time="sysSnapshotTime" :machine-id="shell.profile?.id" />
+    <ProjectStorageDialog v-if="storageProject" :key="storageProject.id"
+                          :project-id="storageProject.id" :stale="sysStale"
+                          @changed="storageProject?.changed?.()" @close="storageProject = null" />
 
   </div>
 </template>
@@ -487,6 +490,8 @@ import PhoneShellPortal from './PhoneShellPortal.vue';
 import PhoneStatusBar from './PhoneStatusBar.vue';
 import SystemResourcesButton from './SystemResourcesButton.vue';
 import ComputerResourcesDialog from './ComputerResourcesDialog.vue';
+import ProjectStorageDialog from './ProjectStorageDialog.vue';
+import { projectStorageAction } from './projectStorageAction.ts';
 import { resourcesAlarm } from './resourceMetrics.ts';
 import PhoneConnectButton from './PhoneConnectButton.vue';
 import ProviderInstallDialog from '../ProviderInstallDialog.vue';
@@ -496,7 +501,7 @@ import { providerCliActions } from '../../features/providers/providerCliActions.
 import { usePhoneAccessStore } from '../../stores/phoneAccess.ts';
 import PhoneConnectDialog from '../../views/settings/PhoneConnectDialog.vue';
 import { setAlertTargetOpener } from '../alerts.ts';
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import { ref, computed, onMounted, onUnmounted, provide, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 import { useRoute, useRouter } from 'vue-router';
 import {
@@ -1116,6 +1121,22 @@ watch(phoneLayout, () => {
 
 const statusOpen = ref(false);
 const resourcesOpen = ref(false);
+const storageProject = ref<{ id: string; changed?: () => void } | null>(null);
+
+provide(projectStorageAction, computed(() => {
+  if (!sys.value?.projectStorage || sysStale.value) {
+    return null;
+  }
+
+  return (id, changed) => {
+    storageProject.value = { id, changed };
+  };
+}));
+
+watch(() => shell.profile?.id, () => {
+  storageProject.value = null;
+});
+
 const analysis = useAnalysisStore();
 const statusAttention = computed(() => sysResourcesAlarm.value
   || notifyWatch.badgeSummary.attentionCount > 0 || analysis.issues.length > 0);

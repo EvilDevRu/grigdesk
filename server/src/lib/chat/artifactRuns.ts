@@ -4,18 +4,21 @@ import path from 'node:path';
 
 import { openArtifactDirectory } from '../../../../shared/node/artifactRemoval.ts';
 import { artifactTreeBusy } from '../../../../shared/node/artifactsCleanup.ts';
-import { CHAT_ARTIFACT_RUNS } from '../../../../shared/node/chatArtifactLayout.ts';
+import { CHAT_ARTIFACT_RUN_ID as RUN_ID, CHAT_ARTIFACT_RUNS }
+  from '../../../../shared/node/chatArtifactLayout.ts';
 import { acquireDirectoryLock } from '../../../../shared/node/directoryLock.ts';
 import { sha256 } from '../../../../shared/node/hash.ts';
 import {
-  removeStorageEntries, snapshotStorageTree, storageMount, StorageTreeError,
+  removeStorageEntries, snapshotStorageTree, storageMount, StorageTreeError, StorageTreeLimitError,
 } from '../../../../shared/node/storageTree.ts';
 import { writeDurableFile } from '../durableFile.ts';
 import { PROFILE_RE } from '../profiles.ts';
+import { StorageBudget } from '../storageBudget.ts';
+import type { StorageRow } from '../../../../shared/runtime/storageCleanup.ts';
+import type { ProjectStorageReview } from '../projectStorage.ts';
 
 export const CHAT_ARTIFACT_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
-const RUN_ID = /^run-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u;
 const OWNER_ID = /^[a-f0-9]{64}$/u;
 const DIRECTORY_FLAGS = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
 
@@ -29,6 +32,7 @@ interface RunRecord {
   baseIdentity: Identity;
   identity: Identity;
   finishedAt: number | null;
+  retained?: true;
 }
 
 interface RunRoot {
@@ -44,7 +48,12 @@ interface RunEntry {
   record: RunRecord;
 }
 
-export type ArtifactRunStoragePlan = { entry: RunEntry; stamp: string };
+export interface ArtifactRunStoragePlan {
+  entry: RunEntry;
+  stamp: string;
+  files?: StorageRow[];
+  partial?: boolean;
+}
 
 export interface ArtifactRunStorageEntry {
   path: string;
@@ -63,6 +72,7 @@ export interface ArtifactRunStorageInput {
   cutoff: number;
   protected: (directory: string) => boolean;
   signal: AbortSignal;
+  project?: ProjectStorageReview;
 }
 
 function identityOf(stat: Stats): Identity {
@@ -129,6 +139,7 @@ async function makeRun(base: string, parts: readonly string[], id: string) {
 }
 
 export class ChatArtifactRuns {
+  readonly budget: StorageBudget;
   private readonly index: string;
   private readonly sharedRoot: string;
   private readonly live = new Set<string>();
@@ -136,6 +147,7 @@ export class ChatArtifactRuns {
   constructor(index: string, sharedRoot: string) {
     this.index = index;
     this.sharedRoot = sharedRoot;
+    this.budget = new StorageBudget(path.dirname(index), sharedRoot);
   }
 
   /**
@@ -155,19 +167,30 @@ export class ChatArtifactRuns {
 
     const base = await fs.realpath(this.sharedRoot);
     const parts = projectId === null ? [CHAT_ARTIFACT_RUNS] : [CHAT_ARTIFACT_RUNS, 'projects', projectId];
-    const record = await makeRun(base, parts, id);
     const file = path.join(this.index, sha256(chatKey), id + '.json');
+    const directory = path.join(base, ...parts, id);
+    const lease = await this.budget.acquire(projectId, directory);
+    let record: RunRecord;
 
-    await writeDurableFile(file, JSON.stringify(record));
+    try {
+      record = await makeRun(base, parts, id);
+      await writeDurableFile(file, JSON.stringify(record));
+    } catch (error) {
+      lease?.release();
+
+      throw error;
+    }
 
     this.live.add(id);
 
     return {
-      directory: path.join(record.base, id),
+      directory,
+      watch: lease?.watch,
       finish: async (now = Date.now()) => {
         try {
           await writeDurableFile(file, JSON.stringify({ ...record, finishedAt: now }));
         } finally {
+          lease?.release();
           this.live.delete(id);
         }
       },
@@ -218,7 +241,8 @@ export class ChatArtifactRuns {
       for (const { id, file, record } of await this.entries(owner)) {
         signal?.throwIfAborted();
 
-        if (record.finishedAt !== null && record.finishedAt <= now - CHAT_ARTIFACT_RETENTION_MS) {
+        if (!record.retained && record.finishedAt !== null
+          && record.finishedAt <= now - CHAT_ARTIFACT_RETENTION_MS) {
           try {
             await this.expire(id, file, record, signal);
           } catch {
@@ -247,6 +271,8 @@ export class ChatArtifactRuns {
     const found = new Map<string, RunEntry | null>();
 
     for (const owner of owners) {
+      input.signal.throwIfAborted();
+
       if (!owner.isDirectory() || !OWNER_ID.test(owner.name)) {
         continue;
       }
@@ -254,7 +280,8 @@ export class ChatArtifactRuns {
       for (const entry of await this.entries(owner.name)) {
         const directory = path.join(entry.record.base, entry.id);
 
-        if (this.storageRunPath(input.root, entry)) {
+        if (this.storageRunPath(input.root, entry)
+          && (!input.project || entry.record.base === input.project.directory)) {
           found.set(directory, found.has(directory) ? null : entry);
         }
       }
@@ -288,7 +315,7 @@ export class ChatArtifactRuns {
   async applyStorage(
     input: ArtifactRunStorageInput, plan: ArtifactRunStoragePlan, recordEffect: () => Promise<void>,
   ): Promise<ArtifactRunStorageEntry> {
-    return this.checkStorage(input, plan.entry, plan.stamp, recordEffect);
+    return this.checkStorage(input, plan.entry, plan, recordEffect);
   }
 
   /**
@@ -319,8 +346,11 @@ export class ChatArtifactRuns {
       return (await fs.readdir(directory, { withFileTypes: true })).filter((record) => record.isDirectory());
     };
 
-    for (const base of [runs, ...(await dirs(path.join(runs, 'projects')))
-      .filter(({ name }) => PROFILE_RE.test(name)).map(({ name }) => path.join(runs, 'projects', name))]) {
+    const bases = input.project ? [input.project.directory] : [runs,
+      ...(await dirs(path.join(runs, 'projects'))).filter(({ name }) => PROFILE_RE.test(name))
+        .map(({ name }) => path.join(runs, 'projects', name))];
+
+    for (const base of bases) {
       for (const { name } of await dirs(base)) {
         const directory = path.join(base, name);
 
@@ -336,7 +366,8 @@ export class ChatArtifactRuns {
    * При применении допуск проверяется заново с обоими удерживаемыми lock.
    */
   private async checkStorage(
-    input: ArtifactRunStorageInput, entry: RunEntry, approved?: string, recordEffect?: () => Promise<void>,
+    input: ArtifactRunStorageInput, entry: RunEntry, approved?: ArtifactRunStoragePlan,
+    recordEffect?: () => Promise<void>,
   ): Promise<ArtifactRunStorageEntry> {
     const directory = path.join(entry.record.base, entry.id);
     const row: ArtifactRunStorageEntry = {
@@ -348,12 +379,17 @@ export class ChatArtifactRuns {
     };
     const skipped = (reason: string) => ({ ...row, reason });
     const finishedAt = entry.record.finishedAt;
+    const project = input.project;
     const status = () => this.live.has(entry.id) ? 'active' : finishedAt === null
       ? 'unfinished' : finishedAt > Math.min(input.cutoff, input.now) ? 'young' : null;
     let effectStarted = false;
 
     try {
       const reason = status();
+
+      if (project ? entry.record.base !== project.directory : entry.record.retained) {
+        return skipped('preserved');
+      }
 
       if (reason || input.protected(directory) || !this.storageRunPath(input.root, entry)) {
         return skipped(reason ?? 'current');
@@ -412,7 +448,9 @@ export class ChatArtifactRuns {
           return skipped(busy);
         }
 
-        const snapshot = await snapshotStorageTree(anchor.path, true, input.signal, anchor.mount);
+        const snapshot = await snapshotStorageTree(
+          anchor.path, project ? 'project' : true, input.signal, anchor.mount, project?.snapshotLimit,
+        );
 
         row.bytes = snapshot.bytes;
         row.images = snapshot.images;
@@ -423,18 +461,51 @@ export class ChatArtifactRuns {
         }
 
         if (!approved) {
-          return { ...row, plan: { entry, stamp: snapshot.stamp } };
+          const files = await project?.inspect(directory, snapshot.entries, finishedAt!);
+
+          if (files === null) {
+            return skipped('review-limit');
+          }
+
+          return {
+            ...row,
+            plan: {
+              entry,
+              stamp: snapshot.stamp,
+              files,
+            },
+          };
         }
 
         const freshRoot = await present(input.root);
 
         if (!freshRoot || !hasIdentity(freshRoot, input.rootStat)
-          || await fs.realpath(directory) !== directory || approved !== snapshot.stamp || status()) {
+          || await fs.realpath(directory) !== directory || approved.stamp !== snapshot.stamp || status()) {
+          return skipped('changed');
+        }
+
+        if (project && !approved.files?.length || !project && approved.files) {
           return skipped('changed');
         }
 
         await recordEffect?.();
         input.signal.throwIfAborted();
+
+        if (project && approved.files) {
+          await project.verify(directory, snapshot.entries, approved.files);
+          input.signal.throwIfAborted();
+
+          if (approved.partial) {
+            const names = new Set(approved.files.map((file) => file.file!.name));
+
+            for (const item of snapshot.entries) {
+              item.kept = !names.has(item.name);
+            }
+
+            row.retain = true;
+            row.bytes = approved.files.reduce((sum, file) => sum + (file.bytes ?? 0), 0);
+          }
+        }
 
         if (row.retain) {
           const rootHandle = await fs.open(anchor.path, DIRECTORY_FLAGS);
@@ -446,6 +517,22 @@ export class ChatArtifactRuns {
             }
 
             const pinned = `/proc/self/fd/${rootHandle.fd}`;
+
+            if (project) {
+              // Остаток не подлежит ротации. Явное закрепление владельца имеет приоритет
+              // и запрещает даже повторную пофайловую уборку из карточки проекта.
+              await writeDurableFile(entry.file, JSON.stringify({ ...entry.record, retained: true }));
+
+              if (await present(`${pinned}/.keep`)) {
+                return skipped('pinned');
+              }
+
+              effectStarted = true;
+              await removeStorageEntries(`${pinned}/.`, snapshot.entries, anchor.mount!);
+
+              return row;
+            }
+
             const marker = await fs.open(`${pinned}/.keep`, 'wx', 0o600)
               .catch((error: NodeJS.ErrnoException) => {
                 if (error.code === 'EEXIST') {
@@ -498,6 +585,12 @@ export class ChatArtifactRuns {
 
       if (effectStarted) {
         return skipped('partial');
+      }
+
+      if (error instanceof StorageTreeLimitError && project) {
+        project.summary.partial = true;
+
+        return skipped('review-limit');
       }
 
       if (error instanceof StorageTreeError) {
@@ -631,7 +724,10 @@ export class ChatArtifactRuns {
       }
 
       try {
-        if (await present(path.join(pinned.path, '.keep'))) {
+        const current = await this.readEntry(file, id);
+
+        if (!current || current.record.retained || JSON.stringify(current.record) !== JSON.stringify(record)
+          || await present(path.join(pinned.path, '.keep'))) {
           return;
         }
 
