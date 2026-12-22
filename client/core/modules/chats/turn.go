@@ -57,21 +57,9 @@ func follow(ctx context.Context, port int, q Query) Page {
 // /turns сообщает состояние, но не runId. Связываем его с запуском только
 // по полной паре идентификаторов, даже когда в том же чате уже другой ход.
 func activeRun(ctx context.Context, port int, q Query) string {
-	data, err := transport.Get(ctx, port, "/api/chat/active")
-	var result struct {
-		Active []struct {
-			ChatKey string
-			TurnID  string
-			RunID   string
-		}
-	}
-	if err != "" || json.Unmarshal(data, &result) != nil {
+	live, err := loadActivity(ctx, port, q.ChatID)
+	if err != "" || live.TurnID != q.TurnID || (q.Kind == "stop" && live.Queued) {
 		return ""
 	}
-	for _, run := range result.Active {
-		if run.ChatKey == q.ChatID && run.TurnID == q.TurnID {
-			return run.RunID
-		}
-	}
-	return ""
+	return live.RunID
 }

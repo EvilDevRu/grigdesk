@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -19,6 +20,7 @@ type Query struct {
 	Archived  bool
 	Search    string
 	Cursor    string
+	Limit     int
 	Project   string
 	Filter    string
 	Title     string
@@ -29,6 +31,8 @@ type Query struct {
 	ResetFrom *chat.ModelRef
 	Files     []string
 	TurnID    string
+	RunID     string
+	MessageID string
 }
 
 type Summary struct {
@@ -37,13 +41,26 @@ type Summary struct {
 	Unread   int `json:"unread"`
 }
 
+// Границы считаются по серверным сообщениям, пока соседние блоки ещё не
+// объединены для показа. По ним окно восстанавливает глубину после обновления.
+type Window struct {
+	Offset int    `json:"offset"`
+	End    int    `json:"end"`
+	Epoch  int64  `json:"historyEpoch"`
+	Hash   string `json:"baseHash"`
+}
+
 type Page struct {
 	Image         []byte     `json:"image,omitempty"`
 	CompactWindow int64      `json:"compactWindow"`
 	TurnReady     bool       `json:"turnReady"`
+	InTurnReady   bool       `json:"inTurnReady"`
 	Summary       *Summary   `json:"summary,omitempty"`
 	Chat          *chat.Head `json:"chat,omitempty"`
+	Window        *Window    `json:"window,omitempty"`
 	TurnID        string     `json:"turnId,omitempty"`
+	MessageID     string     `json:"messageId,omitempty"`
+	Live          *Activity  `json:"live,omitempty"`
 	State         string     `json:"state,omitempty"`
 	Details       string     `json:"details,omitempty"`
 	Rows          any        `json:"rows"`
@@ -88,11 +105,14 @@ func (q Query) path() string {
 		}
 		return "/api/chat/store/list?" + args.Encode()
 	case "history":
-		if !chat.ValidID(q.ChatID) || len(q.Cursor) > 768 {
+		if !chat.ValidID(q.ChatID) || len(q.Cursor) > 768 || q.Limit < 0 || q.Limit > 40 {
 			return ""
 		}
 
 		args.Set("window", "1")
+		if q.Limit > 0 {
+			args.Set("limit", strconv.Itoa(q.Limit))
+		}
 		if q.Cursor != "" {
 			args.Set("before", q.Cursor)
 		}
@@ -108,6 +128,7 @@ func decodeList(data []byte, q Query) Page {
 		Summary               *Summary
 		ServerHistoryProtocol int
 		TurnProtocol          int
+		InTurnProtocol        int
 		WorkdirProtocol       int
 		CompactWindow         int64
 		ListProtocol          int
@@ -148,6 +169,7 @@ func decodeList(data []byte, q Query) Page {
 		Cursor:        result.Page.NextCursor,
 		Summary:       result.Summary,
 		CompactWindow: result.CompactWindow,
+		InTurnReady:   result.InTurnProtocol == 1 && result.ServerHistoryProtocol == 1,
 		TurnReady:     result.ServerHistoryProtocol == 1 && result.TurnProtocol == 1 && result.WorkdirProtocol == 1,
 	}
 }
@@ -162,11 +184,13 @@ func decodeHistory(data []byte, q Query) Page {
 			Messages  []chat.Message
 		}
 		Window *struct {
-			Offset   int
-			End      int
-			Total    int
-			Before   string
-			HasOlder bool
+			Offset       int
+			End          int
+			HistoryEpoch int64
+			BaseHash     any
+			Total        int
+			Before       string
+			HasOlder     bool
 		}
 	}
 
@@ -177,6 +201,7 @@ func decodeHistory(data []byte, q Query) Page {
 	w := result.Window
 	rows := result.Chat.Messages
 	if result.Chat.ID != q.ChatID || rows == nil || len(rows) > 40 || w == nil ||
+		(q.Limit > 0 && len(rows) > q.Limit) ||
 		w.Offset < 0 || w.End < w.Offset || w.Total < w.End || w.End-w.Offset != len(rows) ||
 		w.HasOlder != (w.Offset > 0) || w.HasOlder != (w.Before != "") || len(w.Before) > 768 ||
 		(w.HasOlder && (w.Before == q.Cursor || len(rows) == 0)) {
@@ -185,7 +210,13 @@ func decodeHistory(data []byte, q Query) Page {
 	head := result.Chat.Head
 	head.HasSession = result.Chat.SessionID != ""
 	head.Project = head.Workdir.ProjectID
-	return historyPage(head, rows, w.Before)
+	page := historyPage(head, rows, w.Before)
+	page.Window = &Window{Offset: w.Offset, End: w.End, Epoch: w.HistoryEpoch}
+	// Отпечаток ускоряет только смену метаданных. Без него всегда обновляем строки.
+	if hash, ok := w.BaseHash.(string); ok && len(hash) == 64 {
+		page.Window.Hash = hash
+	}
+	return page
 }
 
 // Граница окна определяется до группировки соседних реплик одного запуска.
@@ -219,6 +250,8 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		return fetchImage(ctx, port, q)
 	case "transcribe":
 		return transcribe(ctx, port, q.PCM)
+	case "active", "clarify", "receipt":
+		return inTurn(ctx, port, q)
 	case "compact", "forget", "new", "pin", "archive", "workspace", "rename",
 		"unread", "options", "send", "poll", "stop":
 		return action(ctx, port, q)
@@ -231,12 +264,29 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		return demo.page(q)
 	}
 
+	if q.Kind == "history" {
+		return readHistory(ctx, port, path, q)
+	}
 	data, failure := transport.Get(ctx, port, path)
 	if failure != "" {
 		return Page{Error: failure}
 	}
-	if q.Kind == "list" {
-		return decodeList(data, q)
+	return decodeList(data, q)
+}
+
+// Во время очистки сервер временно не выдаёт окно, но сама карточка существует.
+// Только подтверждённое отсутствие карточки закрывает удалённый на другом устройстве чат.
+func readHistory(ctx context.Context, port int, path string, q Query) Page {
+	options := transport.Options{ErrorCodes: map[string]string{"no_chat": "missingChat"}}
+	data, failure := transport.Exchange(ctx, port, "GET", path, nil, options)
+	if failure == "missingChat" {
+		_, reason := transport.Exchange(ctx, port, "GET", "/api/chat/store/head/"+q.ChatID, nil, options)
+		if reason != "missingChat" {
+			failure = "expired"
+		}
+	}
+	if failure != "" {
+		return Page{Error: failure}
 	}
 	return decodeHistory(data, q)
 }

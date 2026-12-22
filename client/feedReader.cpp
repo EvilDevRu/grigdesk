@@ -71,13 +71,13 @@ void FeedReader::fetch(const QVariantMap &query) {
 }
 
 /**
- * Журнал может долго ждать строку. Выделяем отдельный пул как минимум
- * на два параллельных чтения, не занимая пул страниц или терминала.
+ * Чат, журнал и метрики Docker могут ждать события одновременно.
+ * Для трёх подписок оставляем отдельные потоки вне пула страниц и терминала.
  */
 void FeedReader::next() {
     static QThreadPool workers;
-    if (workers.maxThreadCount() < 2) {
-        workers.setMaxThreadCount(2);
+    if (workers.maxThreadCount() < 3) {
+        workers.setMaxThreadCount(3);
     }
     running = true;
     obsolete = false;

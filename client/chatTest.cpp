@@ -5,6 +5,7 @@
 #include <QBuffer>
 #include <QClipboard>
 #include <QDateTime>
+#include <QUrlQuery>
 
 class HistoryTest final : public WindowTest {
     Q_OBJECT
@@ -74,7 +75,202 @@ class HistoryTest final : public WindowTest {
         QTest::qWait(100);
     }
 
+    /**
+     * При входе по ключу окно загружается через оболочку подключения.
+     * Читаем карточку только после завершения входа и открытия рабочей области.
+     */
+    void openServer(QQmlApplicationEngine &engine, int port, int width) {
+        window = nullptr;
+        QTest::failOnWarning(QRegularExpression(".*"));
+        loadClient(engine, port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(width, 960);
+        QTRY_VERIFY(item("card-0"));
+        click("card-0");
+        QTRY_VERIFY(window->property("ready").toBool());
+    }
+
+    /**
+     * Моделируем порции по двадцать реплик. После добавления сообщения
+     * границы сдвигаются, а после очистки прежние курсоры теряют смысл.
+     */
+    static QByteArray historyWindow(int total, const QByteArray &request) {
+        const auto url = QUrl::fromEncoded(request.split(' ').value(1));
+        const QUrlQuery query(url);
+        const auto before = query.queryItemValue("before");
+        const auto limit = query.queryItemValue("limit").toInt();
+        const int end = before.isEmpty() ? total : before.toInt();
+        const int offset = qMax(0, end - (limit ? qMin(20, limit) : 20));
+        QJsonArray rows;
+        for (int i = offset; i < end; ++i) {
+            rows.append(QJsonObject{
+                {"role", "user"},
+                {"text", QString("Строка №%1.").arg(i + 1)}
+            });
+        }
+        return QJsonDocument(QJsonObject{
+            {"chat", QJsonObject{
+                {"id", "release"},
+                {"revision", total ? total : 42},
+                {"messages", rows}
+            }},
+            {"window", QJsonObject{
+                {"offset", offset},
+                {"end", end},
+                {"total", total},
+                {"historyEpoch", total ? 0 : 1},
+                {"hasOlder", offset > 0},
+                {"before", offset ? QString::number(offset) : QString()}
+            }}
+        }).toJson();
+    }
+
 private slots:
+    /**
+     * Проверяем видимый результат поиска на ранней странице. Обрыв потока
+     * скрывает очистку истории, которую окно обнаружит только после подписки.
+     */
+    void remoteHistory() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+        int total = 40;
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+        fixture.extra = [&total](const QByteArray &path, const QByteArray &request) {
+            return path == "/api/chat/store/chat/release" ? historyWindow(total, request) : QByteArray();
+        };
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1370);
+        QVERIFY(window);
+        QTRY_VERIFY(fixture.events);
+        auto *thread = item("thread");
+        QVERIFY(thread);
+        QTRY_COMPARE(thread->property("count").toInt(), 20);
+        QTRY_VERIFY(thread->property("atYEnd").toBool());
+        thread->setProperty("follow", false);
+        QVERIFY(QMetaObject::invokeMethod(thread, "positionViewAtBeginning"));
+        QTRY_VERIFY(itemBounds("thread").contains(itemBounds("older").center()));
+        click("older");
+        QTRY_COMPARE(thread->property("count").toInt(), 40);
+        const auto top = itemBounds("thread").top();
+        click("find");
+        auto *search = item("searchMessages");
+        QVERIFY(search);
+        QTRY_VERIFY(itemBounds("thread").top() > top);
+        search->setProperty("text", "Строка №5.");
+        QTRY_VERIFY(item("message-4") && item("message-4")->property("hit").toBool());
+        item("input")->setProperty("text", "Черновик");
+        const auto anchor = itemBounds("message-4");
+        QVERIFY(itemBounds("thread").contains(anchor.center()));
+
+        total++;
+        fixture.events->write("event: chat-store\ndata: {\"id\":\"release\"}\n\n");
+        QTRY_COMPARE(thread->property("count").toInt(), 41);
+        QTRY_VERIFY(item("message-4") && item("message-4")->property("hit").toBool());
+        QVERIFY(QMetaObject::invokeMethod(thread, "forceLayout"));
+        QVERIFY(qAbs(itemBounds("message-4").y() - anchor.y()) < 2);
+        QCOMPARE(search->property("text").toString(), "Строка №5.");
+
+        fixture.events->disconnectFromHost();
+        fixture.events = nullptr;
+        total = 0;
+        QTRY_VERIFY(fixture.events);
+        QTRY_COMPARE(thread->property("count").toInt(), 0);
+        QCOMPARE(window->property("chatId").toString(), "release");
+        QCOMPARE(item("input")->property("text").toString(), "Черновик");
+        fixture.events->write("event: chat-store\ndata: {\"id\":\"release\",\"gone\":true}\n\n");
+        QTRY_VERIFY(window->property("chatId").toString().isEmpty());
+    }
+
+    /**
+     * Два окна с разными профилями подключены к одному изолированному серверу.
+     * Второе уточняет первый ход и само начинает следующий без обновления экрана.
+     */
+    void sharedConversation() {
+        const auto port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_CHAT_PORT");
+        if (!port || !ConnectionFixture::isolated()
+                || qEnvironmentVariableIsEmpty("GRIGDESK_WINDOW_KEY_PATH")) {
+            QSKIP("Нужна фикстура tests/qt/chat-server.test.mjs");
+        }
+        const bool phone = qEnvironmentVariable("GRIGDESK_QT_TEST_DEVICE") == "phone";
+        const auto scenario = qEnvironmentVariable("GRIGDESK_QT_TEST_SCENARIO");
+        const bool parallel = scenario == "parallel";
+        const bool reconnect = scenario == "reconnect";
+        const bool queued = parallel || scenario == "queue";
+        QQmlApplicationEngine engine;
+        openServer(engine, port, phone != reconnect ? 410 : 1370);
+        QVERIFY(window);
+        QCOMPARE(window->property("chatId").toString(), "qt-shared");
+
+        const QString request = "Вопрос с компьютера";
+        const QString note = "Уточнение с телефона";
+        const QString next = "Второй вопрос с телефона";
+        const QString draft = "Сохранённый черновик";
+        auto *input = item("input");
+        QVERIFY(input);
+        input->setProperty("text", phone ? (queued ? next : note) : request);
+        QTRY_VERIFY(item("send")->isEnabled());
+        if (phone && !parallel) {
+            QTRY_VERIFY_WITH_TIMEOUT(item("message-0"), 12000);
+            QCOMPARE(item("message-0")->property("text").toString(), request);
+            if (queued) {
+                QTRY_COMPARE(item("composer")->property("actionText").toString(),
+                             "Отправить после текущего хода");
+            } else {
+                QTRY_VERIFY(item("composer")->property("immediate").toBool());
+            }
+            QVERIFY(!item("stopTurn")->isVisible());
+            QCOMPARE(input->property("text").toString(), queued ? next : note);
+        }
+        click("send");
+        QTRY_VERIFY_WITH_TIMEOUT(input->property("text").toString().isEmpty(), 10000);
+        if (queued) {
+            QTRY_VERIFY_WITH_TIMEOUT(item("message-3"), 12000);
+            QCOMPARE(item("thread")->property("count").toInt(), 4);
+            const QStringList expected{request, next, "Общий итог", "Второй итог"};
+            for (int i = 0; i < expected.size(); ++i) {
+                const auto name = QString("message-%1").arg(i);
+                QTRY_VERIFY(item(name));
+                QCOMPARE(item(name)->property("text").toString(), expected.at(i));
+            }
+            return;
+        }
+        if (!phone) {
+            input->setProperty("text", draft);
+            if (reconnect) {
+                QTRY_VERIFY(item("stopTurn")->isVisible());
+                const auto stop = itemBounds("stopTurn");
+                const auto send = itemBounds("send");
+                QVERIFY(!stop.intersects(send));
+                QVERIFY(itemBounds("composer").contains(send));
+                QVERIFY(itemBounds("composer").contains(stop));
+            }
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(item("message-2"), 12000);
+        QTRY_VERIFY(item("message-1"));
+        QCOMPARE(item("message-1")->property("text").toString(), note);
+        QCOMPARE(item("message-2")->property("text").toString(), "Общий итог");
+        if (phone) {
+            QTRY_VERIFY(!item("composer")->property("immediate").toBool());
+            input->setProperty("text", next);
+            QTRY_VERIFY(item("send")->isEnabled());
+            click("send");
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(item("message-4"), 12000);
+        QTRY_VERIFY(item("message-3"));
+        QCOMPARE(item("message-3")->property("text").toString(), next);
+        QCOMPARE(item("message-4")->property("text").toString(), "Второй итог");
+        QCOMPARE(item("thread")->property("count").toInt(), 5);
+        QTRY_COMPARE(input->property("text").toString(), phone ? QString() : draft);
+    }
+
     /**
      * Только HTTP(S) без данных входа получает активную ссылку. Подпись ссылки
      * и тег изображения не могут добавить к HTML новый ресурс или обработчик.

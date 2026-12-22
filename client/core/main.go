@@ -159,7 +159,7 @@ func GrigdeskSubscribe(port C.int, request *C.char) C.uintptr_t {
 //
 //export GrigdeskNext
 func GrigdeskNext(handle C.uintptr_t) *C.char {
-	feed := cgo.Handle(handle).Value().(*application.Feed)
+	feed := cgo.Handle(handle).Value().(application.Feed)
 	return C.CString(string(feed.Next()))
 }
 

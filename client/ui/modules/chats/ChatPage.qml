@@ -84,6 +84,9 @@ FocusScope {
         history: transcript
         writer: area.readers.writer
         monitor: area.readers.monitor
+        receiptReader: area.readers.chatReceipt
+        live: presence.live
+        inTurnReady: chats.inTurnReady
         drafts: draftStore
         catalog: area.catalog
         connected: area.connected
@@ -107,7 +110,8 @@ FocusScope {
             area.openChat(row)
         }
         onArchived: area.backToList()
-        onRefreshList: browser.reload()
+        onRefreshList: chats.refresh()
+        onRefreshActivity: presence.refresh()
     }
 
     Operation {
@@ -141,6 +145,32 @@ FocusScope {
         id: transcript
         objectName: "messages"
         reader: area.readers.history
+        keepPosition: room.readingEarlier
+    }
+
+    ChatUpdates {
+        id: updates
+        port: area.port
+        active: area.connected && (Qt.platform.os !== "android" || Application.state === Qt.ApplicationActive)
+        historyVisible: area.visible
+        feed: area.readers.chatWatch
+        list: chats
+        history: transcript
+        onActivityChangedForChat: presence.refresh()
+        onRemoved: id => {
+            if (area.chatId === id) {
+                if (editor.section !== "new") {
+                    editor.close()
+                }
+                area.backToList()
+            }
+        }
+    }
+    ChatPresence {
+        id: presence
+        reader: area.readers.chatStatus
+        port: area.visible && chats.inTurnReady ? updates.connection : 0
+        chatId: area.chatId
     }
 
     Timer {
@@ -192,16 +222,11 @@ FocusScope {
     }
 
     /**
-     * Сохраняем рабочую ленту и положение прокрутки при кратком обрыве.
-     * Заново читаем только те страницы, которые не удалось получить.
+     * Сервер мог принять сообщения с другой машины во время обрыва.
+     * Перечитываем показанные данные даже при отсутствии ошибок запросов.
      */
     function recover() {
-        if (chats.failure) {
-            chats.fetch(false)
-        }
-        if (transcript.failure && chatId) {
-            transcript.fetch(false)
-        }
+        updates.reconcile()
     }
 
     function toggleUnread() {
@@ -264,6 +289,7 @@ FocusScope {
             area.backToList()
             chats.summary = {}
             chats.turnReady = false
+            chats.inTurnReady = false
             chats.compactWindow = 0
             browser.clearScope()
         }

@@ -45,11 +45,22 @@ func TestContracts(t *testing.T) {
 		{Kind: "list", Search: strings.Repeat("😀", 129)},
 		{Kind: "list", Cursor: strings.Repeat("x", 129)},
 		{Kind: "history", ChatID: "../list"},
+		{Kind: "history", ChatID: "a", Limit: 41},
+		{Kind: "history", ChatID: "a", Limit: -1},
 		{Kind: "history", ChatID: "other?window=0"},
 	} {
 		if q.path() != "" {
 			t.Fatal(q)
 		}
+	}
+
+	limit := Query{Kind: "history", ChatID: "a", Cursor: "older", Limit: 1}
+	if limit.path() != "/api/chat/store/chat/a?before=older&limit=1&window=1" {
+		t.Fatal(limit.path())
+	}
+	large := `{"chat":{"id":"a","messages":[{},{}]},"window":{"offset":0,"end":2,"total":2}}`
+	if decodeHistory([]byte(large), limit).Error != "invalid" {
+		t.Fatal("Порция больше запрошенного диапазона")
 	}
 
 	q := Query{Kind: "history", ChatID: "a"}

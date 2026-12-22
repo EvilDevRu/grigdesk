@@ -54,6 +54,8 @@ type Mode struct {
 
 type Model struct {
 	AutoCompact   bool     `json:"autoCompact"`
+	InTurnText    bool     `json:"inTurnText,omitempty"`
+	InTurnImages  bool     `json:"inTurnImages,omitempty"`
 	ID            string   `json:"id"`
 	Provider      string   `json:"provider"`
 	ProviderName  string   `json:"providerName,omitempty"`
@@ -71,6 +73,12 @@ type Model struct {
 }
 
 type Provider struct {
+	InTurn struct {
+		Protocol     int
+		Text         bool
+		Images       bool
+		Confirmation string
+	}
 	Capabilities struct {
 		ChatAutoCompact bool
 		UntrustedText   bool
@@ -108,6 +116,9 @@ func AvailableModels(providers []Provider) []Model {
 			}
 
 			model.AutoCompact = p.Capabilities.ChatAutoCompact
+			model.InTurnText = p.InTurn.Protocol == 1 && p.InTurn.Text &&
+				(p.InTurn.Confirmation == "forwarded" || p.InTurn.Confirmation == "consumed")
+			model.InTurnImages = model.InTurnText && p.InTurn.Images
 			model.UntrustedText = p.Capabilities.UntrustedText
 			model.Provider = p.ID
 			model.ProviderName = name

@@ -337,7 +337,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // У каждого источника собственная очередь. Смена подключения переключает
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
-    for (const auto *name : {"list", "history", "registry", "usage", "writer", "monitor",
+    for (const auto *name : {"list", "history", "chatStatus", "chatReceipt",
+                             "registry", "usage", "writer", "monitor",
                              "dictation", "navigation", "resources", "section", "dock", "browser",
                              "sandboxOverview", "sandboxPipeline", "sandboxWatch", "sandboxWrite",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite", "boardTimers",
@@ -361,7 +362,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "editorMarks", "editorTurn"}) {
         readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
     }
-    for (const auto *name : {"dockerLogs", "dockerStats"}) {
+    for (const auto *name : {"dockerLogs", "dockerStats", "chatWatch"}) {
         readers.insert(name, QVariant::fromValue(new FeedReader(port, &engine)));
     }
     installChatImages(engine, readers.value("history").value<PageReader *>());

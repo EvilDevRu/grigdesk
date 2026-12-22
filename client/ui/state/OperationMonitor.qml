@@ -6,6 +6,7 @@ QtObject {
     required property var request
     property bool waiting: false
     property int interval: 1800
+    property string pollKind: "poll"
     signal received(var page)
 
     /**
@@ -35,7 +36,7 @@ QtObject {
 
     property Timer delay: Timer {
         interval: watcher.interval
-        onTriggered: watcher.send("poll")
+        onTriggered: watcher.send(watcher.pollKind)
     }
 
     property Connections listener: Connections {

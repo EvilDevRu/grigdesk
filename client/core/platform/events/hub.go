@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"time"
 
 	"grigdesk.local/tools/client/core/platform/transport"
 )
@@ -19,6 +20,7 @@ type Event struct {
 
 type connection struct {
 	cancel    context.CancelFunc
+	ready     chan struct{}
 	listeners map[chan Event]string
 }
 
@@ -33,13 +35,24 @@ var Shared = &Hub{open: transport.OpenEvents, ports: make(map[int]*connection)}
 // Subscribe запускает чтение при первой подписке на порт. Отмена последней
 // освобождает соединение независимо от активности других серверов.
 func (h *Hub) Subscribe(ctx context.Context, port int, prefix string) <-chan Event {
+	stream, _ := h.SubscribeReady(ctx, port, prefix)
+	return stream
+}
+
+// SubscribeReady позволяет читать начальный снимок только после входа в поток.
+// Поздний подписчик получает уже закрытый ready, при ошибке закрывается только очередь.
+func (h *Hub) SubscribeReady(ctx context.Context, port int, prefix string) (<-chan Event, <-chan struct{}) {
 	out := make(chan Event, 64)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	c := h.ports[port]
 	if c == nil {
 		stream, cancel := context.WithCancel(context.Background())
-		c = &connection{cancel: cancel, listeners: make(map[chan Event]string)}
+		c = &connection{
+			cancel:    cancel,
+			ready:     make(chan struct{}),
+			listeners: make(map[chan Event]string),
+		}
 		h.ports[port] = c
 		go h.listen(stream, port, c)
 	}
@@ -53,7 +66,7 @@ func (h *Hub) Subscribe(ctx context.Context, port int, prefix string) <-chan Eve
 			h.stopIfEmpty(port, c)
 		}
 	})
-	return out
+	return out, c.ready
 }
 
 // Вызывается под общей блокировкой. Завершение старого чтения не должно
@@ -96,12 +109,18 @@ func (h *Hub) listen(ctx context.Context, port int, c *connection) {
 		}
 		h.stopIfEmpty(port, c)
 	}()
+	// Сервер шлёт heartbeat каждые 25 секунд. После сна соединение иногда
+	// остаётся открытым без данных. Отмена освободит и ожидающий открытия HTTP.
+	idle := time.AfterFunc(75*time.Second, c.cancel)
+	defer idle.Stop()
 	stream, failure := h.open(ctx, port)
 	if failure != "" {
 		return
 	}
 	defer stream.Close()
+	close(c.ready)
 	scan(stream, func(event Event) {
+		idle.Reset(75 * time.Second)
 		h.publish(port, c, event)
 	})
 }

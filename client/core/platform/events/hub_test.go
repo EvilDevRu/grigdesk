@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -94,4 +95,77 @@ func TestFrames(t *testing.T) {
 		all[1].Name != "" || string(all[1].Data) != "next" {
 		t.Fatalf("Некорректный разбор %d событий", len(all))
 	}
+}
+
+// Сверка после подписки должна начинаться, когда открыто HTTP-соединение,
+// в том числе если очередь чата появилась позже уже работающей доски.
+func TestSnapshotAfterSubscribe(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	open := make(chan struct{})
+	hub := Hub{ports: make(map[int]*connection)}
+	hub.open = func(ctx context.Context, port int) (io.ReadCloser, string) {
+		context.AfterFunc(ctx, func() {
+			reader.Close()
+		})
+		select {
+		case <-ctx.Done():
+			return nil, "offline"
+		case <-open:
+			return reader, ""
+		}
+	}
+	first, ready := hub.SubscribeReady(t.Context(), 1, "chat-")
+	select {
+	case <-ready:
+		t.Fatal("Поток ещё не открыт")
+	default:
+	}
+	close(open)
+	select {
+	case <-ready:
+	case <-time.After(time.Second):
+		t.Fatal("Поток не подтвердил подключение")
+	}
+	second, late := hub.SubscribeReady(t.Context(), 1, "chat-")
+	if late != ready {
+		t.Fatal("Новый подписчик не получил готовность открытого соединения")
+	}
+	go io.WriteString(writer, "event: chat-store\ndata: {}\n\n")
+	expect(t, first, "chat-store")
+	expect(t, second, "chat-store")
+}
+
+// Время внутри теста виртуальное. Служебный пакет поддерживает даже
+// отфильтрованную подписку, а долгое молчание должно завершить её чтение.
+func TestSilentStream(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reader, writer := io.Pipe()
+		defer writer.Close()
+		hub := Hub{ports: make(map[int]*connection)}
+		hub.open = func(ctx context.Context, port int) (io.ReadCloser, string) {
+			context.AfterFunc(ctx, func() {
+				reader.Close()
+			})
+			return reader, ""
+		}
+
+		stream, ready := hub.SubscribeReady(t.Context(), 1, "chat-")
+		<-ready
+		time.Sleep(60 * time.Second)
+		if _, err := io.WriteString(writer, "event: heartbeat\ndata: {}\n\n"); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		time.Sleep(60 * time.Second)
+		select {
+		case <-stream:
+			t.Fatal("Поток закрылся после heartbeat или пропустил его в очередь чата")
+		default:
+		}
+
+		time.Sleep(16 * time.Second)
+		synctest.Wait()
+		expect(t, stream, "")
+	})
 }

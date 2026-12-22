@@ -18,10 +18,16 @@ Rectangle {
     readonly property bool slim: width < (voice.visible ? Skin.limits.voiceTools : Skin.limits.textTools)
     readonly property bool editable: desk.session.editable
     readonly property alias modelButton: modelButton
+    readonly property bool immediate: desk.session.canClarify(draft.files)
+    readonly property string actionText: immediate ? labels.chatNoteSend
+        : desk.session.working ? labels.chatQueueSend : labels.send
     readonly property string notice: !desk.connected ? labels.disconnectHint
         : !desk.session.canSend ? labels.oldServer
         : desk.voice.recording ? labels.recording
-        : desk.voice.transcribing ? labels.transcribing : desk.session.turn ? labels.running : ""
+        : desk.voice.transcribing ? labels.transcribing
+        : desk.session.checkingNote ? labels.chatNoteChecking
+        : desk.session.working && canSend ? actionText
+        : desk.session.working || desk.session.turn ? labels.running : ""
     readonly property string chatId: desk.chatId
     readonly property var draft: desk.drafts.get(chatId)
     readonly property bool posting: desk.session.posting
@@ -221,22 +227,24 @@ Rectangle {
                 onClicked: composer.desk.voice.toggle()
             }
             DeskButton {
+                objectName: "stopTurn"
+                visible: composer.desk.session.canStop
+                symbol: "stop"
+                description: composer.labels.stop
+                enabled: composer.desk.connected && !composer.posting
+                onClicked: composer.desk.session.follow("stop")
+            }
+            DeskButton {
                 objectName: "send"
                 primary: true
                 iconSize: Skin.sizes.iconAction
                 implicitHeight: Skin.sizes.sendButton
-                symbol: composer.desk.session.running ? "stop" : "up"
-                description: composer.desk.session.running ? composer.labels.stop : composer.labels.send
+                symbol: "up"
+                description: composer.actionText
                     + " · " + Commands.send(composer.desk.prefs.ctrl)
                     + (composer.desk.localMode ? "" : " · " + composer.labels.demoSend)
-                enabled: composer.desk.connected && (composer.desk.session.running || composer.canSend)
-                onClicked: {
-                    if (composer.desk.session.running) {
-                        composer.desk.session.follow("stop")
-                    } else {
-                        composer.send()
-                    }
-                }
+                enabled: composer.canSend
+                onClicked: composer.send()
             }
         }
     }

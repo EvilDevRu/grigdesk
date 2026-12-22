@@ -94,6 +94,12 @@ func TestSendGuards(t *testing.T) {
 // При неоднозначном ответе опрашиваем тот же ход. Явный отказ
 // сохраняет черновик и не создаёт ложного подтверждения записи.
 func TestSendOutcome(t *testing.T) {
+	r, target := example()
+	target.ack.State = "queued"
+	if got := Send(t.Context(), target, r); got != (Result{TurnID: "turn", State: "queued"}) {
+		t.Fatal(got)
+	}
+
 	for _, test := range []struct {
 		failure, ackID string
 		want           Result

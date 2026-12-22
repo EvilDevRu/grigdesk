@@ -188,16 +188,22 @@ Pinned chats appear first among matching results in the active list and archive.
 Pins survive archiving and appear in other windows connected to the same server.
 A new answer can move a chat up within its group. The list keeps its position as rows move.
 
-Several applications can share a server, each keeping its selected conversation and reading position.
-Chat changes arrive in order; slow connections retain the latest update, and deletion cancels pending card updates.
-A new answer appears in an open transcript when you are reading its end and have no unsaved changes.
-Deleted conversations do not return: the server remembers deletion, so sleeping devices and local recovery
-copies silently discard them at the next synchronization.
+**One chat on several devices.** Connect the apps to the same server and open the same
+conversation. A question sent from your computer and the agent's reply will appear on your
+phone. You can ask the next question from either device. If the server accepts two separate
+questions almost simultaneously, it processes them in the order it accepted them.
 
-Concurrent saves reconcile automatically. If messages are saved while settings catch up with another device,
-synchronization continues in the background. Sending checks the selected agent parameters;
-ordinary renaming or another window's answer does not require closing windows.
-Actual write failures show a reason and preserve a local copy.
+In **GrigDesk Qt**, check the label by the input field while the agent is working.
+“Clarify the current turn” sends a follow-up to the running agent if it supports this.
+“Send after the current turn” queues a separate question, for example when you attach
+a document. You can stop a turn started in this window while the queue is empty.
+
+Each window keeps its own selected chat and reading position. Qt keeps drafts in memory
+in that app. When the connection returns, the list and the open conversation refresh
+automatically. A chat deleted on another device closes. If Qt says the chat changed and
+your question was not sent, check the updated history and send the draft if it is still
+relevant. If delivery is unconfirmed, wait for the check and review the conversation
+before sending again.
 
 Opening a card loads the last 40 messages. The list highlights the open conversation.
 On desktops and tablets, the colored GrigDesk icon sits near the left edge of the top bar.

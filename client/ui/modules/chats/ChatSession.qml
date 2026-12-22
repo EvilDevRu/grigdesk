@@ -6,6 +6,9 @@ QtObject {
     required property var history
     required property var writer
     required property var monitor
+    required property var receiptReader
+    required property var live
+    required property bool inTurnReady
     required property DraftStore drafts
     required property Catalog catalog
     required property bool canSend
@@ -21,13 +24,20 @@ QtObject {
     property string runningProvider: ""
     readonly property string chatId: selected?.id || ""
     readonly property bool ready: !!selected && !history.failure && !history.loading
-    readonly property bool busy: !!action
+    readonly property bool busy: !!action || !!clarification.pending
     readonly property bool running: !!turn && turn.chatId === chatId
-    readonly property bool editable: connected && ready && !busy && !running && !selected.archived
-    readonly property bool posting: action?.kind === "send" && action.chatId === chatId
+    readonly property var activeRun: live?.chatId === chatId && live.busy ? live : null
+    readonly property bool working: running || !!activeRun
+    readonly property bool canStop: running && !awaitingAck && !activeRun?.queued
+        && (activeRun ? activeRun.turnId === turn.turnId : !inTurnReady && turn.state !== "queued")
+    readonly property bool checkingNote: clarification.pending?.chatId === chatId
+    readonly property bool writable: connected && ready && !busy && !selected.archived
+    readonly property bool editable: writable && !working
+    readonly property bool posting: ["send", "clarify"].includes(action?.kind) && action.chatId === chatId
     readonly property bool tuning: action?.kind === "tuning" && action.chatId === chatId
     readonly property var response: tuning ? queuedTuning || action.options : selected
-    readonly property bool canPost: editable && canSend && !turn
+    readonly property bool canPost: writable && canSend && !awaitingAck && !activeRun?.compact
+        && (!turn || (running && !!activeRun))
     readonly property var modelInfo: catalog.modelByKey(catalog.key(selected?.modelRef))
     // У старой беседы может быть лишь имя модели. Такое совпадение годится
     // для подписи и значка, настройки по-прежнему требуют явной пары.
@@ -51,6 +61,7 @@ QtObject {
     signal created(var row)
     signal archived()
     signal refreshList()
+    signal refreshActivity()
     signal answered()
 
     /**
@@ -73,12 +84,28 @@ QtObject {
     }
 
     /**
+     * Реплика попадёт в текущий запуск только при совпадении возможностей
+     * модели и серверного канала. Документы всегда ждут отдельного хода.
+     */
+    function canClarify(files) {
+        if (!inTurnReady || !activeRun?.ready || !modelInfo?.inTurnText) {
+            return false
+        }
+        return !files.length || (!!modelInfo.inTurnImages
+            && files.every(path => /\.(png|jpe?g|gif|webp)$/i.test(String(path))))
+    }
+
+    /**
      * Одновременно меняем один разговор. Квитанция сохраняет привязку
      * к исходной ревизии, даже если пользователь уже открыл другую карточку.
      */
     function perform(kind, fields) {
         if (!connected || busy || (kind === "send" && !canPost)) {
             return
+        }
+        if (kind === "send" && canClarify(fields.files || [])) {
+            kind = "clarify"
+            fields = Object.assign({}, fields, {runId: activeRun.runId})
         }
         started()
         action = Object.assign({}, fields || {}, {
@@ -182,7 +209,15 @@ QtObject {
         }
         action = null
         if (page.error) {
-            failed(page.error, false)
+            if (page.error === "expired" || page.error === "chatNoteClosed") {
+                refresh(job.chatId)
+            }
+            const staleSend = job.kind === "send" && page.error === "expired"
+            failed(staleSend ? "chatSendChanged" : page.error, false)
+            return
+        }
+        if (job.kind === "clarify") {
+            clarification.accept(job, page)
             return
         }
         if (job.kind === "send") {
@@ -214,17 +249,14 @@ QtObject {
     }
 
     /**
-     * Обновляем ленту только для открытого разговора. Начатое ранее чтение
-     * отзывается, чтобы старый ответ не заменил подтверждённую запись.
+     * Обновляем ленту только для открытого разговора. Если событие уже
+     * запустило чтение, догоняем запись после него без сброса прокрутки.
      */
     function refresh(id) {
         refreshList()
         if (chatId === id) {
-            if (history.loading) {
-                history.reset({kind: "history", chatId: id})
-            } else {
-                history.fetch(false)
-            }
+            history.refresh()
+            refreshActivity()
         }
     }
 
@@ -250,6 +282,19 @@ QtObject {
         target: session.writer
         function onReceived(page) {
             session.complete(page)
+        }
+    }
+    property ChatReceipt clarification: ChatReceipt {
+        reader: session.receiptReader
+        connected: session.connected
+        onSettled: (job, error) => {
+            if (error) {
+                session.failed(error, false)
+            } else {
+                session.drafts.acknowledge(job)
+                session.committed(job.kind)
+            }
+            session.refresh(job.chatId)
         }
     }
     property OperationMonitor progress: OperationMonitor {

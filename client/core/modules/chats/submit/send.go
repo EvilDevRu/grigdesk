@@ -25,6 +25,7 @@ type Request struct {
 type Ack struct {
 	Accepted bool
 	TurnID   string
+	State    string
 }
 
 type Result struct {
@@ -78,6 +79,9 @@ func outcome(id string, ack Ack, err string) Result {
 	}
 	if !ack.Accepted || ack.TurnID != id {
 		return Result{TurnID: id, State: "checking"}
+	}
+	if ack.State == "queued" {
+		return Result{TurnID: id, State: "queued"}
 	}
 	return Result{TurnID: id, State: "running"}
 }

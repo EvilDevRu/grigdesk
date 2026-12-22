@@ -42,35 +42,68 @@ QtObject {
     }
 
     /**
-     * Догруженная порция может закончиться в середине хода. Сохраняем исходную
-     * первую группу, чтобы дополнить её, не перестраивая остальную модель.
+     * Собираем группы ответов снизу вверх, вычисляя абсолютную position по offset.
+     * На границе порций промежуточные строки дополняют updates группы next.
      */
-    function prepend(target, rows) {
+    function groupsOf(rows, offset, next) {
         const groups = []
-        let next = first
-        let changed = false
         for (let i = rows.length - 1; i >= 0; --i) {
             const row = rows[i]
             const answer = next?.answer
             if (row.intermediate && row.runId && row.runId === answer?.runId
                 && answer.role === "assistant" && !answer.intermediate) {
                 next.updates.unshift(row)
-                changed = changed || next === first
             } else {
                 next = {
                     answer: row,
+                    position: offset + i,
                     updates: []
                 }
                 groups.unshift(next)
             }
         }
 
-        if (changed) {
+        return groups
+    }
+
+    /**
+     * При подгрузке старых сообщений дописываем только первую группу.
+     * Её раскрытие и позиции остальных ответов должны сохраниться.
+     */
+    function prepend(target, rows, offset = 0) {
+        const previous = first?.updates.length
+        const groups = groupsOf(rows, offset, first)
+        if (previous !== first?.updates.length) {
             target.set(0, project(first, target.get(0).opened))
         }
         if (groups.length) {
             target.insert(0, groups.map(group => project(group, false)))
             first = groups[0]
+        }
+    }
+
+    /**
+     * Новые сообщения обычно меняют только хвост. Оставляем на месте видимые
+     * строки и раскрытые шаги тех же ответов, в том числе на границе страниц.
+     */
+    function replace(target, rows, offset) {
+        const groups = groupsOf(rows, offset, null)
+        first = groups[0] || null
+        for (let i = 0; i < groups.length; ++i) {
+            const group = groups[i]
+            while (i < target.count && target.get(i).position < group.position) {
+                target.remove(i)
+            }
+            const old = i < target.count ? target.get(i) : null
+            if (!old || old.position !== group.position) {
+                target.insert(i, project(group, false))
+                continue
+            }
+            const same = old.role === group.answer.role && old.runId === group.answer.runId
+            target.set(i, project(group, same && old.opened))
+        }
+        if (target.count > groups.length) {
+            target.remove(groups.length, target.count - groups.length)
         }
     }
 
@@ -163,6 +196,8 @@ QtObject {
         const files = Array.from(answer.files, name => ({fileName: name}))
 
         return Object.assign({
+            position: group.position,
+            runId: answer.runId || "",
             role: answer.role,
             text: answer.text,
             sentAt: answer.sentAt,

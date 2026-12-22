@@ -14,6 +14,7 @@ Item {
     readonly property var labels: desk.labels
     readonly property var chat: desk.selected || ({})
     readonly property bool compact: desk.compact
+    readonly property bool readingEarlier: !thread.follow || !!search.text
     readonly property int gutter: width < Skin.limits.conversation ? Skin.space.lg : Skin.space.gutter
     readonly property int measure: Math.max(0, Math.min(width - gutter * 2, desk.appearance.measure || width))
     property bool searching: false
@@ -24,9 +25,14 @@ Item {
      * Поиск ограничен сообщениями, которые уже загружены в текущем чате.
      * Переходы по совпадениям не вызывают дополнительных запросов.
      */
-    function findMatches() {
+    function findMatches(keepCurrent = false) {
+        const previous = current
         const needle = search.text.trim().toLowerCase()
         hits = needle ? pages.matches(needle, labels) : []
+        if (keepCurrent) {
+            current = Math.min(previous, hits.length - 1)
+            return
+        }
         current = -1
         if (hits.length) {
             moveHit(1)
@@ -82,13 +88,16 @@ Item {
         function onChatIdChanged() {
             search.clear()
             conversation.searching = false
+            thread.follow = true
         }
     }
     Connections {
         target: conversation.pages
         function onLoaded(continuation) {
             if (search.text.trim()) {
-                conversation.findMatches()
+                conversation.findMatches(conversation.pages.refreshing)
+            } else if (conversation.pages.refreshing) {
+                Qt.callLater(conversation.keepLast)
             } else if (!continuation) {
                 Qt.callLater(conversation.scrollToLast)
             }
@@ -198,7 +207,9 @@ Item {
                 id: thread
                 objectName: "thread"
                 property bool follow: true
-                property Item stepTarget: null
+                // Делегат шага предоставляет и геометрию, и признак matched.
+                // При обновлении ленты он может исчезнуть до отложенной прокрутки.
+                property var stepTarget: null
 
                 /**
                  * Позиции шагов уже известны до того, как ListView пересчитает

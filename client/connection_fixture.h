@@ -111,6 +111,9 @@ class ConnectionFixture final {
      * конкретного разговора должны пройти через настоящий транспорт клиента.
      */
     static QByteArray page(const QByteArray &path) {
+        if (path == "/api/chat/active") {
+            return R"({"protocol":1,"active":[],"queued":[]})";
+        }
         if (path == "/api/chat/store/list") {
             return R"({"listProtocol":2,"historyWindowProtocol":1,"serverHistoryProtocol":1,
                 "turnProtocol":1,"workdirProtocol":1,

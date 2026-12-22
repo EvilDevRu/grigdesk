@@ -22,6 +22,7 @@ TestCase {
 
     Reader { id: writerStub }
     Reader { id: monitorStub }
+    Reader { id: receiptStub }
     Reader { id: registry }
     Reader { id: recognition }
     Reader { id: listReader }
@@ -40,7 +41,7 @@ TestCase {
         function reset(query) {
             requested = query.chatId || ""
         }
-        function fetch(continuation) {
+        function refresh() {
             requested = session.chatId
         }
     }
@@ -70,10 +71,19 @@ TestCase {
         history: transcript
         writer: writerStub
         monitor: monitorStub
+        receiptReader: receiptStub
+        inTurnReady: true
+        live: null
         drafts: draftStore
         catalog: directory
         canSend: true
         compactWindow: 1000
+    }
+
+    SignalSpy {
+        id: problems
+        target: session
+        signalName: "failed"
     }
 
     Chats.Dictation {
@@ -128,9 +138,14 @@ TestCase {
         draftStore.port = 8140
         draftStore.entries = {}
         draftStore.lastQuote = null
+        session.live = null
+        session.inTurnReady = true
+        session.connected = true
         session.open({id: "a"}, false)
+        problems.clear()
         writerStub.last = null
         monitorStub.last = null
+        receiptStub.last = null
         transcript.requested = ""
         directory.models = []
         directory.showAllModels = false
@@ -389,6 +404,8 @@ TestCase {
         session.perform("send", draftStore.get("b"))
         writerStub.received({error: "expired"})
         compare(draftStore.get("b").text, "второе")
+        compare(problems.signalArguments[0][0], "chatSendChanged")
+        compare(transcript.requested, "b")
         session.perform("send", draftStore.get("b"))
         writerStub.received({error: "incompatible"})
         compare(draftStore.get("b").text, "второе")
@@ -406,6 +423,140 @@ TestCase {
         session.follow("poll")
         monitorStub.received({state: "done"})
         compare(transcript.requested, "b")
+    }
+
+    /**
+     * Разговор запущен с другого устройства. Даже если своё сообщение принято,
+     * не очищаем новую редакцию черновика и не присваиваем себе чужой запуск.
+     */
+    function test_liveClarification() {
+        directory.models = [{provider: "A", id: "one", inTurnText: true, inTurnImages: true}]
+        session.selected = {id: "a", revision: 3, modelRef: {provider: "A", model: "one"}}
+        session.live = {chatId: "a", busy: true, ready: true, runId: "current-run", turnId: "host"}
+        verify(session.working && !session.running && !session.canStop)
+        verify(!session.editable && session.canPost)
+        verify(session.canClarify([]))
+        verify(session.canClarify(["file:///photo.PNG"]))
+        verify(!session.canClarify(["file:///photo.png", "file:///memo.txt"]))
+        draftStore.put("a", "уточнение", [])
+        session.perform("send", draftStore.get("a"))
+        compare(writerStub.last.kind, "clarify")
+        compare(writerStub.last.runId, "current-run")
+        writerStub.received({state: "accepted", messageId: "note"})
+        verify(session.checkingNote && !session.canPost)
+        compare(draftStore.get("a").text, "уточнение")
+        draftStore.put("a", "новый текст", [])
+        session.clarification.check.send("receipt")
+        compare(receiptStub.last.runId, "current-run")
+        compare(receiptStub.last.messageId, "note")
+        verify(!receiptStub.last.text && !receiptStub.last.files)
+        receiptStub.received({state: "forwarded", messageId: "another"})
+        verify(session.checkingNote)
+        session.clarification.check.send("receipt")
+        receiptStub.received({state: "consumed", messageId: "note"})
+        compare(draftStore.get("a").text, "новый текст")
+        verify(!session.busy && !session.turn)
+        session.perform("send", draftStore.get("a"))
+        writerStub.received({state: "forwarded", messageId: "another"})
+        compare(draftStore.get("a").text, "")
+    }
+
+    /**
+     * Разрыв не преобразует уточнение в повторный POST. При отказе
+     * и неопределённом исходе текст остаётся в исходном разговоре.
+     */
+    function test_noteInterrupted() {
+        directory.models = [{provider: "A", id: "one", inTurnText: true}]
+        session.selected = {id: "a", revision: 4, modelRef: {provider: "A", model: "one"}}
+        session.live = {chatId: "a", busy: true, ready: true, runId: "current-run"}
+        verify(!session.canClarify(["file:///photo.png"]))
+        draftStore.put("a", "важно", [])
+        session.perform("send", draftStore.get("a"))
+        writerStub.received({error: "chatNoteClosed"})
+        compare(draftStore.get("a").text, "важно")
+        compare(problems.signalArguments[0][0], "chatNoteClosed")
+        session.perform("send", draftStore.get("a"))
+        writerStub.received({state: "checking", messageId: "unclear"})
+        session.connected = false
+        session.clarification.check.send("receipt")
+        compare(receiptStub.last, null)
+        session.open({id: "b"}, false)
+        session.connected = true
+        writerStub.reset()
+        for (let i = 0; i < 4; ++i) {
+            session.clarification.check.send("receipt")
+            compare(receiptStub.last.chatId, "a")
+            receiptStub.received({state: "checking", messageId: "unclear"})
+        }
+        compare(writerStub.last, null)
+        verify(!session.turn && !session.busy)
+        compare(problems.signalArguments[1][0], "chatNoteUncertain")
+        compare(draftStore.get("a").text, "важно")
+        compare(draftStore.get("b").text, "")
+    }
+
+    /**
+     * Уточнение из окна автора не подменяет идентификатор основного хода.
+     * Если исполнитель отказался от уточнения, можно исправить черновик.
+     */
+    function test_clarifyOwnTurn() {
+        directory.models = [{
+            provider: "A",
+            id: "one",
+            inTurnText: true
+        }]
+        session.selected = {
+            id: "a",
+            revision: 1,
+            modelRef: {provider: "A", model: "one"}
+        }
+        session.perform("send", {text: "первое", files: []})
+        writerStub.received({turnId: "our", state: "running"})
+        session.live = {
+            chatId: "a",
+            busy: true,
+            ready: true,
+            runId: "running",
+            turnId: "our"
+        }
+        verify(session.canStop && session.canPost)
+        draftStore.put("a", "уточнение", [])
+        session.perform("send", draftStore.get("a"))
+        compare(writerStub.last.kind, "clarify")
+        writerStub.received({messageId: "our-note", state: "failed"})
+        compare(problems.signalArguments[0][0], "chatNoteFailed")
+        compare(draftStore.get("a").text, "уточнение")
+        compare(session.turn.turnId, "our")
+        session.follow("poll")
+        monitorStub.received({state: "done"})
+        verify(!session.turn)
+    }
+
+    /**
+     * Без канала уточнений возникает самостоятельный ход в очереди.
+     * Остановить его можно лишь после запуска и при пустой очереди.
+     */
+    function test_queuedTurn() {
+        const other = {chatId: "a", busy: true, ready: false, turnId: "other"}
+        session.live = other
+        verify(session.canPost && !session.canClarify([]))
+        draftStore.put("a", "следующий", [])
+        session.perform("send", draftStore.get("a"))
+        compare(writerStub.last.kind, "send")
+        writerStub.received({state: "queued", turnId: "our"})
+        compare(draftStore.get("a").text, "")
+        verify(session.running && !session.canStop)
+        session.live = null
+        verify(!session.canStop)
+        session.live = Object.assign({}, other, {turnId: "our", queued: true})
+        verify(!session.canStop)
+        session.live = Object.assign({}, other, {turnId: "our"})
+        verify(session.canStop)
+        session.follow("poll")
+        monitorStub.received({state: "done"})
+        verify(!session.canStop)
+        session.live = Object.assign({}, other, {compact: true})
+        verify(!session.canPost)
     }
 
     /**

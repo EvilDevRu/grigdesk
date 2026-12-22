@@ -14,6 +14,29 @@ import (
 	"grigdesk.local/tools/client/core/internal/testserver"
 )
 
+// Во время очистки временно недоступна только лента. При удалении
+// пропадает и карточка, даже если уведомление потерялось при разрыве связи.
+func TestMissingChat(t *testing.T) {
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		switch path {
+		case "/api/chat/store/chat/gone?window=1", "/api/chat/store/head/gone",
+			"/api/chat/store/chat/clearing?window=1":
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"error":"no_chat"}`)
+		case "/api/chat/store/head/clearing":
+			io.WriteString(w, `{"head":{"id":"clearing","revision":2}}`)
+		default:
+			t.Error(path)
+		}
+	})
+	for id, expected := range map[string]string{"gone": "missingChat", "clearing": "expired"} {
+		page := Handle(t.Context(), port, Query{Kind: "history", ChatID: id})
+		if page.Error != expected {
+			t.Fatalf("%s: получено %s вместо %s", id, page.Error, expected)
+		}
+	}
+}
+
 // Один синтетический HTTP-сервер проверяет обмен на сессию, активный фильтр
 // и получение ранних сообщений. Другие методы и запросы считаются ошибкой.
 func TestLocalReader(t *testing.T) {
