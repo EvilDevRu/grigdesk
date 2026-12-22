@@ -6,7 +6,9 @@ import (
 	"context"
 	"encoding/base64"
 	"image/png"
+	"slices"
 	"strings"
+	"sync"
 
 	"grigdesk.local/tools/client/core/platform/transport"
 )
@@ -18,6 +20,7 @@ type Driver struct {
 	DataRevision int64        `json:"dataRevision"`
 	Logo         string       `json:"logoUrl"`
 	Capabilities Capabilities `json:"capabilities"`
+	inactive     bool
 }
 
 type catalogData struct {
@@ -59,6 +62,7 @@ func catalog(ctx context.Context, port int, icons bool) ([]Driver, string, strin
 		seen[id] = true
 		item := byID[id]
 		item.ID = id
+		item.inactive = data.ActiveIDs != nil && !slices.Contains(data.ActiveIDs, id)
 		item.Name = cmp.Or(strings.TrimSpace(item.Name), id)
 		if icons {
 			item.Logo = logo(ctx, port, id, item.Logo)
@@ -70,6 +74,31 @@ func catalog(ctx context.Context, port int, icons bool) ([]Driver, string, strin
 		main = ""
 	}
 	return rows, main, ""
+}
+
+// Полка и таймеры читают до двух досок одновременно. Результаты остаются
+// в порядке каталога, при уходе из раздела не начинаем следующую ветку.
+func readBranches[T any](ctx context.Context, drivers []Driver, read func(Driver) T) []T {
+	parts := make([]T, len(drivers))
+	jobs := make(chan int, len(drivers))
+	for i := range drivers {
+		jobs <- i
+	}
+	close(jobs)
+
+	var wait sync.WaitGroup
+	for range min(len(drivers), 2) {
+		wait.Go(func() {
+			for i := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				parts[i] = read(drivers[i])
+			}
+		})
+	}
+	wait.Wait()
+	return parts
 }
 
 // Драйвер не задаёт адрес загрузки картинки в Qt. Путь пакета проверяем

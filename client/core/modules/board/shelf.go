@@ -3,7 +3,6 @@ package board
 import (
 	"context"
 	"strings"
-	"sync"
 	"time"
 
 	"grigdesk.local/tools/client/core/platform/transport"
@@ -24,22 +23,9 @@ func shelfList(ctx context.Context, port int) Page {
 	if failure != "" {
 		return Page{Error: failure}
 	}
-	parts := make([][]shelfRow, len(drivers))
-	jobs := make(chan int, len(drivers))
-	for i := range drivers {
-		jobs <- i
-	}
-	close(jobs)
-
-	var wait sync.WaitGroup
-	for range min(len(drivers), 2) {
-		wait.Go(func() {
-			for i := range jobs {
-				parts[i] = readShelf(ctx, port, drivers[i])
-			}
-		})
-	}
-	wait.Wait()
+	parts := readBranches(ctx, drivers, func(driver Driver) []shelfRow {
+		return readShelf(ctx, port, driver)
+	})
 
 	rows := []shelfRow{}
 	var unavailable []string

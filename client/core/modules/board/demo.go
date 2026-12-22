@@ -45,17 +45,7 @@ func exampleTimers() Page {
 	for _, board := range demo() {
 		for _, task := range board.Tasks {
 			if board.Capabilities.Timer && task.TimerKnown && task.Running {
-				rows = append(rows, timerRow{
-					Driver:     board.ID,
-					Name:       board.Name,
-					Generation: board.Generation,
-					Source:     board.Source,
-					ID:         task.ID,
-					Key:        task.Key,
-					Title:      task.Title,
-					Started:    task.Started,
-					Elapsed:    task.Elapsed,
-				})
+				rows = append(rows, timerFor(board.Driver, board.Source, task.Task))
 			}
 		}
 	}

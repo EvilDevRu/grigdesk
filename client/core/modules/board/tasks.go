@@ -157,9 +157,10 @@ func (s snapshot) rows() ([]Task, string) {
 			inRole[id] = true
 			i, exists := indices[id]
 			if group.role == "assigned" && (exists && slices.Contains(result[i].Roles, "mine") || !raw.delegated()) {
-				// Учёт бывает и на задаче без исполнителя. Её адрес нужен
-				// для перехода из шапки, даже если в поручениях строки нет.
-				if !exists && s.Capabilities.Timer && raw.TimerRunning {
+				// Задача без исполнителя может идти по таймеру или иметь
+				// неизвестное состояние учёта. Оба случая влияют на шапку.
+				unknown := raw.TimerKnown != nil && !*raw.TimerKnown
+				if !exists && s.Capabilities.Timer && (raw.TimerRunning || unknown) {
 					indices[id] = len(result)
 					result = append(result, raw.task(false))
 				}
@@ -176,19 +177,29 @@ func (s snapshot) rows() ([]Task, string) {
 	return result, ""
 }
 
-// Каждая ветка загружается адресно. Если учётную запись подтвердить
-// не удалось, показываем полученные строки без личных меток и без команд.
-func dashboard(ctx context.Context, port int, q Query) Page {
+// Загружаем адресный снимок отдельно от личных меток. Фоновая проверка
+// таймеров не должна инициализировать историю просмотренных задач.
+func readSnapshot(ctx context.Context, port int, q Query) (snapshot, string) {
 	var data snapshot
 	opts := transport.Options{Generation: q.Generation, Background: q.Background}
 	if failure := readJSON(ctx, port, q.prefix()+"/dashboard", opts, &data); failure != "" {
-		return Page{Error: failure}
+		return snapshot{}, failure
 	}
 	if data.TrackerID != q.Driver || data.Generation == nil || *data.Generation != *q.Generation {
-		return Page{Error: "expired"}
+		return snapshot{}, "expired"
 	}
 	if data.Source != "" && !validSource(q.Driver, data.Source) {
-		return Page{Error: "invalid"}
+		return snapshot{}, "invalid"
+	}
+	return data, ""
+}
+
+// Если учётную запись подтвердить не удалось, показываем полученные
+// строки без личных меток и без команд.
+func dashboard(ctx context.Context, port int, q Query) Page {
+	data, failure := readSnapshot(ctx, port, q)
+	if failure != "" {
+		return Page{Error: failure}
 	}
 	rows, failure := data.rows()
 	if failure != "" {

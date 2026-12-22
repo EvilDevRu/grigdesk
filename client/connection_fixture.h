@@ -19,6 +19,7 @@ class ConnectionFixture final {
     struct Response {
         QByteArray body;
         QByteArray mime;
+        QByteArray status = "200 OK";
     };
     QHash<QByteArray, Response> responses;
     QTcpServer server;
@@ -60,7 +61,9 @@ class ConnectionFixture final {
         const auto lower = request.toLower();
         const bool authenticated = lower.contains("cookie: grigdesk_sid=test\r\n");
         const bool signedIn = path == "/api/auth/window-session";
-        QByteArray headers = "HTTP/1.1 200 OK\r\nX-GrigDesk-Api: 0.1\r\nConnection: close\r\n";
+        const auto response = responses.value(path);
+        QByteArray headers = "HTTP/1.1 " + response.status + "\r\n"
+            "X-GrigDesk-Api: 0.1\r\nConnection: close\r\n";
         QByteArray body;
         QByteArray mime = "application/json";
 
@@ -84,10 +87,9 @@ class ConnectionFixture final {
                 body = extra(path, request);
             }
             if (body.isEmpty()) {
-                const auto response = responses.constFind(path);
-                if (response != responses.cend()) {
-                    body = response->body;
-                    mime = response->mime;
+                if (!response.body.isEmpty()) {
+                    body = response.body;
+                    mime = response.mime;
                 } else {
                     body = page(path);
                 }
@@ -187,6 +189,14 @@ public:
     void respond(const QByteArray &path, const QByteArray &body,
                  const QByteArray &mime = "application/json") {
         responses.insert(path, {body, mime});
+    }
+
+    void notFound(const QByteArray &path) {
+        responses.insert(path, {
+            R"({"error":"not_found"})",
+            "application/json",
+            "404 Not Found"
+        });
     }
 
     void listen() {

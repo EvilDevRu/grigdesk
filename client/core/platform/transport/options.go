@@ -3,8 +3,9 @@ package transport
 // Объявленный API отказ для разделов, где человеку нужен текст проверки.
 // Тело ошибки не попадает в общий журнал или в произвольное поле интерфейса.
 type Problem struct {
-	Error   string
-	Message string
+	StatusCode int `json:"-"`
+	Error      string
+	Message    string
 }
 
 // Параметры формирует только Go. Передать произвольный заголовок из QML нельзя.

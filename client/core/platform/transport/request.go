@@ -176,13 +176,19 @@ func ExchangeReader(
 	declared := opts.Problem != nil && res.StatusCode >= 400 && res.StatusCode != 401
 	if rawCode || mappedCode || declared {
 		var failure Problem
+		if declared {
+			// Код берём из HTTP даже при пустом теле. Отсутствие маршрута
+			// и смена поколения для обычных вызовов оба означают expired.
+			*opts.Problem = Problem{StatusCode: res.StatusCode}
+		}
 		limit := int64(8 << 10)
 		if rawCode {
 			limit = 16 << 10
 		}
 		if json.NewDecoder(io.LimitReader(res.Body, limit)).Decode(&failure) == nil && failure.Error != "" {
 			if declared {
-				*opts.Problem = failure
+				opts.Problem.Error = failure.Error
+				opts.Problem.Message = failure.Message
 			}
 			if rawCode {
 				return nil, "api:" + failure.Error

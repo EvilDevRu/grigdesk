@@ -136,6 +136,9 @@ text, pick an environment and [prepare the script](showcase.md). The task stays 
 
 ### Timers in the Qt title bar
 
+Running timers appear in every section. If GrigDesk opens in Chats or Projects,
+you can check the elapsed time there without opening the board first.
+
 When one timer is running, the title bar shows the task number or key and the elapsed
 session time. Hover to see the task title and source. Select the number to open the task.
 To pause without leaving a chat, select the pause icon next to the time. Once the tracker

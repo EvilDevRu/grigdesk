@@ -5,6 +5,7 @@
 
 #include <QBuffer>
 #include <QClipboard>
+#include <QDateTime>
 
 class ChatTest final : public WindowTest {
     Q_OBJECT
@@ -1213,6 +1214,67 @@ private slots:
         click("board-kanban");
         QTRY_VERIFY(item("board-cards-doing"));
         snapshot("tasks-light");
+    }
+
+    /**
+     * Сервер до появления сводки отдаёт таймер только в снимке доски.
+     * Шапка должна работать до первого открытия доски и после выгрузки страницы.
+     */
+    void boardTimersWithoutSummary() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.notFound("/api/trackers/timers");
+        fixture.respond("/api/trackers", R"({"drivers":[{"id":"atlas","name":"Atlas","generation":0,
+            "capabilities":{"timer":true}}],"enabledIds":["atlas"],"activeIds":["atlas"]})");
+        const auto started = QByteArray::number(QDateTime::currentSecsSinceEpoch() - 120);
+        QByteArray dashboard = R"({"trackerId":"atlas","generation":0,
+            "source":"atlas@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "capabilities":{"timer":true},"tasks":[{"id":"77","title":"Проверить сборку",
+            "timerRunning":true,"timerStartedAt":START}]})";
+        fixture.respond("/api/tracker/atlas/dashboard", dashboard.replace("START", started));
+        fixture.respond("/api/tracker/atlas/task-seen", "{}");
+        fixture.respond("/api/tracker/atlas/task-favorites", "{}");
+        fixture.respond("/api/tracker/atlas/task-shelf", "{}");
+        fixture.listen();
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1200, 760);
+        QTRY_VERIFY(item("card-0"));
+        auto *strip = item("taskTimers");
+        auto *elapsed = item("timer-elapsed");
+        auto *toggle = item("timer-toggle");
+        QVERIFY(strip && elapsed && toggle && !item("boardPage"));
+        QTRY_COMPARE(strip->property("reference").toString(), "#77");
+        QTRY_VERIFY(elapsed->isVisible() && toggle->isEnabled());
+        snapshot("timer-legacy-chat", "mainBar");
+
+        click("rail-board");
+        QTRY_VERIFY(item("section-row-0"));
+        QTRY_VERIFY(toggle->isEnabled());
+        QCOMPARE(strip->property("reference").toString(), "#77");
+        snapshot("timer-legacy-board", "mainBar");
+
+        click("rail-projects");
+        QTRY_VERIFY(item("projects-page") && !item("boardPage"));
+        QTRY_VERIFY(elapsed->isVisible() && toggle->isEnabled());
+        const auto previous = elapsed->property("text").toString();
+        QTRY_VERIFY(elapsed->property("text").toString() != previous);
+        QCOMPARE(strip->property("reference").toString(), "#77");
+        snapshot("timer-legacy-projects", "mainBar");
+        click("rail-chats");
+        QTRY_VERIFY(item("card-0") && !item("projects-page"));
+        QTRY_VERIFY(elapsed->isVisible() && toggle->isEnabled());
+        QCOMPARE(strip->property("reference").toString(), "#77");
     }
 
     /**

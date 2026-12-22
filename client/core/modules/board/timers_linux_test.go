@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -19,7 +21,8 @@ func TestTimerWithoutAssignee(t *testing.T) {
 		"tasks":[],
 		"created":[
 			{"id":"7","title":"Задача","responsibleId":null,"timerRunning":true},
-			{"id":"8","title":"Обычная","responsibleId":null}
+			{"id":"8","title":"Обычная","responsibleId":null},
+			{"id":"9","title":"Нет сведений","responsibleId":null,"timerKnown":false}
 		]
 	}`), &data)
 	if err != nil {
@@ -27,7 +30,8 @@ func TestTimerWithoutAssignee(t *testing.T) {
 	}
 
 	rows, failure := data.rows()
-	if failure != "" || len(rows) != 1 || rows[0].ID != "7" || !rows[0].Running || len(rows[0].Roles) != 0 {
+	if failure != "" || len(rows) != 2 || rows[0].ID != "7" || !rows[0].Running || len(rows[0].Roles) != 0 ||
+		rows[1].ID != "9" || rows[1].TimerKnown || len(rows[1].Roles) != 0 {
 		t.Fatalf("Неверная выборка задач с таймером %+v", rows)
 	}
 }
@@ -88,6 +92,143 @@ func TestTimerSummaryRejectsInvalidAddresses(t *testing.T) {
 		responses <- bad
 		if page := Handle(t.Context(), port, request); page.Error != "invalid" || page.Rows != nil {
 			t.Fatalf("Принят неверный адрес %s", bad)
+		}
+	}
+}
+
+// До появления сводки сервер отвечает 404. Используем только снимки включённых
+// досок с учётом времени, без логотипов, личных данных и инициализации просмотра.
+func TestTimersWithoutSummary(t *testing.T) {
+	for _, header := range []string{"background", ""} {
+		port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != "GET" {
+				t.Error("Лишняя запись при чтении таймеров", r.URL)
+			}
+
+			switch r.URL.Path {
+			case "/api/trackers/timers":
+				w.WriteHeader(http.StatusNotFound)
+				fmt.Fprint(w, `{"error":"not_found"}`)
+			case "/api/trackers":
+				fmt.Fprintf(w, `{"drivers":[
+					{"id":"atlas","name":"Atlas","generation":0,"capabilities":{"timer":true},
+					 "logoUrl":"/api/trackers/atlas/logo/%s"},
+					{"id":"beta","generation":7,"capabilities":{"timer":true}},
+					{"id":"plain","generation":1},{"id":"off","generation":2,"capabilities":{"timer":true}}
+				],"enabledIds":["beta","plain","atlas"],"activeIds":["atlas","beta","plain"]}`, scope)
+			case "/api/tracker/atlas/dashboard", "/api/tracker/beta/dashboard":
+				driver := strings.Split(r.URL.Path, "/")[3]
+				generation := map[string]string{"atlas": "0", "beta": "7"}[driver]
+				if r.Header.Get("X-GrigDesk-Tracker-Generation") != generation ||
+					r.Header.Get("X-GrigDesk-Tracker-Refresh") != header {
+					t.Error("Не переданы поколение или режим обновления", driver)
+				}
+				fmt.Fprintf(w, `{"trackerId":"%s","generation":%s,"source":"%s@%s",
+					"capabilities":{"timer":true},"tasks":[{"id":2,"title":"Закрыта"}],
+					"created":[{"id":"77","title":" Сборка ","responsibleId":null,"timerRunning":true,
+					 "timerStartedAt":"123.5","timerElapsed":14,"key":" T-77 "}],
+					"auditor":[{"id":77,"title":"Повтор","timerRunning":true}]}`,
+					driver, generation, driver, scope)
+			default:
+				t.Error("Лишний запрос", r.URL)
+			}
+		})
+
+		page := Handle(t.Context(), port, Query{Kind: "timers", Background: header != ""})
+		rows, ok := page.Rows.([]timerRow)
+		if !ok || page.Error != "" || len(page.Unavailable) != 0 || len(rows) != 2 {
+			t.Fatalf("Не получены таймеры двух досок %+v", page)
+		}
+		if rows[0].Generation == nil || rows[1].Generation == nil ||
+			rows[0].Driver != "beta" || *rows[0].Generation != 7 || rows[1].Name != "Atlas" ||
+			rows[1].Source != "atlas@"+scope || *rows[1].Generation != 0 || rows[1].ID != "77" ||
+			rows[1].Title != "Сборка" || rows[1].Key != "T-77" || rows[1].Started != 123 || rows[1].Elapsed != 14 {
+			t.Fatalf("Потерян адрес или время задачи %+v", rows)
+		}
+	}
+}
+
+// Если учёт не поддерживает ни одна включённая доска, показывать нечего.
+// Не повторяем запрос каталога и не загружаем списки задач без таймеров.
+func TestTimersWithoutTracking(t *testing.T) {
+	var catalogs atomic.Int32
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/trackers/timers":
+			w.WriteHeader(http.StatusNotFound)
+		case "/api/trackers":
+			catalogs.Add(1)
+			fmt.Fprint(w, `{"drivers":[{"id":"plain","generation":1}],"enabledIds":["plain"]}`)
+		default:
+			t.Error("Лишний запрос", r.URL)
+		}
+	})
+
+	page := Handle(t.Context(), port, Query{Kind: "timers"})
+	encoded, err := json.Marshal(page)
+	if err != nil || string(encoded) != `{"rows":[]}` || catalogs.Load() != 1 {
+		t.Fatal("Пустая сводка", string(encoded), err, catalogs.Load())
+	}
+}
+
+// Устаревший ответ не даёт права ставить на паузу задачу нового владельца.
+// Неполные сведения о других таймерах остаются явным предупреждением.
+func TestTimersWithoutSummaryIncomplete(t *testing.T) {
+	var catalogs atomic.Int32
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/trackers/timers":
+			http.NotFound(w, r)
+		case "/api/trackers":
+			fmt.Fprintf(w, `{"drivers":[
+				{"id":"atlas","generation":0,"capabilities":{"timer":true}},
+				{"id":"changed","generation":%d,"capabilities":{"timer":true}},
+				{"id":"down","generation":2,"capabilities":{"timer":true}},
+				{"id":"idle","generation":2,"capabilities":{"timer":true}}
+			],"enabledIds":["atlas","changed","down","idle"],"activeIds":["atlas","changed","down"]}`,
+				catalogs.Add(1))
+		case "/api/tracker/atlas/dashboard":
+			fmt.Fprintf(w, `{"trackerId":"atlas","generation":0,"source":"atlas@%s",
+				"capabilities":{"timer":true},"tasks":[{"id":7,"title":"А","timerRunning":true},
+				{"id":8,"title":"Б","timerKnown":false,"timerRunning":true}]}`, scope)
+		case "/api/tracker/changed/dashboard":
+			fmt.Fprintf(w, `{"trackerId":"changed","generation":1,"source":"changed@%s",
+				"capabilities":{"timer":true},"tasks":[{"id":7,"title":"В","timerRunning":true}]}`, scope)
+		case "/api/tracker/down/dashboard":
+			w.WriteHeader(http.StatusServiceUnavailable)
+		default:
+			t.Error("Лишний запрос", r.URL)
+		}
+	})
+
+	page := Handle(t.Context(), port, Query{Kind: "timers"})
+	rows, ok := page.Rows.([]timerRow)
+	if !ok || page.Error != "" || len(rows) != 1 || rows[0].Driver != "atlas" || rows[0].ID != "7" ||
+		!slices.Equal(page.Unavailable, []string{"atlas", "changed", "down", "idle"}) {
+		t.Fatalf("Ошибочная частичная сводка %+v", page)
+	}
+}
+
+// Отказ в доступе, смена поколения и сетевой сбой запрещают дальнейшее
+// чтение. Код из тела ответа не может заменить фактический HTTP-статус.
+func TestTimerSummaryFailure(t *testing.T) {
+	for status, want := range map[int]string{
+		401: "access",
+		403: "access",
+		409: "expired",
+		410: "expired",
+		503: "offline",
+	} {
+		port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/api/trackers/timers" {
+				t.Error("Лишний запрос после отказа", status, r.URL)
+			}
+			w.WriteHeader(status)
+			fmt.Fprint(w, `{"error":"not_found","statusCode":404}`)
+		})
+		page := Handle(t.Context(), port, Query{Kind: "timers"})
+		if page.Error != want || page.Rows != nil {
+			t.Fatalf("Код %d подменён сводкой %+v", status, page)
 		}
 	}
 }
