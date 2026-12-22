@@ -22,7 +22,10 @@ var sample []byte
 
 type memory struct {
 	sync.Mutex
-	roots map[string]*checkout
+	roots    map[string]*checkout
+	copies   map[string][]tree
+	branches map[string]map[string]*checkout
+	next     int
 }
 
 var example memory
@@ -30,11 +33,13 @@ var example memory
 type files = map[string]string
 
 type checkout struct {
-	head    files
-	staged  files
-	work    files
-	log     []commit
-	history map[string]files
+	branch   string
+	identity int
+	head     files
+	staged   files
+	work     files
+	log      []commit
+	history  map[string]files
 }
 
 func hash(text string) string {
@@ -55,7 +60,8 @@ func createCheckout() *checkout {
 	head := maps.Clone(staged)
 	delete(head, "tests/Unit/DiscountTest.php")
 	return &checkout{
-		work: work, staged: staged, head: head,
+		branch: "feature/discount",
+		work:   work, staged: staged, head: head,
 		log:     []commit{{Hash: "b23af85", Subject: "Atlas", Base: "0000000"}},
 		history: map[string]files{"b23af85": maps.Clone(head), "0000000": {}},
 	}
@@ -67,20 +73,31 @@ func (m *memory) respond(q Query) Reply {
 	m.Lock()
 	defer m.Unlock()
 	repos := []repository{}
-	found := false
+	var selected []tree
 	for _, project := range catalog.Sample().Projects {
-		if project.ID != q.Project {
-			continue
-		}
 		for _, repo := range project.Repos {
 			id := repo.DemoDir
 			if id == "" {
 				id = "/demo/" + project.ID + "/" + repo.Key
 			}
-			root := tree{Path: id, Branch: "feature/discount", Name: repo.Key, Main: true}
-			repos = append(repos, repository{Key: repo.Key, Trees: []tree{root}})
-			if repo.Key == q.Repo && q.Root == id {
-				found = true
+			if q.Kind == "worktree-add" && id == q.Folder {
+				return Reply{Error: "treeFolderError"}
+			}
+			if project.ID != q.Project {
+				continue
+			}
+
+			root := tree{
+				Path:       id,
+				Branch:     "feature/discount",
+				Name:       repo.Key,
+				Main:       true,
+				Registered: true,
+			}
+			rows := append([]tree{root}, m.copies[id]...)
+			repos = append(repos, repository{Key: repo.Key, Dir: id, Trees: rows})
+			if repo.Key == q.Repo {
+				selected = rows
 			}
 		}
 	}
@@ -90,16 +107,32 @@ func (m *memory) respond(q Query) Reply {
 	if q.Kind == "repos" {
 		return demoReply(q, object{"repos": repos})
 	}
-	if !found {
+	if len(selected) == 0 {
 		return invalid()
 	}
 	if m.roots == nil {
 		m.roots = map[string]*checkout{}
+		m.copies = map[string][]tree{}
+		m.branches = map[string]map[string]*checkout{}
 	}
-	if m.roots[q.Root] == nil {
-		m.roots[q.Root] = createCheckout()
+	main := selected[0].Path
+	if m.roots[main] == nil {
+		m.roots[main] = createCheckout()
+		m.branches[main] = map[string]*checkout{selected[0].Branch: m.roots[main]}
 	}
-	return m.roots[q.Root].execute(q)
+
+	switch q.Kind {
+	case "worktrees", "chat-worktrees", "worktree-add", "worktree-remove":
+		return m.worktrees(q, selected)
+	}
+
+	for _, row := range selected {
+		if row.Path == q.Root {
+			return m.roots[q.Root].execute(q)
+		}
+	}
+
+	return invalid()
 }
 
 func demoReply(q Query, data any) Reply {
@@ -247,8 +280,10 @@ func (c *checkout) git(q Query) Reply {
 	case "git":
 		return demoReply(q, status{
 			IndexVersion: c.indexVersion(),
-			Branch:       "feature/discount", Files: changes(c.staged, c.work), Staged: changes(c.head, c.staged),
-			Log: c.log, HeadMessage: c.log[0].Subject,
+			Branch:       c.branch,
+			Files:        changes(c.staged, c.work),
+			Staged:       changes(c.head, c.staged),
+			Log:          c.log, HeadMessage: c.log[0].Subject,
 		})
 	case "file-diff", "partial-diff", "partial-index":
 		before, after := c.staged[q.Path], c.work[q.Path]
@@ -264,7 +299,7 @@ func (c *checkout) git(q Query) Reply {
 			Path: q.Path, Old: &before, New: &after, Fingerprint: hash(before + "\x00" + after),
 		})
 	case "branches":
-		current := branch{Name: "feature/discount", Kind: "local", Current: true, Commit: c.log[0].Hash}
+		current := branch{Name: c.branch, Kind: "local", Current: true, Commit: c.log[0].Hash}
 		return demoReply(q, object{"branches": []branch{current}})
 	case "branch-diff":
 		return demoReply(q, object{

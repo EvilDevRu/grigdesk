@@ -1261,9 +1261,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     scheduledTurns.close();
   });
 
-  // Проверка учитывает принятые и фоновые ходы, включая ожидание своей очереди.
-  // Разрешение их папок не публикует содержимое переписки или id сессий.
-  fastify.decorate('codeAgentsBusy', async (root: string) => {
+  /**
+   * За один проход по принятым и фоновым ходам проверяем все запрошенные копии.
+   * В плагин передаём только совпавшие корни, без переписки или id сессий.
+   */
+  async function busyCodeRoots(roots: string[]): Promise<Set<string>> {
+    const busy = new Set<string>();
     const keys = new Set([
       ...acceptedTurns.keys(),
       ...activeRuns.keys(),
@@ -1278,18 +1281,34 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         for (const candidate of [workspace.cwd, ...workspace.extraDirs]) {
           const canonical = await fs.realpath(candidate);
 
-          if (canonical === root || canonical.startsWith(`${root}${path.sep}`)
-            || root.startsWith(`${canonical}${path.sep}`)) {
-            return true;
+          for (const root of roots) {
+            if (canonical === root || canonical.startsWith(`${root}${path.sep}`)
+              || root.startsWith(`${canonical}${path.sep}`)) {
+              busy.add(root);
+            }
+          }
+
+          if (busy.size === roots.length) {
+            return busy;
           }
         }
       } catch {
         // Неизвестная папка живого хода не доказывает, что checkout свободен.
-        return true;
+        return new Set(roots);
       }
     }
 
-    return false;
+    return busy;
+  }
+
+  fastify.decorate('codeAgentsBusy', async (root: string) => (await busyCodeRoots([root])).has(root));
+  fastify.decorate('codeWorktreeUsage', async (roots: string[]) => {
+    const [chats, active] = await Promise.all([
+      history.worktreeChats(roots),
+      busyCodeRoots(roots),
+    ]);
+
+    return { chats, active };
   });
 
   /** Отказ новому ходу на остановке: окно покажет причину, человек повторит после подъёма. */

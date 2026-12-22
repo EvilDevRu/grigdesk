@@ -33,7 +33,8 @@ export const git = async (root, args, options = {}) => {
  * Служебные данные фикстуры находятся вне репозитория и удаляются после закрытия приложения.
  */
 export async function reviewFixture(t, { files = { 'app.txt': 'a\nb\nc\nd\n' }, unborn = false,
-  auth = false, branchRuntime = false, agentsBusy = () => false } = {}) {
+  auth = false, branchRuntime = false, agentsBusy = () => false,
+  worktreeChats = async () => new Map(), additionalRepos = [], stateDir = 'state' } = {}) {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-review-'));
   const root = path.join(temp, 'repo');
   let enabled = true;
@@ -71,6 +72,14 @@ export async function reviewFixture(t, { files = { 'app.txt': 'a\nb\nc\nd\n' }, 
       request.authKind = request.headers['x-test-auth'] || 'session';
     });
     app.decorate('codeAgentsBusy', agentsBusy);
+    app.decorate('codeWorktreeUsage', async (roots) => {
+      const flags = await Promise.all(roots.map((root) => agentsBusy(root)));
+
+      return {
+        chats: await worktreeChats(roots),
+        active: new Set(roots.filter((_, index) => flags[index])),
+      };
+    });
   }
 
   if (auth) {
@@ -86,10 +95,20 @@ export async function reviewFixture(t, { files = { 'app.txt': 'a\nb\nc\nd\n' }, 
   app.register(codeModule, {
     config: {
       profilesDir: path.join(temp, 'profiles'),
+      stateDir: path.resolve(temp, stateDir),
       chatsDir: path.join(root, 'chats'),
       dataStateDir: branchRuntime ? path.join(temp, 'state') : path.join(root, 'private-state'),
     },
-    prefs: { read: () => ({ projects: { demo: { repos: [{ key: 'main', dir: root }] } } }) },
+    prefs: {
+      read: () => ({
+        projects: {
+          demo: {
+            repos: [{ key: 'main', dir: root }],
+            additionalRepos,
+          },
+        },
+      }),
+    },
   });
   await app.ready();
 

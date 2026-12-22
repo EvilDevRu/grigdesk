@@ -112,8 +112,8 @@ Rectangle {
             objectName: "editor-newChat"
             symbol: "plus"
             flatStyle: true
-            enabled: bar.session.ready && !bar.surface.host.context.writing
-            description: bar.labels.newChat
+            enabled: !!bar.session.scope && !bar.surface.host.context.writing
+            description: bar.session.scope ? bar.labels.newChat : bar.labels.treeChatProjectMain
             onClicked: bar.session.compose()
         }
     }

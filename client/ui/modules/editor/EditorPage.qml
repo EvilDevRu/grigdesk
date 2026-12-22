@@ -22,7 +22,7 @@ FocusScope {
     readonly property alias sidebar: sidebar
     readonly property bool dirty: files.dirty
     readonly property bool dialogOpen: scope.visible || picker.visible || confirmation.visible
-        || branches.visible || !!files.current?.menu?.visible
+        || branches.visible || sidebar.actions.visible || !!files.current?.menu?.visible
     readonly property bool narrow: width < Skin.limits.split
     readonly property bool showNav: navigation && (!narrow || mobileList)
     readonly property bool shortcuts: visible && !desk.dialogOpen && !desk.chatFocused
@@ -95,7 +95,7 @@ FocusScope {
      * Подтверждение может лежать поверх незавершённого выбора проекта.
      */
     function dismiss() {
-        const layers = [confirmation, picker, scope, branches, files.current?.menu]
+        const layers = [confirmation, picker, scope, branches, sidebar.actions, files.current?.menu]
         const front = layers.find(item => item?.visible)
         if (front) {
             front.close()
@@ -109,6 +109,8 @@ FocusScope {
     function back() {
         if (desk.chatOverEditor) {
             chatVisible = false
+        } else if (sidebar.visible && sidebar.filtering) {
+            sidebar.filtering = false
         } else if (git.review) {
             git.endReview()
             if (narrow) {

@@ -397,6 +397,37 @@ test('LIST-PERSISTENT-WRITE: отказ записи производного к
   assert.deepEqual(await restartedHistory(fixture).webHeads(), headsOf(initial));
 });
 
+test('LIST-WORKTREE: занятость папки переживает перезапуск, путь не выходит в список', async (t) => {
+  const root = '/work/features/sidebar';
+  const workdir = {
+    kind: 'project',
+    projectId: 'demo',
+    repoKey: 'main',
+    worktreePath: root,
+  };
+  const chats = [
+    sampleChat('linked-1', { workdir }),
+    sampleChat('linked-2', { workdir: { kind: 'path', path: root } }),
+    sampleChat('linked-3', { workdir, archived: true }),
+    sampleChat('linked-4'),
+  ];
+  const fixture = await listFixture(t);
+
+  await fixture.app.close();
+
+  for (const chat of chats) {
+    await writeChat(fixture, chat);
+  }
+
+  for (const store of [restartedHistory(fixture), restartedHistory(fixture)]) {
+    const counts = await store.worktreeChats([root, root + '-other']);
+
+    assert.equal(counts.get(root), 2);
+    assert.equal(counts.get(root + '-other'), 0);
+    assert.equal(JSON.stringify(await store.webHeads()).includes(root), false);
+  }
+});
+
 test('LIST-RECOVERY: шапки выбирают только незавершённые переходы и seedClaim', async (t) => {
   const chats = [
     sampleChat('recovery-none'),

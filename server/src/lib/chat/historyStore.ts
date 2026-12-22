@@ -634,6 +634,25 @@ export class ChatHistoryStore {
   }
 
   /**
+   * Занятость явной папки нужна редактору без выдачи идентификаторов и заголовков чатов.
+   * Отпечатки сверяются по той же ревизии, что список. Архив не удерживает рабочую копию.
+   */
+  async worktreeChats(roots: string[]): Promise<Map<string, number>> {
+    await this.prepareWeb();
+    await this.refreshHeads();
+
+    const counts = new Map<string, number>();
+
+    for (const { head, worktreeHash } of this.headCache.values()) {
+      if (worktreeHash && head && !head.archived) {
+        counts.set(worktreeHash, (counts.get(worktreeHash) ?? 0) + 1);
+      }
+    }
+
+    return new Map(roots.map((root) => [root, counts.get(sha256(root)) ?? 0]));
+  }
+
+  /**
    * Для восстановления нужны только id чатов с незавершённой durable фазой.
    * Полные ленты читает адресный recover, остальные истории остаются на диске.
    */
@@ -673,6 +692,10 @@ export class ChatHistoryStore {
     } : null;
 
     this.forgetHead(file);
+
+    const choice = normalizeChatWorkdir(chat?.workdir);
+    const root = choice?.kind === 'project' ? choice.worktreePath : choice?.kind === 'path' && choice.path;
+
     // Короткий срез строки может удерживать исходный текст сообщения в памяти V8.
     // Копия проекции отделяет превью от ленты, которую мы прочитали для сверки.
     this.headCache.set(file, structuredClone({
@@ -682,6 +705,7 @@ export class ChatHistoryStore {
       mtimeMs: Number(stat.mtimeMs),
       head,
       web: head ? projectWebChatHead(chat, this.versionOf(source)) : null,
+      worktreeHash: root ? sha256(path.resolve(root)) : '',
       needsWorkdirRecovery: !!head && needsChatWorkdirRecovery(chat),
       migrationChecked: checked,
     }));
@@ -1115,7 +1139,7 @@ export class ChatHistoryStore {
     ]));
     const migration = this.versionOf(canonicalJson({
       schema: CHAT_SCHEMA,
-      catalog: 2,
+      catalog: 3,
       surface: this.defaultSurface,
       registry: JSON.parse(stableJson(migrationRegistry)),
     }));

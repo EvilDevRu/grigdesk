@@ -83,6 +83,7 @@ test('свободный чат выбирает зарегистрирован�
   assert.equal(await gitWorktreeCommonDir(nested), null);
 
   const runs = [];
+  let during;
   const { app } = await chatAppFixture(t, {
     prefs,
     configOverrides: { profilesDir: f.input.config.profilesDir },
@@ -91,6 +92,7 @@ test('свободный чат выбирает зарегистрирован�
       workdir: { switch: 'resume', roots: 'multi' },
       async run(options) {
         runs.push(options);
+        during = await app.codeWorktreeUsage([copy, f.second]);
 
         return { reply: 'Готово' };
       },
@@ -171,6 +173,12 @@ test('свободный чат выбирает зарегистрирован�
   assert.deepEqual(changed.json().chat.workdir, workdir);
   assert.equal(changed.json().chat.taskId, null);
 
+  const idle = await app.codeWorktreeUsage([copy, f.second]);
+
+  assert.equal(idle.chats.get(copy), 1);
+  assert.equal(idle.chats.get(f.second), 0);
+  assert.equal(idle.active.size, 0);
+
   const sent = await app.inject({
     method: 'POST',
     url: '/api/chat',
@@ -183,6 +191,8 @@ test('свободный чат выбирает зарегистрирован�
 
   assert.equal(sent.statusCode, 200, sent.body);
   assert.equal(runs[0]?.cwd, copy);
+  assert.equal(during.chats.get(copy), 1);
+  assert.deepEqual([...during.active], [copy]);
 
   // Некорректная переменная имитирует отказ настоящего Git при неизменном дереве.
   const oldGitConfigCount = process.env.GIT_CONFIG_COUNT;

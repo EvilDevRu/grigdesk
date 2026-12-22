@@ -55,6 +55,11 @@ QtObject {
         return projects.find(p => p.id === id)
     }
 
+    function primaryRepo(id) {
+        const entry = project(id)
+        return entry?.defaultRepoKey || entry?.repos?.[0]?.key || ""
+    }
+
     // Скрытая старая версия остаётся в каталоге для открытых чатов.
     // В новый выбор она попадает только с разрешения сервера.
     readonly property var selectable: models.filter(m => showAllModels || !m.extra)

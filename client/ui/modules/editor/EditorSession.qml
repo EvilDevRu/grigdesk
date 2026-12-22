@@ -14,7 +14,8 @@ QtObject {
     property var repos: []
     readonly property var trees: repos.find(r => r.key === repo)?.trees || []
     readonly property var tree: trees.find(t => t.path === root)
-    readonly property var scope: ({project, repo, worktree: tree?.main ? "" : root})
+    readonly property var scope: chatScope(tree)
+    property var treeDetails: []
     property string failure: ""
     property string operation: ""
     property bool initialized: false
@@ -27,6 +28,7 @@ QtObject {
     signal refresh()
     signal reveal(string path)
 
+    readonly property Channel overview: Channel { reader: session.readers.editorTrees }
     readonly property Channel registry: Channel { reader: session.readers.editorRepos }
     readonly property Channel folder: Channel { reader: session.readers.editorList }
     readonly property Channel opening: Channel { reader: session.readers.editorFile }
@@ -65,7 +67,8 @@ QtObject {
      * все прежние каналы чтения, затем объявляем новую область.
      */
     function clear() {
-        for (const channel of [registry, folder, opening, watch, status, diff, partial,
+        treeDetails = []
+        for (const channel of [overview, registry, folder, opening, watch, status, diff, partial,
                 history, annotate, marks, search, palette, turn]) {
             channel.reset()
         }
@@ -86,7 +89,8 @@ QtObject {
         const workdir = desk.selected?.workdir
         const current = projects.find(p => p.id === workdir?.projectId)
         const id = (current || projects[0]).id
-        selectProject(id, current ? workdir.repoKey : "", current ? workdir.worktreePath : "")
+        const repo = current ? workdir.repoKey || desk.catalog.primaryRepo(id) : ""
+        selectProject(id, repo, current ? workdir.worktreePath : "")
     }
 
     /**
@@ -199,7 +203,7 @@ QtObject {
         }
         clear()
         repo = id
-        const first = trees.find(t => t.main) || trees[0]
+        const first = trees.find(t => t.registered) || trees.find(t => t.main) || trees[0]
         const target = path ? trees.find(t => t.path === path) : first
         if (target) {
             root = target.path
@@ -219,6 +223,7 @@ QtObject {
         }
         failure = ""
         if (ready) {
+            reloadTrees()
             refresh()
         } else if (project) {
             selectProject(project, repo, root)
@@ -303,11 +308,30 @@ QtObject {
     }
 
     /**
+     * Каталог чата разрешает папку проекта и дополнительные деревья.
+     * При регистрации дополнительной копии основная папка Git в него не входит.
+     */
+    function chatScope(row) {
+        if (!row || (row.main && !row.registered)) {
+            return null
+        }
+        return {
+            project,
+            repo,
+            worktree: row.registered ? "" : row.path
+        }
+    }
+
+    /**
      * Контекст попадает в черновик. Для другой копии чат сначала
      * показывает выбор модели и прав, пользователь отправляет текст сам.
      */
     function compose(draft = "") {
         if (!ready || surface.host.context.writing) {
+            return
+        }
+        if (!scope) {
+            fail(tree ? "treeChatProjectMain" : "treeUnavailable")
             return
         }
         surface.showChat()

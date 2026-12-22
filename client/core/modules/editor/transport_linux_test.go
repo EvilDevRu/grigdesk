@@ -96,3 +96,34 @@ func TestEditorHTTP(t *testing.T) {
 		t.Fatal("Занятая копия не означает смену версии", reply, saved.Load())
 	}
 }
+
+// Каталог чата продолжает работать при отключённом «Коде». Для старого сервера
+// клиент показывает объяснение и не пытается заменить запрос другим действием.
+func TestWorktreeCatalogHTTP(t *testing.T) {
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		switch path {
+		case "/api/chat/workdir/atlas/worktrees":
+			fmt.Fprint(w, `{"worktrees":[
+				{"repoKey":"api","branch":"fix","path":"/demo/api-fix"},
+				{"repoKey":"mobile","branch":"fix","path":"/demo/mobile-fix"}
+			]}`)
+		case "/api/code/atlas/worktrees?repo=mobile":
+			w.WriteHeader(http.StatusNotFound)
+		default:
+			t.Error("Неверный запрос", path)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+
+	result := Handle(t.Context(), port, sampleQuery("chat-worktrees"))
+	if result.Error != "" {
+		t.Fatal(result)
+	}
+	rows := result.Data.([]tree)
+	if len(rows) != 1 || rows[0].Path != "/demo/mobile-fix" {
+		t.Fatal(rows)
+	}
+	if reply := Handle(t.Context(), port, sampleQuery("worktrees")); reply.Error != "treeUnsupported" {
+		t.Fatal(reply)
+	}
+}

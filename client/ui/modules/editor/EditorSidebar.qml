@@ -10,6 +10,8 @@ Rectangle {
     required property var session
     readonly property alias search: search
     readonly property alias tree: tree
+    readonly property alias actions: shelf.actions
+    property alias filtering: shelf.filtering
     readonly property string panel: session.surface.panel
     color: Skin.colors.side
     clip: true
@@ -17,6 +19,20 @@ Rectangle {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
+        WorktreeShelf {
+            id: shelf
+            // На коротком экране Git и поиск получают высоту для своей формы.
+            // Переключение копий остаётся под рукой на вкладке файлов.
+            visible: sidebar.panel === "files" || sidebar.height >= Skin.limits.editorTabs
+            session: sidebar.session
+            availableHeight: sidebar.height
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+        }
+        Separator {
+            visible: shelf.visible
+            Layout.fillWidth: true
+        }
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: Skin.space.xs

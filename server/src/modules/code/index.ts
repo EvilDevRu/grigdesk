@@ -28,7 +28,9 @@ import path from 'node:path';
 import { isRecord } from '../../../../shared/lib/objects.ts';
 
 import { PROFILE_RE, listProjects, projectScopeOptions, type ProjectScopeRoute } from '../../lib/profiles.ts';
-import { projectRepos } from '../../lib/projects.ts';
+import { listProjectRecords, projectRepos } from '../../lib/projects.ts';
+import { addWorktree, removeWorktree, worktreeList, worktreePaths } from '../../lib/codeWorktrees.ts';
+import type { WorktreeScope } from '../../lib/codeWorktrees.ts';
 import { generateChangeSummary, generateCommitTitle } from '../../lib/codeCommitMessage.ts';
 import { CodeBranchRuns } from '../../lib/codeBranchRuns.ts';
 import type { CommitTargetResolver } from '../../lib/codeCommitMessage.ts';
@@ -79,6 +81,7 @@ import {
 
 export interface CodeModuleConfig extends Record<string, unknown> {
   profilesDir: string;
+  stateDir?: string;
   dataStateDir?: string;
   rootDir?: string;
   mobileDir?: string;
@@ -111,6 +114,7 @@ interface CodeRoute {
     dir?: unknown;
     directory?: unknown;
     paths?: unknown;
+    refs?: unknown;
     path?: unknown;
     edit?: unknown;
     version?: unknown;
@@ -287,10 +291,16 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
   } = opts;
   const hidden = hiddenDirs(config);
   const mutatingRoots = new Set<string>();
+  const removing = new Set<string>();
   const branchRuns = config.dataStateDir ? new CodeBranchRuns(config.dataStateDir, config.rootDir) : null;
 
   fastify.decorate('codeBranchBusy', async (root: string) => {
     let canonical = await fs.realpath(root).catch(() => root);
+
+    if ([...removing].some((folder) => canonical === folder || canonical.startsWith(folder + path.sep)
+      || folder.startsWith(canonical + path.sep))) {
+      return true;
+    }
 
     while (branchRuns) {
       if (await branchRuns.busy(canonical)) {
@@ -510,13 +520,108 @@ const codeModule: FastifyPluginAsync<CodeModuleOptions> = async (fastify, opts) 
     const repos = await readProjectRepos(config, prefs, id);
 
     return {
-      repos: await Promise.all(repos.map(async (r) => ({
-        key: r.key,
-        dir: r.dir,
-        from: r.from,
-        trees: await worktrees(r.dir).catch(() => []),
-      }))),
+      repos: await Promise.all(repos.map(async (r) => {
+        // Паспорт может указывать на дополнительное дерево через символическую ссылку.
+        // Клиенту нужен физический корень для выбора папки, а путь в паспорте сохраняем.
+        const [dir, trees] = await Promise.all([
+          fs.realpath(r.dir).catch(() => r.dir),
+          worktrees(r.dir).catch(() => []),
+        ]);
+
+        return {
+          key: r.key,
+          dir: r.dir,
+          from: r.from,
+          trees: trees.map((tree) => ({ ...tree, registered: tree.path === dir })),
+        };
+      })),
     } satisfies CodeReposResponse;
+  });
+
+  /**
+   * Оператор работает с регистрацией проекта, а не с произвольным Git-каталогом.
+   * Отдельный список для Qt не добавляет команды, журналы и пути чатов в GET repos.
+   */
+  function treeScope(repo: ProjectRepo): WorktreeScope {
+    const snapshot = prefs.read();
+    const active = [config.rootDir, config.stateDir].filter((dir): dir is string => !!dir);
+    const registered = listProjectRecords({ read: () => snapshot }).flatMap((record) =>
+      [...record.repos, ...record.additionalRepos].map((item) => path.resolve(item.dir)));
+
+    return {
+      dir: repo.dir,
+      stateDir: config.stateDir,
+      protectedPaths: [...hidden, ...registered, ...active],
+      hidden: (folder) => isHiddenReal(folder, hidden),
+      usage: fastify.codeWorktreeUsage,
+    };
+  }
+
+  /**
+   * Управление деревьями разрешено только пользователю. Для чтения можно взять
+   * основную папку из Git, но запись всегда адресована явно указанному корню.
+   */
+  async function treeRoot(req: FastifyRequest<CodeRoute>, reply: FastifyReply) {
+    if (gate(reply)) {
+      return null;
+    }
+    if (req.authKind !== 'session') {
+      reply.code(403).send({ error: 'session_required' });
+
+      return null;
+    }
+    if (req.method === 'POST' && (typeof req.query.root !== 'string' || !req.query.root
+      || requestBody(req).confirmed !== true)) {
+      reply.code(400).send({ error: 'worktree_invalid' });
+
+      return null;
+    }
+
+    return resolveRoot(req, reply);
+  }
+
+  fastify.get<CodeRoute>('/api/code/:project/worktrees', async (req, reply) => {
+    const ctx = await treeRoot(req, reply);
+
+    if (!ctx) {
+      return reply;
+    }
+
+    try {
+      const paths = worktreePaths(req.query.paths);
+
+      return await worktreeList(treeScope(ctx.repo), paths, req.query.refs === '1');
+    } catch (error) {
+      return sendGitError(reply, error);
+    }
+  });
+
+  fastify.post<CodeRoute>('/api/code/:project/worktree-add', async (req, reply) => {
+    const ctx = await treeRoot(req, reply);
+
+    if (!ctx) {
+      return reply;
+    }
+
+    return mutateRoot(ctx, reply, (root) => addWorktree(treeScope(ctx.repo), root, requestBody(req)));
+  });
+
+  fastify.post<CodeRoute>('/api/code/:project/worktree-remove', async (req, reply) => {
+    const ctx = await treeRoot(req, reply);
+
+    if (!ctx) {
+      return reply;
+    }
+
+    return mutateRoot(ctx, reply, async (root) => {
+      removing.add(root);
+
+      try {
+        return await removeWorktree(treeScope(ctx.repo), root, requestBody(req).expectedVersion);
+      } finally {
+        removing.delete(root);
+      }
+    });
   });
 
   /**

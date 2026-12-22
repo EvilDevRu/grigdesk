@@ -25,6 +25,31 @@ history while the window is open. Open two files and use the split button to the
 the tabs to view them side by side. Drag the divider to adjust their widths. Click the
 path above the code to reveal the file in the tree.
 
+## Worktrees
+
+Expand **Worktrees** above Files to see the working copies of this repository.
+A check mark indicates the editor folder. A number next to a branch counts changed files.
+Labels identify chats, sandboxes and pipelines. In a long list, click the magnifying glass
+to filter by branch or path. On short screens, select Files first.
+
+1. Click **New**. Choose a base branch and name your new branch. To use a local branch,
+   choose **Existing branch**. If it is checked out, the client offers to open its folder.
+2. Check the commit and the path on the selected computer. Use a new folder next to the main
+   checkout. Uncommitted changes, including staged files, stay in the source folder.
+3. Choose what to do after creation. You can open the worktree, prepare a new chat or stay
+   in the list. You decide when to send a message.
+
+Select a row to change the editor folder. If you have unsaved edits, cancel the switch
+and save the tabs you need. Use the row’s **…** menu to view Git changes or start a new
+chat in that worktree. Change the [current conversation’s folder](chat-workdir.md) in the chat.
+
+To remove a worktree, open another folder in the editor first. Choose **Remove worktree…**
+from the **…** menu, check the path and confirm. The branch is kept. The main checkout and
+folders used by a project, sandbox, pipeline, active agent or unarchived chat are protected.
+If the folder contains edits, new files or ignored files, keep what you need elsewhere and
+refresh the list. If the sandbox registry is unavailable, try checking again later.
+After a lost connection, check the result before retrying.
+
 ## Editor shortcuts
 
 | Keys | Action |

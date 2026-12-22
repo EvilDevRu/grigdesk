@@ -308,3 +308,145 @@ func TestLocalActions(t *testing.T) {
 		t.Fatal(f.posts)
 	}
 }
+
+// При выборе дополнительной папки проверяем один и тот же путь в preview,
+// записи и новом окне истории. Устаревший выбор останавливается после preview.
+func TestWorktreeChange(t *testing.T) {
+	dir := chat.Workdir{
+		Kind:      "project",
+		ProjectID: "atlas",
+		RepoKey:   "mobile",
+		Worktree:  "/demo/mobile поиск",
+	}
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" && r.URL.Path == "/api/chat/store/chat/tree" {
+			json.NewEncoder(w).Encode(object{
+				"serverHistoryProtocol": 1,
+				"chat": object{
+					"id":       "tree",
+					"workdir":  dir,
+					"revision": 8,
+					"messages": []any{},
+				},
+				"window": object{},
+			})
+			return
+		}
+
+		var input struct {
+			ChatKey              string
+			ExpectedRevision     int
+			ExpectedWorkspaceKey string
+			Workdir              chat.Workdir
+			Candidate            struct{ Workdir chat.Workdir }
+		}
+
+		if r.Method != "POST" || json.NewDecoder(r.Body).Decode(&input) != nil || input.ChatKey != "tree" {
+			t.Error("Неизвестный запрос", r.Method, r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		switch r.URL.RequestURI() {
+		case "/api/chat/workdir/preview":
+			if input.Candidate.Workdir != dir {
+				t.Error("Подменён путь предпросмотра", input)
+			}
+			io.WriteString(w, `{"revision":7,"workspaceKey":"checked","transfer":"resume"}`)
+		case "/api/chat/workdir/change?window=1":
+			if input.ExpectedRevision != 7 || input.ExpectedWorkspaceKey != "checked" || input.Workdir != dir {
+				t.Error("Подменены параметры перехода", input)
+			}
+			io.WriteString(w, `{"ok":true}`)
+		default:
+			t.Error("Неизвестная операция", r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+
+	q := Query{
+		Kind:     "workspace",
+		ChatID:   "tree",
+		Revision: 6,
+		Options:  chat.Options{Workdir: dir},
+	}
+	if result := Handle(t.Context(), port, q); result.Error != "expired" {
+		t.Fatal(result)
+	}
+
+	q.Revision = 7
+	result := Handle(t.Context(), port, q)
+	if result.Error != "" || result.Chat == nil || result.Chat.Workdir != dir || result.Chat.Revision != 8 {
+		t.Fatal(result)
+	}
+}
+
+// При создании чата с дополнительной копией сервер получает поля карточки
+// и нулевую ревизию. Ленту клиент затем читает из серверного окна.
+func TestNewWorktreeChat(t *testing.T) {
+	dir := chat.Workdir{
+		Kind:      "project",
+		ProjectID: "atlas",
+		RepoKey:   "mobile",
+		Worktree:  "/demo/mobile-quick-open",
+	}
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		const prefix = "/api/chat/store/chat/"
+		switch r.URL.Path {
+		case "/api/providers":
+			io.WriteString(w, sampleModels)
+			return
+		case "/api/chat/store/list":
+			io.WriteString(w, `{"serverHistoryProtocol":1}`)
+			return
+		}
+
+		id, found := strings.CutPrefix(r.URL.Path, prefix)
+		if !found || !chat.ValidID(id) {
+			t.Error("Неверный адрес", r.URL)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+
+		switch r.Method {
+		case http.MethodPatch:
+			var body struct {
+				ExpectedRevision *int
+				Patch            struct {
+					Workdir  chat.Workdir
+					Messages json.RawMessage
+				}
+			}
+			if json.NewDecoder(r.Body).Decode(&body) != nil || body.ExpectedRevision == nil ||
+				*body.ExpectedRevision != 0 || body.Patch.Workdir != dir || body.Patch.Messages != nil {
+				t.Error("Неверная привязка рабочей копии", body)
+			}
+			fmt.Fprintf(w, `{"head":{"id":%q,"revision":1}}`, id)
+		case http.MethodGet:
+			json.NewEncoder(w).Encode(object{
+				"serverHistoryProtocol": 1,
+				"chat": object{
+					"id":       id,
+					"workdir":  dir,
+					"revision": 1,
+					"messages": []any{},
+				},
+				"window": object{},
+			})
+		default:
+			t.Error("Неизвестный метод", r.Method)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+
+	result := Handle(t.Context(), port, Query{
+		Kind: "new",
+		Options: chat.Options{
+			ModelRef: chat.ModelRef{Provider: "test", Model: "one"},
+			Mode:     "read",
+			Workdir:  dir,
+		},
+	})
+	if result.Error != "" || result.Chat == nil || result.Chat.Workdir != dir || result.Chat.Revision != 1 {
+		t.Fatal(result)
+	}
+}

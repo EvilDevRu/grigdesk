@@ -14,14 +14,16 @@ type Reply struct {
 }
 
 type tree struct {
-	Path   string `json:"path"`
-	Name   string `json:"name"`
-	Branch string `json:"branch"`
-	Main   bool   `json:"main"`
+	Path       string `json:"path"`
+	Name       string `json:"name"`
+	Branch     string `json:"branch"`
+	Main       bool   `json:"main"`
+	Registered bool   `json:"registered"`
 }
 
 type repository struct {
 	Key   string `json:"key"`
+	Dir   string `json:"dir,omitempty"`
 	Trees []tree `json:"trees"`
 }
 
@@ -93,6 +95,7 @@ type receipt struct {
 }
 
 type branch struct {
+	Ref      string `json:"ref,omitempty"`
 	Name     string `json:"name"`
 	Kind     string `json:"kind"`
 	Commit   string `json:"commit"`
@@ -204,7 +207,8 @@ func browse(q Query, raw []byte) Reply {
 			if repo.Key == "" || repo.Trees == nil {
 				return invalid()
 			}
-			for _, item := range repo.Trees {
+			for i, item := range repo.Trees {
+				repo.Trees[i].Registered = item.Registered || item.Path == repo.Dir || repo.Dir == "" && item.Main
 				if !path.IsAbs(item.Path) || path.Clean(item.Path) != item.Path {
 					return invalid()
 				}
@@ -297,6 +301,8 @@ func comparison(q Query, raw []byte) Reply {
 // Для сохранения и Git-операций требуется положительная квитанция.
 func decode(q Query, raw []byte) Reply {
 	switch q.Kind {
+	case "worktrees", "chat-worktrees", "worktree-add":
+		return decodeWorktrees(q, raw)
 	case "repos", "ls", "file", "search", "quick-open":
 		return browse(q, raw)
 	case "file-diff", "partial-diff", "commits-diff", "branch-diff", "conflict":

@@ -87,6 +87,33 @@ test('битая ссылка и мусорный env не роняют чтен
   assert.equal(await readSandboxJournal(journalDir).then((items) => items.length), 0);
 });
 
+test('отсутствующий каталог даёт пустой реестр в обычном режиме', async (t) => {
+  const { root } = await stateFixture(t);
+  const missing = path.join(root, 'factory-state');
+
+  assert.deepEqual(await readSandboxRegistry(missing, { requireComplete: false }), []);
+});
+
+test('отсутствующий каталог даёт пустой реестр при проверке полноты', async (t) => {
+  const { root } = await stateFixture(t);
+  const missing = path.join(root, 'factory-state');
+
+  assert.deepEqual(await readSandboxRegistry(missing, { requireComplete: true }), []);
+});
+
+test('битая ссылка в существующем каталоге отклоняет проверку полноты реестра', async (t) => {
+  const { stateDir } = await stateFixture(t);
+
+  await writeFile(path.join(stateDir, 't990002.env'), envText(990002), 'utf8');
+  await symlink(path.join(stateDir, 'nowhere.env'), path.join(stateDir, 't990003.env'));
+
+  await assert.rejects(readSandboxRegistry(stateDir, { requireComplete: true }));
+
+  const entries = await readSandboxRegistry(stateDir, { requireComplete: false });
+
+  assert.deepEqual(entries.map((entry) => entry.task), ['990002']);
+});
+
 test('прогресс подъёма читается по последней строке журнала этапов', async (t) => {
   const { stateDir } = await stateFixture(t);
 
