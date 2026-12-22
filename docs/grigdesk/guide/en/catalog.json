@@ -201,7 +201,9 @@
       "start",
       "attempt",
       "status",
-      "stage"
+      "stage",
+      "queue",
+      "Qt pipeline"
     ]
   },
   {
@@ -227,7 +229,8 @@
       "acceptance",
       "arbiter",
       "stop",
-      "return"
+      "return",
+      "Qt confirmation"
     ]
   },
   {

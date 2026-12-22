@@ -2,12 +2,15 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
+#include <functional>
 
 /**
  * Синтетическая установка живёт в отдельном HOME из CTest. Сценарий
@@ -27,12 +30,19 @@ class ConnectionFixture final {
      */
     void answer(QTcpSocket *socket) {
         const auto request = socket->peek(16384);
-        if (!request.contains("\r\n\r\n")) {
+        const auto end = request.indexOf("\r\n\r\n");
+        if (end < 0) {
             return;
+        }
+
+        const auto lower = request.first(end + 2).toLower();
+        for (const auto &line : lower.split('\n')) {
+            if (line.startsWith("content-length:") && request.size() < end + 4 + line.mid(15).toInt()) {
+                return;
+            }
         }
         socket->readAll();
         const auto path = request.split(' ').value(1).split('?').first();
-        const auto lower = request.toLower();
         const bool authenticated = lower.contains("cookie: grigdesk_sid=test\r\n");
         const bool signedIn = path == "/api/auth/window-session";
         QByteArray headers = "HTTP/1.1 200 OK\r\nX-GrigDesk-Api: 0.1\r\nConnection: close\r\n";
@@ -51,10 +61,25 @@ class ConnectionFixture final {
             if (path == "/api/events") {
                 QVERIFY(lower.contains("accept: text/event-stream"));
                 socket->write(headers + "Content-Type: text/event-stream\r\n\r\n: ready\n\n");
-                socket->disconnectFromHost();
+                if (keepEvents) {
+                    events = socket;
+                } else {
+                    socket->disconnectFromHost();
+                }
                 return;
             }
-            body = page(path);
+            if (post && request.startsWith("POST ")) {
+                QVERIFY(lower.contains("content-type: application/json\r\n"));
+                QVERIFY(lower.contains("origin: http://127.0.0.1:" + QByteArray::number(port) + "\r\n"));
+                const auto data = QJsonDocument::fromJson(request.mid(end + 4));
+                QVERIFY(data.isObject());
+                post(path, data.object(), body);
+            } else if (reads.contains(path)) {
+                QVERIFY(request.startsWith("GET "));
+                body = reads.value(path);
+            } else {
+                body = page(path);
+            }
             QVERIFY2(!body.isEmpty(), path.constData());
         }
         socket->write(headers + "Content-Type: application/json\r\nContent-Length: "
@@ -120,6 +145,10 @@ class ConnectionFixture final {
 
 public:
     quint16 port = 0;
+    QHash<QByteArray, QByteArray> reads;
+    std::function<void(const QByteArray &, const QJsonObject &, QByteArray &)> post;
+    bool keepEvents = false;
+    QPointer<QTcpSocket> events;
 
     static bool isolated() {
         const auto test = qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT");

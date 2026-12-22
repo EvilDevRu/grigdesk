@@ -15,6 +15,11 @@ QtObject {
     readonly property int boardTable: 680
     readonly property int boardRoles: 860
     readonly property int boardCompact: 435
+    readonly property int pipelineSplit: 944
+    readonly property int pipelineHeader: 1040
+    readonly property int pipelineResult: 710
+    readonly property int pipelineShort: 555
+    readonly property int pipelineTiny: 393
     readonly property int projects: 900
     readonly property int dockProjects: 1080
     readonly property int sheet: 650

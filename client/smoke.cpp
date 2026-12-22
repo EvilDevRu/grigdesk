@@ -5,6 +5,7 @@
 
 #include <QBuffer>
 #include <QClipboard>
+#include <QCryptographicHash>
 
 class ChatTest final : public WindowTest {
     Q_OBJECT
@@ -694,6 +695,314 @@ private slots:
         click("applySettings");
         QTRY_VERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
         QTRY_VERIFY(item("windowControls")->isVisible());
+    }
+
+    /**
+     * Проходим путь от очереди к решению в изолированном примере.
+     * Открытие графа, документа и отмена решения не меняют прогон.
+     */
+    void pipelineViews() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-pipeline");
+        QTRY_VERIFY(item("section-list"));
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 7);
+        QTRY_VERIFY(item("pipeline-preview-0"));
+        QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
+        snapshot("pipeline");
+        click("pipeline-returns");
+        QVERIFY(!item("pipeline-returns")->property("selected").toBool());
+        click("pipeline-returns");
+        QVERIFY(item("pipeline-returns")->property("selected").toBool());
+        click("pipeline-action-approve");
+        QTRY_VERIFY(item("pipeline-confirm"));
+        snapshot("pipeline-approve");
+        click("pipeline-cancel");
+        click("pipeline-action-reject");
+        QTRY_VERIFY(item("pipeline-input") && item("pipeline-input")->isVisible());
+        item("pipeline-input")->setProperty("text", QStringLiteral("Проверь возврат к списку."));
+        snapshot("pipeline-reject");
+        click("pipeline-cancel");
+        click("pipeline-preview-0");
+        QTRY_VERIFY(item("pipeline-lines"));
+        QTRY_VERIFY(item("pipeline-lines")->property("count").toInt() > 0);
+        snapshot("pipeline-changes");
+        click("pipeline-tab-journal");
+        QTRY_VERIFY(item("pipeline-journal"));
+        snapshot("pipeline-journal");
+        click("pipeline-step-plan");
+        QTRY_VERIFY(item("pipeline-tab-runners"));
+        click("pipeline-tab-runners");
+        QTRY_VERIFY(item("pipeline-runners"));
+        snapshot("pipeline-runner");
+        click("pipeline-action-current");
+        click("pipeline-expand");
+        QTRY_VERIFY(item("pipeline-map-plan"));
+        snapshot("pipeline-route");
+        click("pipeline-map-close");
+        click("section-row-2");
+        QTRY_VERIFY(item("pipeline-action-apply"));
+        snapshot("pipeline-stop");
+        click("pipeline-tab-result");
+        click("pipeline-action-goto");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QVERIFY(!item("pipeline-input")->isVisible());
+        snapshot("pipeline-repeat");
+        click("pipeline-cancel");
+        click("pipeline-step-implement");
+        click("pipeline-action-goto");
+        QTRY_VERIFY(item("pipeline-input") && item("pipeline-input")->isVisible());
+        click("pipeline-cancel");
+        click("pipeline-action-current");
+        click("pipeline-action-custom");
+        QTRY_VERIFY(item("pipeline-input"));
+        QVERIFY(!item("pipeline-confirm")->isEnabled());
+        item("pipeline-input")->setProperty("text", QStringLiteral("Учти язык в настройках."));
+        QTRY_VERIFY(item("pipeline-confirm")->isEnabled());
+        snapshot("pipeline-custom");
+        click("pipeline-cancel");
+
+        window->resize(390, 844);
+        QTRY_VERIFY(item("pipeline-back")->isVisible());
+        snapshot("pipeline-phone-stop");
+        click("pipeline-back");
+        QTRY_VERIFY(!item("pipeline-detail"));
+        snapshot("pipeline-phone-list");
+        click("section-row-0");
+        QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
+        QTRY_VERIFY(item("pipeline-check-tests") && item("pipeline-check-tests")->isVisible());
+        snapshot("pipeline-phone");
+        click("pipeline-tab-changes");
+        QTRY_VERIFY(item("pipeline-file-0"));
+        click("pipeline-file-0");
+        QTRY_VERIFY(item("pipeline-lines") && item("pipeline-lines")->isVisible());
+        snapshot("pipeline-phone-changes");
+        click("pipeline-files-back");
+        click("pipeline-tab-result");
+        click("pipeline-stages");
+        QTRY_VERIFY(item("pipeline-stage-list"));
+        snapshot("pipeline-phone-route");
+        click("pipeline-map-close");
+        window->resize(320, 460);
+        snapshot("pipeline-narrow");
+        click("pipeline-action-reject");
+        QTRY_VERIFY(item("pipeline-input") && item("pipeline-input")->isVisible());
+        snapshot("pipeline-narrow-reject");
+        click("pipeline-cancel");
+        window->resize(1024, 768);
+        snapshot("pipeline-tablet");
+        window->resize(1440, 900);
+        click("pipeline-filter-running");
+        QTRY_VERIFY(item("pipeline-action-stop"));
+        snapshot("pipeline-live");
+        click("pipeline-filter-all");
+        click("section-row-0");
+        QTRY_VERIFY(item("pipeline-preview-0"));
+        click("settings");
+        choose("pref-language", Qt::Key_Down);
+        choose("pref-theme", Qt::Key_Down);
+        click("applySettings");
+        QTRY_COMPARE(window->property("language").toString(), "en");
+        snapshot("pipeline-light");
+    }
+
+    /**
+     * Все записи ограничены демонстрационными задачами. После решения
+     * у того же номера должны смениться действие и активный этап.
+     */
+    void pipelineDecisions() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-pipeline");
+        QTRY_VERIFY(item("pipeline-search"));
+        item("pipeline-search")->setProperty("text", "#24");
+        QTRY_VERIFY(item("pipeline-step-gate_plan"));
+        QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
+        snapshot("pipeline-plan");
+        click("pipeline-action-approve");
+        click("pipeline-confirm");
+        QTRY_VERIFY(item("pipeline-action-stop") && item("pipeline-action-stop")->isEnabled());
+        QTRY_VERIFY(item("pipeline-step-implement")->property("active").toBool());
+        click("pipeline-action-stop");
+        click("pipeline-confirm");
+        QTRY_VERIFY(item("pipeline-action-resume") && item("pipeline-action-resume")->isEnabled());
+        click("pipeline-action-resume");
+        click("pipeline-confirm");
+        QTRY_VERIFY(item("pipeline-action-stop") && item("pipeline-action-stop")->isEnabled());
+
+        item("pipeline-search")->setProperty("text", "#36");
+        QTRY_VERIFY(item("pipeline-action-apply") && item("pipeline-action-apply")->isEnabled());
+        click("pipeline-action-apply");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        snapshot("pipeline-apply");
+        click("pipeline-confirm");
+        QTRY_VERIFY(item("pipeline-action-stop") && item("pipeline-action-stop")->isEnabled());
+        QTRY_VERIFY(item("pipeline-step-implement")->property("active").toBool());
+        QVERIFY(!item("pipeline-tab-arbiter"));
+    }
+
+    /**
+     * Два ряда этапов приходят с настоящего HTTP-входа тестовой установки.
+     * При смене визита через SSE уже открытая форма теряет право отправки.
+     * Новое решение отправляет проверенный отчёт и отдельно обрабатывает
+     * успешную запись при неудачном старте следующего этапа.
+     */
+    void pipelineRefresh() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.keepEvents = true;
+        fixture.reads["/api/tasks"] = R"({
+            "tasks": [{
+                "task": "9007199254740993123",
+                "title": "Проверка обновления маршрута",
+                "profile": "sample",
+                "attempt": "a_11111111111111111111111111111111",
+                "stages": ["SCOUT", "PLAN", "GATE_ACCEPT"],
+                "stageMap": {"GATE_ACCEPT": {"status": "waiting"}}
+            }]
+        })";
+
+        const QByteArray base = "/api/tasks/9007199254740993123/";
+        const QByteArray state = base + "mobile-state";
+        fixture.reads[state] = R"({
+            "running": false,
+            "identity": {
+                "profile": "sample",
+                "attempt": "a_11111111111111111111111111111111",
+                "sequence": 27,
+                "headEventHash": "1111111111111111111111111111111111111111111111111111111111111111",
+                "node": "gate_accept",
+                "state": "paused",
+                "orchPid": 0,
+                "terminal": null,
+                "stop": null
+            }
+        })";
+        fixture.reads[base + "graph"] = R"({
+            "task": "9007199254740993123",
+            "profile": "sample",
+            "route": "feature",
+            "readOnly": false,
+            "nodes": {
+                "scout": ["agent", "Разведка"],
+                "plan": ["agent", "План"],
+                "gate_plan": ["human", "План принят"],
+                "implement": ["agent", "Реализация"],
+                "tests": ["code", "Проверки"],
+                "review": ["agent", "Ревью"],
+                "audit": ["agent", "Аудит"],
+                "browser": ["agent", "В браузере"],
+                "gate_accept": ["human", "Приёмка"],
+                "ship": ["agent", "Публикация"]
+            },
+            "keys": {"gate_accept": "GATE_ACCEPT"},
+            "progress": {"current": "gate_accept"},
+            "pos": {
+                "scout": [0,0], "plan": [1,0], "gate_plan": [2,0],
+                "implement": [3,0], "tests": [4,0], "review": [5,0],
+                "audit": [5,1], "browser": [4,1], "gate_accept": [3,1], "ship": [2,1]
+            },
+            "statuses": {
+                "scout":"done", "plan":"done", "gate_plan":"done", "implement":"done",
+                "tests":"done", "review":"done", "audit":"done", "browser":"done", "gate_accept":"wait"
+            },
+            "edges": [
+                ["scout","plan","","plain","h"],
+                ["plan","gate_plan","","plain","h"],
+                ["gate_plan","implement","","plain","h"],
+                ["implement","tests","","plain","h"],
+                ["tests","review","","plain","h"],
+                ["review","audit","","plain","v"],
+                ["audit","browser","","plain","h"],
+                ["browser","gate_accept","","plain","h"],
+                ["gate_accept","ship","","plain","h"],
+                ["review","implement","review","fail","arc_up"],
+                ["browser","implement","fix","fail","arc_down"],
+                ["gate_accept","browser","reject","fail","arc_down"]
+            ],
+            "loops": {"review":1, "browser":2}
+        })";
+        fixture.reads[base + "doc/report"] = R"({"text":"Проверки пройдены."})";
+        fixture.reads[base + "doc/ship"] = R"({"text":"Публикация ещё не началась."})";
+        fixture.reads[base + "diff"] = R"({"repos":[]})";
+
+        int decisions = 0;
+        fixture.post = [&](const QByteArray &path, const QJsonObject &body, QByteArray &response) {
+            QCOMPARE(path, base + "gate/GATE_ACCEPT/approve");
+            const auto current = QJsonDocument::fromJson(fixture.reads[state]).object();
+            const auto identity = current.value("identity").toObject();
+            QCOMPARE(identity.value("sequence").toInt(), 28);
+            QCOMPARE(body["expectedMobile"].toObject(), identity);
+            const auto basis = body["expectedBasis"].toObject();
+            QCOMPARE(basis["name"].toString(), "report");
+            const auto hash = QCryptographicHash::hash("\"Проверки пройдены.\"", QCryptographicHash::Sha256);
+            QCOMPARE(basis["hash"].toString().toLatin1(), hash.toHex());
+            QVERIFY(!body.contains("comment"));
+            ++decisions;
+
+            fixture.reads[state].replace("\"sequence\": 28", "\"sequence\": 29");
+            fixture.reads[state].replace("\"node\": \"gate_accept\"", "\"node\": \"ship\"");
+            fixture.reads[base + "graph"].replace("\"gate_accept\":\"wait\"", "\"gate_accept\":\"done\"");
+            fixture.reads[base + "graph"].replace("\"current\": \"gate_accept\"", "\"current\": \"ship\"");
+            fixture.reads["/api/tasks"].replace("\"status\": \"waiting\"", "\"status\": \"approved\"");
+            response = R"({"ok":true,"key":"GATE_ACCEPT","value":"approved","resumed":false})";
+        };
+        fixture.listen();
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, fixture.port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
+        QTRY_VERIFY(item("rail-pipeline") && item("rail-pipeline")->isEnabled());
+        click("rail-pipeline");
+        QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
+        snapshot("pipeline-long");
+        click("pipeline-expand");
+        QTRY_VERIFY(item("pipeline-map-audit"));
+        snapshot("pipeline-long-map");
+        click("pipeline-map-close");
+        click("pipeline-action-reject");
+        QTRY_VERIFY(item("pipeline-input") && item("pipeline-input")->isVisible());
+        item("pipeline-input")->setProperty("text", QStringLiteral("Сохранить текст."));
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QTRY_VERIFY(fixture.events);
+        fixture.reads[state].replace("\"sequence\": 27", "\"sequence\": 28");
+        fixture.events->write("event: state-change\ndata: {}\n\n");
+        QTRY_VERIFY(!item("pipeline-confirm")->isEnabled());
+        QCOMPARE(item("pipeline-input")->property("text").toString(), "Сохранить текст.");
+        snapshot("pipeline-expired");
+        click("pipeline-cancel");
+        QCOMPARE(decisions, 0);
+        QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
+        click("pipeline-action-approve");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        click("pipeline-confirm");
+        QTRY_VERIFY(item("pipeline-action-resume") && item("pipeline-action-resume")->isEnabled());
+        QCOMPARE(decisions, 1);
+        QVERIFY(item("pipeline-step-ship")->property("active").toBool());
+        QTRY_COMPARE(item("pipeline-report")->property("source").toString(), "Публикация ещё не началась.");
+        snapshot("pipeline-saved");
     }
 
     /**
@@ -1536,6 +1845,9 @@ private slots:
         }
         click("rail-pipeline");
         click("section-row-0");
+        QTRY_VERIFY(item("pipeline-detail") && item("pipeline-detail")->isVisible());
+        QVERIFY(!window->property("dialogOpen").toBool());
+        click("pipeline-chat");
         QTRY_VERIFY(window->property("dialogOpen").toBool());
         QCOMPARE(item("formTask")->property("value").toString(), "12");
         QTest::keyClick(window, Qt::Key_Escape);

@@ -133,14 +133,46 @@
       "id": "12",
       "title": "Мобильная версия",
       "profile": "atlas",
-      "route": "release",
-      "running": true
+      "route": "release"
     },
     {
       "id": "24",
       "title": "План выпуска",
       "profile": "harbor",
       "route": "review"
+    },
+    {
+      "id": "36",
+      "title": "Экспорт отчёта в CSV",
+      "profile": "north",
+      "route": "debug"
+    },
+    {
+      "id": "51",
+      "title": "Поиск по истории чата",
+      "profile": "atlas",
+      "route": "feature",
+      "running": true
+    },
+    {
+      "id": "41",
+      "title": "Карточка товара на телефоне",
+      "profile": "harbor",
+      "route": "feature",
+      "running": true
+    },
+    {
+      "id": "53",
+      "title": "Группировка задач по проектам",
+      "profile": "north",
+      "route": "review",
+      "running": true
+    },
+    {
+      "id": "29",
+      "title": "Тёмная тема редактора",
+      "profile": "atlas",
+      "route": "release"
     }
   ]
 }

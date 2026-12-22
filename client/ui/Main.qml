@@ -11,6 +11,7 @@ import "modules/settings"
 import "modules/chats"
 import "modules/board"
 import "modules/sandboxes"
+import "modules/pipeline"
 import "modules/db"
 import "modules/browser"
 import "modules/ssh"
@@ -31,6 +32,7 @@ ApplicationWindow {
     readonly property alias boardWriter: taskWriter
     readonly property alias boardTimers: taskTimers
     readonly property alias sandboxes: stands
+    readonly property alias pipelineWriter: runWriter
     readonly property alias profile: userProfile
     readonly property alias catalog: directory
     readonly property alias database: database
@@ -149,6 +151,16 @@ ApplicationWindow {
         onOpenRequested: address => {
             navigator.choose(navigator.allLeft.find(item => item.id === "board"))
             sectionHost.board?.showTimers(address)
+        }
+    }
+    PipelineWriter {
+        id: runWriter
+        registry: jobs
+        reader: app.readers.pipeWrite
+        onFinished: (query, reply) => {
+            if (navigator.section !== "pipeline" && (reply.error || reply.notice === "pipeSavedPaused")) {
+                bus.problem(runWriter.reason(reply.error || reply.notice), false)
+            }
         }
     }
     DbRuntime {

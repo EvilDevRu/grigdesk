@@ -14,6 +14,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/chats"
 	"grigdesk.local/tools/client/core/modules/db"
 	"grigdesk.local/tools/client/core/modules/editor"
+	"grigdesk.local/tools/client/core/modules/pipeline"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
 	"grigdesk.local/tools/client/core/modules/ssh"
 	"grigdesk.local/tools/client/core/modules/workspace"
@@ -37,7 +38,11 @@ type registry struct {
 
 var client = register([]section{
 	{ID: "board", View: "board/BoardPage.qml", handle: api.BindTimed(board.Handle, board.Timeout)},
-	{ID: "pipeline"},
+	{
+		ID:     "pipeline",
+		View:   "pipeline/PipelinePage.qml",
+		handle: api.BindTimed(pipeline.Handle, pipeline.Timeout),
+	},
 	{
 		ID:     "sandboxes",
 		View:   "sandboxes/SandboxesPage.qml",

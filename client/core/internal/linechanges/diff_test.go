@@ -1,4 +1,4 @@
-package editor
+package linechanges
 
 import (
 	"math/rand"
@@ -11,9 +11,9 @@ import (
 // обязаны совпадать, в том числе пустая строка и наличие конечного LF.
 func verifyDiff(t *testing.T, left, right string) {
 	t.Helper()
-	a, b := lines(left), lines(right)
+	a, b := Lines(left), Lines(right)
 	i, j := 0, 0
-	for _, piece := range blocks(left, right) {
+	for _, piece := range Blocks(left, right) {
 		x, y := piece.OldStart-1, piece.NewStart-1
 		if x < i || y < j || piece.OldCount+piece.NewCount == 0 || !slices.Equal(a[i:x], b[j:y]) {
 			t.Fatalf("Некорректный диапазон %+v после %d,%d", piece, i, j)
@@ -30,17 +30,17 @@ func verifyDiff(t *testing.T, left, right string) {
 func TestBlocks(t *testing.T) {
 	for _, test := range []struct {
 		left, right string
-		want        []block
+		want        []Block
 	}{
 		{"", "", nil},
 		{"a\n", "a\n", nil},
-		{"a", "a\n", []block{{1, 1, 1, 1}}},
-		{"a\nb\nc\n", "x\na\nb\nc\nd\n", []block{{1, 1, 0, 1}, {4, 5, 0, 1}}},
-		{"a\nb\nc\nd\n", "a\nc\ne\n", []block{{2, 2, 1, 0}, {4, 3, 1, 1}}},
-		{"", "\n", []block{{1, 1, 0, 1}}},
+		{"a", "a\n", []Block{{1, 1, 1, 1}}},
+		{"a\nb\nc\n", "x\na\nb\nc\nd\n", []Block{{1, 1, 0, 1}, {4, 5, 0, 1}}},
+		{"a\nb\nc\nd\n", "a\nc\ne\n", []Block{{2, 2, 1, 0}, {4, 3, 1, 1}}},
+		{"", "\n", []Block{{1, 1, 0, 1}}},
 	} {
 		verifyDiff(t, test.left, test.right)
-		if got := blocks(test.left, test.right); !slices.Equal(got, test.want) {
+		if got := Blocks(test.left, test.right); !slices.Equal(got, test.want) {
 			t.Fatalf("%q -> %q: %+v", test.left, test.right, got)
 		}
 	}

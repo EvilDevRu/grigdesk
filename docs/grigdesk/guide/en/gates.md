@@ -41,6 +41,27 @@ For new failure formats, the log shows the executor's last diagnostic message.
 Missing reasons explicitly say so and show an exit code; unavailable logs are marked separately.
 A diagnostic message does not mean completed work will automatically repeat.
 
+## Confirming a decision in the Qt client
+
+In **Pipeline**, open a task under **Awaiting you**. Read the current stage document,
+choose **Accept** or **Reject**, then check the task number and stage in the confirmation
+dialog. You can describe what to revise when rejecting. If the scouting stage asks
+questions, select **Answer**. The form keeps the numbering of individual answers.
+
+For a stopped task, open **Arbiter** when available. Viewing the stop does not start
+analysis. Select **Start analysis** or read an existing proposal. You can discuss it with
+the arbiter, select an answer or ask a question. Applying a decision requires a separate
+confirmation. Check the target stage and the steps that will reset. **My instruction**
+is available for agents. A command can be retried with its original parameters.
+
+To return manually, choose a previous stage and select **Return here** when available.
+Past discussions are read-only.
+
+If the stage changes during confirmation, copy any text you need, close the dialog and
+review the new result. If the decision was saved but the run failed to restart, select
+**Resume**. If the connection drops, refresh the task and check whether it recorded your
+decision before trying again.
+
 ## Decisions through an agent
 
 An agent runs `pipeline gate` and `pipeline arbiter-apply` only on the person's explicit instruction.

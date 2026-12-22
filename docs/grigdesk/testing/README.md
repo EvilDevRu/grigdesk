@@ -24,6 +24,15 @@ HTTP, TLS, сигналы и синтетический синтез через 
 Проверки геометрии ждут раскладки при запуске offscreen. Снимки включаются отдельно
 переменной `GRIGDESK_QT_SNAPSHOTS`.
 
+Тесты Go (`*_linux_test.go`) в `client/core/modules/pipeline` проверяют очередь, документы,
+смену попытки и запросы решений на изолированном HTTP-сервере из `internal/testserver`.
+`tests/qt/tst_pipeline.qml` входит в цель CTest `state` (`qmltestrunner`) и проверяет состояние
+страницы, очередь, объединение событий SSE и разрыв связи. Сценарии `pipelineViews`
+и `pipelineDecisions` в `qt_smoke` используют данные демо. `pipelineRefresh` получает
+HTTP-ответы и событие SSE из `ConnectionFixture`. Без изолированного окружения CTest
+с `GRIGDESK_QT_TEST_ROOT` этот сценарий пропускается (`QSKIP`). Границы проверки описаны
+в разделе [конвейер в клиенте Qt](../pipeline/qt-client.md#границы-проверки).
+
 В `tst_sandboxes.qml` проверяются состояния стендов, события и обработка ошибочных ответов.
 В `qt_smoke` сценарий `sandboxNavigation` проверяет поиск, карточки и узкое окно,
 `sandboxLifecycle` проверяет фоновый подъём и подтверждение удаления.

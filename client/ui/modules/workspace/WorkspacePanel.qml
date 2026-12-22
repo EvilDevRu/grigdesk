@@ -6,7 +6,7 @@ PanelList {
     id: workspace
     readonly property var catalog: host.context.catalog
     readonly property bool remote: ["inbox", "docker", "shelf", "routes"].includes(page)
-    readonly property bool fromCatalog: ["pipeline", "projects"].includes(page)
+    readonly property bool fromCatalog: page === "projects"
     readonly property bool fromChat: page === "terminal"
     readonly property bool card: !remote && !fromCatalog && !fromChat
 
@@ -67,8 +67,6 @@ PanelList {
     onInvoke: row => {
         if (row.command === "projectChats") {
             host.events.projectChats(row.project)
-        } else if (row.command === "quickChat") {
-            host.events.compose(row)
         }
     }
 
@@ -85,18 +83,6 @@ PanelList {
                 projectIcon: p.icon,
                 symbol: "chat",
                 command: "projectChats"
-            }))
-        }
-        if (page === "pipeline") {
-            return catalog.tasks.map(t => ({
-                title: t.title || "#" + t.id,
-                task: t.id,
-                detail:["#" + t.id, t.profile, t.route, t.running ? labels.working : ""]
-                    .filter(Boolean).join(" · "),
-                project:catalog.project(t.profile)?.id || "",
-                disabled: host.context.writing,
-                symbol: "plus",
-                command: "quickChat"
             }))
         }
         if (fromChat) {
