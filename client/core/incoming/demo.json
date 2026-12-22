@@ -7,6 +7,14 @@
       "participation": "active",
       "activationVersion": 1,
       "readOnly": false
+    },
+    {
+      "id": "github",
+      "plugin": "enabled",
+      "connection": "connected",
+      "participation": "active",
+      "activationVersion": 1,
+      "readOnly": false
     }
   ],
   "errors": [],
@@ -61,6 +69,227 @@
           },
           "text": "В корзине зелёный. Проверила в Chrome и Safari — проблема только в карточке товара.",
           "decision": null,
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "ref": "demo_filters",
+      "revision": "v1_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "project": "mayak-web",
+      "channel": {
+        "id": "github",
+        "label": "GitHub"
+      },
+      "status": "new",
+      "title": "Фильтр сбрасывается при возврате в каталог",
+      "source": {
+        "title": "shop/web #318",
+        "url": "https://github.com/shop/web/issues/318"
+      },
+      "messages": [
+        {
+          "messageRef": "m_filter",
+          "occurredAt": 1797837720,
+          "author": {
+            "name": "mira"
+          },
+          "text": "При возврате из карточки товара в списке снова все размеры.",
+          "decision": null,
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "ref": "demo_push",
+      "revision": "v1_ccccccccccccccccccccccccccccccccccccccccccc",
+      "project": "north-app",
+      "channel": {
+        "id": "telegram",
+        "label": "Telegram"
+      },
+      "status": "new",
+      "title": "На Android дважды приходит уведомление",
+      "source": {
+        "title": "Север · Приложение"
+      },
+      "messages": [
+        {
+          "messageRef": "m_push",
+          "occurredAt": 1797835500,
+          "author": {
+            "name": "Никита Панов"
+          },
+          "text": "После подтверждения заказа пришли два одинаковых уведомления.",
+          "decision": null,
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "ref": "demo_payment",
+      "revision": "v1_ddddddddddddddddddddddddddddddddddddddddddd",
+      "project": "mayak-web",
+      "channel": {
+        "id": "telegram",
+        "label": "Telegram"
+      },
+      "status": "mixed",
+      "title": "Проверить оплату по QR-коду",
+      "source": {
+        "title": "Оплата"
+      },
+      "messages": [
+        {
+          "messageRef": "m_qr",
+          "occurredAt": 1797834240,
+          "author": {
+            "name": "Елизавета Ким"
+          },
+          "text": "После сканирования кода оплата зависает.",
+          "decision": {
+            "decisionId": "choice_5146",
+            "version": 1,
+            "status": "task",
+            "taskId": "5146"
+          },
+          "attachments": []
+        },
+        {
+          "messageRef": "m_version",
+          "occurredAt": 1797834300,
+          "author": {
+            "name": "Елизавета Ким"
+          },
+          "text": "Уточню версию приложения.",
+          "decision": {
+            "decisionId": "choice_skip",
+            "version": 1,
+            "status": "skipped"
+          },
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "ref": "demo_delivery",
+      "revision": "v1_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "project": "mayak-web",
+      "channel": {
+        "id": "telegram",
+        "label": "Telegram"
+      },
+      "status": "mixed",
+      "title": "Нет даты доставки",
+      "source": {
+        "title": "Доставка"
+      },
+      "messages": [
+        {
+          "messageRef": "m_date",
+          "occurredAt": 1797829380,
+          "author": {
+            "name": "Ирина"
+          },
+          "text": "В карточке товара нет даты доставки.",
+          "decision": null,
+          "attachments": []
+        },
+        {
+          "messageRef": "m_cart",
+          "occurredAt": 1797829440,
+          "author": {
+            "name": "Ирина"
+          },
+          "text": "В корзине тоже.",
+          "decision": {
+            "decisionId": "choice_5150",
+            "version": 1,
+            "status": "task",
+            "taskId": "5150"
+          },
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "ref": "demo_csv",
+      "revision": "v1_fffffffffffffffffffffffffffffffffffffffffff",
+      "project": "mayak-erp",
+      "channel": {
+        "id": "telegram",
+        "label": "Telegram"
+      },
+      "status": "mixed",
+      "title": "В выгрузке пропадает артикул",
+      "source": {
+        "title": "Склад и логистика"
+      },
+      "messages": [
+        {
+          "messageRef": "m_export",
+          "occurredAt": 1797827280,
+          "author": {
+            "name": "Сергей Климов"
+          },
+          "text": "В выгрузке CSV пустая колонка «Артикул».",
+          "decision": null,
+          "attachments": []
+        },
+        {
+          "messageRef": "m_sent",
+          "occurredAt": 1797827340,
+          "author": {
+            "name": "Сергей Климов"
+          },
+          "text": "Файл уже отправил в поддержку.",
+          "decision": {
+            "decisionId": "choice_skip",
+            "version": 1,
+            "status": "skipped"
+          },
+          "attachments": []
+        },
+        {
+          "messageRef": "m_color",
+          "occurredAt": 1797827400,
+          "author": {
+            "name": "Мария"
+          },
+          "text": "Это касается только товаров с вариантами цвета.",
+          "decision": null,
+          "attachments": []
+        }
+      ]
+    },
+    {
+      "ref": "demo_layout",
+      "revision": "v1_ggggggggggggggggggggggggggggggggggggggggggg",
+      "project": "mayak-web",
+      "channel": {
+        "id": "github",
+        "label": "GitHub"
+      },
+      "status": "task",
+      "title": "Выровнять отступы в карточке товара",
+      "source": {
+        "title": "shop/web #314",
+        "url": "https://github.com/shop/web/issues/314"
+      },
+      "messages": [
+        {
+          "messageRef": "m_layout",
+          "occurredAt": 1797825120,
+          "author": {
+            "name": "elizaveta"
+          },
+          "text": "На узком экране у цены слишком большой отступ.",
+          "decision": {
+            "decisionId": "choice_5144",
+            "version": 1,
+            "status": "task",
+            "taskId": "5144"
+          },
           "attachments": []
         }
       ]

@@ -1,271 +1,189 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Controls.Basic
+import QtQuick.Layouts
 import "../../components"
+import "../../services"
 import "../../theme"
 
-Sheet {
-    id: popup
-    required property var reader
-    required property var writer
-    required property var labels
-    property var target: null
-    property var card: null
-    property var selection: []
-    property string failure: ""
-    property string receipt: ""
-    property string notice: ""
-    property bool loading: false
-    property bool readOnly: true
-    readonly property bool blocked: loading || readOnly || !writer.available || writer.running
-        || failure === "inboxUncertain" || failure === "inboxChanged"
-    signal confirm(string title, string hint, var callback)
+ColumnLayout {
+    id: view
+    required property InboxState controller
+    readonly property var labels: controller.labels
+    readonly property var card: controller.card
+    readonly property bool compact: width < Skin.limits.panel
+    readonly property bool shortView: height < Skin.limits.shortSheet
+    readonly property int inset: compact ? Skin.space.panel : Skin.space.section
+    readonly property string url: Format.incomingLink(card)
+    readonly property bool showCard: !!controller.target && (controller.single || !controller.query
+        || controller.matches.some(row => row.ref === controller.target.ref))
+    readonly property bool finished: !!card && !controller.pending.length
+    readonly property string warning: controller.failure || controller.notice
 
-    targetWidth: Skin.sizes.telegramBubble + Skin.sizes.taskStatus
-    targetHeight: Skin.sizes.telegramBubble + Skin.sizes.taskStatus
+    spacing: 0
 
-    // У каждого открытия свой результат. Пояснение к вложениям и отметки
-    // из предыдущего обращения переносить на соседнюю карточку нельзя.
-    function show(item) {
-        target = item
-        failure = ""
-        receipt = ""
-        notice = ""
-        note.clear()
-        open()
-        read()
-    }
-
-    // Пока проверяется свежая ревизия, прежнюю карточку не показываем.
-    // Сброс очереди защищает от ответа после повторного открытия.
-    function read() {
-        loading = true
-        readOnly = true
-        card = null
-        selection = []
-        reader.reset()
-        reader.fetch(Object.assign({
-            module: "inbox",
-            kind: "detail"
-        }, target))
-    }
-
-    function toggle(id) {
-        selection = selection.includes(id) ? selection.filter(ref => ref !== id) : selection.concat([id])
-    }
-
-    // Вопрос и запрос относятся к одному снимку. Для возврата к разбору
-    // передаём конкретную версию решения и только выбранное сообщение.
-    function ask(kind, entry = null) {
-        const query = {
-            module: "inbox",
-            kind,
-            revision: card.revision,
-            ref: card.ref,
-            messageRefs: entry ? [entry.messageRef] : selection.slice()
+    RowLayout {
+        visible: view.showCard
+        Layout.fillWidth: true
+        Layout.leftMargin: view.controller.single ? Skin.space.xs : view.inset
+        Layout.rightMargin: view.inset
+        Layout.topMargin: view.shortView ? Skin.space.xs : Skin.space.xl
+        Layout.bottomMargin: Layout.topMargin
+        spacing: Skin.space.itemInset
+        DeskButton {
+            objectName: "inbox-close"
+            visible: view.controller.single
+            symbol: "back"
+            flatStyle: true
+            description: view.labels.panelBack
+            onClicked: view.controller.back()
         }
-        let title = labels.inboxDismiss
-        let hint = labels.inboxDismissHint
-        if (kind === "reset") {
-            if (entry?.decision?.status !== "skipped") {
-                return
-            }
-            title = labels.inboxReset
-            hint = labels.inboxResetHint
-            query.decisionId = entry.decision.decisionId
-            query.decisionVersion = entry.decision.version
-        } else if (kind === "task") {
-            title = labels.inboxTask
-            hint = labels.inboxTaskHint
-            query.note = note.text.trim()
-        }
-        confirm(title, hint, () => {
-            failure = ""
-            receipt = ""
-            notice = ""
-            if (!writer.submit(query)) {
-                failure = "offline"
-            }
-        })
-    }
-
-    // Номер принятой задачи остаётся виден при сбое уведомления.
-    // Новую ревизию и состав оставшихся сообщений доверяем только серверу.
-    function complete(result) {
-        if (result.error) {
-            failure = result.error
-            return
-        }
-        receipt = result.taskId ? labels.inboxTaskDone.replace("{id}", result.taskId)
-            : labels.inboxDecisionDone
-        notice = result.notice || ""
-        note.clear()
-        read()
-    }
-
-    onClosed: {
-        reader.reset()
-        card = null
-        selection = []
-        note.clear()
-    }
-    Connections {
-        target: popup.reader
-        function onReceived(reply) {
-            if (popup.visible && popup.loading) {
-                popup.loading = false
-                popup.failure = reply.error || ""
-                popup.card = reply.item || null
-                popup.readOnly = !!reply.readOnly
-                popup.selection = (popup.card?.messages || [])
-                    .filter(row => !row.decision).map(row => row.messageRef)
-            }
-        }
-    }
-
-    contentItem: ColumnLayout {
-        spacing: Skin.space.md
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true
-            ColumnLayout {
+            Layout.minimumWidth: 0
+            spacing: Skin.space.sm
+            Caption {
+                objectName: "inbox-title"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                Caption {
-                    Layout.fillWidth: true
-                    font.pixelSize: Skin.text.panelTitle
-                    font.weight: Skin.text.strong
-                    text: popup.card?.title || popup.labels.inbox
+                font.pixelSize: view.compact ? Skin.text.compactTitle : Skin.text.pageTitle
+                font.weight: Skin.text.strong
+                wrapMode: Text.Wrap
+                maximumLineCount: view.shortView ? 1 : 2
+                text: view.card?.title || view.card?.source?.title || view.labels.inbox
+            }
+            RowLayout {
+                visible: !!view.card && !view.shortView
+                Layout.fillWidth: true
+                spacing: Skin.space.md
+                InboxMark {
+                    channel: view.card?.channel?.id || ""
                 }
                 Caption {
                     Layout.fillWidth: true
-                    visible: !!popup.card
-                    text: [popup.card?.channel.label, popup.card?.source.title, popup.card?.project]
-                        .filter(Boolean).join(" · ")
+                    Layout.minimumWidth: 0
+                    text: [view.card?.channel?.label, view.card?.source?.title,
+                        view.controller.projectTitle(view.card?.project)]
+                        .filter(Boolean).join("  ·  ")
                     color: Skin.colors.muted
+                    font.pixelSize: view.compact ? Skin.text.caption : Skin.text.body
                 }
             }
-            DeskButton {
-                objectName: "inbox-close"
-                symbol: "close"
-                description: popup.labels.close
-                flatStyle: true
-                onClicked: popup.close()
-            }
         }
-        Separator {
-            Layout.fillWidth: true
+        DeskButton {
+            objectName: "inbox-source"
+            visible: !!view.url
+            enabled: view.controller.desk.localMode
+            flatStyle: true
+            symbol: "external"
+            description: view.card?.channel?.id === "github"
+                ? view.labels.inboxGitHub : view.labels.tgExternal
+            text: view.compact ? "" : description
+            onClicked: view.controller.sourceReader.openWebLink(view.url)
+        }
+        DeskButton {
+            objectName: "inbox-reload"
+            visible: view.controller.single && !!view.warning
+            enabled: !view.controller.loading && !view.controller.writer.running
+            symbol: "refresh"
+            flatStyle: true
+            description: view.labels.reload
+            onClicked: view.controller.reload()
+        }
+    }
+    Separator {
+        visible: view.showCard
+        Layout.fillWidth: true
+    }
+    RowLayout {
+        objectName: "inbox-analyzing"
+        visible: view.showCard && view.controller.analyzing
+        Layout.fillWidth: true
+        Layout.topMargin: Skin.space.md
+        Layout.leftMargin: view.inset
+        Layout.rightMargin: view.inset
+        spacing: Skin.space.md
+
+        BusyIndicator {
+            running: visible
+            Layout.preferredWidth: Skin.sizes.iconTitle
+            Layout.preferredHeight: Skin.sizes.iconTitle
         }
         Caption {
-            objectName: "inbox-receipt"
-            visible: !!popup.receipt
             Layout.fillWidth: true
-            text: popup.receipt
-            color: Skin.colors.ok
-        }
-        Caption {
-            visible: !!popup.notice || !!popup.failure
-            Layout.fillWidth: true
-            text: popup.labels[popup.notice || popup.failure] || popup.labels.invalid
-            color: Skin.colors.warn
+            Layout.minimumWidth: 0
+            text: view.labels.inboxAnalyzing
+            color: Skin.colors.soft
             wrapMode: Text.Wrap
-            elide: Text.ElideNone
         }
-        ListView {
-            id: list
-            objectName: "inbox-messages"
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            model: popup.card?.messages || []
-            spacing: Skin.space.xl
-            clip: true
-            ScrollBar.vertical: ScrollBar {}
-            StateMessage {
-                visible: popup.loading
-                anchors.centerIn: parent
-                busy: true
-                labels: popup.labels
-            }
-            delegate: ColumnLayout {
-                id: row
-                required property var modelData
-                required property int index
-                width: list.width - Skin.space.md
-                spacing: Skin.space.xs
-                IncomingMessage {
-                    Layout.fillWidth: true
-                    entry: row.modelData
-                    labels: popup.labels
-                    authorIndex: list.model.findIndex(
-                        other => other.author.name === row.modelData.author.name)
-                }
-                RowLayout {
-                    Layout.fillWidth: true
-                    visible: !!row.modelData.decision?.taskUrl
-                        || (!popup.readOnly && row.modelData.decision?.status !== "task")
-                    DeskButton {
-                        objectName: "inbox-check-" + row.index
-                        visible: !row.modelData.decision
-                        enabled: !popup.blocked
-                        selected: popup.selection.includes(row.modelData.messageRef)
-                        text: popup.labels.inboxSelect
-                        symbol: selected ? "check" : "plus"
-                        flatStyle: true
-                        onClicked: popup.toggle(row.modelData.messageRef)
-                    }
-                    DeskButton {
-                        visible: !!row.modelData.decision?.taskUrl
-                        symbol: "external"
-                        text: "#" + (row.modelData.decision?.taskId || "")
-                        flatStyle: true
-                        onClicked: popup.reader.openWebLink(row.modelData.decision.taskUrl)
-                    }
-                    DeskButton {
-                        objectName: "inbox-reset-" + row.index
-                        visible: !popup.readOnly && row.modelData.decision?.status === "skipped"
-                        text: popup.labels.inboxReset
-                        enabled: !popup.blocked
-                        Layout.minimumWidth: 0
-                        onClicked: popup.ask("reset", row.modelData)
-                    }
-                }
-            }
+    }
+    Caption {
+        objectName: "inbox-receipt"
+        visible: view.showCard && !!text
+        Layout.topMargin: Skin.space.md
+        Layout.leftMargin: view.inset
+        Layout.rightMargin: view.inset
+        Layout.fillWidth: true
+        text: view.controller.receipt
+        color: Skin.colors.ok
+    }
+    Caption {
+        objectName: "inbox-warning"
+        visible: view.showCard && !!view.warning
+        Layout.topMargin: Skin.space.md
+        Layout.leftMargin: view.inset
+        Layout.rightMargin: view.inset
+        Layout.fillWidth: true
+        text: view.labels[view.warning] || view.labels.invalid
+        color: Skin.colors.warn
+        wrapMode: Text.Wrap
+        elide: Text.ElideNone
+    }
+
+    Item {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.minimumHeight: 0
+
+        StateMessage {
+            visible: !view.showCard || (!view.card && !view.warning)
+            anchors.centerIn: parent
+            width: parent.width - view.inset * 2
+            labels: view.labels
+            busy: view.controller.loading
+            emptyText: view.labels.inboxPick
         }
-        Caption {
-            visible: !!popup.card && popup.readOnly
-            text: popup.labels.inboxReadonly
-            color: Skin.colors.muted
+        InboxMessages {
+            visible: view.showCard
+            anchors.fill: parent
+            anchors.leftMargin: view.inset
+            anchors.rightMargin: view.inset
+            controller: view.controller
         }
-        Search {
-            id: note
-            Layout.fillWidth: true
-            visible: !popup.readOnly && !!popup.selection.length
-            enabled: !popup.blocked
-            clearLabel: popup.labels.clear
-            searchIcon: false
-            maximumLength: 2000
-            placeholderText: popup.labels.inboxNote
-        }
-        RowLayout {
-            visible: !popup.readOnly && !!popup.card
-            Layout.fillWidth: true
-            DeskButton {
-                objectName: "inbox-dismiss"
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                enabled: !popup.blocked && !!popup.selection.length
-                text: popup.labels.inboxDismiss
-                onClicked: popup.ask("dismiss")
-            }
-            DeskButton {
-                objectName: "inbox-task"
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                primary: true
-                enabled: !popup.blocked && !!popup.selection.length
-                text: popup.writer.running ? popup.labels.inboxWorking : popup.labels.inboxTask
-                onClicked: popup.ask("task")
-            }
-        }
+    }
+    Separator {
+        visible: view.showCard && !!view.card
+        Layout.fillWidth: true
+    }
+    Caption {
+        visible: view.showCard && !!view.card && (view.controller.readOnly || view.finished)
+        Layout.fillWidth: true
+        Layout.leftMargin: view.inset
+        Layout.rightMargin: view.inset
+        Layout.topMargin: Skin.space.lg
+        Layout.bottomMargin: Skin.space.lg
+        text: view.controller.readOnly ? view.labels.inboxReadonly : view.labels.inboxReviewed
+        color: view.controller.readOnly ? Skin.colors.muted : Skin.colors.ok
+    }
+    InboxActions {
+        visible: view.showCard && !!view.card && !view.controller.readOnly && !view.finished
+        Layout.fillWidth: true
+        Layout.leftMargin: view.inset
+        Layout.rightMargin: view.inset
+        Layout.topMargin: view.shortView ? Skin.space.tiny : Skin.space.md
+        Layout.bottomMargin: view.shortView ? Skin.space.xs : view.compact ? Skin.space.lg : Skin.space.xxl
+        controller: view.controller
+        compact: view.compact
+        shortView: view.shortView
     }
 }

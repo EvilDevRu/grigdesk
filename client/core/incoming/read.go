@@ -7,6 +7,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"grigdesk.local/tools/client/core/platform/api"
@@ -70,7 +71,12 @@ type Card struct {
 type Feed struct {
 	Items    []Card    `json:"items"`
 	Channels []Channel `json:"channels"`
-	Errors   []struct {
+	Worker   *struct {
+		Judging *struct {
+			Ref string `json:"ref"`
+		} `json:"judging,omitempty"`
+	} `json:"worker,omitempty"`
+	Errors []struct {
 		Channel string `json:"channel"`
 	} `json:"errors,omitempty"`
 	Truncated bool `json:"truncated"`
@@ -126,8 +132,8 @@ func Read(ctx context.Context, port int, chat, thread int64) (*Feed, string) {
 		if failure := api.Read(ctx, port, "/api/inbox", demo, &feed); failure != "" {
 			return nil, failure
 		}
-		if port == 0 && (chat != 0 && chat != -1001951034501 || thread != 0 && thread != 124) {
-			feed.Items = []Card{}
+		if port == 0 && chat != 0 {
+			feed.demoSource(chat, thread)
 		}
 	} else {
 		filter := map[string]any{
@@ -153,8 +159,11 @@ func Read(ctx context.Context, port int, chat, thread int64) (*Feed, string) {
 	if feed.Items == nil || feed.Channels == nil {
 		return nil, "invalid"
 	}
-	if chat != 0 && (len(feed.Channels) != 1 || feed.Channel("telegram") == nil) {
-		return nil, "tgInboxUnavailable"
+	if chat != 0 {
+		feed.Worker = nil
+		if len(feed.Channels) != 1 || feed.Channel("telegram") == nil {
+			return nil, "tgInboxUnavailable"
+		}
 	}
 	for _, item := range feed.Items {
 		if !ValidRef(item.Ref) || !ValidRevision(item.Revision) || len(item.Messages) == 0 ||
@@ -168,6 +177,25 @@ func Read(ctx context.Context, port int, chat, thread int64) (*Feed, string) {
 		}
 	}
 	return &feed, ""
+}
+
+// Демо использует одни карточки для общей очереди и просмотра чата.
+// Как и сервер, отбираем их по адресу, не извлекая его из заголовка или URL.
+func (f *Feed) demoSource(chat, thread int64) {
+	sources := map[string]struct{ chat, thread int64 }{
+		"demo_mayak":    {-1001951034501, 124},
+		"demo_payment":  {-1001951034501, 162},
+		"demo_delivery": {-1001951034501, 210},
+		"demo_push":     {-1001951034503, 0},
+		"demo_csv":      {-1001951034504, 0},
+	}
+	f.Channels = slices.DeleteFunc(f.Channels, func(c Channel) bool {
+		return c.ID != "telegram"
+	})
+	f.Items = slices.DeleteFunc(f.Items, func(item Card) bool {
+		source := sources[item.Ref]
+		return source.chat != chat || thread != 0 && source.thread != thread
+	})
 }
 
 // Приём меняет только версия канала. Сохранение формы бота не инициирует

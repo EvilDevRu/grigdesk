@@ -336,21 +336,41 @@ TestCase {
         const app = window.app
         const writer = app.channelWriter
         const screen = window.screen
-
-        screen.invoke({ref: "card"})
-        const details = screen.dialog
-
-        tryCompare(details, "opened", true)
-        app.detail.received({
+        const details = screen.model
+        app.state.leave()
+        details.open({ref: "card"})
+        const page = {
+            judging: "card",
+            rows: [{
+                ref: "card",
+                title: "Тема",
+                remaining: 1,
+                total: 1,
+                channel: "telegram",
+                label: "Telegram",
+                project: "shop",
+                files: false,
+                lastAt: 1
+            }],
             item: {
                 ref: "card",
                 revision: "v1",
-                channel: {label: "Telegram"},
+                channel: {
+                    id: "telegram",
+                    label: "Telegram"
+                },
                 source: {title: "Тема"},
-                messages: []
+                messages: [{
+                    messageRef: "a",
+                    text: "Запрос",
+                    occurredAt: 1
+                }]
             }
-        })
+        }
+        app.section.received(page)
         verify(!details.blocked)
+        verify(!screen.dialog)
+        verify(findChild(screen, "inbox-analyzing").visible)
 
         verify(writer.submit({
             module: "inbox",
@@ -359,10 +379,15 @@ TestCase {
         }))
         app.localMode = false
         compare(details.failure, "inboxUncertain")
-        verify(details.contentItem.children.some(child => child.visible && child.text === "inboxUncertain"))
+        verify(!findChild(screen, "inbox-analyzing").visible)
+        const warning = findChild(screen, "inbox-warning")
+        verify(warning.visible)
+        compare(warning.text, "inboxUncertain")
 
         app.localMode = true
+        app.section.received(page)
         verify(details.blocked)
+        verify(!findChild(screen, "inbox-task").enabled)
         verify(!writer.running)
         compare(app.calls.sent.length, 1)
     }

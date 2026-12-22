@@ -1,6 +1,5 @@
 import QtQuick
-import "../../components"
-import "../../theme"
+import "../theme"
 
 Rectangle {
     id: mark

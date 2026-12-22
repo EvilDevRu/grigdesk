@@ -529,12 +529,20 @@ private slots:
         click("tg-open-inbox");
         QTRY_VERIFY(item("inbox-messages"));
         QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 2);
+        QTRY_VERIFY(item("inbox-check-1") && item("inbox-check-1")->isEnabled());
+        QVERIFY(!window->property("dialogOpen").toBool());
+        QVERIFY(item("section-list")->isVisible());
+        click("inbox-all");
+        QVERIFY(!item("inbox-dismiss")->isEnabled() && !item("inbox-task")->isEnabled());
+        click("inbox-all");
         click("inbox-check-1");
         QTRY_VERIFY(!item("inbox-check-1")->property("selected").toBool());
+        snapshot("inbox-select");
         click("inbox-dismiss");
         click("confirm-accept");
         QTRY_VERIFY(item("inbox-check-0") && !item("inbox-check-0")->isVisible());
         QTRY_VERIFY(item("inbox-check-1") && item("inbox-check-1")->isVisible());
+        QTRY_COMPARE(item("inbox-count-0")->property("text").toString(), "Осталось 1 из 2");
         snapshot("telegram-reviewed");
         click("inbox-reset-0");
         click("confirm-accept");
@@ -542,13 +550,42 @@ private slots:
         click("inbox-check-0");
         QTRY_VERIFY(!item("inbox-check-0")->property("selected").toBool());
         click("inbox-task");
+        click("confirm-cancel");
+        QVERIFY(!item("inbox-check-0")->property("selected").toBool());
+        click("inbox-task");
         click("confirm-accept");
         QTRY_COMPARE(item("inbox-receipt")->property("text").toString(), "Создана задача №5150");
         QTRY_VERIFY(item("inbox-check-0") && item("inbox-check-0")->isVisible());
         QVERIFY(!item("inbox-check-1")->isVisible());
         QVERIFY(!item("inbox-reset-1")->isVisible());
         snapshot("telegram-task");
+        click("inbox-dismiss");
+        click("confirm-accept");
+        QTRY_VERIFY(item("inbox-history")->property("selected").toBool());
+        QTRY_VERIFY(item("inbox-reset-0") && item("inbox-reset-0")->isVisible());
+        QVERIFY(!item("inbox-task")->isVisible());
+        snapshot("inbox-mixed-history");
+        click("inbox-reset-0");
+        click("confirm-accept");
+        QTRY_VERIFY(item("inbox-review")->property("selected").toBool());
+        QTRY_VERIFY(item("inbox-check-0") && item("inbox-check-0")->isEnabled());
+        QVERIFY(!item("inbox-check-1")->isVisible());
+        window->resize(390, 844);
+        QTRY_VERIFY(item("inbox-close")->isVisible());
+        QVERIFY(!item("section-list")->isVisible());
+        snapshot("inbox-phone-task");
         click("inbox-close");
+        QTRY_VERIFY(item("section-list")->isVisible());
+        window->resize(320, 570);
+        click("section-row-0");
+        QTRY_VERIFY(item("inbox-task")->isEnabled());
+        QVERIFY(item("inbox-dismiss")->isVisible());
+        snapshot("inbox-compact");
+        click("inbox-task");
+        click("confirm-cancel");
+        click("inbox-close");
+        window->resize(1380, 1000);
+        QTRY_VERIFY(item("rail-tools")->isVisible());
         click("rail-tools");
         click("entry-telegram");
         QTRY_VERIFY(item("tg-messages"));
@@ -661,6 +698,111 @@ private slots:
         QTRY_VERIFY(item("inbox-messages"));
         QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 3);
         snapshot("telegram-inbox");
+    }
+
+    /**
+     * Демо использует настоящую проекцию очереди. У каждого примера есть
+     * карточка, а действия записи остаются закрыты на обеих ширинах окна.
+     */
+    void inbox() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-inbox");
+        QTRY_VERIFY(item("inbox-page"));
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 5);
+        QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 3);
+        QVERIFY(!item("inbox-task")->isVisible());
+        snapshot("inbox");
+
+        item("section-search")->setProperty("text", "github");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        click("section-row-0");
+        QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 1);
+        QVERIFY(item("inbox-title")->property("text").toString().contains("Фильтр"));
+        QVERIFY(item("inbox-source")->isVisible() && !item("inbox-source")->isEnabled());
+        snapshot("inbox-github");
+        click("inbox-history");
+        QTRY_VERIFY(item("inbox-title")->property("text").toString().contains("отступы"));
+        QCOMPARE(item("inbox-messages")->property("count").toInt(), 1);
+        item("section-search")->setProperty("text", "");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 2);
+        click("section-row-0");
+        QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 2);
+        QVERIFY(!item("inbox-reset-1")->isVisible());
+        snapshot("inbox-history");
+
+        window->resize(390, 844);
+        QTRY_VERIFY(item("inbox-close")->isVisible());
+        click("inbox-close");
+        click("inbox-review");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 5);
+        snapshot("inbox-phone-list");
+        click("section-row-0");
+        QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 3);
+        QVERIFY(!item("section-list")->isVisible());
+        snapshot("inbox-phone");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(item("section-list")->isVisible());
+    }
+
+    /**
+     * Проверяем независимость строк поиска и выбор обращения после выгрузки
+     * раздела. Узкое окно должно сохранить доступ к заголовку и возврату.
+     */
+    void inboxMemory() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "en", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1240, 800);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("settings");
+        click("theme-1");
+        click("applySettings");
+        QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
+        click("rail-inbox");
+        QTRY_VERIFY(item("inbox-title") && item("inbox-title")->isVisible());
+        item("section-search")->setProperty("text", "mayak-erp");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 1);
+        click("section-row-0");
+        QTRY_VERIFY(item("inbox-title")->property("text").toString().contains("артикул"));
+        click("rail-board");
+        QTRY_VERIFY(!item("inbox-page"));
+        click("rail-inbox");
+        QTRY_VERIFY(item("inbox-title") && item("inbox-title")->isVisible());
+        QTRY_COMPARE(item("section-search")->property("text").toString(), "mayak-erp");
+        QTRY_VERIFY(item("inbox-title")->property("text").toString().contains("артикул"));
+        item("section-search")->setProperty("text", "");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 5);
+        snapshot("inbox-en");
+
+        window->resize(320, 570);
+        QTRY_VERIFY(item("inbox-close")->isVisible());
+        click("inbox-close");
+        QTRY_VERIFY(item("inbox-review")->isVisible());
+        snapshot("inbox-mini");
+        window->resize(930, 650);
+        QTRY_VERIFY(item("inbox-title")->isVisible());
+        QTRY_COMPARE(item("inbox-messages")->property("count").toInt(), 3);
+
+        window->resize(1260, 840);
+        click("settings");
+        settingsTab(1);
+        choose("pref-scale", Qt::Key_End);
+        click("applySettings");
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
+        QTRY_VERIFY(item("section-list")->isVisible() && item("inbox-title")->isVisible());
+        snapshot("inbox-scale");
+        window->resize(1200, 840);
+        QTRY_VERIFY(item("inbox-close")->isVisible());
+        QVERIFY(!item("section-list")->isVisible());
+        QCOMPARE(item("inbox-messages")->property("count").toInt(), 3);
     }
 
     /**

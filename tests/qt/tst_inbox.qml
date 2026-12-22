@@ -1,0 +1,365 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtTest
+import "../../client/ui/modules/inbox"
+import "../../client/ui/services"
+import "../../client/ui/state" as State
+
+TestCase {
+    id: test
+    name: "Inbox"
+    readonly property var labels: new Proxy({}, {get: (obj, key) => String(key)})
+
+    component Reader: QtObject {
+        property var sent: []
+        property int resets: 0
+        signal received(var reply)
+
+        function fetch(request) {
+            sent = sent.concat([request])
+        }
+
+        function reset() {
+            resets++
+        }
+    }
+
+    Component {
+        id: fixture
+        QtObject {
+            id: app
+            signal leaving()
+            property bool single: false
+            property bool online: true
+            readonly property bool localMode: online
+            property var initial: ({})
+            readonly property var memory: Object.assign({}, initial)
+            property var dialog: null
+            readonly property var catalog: ({
+                project: id => id === "shop" ? {title: "Магазин"} : null
+            })
+            property var nav: ({
+                labels: test.labels,
+                desk: app
+            })
+            property Reader reader: Reader {}
+            property Reader source: Reader {}
+            property Reader watch: Reader {}
+            property Reader writes: Reader {}
+            property var readers: ({
+                inboxDetail: source,
+                inboxWatch: watch
+            })
+            property State.Operations jobs: State.Operations {}
+            property State.ChannelWriter channelWriter: State.ChannelWriter {
+                registry: app.jobs
+                reader: app.writes
+                available: app.online
+            }
+            property InboxState model: InboxState {
+                host: app
+                memory: app.memory
+                single: app.single
+                onConfirm: (title, hint, callback) => app.dialog = callback
+                onCancelConfirmation: app.dialog = null
+            }
+        }
+    }
+
+    Component {
+        id: conversation
+        Window {
+            id: window
+            readonly property var app: fixture.createObject(window)
+            property alias list: thread
+            width: 520
+            height: 240
+            visible: true
+
+            InboxMessages {
+                id: thread
+                controller: window.app.model
+                anchors.fill: parent
+            }
+        }
+    }
+
+    // Снимки заданы вручную. Очерёдность ответов списка, темы и решения
+    // не должна зависеть от того, какой из сетевых запросов оказался быстрее.
+    function start(options = {}) {
+        failOnWarning(/.*/)
+        const app = createTemporaryObject(fixture, test, options)
+        verify(app)
+        tryVerify(() => app.reader.sent.length > 0)
+        return app
+    }
+
+    function row(ref, remaining = 2) {
+        return {
+            ref,
+            source: "Каталог",
+            channel: "telegram",
+            label: "Telegram",
+            project: "shop",
+            title: "Товар",
+            total: 2,
+            remaining
+        }
+    }
+
+    // Вторая строка остаётся независимой при любом решении первой.
+    // Последовательность двух решений покрывает всю карточку со статусом mixed.
+    function page(ref, first = null, second = null) {
+        return {
+            rows: [row(ref, Number(!first) + Number(!second))],
+            item: {
+                ref,
+                revision: "v1",
+                messages: [
+                    {
+                        messageRef: "a",
+                        decision: first
+                    },
+                    {
+                        messageRef: "b",
+                        decision: second
+                    }
+                ]
+            }
+        }
+    }
+
+    // Одинаковое название в общем списке не подменяет адрес темы.
+    // После ошибки источника запрещён автоматический переход к соседу.
+    function test_outsideFirstPage() {
+        const target = {
+            ref: "exact",
+            chatId: -42,
+            threadId: 7
+        }
+        const initial = {
+            target,
+            search: "старый поиск",
+            history: true
+        }
+        const app = start({initial})
+        const model = app.model
+        compare(model.search, "")
+        compare(app.memory.target, null)
+        compare(app.source.sent[0].chatId, -42)
+        compare(app.source.sent[0].threadId, 7)
+        compare(app.reader.sent[0].ref, "")
+        verify(!app.reader.sent[0].preview)
+
+        app.reader.received({
+            rows: [row("other")],
+            judging: "exact",
+            truncated: true
+        })
+        verify(model.truncated)
+        verify(!model.card)
+        app.source.received(page("exact"))
+        compare(model.card.ref, "exact")
+        verify(model.analyzing)
+        compare(model.queue.length, 2)
+        compare(model.matches[0].ref, "exact")
+
+        model.reload()
+        app.source.received(page("exact"))
+        app.reader.received({
+            rows: [row("exact"), row("other")],
+            judging: "other",
+            partial: true
+        })
+        compare(model.queue.length, 2)
+        verify(!model.analyzing)
+        verify(model.partial)
+        model.reload()
+        app.reader.received({rows: [row("other")]})
+        app.source.received({error: "inboxChanged"})
+        compare(model.target.ref, "exact")
+        compare(model.failure, "inboxChanged")
+        verify(!model.card && model.blocked)
+        compare(model.queue.length, 1)
+    }
+
+    // Обновление переданного сервером списка не расширяет выбор оператора.
+    // Позднее событие после ухода не открывает новое чтение или подписку.
+    function test_realtimeSelection() {
+        const app = start()
+        const model = app.model
+        verify(app.reader.sent[0].preview)
+        app.reader.received(page("one"))
+        compare(model.selection.join(), "a,b")
+        model.toggle("b")
+        model.note = "Пояснение"
+        app.watch.received({changed: true})
+        tryVerify(() => app.reader.sent.length === 2, 2400)
+        compare(app.reader.sent[1].ref, "one")
+        const fresh = page("one")
+        fresh.item.messages.push({messageRef: "c"})
+        fresh.rows[0].remaining++
+        fresh.rows[0].total++
+        app.reader.received(fresh)
+        compare(model.selection.join(), "a")
+        compare(model.note, "Пояснение")
+        model.open(row("other"))
+        compare(model.note, "")
+        compare(model.selection.length, 0)
+        app.reader.received(page("other"))
+        compare(model.selection.join(), "a,b")
+
+        model.search = "магазин"
+        compare(model.matches.length, 1)
+        model.search = "SHOP"
+        compare(model.matches.length, 1)
+        model.search = "ТоваР"
+        compare(model.matches.length, 1)
+        app.leaving()
+        compare(app.memory.search, "ТоваР")
+        verify(app.watch.resets > 0)
+        const watches = app.watch.sent.length
+        app.watch.received({changed: true})
+        compare(app.watch.sent.length, watches)
+        verify(!model.refreshDue)
+    }
+
+    // После ошибки чтения повторный запрос сохраняет даже пустой выбор.
+    // Новые сообщения не становятся частью подготовленной задачи сами собой.
+    function test_interruptedRefresh() {
+        const app = start()
+        const model = app.model
+        app.reader.received(page("one"))
+        model.toggle("a")
+        model.toggle("b")
+        model.note = "Скриншот"
+        model.reload()
+        app.reader.received({error: "offline"})
+        verify(!model.card && model.blocked)
+        model.reload()
+        app.reader.received(page("one"))
+        compare(model.selection.length, 0)
+        compare(model.note, "Скриншот")
+        model.ask("task")
+        verify(!app.dialog)
+        model.toggle("b")
+        model.ask("task")
+        verify(!!app.dialog)
+        model.reload()
+        const changed = page("one")
+        changed.item.revision = "v2"
+        app.reader.received(changed)
+        app.dialog()
+        compare(app.writes.sent.length, 0)
+    }
+
+    // Длинная переписка не должна уходить в начало при пересъёмке очереди.
+    // При смене карточки позиция из предыдущей переписки не переносится.
+    function test_threadPosition() {
+        failOnWarning(/.*/)
+        const window = createTemporaryObject(conversation, test)
+        verify(window)
+        const app = window.app
+        const thread = window.list
+        tryVerify(() => app.reader.sent.length > 0 && thread.height > 0)
+        const reply = page("one")
+        reply.item.messages = Array.from({length: 24}, (_, index) => ({
+            messageRef: "m" + index,
+            text: "Сообщение " + index,
+            occurredAt: 1
+        }))
+        app.reader.received(reply)
+        tryCompare(thread, "count", 24)
+        tryVerify(() => thread.contentHeight > thread.height * 3)
+        thread.forceLayout()
+        thread.positionViewAtIndex(6, ListView.Beginning)
+        const offset = thread.contentY - thread.originY
+        verify(offset > 0)
+
+        app.model.reload()
+        app.reader.received(JSON.parse(JSON.stringify(reply)))
+        tryVerify(() => Math.abs(thread.contentY - thread.originY - offset) < 1)
+        app.model.open(row("other"))
+        reply.item.ref = "other"
+        app.reader.received(reply)
+        tryCompare(thread, "count", 24)
+        tryVerify(() => thread.atYBeginning)
+    }
+
+    // Сохранённое решение по первой части и пропуск второй завершают
+    // обращение. Восстановление относится к одной версии пропуска.
+    function test_mixedHistory() {
+        const app = start()
+        const model = app.model
+        const task = {
+            status: "task",
+            taskId: "8"
+        }
+        const skip = {
+            status: "skipped",
+            decisionId: "skip",
+            version: 3
+        }
+        app.reader.received(page("one", task))
+        compare(model.selection.join(), "b")
+        model.ask("dismiss")
+        verify(!app.channelWriter.running)
+        app.dialog()
+        app.dialog = null
+        compare(app.writes.sent[0].messageRefs.join(), "b")
+        app.writes.received({})
+        app.reader.received(page("one", task, skip))
+        verify(model.history)
+        compare(model.queue.length, 0)
+        compare(model.past.length, 1)
+        model.ask("reset", model.card.messages[0])
+        verify(!app.dialog)
+        model.ask("reset", model.card.messages[1])
+        app.dialog()
+        const request = app.writes.sent[1]
+        compare(request.decisionId, "skip")
+        compare(request.decisionVersion, 3)
+        compare(request.messageRefs.join(), "b")
+        app.writes.received({})
+        app.reader.received(page("one", task))
+        verify(!model.history)
+        compare(model.queue.length, 1)
+        compare(model.selection.join(), "b")
+    }
+
+    // При сужении окна во время первого запроса ещё не выбрана карточка.
+    // Тап, возврат к списку и повторное расширение сохраняют актуальную вкладку.
+    function test_resize() {
+        const app = start()
+        const model = app.model
+        app.single = true
+        app.reader.received(page("one"))
+        verify(!model.target)
+        model.open(row("one"))
+        app.reader.received(page("one"))
+        verify(model.target)
+        verify(model.back())
+        verify(!model.target)
+        app.single = false
+        compare(app.reader.sent[2].ref, "one")
+        app.reader.received(page("one"))
+        compare(model.card.ref, "one")
+        verify(!model.back())
+    }
+
+    // Внешний переход разрешён только на адрес своего канала.
+    // Неизвестный канал и похожее имя узла не открывают ссылку.
+    function test_sourceLinks() {
+        const telegram = "https://t.me/c/10001/123/456"
+        const github = "https://github.com/shop/web/issues/7"
+        const card = (id, url) => ({
+            channel: {id},
+            source: {url}
+        })
+        compare(Format.incomingLink(card("telegram", telegram)), telegram)
+        compare(Format.incomingLink(card("github", github)), github)
+        compare(Format.incomingLink(card("telegram", github)), "")
+        compare(Format.incomingLink(card("github", github.replace(".com", ".com.example"))), "")
+        compare(Format.incomingLink(card("unknown", telegram)), "")
+    }
+}

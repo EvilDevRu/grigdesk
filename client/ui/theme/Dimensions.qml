@@ -58,6 +58,8 @@ QtObject {
     readonly property int telegramSettings: 868
     readonly property int telegramHeader: 72 + step * 6
     readonly property int telegramBubble: 630
+    readonly property int inboxDirectory: 390
+    readonly property int inboxMinDirectory: 316
     readonly property int choicePopupMaxHeight: 260
     readonly property int swatch: 27
     readonly property int smallSwatch: 23

@@ -29,8 +29,8 @@ ColumnLayout {
     // Ссылка источника формируется сервером. Для пустого чата разрешены
     // только публичное имя и адрес темы известной супергруппы.
     function externalLink() {
-        const url = item?.source.url || ""
-        if (/^https:\/\/t\.me\/(?:c\/[0-9]+|[a-zA-Z][a-zA-Z0-9_]{4,31})\/[0-9]+(?:\/[0-9]+)?$/.test(url)) {
+        const url = Format.incomingLink(item)
+        if (url) {
             return url
         }
         const name = controller.directory.username(current?.chat.username)

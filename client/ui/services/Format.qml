@@ -28,6 +28,20 @@ QtObject {
         return Qt.formatDateTime(new Date(stamp), "hh:mm")
     }
 
+    // У обращения и переписки один формат ссылки. Кнопка с названием
+    // канала открывает только известный адрес сообщения или задачи GitHub.
+    function incomingLink(item) {
+        const url = item?.source?.url || ""
+        if (item?.channel?.id === "telegram") {
+            return /^https:\/\/t\.me\/(?:c\/\d+|[a-zA-Z][a-zA-Z0-9_]{4,31})\/\d+(?:\/\d+)?$/.test(url)
+                ? url : ""
+        }
+        if (item?.channel?.id === "github") {
+            return /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/issues\/\d+$/.test(url) ? url : ""
+        }
+        return ""
+    }
+
     function percent(value) {
         return Number.isFinite(value) ? Math.round(value) + "%" : "—"
     }
