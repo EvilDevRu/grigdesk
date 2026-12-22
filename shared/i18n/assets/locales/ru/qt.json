@@ -389,6 +389,8 @@
   "editorSelect": "Выделить всё",
   "editorCompletion": "Дополнить имя",
   "editorDiff": "Изменения",
+  "editorShowTree": "Показать файлы деревом",
+  "editorShowList": "Показать файлы списком",
   "editorHistory": "История",
   "editorFileLog": "История файла",
   "editorBlame": "Авторы строк",

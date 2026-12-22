@@ -7,27 +7,90 @@ import "../../theme"
 
 ColumnLayout {
     id: panel
+    objectName: "editor-git-panel"
     required property var session
     readonly property var labels: session.labels
     readonly property var git: session.git
     readonly property bool log: git.tab === "log"
     readonly property bool turn: git.tab === "turn"
+    readonly property bool tree: session.desk.profile.gitTree
     readonly property bool remote: session.desk.localMode && !session.writing && !!git.snapshot
     readonly property var historyRows: git.historyPath || git.query.trim() ? git.entries : git.log
-    // Над закреплённой формой должны помещаться заголовок группы и хотя бы один файл.
+    // Над формой оставляем место для заголовка группы и файла, в дереве ещё для двух папок.
     // При меньшей высоте та же форма прокручивается вместе со списком изменений.
     readonly property int fixedHeight: Skin.sizes.bar + Skin.sizes.panelGroup + Skin.sizes.shortRow
+        + (tree && git.count ? 2 * Skin.sizes.fileRow : 0)
         + formSlot.implicitHeight + 3 * Skin.sizes.border
         + (session.desk.localMode ? syncRow.implicitHeight + 2 * Skin.space.sm : 0)
     readonly property bool inlineForm: git.tab === "changes" && height < fixedHeight
 
-    property bool foldWork: false
-    property bool foldStaged: false
     spacing: 0
 
-    function group(name, rows, hidden) {
-        const heading = {group: name, count: rows.length, collapsed: hidden}
-        return [heading].concat(hidden ? [] : rows.map(file => ({group: name, file})))
+    /**
+     * Все изменившиеся строки лежат ниже нажатой папки. При замене
+     * модели сохраняем видимое место и ограничиваем его новой высотой.
+     */
+    function toggle(row) {
+        const offset = list.contentY - list.originY
+
+        row.section.toggle(row.path)
+        list.forceLayout()
+        list.contentY = list.originY + Math.min(offset, Math.max(0, list.contentHeight - list.height))
+    }
+
+    /**
+     * После смены модели ищем открытое сравнение по группе и полному пути.
+     * Свёрнутые вручную папки остаются закрытыми даже для выбранного файла.
+     */
+    function revealReview() {
+        const review = git.review
+
+        if (!review) {
+            return
+        }
+
+        const index = list.model.findIndex(row =>
+            row.group === review.group && row.file?.path === review.path)
+
+        if (index < 0) {
+            return
+        }
+
+        list.forceLayout()
+        // Пока дальняя строка не создана, ListView оценивает её положение
+        // по средней высоте. Уточняем границы после создания самой строки.
+        if (!list.itemAtIndex(index)) {
+            list.positionViewAtIndex(index, ListView.Center)
+        }
+
+        list.positionViewAtIndex(index, ListView.Contain)
+    }
+
+    GitFileGroup {
+        id: working
+        group: "work"
+        files: panel.git.work
+        tree: panel.tree
+    }
+    GitFileGroup {
+        id: staged
+        group: "staged"
+        files: panel.git.staged
+        tree: panel.tree
+    }
+    GitFileGroup {
+        id: commits
+        group: "commits"
+        files: panel.git.detail?.files || []
+        tree: panel.tree
+        onFilesChanged: folded = new Set()
+    }
+    Connections {
+        target: panel.session
+        function onReset() {
+            working.folded = new Set()
+            staged.folded = new Set()
+        }
     }
 
     RowLayout {
@@ -62,6 +125,17 @@ ColumnLayout {
             selected: panel.log
             flatStyle: true
             onClicked: panel.git.logView()
+        }
+        DeskButton {
+            objectName: "editor-git-view"
+            visible: !panel.turn && (!panel.log || !!panel.git.detail)
+            symbol: panel.tree ? "changes" : "tree"
+            description: panel.tree ? panel.labels.editorShowList : panel.labels.editorShowTree
+            flatStyle: true
+            onClicked: {
+                panel.session.desk.profile.gitTree = !panel.tree
+                panel.revealReview()
+            }
         }
         DeskButton {
             symbol: "refresh"
@@ -136,15 +210,14 @@ ColumnLayout {
         model: {
             if (panel.log) {
                 if (panel.git.detail) {
-                    return panel.git.detail.files.map(file => ({group: "commits", file}))
+                    return commits.rows
                 }
                 return panel.historyRows.map(commit => ({commit}))
             }
             if (!panel.git.count) {
                 return []
             }
-            return panel.group("work", panel.git.work, panel.foldWork)
-                .concat(panel.group("staged", panel.git.staged, panel.foldStaged))
+            return working.rows.concat(staged.rows)
         }
         ScrollBar.vertical: ScrollBar {}
         header: StateMessage {
@@ -165,35 +238,46 @@ ColumnLayout {
         delegate: Loader {
             id: row
             required property var modelData
+            readonly property real indent: Math.min((modelData.depth || 0) * Skin.space.xl, width / 4)
             width: list.width
-            sourceComponent: modelData.commit ? logEntry : modelData.file ? change : heading
+            sourceComponent: modelData.commit ? logEntry : modelData.file ? change
+                : modelData.dir ? folder : heading
             Component {
                 id: heading
                 DeskButton {
-                    readonly property bool work: row.modelData.group === "work"
+                    readonly property bool work: row.modelData.section.group === "work"
+                    objectName: "editor-group-" + row.modelData.section.group
                     height: Skin.sizes.panelGroup
                     text: (work ? panel.labels.editorWork : panel.labels.editorStaged)
                         + "  " + row.modelData.count
-                    symbol: row.modelData.collapsed ? "right" : "arrow"
+                    symbol: row.modelData.open ? "arrow" : "right"
                     iconSize: Skin.sizes.iconArrow
                     flatStyle: true
                     alignLeft: true
                     ink: Skin.colors.ink
-                    onClicked: {
-                        if (work) {
-                            panel.foldWork = !panel.foldWork
-                        } else {
-                            panel.foldStaged = !panel.foldStaged
-                        }
-                    }
+                    onClicked: panel.toggle(row.modelData)
+                }
+            }
+            Component {
+                id: folder
+                FileTreeRow {
+                    implicitWidth: list.width
+                    entry: row.modelData
+                    indent: row.indent
+                    objectName: "editor-folder-" + entry.section.group + "-" + entry.path
+                    mark: String(entry.count)
+                    onClicked: panel.toggle(entry)
                 }
             }
             Component {
                 id: change
                 ChangeRow {
+                    implicitWidth: list.width
                     session: panel.session
                     file: row.modelData.file
                     group: row.modelData.group
+                    tree: panel.tree
+                    indent: row.indent
                 }
             }
             Component {

@@ -79,6 +79,9 @@ class EditorTest final : public WindowTest {
         click("editor-confirm");
         QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
         click("editor-panel-git");
+        click("editor-git-view");
+        QTRY_VERIFY(item("editor-change-work-demo.py"));
+        QVERIFY(item("editor-change-work-demo.py")->property("tree").toBool());
         click("editor-change-work-demo.py");
         QTRY_VERIFY(item("editor-partial")->isEnabled());
         snapshot("editor-tree-git");
@@ -97,6 +100,8 @@ class EditorTest final : public WindowTest {
         QTRY_VERIFY(item("editor-branch-row-0"));
         snapshot("editor-branches");
         click("editor-branch-diff");
+        QTRY_VERIFY(item("editor-change-commits-demo.py"));
+        QVERIFY(item("editor-change-commits-demo.py")->property("tree").toBool());
         click("editor-change-commits-demo.py");
         QTRY_VERIFY(item("editor-diff")->isVisible());
         QVERIFY(!item("editor-partial")->isVisible());
@@ -460,6 +465,148 @@ private slots:
     }
 
     /**
+     * Смена вида и сворачивание папок не должны закрывать сравнение,
+     * терять черновик коммита или менять назначение кнопок индекса.
+     */
+    void gitTree() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        click("editor-panel-git");
+
+        const auto toggle = "editor-git-view";
+        const auto folder = "editor-folder-work-app/Pricing";
+        const auto staged = "editor-change-staged-tests/Unit/DiscountTest.php";
+        const auto change = "editor-change-work-" + file;
+        auto *message = item("editor-message");
+
+        QVERIFY(message);
+        message->setProperty("text", "Проверка дерева");
+        QTRY_VERIFY(item(change));
+        QVERIFY(!item(folder));
+        click(change);
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        snapshot("editor-git-list", "editor-git-panel");
+        click(toggle);
+        QTRY_VERIFY(item(folder));
+        QTRY_VERIFY(item(change));
+        QVERIFY(item(change)->property("active").toBool());
+        snapshot("editor-git-tree", "editor-git-panel");
+        QTRY_VERIFY(QSettings().value("client/gitTree").toBool());
+
+        click(folder);
+        QTRY_VERIFY(!item(change));
+        QVERIFY(item(staged));
+        click("editor-folder-work-app");
+        QTRY_VERIFY(!item(folder));
+        click("editor-folder-work-app");
+        QTRY_VERIFY(item(folder));
+        QVERIFY(!item(change));
+        click("editor-group-work");
+        QTRY_VERIFY(!item(folder));
+        QVERIFY(item(staged));
+        click("editor-group-work");
+        QTRY_VERIFY(item(folder));
+        QVERIFY(!item(change));
+
+        click(toggle);
+        QTRY_VERIFY(item(change));
+        QVERIFY(!item(folder));
+        QVERIFY(item("editor-diff")->isVisible());
+        click(toggle);
+        QTRY_VERIFY(item(folder));
+        QVERIFY(!item(change));
+        click(folder);
+        click("editor-index-work-" + file);
+        QTRY_VERIFY(item("editor-change-staged-" + file));
+        QVERIFY(!item(folder));
+        click("editor-index-staged-" + file);
+        QTRY_VERIFY(item(change));
+        QCOMPARE(item("editor-message"), message);
+        QCOMPARE(message->property("text").toString(), "Проверка дерева");
+
+        click("editor-log");
+        QTRY_VERIFY(!item(toggle)->isVisible());
+        click("editor-commit-b23af85");
+        QTRY_VERIFY(item("editor-folder-commits-app/Pricing"));
+        QVERIFY(item(toggle)->isVisible());
+        click("editor-change-commits-" + file);
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        QVERIFY(!item("editor-partial")->isVisible());
+        click("editor-changes");
+        QTRY_VERIFY(item(folder));
+        QCOMPARE(message->property("text").toString(), "Проверка дерева");
+    }
+
+    /**
+     * У одного пути есть правки и в рабочей копии, и в индексе. Скрытие
+     * одной папки не должно скрывать другую или уводить список к началу.
+     */
+    void gitTreeScroll() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/gitTree", true);
+        prefs.sync();
+        QQmlApplicationEngine engine;
+        start(engine, "en");
+        click("editor-panel-git");
+        QTRY_VERIFY(item("editor-folder-work-app"));
+
+        auto *page = item("editor-page");
+        QVERIFY(page);
+        auto *git = page->property("git").value<QObject *>();
+        auto *list = item("editor-git-files");
+        QVERIFY(git && list);
+        const auto change = [](const QString &path) {
+            return QVariantMap{
+                {"path", path},
+                {"status", "M"},
+                {"add", 12},
+                {"del", 5}
+            };
+        };
+        QVariantList files{change(file), change("README.md")};
+        for (int i = 0; i < 145; ++i) {
+            files.append(change(QString("src/Example%1.php").arg(i)));
+        }
+        QVERIFY(git->setProperty("snapshot", QVariantMap{
+            {"files", files},
+            {"staged", QVariantList{change(file)}}
+        }));
+        QTRY_COMPARE(list->property("count").toInt(), 155);
+        QTRY_VERIFY(item("editor-folder-work-src"));
+        QCOMPARE(item("editor-folder-work-src")->property("mark").toString(), "145");
+        click("editor-folder-work-app");
+        QTRY_COMPARE(list->property("count").toInt(), 153);
+        QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtEnd"));
+        const auto staged = "editor-folder-staged-app";
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(staged)));
+        QVERIFY(item("editor-change-staged-" + file));
+        QVERIFY(item("editor-change-work-README.md"));
+        click(staged);
+        QTRY_COMPARE(list->property("count").toInt(), 151);
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(staged)));
+        click(staged);
+        const auto selected = "editor-change-staged-" + file;
+        QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtEnd"));
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(selected)));
+        click(selected);
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        QVERIFY(item(selected) && item(selected)->property("active").toBool());
+        click("editor-git-view");
+        QTRY_COMPARE(list->property("count").toInt(), 150);
+        snapshot("editor-git-selected", "editor-git-panel");
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(selected)));
+        QVERIFY(item(selected)->property("active").toBool());
+        QTRY_VERIFY(!QSettings().value("client/gitTree").toBool());
+
+        click("editor-git-view");
+        QTRY_COMPARE(list->property("count").toInt(), 153);
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(selected)));
+        QVERIFY(item(selected)->property("active").toBool());
+    }
+
+    /**
      * При смене репозитория запрашивается решение по несохранённой вкладке.
      * Отмена оставляет и адрес, и буфер нетронутыми, подтверждение очищает оба.
      */
@@ -533,11 +680,16 @@ private slots:
         window->resize(320, 568);
         click("editor-panel");
         click("editor-panel-git");
+        click("editor-git-view");
+        QTRY_VERIFY(item("editor-folder-work-app/Pricing"));
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds("editor-change-work-" + file)));
+        snapshot("editor-phone-tree", "editor-git-panel");
         click("editor-change-work-" + file);
         QTRY_VERIFY(item("editor-diff")->isVisible());
         snapshot("editor-phone-git");
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(item("editor-git-files")->isVisible());
+        click("editor-git-view");
         QTRY_VERIFY(itemBounds("editor-commit").bottom() <= itemBounds("editor-page").bottom());
         QVERIFY(item("editor-commit")->isVisible());
 
@@ -572,6 +724,7 @@ private slots:
         QTRY_VERIFY(window->property("editing").toBool());
         QTRY_VERIFY(item("editor-page") && item("editor-page")->isVisible());
         QTRY_VERIFY(item("editor-turn-files") && item("editor-turn-files")->isVisible());
+        QVERIFY(!item("editor-git-view")->isVisible());
         QTRY_COMPARE(item("editor-turn-files")->property("count").toInt(), 2);
         click("editor-turn-diff-" + file);
         QTRY_VERIFY(item("editor-diff")->isVisible());

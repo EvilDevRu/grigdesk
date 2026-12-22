@@ -85,7 +85,14 @@ working trees requires fresh approval.
 
 ## Git and chat
 
-In Git, choose a working tree or staged file. Switch between side-by-side and unified
+In Git → Changes, select **Show files as a tree** to the left of the refresh button.
+Click a folder to collapse or expand it. The number on the right counts all changed files
+in the folder and its subfolders. You can collapse folders independently in Working tree
+and Staged. Select **Show files as a list** in the same spot to switch back. Switching views
+keeps your comparison open and preserves your draft commit message. The client remembers
+your choice on this device and also uses it for the files in a commit or branch.
+
+Choose a working tree or staged file. Switch between side-by-side and unified
 views. Double-click a line in the new version to open the file. Select a hunk to stage
 or unstage it. If partial staging is unavailable, review and stage the entire file.
 For conflicts you can compare the base, ours, theirs and working tree versions. Edit

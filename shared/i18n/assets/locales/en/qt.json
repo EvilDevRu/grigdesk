@@ -389,6 +389,8 @@
   "editorSelect": "Select all",
   "editorCompletion": "Complete identifier",
   "editorDiff": "Changes",
+  "editorShowTree": "Show files as a tree",
+  "editorShowList": "Show files as a list",
   "editorHistory": "History",
   "editorFileLog": "File history",
   "editorBlame": "Annotate",

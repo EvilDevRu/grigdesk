@@ -10,6 +10,8 @@ ItemDelegate {
     required property var session
     required property string group
     required property var file
+    required property bool tree
+    required property real indent
     readonly property var git: session.git
     readonly property var labels: session.labels
     readonly property bool working: group === "work"
@@ -17,8 +19,10 @@ ItemDelegate {
     readonly property bool active: git.review?.path === file.path && git.review?.group === group
 
     objectName: "editor-change-" + group + "-" + file.path
-    height: Skin.sizes.shortRow
-    padding: Skin.space.sm
+    height: tree && file.status !== "U" ? Skin.sizes.button : Skin.sizes.shortRow
+    padding: tree ? 0 : Skin.space.sm
+    leftPadding: tree ? indent + Skin.sizes.iconArrow + 2 * Skin.space.xs : Skin.space.sm
+    rightPadding: tree ? Skin.space.xs : Skin.space.sm
     Accessible.name: file.path
     ToolTip.visible: hovered
     ToolTip.text: Format.tooltip([file.oldPath, file.path].filter(Boolean).join(" → "))
@@ -36,7 +40,7 @@ ItemDelegate {
         git.viewer.show(args)
     }
     contentItem: RowLayout {
-        spacing: Skin.space.sm
+        spacing: entry.tree ? Skin.space.xs : Skin.space.sm
         FileBadge { path: entry.file.path }
         ColumnLayout {
             Layout.fillWidth: true
@@ -45,12 +49,13 @@ ItemDelegate {
             Caption {
                 Layout.fillWidth: true
                 text: entry.file.path.split("/").pop()
+                elide: entry.tree ? Text.ElideMiddle : Text.ElideRight
                 color: entry.active ? Skin.colors.accent : Skin.colors.ink
             }
             Caption {
                 Layout.fillWidth: true
                 text: entry.file.status === "U" ? entry.labels.editorConflict
-                    : entry.file.path.split("/").slice(0, -1).join("/")
+                    : entry.tree ? "" : entry.file.path.split("/").slice(0, -1).join("/")
                 visible: !!text
                 elide: Text.ElideLeft
                 font.pixelSize: Skin.text.meta

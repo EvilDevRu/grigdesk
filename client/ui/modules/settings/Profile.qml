@@ -51,6 +51,7 @@ QtObject {
     property var prefs: defaults
     property string overrideLanguage: ""
     property alias lastSection: store.lastSection
+    property alias gitTree: store.gitTree
 
     property Settings storage: Settings {
         id: store
@@ -58,6 +59,7 @@ QtObject {
         property string preferences: ""
         property string sizes: ""
         property string lastSection: ""
+        property bool gitTree: false
     }
 
     /**

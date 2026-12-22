@@ -212,63 +212,14 @@ ColumnLayout {
             visible: view.count === 0
             busy: tree.session.folder.busy
         }
-        delegate: ItemDelegate {
-            id: item
+        delegate: FileTreeRow {
             required property var modelData
-            readonly property var entry: modelData
-            readonly property string mark: tree.session.git.mark(entry.path)
-            readonly property bool chosen: tree.session.files.current?.path === entry.path
-            readonly property color ink: chosen ? Skin.colors.accent
-                : mark === "M" ? Skin.colors.accents[1] : mark ? Skin.colors.ok : Skin.colors.soft
             objectName: "editor-node-" + entry.path
             implicitWidth: view.width
-            height: Skin.sizes.fileRow
-            leftPadding: Skin.space.xs + Math.min(entry.depth * Skin.space.xl, view.width / 2)
-            rightPadding: Skin.space.md
-            topPadding: 0
-            bottomPadding: 0
-            Accessible.name: entry.path
-            ToolTip.visible: hovered
-            ToolTip.text: Format.tooltip(entry.path)
-            ToolTip.delay: Skin.motion.hint
-            background: ActionSurface {
-                control: item
-                selected: item.chosen
-            }
+            entry: modelData
+            mark: entry.dir && tree.loading === entry.path ? "…" : tree.session.git.mark(entry.path)
+            chosen: tree.session.files.current?.path === entry.path
             onClicked: tree.toggle(entry)
-            contentItem: RowLayout {
-                spacing: Skin.space.sm
-                Glyph {
-                    name: item.entry.open ? "arrow" : "right"
-                    size: Skin.sizes.iconArrow
-                    opacity: item.entry.dir ? 1 : 0
-                    ink: Skin.colors.muted
-                }
-                Glyph {
-                    visible: item.entry.dir
-                    Layout.preferredWidth: Skin.space.section
-                    name: item.entry.open ? "opened" : "folder"
-                    size: Skin.sizes.iconSmall
-                    ink: Skin.colors.muted
-                }
-                FileBadge {
-                    visible: !item.entry.dir
-                    path: item.entry.path
-                }
-                Caption {
-                    Layout.fillWidth: true
-                    font.weight: item.chosen ? Skin.text.strong : Skin.text.regular
-                    text: item.entry.name
-                    color: item.ink
-                }
-                Caption {
-                    text: item.entry.dir && tree.loading === item.entry.path ? "…" : item.mark
-                    visible: !!text
-                    font.pixelSize: Skin.text.meta
-                    color: item.mark === "M" ? Skin.colors.accents[1] : Skin.colors.ok
-                    font.weight: Skin.text.strong
-                }
-            }
         }
     }
 }
