@@ -13,6 +13,10 @@ setting. On a phone, use the magnifying glass to search and the top arrow to ope
 section list. When tabs do not fit, pick a tab from the drop-down list.
 Search uses labels and descriptions. Results exclude field values, access profiles and pairing strings.
 
+In Appearance and Chats, select **Preview** above the settings to hide or show the sample
+conversation. It stays open or closed as you switch tabs within the section. In a short
+window, the preview starts collapsed.
+
 **Device.** Under Appearance, preview a theme, accent, density and scale throughout the
 window. The language changes when you apply your preferences. Under Chats, pick a model
 and its options for new conversations. Existing conversations keep their own settings.

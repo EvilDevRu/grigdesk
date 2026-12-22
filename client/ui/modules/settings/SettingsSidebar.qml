@@ -73,8 +73,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: Skin.space.sheet
         Layout.rightMargin: Skin.space.lg
-        Layout.preferredHeight: side.pane.shortForm ? Skin.sizes.shortRow : Skin.sizes.heading
-            + Skin.space.lg
+        Layout.preferredHeight: side.pane.titleHeight
         spacing: Skin.space.lg
         Image {
             source: "qrc:/icon.png"
@@ -102,7 +101,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: Skin.space.xl
         Layout.rightMargin: Skin.space.xl
-        Layout.bottomMargin: Skin.space.sm
+        Layout.topMargin: side.pane.tabInset
+        Layout.bottomMargin: Layout.topMargin
         clearLabel: side.labels.clear
         placeholderText: side.labels.settingsFind
         text: side.pane.query
@@ -190,6 +190,9 @@ ColumnLayout {
     }
     Entry {
         row: side.book.about
-        Layout.margins: Skin.space.lg
+        Layout.leftMargin: Skin.space.lg
+        Layout.rightMargin: Skin.space.lg
+        Layout.topMargin: (side.pane.footerHeight - implicitHeight) / 2
+        Layout.bottomMargin: Layout.topMargin
     }
 }

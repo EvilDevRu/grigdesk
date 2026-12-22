@@ -19,7 +19,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: bar.pane.phone ? Skin.space.sm : bar.pane.inset
         Layout.rightMargin: bar.pane.phone ? Skin.space.sm : Skin.space.xl
-        Layout.preferredHeight: bar.compact ? Skin.sizes.formRow : Skin.sizes.heading + Skin.space.lg
+        Layout.preferredHeight: bar.pane.titleHeight
         spacing: Skin.space.md
 
         DeskButton {
@@ -41,6 +41,8 @@ ColumnLayout {
             Layout.minimumWidth: 0
             text: bar.pane.title
             font.pixelSize: bar.compact ? Skin.text.panelTitle : Skin.text.resourceValue
+            fontSizeMode: Text.HorizontalFit
+            minimumPixelSize: Skin.text.label
             font.weight: Skin.text.strong
         }
         Glyph {
@@ -93,7 +95,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: bar.pane.inset
         Layout.rightMargin: bar.pane.inset
-        Layout.bottomMargin: Skin.space.sm
+        Layout.topMargin: bar.pane.tabInset
+        Layout.bottomMargin: Layout.topMargin
         label: bar.pane.title
         items: bar.tabs.map((name, i) => ({
             id: String(i),
@@ -102,10 +105,12 @@ ColumnLayout {
         value: String(bar.pane.tab)
         onPicked: id => bar.pane.go(bar.pane.section, Number(id))
     }
-    RowLayout {
+    // У ряда остаётся собственная ширина и во время показа списка.
+    // После перехода к коротким названиям кнопки сразу возвращаются.
+    Row {
         id: tabsLine
         visible: bar.pane.editing && !bar.picker
-        Layout.leftMargin: bar.pane.inset - Skin.space.sm
+        Layout.leftMargin: bar.pane.inset - Skin.space.compact
         spacing: bar.pane.phone ? 0 : Skin.space.panel
         Repeater {
             model: bar.tabs
@@ -113,7 +118,7 @@ ColumnLayout {
                 required property int index
                 objectName: bar.pane.section === "sidebars" ? "customize-" + (index ? "right" : "left")
                     : "settingsTab-" + index
-                Layout.preferredHeight: Skin.sizes.settingsTab
+                height: bar.pane.tabsHeight
                 text: bar.pane.book.tabTitle(bar.pane.section, index)
                 font.pixelSize: bar.pane.phone ? Skin.text.body : Skin.text.label
                 selected: bar.pane.tab === index

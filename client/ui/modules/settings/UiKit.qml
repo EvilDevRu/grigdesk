@@ -122,10 +122,11 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: Skin.space.xs
-                Heading {
-                    text: kit.labels.kitTitle
-                    font.pixelSize: Skin.text.panelTitle
-                    wrapMode: Text.Wrap
+                PanelTitle {
+                    Layout.fillWidth: true
+                    title: kit.labels.kitTitle
+                    compact: true
+                    multiline: true
                 }
                 Note {
                     text: Skin.text.family + "  ·  " + Math.round(Skin.zoom * 100) + "%  ·  "
@@ -228,12 +229,16 @@ ColumnLayout {
                 value: kit.stateKey
                 onPicked: id => kit.stateKey = id
             }
-            StateMessage {
+            EmptyList {
                 visible: kit.stateKey !== "kitReady"
                 Layout.fillWidth: true
+                Layout.preferredHeight: Skin.sizes.shortRow
                 labels: kit.labels
                 busy: kit.stateKey === "kitBusy"
                 failure: kit.stateKey === "kitError" ? "offline" : ""
+                actionName: "kit-retry"
+                actionText: failure ? kit.labels.retry : ""
+                onTriggered: kit.stateKey = "kitReady"
             }
             RowLayout {
                 visible: kit.stateKey === "kitReady"

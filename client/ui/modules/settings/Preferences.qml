@@ -33,6 +33,12 @@ Sheet {
         : desk.machines?.title(desk.machines.current, labels) || labels.prefServer
     readonly property int inset: phone ? Skin.space.panel : width < Skin.limits.dock
         ? Skin.space.xxl : Skin.space.gutter
+    readonly property int titleHeight: shortForm || phone ? Skin.sizes.formRow
+        : Skin.sizes.heading + Skin.space.lg
+    readonly property int tabsHeight: shortForm ? Skin.sizes.field + Skin.space.sm
+        : Math.max(Skin.sizes.settingsTab, Skin.sizes.field + Skin.space.sm)
+    readonly property int tabInset: Math.floor((tabsHeight - Skin.sizes.field) / 2)
+    readonly property int footerHeight: shortForm ? Skin.sizes.formRow : Skin.sizes.settingsFooter
     readonly property string title: searching ? labels.prefFind : reviewing ? labels.prefReview
         : index.title(section)
     readonly property var fields: index.rows.filter(row => row.section === section && row.tab === tab)
@@ -89,8 +95,14 @@ Sheet {
         if (key === "plugins" && entity) {
             plugin = entity
         }
-        tab = 0
-        section = index.section(key)[0]
+
+        const destination = index.section(key)[0]
+
+        if (section !== destination) {
+            tab = 0
+            section = destination
+        }
+
         tab = number
         menu = false
         review = false

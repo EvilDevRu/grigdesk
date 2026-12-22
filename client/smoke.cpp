@@ -114,6 +114,14 @@ class ChatTest final : public WindowTest {
         area->setProperty("contentY", next);
     }
 
+    QString settingsTabName(int tab) {
+        if (item("customize-left")) {
+            return tab ? "customize-right" : "customize-left";
+        }
+
+        return QString("settingsTab-%1").arg(tab);
+    }
+
     /**
      * Меню вкладок заменяет строку кнопок в узком или низком окне.
      * Переход проверяется тем же вводом, что используется с клавиатуры.
@@ -128,11 +136,36 @@ class ChatTest final : public WindowTest {
                 QTest::keyClick(window, Qt::Key_Down);
             }
             QTest::keyClick(window, Qt::Key_Return);
-        } else if (item("customize-left")) {
-            click(tab ? "customize-right" : "customize-left");
         } else {
-            click(QString("settingsTab-%1").arg(tab));
+            click(settingsTabName(tab));
         }
+    }
+
+    /**
+     * Сравниваем границы в системе координат окна. Изменение насыщенности
+     * текста не должно сдвигать соседние вкладки или включать меню выбора.
+     */
+    QList<QRectF> settingsNavigation() {
+        const auto choice = itemBounds("settingsTabs");
+
+        if (!choice.isEmpty()) {
+            return {choice};
+        }
+
+        const int count = item("settingsHeader")->property("tabCount").toInt();
+        QList<QRectF> result;
+
+        for (int i = 0; i < count; ++i) {
+            const auto rect = itemBounds(settingsTabName(i));
+
+            if (rect.isEmpty()) {
+                return {};
+            }
+
+            result.append(rect);
+        }
+
+        return result;
     }
 
     // Снимки делаются до ввода синтетического ключа. Ввод проверяется
@@ -541,8 +574,9 @@ private slots:
         window->resize(1360, 960);
         QTRY_VERIFY(window->property("ready").toBool());
         click("settings");
-        choose("pref-theme", Qt::Key_Down);
+        click("theme-1");
         click("applySettings");
+        QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
         click("rail-tools");
         click("entry-telegram");
         QTRY_VERIFY(item("tg-messages"));
@@ -1543,10 +1577,13 @@ private slots:
         QTRY_VERIFY(item("sandbox-row-12"));
         click("sandbox-row-12");
         click("settings");
+        settingsTab(2);
         choose("pref-language", Qt::Key_Down);
-        choose("pref-theme", Qt::Key_Down);
+        settingsTab(0);
+        click("theme-1");
         click("applySettings");
         QTRY_COMPARE(window->property("language").toString(), "en");
+        QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
         QTRY_COMPARE(item("sandbox-new")->property("text").toString(), "Start sandbox");
         QTRY_VERIFY(item("sandbox-title")->property("text").toString().contains("#12"));
         snapshot("sandbox-light");
@@ -2380,6 +2417,8 @@ private slots:
         QTRY_VERIFY(!item("kit-progress")->isVisible());
         choose("kit-theme", Qt::Key_Down);
         snapshot("kit-light");
+        click("kit-retry");
+        QTRY_VERIFY(item("kit-progress")->isVisible());
         click("section-appearance");
         QTRY_VERIFY(!item("kit-rounding"));
         QCOMPARE(item("pref-rounding")->property("currentIndex").toInt(), 0);
@@ -2549,6 +2588,9 @@ private slots:
         window->resize(1440, 960);
         QTRY_VERIFY(window->property("ready").toBool());
         click("settings");
+        QTRY_VERIFY(item("settingsScroll") && item("settingsScroll")->height() > 0);
+
+        const auto viewport = itemBounds("settingsScroll");
         const QList<QPair<QString, int>> sections = {
             {"appearance", 3}, {"sidebars", 2}, {"messages", 3}, {"editor", 2},
             {"alerts", 2}, {"shortcuts", 2},
@@ -2561,16 +2603,112 @@ private slots:
             if (name == "sidebars") {
                 QCOMPARE(item("customize-left")->property("text").toString(), "Left menu");
             }
+
+            QList<QRectF> navigation;
+
             for (int i = 0; i < count; ++i) {
                 if (i) {
                     settingsTab(i);
                 }
+
                 QTest::qWait(70);
+
+                if (!i) {
+                    navigation = settingsNavigation();
+                    QVERIFY2(!navigation.isEmpty(), qPrintable(name));
+                }
+
+                QCOMPARE(settingsNavigation(), navigation);
+                QCOMPARE(itemBounds("settingsScroll"), viewport);
                 snapshot(QString("preferences-%1-%2").arg(name).arg(i), "settingsSurface");
             }
         }
         click("closeSettings");
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    /**
+     * На первой вкладке есть пояснения, на второй ещё одна строка, на
+     * третьей только два переключателя. Сравниваем живую форму после кликов.
+     */
+    void settingsAlignment() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 960);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("settings");
+        click("tint-1");
+        click("section-messages");
+        QTRY_COMPARE(itemBounds("pref-preferred").right(), itemBounds("applySettings").right());
+
+        const auto preview = itemBounds("settingsPreview");
+        const auto top = itemBounds("pref-preferred");
+        const auto next = itemBounds("pref-preferredMode");
+
+        QVERIFY(!preview.isEmpty() && !top.isEmpty() && !next.isEmpty());
+        snapshot("settings-new-chat", "settingsSurface");
+
+        settingsTab(1);
+        QTRY_COMPARE(itemBounds("pref-measure"), top);
+        QCOMPARE(itemBounds("pref-size"), next);
+        QCOMPARE(itemBounds("settingsPreview"), preview);
+        snapshot("settings-messages", "settingsSurface");
+
+        settingsTab(2);
+        QTRY_COMPARE(itemBounds("pref-preview").right(), top.right());
+
+        const auto toggle = itemBounds("pref-preview");
+
+        QCOMPARE(toggle.center().y(), top.center().y());
+        QCOMPARE(itemBounds("settingsPreview"), preview);
+        snapshot("settings-chat-list", "settingsSurface");
+        click("pref-preview");
+        QTRY_VERIFY(item("pref-modelsInList") && !item("pref-modelsInList")->isEnabled());
+        QTest::qWait(70);
+        QCOMPARE(itemBounds("pref-preview"), toggle);
+        click("pref-preview");
+
+        window->resize(320, 440);
+        QTRY_VERIFY(item("settingsTabs")->isVisible());
+        QTRY_VERIFY(item("settingsPreviewToggle")
+                    && !item("settingsPreviewToggle")->property("checked").toBool());
+
+        const auto compact = itemBounds("settingsPreview");
+
+        QVERIFY(itemBounds("settingsScroll").contains(itemBounds("pref-preview")));
+        settingsTab(0);
+        QTRY_VERIFY(!itemBounds("pref-preferred").isEmpty());
+        QCOMPARE(itemBounds("settingsPreview"), compact);
+
+        const auto mobile = itemBounds("pref-preferred");
+
+        settingsTab(1);
+        QTRY_COMPARE(itemBounds("pref-measure"), mobile);
+        click("settingsPreviewToggle");
+        QTRY_VERIFY(itemBounds("settingsPreview").height() > compact.height());
+
+        const auto open = itemBounds("settingsPreview");
+
+        settingsTab(2);
+        QTRY_VERIFY(item("pref-preview"));
+        QTRY_COMPARE(itemBounds("settingsPreview"), open);
+        snapshot("settings-chat-small", "settingsSurface");
+
+        window->resize(900, 700);
+        QTRY_VERIFY(item("section-agents")->isVisible());
+        click("section-agents");
+        QTRY_COMPARE(itemBounds("settingsAgentChoice").right(), itemBounds("applySettings").right());
+
+        const auto position = itemBounds("settingsAgentChoice");
+        const auto navigation = settingsNavigation();
+
+        settingsTab(2);
+        QTRY_VERIFY(item("pref-showAllModels") && item("pref-showAllModels")->isVisible());
+        QTRY_COMPARE(itemBounds("settingsAgentChoice"), position);
+        QCOMPARE(settingsNavigation(), navigation);
     }
 
     /**

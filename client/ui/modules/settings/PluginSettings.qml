@@ -33,17 +33,6 @@ ColumnLayout {
         fields.details = false
     }
 
-    SettingsResource {
-        id: installed
-        pane: view.pane
-        resource: "plugins"
-    }
-    SettingsResource {
-        id: market
-        pane: view.pane
-        requested: view.catalog
-        resource: "market"
-    }
     RowLayout {
         Layout.fillWidth: true
         spacing: Skin.space.md
@@ -79,6 +68,17 @@ ColumnLayout {
                 view.pane.desk.settingsUpdated("plugins")
             }
         }
+    }
+    SettingsResource {
+        id: installed
+        pane: view.pane
+        resource: "plugins"
+    }
+    SettingsResource {
+        id: market
+        pane: view.pane
+        requested: view.catalog
+        resource: "market"
     }
     PluginInstall {
         id: installer
@@ -150,8 +150,10 @@ ColumnLayout {
                         objectName: "plugin-" + entry.modelData.id
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        implicitHeight: Skin.sizes.settingsLine
+                        implicitHeight: Math.max(Skin.sizes.settingsLine,
+                            contentItem.implicitHeight + 2 * verticalPadding)
                         padding: Skin.space.lg
+                        verticalPadding: Skin.space.sm
                         Accessible.name: entry.modelData.name
                         Accessible.checked: entry.selected
                         onClicked: view.choose(entry.modelData.id)
@@ -174,7 +176,10 @@ ColumnLayout {
                                 Caption {
                                     text: entry.modelData.name
                                     Layout.fillWidth: true
-                                    font.weight: entry.selected ? Skin.text.strong : Skin.text.regular
+                                    Layout.minimumWidth: 0
+                                    font.weight: Skin.text.tab
+                                    wrapMode: Text.Wrap
+                                    maximumLineCount: 2
                                     color: entry.selected ? Skin.colors.accent : Skin.colors.ink
                                 }
                                 RowLayout {

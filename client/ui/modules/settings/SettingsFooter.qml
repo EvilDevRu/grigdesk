@@ -71,9 +71,9 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Layout.leftMargin: bar.small ? Skin.space.md : bar.pane.inset - Skin.space.sm
+        Layout.leftMargin: bar.small ? Skin.space.md : bar.pane.inset - Skin.space.compact
         Layout.rightMargin: bar.small ? Skin.space.md : bar.pane.inset
-        Layout.preferredHeight: bar.pane.shortForm ? Skin.sizes.formRow : Skin.sizes.settingsFooter
+        Layout.preferredHeight: bar.pane.footerHeight
         spacing: bar.small ? Skin.space.xs : Skin.space.lg
         enabled: !bar.pane.busy
 

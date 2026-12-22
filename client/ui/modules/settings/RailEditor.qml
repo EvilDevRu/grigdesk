@@ -63,9 +63,12 @@ ColumnLayout {
             }
             Caption {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.leftMargin: Skin.space.tool
                 color: row.shown ? Skin.colors.ink : Skin.colors.muted
                 text: row.modelData.title
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
             }
             DeskButton {
                 objectName: "up-" + row.modelData.id

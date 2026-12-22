@@ -19,13 +19,6 @@ ColumnLayout {
         agents: {3: ["usage-forecast"]}
     })
     readonly property var connected: modules[section]?.[tab] || []
-    readonly property var resources: {
-        const ids = pane.fields.map(item => item.resource)
-        if (connected.length) {
-            ids.push("plugins")
-        }
-        return ids.filter((id, i) => ids.indexOf(id) === i)
-    }
 
     readonly property string channel: section === "integrations" && (tab === 1 || tab === 2)
         ? connected[0] || "" : ""
@@ -56,13 +49,9 @@ ColumnLayout {
         }
     }
 
-    Repeater {
-        model: view.resources
-        SettingsResource {
-            required property string modelData
-            pane: view.pane
-            resource: modelData
-        }
+    SettingsRows {
+        pane: view.pane
+        fields: view.section === "agents" ? [] : pane.fields
     }
     Caption {
         visible: view.section === "automation" && view.tab === 0
@@ -70,20 +59,6 @@ ColumnLayout {
         text: view.labels.prefLaunchHint
         color: Skin.colors.muted
         wrapMode: Text.Wrap
-    }
-    ColumnLayout {
-        visible: view.pane.fields.length > 0
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        spacing: 0
-        Repeater {
-            model: view.pane.fields
-            SettingRow {
-                required property var modelData
-                field: modelData
-                pane: view.pane
-            }
-        }
     }
     Loader {
         active: view.section === "agents"
@@ -133,6 +108,11 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         sourceComponent: BrowserSettings { pane: view.pane }
+    }
+    SettingsResource {
+        pane: view.pane
+        resource: "plugins"
+        requested: view.connected.length > 0
     }
     Repeater {
         model: view.connected

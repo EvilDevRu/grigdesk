@@ -15,11 +15,21 @@ ColumnLayout {
     readonly property int tab: pane.tab
     readonly property bool paint: section === "appearance" && tab === 0
     readonly property bool chat: section === "messages"
-    readonly property bool preview: chat || section === "appearance" && tab !== 2
     readonly property bool alert: section === "alerts" && tab === 0
     readonly property bool about: section === "about"
 
     spacing: Skin.space.md
+
+    // У всех вкладок раздела один образец. Его положение и раскрытие
+    // не зависят от числа полей на выбранной странице.
+    Loader {
+        active: view.chat || view.section === "appearance"
+        visible: active
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.bottomMargin: Skin.space.sm
+        sourceComponent: SettingsPreview { pane: view.pane }
+    }
     Loader {
         active: view.paint
         visible: active
@@ -27,24 +37,26 @@ ColumnLayout {
         Layout.minimumWidth: 0
         sourceComponent: SettingsAppearance { pane: view.pane }
     }
+    Loader {
+        active: view.section === "sidebars"
+        visible: active
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        sourceComponent: RailEditor {
+            nav: view.pane.nav
+            draft: view.pane.draft
+            side: view.tab === 0 ? "left" : "right"
+            onChange: (key, value) => view.pane.change(key, value)
+        }
+    }
+    SettingsRows {
+        pane: view.pane
+        fields: pane.fields.filter(item => !["tiles", "tint", "accent", "order"].includes(item.type))
+    }
     SettingsHint {
         visible: view.chat && view.tab === 0 && (!view.catalog.models.length || !!view.catalog.error)
         text: view.labels[view.catalog.error] || view.labels.noModel
         ink: Skin.colors.pending
-    }
-    ColumnLayout {
-        visible: view.pane.fields.length > 0
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        spacing: 0
-        Repeater {
-            model: view.pane.fields.filter(item => !["tiles", "tint", "accent", "order"].includes(item.type))
-            SettingRow {
-                required property var modelData
-                field: modelData
-                pane: view.pane
-            }
-        }
     }
     RowLayout {
         visible: view.chat && view.tab === 0
@@ -64,26 +76,6 @@ ColumnLayout {
             ink: Skin.colors.accent
             flatStyle: true
             onClicked: view.pane.go("agents", 2)
-        }
-    }
-    Loader {
-        active: view.preview
-        visible: active
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        Layout.topMargin: Skin.space.sm
-        sourceComponent: SettingsPreview { pane: view.pane }
-    }
-    Loader {
-        active: view.section === "sidebars"
-        visible: active
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        sourceComponent: RailEditor {
-            nav: view.pane.nav
-            draft: view.pane.draft
-            side: view.tab === 0 ? "left" : "right"
-            onChange: (key, value) => view.pane.change(key, value)
         }
     }
     SettingsCard {

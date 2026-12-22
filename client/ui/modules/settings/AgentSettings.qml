@@ -136,6 +136,9 @@ ColumnLayout {
         }
     }
 
+    SettingsRows {
+        pane: view.pane
+    }
     ColumnLayout {
         visible: view.tab === 0 && !!view.agent
         Layout.fillWidth: true

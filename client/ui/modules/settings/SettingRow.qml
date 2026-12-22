@@ -26,12 +26,15 @@ Item {
     readonly property bool omitted: value === undefined
     readonly property bool allowed: !omitted && !field.disabled && applicable()
     readonly property string hint: omitted ? labels.prefMissing : invalid ? problem() : field.hint || ""
-    readonly property int controlWidth: toggle ? Skin.sizes.switchArea
-        : number ? Skin.sizes.narrowField : wideDensity ? Skin.sizes.editorMin
-        : Math.min(width * 0.49, Skin.sizes.settingsChoice)
+    readonly property int controlWidth: toggle ? Skin.sizes.switchArea : wideDensity
+        ? Skin.sizes.editorMin : Math.min(width * 0.49, Skin.sizes.settingsChoice)
+    readonly property real captionWidth: stacked ? width : width - controlWidth - Skin.space.xl
+    readonly property real captionHeight: title.height + (note.visible ? note.height + Skin.space.xs : 0)
 
-    implicitHeight: stacked ? caption.height + control.height + 2 * Skin.space.lg + Skin.space.md
-        : Math.max(Skin.sizes.settingsLine, caption.height + Skin.space.section,
+    // У строки с одной подсказкой и без неё совпадают оси полей и разделители.
+    // Перенос текста или составной редактор по-прежнему увеличивают высоту.
+    implicitHeight: stacked ? captionHeight + control.height + 2 * Skin.space.lg + Skin.space.md
+        : Math.max(Skin.sizes.settingsLine, captionHeight + 2 * Skin.space.xs,
             control.height + Skin.space.lg)
     Layout.fillWidth: true
     Layout.minimumWidth: 0
@@ -131,45 +134,32 @@ Item {
         put(invalid ? input : next, invalid)
     }
 
-    // Высота вычисляется из фактической ширины подписи. Для длинного
-    // пояснения и узкого экрана поле ввода переезжает под текст.
-    Column {
-        id: caption
-        width: Math.max(0, row.width - (row.stacked ? 0 : row.controlWidth + Skin.space.xl))
-        y: row.stacked ? Skin.space.lg : Math.round((row.height - height) / 2)
-        spacing: Skin.space.xs
-        Caption {
-            id: title
-            width: Math.max(0, parent.width - Skin.space.xl)
-            text: row.field.title
-            font.pixelSize: Skin.text.label
-            color: row.allowed ? Skin.colors.ink : Skin.colors.muted
-            elide: Text.ElideNone
-            wrapMode: Text.Wrap
-            Dot {
-                visible: !!row.change
-                anchors.verticalCenter: title.verticalCenter
-                x: title.paintedWidth + Skin.space.md
-                color: row.invalid ? Skin.colors.warn : Skin.colors.accent
-            }
-        }
-        Caption {
-            width: parent.width
-            visible: !!row.hint
-            text: row.hint
-            color: row.invalid ? Skin.colors.warn : Skin.colors.muted
-            lineHeight: Skin.text.reading
-            elide: Text.ElideNone
-            wrapMode: Text.Wrap
+    Caption {
+        id: title
+        width: Math.max(0, row.captionWidth - Skin.space.xl)
+        y: row.stacked ? Skin.space.lg : Math.round((row.height - row.captionHeight) / 2)
+        text: row.field.title
+        font.pixelSize: Skin.text.label
+        color: row.allowed ? Skin.colors.ink : Skin.colors.muted
+        elide: Text.ElideNone
+        wrapMode: Text.Wrap
+        Dot {
+            visible: !!row.change
+            anchors.verticalCenter: title.verticalCenter
+            x: title.paintedWidth + Skin.space.md
+            color: row.invalid ? Skin.colors.warn : Skin.colors.accent
         }
     }
 
+    // В узкой форме пояснение идёт под полем. Длина пояснения больше
+    // не меняет расстояние от названия до самого элемента ввода.
     Loader {
         id: control
         enabled: row.allowed
         width: row.stacked ? row.width : row.controlWidth
         x: row.width - width
-        y: row.stacked ? caption.y + caption.height + Skin.space.md : Math.round((row.height - height) / 2)
+        y: row.stacked ? title.y + title.height + Skin.space.md
+            : Math.round((Skin.sizes.settingsLine - height) / 2)
         sourceComponent: {
             if (row.toggle) {
                 return toggleInput
@@ -183,6 +173,17 @@ Item {
             return row.group ? complex : dropdown
         }
     }
+    Caption {
+        id: note
+        width: Math.max(0, row.captionWidth)
+        y: (row.stacked ? control.y + control.height : title.y + title.height) + Skin.space.xs
+        visible: !!row.hint
+        text: row.hint
+        color: row.invalid ? Skin.colors.warn : Skin.colors.muted
+        lineHeight: Skin.text.reading
+        elide: Text.ElideNone
+        wrapMode: Text.Wrap
+    }
     Separator {
         anchors.bottom: parent.bottom
         width: parent.width
@@ -192,6 +193,7 @@ Item {
         id: toggleInput
         DeskToggle {
             objectName: "pref-" + row.key
+            leftPadding: Skin.sizes.switchArea - Skin.sizes.switchWidth
             label: row.field.title
             checked: !!row.value
             onClicked: row.put(!row.value)
