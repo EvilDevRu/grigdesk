@@ -112,39 +112,46 @@ Rectangle {
         }
     }
 
-    Separator {
-        visible: pane.dock
-        width: parent.width
-        y: Skin.sizes.heading - Skin.sizes.border
+    PanelHeader {
+        id: header
+        host: pane.host
+        reloadable: pane.reloadable
+        busy: pane.busy
+        onReloadPage: pane.reloadPage()
     }
     ColumnLayout {
-        anchors.centerIn: parent
-        width: Math.min(840, parent.width - (parent.width > Skin.limits.panel ? 64 : 28))
-        height: parent.height - 12
-        spacing: Skin.space.lg
-        PanelHeader {
-            host: pane.host
-            inset: (pane.width - parent.width) / 2
-            reloadable: pane.reloadable
-            busy: pane.busy
-            onReloadPage: pane.reloadPage()
-        }
-        Choice {
+        anchors.fill: parent
+        anchors.margins: Skin.space.pageInset
+        anchors.topMargin: header.height + Skin.space.headerGap
+        anchors.bottomMargin: Skin.space.sm
+        spacing: Skin.space.md
+
+        GridLayout {
+            id: filters
+            visible: pane.searchable || !!pane.choice
             Layout.fillWidth: true
-            visible: !!pane.choice
-            label: pane.labels.project
-            value: pane.choice
-            items: pane.choices
-            onPicked: id => pane.profile = id
-        }
-        Search {
-            id: search
-            objectName: pane.prefix + "search"
-            visible: pane.searchable
-            Layout.fillWidth: true
-            Layout.topMargin: Skin.space.tool
-            placeholderText: pane.searchLabel
-            clearLabel: pane.labels.clear
+            columns: pane.width < Skin.limits.conversation ? 1 : 2
+            rowSpacing: Skin.space.md
+            columnSpacing: Skin.space.md
+
+            Search {
+                id: search
+                objectName: pane.prefix + "search"
+                visible: pane.searchable
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                placeholderText: pane.searchLabel
+                clearLabel: pane.labels.clear
+            }
+            Choice {
+                Layout.fillWidth: filters.columns === 1
+                Layout.minimumWidth: 0
+                visible: !!pane.choice
+                label: pane.labels.project
+                value: pane.choice
+                items: pane.choices
+                onPicked: id => pane.profile = id
+            }
         }
         Caption {
             visible: !!pane.hint
@@ -179,7 +186,7 @@ Rectangle {
                 required property int index
                 required property var modelData
                 objectName: pane.prefix + "row-" + index
-                width: list.width - 4
+                width: list.width - Skin.space.xs
                 readonly property string command: modelData.command || "copy"
                 property bool copied: false
                 implicitHeight: Math.max(Skin.sizes.row,
@@ -208,6 +215,13 @@ Rectangle {
                 background: ActionSurface {
                     control: row
                     radius: Skin.radius.card
+                    Separator {
+                        visible: row.index < list.count - 1
+                        x: row.horizontalPadding
+                        width: parent.width - 2 * x
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: -Skin.space.micro
+                    }
                 }
                 contentItem: RowLayout {
                     spacing: Skin.space.itemInset

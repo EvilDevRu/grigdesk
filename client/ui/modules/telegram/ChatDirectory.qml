@@ -10,6 +10,7 @@ Rectangle {
     required property TelegramState controller
     readonly property var labels: controller.labels
     readonly property var directory: controller.directory
+    readonly property bool shortView: height < Skin.limits.shortList
     property bool filter: !!directory.project
     signal add()
     color: Skin.colors.side
@@ -18,30 +19,39 @@ Rectangle {
         anchors.fill: parent
         spacing: 0
 
-        Search {
-            id: search
-            objectName: "tg-search"
+        RowLayout {
+            id: searchLine
             Layout.fillWidth: true
-            Layout.margins: Skin.space.xl
+            Layout.margins: Skin.space.pageInset
+            Layout.topMargin: Skin.space.headerGap
             Layout.bottomMargin: Skin.space.md
-            placeholderText: view.labels.tgSearch
-            clearLabel: view.labels.clear
-            text: view.directory.search
-            onTextEdited: view.directory.search = text
-            onCleared: view.directory.search = ""
-            onTextChanged: {
-                if (!text) {
-                    view.directory.search = ""
+            spacing: Skin.space.md
+
+            Search {
+                id: search
+                objectName: "tg-search"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                placeholderText: view.labels.tgSearch
+                clearLabel: view.labels.clear
+                text: view.directory.search
+                onTextEdited: view.directory.search = text
+                onCleared: view.directory.search = ""
+                onTextChanged: {
+                    if (!text) {
+                        view.directory.search = ""
+                    }
                 }
             }
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.lg
-            Layout.rightMargin: Skin.space.lg
-            spacing: Skin.space.sm
+            Layout.leftMargin: Skin.space.pageInset - Skin.space.compact
+            Layout.rightMargin: Skin.space.pageInset
+            spacing: Skin.space.xs
             DeskButton {
                 objectName: "tg-all"
+                implicitHeight: Skin.sizes.listTabs
                 text: view.labels.tgAll + "   " + view.directory.targets.length
                 selected: !view.directory.uncovered
                 flatStyle: true
@@ -50,6 +60,7 @@ Rectangle {
             }
             DeskButton {
                 objectName: "tg-uncovered"
+                implicitHeight: Skin.sizes.listTabs
                 text: view.labels.tgNoRule + "   " + view.directory.missing
                 selected: view.directory.uncovered
                 flatStyle: true
@@ -78,7 +89,9 @@ Rectangle {
         }
         Choice {
             Layout.fillWidth: true
-            Layout.margins: Skin.space.lg
+            Layout.margins: Skin.space.pageInset
+            Layout.topMargin: Skin.space.xs
+            Layout.bottomMargin: Skin.space.sm
             visible: view.filter
             label: view.labels.tgFilter
             items: [{id: "", label: view.labels.tgProjects}].concat(
@@ -109,6 +122,8 @@ Rectangle {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.margins: Skin.space.md
+            Layout.topMargin: view.shortView ? 0 : Skin.space.md
+            Layout.bottomMargin: view.shortView ? 0 : Skin.space.md
             clip: true
             model: view.directory.rows
             ScrollBar.vertical: ScrollBar {}
@@ -243,18 +258,27 @@ Rectangle {
             }
         }
         Separator {
+            visible: !view.shortView
             Layout.fillWidth: true
         }
-        Item {
+        RowLayout {
+            id: footer
+            visible: !view.shortView
             Layout.fillWidth: true
+            Layout.leftMargin: Skin.space.pageInset
+            Layout.rightMargin: Skin.space.pageInset
             Layout.preferredHeight: Skin.sizes.telegramHeader
+
+            // В низком окне кнопка переезжает в строку поиска. Иначе
+            // между фильтрами и подвалом бывает не видно ни одного чата.
             DeskButton {
                 objectName: "tg-add"
-                anchors.centerIn: parent
-                width: parent.width - Skin.space.gutter
+                parent: view.shortView ? searchLine : footer
+                Layout.fillWidth: !view.shortView
                 selected: true
                 symbol: "plus"
-                text: view.labels.tgAdd
+                text: view.shortView ? "" : view.labels.tgAdd
+                description: view.labels.tgAdd
                 enabled: view.controller.editable || !view.controller.desk.localMode
                 onClicked: view.add()
             }

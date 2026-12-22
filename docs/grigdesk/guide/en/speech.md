@@ -28,6 +28,9 @@ for server recognition; browser recognition availability depends on the device.
 4. In Tasks, check the text, tracker, project and people. Choose a frame or clip if available.
    Review the list and confirm before submitting one task or the entire batch.
 
+In a small window, use the top row to switch between Recording, Review and Tasks.
+Select **+** to the right of the steps to confirm starting a new meeting.
+
 Playback requires the original files and a build with Qt Multimedia. Transcripts and tasks work without it.
 Drafts stay in this window until you start a new meeting, switch machines or disable the section.
 If a creation receipt is missing, check the tracker before allowing another attempt.

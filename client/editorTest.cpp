@@ -284,6 +284,18 @@ private slots:
         QTRY_VERIFY(item(pane) && item(pane)->isVisible());
         QTRY_COMPARE(item("editor-tabs")->property("count").toInt(), 2);
         QTRY_VERIFY(!item(source)->isVisible());
+
+        const auto firstTab = itemBounds("editor-tab-" + file);
+        const auto nextTab = itemBounds("editor-tab-" + second);
+
+        QVERIFY(!firstTab.isEmpty() && !nextTab.isEmpty());
+        click("editor-tab-" + file);
+        QTRY_VERIFY(item(source)->isVisible());
+        QTest::qWait(50);
+        QCOMPARE(itemBounds("editor-tab-" + file), firstTab);
+        QCOMPARE(itemBounds("editor-tab-" + second), nextTab);
+        click("editor-tab-" + second);
+
         click("editor-split");
         QTRY_VERIFY(item(source)->isVisible() && item(pane)->isVisible());
         snapshot("editor-split");
@@ -361,9 +373,10 @@ private slots:
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(tools->source(), original + "(\n    \n)");
         click("settings");
-        choose("pref-theme", Qt::Key_Down);
+        click("theme-1");
         click("applySettings");
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
         QTRY_VERIFY(tools->modified());
         input->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Z, Qt::ControlModifier);
@@ -490,9 +503,22 @@ private slots:
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
         start(engine);
+        window->resize(320, 340);
+
+        const auto viewport = "editor-viewport-" + file;
+
+        QTRY_VERIFY(itemBounds(viewport).width() > 0 && itemBounds(viewport).width() < window->width());
+        QTRY_VERIFY(item(viewport)->property("contentY").toReal() > 0);
+        QCOMPARE(itemBounds(source).left(), itemBounds(viewport).left());
+
+        const auto cursor = item(source)->property("cursorRectangle").toRectF();
+
+        QVERIFY(itemBounds(viewport).contains(cursor.translated(itemBounds(source).topLeft())));
         window->resize(390, 844);
         QTRY_VERIFY(!item("leftRail")->isVisible());
         QTRY_VERIFY(item(source)->isVisible());
+        QTRY_VERIFY(itemBounds(viewport).width() > 320);
+        QCOMPARE(itemBounds(source).left(), itemBounds(viewport).left());
         snapshot("editor-phone");
         click("editor-panel");
         QTRY_VERIFY(item("editor-tree")->isVisible());
@@ -512,7 +538,21 @@ private slots:
         snapshot("editor-phone-git");
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(item("editor-git-files")->isVisible());
+        QTRY_VERIFY(itemBounds("editor-commit").bottom() <= itemBounds("editor-page").bottom());
         QVERIFY(item("editor-commit")->isVisible());
+
+        auto *message = item("editor-message");
+        auto *changes = item("editor-git-files");
+
+        message->setProperty("text", "Проверка формы");
+        window->resize(320, 340);
+        QTRY_VERIFY(findItem(changes, "editor-commit"));
+        QVERIFY(QMetaObject::invokeMethod(changes, "positionViewAtEnd"));
+        QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds("editor-commit")));
+        window->resize(390, 844);
+        QTRY_VERIFY(!findItem(changes, "editor-commit"));
+        QCOMPARE(item("editor-message"), message);
+        QCOMPARE(message->property("text").toString(), "Проверка формы");
     }
 
     /**

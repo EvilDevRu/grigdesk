@@ -91,6 +91,9 @@ or unstage it. If partial staging is unavailable, review and stage the entire fi
 For conflicts you can compare the base, ours, theirs and working tree versions. Edit
 the result in the file itself.
 
+In a short window, scroll to the end of the changes to enter a commit message.
+When you make the window taller, the form stays below the list and keeps your text.
+
 A commit uses the index. Review the file list, message and amend option before confirming.
 Generating a message sends staged changes to the configured model after confirmation.
 The server checks the index and HEAD before the action and again after successful generation.

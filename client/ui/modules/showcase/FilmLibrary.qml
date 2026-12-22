@@ -11,6 +11,7 @@ ColumnLayout {
     required property var memory
     readonly property var labels: studio.labels
     readonly property bool compact: width < Skin.limits.phone
+    readonly property bool shortView: height < Skin.limits.shortList
     readonly property var filters: [
         {id: "", label: labels.filmAll},
         {id: "draft", label: labels.filmDrafts},
@@ -23,7 +24,7 @@ ColumnLayout {
     property string filter: memory.filter || ""
     property bool linear: memory.linear || false
 
-    spacing: Skin.space.lg
+    spacing: Skin.space.md
 
     function matchesState(state) {
         if (filter === "draft") {
@@ -42,7 +43,8 @@ ColumnLayout {
             Layout.minimumWidth: 0
             Layout.maximumWidth: library.compact ? library.width : Skin.sizes.taskDetail
             text: library.memory.search || ""
-            placeholderText: library.labels.filmSearch
+            fullHint: library.labels.filmSearch
+            shortHint: library.labels.searchRows
             clearLabel: library.labels.clear
             onTextChanged: library.memory.search = text
         }
@@ -62,7 +64,12 @@ ColumnLayout {
     }
 
     RowLayout {
+        id: filterRow
+        readonly property int inset: library.compact ? Skin.space.tiny : Skin.space.compact
+
         Layout.fillWidth: true
+        Layout.leftMargin: -inset
+        Layout.rightMargin: library.compact ? -inset : 0
         spacing: Skin.space.xs
         Repeater {
             model: library.filters
@@ -71,10 +78,12 @@ ColumnLayout {
                 objectName: "film-filter-" + modelData.id
                 Layout.minimumWidth: 0
                 Layout.fillWidth: library.compact
+                implicitHeight: Skin.sizes.listTabs
                 selected: library.filter === modelData.id
                 text: modelData.label
                 flatStyle: true
-                leftPadding: library.compact ? Skin.space.tiny : Skin.space.lg
+                tabStyle: true
+                leftPadding: filterRow.inset
                 rightPadding: leftPadding
                 onClicked: {
                     library.filter = modelData.id
@@ -124,8 +133,10 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 0
+        Layout.rightMargin: -gap
         readonly property bool rows: library.compact || library.linear
-        readonly property int columns: rows ? 1 : Math.max(2, Math.floor(width / Skin.sizes.sshDirectory))
+        readonly property int columns: rows ? 1
+            : Math.max(2, Math.floor(library.width / Skin.sizes.sshDirectory))
         readonly property int gap: rows ? Skin.space.md : Skin.space.xl
         cellWidth: Math.floor(width / columns)
         cellHeight: rows ? Skin.sizes.taskPhone : Skin.sizes.expandedComposer + Skin.space.xxl
@@ -133,6 +144,7 @@ ColumnLayout {
         clip: true
         model: library.matches
         ScrollBar.vertical: ScrollBar {}
+        footer: library.studio.demo && library.shortView && count > 0 ? demo : null
         delegate: FilmCard {
             required property int index
             objectName: "film-row-" + index
@@ -142,8 +154,10 @@ ColumnLayout {
             height: grid.cellHeight - grid.gap
         }
         StateMessage {
+            objectName: "film-empty"
             anchors.centerIn: parent
-            width: parent.width - Skin.space.xl
+            anchors.horizontalCenterOffset: -grid.gap / 2
+            width: library.width
             visible: !grid.count && !library.studio.listFailure && !library.studio.busy
             labels: library.labels
             busy: library.studio.reading
@@ -152,12 +166,22 @@ ColumnLayout {
         }
     }
 
-    Caption {
-        visible: library.studio.demo
+    Loader {
+        active: library.studio.demo && !library.shortView
+        visible: active
         Layout.fillWidth: true
-        text: library.labels.filmDemo
-        color: Skin.colors.muted
-        wrapMode: Text.Wrap
-        font.pixelSize: Skin.text.caption
+        sourceComponent: demo
+    }
+
+    Component {
+        id: demo
+        Caption {
+            objectName: "film-demo"
+            width: library.width
+            text: library.labels.filmDemo
+            color: Skin.colors.muted
+            wrapMode: Text.Wrap
+            font.pixelSize: Skin.text.caption
+        }
     }
 }

@@ -5,7 +5,7 @@ import QtQuick.Layouts
 import "../../components"
 import "../../theme"
 
-ColumnLayout {
+GridLayout {
     id: bar
     required property var board
     readonly property var labels: board.labels
@@ -22,153 +22,161 @@ ColumnLayout {
     readonly property string sourceText: !selected.length ? labels.boardNone
         : view.selection === null ? labels.boardAllSources
         : selected.length === 1 ? selected[0].name : labels.boardSources + " · " + selected.length
-    readonly property int inset: phone ? Skin.space.lg : Skin.space.xl
-    spacing: Skin.space.md
+    readonly property int inset: Skin.space.pageInset
+
+    Layout.leftMargin: inset
+    Layout.rightMargin: inset
+    Layout.fillHeight: false
+    columns: 4
+    rowSpacing: 0
+    columnSpacing: phone ? Skin.space.md : Skin.space.lg
 
     function focusSearch() {
         search.forceActiveFocus()
         search.selectAll()
     }
 
-    GridLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: Skin.space.lg
-        Layout.bottomMargin: bar.timing ? Skin.space.lg : 0
-        Layout.leftMargin: bar.inset
-        Layout.rightMargin: bar.inset
-        columns: 4
-        rowSpacing: Skin.space.xs
-        columnSpacing: bar.phone ? Skin.space.md : Skin.space.lg
-        RowLayout {
-            visible: !bar.timing || bar.board.width >= Skin.limits.boardCompact
-            Layout.row: 0
-            Layout.column: 0
-            Layout.fillWidth: bar.split && !bar.timing
-            spacing: Skin.space.md
-            Glyph {
-                visible: bar.board.width >= Skin.limits.narrowBar
-                name: "board"
-                size: Skin.sizes.iconTitle
-                ink: Skin.colors.accent
-            }
-            Caption {
-                Layout.fillWidth: bar.split
-                text: bar.labels.board
-                font.weight: Skin.text.strong
-                font.pixelSize: bar.phone ? Skin.text.title : Skin.text.pageTitle
-            }
-            Separator {
-                visible: !bar.split
-                Layout.leftMargin: Skin.space.sm
-                vertical: true
-            }
+    // На узкой доске роли занимают ряд под поиском. При изменении ширины
+    // перемещаем тот же набор кнопок, сохраняя выбор и открытое меню.
+    RowLayout {
+        visible: !bar.timing || bar.board.width >= Skin.limits.boardCompact
+        Layout.row: 0
+        Layout.column: 0
+        Layout.preferredHeight: Skin.sizes.headingRow
+        Layout.fillWidth: bar.split && !bar.timing
+        spacing: Skin.space.md
+        PanelTitle {
+            Layout.fillWidth: bar.split
+            title: bar.labels.board
+            symbol: "board"
+            compact: bar.phone
         }
-        TaskRoles {
-            id: roles
-            visible: !bar.timing
-            Layout.row: bar.split ? 1 : 0
-            Layout.column: bar.split ? 0 : 1
-            Layout.columnSpan: bar.split ? 4 : 1
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            board: bar.board
-        }
-        RowLayout {
-            visible: bar.timing
-            Layout.row: 0
-            Layout.column: 1
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            spacing: bar.phone ? Skin.space.xs : Skin.space.md
-            DeskButton {
-                objectName: "board-close-timers"
-                Layout.minimumWidth: 0
-                symbol: "clock"
-                text: bar.labels.boardTiming
-                description: bar.labels.boardExitTimers
-                selected: true
-                rightPadding: Skin.sizes.iconDetail + Skin.space.xl
-                onClicked: bar.board.closeTimers()
-                Glyph {
-                    anchors.verticalCenter: parent.verticalCenter
-                    anchors.right: parent.right
-                    anchors.rightMargin: Skin.space.md
-                    name: "close"
-                    size: Skin.sizes.iconDetail
-                    ink: Skin.colors.accent
-                }
-            }
-            Caption {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                visible: !bar.phone
-                text: bar.view.timersIncomplete ? bar.labels.boardTimerPartial : bar.labels.boardAllSources
-                color: bar.view.timersIncomplete ? Skin.colors.pending : Skin.colors.muted
-                font.pixelSize: Skin.text.caption
-            }
-            Item {
-                Layout.fillWidth: true
-                visible: bar.phone
-            }
-            DeskButton {
-                objectName: "board-refresh-timers"
-                flatStyle: true
-                symbol: "refresh"
-                ink: bar.view.timersIncomplete ? Skin.colors.pending : Skin.colors.muted
-                description: bar.view.timersIncomplete ? bar.labels.boardTimerPartial : bar.labels.reload
-                enabled: !bar.feed.busy && !bar.feed.writer.running
-                onClicked: bar.feed.refresh()
-            }
-        }
-        Rectangle {
-            Layout.row: 0
-            Layout.column: 2
-            implicitWidth: modes.implicitWidth + Skin.space.sm
-            implicitHeight: modes.implicitHeight + Skin.space.sm
-            radius: Skin.radius.card
-            color: Skin.colors.side
-            border.color: Skin.colors.line
-            RowLayout {
-                id: modes
-                anchors.centerIn: parent
-                spacing: Skin.space.micro
-                Repeater {
-                    model: [bar.labels.boardList, bar.labels.boardKanban]
-                    delegate: DeskButton {
-                        required property int index
-                        required property string modelData
-                        objectName: index ? "board-kanban" : "board-list"
-                        text: bar.iconOnly ? "" : modelData
-                        symbol: index ? "kanban" : "allProjects"
-                        description: modelData
-                        selected: bar.view.kanban === !!index
-                        flatStyle: true
-                        cornerRadius: Skin.radius.sm
-                        onClicked: bar.view.kanban = !!index
-                    }
-                }
-            }
-        }
-        DeskButton {
-            objectName: "board-new"
-            visible: !bar.timing
-            Layout.row: 0
-            Layout.column: 3
-            enabled: bar.feed.targets.length > 0 && !bar.feed.writer.running
-            symbol: "plus"
-            text: bar.iconOnly ? "" : bar.labels.boardNew
-            description: enabled ? bar.labels.boardNew : bar.labels.boardNoCreate
-            primary: true
-            onClicked: bar.board.createTask()
+        Separator {
+            visible: !bar.split
+            Layout.leftMargin: Skin.space.sm
+            vertical: true
         }
     }
+    TaskRoles {
+        id: roles
+        visible: !bar.timing
+        Layout.row: bar.split ? 3 : 0
+        Layout.column: bar.split ? 0 : 1
+        Layout.columnSpan: bar.split ? 4 : 1
+        Layout.leftMargin: bar.split ? -roles.inset : 0
+        Layout.preferredHeight: bar.split ? Skin.sizes.listTabs : Skin.sizes.button
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        board: bar.board
+    }
+    RowLayout {
+        visible: bar.timing
+        Layout.row: 0
+        Layout.column: 1
+        Layout.preferredHeight: Skin.sizes.headingRow
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        spacing: bar.phone ? Skin.space.xs : Skin.space.md
+        DeskButton {
+            objectName: "board-close-timers"
+            Layout.minimumWidth: 0
+            symbol: "clock"
+            text: bar.labels.boardTiming
+            description: bar.labels.boardExitTimers
+            selected: true
+            rightPadding: Skin.sizes.iconDetail + Skin.space.xl
+            onClicked: bar.board.closeTimers()
+            Glyph {
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.right: parent.right
+                anchors.rightMargin: Skin.space.md
+                name: "close"
+                size: Skin.sizes.iconDetail
+                ink: Skin.colors.accent
+            }
+        }
+        Caption {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            visible: !bar.phone
+            text: bar.view.timersIncomplete ? bar.labels.boardTimerPartial : bar.labels.boardAllSources
+            color: bar.view.timersIncomplete ? Skin.colors.pending : Skin.colors.muted
+            font.pixelSize: Skin.text.caption
+        }
+        Item {
+            Layout.fillWidth: true
+            visible: bar.phone
+        }
+        DeskButton {
+            objectName: "board-refresh-timers"
+            flatStyle: true
+            symbol: "refresh"
+            ink: bar.view.timersIncomplete ? Skin.colors.pending : Skin.colors.muted
+            description: bar.view.timersIncomplete ? bar.labels.boardTimerPartial : bar.labels.reload
+            enabled: !bar.feed.busy && !bar.feed.writer.running
+            onClicked: bar.feed.refresh()
+        }
+    }
+    Rectangle {
+        Layout.row: 0
+        Layout.column: 2
+        implicitWidth: modes.implicitWidth + Skin.space.sm
+        implicitHeight: modes.implicitHeight + Skin.space.sm
+        radius: Skin.radius.card
+        color: Skin.colors.side
+        border.color: Skin.colors.line
+        RowLayout {
+            id: modes
+            anchors.centerIn: parent
+            spacing: Skin.space.micro
+            Repeater {
+                model: [bar.labels.boardList, bar.labels.boardKanban]
+                delegate: DeskButton {
+                    required property int index
+                    required property string modelData
+                    objectName: index ? "board-kanban" : "board-list"
+                    text: bar.iconOnly ? "" : modelData
+                    symbol: index ? "kanban" : "allProjects"
+                    description: modelData
+                    selected: bar.view.kanban === !!index
+                    flatStyle: true
+                    cornerRadius: Skin.radius.sm
+                    onClicked: bar.view.kanban = !!index
+                }
+            }
+        }
+    }
+    DeskButton {
+        objectName: "board-new"
+        visible: !bar.timing
+        Layout.row: 0
+        Layout.column: 3
+        enabled: bar.feed.targets.length > 0 && !bar.feed.writer.running
+        symbol: "plus"
+        text: bar.iconOnly ? "" : bar.labels.boardNew
+        description: enabled ? bar.labels.boardNew : bar.labels.boardNoCreate
+        primary: true
+        onClicked: bar.board.createTask()
+    }
 
+    Separator {
+        visible: !bar.timing
+        Layout.row: 1
+        Layout.column: 0
+        Layout.columnSpan: 4
+        Layout.leftMargin: -bar.inset
+        Layout.rightMargin: -bar.inset
+        Layout.fillWidth: true
+    }
     RowLayout {
         visible: !bar.timing
+        Layout.row: 2
+        Layout.column: 0
+        Layout.columnSpan: 4
         Layout.fillWidth: true
-        Layout.leftMargin: bar.inset
-        Layout.rightMargin: bar.inset
-        Layout.bottomMargin: Skin.space.panel
+        Layout.minimumWidth: 0
+        Layout.topMargin: Skin.space.headerGap
+        Layout.bottomMargin: bar.split ? Skin.space.md : Skin.space.headerGap
         spacing: Skin.space.sm
         Search {
             id: search

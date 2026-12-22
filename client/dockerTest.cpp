@@ -312,17 +312,26 @@ private slots:
         openDocker(engine);
         QVERIFY(item("docker-panel"));
         click("dock-expand");
+        QTRY_VERIFY(item("docker-category-images"));
+
+        const auto search = itemBounds("dock-search");
+
+        QVERIFY(!search.isEmpty());
         click("docker-category-images");
         QTRY_VERIFY(item("docker-resources"));
         QTRY_COMPARE(item("docker-resources")->property("count").toInt(), 28);
+        QTRY_COMPARE(itemBounds("docker-resource-search").topLeft(), search.topLeft());
+        QCOMPARE(itemBounds("docker-resource-search").height(), search.height());
         click("docker-resource-0");
         QTRY_VERIFY(item("docker-resource-remove")->isVisible());
         QVERIFY(!item("docker-resource-remove")->isEnabled());
         click("docker-resource-back");
         click("docker-category-volumes");
         QTRY_COMPARE(item("docker-resources")->property("count").toInt(), 8);
+        QTRY_COMPARE(itemBounds("docker-resource-search").topLeft(), search.topLeft());
         click("docker-category-networks");
         QTRY_COMPARE(item("docker-resources")->property("count").toInt(), 6);
+        QTRY_COMPARE(itemBounds("docker-resource-search").topLeft(), search.topLeft());
         click("docker-category-cleanup");
         QTRY_VERIFY(item("docker-clean") && item("docker-clean")->isVisible());
         QVERIFY(!item("docker-clean")->isEnabled());

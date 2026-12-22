@@ -38,6 +38,16 @@ protected:
     }
 
     /**
+     * У поля ввода boundingRect описывает отрисованный текст. Для сравнения
+     * строк интерфейса нужны полные границы элемента в координатах окна.
+     */
+    QRectF itemBounds(const QString &name) {
+        auto *node = item(name);
+
+        return node && node->isVisible() ? node->mapRectToScene(QRectF(QPointF(), node->size())) : QRectF();
+    }
+
+    /**
      * В режиме offscreen нет оконного менеджера. При переходе между окнами
      * указываем, какое из них получит клавиши после синтетического клика.
      */

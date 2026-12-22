@@ -6,6 +6,9 @@ and transitions. The JSON tab displays the authoring snapshot and lets you copy 
 Simulation evaluates transitions using the outcomes you select. Prompt preview renders
 an instruction with the synthetic context you provide.
 
+In GrigDesk Qt, choose the project to the right of the search field, or below it in a narrow
+window. Type part of a route name to filter the list.
+
 ## Change a route
 
 1. In Route chat, choose a provider, model, and effort level if the model offers one.

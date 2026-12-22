@@ -28,6 +28,7 @@ and fill in a rule without saving changes.
    Send the bot a message in the chat you want to add, then refresh the list.
 2. Open **Chats and topics**. Select a chat or expand a forum and select a topic.
    If the chat is missing, choose **Add rule** and enter its public username.
+   When vertical space is limited, use **+** to the right of the search field.
 3. Choose a GrigDesk project, check the task settings and click **Save rule**.
    The chat rule applies to every topic without its own rule. Grant **Agent search**
    separately after saving if you want agents to search the conversation.

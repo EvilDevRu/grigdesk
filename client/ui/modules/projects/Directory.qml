@@ -9,7 +9,7 @@ Rectangle {
     id: directory
     required property var page
     readonly property bool single: !page.split
-    readonly property int inset: Skin.space.xl
+    readonly property int inset: Skin.space.pageInset
     readonly property var session: page.session
     readonly property var labels: page.labels
     readonly property int active: session.projects.filter(p => !p.archivedAt).length
@@ -33,18 +33,14 @@ Rectangle {
             Layout.fillWidth: true
             Layout.leftMargin: directory.inset
             Layout.rightMargin: directory.inset
-            Layout.preferredHeight: Skin.sizes.heading + Skin.space.xs
-            spacing: Skin.space.inlineGap
-            Glyph {
-                name: "folder"
-                size: Skin.sizes.iconAction
-                ink: Skin.colors.accent
-            }
-            Caption {
+            Layout.preferredHeight: Skin.sizes.headingRow
+            spacing: Skin.space.md
+            PanelTitle {
                 Layout.fillWidth: true
-                text: directory.labels.projects
-                font.pixelSize: Skin.text.pageTitle
-                font.weight: Skin.text.strong
+                Layout.minimumWidth: 0
+                title: directory.labels.projects
+                symbol: "folder"
+                compact: directory.page.width < Skin.limits.phone
             }
             DeskButton {
                 objectName: "project-reload"
@@ -56,7 +52,7 @@ Rectangle {
             }
             DeskButton {
                 objectName: "project-new"
-                text: directory.labels.projectShortNew
+                text: directory.width < Skin.sizes.projectDirectory ? "" : directory.labels.projectShortNew
                 description: directory.labels.projectNew
                 enabled: !directory.session.directory.busy && !directory.session.writing
                 onClicked: directory.session.create()
@@ -66,9 +62,13 @@ Rectangle {
                 selected: true
             }
         }
+        Separator {
+            Layout.fillWidth: true
+        }
 
         RowLayout {
             Layout.fillWidth: true
+            Layout.topMargin: Skin.space.headerGap
             Layout.leftMargin: directory.inset
             Layout.rightMargin: Skin.space.lg
             spacing: Skin.space.xs
@@ -77,8 +77,9 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 objectName: "project-search"
-                placeholderText: directory.single
+                fullHint: directory.single
                     ? directory.labels.projectFind : directory.labels.projectSearch
+                shortHint: directory.labels.projectSearch
                 text: directory.session.search
                 onTextChanged: directory.session.search = text
                 clearLabel: directory.labels.clear
@@ -95,11 +96,12 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: Skin.space.md
-            Layout.leftMargin: directory.inset
+            Layout.leftMargin: directory.inset - Skin.space.md
             Layout.rightMargin: directory.inset
-            spacing: Skin.space.md
+            spacing: Skin.space.xs
             Tab {
                 objectName: "project-active"
+                compact: true
                 title: directory.labels.active
                 number: directory.active
                 chosen: !directory.session.archive
@@ -107,6 +109,7 @@ Rectangle {
             }
             Tab {
                 objectName: "project-archive"
+                compact: true
                 title: directory.labels.archive
                 number: directory.session.projects.length - directory.active
                 chosen: directory.session.archive

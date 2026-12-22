@@ -9,6 +9,9 @@ QtObject {
     readonly property int medium: Math.max(Font.Medium, regular)
     readonly property int strong: weight ? Font.Bold : Font.DemiBold
     readonly property int bold: Font.Bold
+    // Активную вкладку выделяют цвет и линия. Смена начертания сдвигала
+    // соседние подписи и могла заменить весь ряд выпадающим списком.
+    readonly property int tab: medium
 
     readonly property int overline: 10
     readonly property int meta: 11

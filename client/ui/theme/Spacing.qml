@@ -15,6 +15,8 @@ QtObject {
     readonly property int section: 24
     readonly property int gutter: 32
 
+    readonly property int pageInset: xl
+    readonly property int headerGap: md + step * micro
     readonly property int tool: sm - hairline
     readonly property int compact: md - hairline
     readonly property int inlineGap: md + hairline

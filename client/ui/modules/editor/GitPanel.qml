@@ -14,6 +14,13 @@ ColumnLayout {
     readonly property bool turn: git.tab === "turn"
     readonly property bool remote: session.desk.localMode && !session.writing && !!git.snapshot
     readonly property var historyRows: git.historyPath || git.query.trim() ? git.entries : git.log
+    // Над закреплённой формой должны помещаться заголовок группы и хотя бы один файл.
+    // При меньшей высоте та же форма прокручивается вместе со списком изменений.
+    readonly property int fixedHeight: Skin.sizes.bar + Skin.sizes.panelGroup + Skin.sizes.shortRow
+        + formSlot.implicitHeight + 3 * Skin.sizes.border
+        + (session.desk.localMode ? syncRow.implicitHeight + 2 * Skin.space.sm : 0)
+    readonly property bool inlineForm: git.tab === "changes" && height < fixedHeight
+
     property bool foldWork: false
     property bool foldStaged: false
     spacing: 0
@@ -140,15 +147,20 @@ ColumnLayout {
                 .concat(panel.group("staged", panel.git.staged, panel.foldStaged))
         }
         ScrollBar.vertical: ScrollBar {}
-        StateMessage {
-            anchors.centerIn: parent
-            width: parent.width - Skin.space.lg
+        header: StateMessage {
+            width: list.width
+            height: list.count ? 0 : panel.inlineForm ? Skin.sizes.shortRow : list.height
+            verticalAlignment: Text.AlignVCenter
             visible: !list.count
             labels: panel.labels
             failure: panel.git.failure
             busy: panel.session.status.busy || panel.session.history.busy || panel.git.pause.running
             emptyText: !panel.log ? labels.editorClean : panel.git.query.trim().length === 1
                 ? labels.editorMinimum : panel.git.query ? labels.noMatch : labels.editorNoHistory
+        }
+        footer: Item {
+            width: list.width
+            height: panel.inlineForm ? formSlot.implicitHeight : 0
         }
         delegate: Loader {
             id: row
@@ -226,17 +238,25 @@ ColumnLayout {
         }
     }
     Separator { Layout.fillWidth: true }
-    CommitBox {
+    Item {
+        id: formSlot
         Layout.fillWidth: true
-        Layout.margins: Skin.space.md
-        visible: panel.git.tab === "changes" && panel.height > Skin.limits.minimumHeight
-        session: panel.session
+        implicitHeight: form.implicitHeight + 2 * Skin.space.md
+        visible: panel.git.tab === "changes" && !panel.inlineForm
+        CommitBox {
+            id: form
+            parent: panel.inlineForm && list.footerItem ? list.footerItem : formSlot
+            anchors.fill: parent
+            anchors.margins: Skin.space.md
+            session: panel.session
+        }
     }
     Separator {
-        visible: panel.git.tab === "changes"
+        visible: formSlot.visible
         Layout.fillWidth: true
     }
     RowLayout {
+        id: syncRow
         visible: panel.session.desk.localMode
         Layout.fillWidth: true
         Layout.margins: Skin.space.sm

@@ -14,7 +14,6 @@ Rectangle {
     readonly property var labels: studio.labels
     readonly property var dialog: sceneEdit.visible ? sceneEdit : delivery.dialog
     readonly property bool inMovie: !!studio.project
-    readonly property int inset: width < Skin.limits.phone ? Skin.space.lg : Skin.space.xxl
     readonly property bool canLeave: inMovie && !studio.busy && !studio.failed
 
     color: Skin.colors.base
@@ -48,22 +47,22 @@ Rectangle {
         studio: pageRoot.studio
     }
 
+    PanelHeader {
+        id: header
+        host: pageRoot.host
+        hasBack: pageRoot.canLeave
+        title: pageRoot.studio.project?.title || pageRoot.labels.showcase
+        busy: pageRoot.studio.busy || pageRoot.studio.reading || !!pageRoot.studio.failed
+        onBack: pageRoot.goBack()
+        onReloadPage: pageRoot.reload()
+    }
+
     ColumnLayout {
         anchors.fill: parent
-        anchors.leftMargin: pageRoot.inset
-        anchors.rightMargin: pageRoot.inset
-        anchors.bottomMargin: pageRoot.inset
+        anchors.margins: Skin.space.pageInset
+        anchors.topMargin: header.height + Skin.space.headerGap
         spacing: Skin.space.md
 
-        PanelHeader {
-            host: pageRoot.host
-            inset: pageRoot.inset
-            hasBack: pageRoot.canLeave
-            title: pageRoot.studio.project?.title || pageRoot.labels.showcase
-            busy: pageRoot.studio.busy || pageRoot.studio.reading || !!pageRoot.studio.failed
-            onBack: pageRoot.goBack()
-            onReloadPage: pageRoot.reload()
-        }
         FilmStatus {
             studio: pageRoot.studio
             onCorrect: {

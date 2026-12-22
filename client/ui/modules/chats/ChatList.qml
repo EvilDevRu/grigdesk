@@ -127,20 +127,20 @@ Rectangle {
         ColumnLayout {
             Layout.fillHeight: true
             Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.sidebar
-            Layout.rightMargin: Skin.space.sidebar
+            Layout.leftMargin: Skin.space.pageInset
+            Layout.rightMargin: Skin.space.pageInset
             Layout.bottomMargin: Skin.space.sm
-            spacing: Skin.space.sm
+            spacing: 0
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: Skin.space.tiny
-                Layout.preferredHeight: Skin.sizes.heading - Skin.space.sm
-                spacing: Skin.space.sm
-                Caption {
-                    text: sidebar.project ? sidebar.desk.projectTitle(sidebar.project) : sidebar.labels.chats
+                Layout.preferredHeight: Skin.sizes.headingRow
+                spacing: Skin.space.md
+                PanelTitle {
                     Layout.fillWidth: true
-                    font.pixelSize: Skin.text.pageTitle
-                    font.weight: Skin.text.strong
+                    Layout.minimumWidth: 0
+                    title: sidebar.project ? sidebar.desk.projectTitle(sidebar.project) : sidebar.labels.chats
+                    symbol: sidebar.project ? "folder" : "chat"
+                    compact: sidebar.desk.workspaceWidth < Skin.limits.phone
                 }
                 DeskButton {
                     objectName: "refreshList"
@@ -162,10 +162,16 @@ Rectangle {
                     onClicked: sidebar.desk.options("new")
                 }
             }
+            Separator {
+                Layout.fillWidth: true
+                Layout.leftMargin: -Skin.space.pageInset
+                Layout.rightMargin: -Skin.space.pageInset
+            }
             Search {
                 id: search
                 objectName: "searchChats"
                 Layout.fillWidth: true
+                Layout.topMargin: Skin.space.headerGap
                 placeholderText: sidebar.labels.search
                 clearLabel: sidebar.labels.clear
                 onTextChanged: {
@@ -175,6 +181,8 @@ Rectangle {
             }
             RowLayout {
                 Layout.fillWidth: true
+                Layout.topMargin: Skin.space.md
+                Layout.leftMargin: -Skin.space.compact
                 spacing: Skin.space.xs
                 Repeater {
                     model: ["active", "archive"]
@@ -190,7 +198,7 @@ Rectangle {
                         tabStyle: true
                         font.pixelSize: Skin.text.body
                         Layout.maximumWidth: (sidebar.width - sidebar.desk.railWidth - 80) * 0.53
-                        implicitHeight: Skin.sizes.field + Skin.space.tiny
+                        implicitHeight: Skin.sizes.listTabs
                         onClicked: sidebar.scope(archive)
                     }
                 }
@@ -207,6 +215,8 @@ Rectangle {
             ColumnLayout {
                 visible: sidebar.filtersOpen
                 Layout.fillWidth: true
+                Layout.topMargin: Skin.space.sm
+                Layout.bottomMargin: Skin.space.sm
                 Choice {
                     Layout.fillWidth: true
                     label: sidebar.labels.project
@@ -234,7 +244,8 @@ Rectangle {
             }
             Separator {
                 Layout.fillWidth: true
-                Layout.topMargin: -Skin.space.sm
+                Layout.leftMargin: -Skin.space.pageInset
+                Layout.rightMargin: -Skin.space.pageInset
             }
             ListView {
                 id: list
@@ -243,8 +254,9 @@ Rectangle {
                 Layout.fillHeight: true
                 model: sidebar.pages
                 spacing: Skin.space.micro
-                Layout.leftMargin: -Skin.space.sm
-                Layout.rightMargin: -Skin.space.sm
+                Layout.topMargin: Skin.space.sm
+                Layout.leftMargin: -Skin.space.md
+                Layout.rightMargin: -Skin.space.md
                 clip: true
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}

@@ -10,7 +10,7 @@ ColumnLayout {
     required property var pane
     readonly property var labels: pane.labels
     readonly property bool compact: width < Skin.limits.dockerColumns
-    readonly property int inset: compact ? Skin.space.panel : Skin.space.sheet
+    readonly property int inset: pane.inset
     readonly property int rowHeight: Skin.sizes.row
         + (Skin.touch ? Skin.space.md : compact ? 0 : -Skin.space.tiny)
     readonly property int groupHeight: Math.max(Skin.sizes.panelGroup, Skin.sizes.button)
@@ -116,7 +116,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: view.inset
         Layout.rightMargin: view.inset
-        Layout.topMargin: view.compact ? Skin.space.xs : Skin.space.sidebar
+        Layout.topMargin: Skin.space.headerGap
         Layout.bottomMargin: view.compact ? Skin.space.lg : 0
         spacing: Skin.space.row
 

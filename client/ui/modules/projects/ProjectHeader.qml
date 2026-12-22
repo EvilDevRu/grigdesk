@@ -11,11 +11,14 @@ ColumnLayout {
     readonly property var form: header.page.form
     readonly property var labels: header.page.labels
     readonly property bool archive: session.archive
+    readonly property int tabInset: page.mobile ? Skin.space.sm : Skin.space.md
+
+    Layout.fillHeight: false
     spacing: 0
 
     RowLayout {
         Layout.fillWidth: true
-        Layout.preferredHeight: header.page.mobile ? Skin.sizes.taskRow : Skin.sizes.row + Skin.space.section
+        Layout.preferredHeight: Skin.sizes.headingRow
         Layout.leftMargin: header.page.split ? header.page.inset : Skin.space.xs
         Layout.rightMargin: header.page.mobile ? Skin.space.md : header.page.inset
         spacing: header.page.mobile ? Skin.space.sm : Skin.space.lg
@@ -85,11 +88,16 @@ ColumnLayout {
         }
     }
 
+    Separator {
+        visible: header.session.ready
+        Layout.fillWidth: true
+    }
     RowLayout {
         visible: header.session.ready
         Layout.fillWidth: true
-        Layout.leftMargin: header.page.mobile ? Skin.space.lg : header.page.inset
-        Layout.rightMargin: header.page.mobile ? Skin.space.lg : header.page.inset
+        Layout.preferredHeight: Skin.sizes.field + 2 * Skin.space.headerGap
+        Layout.leftMargin: header.page.inset - header.tabInset
+        Layout.rightMargin: header.page.inset - header.tabInset
         spacing: header.page.mobile ? Skin.space.xs : Skin.space.xxl
         Repeater {
             model: [
@@ -120,7 +128,8 @@ ColumnLayout {
                 number: index === 0 && !header.page.tiny ? header.form.repos.length : -1
                 chosen: header.session.tab === index
                 compact: header.page.mobile
-                inset: header.page.mobile ? Skin.space.sm : Skin.space.md
+                inset: header.tabInset
+                Layout.fillHeight: true
                 Layout.fillWidth: header.page.mobile
                 onClicked: header.session.showTab(index)
             }

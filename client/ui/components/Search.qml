@@ -9,6 +9,8 @@ TextField {
     property bool invalid: false
     property bool searchIcon: true
     property bool clearOnEscape: searchIcon
+    property string fullHint: ""
+    property string shortHint: ""
 
     signal cleared()
 
@@ -21,7 +23,14 @@ TextField {
     placeholderTextColor: Skin.colors.muted
     selectionColor: Skin.colors.accent
     selectedTextColor: Skin.colors.accentInk
-    Accessible.name: placeholderText
+    placeholderText: shortHint && hintWidth.advanceWidth > width - leftPadding - rightPadding
+        ? shortHint : fullHint
+    Accessible.name: fullHint || placeholderText
+    TextMetrics {
+        id: hintWidth
+        text: field.fullHint
+        font: field.font
+    }
     background: FieldSurface {
         focused: field.activeFocus
         invalid: field.invalid

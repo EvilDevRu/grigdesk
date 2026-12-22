@@ -11,6 +11,7 @@ Rectangle {
     readonly property var view: pane.view
     readonly property var session: pane.session
     readonly property var labels: pane.labels
+    readonly property bool shortView: height < Skin.limits.shortList
     property var anchor: pane.memory.anchor || null
     readonly property bool empty: !view.visible.length
     color: Skin.colors.side
@@ -96,31 +97,41 @@ Rectangle {
     }
 
     ColumnLayout {
+        id: column
         anchors.fill: parent
         spacing: 0
 
         ColumnLayout {
             Layout.fillWidth: true
-            Layout.margins: Skin.space.xl
+            Layout.margins: Skin.space.pageInset
+            Layout.topMargin: Skin.space.headerGap
             Layout.bottomMargin: Skin.space.md
             spacing: Skin.space.md
-            Search {
-                id: search
-                objectName: "section-search"
+            RowLayout {
+                id: searchLine
                 Layout.fillWidth: true
-                clearLabel: library.labels.clear
-                placeholderText: library.labels.sandboxSearch
-                text: library.view.search
-                onTextChanged: library.view.search = text
-                onAccepted: {
-                    if (library.view.current) {
-                        library.pane.select(library.view.current)
+                spacing: Skin.space.md
+
+                Search {
+                    id: search
+                    objectName: "section-search"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    clearLabel: library.labels.clear
+                    fullHint: library.labels.sandboxSearch
+                    shortHint: library.labels.searchRows
+                    text: library.view.search
+                    onTextChanged: library.view.search = text
+                    onAccepted: {
+                        if (library.view.current) {
+                            library.pane.select(library.view.current)
+                        }
                     }
                 }
             }
             RowLayout {
                 Layout.fillWidth: true
-                spacing: Skin.space.md
+                spacing: library.width < Skin.limits.narrowBar ? Skin.space.xs : Skin.space.md
                 Choice {
                     objectName: "sandbox-project"
                     Layout.fillWidth: true
@@ -142,7 +153,7 @@ Rectangle {
             }
             Caption {
                 Layout.fillWidth: true
-                visible: library.view.recent
+                visible: library.view.recent && !library.shortView
                 text: library.labels.sandboxHistory
                 font.pixelSize: Skin.text.label
                 font.weight: Skin.text.strong
@@ -218,48 +229,43 @@ Rectangle {
                     onClicked: library.pane.select(row)
                 }
             }
-            ColumnLayout {
-                anchors.centerIn: parent
-                width: parent.width - Skin.space.gutter
-                spacing: Skin.space.lg
+            EmptyList {
+                anchors.fill: parent
+                anchors.leftMargin: Skin.space.md
+                anchors.rightMargin: Skin.space.md
                 visible: library.empty
-                StateMessage {
-                    Layout.fillWidth: true
-                    labels: library.labels
-                    emptyText: library.view.recent ? library.labels.sandboxNoHistory
-                        : library.labels.sandboxEmpty
-                    filtered: library.view.filtered
-                    busy: !library.session.data && library.session.fetching
-                    failure: library.session.failure
-                }
-                DeskButton {
-                    objectName: "sandbox-empty-action"
-                    Layout.alignment: Qt.AlignHCenter
-                    visible: !!library.session.failure || library.view.filtered
-                    text: library.session.failure ? library.labels.retry : library.labels.reset
-                    onClicked: {
-                        if (library.session.failure) {
-                            library.session.refresh(true)
-                        } else {
-                            library.view.reset()
-                        }
+                labels: library.labels
+                emptyText: library.view.recent ? library.labels.sandboxNoHistory : library.labels.sandboxEmpty
+                filtered: library.view.filtered
+                busy: !library.session.data && library.session.fetching
+                failure: library.session.failure
+                actionName: "sandbox-empty-action"
+                actionText: failure ? library.labels.retry : filtered ? library.labels.reset : ""
+                onTriggered: {
+                    if (failure) {
+                        library.session.refresh(true)
+                    } else {
+                        library.view.reset()
                     }
                 }
             }
         }
 
         Separator {
+            visible: !library.shortView
             Layout.fillWidth: true
         }
         DeskButton {
             objectName: "sandbox-history"
-            Layout.fillWidth: true
-            Layout.margins: Skin.space.md
+            parent: library.shortView ? searchLine : column
+            Layout.fillWidth: !library.shortView
+            Layout.margins: library.shortView ? 0 : Skin.space.md
             flatStyle: true
-            alignLeft: true
+            alignLeft: !library.shortView
             symbol: library.view.recent ? "back" : "history"
-            text: library.view.recent ? library.labels.sandboxes
+            description: library.view.recent ? library.labels.sandboxes
                 : library.labels.sandboxHistory + "  ·  " + library.view.history.length
+            text: library.shortView ? "" : description
             visible: library.view.recent || library.view.history.length > 0
             ink: Skin.colors.soft
             onClicked: library.pane.switchList()

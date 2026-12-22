@@ -15,7 +15,7 @@ Button {
     property bool alignLeft: false
     property string symbol: ""
     property int iconSize: Skin.sizes.iconButton
-    property int labelWeight: tabStyle && selected ? Skin.text.strong : Skin.text.regular
+    property int labelWeight: tabStyle ? Skin.text.tab : Skin.text.regular
     property string description: text
     property color ink: primary ? Skin.colors.accentInk : selected ? Skin.colors.accent
         : hovered ? Skin.colors.ink : flatStyle ? Skin.colors.muted : Skin.colors.soft
@@ -39,8 +39,8 @@ Button {
         Rectangle {
             visible: button.tabStyle && button.selected
             anchors.bottom: parent.bottom
-            x: Skin.space.tool
-            width: parent.width - x * 2
+            x: button.leftPadding
+            width: Math.max(0, parent.width - button.leftPadding - button.rightPadding)
             height: Skin.sizes.emphasis
             color: Skin.colors.accent
             radius: Skin.radius.underline

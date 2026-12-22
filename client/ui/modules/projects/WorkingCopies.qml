@@ -33,7 +33,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: view.inset
         Layout.rightMargin: view.inset
-        Layout.preferredHeight: Skin.sizes.heading + Skin.space.md
+        Layout.topMargin: Skin.space.headerGap
+        Layout.bottomMargin: Skin.space.md
         spacing: view.mobile ? Skin.space.md : Skin.space.lg
         Search {
             id: field

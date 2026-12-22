@@ -40,7 +40,8 @@ Demo mode, including Android, changes only the sample data in app memory.
    For a pipeline environment, Open task opens the task card in the web app.
 5. Select a profile action, enter its parameters and review the confirmation.
    Expand Job log to see the output. If the sandbox never appeared or has been removed,
-   look under Recent jobs at the bottom of the list.
+   open Recent jobs below the list. In a short window, use the history icon to the right
+   of the search field. Use the arrow in its place to return to the list of sandboxes.
 
 For a manual environment, expand Remove sandbox. Select Keep changes or Discard changes,
 then verify the number and profile before confirming. Forced removal can permanently delete

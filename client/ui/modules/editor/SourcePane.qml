@@ -124,17 +124,24 @@ FocusScope {
      * и чтение файла без ввода не возвращают к прошлому курсору.
      */
     function ensureVisible() {
+        if (viewport.width <= 0 || viewport.height <= 0) {
+            return
+        }
+
         const rect = input.cursorRectangle
         const margin = Skin.space.lg
+        // Между панелями иногда остаётся место только для одной строки.
+        // Уменьшаем запас прокрутки, чтобы курсор помещался целиком.
+        const vertical = Math.min(margin, Math.max(0, (viewport.height - rect.height) / 2))
         const right = rect.x + margin + rect.width
-        const bottom = rect.y + rect.height + margin
+        const bottom = rect.y + rect.height + vertical
         if (rect.x < viewport.contentX || right > viewport.contentX + viewport.width) {
             viewport.contentX = Math.max(0, rect.x < viewport.contentX
                 ? rect.x - margin : right - viewport.width)
         }
         if (rect.y < viewport.contentY || bottom > viewport.contentY + viewport.height) {
             viewport.contentY = Math.max(0, rect.y < viewport.contentY
-                ? rect.y - margin : bottom - viewport.height)
+                ? rect.y - vertical : bottom - viewport.height)
         }
     }
 
@@ -275,7 +282,9 @@ FocusScope {
                     Keys.onPressed: event => actions.key(event)
                     onCursorRectangleChanged: {
                         if (pane.loaded && activeFocus) {
-                            pane.ensureVisible()
+                            // При смене колонок ширина редактора на миг становится нулевой.
+                            // Учитываем курсор один раз, когда у текста уже есть видимая область.
+                            Qt.callLater(pane.ensureVisible)
                         }
                     }
                     onActiveFocusChanged: {

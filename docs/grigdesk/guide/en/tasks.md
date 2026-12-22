@@ -108,9 +108,14 @@ try actions until the app closes.
 
 1. Pick a role. All roles shows each task once. Open More for Co-assignee
    and Observer. Delegated is also under More on narrow screens.
+   The counts beside the roles reflect your current search and filters.
+   In a narrow window, roles move below the search field. If the names and counts do not
+   fit together, only the names are shown.
 2. Select the source icons and choose your boards. The same number on different
    boards refers to different tasks. Search for a number, key or words.
    On a computer press Ctrl+F to focus search.
+   If there are no results, select Reset filters. In a short window, the button
+   appears next to the message and is labeled Reset.
 3. Open Filters to choose a project, status and sort order, or show favorites,
    new tasks and overdue tasks. Switching between List and Kanban keeps the same
    selection. On a phone tap a column heading or swipe to change columns.

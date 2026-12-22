@@ -210,14 +210,32 @@ private slots:
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
         open(engine);
-        window->resize(320, 540);
+        window->resize(320, 340);
+        QTRY_VERIFY(itemBounds("videoStep2").right() <= window->width());
+
+        const auto firstStep = itemBounds("videoStep0");
+        const auto lastStep = itemBounds("videoStep2");
+
+        QVERIFY(!firstStep.isEmpty() && !lastStep.isEmpty());
         click("videoStart");
         QTRY_VERIFY(item("videoTime"));
-        QTRY_VERIFY(item("videoToTasks") && item("videoToTasks")->isEnabled());
-        window->resize(320, 340);
+        QTRY_VERIFY(item("videoStep2")->isEnabled());
         QTRY_VERIFY(item("videoCues")->height() > 80);
+        QCOMPARE(itemBounds("videoStep0"), firstStep);
+        QCOMPARE(itemBounds("videoStep2"), lastStep);
+        QVERIFY(itemBounds("videoNew").left() >= lastStep.right());
+        click("videoNew");
+        QTRY_VERIFY(item("videoConfirm") && item("videoConfirm")->isVisible());
+        click("videoCancel");
+        click("videoStep0");
+        QTRY_VERIFY(item("videoStart"));
+        QCOMPARE(itemBounds("videoStep0"), firstStep);
+        click("videoStep1");
+        QTRY_VERIFY(item("videoTime"));
+        QCOMPARE(itemBounds("videoStep2"), lastStep);
         snapshot("video-short");
         window->resize(320, 540);
+        QTRY_VERIFY(item("videoToTasks") && item("videoToTasks")->isEnabled());
         snapshot("video-small");
         click("videoToTasks");
         QTRY_VERIFY(item("videoSend") && item("videoSend")->isEnabled());

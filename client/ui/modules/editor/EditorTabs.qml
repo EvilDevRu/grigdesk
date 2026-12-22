@@ -68,7 +68,7 @@ Rectangle {
                     Caption {
                         Layout.fillWidth: true
                         color: tab.selected ? Skin.colors.ink : Skin.colors.soft
-                        font.weight: tab.selected ? Skin.text.strong : Skin.text.regular
+                        font.weight: Skin.text.tab
                         text: tab.modelData.path.split("/").pop()
                     }
                     DeskButton {

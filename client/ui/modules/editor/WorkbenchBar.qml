@@ -13,13 +13,13 @@ Rectangle {
     readonly property var project: session.desk.catalog.project(session.project)
     readonly property string title: project?.title || session.project
     readonly property bool small: width < Skin.limits.editorTabs
-    implicitHeight: Skin.sizes.editorBar
+    implicitHeight: Skin.sizes.headingRow
     color: Skin.colors.panel
 
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: Skin.space.sm
-        anchors.rightMargin: Skin.space.sm
+        anchors.leftMargin: Skin.space.md
+        anchors.rightMargin: Skin.space.md
         spacing: Skin.space.xs
         DeskButton {
             objectName: "editor-panel"
@@ -47,6 +47,7 @@ Rectangle {
         }
         DeskButton {
             objectName: "editor-scope"
+            Layout.minimumWidth: Skin.sizes.button
             Layout.maximumWidth: Math.max(Skin.sizes.button, bar.width * (bar.small ? 0.39 : 0.31))
             symbol: bar.small || projectIcon.visible ? "" : "folder"
             text: bar.small ? bar.session.repo || bar.labels.project

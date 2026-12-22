@@ -370,26 +370,24 @@ Rectangle {
         }
     }
 
-    Separator {
-        width: parent.width
-        y: Skin.sizes.heading - height
+    PanelHeader {
+        id: header
+        host: dbPanel.host
+        title: dbPanel.titles[dbPanel.screen] || dbPanel.labels.db
+        hasBack: dbPanel.screen !== "list"
+        reloadable: ["list", "connect", "grant"].includes(dbPanel.screen)
+            || (dbPanel.screen === "work" && dbPanel.db.mode === "schema")
+        busy: dbPanel.db.busy || !!dbPanel.db.queryId
+        onBack: dbPanel.navigateBack()
+        onReloadPage: dbPanel.refresh()
     }
     ColumnLayout {
-        anchors.centerIn: parent
-        width: parent.width - Skin.space.panel * 2
-        height: parent.height - Skin.space.lg
+        anchors.fill: parent
+        anchors.margins: Skin.space.pageInset
+        anchors.topMargin: header.height + Skin.space.headerGap
+        anchors.bottomMargin: Skin.space.sm
         spacing: Skin.space.row
-        PanelHeader {
-            host: dbPanel.host
-            inset: Skin.space.panel
-            title: dbPanel.titles[dbPanel.screen] || dbPanel.labels.db
-            hasBack: dbPanel.screen !== "list"
-            reloadable: ["list", "connect", "grant"].includes(dbPanel.screen)
-                || (dbPanel.screen === "work" && dbPanel.db.mode === "schema")
-            busy: dbPanel.db.busy || !!dbPanel.db.queryId
-            onBack: dbPanel.navigateBack()
-            onReloadPage: dbPanel.refresh()
-        }
+
         Notice {
             Layout.fillWidth: true
             visible: !!message
@@ -419,7 +417,7 @@ Rectangle {
             Layout.fillHeight: true
             Layout.minimumWidth: 0
             Layout.minimumHeight: 0
-            Layout.maximumWidth: dbPanel.screen === "work" || dbPanel.screen === "review" ? Infinity : 620
+            Layout.maximumWidth: ["list", "work", "review"].includes(dbPanel.screen) ? Infinity : 620
             Layout.alignment: Qt.AlignHCenter
             clip: true
             contentWidth: width

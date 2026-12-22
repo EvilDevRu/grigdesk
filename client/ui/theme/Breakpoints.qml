@@ -32,6 +32,7 @@ QtObject {
     readonly property int dockProjects: 1080
     readonly property int sheet: 650
     readonly property int shortSheet: 520
+    readonly property int shortList: 300
     readonly property int panel: 600
     readonly property int form: 385
     readonly property int voiceTools: 410

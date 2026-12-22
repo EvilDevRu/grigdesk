@@ -9,6 +9,8 @@ ColumnLayout {
     id: table
     required property var board
     readonly property bool compact: width < Skin.limits.boardTable
+    readonly property bool showColumns: !compact
+        && height >= Skin.sizes.panelGroup + Skin.sizes.border + Skin.sizes.taskRow
     readonly property alias list: tasks
     readonly property int inset: compact ? Skin.space.md : Skin.space.lg
     spacing: 0
@@ -18,7 +20,7 @@ ColumnLayout {
         Layout.leftMargin: table.inset + Skin.sizes.button + Skin.space.md
         Layout.rightMargin: table.inset + Skin.space.xs
         Layout.preferredHeight: Skin.sizes.panelGroup
-        visible: !table.compact
+        visible: table.showColumns
         spacing: 0
         Caption {
             Layout.fillWidth: true
@@ -49,7 +51,7 @@ ColumnLayout {
         }
     }
     Separator {
-        visible: !table.compact
+        visible: table.showColumns
         Layout.fillWidth: true
         Layout.leftMargin: table.inset
         Layout.rightMargin: table.inset

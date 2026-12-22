@@ -43,7 +43,7 @@ Rectangle {
     readonly property bool single: !split && !!selected
     readonly property bool ready: !!inventory && !failure
     readonly property bool writable: ready && desk.connected && !busy && !writer.running
-    readonly property int inset: width < Skin.limits.dockerSlim ? Skin.space.panel : Skin.space.sheet
+    readonly property int inset: Skin.space.pageInset
 
     objectName: "docker-panel"
     color: Skin.colors.base

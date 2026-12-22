@@ -18,6 +18,10 @@ QtObject {
     required property int density
     readonly property int step: density - 1
     readonly property int heading: 60 + step * 6
+    // Нижняя линия входит в высоту шапки. Рядом стоящие панели делят
+    // одну горизонталь даже при разной плотности кнопок и полей.
+    readonly property int headingRow: heading - border
+    readonly property int listTabs: Math.max(navigation, button)
     readonly property int button: touch ? 44 : 34 + step * 2
     readonly property int field: touch ? 44 : 36 + step * 4
     readonly property int row: 62 + step * 10

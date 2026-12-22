@@ -70,9 +70,9 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: pageRoot.terminalOnly ? Skin.space.sm : Skin.space.sidebar
+            Layout.leftMargin: pageRoot.terminalOnly ? Skin.space.md : Skin.space.pageInset
             Layout.rightMargin: pageRoot.host.frameInset + Skin.space.md
-            Layout.preferredHeight: Skin.sizes.heading - Skin.sizes.border
+            Layout.preferredHeight: Skin.sizes.headingRow
             spacing: Skin.space.hairline
             DeskButton {
                 objectName: "ssh-back"
@@ -82,12 +82,11 @@ Rectangle {
                 flatStyle: true
                 onClicked: pageRoot.ssh.browse()
             }
-            Caption {
+            PanelTitle {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: pageRoot.labels.ssh
-                font.pixelSize: Skin.text.panelTitle
-                font.weight: Skin.text.strong
+                title: pageRoot.labels.ssh
+                compact: true
             }
             DeskButton {
                 objectName: "ssh-add"

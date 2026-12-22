@@ -68,9 +68,9 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Layout.topMargin: Skin.space.lg
-        Layout.leftMargin: Skin.space.panel
-        Layout.rightMargin: Skin.space.sm
+        Layout.topMargin: Skin.space.headerGap
+        Layout.leftMargin: Skin.space.pageInset
+        Layout.rightMargin: Skin.space.md
         spacing: Skin.space.xs
         Search {
             id: search

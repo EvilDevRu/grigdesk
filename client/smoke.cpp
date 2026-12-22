@@ -610,7 +610,15 @@ private slots:
         click("tg-thread-back");
         QTRY_VERIFY(item("tg-directory")->isVisible());
         snapshot("telegram-list");
+        window->resize(320, 340);
+        QTRY_COMPARE(itemBounds("tg-add").center().y(), itemBounds("tg-search").center().y());
+        QVERIFY(itemBounds("tg-directory").height() >= itemBounds("tg-search").height());
+        click("tg-add");
+        QTRY_VERIFY(!itemBounds("tg-new-go").isEmpty());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(itemBounds("tg-new-go").isEmpty());
         window->resize(320, 570);
+        QTRY_VERIFY(itemBounds("tg-add").top() >= itemBounds("tg-directory").bottom());
         click("tg-bot");
         snapshot("telegram-mini");
         window->resize(1360, 860);
@@ -1185,6 +1193,22 @@ private slots:
         window->resize(392, 850);
         QTRY_VERIFY(!item("section-refresh")->isVisible());
         snapshot("tasks-phone");
+
+        const auto mine = itemBounds("board-role-mine");
+
+        QVERIFY(!mine.isEmpty());
+        click("board-role-review");
+        QTRY_VERIFY(item("board-role-review")->property("selected").toBool());
+        QTest::qWait(50);
+        QCOMPARE(itemBounds("board-role-mine"), mine);
+        click("board-more-roles");
+        click("board-role-participant");
+        QTRY_VERIFY(item("board-more-roles")->property("selected").toBool());
+        QTest::qWait(50);
+        QCOMPARE(itemBounds("board-role-mine"), mine);
+        click("board-role-all");
+        QTRY_COMPARE(count(), 12);
+
         click("section-row-0");
         QTRY_VERIFY(item("board-check-2"));
         snapshot("tasks-phone-detail");
@@ -1444,9 +1468,18 @@ private slots:
         QTRY_VERIFY(item("sandbox-number") && item("sandbox-number")->isVisible());
         snapshot("sandbox-mobile-create");
         click("sandbox-cancel");
-        window->resize(390, 844);
+        window->resize(320, 340);
+        QTRY_COMPARE(itemBounds("sandbox-history").center().y(), itemBounds("section-search").center().y());
+        QVERIFY(itemBounds("section-list").height() >= itemBounds("section-search").height());
+        item("section-search")->setProperty("text", "no_such_stand");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 0);
+        QTRY_VERIFY(itemBounds("section-list").contains(itemBounds("sandbox-empty-action")));
+        click("sandbox-empty-action");
+        QTRY_VERIFY(item("sandbox-row-12"));
         click("sandbox-history");
         QTRY_VERIFY(item("sandbox-row-990002"));
+        window->resize(390, 844);
+        QTRY_VERIFY(itemBounds("sandbox-history").top() >= itemBounds("section-list").bottom());
         click("sandbox-row-990002");
         QTRY_VERIFY(item("sandbox-log-output")->property("text").toString().contains("#990002"));
         snapshot("sandbox-history");
@@ -1938,6 +1971,86 @@ private slots:
         QVERIFY(!shifted.isAccepted());
         QTest::keyClick(window, Qt::Key_4, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(!item("ssh-screen"));
+    }
+
+    /**
+     * Сравниваем координаты после настоящих переходов. Ширина списка может
+     * меняться, но начало поиска и кнопка закрытия остаются на своих местах.
+     */
+    void workspaceAlignment() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(!itemBounds("searchChats").isEmpty());
+
+        const auto chats = itemBounds("searchChats");
+
+        click("rail-pipeline");
+        QTRY_COMPARE(itemBounds("section-search").top(), chats.top());
+        QTRY_VERIFY(!itemBounds("section-close").isEmpty());
+
+        const auto search = itemBounds("section-search");
+        const auto close = itemBounds("section-close");
+
+        for (const auto &name : {"board", "sandboxes", "routes", "inbox", "projects"}) {
+            const auto page = QString::fromLatin1(name);
+            const auto field = page == "projects" ? "project-search" : "section-search";
+
+            click("rail-" + page);
+            QTRY_COMPARE(item("sectionPanel")->property("page").toString(), page);
+            QTRY_COMPARE(itemBounds(field).topLeft(), search.topLeft());
+            QCOMPARE(itemBounds(field).height(), search.height());
+        }
+
+        for (const auto &name : {"telegram", "showcase"}) {
+            const auto page = QString::fromLatin1(name);
+            const auto field = page == "telegram" ? "tg-search" : "film-search";
+
+            click("rail-tools");
+            click("entry-" + page);
+            QTRY_COMPARE(itemBounds(field).topLeft(), search.topLeft());
+            QCOMPARE(itemBounds(field).height(), search.height());
+        }
+
+        click("rail-chats");
+
+        for (const auto &name : {"shelf", "db", "docker", "ssh", "terminal", "performance-audit",
+                                "s2-emulator", "studio3d", "browser"}) {
+            click(QString("rail-") + name);
+            QTRY_COMPARE(item("toolPanel")->property("page").toString(), name);
+            QTRY_COMPARE(itemBounds("dock-close"), close);
+        }
+
+        click("dock-close");
+        window->resize(390, 844);
+        click("phone-sections");
+        click("entry-board");
+        QTRY_VERIFY(!itemBounds("board-role-mine").isEmpty());
+
+        const auto phone = itemBounds("section-search");
+
+        QVERIFY(!phone.isEmpty() && phone.bottom() <= itemBounds("board-role-mine").top());
+        item("section-search")->setProperty("text", "no_such_task");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 0);
+
+        for (const int width : {860, 320}) {
+            window->resize(width, 340);
+            QTRY_VERIFY(itemBounds("section-list").right() <= width);
+            QTRY_VERIFY(itemBounds("section-list").bottom() <= window->height());
+            QTRY_VERIFY(itemBounds("section-list").contains(itemBounds("board-empty-action")));
+        }
+
+        click("board-empty-action");
+        QTRY_VERIFY(item("section-search")->property("text").toString().isEmpty());
+        window->resize(390, 844);
+        click("phone-sections");
+        click("entry-pipeline");
+        QTRY_COMPARE(item("sectionPanel")->property("page").toString(), "pipeline");
+        QTRY_COMPARE(itemBounds("section-search").topLeft(), phone.topLeft());
     }
 
     /**

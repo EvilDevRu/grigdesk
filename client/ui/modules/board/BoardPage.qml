@@ -364,38 +364,28 @@ Rectangle {
                     active: projection.kanban && !!projection.rows.length
                     sourceComponent: Kanban { board: root }
                 }
-                ColumnLayout {
-                    anchors.centerIn: parent
-                    width: Math.min(parent.width - Skin.space.gutter, Skin.sizes.taskDetail)
+                EmptyList {
+                    anchors.fill: parent
+                    anchors.topMargin: table.visible ? table.list.y : 0
+                    anchors.leftMargin: Skin.space.pageInset
+                    anchors.rightMargin: Skin.space.pageInset
                     visible: !projection.rows.length
-                    spacing: Skin.space.lg
-                    Glyph {
-                        Layout.alignment: Qt.AlignHCenter
-                        name: root.feed.error || root.feed.errors.length ? "info" : "board"
-                        size: Skin.sizes.avatar
-                        ink: Skin.colors.muted
-                    }
-                    StateMessage {
-                        Layout.fillWidth: true
-                        labels: root.labels
-                        busy: root.feed.busy
-                        failure: root.writer.reason(root.feed.error || (!projection.tasks.length
-                            ? root.feed.errors[0]?.error : "") || "")
-                        emptyText: projection.timersOnly ? (projection.timersIncomplete
-                            ? root.labels.boardTimerPartial : root.labels.boardNoTimers)
-                            : !root.feed.sources.length ? root.labels.boardNoSources
-                            : !projection.chosen.length ? root.labels.boardChooseSource
-                            : projection.filtered ? root.labels.noMatch : root.labels.boardEmpty
-                    }
-                    DeskButton {
-                        objectName: "board-empty-action"
-                        Layout.alignment: Qt.AlignHCenter
-                        visible: !root.feed.busy
-                        readonly property bool reset: !projection.timersOnly && projection.filtered
-                            && !root.feed.error
-                        text: reset ? root.labels.boardReset : root.labels.reload
-                        onClicked: reset ? projection.resetFilters() : root.feed.refresh()
-                    }
+                    readonly property bool reset: !projection.timersOnly && projection.filtered
+                        && !root.feed.error
+                    labels: root.labels
+                    symbol: root.feed.error || root.feed.errors.length ? "info" : "board"
+                    busy: root.feed.busy
+                    failure: root.writer.reason(root.feed.error || (!projection.tasks.length
+                        ? root.feed.errors[0]?.error : "") || "")
+                    emptyText: projection.timersOnly ? (projection.timersIncomplete
+                        ? root.labels.boardTimerPartial : root.labels.boardNoTimers)
+                        : !root.feed.sources.length ? root.labels.boardNoSources
+                        : !projection.chosen.length ? root.labels.boardChooseSource
+                        : projection.filtered ? root.labels.noMatch : root.labels.boardEmpty
+                    actionName: "board-empty-action"
+                    actionText: busy ? "" : reset ? root.labels.boardReset : root.labels.reload
+                    shortAction: reset ? root.labels.reset : actionText
+                    onTriggered: reset ? projection.resetFilters() : root.feed.refresh()
                 }
             }
             Separator {

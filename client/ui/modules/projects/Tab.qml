@@ -13,7 +13,7 @@ AbstractButton {
     property string symbol: ""
     property bool compact: false
     property int inset: Skin.space.md
-    implicitHeight: Skin.touch ? Skin.sizes.button : Skin.sizes.navigation
+    implicitHeight: Skin.sizes.listTabs
     implicitWidth: row.implicitWidth + inset * 2
     Accessible.name: title
     Accessible.checked: chosen
@@ -28,7 +28,8 @@ AbstractButton {
         }
         Rectangle {
             visible: tab.chosen
-            width: parent.width
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.max(0, parent.width - 2 * tab.inset)
             height: Skin.sizes.emphasis
             anchors.bottom: parent.bottom
             color: Skin.colors.accent
@@ -50,7 +51,7 @@ AbstractButton {
                 text: tab.title
                 color: tab.chosen ? Skin.colors.accent : Skin.colors.muted
                 font.pixelSize: tab.compact ? Skin.text.body : Skin.text.label
-                font.weight: tab.chosen ? Skin.text.strong : Skin.text.medium
+                font.weight: Skin.text.tab
             }
             Badge {
                 visible: tab.number >= 0

@@ -63,21 +63,20 @@ Rectangle {
         }
     }
 
+    PanelHeader {
+        id: header
+        host: pane.host
+        reloadable: pane.reloadable
+        busy: pane.busy
+        onReloadPage: pane.reloadPage()
+    }
     ColumnLayout {
-        anchors.centerIn: parent
-        width: Math.min(1400, parent.width - 24)
-        height: parent.height - 12
+        anchors.fill: parent
+        anchors.margins: Skin.space.pageInset
+        anchors.topMargin: header.height + Skin.space.headerGap
+        anchors.bottomMargin: Skin.space.sm
         spacing: Skin.space.md
-        PanelHeader {
-            host: pane.host
-            inset: (pane.width - parent.width) / 2
-            reloadable: pane.reloadable
-            busy: pane.busy
-            onReloadPage: pane.reloadPage()
-        }
-        Separator {
-            Layout.fillWidth: true
-        }
+
         Flickable {
             id: scroll
             Layout.fillWidth: true

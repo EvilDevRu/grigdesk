@@ -38,7 +38,7 @@ AbstractButton {
             Layout.fillWidth: true
             text: tab.label
             font.pixelSize: tab.compact ? Skin.text.body : Skin.text.label
-            font.weight: tab.selected ? Skin.text.strong : Skin.text.regular
+            font.weight: Skin.text.tab
             color: tab.ink
         }
         Rectangle {

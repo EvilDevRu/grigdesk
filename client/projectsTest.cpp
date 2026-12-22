@@ -361,20 +361,41 @@ private slots:
         click("rail-projects");
         QTRY_VERIFY(item("projects-page"));
         QTRY_COMPARE(item("projects-page")->property("sidebar").toInt(), adjusted);
+        QTRY_VERIFY(!itemBounds("project-tab-3").isEmpty() && item("project-copy-api"));
+
+        const auto first = itemBounds("project-tab-0");
+        const auto last = itemBounds("project-tab-3");
+
+        QVERIFY(!first.isEmpty() && !last.isEmpty());
+        QCOMPARE(itemBounds("project-new").center().y(), itemBounds("project-chat").center().y());
+        QCOMPARE(itemBounds("project-search").center().y(), first.center().y());
+        click("project-tab-1");
+        QTRY_COMPARE(session()->property("tab").toInt(), 1);
+        QTRY_VERIFY(item("project-title") && item("project-title")->isVisible());
+        QCOMPARE(itemBounds("project-tab-0"), first);
+        QCOMPARE(itemBounds("project-tab-3"), last);
+        click("project-tab-0");
 
         click("settings");
+        click("settingsTab-2");
         choose("pref-language", Qt::Key_Down);
-        choose("pref-theme", Qt::Key_Down);
+        click("settingsTab-0");
+        click("theme-1");
+        click("density-0");
         click("applySettings");
         QTRY_COMPARE(window->property("language").toString(), "en");
+        QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
+        QTRY_COMPARE(window->property("prefs").toMap().value("density").toInt(), 0);
         QTRY_VERIFY(item("project-copy-api"));
         snapshot("projects-light");
 
         click("settings");
+        click("settingsTab-1");
         choose("pref-scale", Qt::Key_End);
         click("applySettings");
         QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
         QTRY_VERIFY(item("project-copy-api") && item("project-copy-api")->isVisible());
+        QTRY_COMPARE(itemBounds("project-search").center().y(), itemBounds("project-tab-0").center().y());
 
         const QStringList controls{
             "project-tab-0", "project-tab-3", "project-chat", "project-add-copy", "project-copy-api"

@@ -11,30 +11,26 @@ Rectangle {
     readonly property var labels: session.labels
     readonly property bool narrow: width < Skin.limits.videoHeader
     required property bool shortWindow
-    readonly property bool stepsOnly: narrow && shortWindow && session.step !== 0
-    readonly property int inset: narrow ? Skin.space.lg : Skin.space.section
+    readonly property bool stepsOnly: narrow && shortWindow
+    readonly property bool labelsOnly: stepsOnly && width < Skin.limits.form
+    readonly property int inset: Skin.space.pageInset
     signal newMeeting()
 
-    implicitHeight: !narrow ? Skin.sizes.heading
-        : stepsOnly ? Skin.sizes.navigation : Skin.sizes.bar + Skin.sizes.navigation
+    implicitHeight: (stepsOnly ? 0 : Skin.sizes.heading) + (narrow ? Skin.sizes.listTabs : 0)
     color: Skin.colors.side
 
     RowLayout {
+        id: heading
         visible: !bar.stepsOnly
         x: bar.inset
         width: bar.width - x * 2
-        height: bar.narrow ? Skin.sizes.bar : bar.height
+        height: Skin.sizes.headingRow
         spacing: Skin.space.lg
 
-        Glyph {
-            name: "video"
-            size: Skin.sizes.iconTitle
-            ink: Skin.colors.accent
-        }
-        Caption {
-            text: bar.labels.video
-            font.pixelSize: Skin.text.panelTitle
-            font.weight: Skin.text.bold
+        PanelTitle {
+            title: bar.labels.video
+            symbol: "video"
+            compact: bar.width < Skin.limits.phone
         }
         Separator {
             visible: !bar.narrow
@@ -46,16 +42,6 @@ Rectangle {
             id: anchor
             Layout.fillWidth: true
         }
-        DeskButton {
-            objectName: "videoNew"
-            visible: bar.session.queue.started || (!bar.session.demo && bar.session.queue.parts.length)
-            enabled: !bar.session.target.writing
-            symbol: "plus"
-            text: bar.narrow ? "" : bar.labels.videoNew
-            description: bar.labels.videoNew
-            flatStyle: bar.narrow
-            onClicked: bar.newMeeting()
-        }
     }
 
     Separator {
@@ -64,8 +50,9 @@ Rectangle {
     }
 
     RowLayout {
+        id: steps
         x: bar.narrow ? bar.inset : bar.inset + anchor.x
-        y: bar.narrow && !bar.stepsOnly ? Skin.sizes.bar : 0
+        y: bar.narrow && !bar.stepsOnly ? Skin.sizes.heading : 0
         width: bar.narrow ? bar.width - x * 2 : Math.min(anchor.width, implicitWidth)
         height: bar.height - y
         spacing: bar.narrow ? Skin.space.sm : Skin.space.lg
@@ -84,7 +71,7 @@ Rectangle {
                 spacing: bar.narrow ? Skin.space.xs : Skin.space.sm
 
                 Separator {
-                    visible: tab.index > 0
+                    visible: tab.index > 0 && !bar.labelsOnly
                     Layout.preferredWidth: bar.narrow ? Skin.space.md : Skin.sizes.videoStepArrow
                     color: tab.index <= bar.session.step
                         ? Qt.alpha(Skin.colors.accent, 0.4) : Skin.colors.line
@@ -114,6 +101,7 @@ Rectangle {
                         id: line
                         spacing: bar.narrow ? Skin.space.sm : Skin.space.row
                         Rectangle {
+                            visible: !bar.labelsOnly
                             Layout.preferredWidth: Skin.sizes.videoStep
                             Layout.preferredHeight: Skin.sizes.videoStep
                             radius: width / 2
@@ -140,14 +128,35 @@ Rectangle {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: tab.modelData
+                            horizontalAlignment: bar.labelsOnly ? Text.AlignHCenter : Text.AlignLeft
                             font.pixelSize: bar.narrow ? Skin.text.body : Skin.text.label
-                            font.weight: tab.active ? Skin.text.bold : Skin.text.regular
+                            font.weight: Skin.text.tab
                             color: tab.active ? Skin.colors.accent
                                 : tab.done ? Skin.colors.soft : Skin.colors.muted
                         }
                     }
                 }
             }
+        }
+    }
+
+    // После запуска разбора появляется кнопка новой встречи. Место под неё
+    // оставляем заранее, чтобы шаги не уезжали при смене страницы или высоты.
+    Item {
+        parent: bar.stepsOnly ? steps : heading
+        implicitWidth: create.implicitWidth
+        implicitHeight: create.implicitHeight
+
+        DeskButton {
+            id: create
+            objectName: "videoNew"
+            visible: bar.session.queue.started || (!bar.session.demo && bar.session.queue.parts.length)
+            enabled: !bar.session.target.writing
+            symbol: "plus"
+            text: bar.narrow ? "" : bar.labels.videoNew
+            description: bar.labels.videoNew
+            flatStyle: bar.narrow
+            onClicked: bar.newMeeting()
         }
     }
 }

@@ -11,25 +11,54 @@ RowLayout {
     readonly property var view: board.view
     readonly property var labels: board.labels
     readonly property bool small: board.width < Skin.limits.boardCompact + Skin.sizes.taskStatus
+    readonly property int inset: small ? Skin.space.xs : Skin.space.compact
     readonly property int cap: small ? 3 : 4
     readonly property var extra: view.roles.slice(cap)
     readonly property var extraRole: extra.find(item => item.id === view.role)
     readonly property alias popup: more
+
+    // Учитываем реальный шрифт и число цифр, включая скрытые счётчики.
+    // Ширина «Ещё» постоянна при выборе дополнительной роли.
+    readonly property bool showCounts: {
+        if (!small) {
+            return true
+        }
+
+        let needed = other.Layout.preferredWidth + primary.count * spacing
+
+        for (let i = 0; i < primary.count; ++i) {
+            const role = primary.itemAt(i)
+
+            if (!role) {
+                return false
+            }
+
+            needed += role.implicitWidth
+        }
+
+        return width >= needed
+    }
+
     spacing: small ? Skin.space.micro : Skin.space.sm
 
     Repeater {
+        id: primary
         model: tabs.view.roles.slice(0, tabs.cap)
         delegate: AbstractButton {
             id: role
             required property var modelData
             required property int index
             readonly property bool selected: tabs.view.role === modelData.id
+            readonly property int titleWidth: Math.ceil(label.implicitWidth) + 2 * tabs.inset
+
             objectName: "board-role-" + modelData.id
             Layout.fillWidth: tabs.small
+            Layout.fillHeight: true
+            Layout.preferredWidth: tabs.showCounts ? implicitWidth : titleWidth
             Layout.minimumWidth: 0
             implicitHeight: Skin.sizes.button
-            implicitWidth: contentItem.implicitWidth + Skin.space.panel
-            leftPadding: Skin.space.xs
+            implicitWidth: titleWidth + line.spacing + Math.ceil(badge.implicitWidth)
+            leftPadding: tabs.small ? Skin.space.tiny : Skin.space.xs
             rightPadding: leftPadding
             Accessible.name: modelData.label
             Accessible.checked: selected
@@ -40,15 +69,17 @@ RowLayout {
                     visible: role.selected
                     anchors.bottom: parent.bottom
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: parent.width - Skin.space.md
+                    width: Math.max(0, parent.width - 2 * tabs.inset)
                     height: Skin.sizes.emphasis
                     radius: Skin.radius.underline
                     color: Skin.colors.accent
                 }
             }
             contentItem: RowLayout {
-                spacing: Skin.space.sm
+                id: line
+                spacing: tabs.small ? Skin.space.xs : Skin.space.sm
                 Caption {
+                    id: label
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: tabs.small && role.index === 1 ? tabs.labels.boardShortMine : role.modelData.label
@@ -56,10 +87,11 @@ RowLayout {
                         : role.hovered ? Skin.colors.ink : Skin.colors.muted
                     horizontalAlignment: Text.AlignHCenter
                     font.pixelSize: tabs.small ? Skin.text.caption : Skin.text.body
-                    font.weight: role.selected ? Skin.text.strong : Skin.text.regular
+                    font.weight: Skin.text.tab
                 }
                 TaskCount {
-                    visible: !tabs.small || role.selected && tabs.board.width >= Skin.limits.narrowBar
+                    id: badge
+                    visible: tabs.showCounts
                     count: tabs.view.counts[role.modelData.id]
                     selected: role.selected
                 }
@@ -69,7 +101,14 @@ RowLayout {
     DeskButton {
         id: other
         objectName: "board-more-roles"
-        Layout.maximumWidth: tabs.small ? tabs.board.width * 0.29 : Skin.sizes.narrowField
+        Layout.fillHeight: true
+        // Выбранная дополнительная роль заменяет «Ещё». Оставляем кнопке
+        // одно место, чтобы её название не расталкивало основные вкладки.
+        Layout.fillWidth: true
+        Layout.preferredWidth: tabs.small ? 2 * Skin.sizes.button + Skin.space.md : Skin.sizes.narrowField
+        Layout.maximumWidth: Skin.sizes.narrowField
+        Layout.minimumWidth: 0
+        alignLeft: !tabs.small
         symbol: ""
         text: tabs.extraRole?.label || tabs.labels.boardMore
         description: text

@@ -164,9 +164,9 @@ Rectangle {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: Skin.sizes.heading
-            Layout.leftMargin: root.small ? Skin.space.md : Skin.space.xxl
-            Layout.rightMargin: Math.max(Skin.space.md, root.host.frameInset)
+            Layout.preferredHeight: Skin.sizes.headingRow
+            Layout.leftMargin: root.detailOnly ? Skin.space.md : Skin.space.pageInset
+            Layout.rightMargin: root.host.frameInset + Skin.space.md
             spacing: root.small ? Skin.space.xs : Skin.space.md
             DeskButton {
                 objectName: "section-back"
@@ -176,17 +176,11 @@ Rectangle {
                 description: root.labels.panelBack
                 onClicked: root.goBack()
             }
-            Glyph {
-                visible: !root.detailOnly && (!root.small || root.width >= Skin.limits.form)
-                name: "sandboxes"
-                size: Skin.sizes.iconTitle
-                ink: Skin.colors.accent
-            }
-            Caption {
+            PanelTitle {
                 Layout.minimumWidth: 0
-                text: root.detailOnly ? "#" + (projection.current?.task || "") : root.labels.sandboxes
-                font.pixelSize: root.small ? Skin.text.title : Skin.text.pageTitle
-                font.weight: Skin.text.bold
+                title: root.detailOnly ? "#" + (projection.current?.task || "") : root.labels.sandboxes
+                symbol: root.detailOnly ? "" : "sandboxes"
+                compact: root.small
             }
             Rectangle {
                 visible: !root.small && !!root.session.data

@@ -81,6 +81,8 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Layout.margins: browser.pane.inset
+        Layout.topMargin: Skin.space.headerGap
+        Layout.bottomMargin: Skin.space.lg
         spacing: Skin.space.md
         Search {
             id: search

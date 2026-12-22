@@ -60,18 +60,19 @@ Rectangle {
         spacing: 0
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: screen.single ? Skin.space.md : Skin.space.xxl
-            Layout.rightMargin: screen.single ? Skin.space.md : Skin.space.xxl
-            Layout.preferredHeight: screen.single ? Skin.sizes.formRow : Skin.sizes.heading
-            spacing: screen.single ? Skin.space.md : Skin.space.lg
+            Layout.leftMargin: screen.width < Skin.limits.form ? Skin.space.md : Skin.space.pageInset
+            Layout.rightMargin: Skin.space.md
+            Layout.preferredHeight: Skin.sizes.headingRow
+            Layout.fillHeight: false
+            spacing: Skin.space.md
             TelegramMark {
                 visible: screen.width >= Skin.limits.form
+                Layout.preferredWidth: Skin.sizes.iconTitle
+                Layout.preferredHeight: Skin.sizes.iconTitle
             }
-            Caption {
+            PanelTitle {
                 visible: !screen.single
-                text: screen.labels.telegram
-                font.pixelSize: Skin.text.pageTitle
-                font.weight: Skin.text.bold
+                title: screen.labels.telegram
             }
             Separator {
                 visible: !screen.single
@@ -83,6 +84,8 @@ Rectangle {
                 text: screen.labels.tgChats
                 selected: !screen.showBot
                 flatStyle: true
+                tabStyle: true
+                Layout.fillHeight: true
                 Layout.minimumWidth: 0
                 onClicked: data.botPage = false
             }
@@ -91,6 +94,8 @@ Rectangle {
                 text: screen.labels.tgBot
                 selected: screen.showBot
                 flatStyle: true
+                tabStyle: true
+                Layout.fillHeight: true
                 Layout.minimumWidth: 0
                 onClicked: data.botPage = true
             }

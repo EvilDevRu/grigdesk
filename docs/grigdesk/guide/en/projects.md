@@ -47,9 +47,12 @@ profile. Open [Routes](routes.md) to change an existing profile’s catalog with
 
 ## Projects in GrigDesk Qt
 
-Select a project in the list on the left. On a narrow screen, the project fills the
-screen. Use the back arrow to return to the list. Select the chat icon beside a project
-to see its conversations. Search matches names, IDs, tags, folder keys and paths.
+Select a project in the list on the left. Search above the list matches names, IDs,
+tags, folder keys and paths. Select the chat icon beside a project to see its conversations.
+
+On a wide screen, the project opens on the right. In Working copies, search by folder
+key, path or Git branch. On a narrow screen, the project fills the window. Use the back
+arrow to return to the list.
 
 - Working copies shows the primary folder, Git branches and changed file counts.
   Select a folder to start a chat there or open it in the [editor](qt-editor.md).

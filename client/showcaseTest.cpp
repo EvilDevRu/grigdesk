@@ -248,6 +248,15 @@ private slots:
         QTRY_VERIFY(item("film-row-0"));
         click("film-list");
         click("film-grid");
+        window->resize(320, 340);
+        QTRY_VERIFY(itemBounds("film-library").bottom() <= window->height());
+        QTRY_VERIFY(!itemBounds("film-demo").isEmpty());
+        item("film-search")->setProperty("text", "no_such_video");
+        QTRY_COMPARE(item("film-library")->property("count").toInt(), 0);
+        QTRY_VERIFY(itemBounds("film-library").contains(itemBounds("film-empty")));
+        QTRY_VERIFY(!itemBounds("film-demo").intersects(itemBounds("film-empty")));
+        item("film-search")->setProperty("text", "");
+        QTRY_VERIFY(!itemBounds("film-demo").isEmpty());
         window->resize(320, 568);
         click("film-create");
         QTRY_VERIFY(item("film-title"));

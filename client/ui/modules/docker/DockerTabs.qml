@@ -24,10 +24,10 @@ ColumnLayout {
 
     RowLayout {
         Layout.fillWidth: true
-        Layout.leftMargin: bar.pane.single ? Skin.space.sm : bar.pane.inset
+        Layout.leftMargin: bar.pane.single ? Skin.space.md : bar.pane.inset
         Layout.rightMargin: bar.pane.host.frameInset + Skin.space.md
         Layout.fillHeight: false
-        Layout.preferredHeight: Skin.sizes.heading - (bar.slim ? Skin.space.sm : 0)
+        Layout.preferredHeight: Skin.sizes.headingRow
         spacing: Skin.space.hairline
 
         DeskButton {
@@ -38,18 +38,10 @@ ColumnLayout {
             flatStyle: true
             onClicked: bar.pane.select("")
         }
-        Glyph {
-            visible: !bar.pane.single
-            name: "docker"
-            ink: Skin.colors.accent
-            size: bar.slim ? Skin.sizes.iconTitle : Skin.sizes.avatarSmall
-            Layout.rightMargin: Skin.space.md
-        }
-        Caption {
+        PanelTitle {
             Layout.minimumWidth: 0
-            text: bar.labels.docker
-            font.pixelSize: bar.slim ? Skin.text.panelTitle : Skin.text.pageTitle
-            font.weight: Skin.text.strong
+            title: bar.labels.docker
+            compact: true
         }
         Separator {
             visible: !bar.slim
@@ -142,7 +134,10 @@ ColumnLayout {
             Layout.minimumWidth: 0
         }
         RowLayout {
-            visible: bar.summary || !bar.wide && bar.pane.containers
+            visible: bar.summary || !bar.wide
+            // Счётчики без подписи относятся к контейнерам. Оставляем их ширину
+            // в остальных категориях, чтобы меню на узкой панели не меняло размер.
+            opacity: bar.summary || bar.pane.containers ? 1 : 0
             spacing: Skin.space.sm
             DockerSignal {}
             Caption {
@@ -164,7 +159,7 @@ ColumnLayout {
         }
     }
     Separator {
-        visible: !bar.pane.single && bar.pane.ready && bar.wide
+        visible: !bar.pane.single && bar.pane.ready
         Layout.fillWidth: true
     }
 }

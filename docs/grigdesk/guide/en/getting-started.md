@@ -36,6 +36,10 @@ On a wide screen, section icons are on the left. Unselected icons share a muted 
 the numbers below them show each section's state. Menus use flat rows: hover and keyboard focus
 highlight a row, dangerous actions stay red, and a thin border surrounds the whole panel.
 
+In GrigDesk Qt, search for tasks, projects and chats just below the list heading.
+In a narrow window, open Sections and Tools at the bottom. In a wide window, expand
+a tool on the right and use the same button to bring it back alongside the chat.
+
 ## Limits and recovery
 
 A missing executor or key does not mean data was lost. Correct the settings and check readiness again.

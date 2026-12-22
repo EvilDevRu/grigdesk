@@ -134,7 +134,7 @@ Item {
 
         ThreadHeader {
             Layout.fillWidth: true
-            Layout.preferredHeight: Skin.sizes.heading - Skin.sizes.border
+            Layout.preferredHeight: Skin.sizes.headingRow
             Layout.leftMargin: conversation.compact ? Skin.space.compact : Skin.space.section
             Layout.rightMargin: conversation.compact ? Skin.space.compact : Skin.space.panel
             desk: conversation.desk
