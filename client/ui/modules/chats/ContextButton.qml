@@ -8,6 +8,7 @@ AbstractButton {
     id: button
     required property var desk
     required property bool brief
+    property bool iconOnly: false
     readonly property string usage: desk.session.threshold
         ? (desk.selected?.contextIsEstimate ? "≈" : "") + Math.round(desk.session.usage * 100) + "%" : "—"
     readonly property color tone: desk.session.nearLimit ? Skin.colors.warn : Skin.colors.ok
@@ -52,6 +53,7 @@ AbstractButton {
             }
         }
         Caption {
+            visible: !button.iconOnly
             font.pixelSize: Skin.text.caption
             text: (button.brief ? "" : button.desk.labels.context + " ") + button.usage
             color: button.desk.session.nearLimit ? Skin.colors.warn : Skin.colors.muted

@@ -13,21 +13,22 @@ import (
 )
 
 type Query struct {
-	PCM      []byte
-	Kind     string
-	ChatID   string
-	Archived bool
-	Search   string
-	Cursor   string
-	Project  string
-	Filter   string
-	Title    string
-	Value    bool
-	Text     string
-	Revision int64
-	Options  chat.Options
-	Files    []string
-	TurnID   string
+	PCM       []byte
+	Kind      string
+	ChatID    string
+	Archived  bool
+	Search    string
+	Cursor    string
+	Project   string
+	Filter    string
+	Title     string
+	Value     bool
+	Text      string
+	Revision  int64
+	Options   chat.Options
+	ResetFrom *chat.ModelRef
+	Files     []string
+	TurnID    string
 }
 
 type Summary struct {

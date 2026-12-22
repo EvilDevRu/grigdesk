@@ -37,6 +37,9 @@ QtObject {
     readonly property int voiceTools: 410
     readonly property int textTools: 328
     readonly property int conversation: 525
+    readonly property int responseLabels: 688
+    readonly property int modelColumns: 554
+    readonly property int modelDetails: 376
     readonly property int header: 565
     readonly property int context: 645
     readonly property int windowButtons: 540

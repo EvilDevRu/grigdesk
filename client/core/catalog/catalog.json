@@ -126,6 +126,31 @@
         }
       ],
       "context": 128000
+    },
+    {
+      "id": "Mini",
+      "provider": "Codex",
+      "name": "GPT Mini",
+      "efforts": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "chatSpeedModes": [
+        "standard",
+        "fast"
+      ],
+      "modes": [
+        {
+          "id": "read",
+          "label": "read"
+        },
+        {
+          "id": "auto",
+          "label": "auto"
+        }
+      ],
+      "context": 128000
     }
   ],
   "tasks": [

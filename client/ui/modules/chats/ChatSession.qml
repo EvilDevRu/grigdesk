@@ -14,6 +14,7 @@ QtObject {
 
     property var selected: null
     property var action: null
+    property var queuedTuning: null
     property var turn: null
     property string activity: ""
     readonly property string chatId: selected?.id || ""
@@ -22,6 +23,8 @@ QtObject {
     readonly property bool running: !!turn && turn.chatId === chatId
     readonly property bool editable: connected && ready && !busy && !running && !selected.archived
     readonly property bool posting: action?.kind === "send" && action.chatId === chatId
+    readonly property bool tuning: action?.kind === "tuning" && action.chatId === chatId
+    readonly property var response: tuning ? queuedTuning || action.options : selected
     readonly property bool canPost: editable && canSend && !turn
     readonly property var modelInfo: catalog.modelByKey(catalog.key(selected?.modelRef))
     readonly property int threshold: {
@@ -78,9 +81,81 @@ QtObject {
             chatId: chatId,
             revision: selected?.revision || 0
         })
+        dispatch()
+    }
+
+    /**
+     * Быстрые изменения используют ту же проверку модели и ревизии, что смена прав.
+     * Текст, подготовленный для нового разговора, остаётся в клиенте.
+     */
+    function dispatch() {
         const query = Object.assign({}, action)
+        if (query.kind === "tuning") {
+            query.kind = "options"
+        }
         delete query.editorText
         writer.fetch(query)
+    }
+
+    /**
+     * Пока запись в пути, следующие нажатия уточняют желаемую пару значений.
+     * Повторный запрос получит номер версии из подтверждения первого.
+     */
+    function tune(effort, speed) {
+        if (!connected || (!editable && !tuning) || !modelInfo) {
+            return
+        }
+        const options = {
+            modelRef: selected.modelRef,
+            mode: selected.mode || "",
+            effort: effort,
+            speed: speed
+        }
+        if (tuning) {
+            queuedTuning = options
+        } else {
+            perform("tuning", {options: options})
+        }
+    }
+
+    /**
+     * Ядро возвращает проверенную шапку после записи параметров. Ленту оставляем
+     * на месте, включая догруженные страницы. Поздний ответ остаётся у своего чата.
+     */
+    function completeOptions(job, page) {
+        const head = page.chat
+        const next = queuedTuning
+        queuedTuning = null
+        const stale = chatId === job.chatId && head?.revision < selected.revision
+        if (page.error || stale || !head || head.id !== job.chatId || !(head.revision > job.revision)) {
+            action = null
+            failed(page.error || "expired", false)
+            refresh(job.chatId)
+            return
+        }
+
+        if (chatId === job.chatId) {
+            selected = head
+        }
+        if (next && (next.speed !== head.speed || next.effort !== head.effort)) {
+            if (!connected) {
+                action = null
+                failed("offline", false)
+                return
+            }
+            action = Object.assign({}, job, {
+                options: next,
+                revision: head.revision
+            })
+            dispatch()
+            return
+        }
+
+        action = null
+        if (chatId === job.chatId) {
+            committed(job.kind)
+        }
+        refreshList()
     }
 
     /**
@@ -90,6 +165,10 @@ QtObject {
     function complete(page) {
         const job = action
         if (!job) {
+            return
+        }
+        if (job.kind === "options" || job.kind === "tuning") {
+            completeOptions(job, page)
             return
         }
         action = null
@@ -153,7 +232,8 @@ QtObject {
         target: session.history
         function onLoaded(continuation) {
             const chat = session.history.chat
-            if (!continuation && chat && chat.id === session.chatId) {
+            if (!continuation && chat && chat.id === session.chatId
+                    && !(chat.revision < session.selected?.revision)) {
                 session.selected = chat
             }
         }

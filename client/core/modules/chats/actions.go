@@ -99,21 +99,6 @@ func action(ctx context.Context, port int, q Query) Page {
 // Только новый чат записывается целиком. Для остальных обязательны исходное окно,
 // версия и подтверждение сохранения. Папка уже созданного чата меняется отдельно.
 func edit(ctx context.Context, port int, q Query) Page {
-	now := time.Now().UnixMilli()
-	var s snapshot
-	if q.Kind == "new" {
-		s.Chat = candidate(q.Options)
-		s.Chat["id"] = q.ChatID
-		s.Chat["title"] = strings.TrimSpace(q.Title)
-		s.Chat["messages"] = []chat.Message{}
-		s.Chat["createdAt"] = now
-	} else {
-		var failure string
-		s, _, failure = current(ctx, port, q)
-		if failure != "" {
-			return Page{Error: failure}
-		}
-	}
 	raw, err := transport.Get(ctx, port, "/api/providers")
 	if err != "" {
 		return Page{Error: err}
@@ -121,15 +106,68 @@ func edit(ctx context.Context, port int, q Query) Page {
 	if !q.Options.SupportedBy(catalog.Models(raw)) {
 		return Page{Error: "noModel"}
 	}
+
+	if q.Kind == "new" {
+		s := snapshot{Chat: candidate(q.Options)}
+		s.Chat["id"] = q.ChatID
+		s.Chat["title"] = strings.TrimSpace(q.Title)
+		s.Chat["messages"] = []chat.Message{}
+		s.Chat["createdAt"] = time.Now().UnixMilli()
+		return saveOptions(ctx, port, q, s)
+	}
+
+	s, head, failure := current(ctx, port, q)
+	if failure != "" {
+		return Page{Error: failure}
+	}
+	if head.ModelRef.Provider == q.Options.ModelRef.Provider {
+		return saveOptions(ctx, port, q, s)
+	}
+	if q.ResetFrom == nil || *q.ResetFrom != head.ModelRef {
+		return Page{Error: "expired"}
+	}
+	return switchProvider(ctx, port, q, head)
+}
+
+// Сброс меняет ревизию и содержимое окна. Старое окно вернуло бы память обратно.
+// При посторонней записи после сброса оставляем новую ревизию нетронутой.
+func switchProvider(ctx context.Context, port int, q Query, head chat.Head) Page {
+	body := object{"chatKey": q.ChatID, "modelRef": head.ModelRef}
+	if err := resetSession(ctx, port, body); err != "" {
+		return Page{Error: err}
+	}
+
+	q.Revision++
+	s, fresh, failure := current(ctx, port, q)
+	if failure != "" || fresh.HasSession || fresh.ModelRef != head.ModelRef {
+		return Page{Error: "modelAfterReset"}
+	}
+
+	page := saveOptions(ctx, port, q, s)
+	if page.Error != "" {
+		return Page{Error: "modelAfterReset"}
+	}
+	return page
+}
+
+// Помимо квитанции клиенту нужна новая ревизия для следующего быстрого изменения.
+// Не выдаём за результат выбора модель, которую успело поменять другое окно.
+func saveOptions(ctx context.Context, port int, q Query, s snapshot) Page {
 	setOptions(s.Chat, q.Options)
-	receipt, err := save(ctx, port, s, now)
+	receipt, err := save(ctx, port, s, time.Now().UnixMilli())
 	if err != "" {
 		return Page{Error: err}
 	}
 	if err := receipt.Check(); err != "" {
 		return Page{Error: err}
 	}
-	return Handle(ctx, port, Query{Kind: "history", ChatID: q.ChatID})
+	page := Handle(ctx, port, Query{Kind: "history", ChatID: q.ChatID})
+	if q.Kind == "options" && page.Chat != nil && (page.Chat.ModelRef != q.Options.ModelRef ||
+		page.Chat.Mode != q.Options.Mode || page.Chat.Effort != q.Options.Effort ||
+		page.Chat.Speed != q.Options.Speed || !page.Chat.CanEdit(q.Revision+1)) {
+		return Page{Error: "expired"}
+	}
+	return page
 }
 
 // После проверки адресата строим один из двух маршрутов для хода или сжатия.

@@ -16,37 +16,44 @@ QtObject {
     property string effort: ""
     property string speed: ""
     property string mode: ""
+
     readonly property var agent: catalog.modelByKey(modelKey)
+    readonly property var selectableModes: (agent?.modes || []).filter(m => !m.requiresExplicitSelection)
     readonly property var workspace: catalog.project(project)
     readonly property bool creating: section === "new"
     readonly property bool showAgent: creating || section === "options"
     readonly property bool showWorkspace: creating || section === "workspace"
-    readonly property bool valid: !showAgent || (!!agent && (!(agent.modes || []).length
-        || agent.modes.some(m => m.id === mode)))
+    readonly property bool valid: !showAgent || (!!agent && (agent.modes?.length
+        ? selectableModes.some(m => m.id === mode) : !mode))
 
     /**
-     * Смена модели сбрасывает значения от предыдущего исполнителя.
-     * Для настоящего каталога человек выбирает права явно.
+     * Существующий чат сохраняет поддерживаемое усилие, а скорость переносится
+     * в пределах одного исполнителя. Для нового чата заполняются исходные значения.
      */
     function choose(id) {
+        const previousProvider = agent?.provider || chat.modelRef?.provider
         modelKey = id
-        speed = agent?.chatSpeedModes?.includes("standard") ? "standard" : ""
-        effort = ""
-        mode = localMode ? "" : "read"
+
+        const speeds = agent?.chatSpeedModes || []
+        if (creating || previousProvider !== agent?.provider || !speeds.includes(speed)) {
+            speed = speeds.includes("standard") ? "standard" : ""
+        }
+        effort = !creating && agent?.efforts?.includes(effort) ? effort : ""
+        mode = creating && !localMode && selectableModes.some(m => m.id === "read") ? "read" : ""
     }
 
     /**
      * Сохранённые права относятся только к точно совпавшей модели.
      * Режимы с обязательным явным выбором не наследуются ни при каких условиях.
      */
-    function useDefaults(preferred, preferences) {
-        if (preferred.modes?.some(m => !m.requiresExplicitSelection && m.id === preferences.preferredMode)) {
+    function useDefaults(preferences) {
+        if (selectableModes.some(m => m.id === preferences.preferredMode)) {
             mode = preferences.preferredMode
         }
-        if (preferred.efforts?.includes(preferences.preferredEffort)) {
+        if (agent?.efforts?.includes(preferences.preferredEffort)) {
             effort = preferences.preferredEffort
         }
-        if (preferred.chatSpeedModes?.includes(preferences.preferredSpeed)) {
+        if (agent?.chatSpeedModes?.includes(preferences.preferredSpeed)) {
             speed = preferences.preferredSpeed
         }
     }
@@ -64,10 +71,9 @@ QtObject {
         task = creating ? (source?.task || "") : String(chat.taskId || "")
         if (creating) {
             const visible = catalog.choices.find(option => option.id === preferredKey)
-            const preferred = visible ? catalog.modelByKey(preferredKey) : null
             choose(visible?.id || catalog.choices[0]?.id || "")
-            if (preferred) {
-                useDefaults(preferred, preferences)
+            if (visible) {
+                useDefaults(preferences)
             }
         } else {
             modelKey = catalog.key(chat.modelRef)

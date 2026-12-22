@@ -4,6 +4,9 @@ import QtQuick
 QtObject {
     readonly property var paths: ({
         bell: "M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3zM10 21h4",
+        bolt: "M13 2 4 14h7l-1 8 10-13h-8z",
+        undo: "M4 10V4m0 6h6M4 10a8.3 8.3 0 1 1 1 8",
+        grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
         puzzle: "M3 4h6a3 3 0 1 1 6 0h5v6a3 3 0 1 0 0 6v5h-6a3 3 0 1 0-6 0H3z",
         integrate: "M3 3h7v7H3zM14 14h7v7h-7zM14 6h4v4M10 18H6v-4",
         trash: "M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7",

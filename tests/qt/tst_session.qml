@@ -1,7 +1,9 @@
 import QtQuick
 import QtTest
+import QtCore
 import "../../client/ui/state" as State
 import "../../client/ui/modules/chats" as Chats
+import "../../client/ui/modules/settings" as SettingsUI
 
 TestCase {
     id: test
@@ -91,6 +93,32 @@ TestCase {
         chat: session.selected || ({})
     }
 
+    Chats.ModelPickerState {
+        id: picker
+        catalog: directory
+        labels: ({
+            modelFavorites: "Избранное",
+            modelRecent: "Недавние",
+            modelResults: "Найдено"
+        })
+        currentKey: "A/one"
+        favorites: []
+        recent: []
+    }
+
+    SettingsUI.Profile {
+        id: profile
+        storage.location: "file://" + StandardPaths.writableLocation(StandardPaths.AppConfigLocation)
+            + "/model-history-test.ini"
+    }
+
+    Chats.ModelHistory {
+        id: library
+        port: 8140
+        profile: profile
+        storage.location: profile.storage.location
+    }
+
     /**
      * Каждый сценарий начинает с отдельной пустой сессии.
      * Очереди отвечают только по команде теста, без таймеров сети и записи звука.
@@ -104,6 +132,156 @@ TestCase {
         writerStub.last = null
         monitorStub.last = null
         transcript.requested = ""
+        directory.models = []
+        directory.showAllModels = false
+        form.localMode = true
+        library.port = 8140
+        library.storage.index = ""
+        picker.favorites = []
+        picker.recent = []
+        picker.reset()
+    }
+
+    /**
+     * Сохраняются пары, а не позиции каталога. У второго подключения своя история.
+     * При повреждении локальной записи остальные настройки остаются доступными.
+     */
+    function test_library() {
+        library.toggle("A/one")
+        library.remember("A/one")
+        library.remember("B/one")
+        library.remember("A/one")
+        compare(library.recent, ["A/one", "B/one"])
+        compare(library.favorites, ["A/one"])
+        library.port = -2
+        compare(library.recent.length, 0)
+        compare(library.favorites.length, 0)
+        library.toggle("B/one")
+        library.port = 8140
+        compare(library.favorites, ["A/one"])
+        library.toggle("A/one")
+        compare(library.favorites.length, 0)
+        library.storage.index = "{"
+        compare(library.recent.length, 0)
+    }
+
+    /**
+     * Свежее чтение имеет приоритет над ответом на более раннюю запись.
+     * Отключение между двумя нажатиями также останавливает отложенную команду.
+     */
+    function test_staleTuning() {
+        directory.models = [{provider: "A", id: "one", efforts: ["high"]}]
+        session.selected = {
+            id: "a",
+            revision: 1,
+            modelRef: {provider: "A", model: "one"},
+            mode: "read",
+            effort: "",
+            speed: ""
+        }
+        session.tune("high", "")
+        session.tune("", "")
+        session.selected = Object.assign({}, session.selected, {revision: 3})
+        writerStub.received({chat: Object.assign({id: "a", revision: 2}, writerStub.last.options)})
+        compare(session.selected.revision, 3)
+        compare(session.response.effort, "")
+        compare(writerStub.last.revision, 1)
+        verify(!session.busy)
+
+        session.tune("high", "")
+        session.tune("", "")
+        session.connected = false
+        writerStub.received({chat: Object.assign({id: "a", revision: 4}, writerStub.last.options)})
+        session.connected = true
+        compare(session.selected.revision, 4)
+        compare(session.response.effort, "high")
+        compare(writerStub.last.revision, 3)
+        verify(!session.busy)
+        verify(!session.queuedTuning)
+    }
+
+    /**
+     * Провайдеры с одинаковой моделью попадают в разные группы избранного.
+     * Поиск видит псевдонимы за пределами выбранной группы и не меняет фильтр.
+     */
+    function test_picker() {
+        directory.models = [
+            {provider: "A", id: "one", name: "One"},
+            {provider: "B", providerName: "Beta", id: "one", name: "One", aliases: ["model-1.0"]},
+            {provider: "B", id: "two"},
+            {provider: "C", id: "hidden", extra: true}
+        ]
+        picker.reset()
+        compare(picker.active, "all")
+        compare(picker.providers.length, 2)
+        compare(picker.providers[1].entries.length, 2)
+        picker.group = "provider:A"
+        compare(picker.rows.length, 1)
+        picker.query = "Beta model10"
+        compare(picker.active, "all")
+        compare(picker.rows[0].key, "B/one")
+        picker.query = "one"
+        compare(picker.rows.length, 2)
+        picker.query = "hidden"
+        compare(picker.rows.length, 0)
+        picker.query = ""
+        compare(picker.active, "provider:A")
+
+        picker.favorites = ["B/one", "C/hidden"]
+        picker.recent = ["B/one", "A/one", "B/two"]
+        picker.reset()
+        compare(picker.active, "quick")
+        compare(picker.rows.map(row => row.key), ["B/one", "A/one", "B/two"])
+        compare(picker.rows[1].heading, "Недавние")
+        directory.models = directory.models.slice(1, 3).reverse()
+        verify(!picker.multiple)
+        compare(picker.rows.map(row => row.key), ["B/one", "B/two"])
+    }
+
+    /**
+     * Два быстрых нажатия образуют последовательность записей без потери первого поля.
+     * Ответ первой записи не сбрасывает второе поле и не перезагружает ленту.
+     */
+    function test_tune() {
+        directory.models = [{provider: "A", id: "one", efforts: ["high"], chatSpeedModes: ["fast"]}]
+        session.selected = {
+            id: "a",
+            revision: 5,
+            modelRef: {provider: "A", model: "one"},
+            mode: "read",
+            effort: "",
+            speed: ""
+        }
+        session.tune("high", "")
+        session.tune("high", "fast")
+        verify(session.tuning)
+        verify(!session.canPost)
+        compare(writerStub.last.kind, "options")
+        compare(writerStub.last.options.speed, "")
+        compare(session.response.speed, "fast")
+        const head = Object.assign({id: "a", revision: 6}, writerStub.last.options)
+        writerStub.received({chat: head})
+        compare(writerStub.last.revision, 6)
+        compare(writerStub.last.options.effort, "high")
+        compare(writerStub.last.options.mode, "read")
+        compare(writerStub.last.options.speed, "fast")
+        verify(session.busy)
+        writerStub.received({chat: Object.assign({id: "a", revision: 7}, writerStub.last.options)})
+        compare(session.selected.speed, "fast")
+        compare(transcript.requested, "")
+        verify(!session.busy)
+
+        session.tune("", "")
+        session.tune("high", "")
+        session.open({id: "b"}, false)
+        writerStub.received({chat: Object.assign({id: "a", revision: 8}, writerStub.last.options)})
+        compare(writerStub.last.chatId, "a")
+        compare(writerStub.last.revision, 8)
+        writerStub.received({error: "expired"})
+        compare(session.chatId, "b")
+        compare(transcript.requested, "b")
+        verify(!session.busy)
+        verify(!session.queuedTuning)
     }
 
     /**
@@ -253,27 +431,95 @@ TestCase {
     }
 
     /**
-     * Модель с таким же именем у другого исполнителя не наследует выбранные права.
-     * Папка и параметры модели изменяются раздельными командами.
+     * Существующий чат переносит поддерживаемые параметры при смене модели.
+     * Новый чат получает исходные значения, а выбор папки остаётся отдельной операцией.
      */
     function test_form() {
         directory.models = [
-            {provider: "A", id: "one", modes: [{id:"read"}]},
-            {provider: "B", id: "one", modes: [{id:"auto"}]}
+            {
+                provider: "A",
+                id: "one",
+                modes: [{id: "read"}, {id: "full", requiresExplicitSelection: true}],
+                efforts: ["high"],
+                chatSpeedModes: ["standard", "fast"]
+            },
+            {
+                provider: "A",
+                id: "two",
+                modes: [{id: "auto"}],
+                efforts: ["high", "max"],
+                chatSpeedModes: ["standard", "fast"]
+            },
+            {
+                provider: "A",
+                id: "standard",
+                efforts: ["high"],
+                chatSpeedModes: ["standard"]
+            },
+            {
+                provider: "A",
+                id: "max",
+                efforts: ["max"],
+                chatSpeedModes: ["standard", "fast"]
+            },
+            {
+                provider: "B",
+                id: "one",
+                modes: [{id: "auto"}],
+                efforts: ["high"],
+                chatSpeedModes: ["standard", "fast"]
+            }
         ]
         session.selected = {
             id: "a",
             modelRef: {provider: "A", model: "one"},
             mode: "read",
+            effort: "high",
+            speed: "fast",
             workdir: {kind: "project", projectId: "p", repoKey: "repo", worktreePath: "tree"}
         }
         form.prepare("options", null, "", "")
         verify(form.valid)
         compare(form.options().workdir, undefined)
+        compare(form.selectableModes.map(m => m.id), ["read"])
+        form.mode = "full"
+        verify(!form.valid)
+
+        form.choose("A/two")
+        compare(form.effort, "high")
+        compare(form.speed, "fast")
+        form.choose("A/standard")
+        compare(form.effort, "high")
+        compare(form.speed, "standard")
+
+        form.prepare("options", null, "", "")
+        form.choose("A/max")
+        compare(form.effort, "")
+        compare(form.speed, "fast")
+
+        form.prepare("options", null, "", "")
         form.choose("B/one")
         verify(!form.valid)
         form.mode = "auto"
         compare(form.options().modelRef.provider, "B")
+        compare(form.options().effort, "high")
+        compare(form.options().speed, "standard")
+
+        form.localMode = false
+        form.prepare("new", null, "", "A/two", {
+            preferredMode: "auto",
+            preferredEffort: "high",
+            preferredSpeed: "fast"
+        })
+        form.choose("A/one")
+        compare(form.effort, "")
+        compare(form.speed, "standard")
+        compare(form.mode, "read")
+        form.choose("A/two")
+        compare(form.effort, "")
+        compare(form.speed, "standard")
+        compare(form.mode, "")
+
         form.prepare("workspace", null, "", "")
         compare(form.options().modelRef, undefined)
         compare(form.options().workdir.worktreePath, "tree")

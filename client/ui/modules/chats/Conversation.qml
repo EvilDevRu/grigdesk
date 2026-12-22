@@ -10,6 +10,7 @@ Item {
     id: conversation
     required property Pages pages
     required property var desk
+    readonly property alias field: composer
     readonly property var labels: desk.labels
     readonly property var chat: desk.selected || ({})
     readonly property bool compact: desk.compact
@@ -291,6 +292,7 @@ Item {
             }
         }
         Composer {
+            id: composer
             Layout.fillWidth: true
             objectName: "composer"
             Layout.maximumWidth: conversation.measure

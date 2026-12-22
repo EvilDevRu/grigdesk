@@ -57,7 +57,8 @@ QtObject {
 
     // Скрытая старая версия остаётся в каталоге для открытых чатов.
     // В новый выбор она попадает только с разрешения сервера.
-    readonly property var choices: models.filter(m => showAllModels || !m.extra).map(m => ({
+    readonly property var selectable: models.filter(m => showAllModels || !m.extra)
+    readonly property var choices: selectable.map(m => ({
         id: key(m),
         label: m.provider + "  ·  " + (m.name || m.id)
     }))
