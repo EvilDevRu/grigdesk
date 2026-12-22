@@ -196,7 +196,11 @@ async function systemModule(
   });
 
   fastify.get('/api/system', async () => opts.storage
-    ? { ...system.read(), storageCleanup: true } : system.read());
+    ? {
+      ...system.read(),
+      storageCleanup: true,
+      projectStorage: true,
+    } : system.read());
 
   if (opts.storage) {
     registerStorageRoutes(fastify, opts.storage);

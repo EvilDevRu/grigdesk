@@ -29,6 +29,11 @@ The project pickers in Chats, Code, and Routes show only active projects.
 Archived projects are available on the Archive tab. Restoring a project makes it
 available in the pickers again.
 
+In the web interface connected to a Linux server, select **Artifacts** in the header of
+a saved project. You can measure chat run folders, compare files with working copies,
+[select files for deletion and set limits](data-and-backups.md). GrigDesk uses the saved
+project paths. Save any changes before checking a newly added working copy.
+
 Rows from a factory profile are read-only. Use the same Add button to include your own working
 folders. After saving, they appear in Code and can be used in project chats. The factory profile
 sets the repositories for triage and pipelines.

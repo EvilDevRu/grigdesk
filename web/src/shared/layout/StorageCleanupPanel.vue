@@ -35,6 +35,28 @@
             <dd>{{ size(area.bytes) }} <small v-if="area.partial">{{ t('core.storageIncomplete') }}</small></dd>
           </div>
         </dl>
+        <template v-if="summary.inventory?.projects?.length && openStorage">
+          <h3>{{ t('core.storeProjectUsage') }}</h3>
+          <div class="storage-projects">
+            <div v-for="project in visibleProjects" :key="project.id" class="storage-project">
+              <span v-if="project.unregistered" class="storage-muted">
+                {{ t('core.storeRemovedProject', { id: project.id }) }}
+              </span>
+              <UiButton v-else variant="text" size="compact" :disabled="pending || isWorking" wrap
+                        @click="openStorage(project.id, open)">
+                {{ project.title || project.id }}
+              </UiButton>
+              <span class="storage-scale" aria-hidden="true">
+                <span :style="{ width: proportion(project.bytes) }" />
+              </span>
+              <strong>{{ size(project.bytes) }}</strong>
+            </div>
+          </div>
+          <UiButton v-if="summary.inventory.projects.length > 5" size="compact" variant="ghost"
+                    :pressed="allProjects" @click="allProjects = !allProjects">
+            {{ allProjects ? t('core.storeCollapse') : t('core.storeAllProjects') }}
+          </UiButton>
+        </template>
       </div>
 
       <div v-if="operation && (operation.kind !== 'inventory' || isWorking || operation.status === 'error')"
@@ -44,6 +66,11 @@
           {{ t('core.storageProgress', { count: number(operation.processed) }) }}
           <code v-if="operation.current">{{ operation.current }}</code>
         </p>
+        <template v-else-if="operation.project && operation.kind === 'preview'">
+          <UiButton v-if="openStorage" @click="openStorage(operation.project.id, open)">
+            {{ t('core.storeOpenReview', { project: operation.project.title }) }}
+          </UiButton>
+        </template>
         <template v-else-if="operation.kind !== 'inventory'">
           <p v-if="showConfirm && operation.candidates">
             {{ isPinOnlyPreview
@@ -75,7 +102,8 @@
         <p v-else-if="operation.status === 'error'">{{ t('core.storageStatus_error') }}</p>
       </div>
 
-      <template v-if="operation && !isWorking && operation.kind !== 'inventory'">
+      <template v-if="operation && !isWorking && operation.kind !== 'inventory'
+                      && !(operation.project && operation.kind === 'preview')">
         <ul v-if="visibleRows.length" class="storage-rows">
           <li v-for="(row, index) in visibleRows" :key="`${row.path}/${index}`">
             <code>{{ row.path || '—' }}</code>
@@ -118,15 +146,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 
-import { formatNumber } from '../../../../shared/i18n/formats.ts';
+import { number, reasonText, size, time } from './storageLabels.ts';
+import { projectStorageAction } from './projectStorageAction.ts';
 import type {
   StorageOperation, StorageOperationPage, StorageRow, StorageSelection, StorageSummary,
 } from '../../../../shared/runtime/storageCleanup.ts';
 import { isRecord } from '../../../../shared/lib/objects.ts';
 import {
-  t, uiLocale, UiButton, UiCheckbox, UiInlineMessage, UiLoadingState, UiNumberInput,
+  t, UiButton, UiCheckbox, UiInlineMessage, UiLoadingState, UiNumberInput,
 } from '../../ui.ts';
 import { api, ApiError } from '../apiClient.ts';
 
@@ -138,6 +167,14 @@ const requestOptions = {
   retry: false,
 };
 const summary = shallowRef<StorageSummary | null>(null);
+const openStorage = inject(projectStorageAction, null);
+const allProjects = ref(false);
+const visibleProjects = computed(() => {
+  const projects = summary.value?.inventory?.projects ?? [];
+
+  return allProjects.value ? projects : projects.slice(0, 5);
+});
+const proportion = (bytes: number) => 100 * bytes / Math.max(visibleProjects.value[0]?.bytes ?? 0, 1) + '%';
 const operation = shallowRef<StorageOperation | null>(null);
 const rows = shallowRef<StorageRow[]>([]);
 const next = ref<number | null>(null);
@@ -153,7 +190,7 @@ const cacheDays = ref<number | null | ''>(7);
 let timer: ReturnType<typeof setTimeout> | undefined;
 
 const isWorking = computed(() => operation.value?.status === 'working');
-const showConfirm = computed(() => operation.value?.kind === 'preview');
+const showConfirm = computed(() => operation.value?.kind === 'preview' && !operation.value.project);
 const isPinOnlyPreview = computed(() => showConfirm.value && !!operation.value?.pins
   && operation.value.pins === operation.value.candidates);
 const otherRows = computed(() => rows.value.filter((row) =>
@@ -183,63 +220,12 @@ const statusLabels = computed(() => ({
   error: t('core.storageStatus_error'),
   interrupted: t('core.storageStatus_interrupted'),
 }));
-const reasons = computed<Record<string, string>>(() => ({
-  busy: t('core.storageReason_busy'),
-  'stale-preview': t('core.storageReason_stale-preview'),
-  'unsafe-root': t('core.storageReason_unsafe-root'),
-  changed: t('core.storageReason_changed'),
-  active: t('core.storageReason_active'),
-  unfinished: t('core.storageReason_unfinished'),
-  young: t('core.storageReason_young'),
-  pinned: t('core.storageReason_pinned'),
-  locked: t('core.storageReason_locked'),
-  'lock-unknown': t('core.storageReason_lock-unknown'),
-  disappeared: t('core.storageReason_disappeared'),
-  preserved: t('core.storageReason_preserved'),
-  unregistered: t('core.storageReason_unregistered'),
-  current: t('core.storageReason_current'),
-  'protected-cache': t('core.storageReason_protected-cache'),
-  'protected-media': t('core.storageReason_protected-media'),
-  'keep-latest': t('core.storageReason_keep-latest'),
-  symlink: t('core.storageReason_symlink'),
-  'not-directory': t('core.storageReason_not-directory'),
-  mount: t('core.storageReason_mount'),
-  'io-error': t('core.storageReason_io-error'),
-  partial: t('core.storageReason_partial'),
-  'unknown-outcome': t('core.storageReason_unknown-outcome'),
-}));
-
 /**
  * Поле допускает только целые сутки в границах серверной схемы. Пустое поле
  * сохраняется при редактировании и временно закрывает запуск предпросмотра.
  */
 function validDays(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 3650;
-}
-
-const number = (value: number) => formatNumber(value, uiLocale);
-const time = (value: number) => new Date(value).toLocaleString(uiLocale.value);
-const sizeLabels = [
-  (size: string) => t('core.storageSize_B', { size }),
-  (size: string) => t('core.storageSize_KiB', { size }),
-  (size: string) => t('core.storageSize_MiB', { size }),
-  (size: string) => t('core.storageSize_GiB', { size }),
-  (size: string) => t('core.storageSize_TiB', { size }),
-] as const;
-
-/**
- * Размеры приходят целыми байтами и переводятся в читаемые единицы только
- * на экране. Неизмеренная ветка остаётся прочерком.
- */
-function size(bytes: number | null): string {
-  if (bytes === null) {
-    return '—';
-  }
-
-  const unit = Math.min(sizeLabels.length - 1, Math.floor(Math.log(Math.max(1, bytes)) / Math.log(1024)));
-  const label = sizeLabels[unit] ?? sizeLabels[0];
-
-  return label(formatNumber(bytes / 1024 ** unit, uiLocale, { maximumFractionDigits: 1 }));
 }
 
 /**
@@ -256,20 +242,14 @@ function rowText(row: StorageRow) {
   }
 
   if (row.status === 'deleted') {
+    if (row.retain && operation.value?.project) {
+      return t('core.storePartialRow');
+    }
+
     return row.retain ? t('core.storageRowKept') : t('core.storageRowDeleted');
   }
 
   return row.retain ? t('core.storageRowRetain') : t('core.storageRowRemove');
-}
-
-/**
- * Незнакомая причина при обновлении сервера получает общее описание.
- * Имена файлов и тексты ошибок никогда не используются как ключи.
- */
-function reasonText(code: string) {
-  const label = reasons.value[code];
-
-  return label ?? t('core.storageRequestFailed');
 }
 
 /**
@@ -418,7 +398,7 @@ function preview() {
   return start('previews', selection);
 }
 
-const confirm = () => start('cleanups', { previewId: operation.value?.id });
+const confirm = () => canConfirm.value && start('cleanups', { previewId: operation.value?.id });
 
 /**
  * Смена фильтров снимает показанный предпросмотр и его локальную возможность
@@ -495,6 +475,31 @@ defineExpose({
 
 .storage-areas > div {
   padding: 4px 0;
+}
+
+.storage-projects {
+  display: grid;
+  gap: 6px;
+}
+
+.storage-project {
+  display: grid;
+  grid-template-columns: minmax(0, 32%) minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.storage-scale, .storage-scale > span {
+  display: block;
+  height: 7px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+}
+
+.storage-scale > span {
+  background: var(--accent);
 }
 
 .storage-filter {

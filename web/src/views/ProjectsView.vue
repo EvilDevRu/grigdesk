@@ -44,8 +44,15 @@
               {{ currentDetail.archivedAt ? t('core.projectVArhive') : t('settings.accessProfilesActive') }}
             </span>
           </template>
-          <template v-if="!creating && currentDetail && !currentDetail.archivedAt && !registrationDeleted" #actions>
-            <UiButton variant="ghost" tone="accent" data-context="workspace-toolbar"
+          <template v-if="!creating && currentDetail && !registrationDeleted" #actions>
+            <UiButton v-if="openStorage" variant="ghost" data-context="workspace-toolbar"
+                      data-role="project-storage" :aria-label="t('core.storeProject')"
+                      v-tooltip="t('core.storeProject')" @click="openStorage(currentDetail.id)">
+              <template #leading><ProjectIcon name="disk" /></template>
+              <span class="chat-full">{{ t('core.storeFiles') }}</span>
+            </UiButton>
+            <UiButton v-if="!currentDetail.archivedAt" variant="ghost" tone="accent"
+              data-context="workspace-toolbar"
               :aria-label="t('core.projectChatSProektom')" :disabled="!chat.loaded" @click="openChat">
               <template #leading><ProjectIcon name="chat" /></template>
               <span class="chat-full">{{ t('core.projectChatSProektom') }}</span><span class="chat-short">{{ t('core.projectChat') }}</span>
@@ -111,7 +118,7 @@ import { t, messageRef } from '../ui';
 // Страница — только каркас: она читает адрес (`/projects/:id?`, `?create=1`),
 // зовёт операции раздела и раскладывает две области по ширине окна. Ни сети,
 // ни правил формы здесь нет.
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router';
 
 import {
@@ -137,11 +144,13 @@ import { createDraft, isDirty } from './projects/projectDraft';
 import ProjectFormScreen from './projects/ProjectFormScreen.vue';
 import ProjectList from './projects/ProjectList.vue';
 import ProjectIcon from './projects/ProjectIcon.vue';
+import { projectStorageAction } from '../shared/layout/projectStorageAction.ts';
 
 const route = useRoute();
 const router = useRouter();
 const store = useProjectsStore();
 const chat = useChatStore();
+const openStorage = inject(projectStorageAction, null);
 const { dockCapable } = useDockViewport();
 const projectsContext = useUiContextSource('projects', { layer: 'page', active: false });
 let stopCatalog: (() => void) | undefined;

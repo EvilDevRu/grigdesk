@@ -8,6 +8,7 @@
 defineProps<{ name: keyof typeof paths }>();
 
 const paths = {
+  disk: 'M3 13 6 4h12l3 9v6H3ZM3 13h18M6 16h1M10 16h1',
   plus: 'M12 5v14M5 12h14',
   chat: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z M7 9h10M7 13h7',
   chatList: 'M4 6h2m4 0h10M4 12h2m4 0h10M4 18h2m4 0h10',
