@@ -36,6 +36,7 @@ ApplicationWindow {
     readonly property bool connected: !machines || (machines.online && !machines.switching)
     readonly property bool localMode: port !== 0
     readonly property alias projectSession: projects
+    readonly property alias newTree: worktreeDialog
     readonly property alias boardWriter: taskWriter
     readonly property alias boardTimers: taskTimers
     readonly property alias sandboxes: stands
@@ -67,7 +68,7 @@ ApplicationWindow {
 
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
-    readonly property bool dialogOpen: projectPrompt.visible || preferences.visible
+    readonly property bool dialogOpen: projectPrompt.visible || preferences.visible || worktreeDialog.visible
         || chatArea.editorDialog.visible || filmSetup.visible || sectionMenu.visible
         || mainBar.usagePanel.visible || mainBar.resourcePopup.visible
         || !!sectionHost.dialog || !!dockHost.dialog || !!editor?.dialogOpen
@@ -153,6 +154,11 @@ ApplicationWindow {
             }
         }
     }
+    WorktreeDialog {
+        id: worktreeDialog
+        desk: app
+        onChanged: (project, repo) => bus.treesChanged(project, repo)
+    }
     ProjectSession {
         id: projects
         desk: app
@@ -230,6 +236,7 @@ ApplicationWindow {
         target: bus
 
         function onConnectionChanged() {
+            worktreeDialog.close()
             filmSetup.clear()
             films.clear()
         }
@@ -518,7 +525,9 @@ ApplicationWindow {
     }
     readonly property bool canGoBack: focusMode || inWorkspace || (compact && !!selected && !swiped)
     onClosing: function(event) {
-        if (preferences.visible && Qt.platform.os === "android") {
+        if (worktreeDialog.writing) {
+            event.accepted = false
+        } else if (preferences.visible && Qt.platform.os === "android") {
             event.accepted = false
             preferences.back()
         } else if (preferences.visible && !preferences.allowClose()) {
@@ -527,7 +536,7 @@ ApplicationWindow {
             event.accepted = false
             if (dialogOpen) {
                 const front = [
-                    projectPrompt, preferences, chatArea.editorDialog, filmSetup, sectionMenu,
+                    worktreeDialog, projectPrompt, preferences, chatArea.editorDialog, filmSetup, sectionMenu,
                     mainBar.usagePanel, mainBar.resourcePopup, dockHost.dialog,
                     sectionHost.dialog, mainBar.machineMenu
                 ].find(p => p?.visible)
@@ -693,6 +702,9 @@ ApplicationWindow {
                 Layout.fillHeight: true
                 inEditor: app.editorChat
                 editorScope: app.editor?.session.scope || null
+                treeDetails: app.editor?.session.treeDetails.length
+                    ? app.editor.session.treeDetails : app.editor?.session.trees || []
+                newTree: worktreeDialog
                 readers: app.readers
                 browserSession: browserState
                 port: app.port

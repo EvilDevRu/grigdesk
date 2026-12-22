@@ -16,6 +16,10 @@ Item {
     readonly property bool editable: desk.session.editable
     readonly property string project: desk.projectTitle(chat.workdir?.projectId)
         + (chat.workdir?.repoKey ? " / " + chat.workdir.repoKey : "")
+    readonly property var folder: chat.workdir
+    readonly property string repo: folder?.repoKey || desk.catalog.primaryRepo(folder?.projectId)
+    readonly property string branch: folder?.kind === "project" && repo && !chat.taskId
+        ? desk.trees.titleFor(folder.projectId, repo, folder.worktreePath || "") : ""
     signal find()
 
     /**
@@ -49,7 +53,8 @@ Item {
         }
         ColumnLayout {
             Layout.fillWidth: header.small
-            Layout.maximumWidth: header.small ? header.width : header.width * 0.48
+            Layout.minimumWidth: 0
+            Layout.maximumWidth: header.small ? header.width : header.width * (header.branch ? 0.34 : 0.48)
             spacing: Skin.space.hairline
             AbstractButton {
                 id: title
@@ -71,26 +76,38 @@ Item {
             }
             AbstractButton {
                 id: location
+                objectName: "chat-root-compact"
+                readonly property string currentBranch: header.branch
                 visible: header.small
                 Layout.fillWidth: true
                 Layout.preferredHeight: 20
                 enabled: header.editable
-                Accessible.name: header.labels.workspace + " · " + header.project
-                onClicked: header.desk.options("workspace")
+                Accessible.name: header.branch ? header.labels.treeChatPicker + " · " + header.branch
+                    : header.labels.workspace + " · " + header.project
+                onClicked: header.branch ? header.desk.trees.show(location) : header.desk.options("workspace")
                 contentItem: RowLayout {
                     spacing: Skin.space.tool
                     Glyph {
-                        name: "folder"
+                        name: header.branch ? "branch" : "folder"
                         size: Skin.sizes.iconDetail
                         ink: Skin.colors.muted
                     }
                     Caption {
-                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
                         color: location.hovered || location.visualFocus
-                            ? Skin.colors.accent : Skin.colors.muted
-                        text: header.project + (header.chat.taskId ? "  ·  #" + header.chat.taskId : "")
+                            ? Skin.colors.accent : header.branch ? Skin.colors.ok : Skin.colors.muted
+                        text: header.branch || header.project
+                            + (header.chat.taskId ? "  ·  #" + header.chat.taskId : "")
                         font.pixelSize: Skin.text.meta
+                        elide: Text.ElideMiddle
                     }
+                    Glyph {
+                        visible: !!header.branch
+                        name: "arrow"
+                        ink: Skin.colors.muted
+                        size: Skin.sizes.iconArrow
+                    }
+                    Item { Layout.fillWidth: true }
                 }
             }
         }
@@ -102,7 +119,8 @@ Item {
         }
         DeskButton {
             visible: !header.small
-            Layout.maximumWidth: Math.min(290, header.width * 0.33)
+            Layout.maximumWidth: Math.min(290, header.width * (header.branch ? 0.24 : 0.33))
+            Layout.minimumWidth: Skin.sizes.button
             text: header.project
             symbol: "folder"
             description: header.labels.workspace + " · " + text
@@ -111,12 +129,29 @@ Item {
             dropdown: true
             onClicked: header.desk.options("workspace")
         }
+        DeskButton {
+            id: tree
+            objectName: "chat-worktree"
+            visible: !header.small && !!header.branch
+            Layout.maximumWidth: Math.min(Skin.sizes.choiceWidth, header.width * 0.25)
+            Layout.minimumWidth: Skin.sizes.button
+            symbol: "branch"
+            text: header.branch
+            flatStyle: true
+            ink: Skin.colors.ok
+            dropdown: true
+            description: header.labels.treeChatPicker + " · "
+                + (header.folder?.worktreePath || header.project)
+            selected: header.desk.trees.visible
+            enabled: header.editable
+            onClicked: header.desk.trees.show(tree)
+        }
         Item {
             visible: !header.small
             Layout.fillWidth: true
         }
         DeskButton {
-            visible: !header.small
+            visible: !header.small && (!header.branch || header.width >= Skin.limits.split)
             Layout.maximumWidth: 145
             text: header.chat.taskId ? "#" + header.chat.taskId : header.labels.noTask
             description: header.labels.task

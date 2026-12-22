@@ -356,7 +356,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "filmFrame", "filmFile",
                              "settingsRead", "settingsWrite", "settingsAction", "devicePairing",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit",
-                             "editorDiff",
+                             "editorDiff", "editorTrees", "worktreeRefs", "worktreeAdd", "chatTrees",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
                              "editorAction", "editorAnnotate", "editorPalette",
                              "editorMarks", "editorTurn"}) {

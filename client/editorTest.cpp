@@ -39,6 +39,39 @@ class EditorTest final : public WindowTest {
     }
 
     /**
+     * Проверяем автоматическое имя соседней папки ещё до подтверждения.
+     * Режим «Остаться» не должен закрыть ни одну открытую вкладку.
+     */
+    void addTree(const QString &branch, bool stay) {
+        click("trees-create");
+        QTRY_VERIFY(item("worktree-name") && item("worktree-name")->isVisible());
+        item("worktree-name")->setProperty("text", branch);
+        QString suffix = branch;
+        suffix.replace('/', '-');
+        QTRY_VERIFY(item("worktree-folder")->property("text").toString().endsWith("-" + suffix));
+        if (stay) {
+            choose("worktree-next", Qt::Key_End);
+            QTRY_COMPARE(item("worktree-next")->property("value").toString(), "stay");
+        }
+        QTRY_VERIFY(item("worktree-submit")->isEnabled());
+        snapshot("worktree-create");
+        click("worktree-submit");
+        QTRY_VERIFY(!item("worktree-submit") || !item("worktree-submit")->isVisible());
+    }
+
+    /**
+     * Удаляем дополнительную чистую копию после получения версии с сервера.
+     * Для занятой папки меню остаётся доступным, но удалить её нельзя.
+     */
+    void removeTree(const QString &index) {
+        click("trees-more-" + index);
+        QTRY_VERIFY(item("trees-remove") && item("trees-remove")->isEnabled());
+        click("trees-remove");
+        click("editor-confirm");
+        QTRY_VERIFY(!item("trees-row-" + index));
+    }
+
+    /**
      * Внешний сценарий получает отдельный ключ и временный порт от Node.
      * Файлы, подмена версии и проверка байтов принадлежат только фикстуре.
      */
@@ -109,6 +142,14 @@ class EditorTest final : public WindowTest {
         if (qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_QMLLS")) {
             runDiagnostics();
         }
+
+        addTree("feat/client-check", true);
+        QTRY_VERIFY(item("trees-row-2") && item("trees-row-2")->isVisible());
+        QCOMPARE(item("trees-row-2")->property("title").toString(), "feat/client-check");
+        QCOMPARE(item("editor-branch")->property("text").toString(), "editor");
+        removeTree("2");
+        QCOMPARE(item("editor-branch")->property("text").toString(), "editor");
+        QCOMPARE(input->property("text").toString(), "value = 2\nx");
     }
 
     /**
@@ -974,6 +1015,165 @@ private slots:
         QCOMPARE(tools->source(), initial);
     }
 
+    /**
+     * Ворктри редактирования и папка агента меняются независимо.
+     * Проверяем отмену потери текста, поиск, запреты и повторное открытие ветки.
+     */
+    void worktreeControls() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        auto *input = item(source);
+        const auto chat = window->property("chatId");
+        const auto branch = item("editor-branch")->property("text");
+        addTree("feat/chat-search", true);
+        QTRY_VERIFY(item("trees-row-1") && item("trees-row-1")->isVisible());
+        QCOMPARE(item("editor-branch")->property("text"), branch);
+        QCOMPARE(item(source), input);
+        click("trees-more-0");
+        QTRY_VERIFY(item("trees-remove") && !item("trees-remove")->isEnabled());
+        QTest::keyClick(window, Qt::Key_Escape);
+
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_X);
+        QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
+        const auto draft = input->property("text");
+        click("trees-row-1");
+        click("editor-cancel");
+        QCOMPARE(item(source)->property("text"), draft);
+        QCOMPARE(item("editor-branch")->property("text"), branch);
+        click("trees-row-1");
+        click("editor-confirm");
+        QTRY_COMPARE(item("editor-branch")->property("text").toString(), "feat/chat-search");
+        QVERIFY(!item("editor-page")->property("dirty").toBool());
+        addTree("fix/qt-scale", false);
+        QTRY_COMPARE(item("editor-branch")->property("text").toString(), "fix/qt-scale");
+        QTRY_VERIFY(item("trees-row-2") && item("trees-row-2")->isVisible());
+        window->resize(1160, 530);
+        QTRY_VERIFY(item("trees-search")->isVisible());
+        click("trees-search");
+        QTRY_VERIFY(item("trees-query")->isVisible());
+        item("trees-query")->setProperty("text", "mobile-feat");
+        QTRY_VERIFY(item("trees-row-0") && !item("trees-row-1"));
+        QCOMPARE(item("trees-row-0")->property("title").toString(), "feat/chat-search");
+        item("trees-query")->setProperty("text", "fix/qt");
+        QTRY_VERIFY(item("trees-row-0") && item("trees-row-0")->property("active").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!item("trees-query")->isVisible());
+        window->resize(1500, 900);
+        QTRY_VERIFY(item("trees-row-2") && item("trees-row-2")->isVisible());
+        click("editor-node-app");
+        click("editor-node-app/Pricing");
+        click("editor-node-" + file);
+        QTRY_VERIFY(item(source));
+        click("editor-showChat");
+        QTRY_VERIFY(item("chat-root-compact") && item("chat-root-compact")->isEnabled());
+        QCOMPARE(window->property("chatId"), chat);
+        click("chat-root-compact");
+        QTRY_VERIFY(item("chat-root-2"));
+        item("trees-filter")->setProperty("text", "chat-search");
+        QTRY_VERIFY(!item("chat-root-1"));
+        click("chat-root-0");
+        click("chat-root-close");
+        QCOMPARE(item("chat-root-compact")->property("currentBranch"), branch);
+        click("chat-root-compact");
+        QTRY_VERIFY(item("chat-root-2"));
+        click("chat-root-1");
+        snapshot("worktree-chat");
+        click("chat-root-accept");
+        QTRY_COMPARE(item("chat-root-compact")->property("currentBranch").toString(), "feat/chat-search");
+        QCOMPARE(window->property("chatId"), chat);
+        QCOMPARE(item("editor-branch")->property("text").toString(), "fix/qt-scale");
+        QVERIFY(item(source)->isVisible());
+        snapshot("worktree-editor");
+        click("trees-more-1");
+        QTRY_VERIFY(item("trees-remove") && !item("trees-remove")->isEnabled());
+        snapshot("worktree-protected");
+        QTest::keyClick(window, Qt::Key_Escape);
+        click("trees-more-2");
+        QTRY_VERIFY(item("trees-remove") && !item("trees-remove")->isEnabled());
+        click("trees-chat");
+        QTRY_VERIFY(item("form-worktree") && item("form-worktree")->isVisible());
+        QVERIFY(item("form-worktree")->property("description").toString().endsWith("-fix-qt-scale"));
+        QCOMPARE(window->property("chatId"), chat);
+        QTest::keyClick(window, Qt::Key_Escape);
+
+        click("chat-root-compact");
+        QTRY_VERIFY(item("chat-root-2"));
+        click("chat-root-0");
+        click("chat-root-accept");
+        QTRY_COMPARE(item("chat-root-compact")->property("currentBranch"), branch);
+        click("trees-more-0");
+        click("trees-git");
+        QTRY_COMPARE(item("editor-branch")->property("text"), branch);
+        QTRY_VERIFY(item("editor-panel-git")->property("selected").toBool());
+        removeTree("2");
+        click("trees-create");
+        click("worktree-mode-1");
+        QTRY_COMPARE(item("worktree-ref")->property("value").toString(), "refs/heads/fix/qt-scale");
+        click("worktree-submit");
+        QTRY_COMPARE(item("editor-branch")->property("text").toString(), "fix/qt-scale");
+    }
+    /**
+     * Форма нового разговора может создать свою ветку до записи чата.
+     * В существующем чате новая папка требует отдельного подтверждения.
+     */
+    void worktreeChat() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine, "en");
+        const auto initial = window->property("chatId");
+        const auto branch = item("editor-branch")->property("text");
+        click("editor-newChat");
+        click("form-worktree-create");
+        QTRY_VERIFY(item("worktree-name") && item("worktree-name")->isVisible());
+        auto *name = item("worktree-name");
+        QVERIFY(name->property("text").toString().startsWith("chat/"));
+        name->setProperty("text", "invalid/../name");
+        QVERIFY(!item("worktree-submit")->isEnabled());
+        name->setProperty("text", "feat/quick-open");
+        click("worktree-submit");
+        QTRY_VERIFY(item("form-worktree")->property("description").toString().endsWith("-feat-quick-open"));
+        QCOMPARE(window->property("chatId"), initial);
+        click("form-worktree");
+        click("chat-root-0");
+        click("chat-root-accept");
+        QTRY_COMPARE(item("form-worktree")->property("text"), branch);
+        click("form-worktree");
+        item("trees-filter")->setProperty("text", "quick-open");
+        QTRY_VERIFY(item("chat-root-0") && !item("chat-root-1"));
+        click("chat-root-0");
+        click("chat-root-accept");
+        click("saveOptions");
+        QTRY_VERIFY(window->property("chatId") != initial);
+        QTRY_COMPARE(item("chat-root-compact")->property("currentBranch").toString(), "feat/quick-open");
+        QCOMPARE(item("editor-branch")->property("text"), branch);
+        click("rail-chats");
+        QTRY_VERIFY(item("chat-worktree")->isVisible());
+        click("chat-worktree");
+        click("chat-root-create");
+        QTRY_VERIFY(item("worktree-name") && item("worktree-name")->isVisible());
+        QCOMPARE(item("worktree-ref")->property("value").toString(), "refs/heads/feat/quick-open");
+        item("worktree-name")->setProperty("text", "test/chat-tree");
+        click("worktree-submit");
+        QTRY_VERIFY(item("chat-root-accept") && item("chat-root-accept")->isVisible());
+        QCOMPARE(item("chat-worktree")->property("text").toString(), "feat/quick-open");
+        click("chat-root-accept");
+        QTRY_COMPARE(item("chat-worktree")->property("text").toString(), "test/chat-tree");
+        snapshot("worktree-thread");
+        window->resize(320, 568);
+        click("chat-root-compact");
+        QTRY_VERIFY(item("chat-root-0"));
+        click("chat-root-0");
+        QTRY_VERIFY(item("chat-root-accept")->isVisible());
+        // Кнопка появляется до перерасчёта размеров всплывающего окна. Проверяем
+        // всю её область после раскладки независимо от включения снимков.
+        const QRectF screen(QPointF(), window->size());
+        QTRY_VERIFY(screen.contains(itemBounds("chat-root-accept")));
+        snapshot("worktree-mobile");
+        click("chat-root-close");
+        QCOMPARE(item("chat-root-compact")->property("currentBranch").toString(), "test/chat-tree");
+    }
 };
 
 QTEST_MAIN(EditorTest)

@@ -17,6 +17,7 @@ interface FileStat {
 export interface CatalogHead extends FileStat {
   head: ChatHead | null;
   web: WebChatHead | null;
+  worktreeHash: string;
   needsWorkdirRecovery: boolean;
   migrationChecked: boolean;
 }
@@ -49,7 +50,7 @@ const WEB_KEYS = new Set([
 ]);
 const ENTRY_KEYS = new Set([
   'file', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'head', 'web',
-  'needsWorkdirRecovery', 'migrationChecked',
+  'needsWorkdirRecovery', 'migrationChecked', 'worktreeHash',
 ]);
 
 /**
@@ -193,6 +194,8 @@ function validEntry(value: CatalogHead, id: string): boolean {
   return !!head && !!web && head.id === id && web.id === id
     && ['ino', 'size', 'mtimeMs', 'ctimeMs'].every((key) =>
       Number.isFinite(value[key as keyof FileStat]))
+    && typeof value.worktreeHash === 'string'
+    && (value.worktreeHash === '' || /^[a-f0-9]{64}$/u.test(value.worktreeHash))
     && typeof value.needsWorkdirRecovery === 'boolean'
     && typeof value.migrationChecked === 'boolean'
     && typeof head.preview === 'string' && typeof web.previewSource === 'string'

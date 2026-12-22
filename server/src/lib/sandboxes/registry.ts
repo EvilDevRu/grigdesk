@@ -70,7 +70,11 @@ export async function fileExists(file: string): Promise<boolean> {
  * Один файл реестра. Битая ссылка, чужой файл и env без своего номера задачи дают
  * null: полусостояние подъёма не должно превращаться в карточку стенда.
  */
-async function readEntry(stateDir: string, task: string): Promise<SandboxRegistryEntry | null> {
+async function readEntry(
+  stateDir: string,
+  task: string,
+  requireComplete: boolean,
+): Promise<SandboxRegistryEntry | null> {
   const file = path.join(stateDir, `t${task}.env`);
   let text = '';
   let updatedAt: string | null = null;
@@ -94,9 +98,14 @@ async function readEntry(stateDir: string, task: string): Promise<SandboxRegistr
     return null;
   }
 
-  // allowLegacy: чтение раздела — read-only показ путей и веток. Мутации идут по
-  // номеру стенда в скрипты профиля и на разбор репозиториев не опираются.
+  // Старый формат годится для показа и запрета удаления занятого пути.
+  // Основанием для команды в папке или управления стендом эти пути не служат.
   const sandbox = parseSandboxRepositories(env, { allowLegacy: true });
+
+  if (requireComplete && sandbox.kind === 'invalid') {
+    return null;
+  }
+
   const repos = sandbox.kind === 'invalid' ? [] : sandbox.repos;
 
   return {
@@ -120,20 +129,34 @@ async function readEntry(stateDir: string, task: string): Promise<SandboxRegistr
  * Все поднятые стенды каталога состояния, отсортированные по номеру. Признак
  * pipeline отделяет стенд попытки движка от поднятого руками: у первого свой
  * жизненный цикл в разделе «Конвейер», и раздел песочниц его не трогает.
+ * До появления каталога состояния реестр пуст и в режиме проверки полноты.
  */
-export async function readSandboxRegistry(stateDir: string): Promise<SandboxRegistryEntry[]> {
+export async function readSandboxRegistry(
+  stateDir: string,
+  { requireComplete = false } = {},
+): Promise<SandboxRegistryEntry[]> {
   let names: string[] = [];
 
   try {
     names = await fs.readdir(stateDir);
-  } catch {
+  } catch (error) {
+    if (requireComplete && (error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+
     return [];
   }
 
   const tasks = names
     .map((name) => ENV_FILE.exec(name)?.[1])
     .filter((task): task is string => Boolean(task));
-  const entries = await Promise.all(tasks.map((task) => readEntry(stateDir, task)));
+  const entries = await Promise.all(tasks.map((task) => readEntry(stateDir, task, requireComplete)));
+
+  // Карточки пропускают неполные записи. Для удаления Git-копии результат
+  // такого чтения не доказывает, что стенд её не использует.
+  if (requireComplete && entries.includes(null)) {
+    throw new Error('Не удалось проверить все рабочие папки стендов.');
+  }
 
   return entries
     .filter((entry): entry is SandboxRegistryEntry => entry !== null)

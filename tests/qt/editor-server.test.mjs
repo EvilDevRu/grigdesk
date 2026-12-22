@@ -34,6 +34,7 @@ const catalog = {
     archived: [],
     listProtocol: 2,
     historyWindowProtocol: 1,
+    serverHistoryProtocol: 1,
     page: { hasMore: false },
   },
 };
@@ -169,4 +170,14 @@ test('Qt, Go и Fastify сохраняют только выбранное де�
   assert.equal(await git(tree, ['status', '--porcelain']), '');
   assert.equal(await git(tree, ['log', '-1', '--pretty=%s']), 'Editor fixture\n');
   assert.equal(await git(fixture.root, ['log', '-1', '--pretty=%s']), 'База\n');
+
+  const checkout = fixture.root + '-feat-client-check';
+
+  await assert.rejects(readFile(path.join(checkout, 'demo.py')), { code: 'ENOENT' });
+  assert.equal((await git(fixture.root, ['worktree', 'list', '--porcelain'])).includes(checkout), false);
+  // Форма предлагает текущую копию редактора. После коммита её HEAD отличается от основной папки.
+  const source = await git(tree, ['rev-parse', 'HEAD']);
+
+  assert.notEqual(source, await git(fixture.root, ['rev-parse', 'HEAD']));
+  assert.equal(await git(fixture.root, ['rev-parse', 'refs/heads/feat/client-check']), source);
 });

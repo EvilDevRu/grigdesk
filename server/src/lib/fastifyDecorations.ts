@@ -83,6 +83,10 @@ declare module 'fastify' {
     // Смена checkout и агент взаимно исключаются только в затронутой рабочей папке.
     codeBranchBusy?(root: string): Promise<boolean>;
     codeAgentsBusy?(root: string): Promise<boolean>;
+    codeWorktreeUsage?(roots: string[]): Promise<{
+      chats: Map<string, number>;
+      active: Set<string>;
+    }>;
     // Остановка сервера: модули регистрируют слив, точка входа и кнопка перезапуска её начинают.
     shutdown?: ShutdownCoordinator;
   }

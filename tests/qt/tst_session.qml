@@ -691,8 +691,38 @@ TestCase {
         form.prepare("workspace", null, "", "")
         compare(form.options().modelRef, undefined)
         compare(form.options().workdir.worktreePath, "tree")
+        form.chooseTree("/work/feature")
+        compare(form.options().workdir.worktreePath, "/work/feature")
+        compare(session.selected.workdir.worktreePath, "tree")
+        form.chooseTree("")
+        compare(form.options().workdir.worktreePath, undefined)
+        compare(form.options().workdir.repoKey, "repo")
         form.chooseProject("other")
         compare(form.options().workdir.repoKey, "")
+    }
+
+    /**
+     * Новый ворктри сохраняет явный ключ даже при выборе основной регистрации проекта.
+     * Путь и текст файла не переносятся при смене рабочей области черновика.
+     */
+    function test_worktreeDraft() {
+        directory.projects = [{
+            id: "p",
+            defaultRepoKey: "client",
+            repos: [{key: "api"}, {key: "client"}]
+        }]
+        form.prepare("new", {project: "p", draft: "src/selection.ts"}, "", "")
+        compare(form.effectiveRepo, "client")
+        form.chooseTree("/work/client-fix")
+        compare(form.repo, "client")
+        compare(form.editorText, "")
+        compare(form.worktree, "/work/client-fix")
+        form.task = "17"
+        form.chooseTree("/work/another")
+        compare(form.worktree, "/work/client-fix")
+        form.chooseProject("other")
+        compare(form.worktree, "")
+        compare(form.repo, "")
     }
 
     // Старую модель можно использовать в уже открытом чате. Новая беседа

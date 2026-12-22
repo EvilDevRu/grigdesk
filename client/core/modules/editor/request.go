@@ -59,6 +59,10 @@ type Query struct {
 	Token     string
 	Atoms     []string
 	Confirmed bool
+	Branch    string
+	Ref       string
+	Folder    string
+	Refs      bool
 }
 
 type object = map[string]any
@@ -98,6 +102,9 @@ func (q Query) prepare() (request, bool) {
 	}
 	if q.Kind == "repos" {
 		return r, true
+	}
+	if q.Kind == "worktrees" || q.Kind == "chat-worktrees" {
+		return q.treeList(r)
 	}
 	if !q.scope() || q.Path != "" && !validPath(q.Path) {
 		return r, false
@@ -185,6 +192,8 @@ func (q Query) action(r request) (request, bool) {
 		r.payload["expectedIndex"] = q.Version
 	}
 	switch q.Kind {
+	case "worktree-add", "worktree-remove":
+		return q.treeAction(r)
 	case "stage", "unstage":
 		r.payload["paths"] = []string{q.Path}
 		return r, validPath(q.Path)
@@ -208,7 +217,7 @@ func (q Query) action(r request) (request, bool) {
 // ответа удалённой системы значительно дольше чтения файла.
 func Timeout(q Query) time.Duration {
 	switch q.Kind {
-	case "fetch", "pull", "push", "commit-message", "commit":
+	case "fetch", "pull", "push", "commit-message", "commit", "worktree-add", "worktree-remove":
 		return 2 * time.Minute
 	}
 	return 20 * time.Second
@@ -217,6 +226,9 @@ func Timeout(q Query) time.Duration {
 // Идентификатор проекта уже проверен при выборе команды. Имя файла
 // остаётся параметром запроса даже при наличии решётки или вопросительного знака.
 func (r request) url(project string) string {
+	if r.endpoint == "chat-worktrees" {
+		return "/api/chat/workdir/" + project + "/worktrees"
+	}
 	target := "/api/code/" + project + "/" + r.endpoint
 	if len(r.args) != 0 {
 		target += "?" + r.args.Encode()
@@ -264,12 +276,18 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 		body, _ = json.Marshal(r.payload)
 		mime = "application/json"
 	}
+	codes := failures
+	if q.Kind == "chat-worktrees" || strings.HasPrefix(q.Kind, "worktree") {
+		codes = worktreeFailures
+	}
 	raw, reason := transport.Exchange(ctx, port, r.method, r.url(q.Project), body, transport.Options{
 		MIME:       mime,
-		ErrorCodes: failures,
+		ErrorCodes: codes,
 	})
 	if reason != "" {
-		if reason == "expired" && (q.Kind == "save" || q.Kind == "create") {
+		if reason == "expired" && q.Kind == "worktrees" {
+			reason = "treeUnsupported"
+		} else if reason == "expired" && (q.Kind == "save" || q.Kind == "create") {
 			reason = "editorChanged"
 		} else if reason == "access" {
 			reason = "editorDenied"

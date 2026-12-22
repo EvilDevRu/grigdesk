@@ -34,6 +34,8 @@ FocusScope {
     readonly property string language: prefs.language
     property bool inEditor: false
     property var editorScope: null
+    property var treeDetails: []
+    required property var newTree
     readonly property bool compact: inEditor || workspaceWidth < Skin.limits.split
     readonly property bool localMode: port !== 0
     readonly property alias session: chatSession
@@ -42,7 +44,9 @@ FocusScope {
     readonly property alias selected: chatSession.selected
     readonly property alias ready: chatSession.ready
     readonly property alias chatId: chatSession.chatId
-    readonly property var editorDialog: controlPanel.visible ? controlPanel : editor
+    readonly property var editorDialog: treePicker.visible ? treePicker
+        : controlPanel.visible ? controlPanel : editor
+    readonly property alias trees: treePicker
     readonly property alias controls: controlPanel
     readonly property alias modelHistory: favorites
     readonly property alias words: chatLabels
@@ -262,7 +266,8 @@ FocusScope {
         function onEditorDraft(source) {
             const dir = area.selected?.workdir
             const same = dir?.kind === "project" && dir.projectId === source.project
-                && dir.repoKey === source.repo && (dir.worktreePath || "") === source.worktree
+                && (dir.repoKey || area.catalog.primaryRepo(dir.projectId)) === source.repo
+                && (dir.worktreePath || "") === source.worktree && !area.selected.taskId
             if (same && area.ready && !area.selected.archived) {
                 draftStore.appendBlock(area.chatId, source.draft)
                 area.showThread()
@@ -286,6 +291,7 @@ FocusScope {
         }
 
         function onConnectionChanged() {
+            treePicker.reset()
             area.backToList()
             chats.summary = {}
             chats.turnReady = false
@@ -299,6 +305,10 @@ FocusScope {
         id: editor
         desk: area
         projectFilter: browser.project
+    }
+    ChatWorktrees {
+        id: treePicker
+        desk: area
     }
     ChatControls {
         id: controlPanel
@@ -325,8 +335,8 @@ FocusScope {
         DeskButton {
             symbol: "plus"
             flatStyle: true
-            description: area.labels.newChat
-            enabled: !area.writing
+            description: area.editorScope ? area.labels.newChat : area.labels.treeChatProjectMain
+            enabled: !!area.editorScope && !area.writing
             onClicked: area.events.compose(area.editorScope)
         }
         DeskButton {

@@ -24,6 +24,22 @@ Projects and task working copies can supply their own roots.
    during the move. A new turn waits for completion.
 5. Check the header and migration notice afterwards. If the response was lost, use the offered retry of that operation.
 
+## Choosing a worktree in GrigDesk Qt
+
+In a project chat without a task, click the branch or **Project folder** in the header.
+On narrow screens the button is below the conversation title. Search by branch or path,
+select a row, then click **Change chat folder**. The editor keeps its current tabs and folder.
+If the agent needs a memory transfer, complete the move in the main app.
+
+Click **New** to [create a worktree](qt-editor.md#worktrees). Check the suggested branch name
+and path, then confirm the folder change in the chat. When starting a conversation, choose
+**Separate worktree** or click the plus button next to the branch. If you cancel the chat
+after creating the worktree, the folder remains on disk.
+
+A linked worktree gives the chat a single working root. Returning to the project folder
+restores the other project repositories. Creation requires an updated server with the Code
+plugin enabled. You can choose existing worktrees even when the plugin is disabled.
+
 ## Result
 
 The next ordinary turn starts in the confirmed folder. Selected task working copies take priority;

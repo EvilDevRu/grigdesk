@@ -59,6 +59,20 @@ Sheet {
         })
     }
 
+    /**
+     * Ветку создаём по отдельному подтверждению. Форма возвращается к тому
+     * же проекту и сохраняет модель, заголовок и права будущего чата.
+     */
+    function createTree() {
+        const project = selection.project
+        const repo = selection.effectiveRepo
+        desk.newTree.show(project, repo, "choose", row => {
+            if (visible && selection.project === project && selection.effectiveRepo === repo) {
+                selection.chooseTree(row.registered ? "" : row.path)
+            }
+        }, selection.worktree)
+    }
+
     component Select: ColumnLayout {
         id: field
         required property string label
@@ -234,9 +248,35 @@ Sheet {
                             }
                         }
                     }
+                    RowLayout {
+                        visible: !!selection.project && !!selection.effectiveRepo
+                        enabled: !selection.task && pane.desk.connected && !pane.desk.session.busy
+                        Layout.fillWidth: true
+                        spacing: Skin.space.sm
+                        DeskButton {
+                            id: tree
+                            objectName: "form-worktree"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            symbol: "branch"
+                            dropdown: true
+                            alignLeft: true
+                            text: pane.desk.trees.titleFor(selection.project, selection.effectiveRepo,
+                                selection.worktree)
+                            description: selection.worktree || pane.labels.treeChatPicker
+                            onClicked: pane.desk.trees.show(tree, selection)
+                        }
+                        DeskButton {
+                            objectName: "form-worktree-create"
+                            symbol: "plus"
+                            text: pane.narrow ? "" : pane.labels.treeSeparate
+                            description: pane.labels.treeSeparate
+                            onClicked: pane.createTree()
+                        }
+                    }
                     Hint {
-                        visible: !!selection.worktree
-                        text: selection.worktree
+                        visible: !!selection.worktree || (!!selection.task && !!selection.project)
+                        text: selection.task ? pane.labels.treeWorkdirTask : selection.worktree
                     }
                     Select {
                         name: "formTask"

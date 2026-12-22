@@ -20,6 +20,7 @@ QtObject {
     readonly property var agent: catalog.modelByKey(modelKey)
     readonly property var selectableModes: (agent?.modes || []).filter(m => !m.requiresExplicitSelection)
     readonly property var workspace: catalog.project(project)
+    readonly property string effectiveRepo: repo || catalog.primaryRepo(project)
     readonly property bool creating: section === "new"
     readonly property bool showAgent: creating || section === "options"
     readonly property bool showWorkspace: creating || section === "workspace"
@@ -66,7 +67,7 @@ QtObject {
         section = kind
         project = creating ? (source?.project ?? projectFilter) : chat.workdir?.projectId || ""
         repo = creating ? (source?.repo || "") : chat.workdir?.repoKey || ""
-        worktree = creating ? source?.worktree || "" : ""
+        worktree = creating ? source?.worktree || "" : chat.workdir?.worktreePath || ""
         editorText = creating ? source?.draft || "" : ""
         task = creating ? (source?.task || "") : String(chat.taskId || "")
         if (creating) {
@@ -98,6 +99,21 @@ QtObject {
     }
 
     /**
+     * Дополнительную папку связываем с явным ключом репозитория.
+     * Контекст файла прежней копии нельзя отправлять в другую область.
+     */
+    function chooseTree(path) {
+        if (path === worktree || task || !effectiveRepo) {
+            return
+        }
+        if (path) {
+            repo = effectiveRepo
+        }
+        worktree = path
+        editorText = ""
+    }
+
+    /**
      * Формируем параметры только для выбранной операции. При сохранении
      * рабочего каталога без смены проекта сохраняем исходный вид пути.
      */
@@ -107,13 +123,13 @@ QtObject {
             options.taskId = task || null
             const saved = chat.workdir
             const same = !creating && project === (saved?.projectId || "")
-                && repo === (saved?.repoKey || "")
+                && repo === (saved?.repoKey || "") && worktree === (saved?.worktreePath || "")
             options.workdir = same && saved?.kind ? saved : project ? {
                 kind: "project",
                 projectId: project,
                 repoKey: repo
             } : {kind:"grigdesk"}
-            if (creating && worktree && project && repo) {
+            if (!same && worktree && project && repo) {
                 options.workdir.worktreePath = worktree
             }
         }

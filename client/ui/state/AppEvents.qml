@@ -8,6 +8,7 @@ QtObject {
     signal editorDraft(var source)
     signal editorChanges(var source)
     signal editorWorkspace(string project, string path)
+    signal treesChanged(string project, string repo)
     signal settings(string section)
     signal refreshNavigation()
     signal viewBrowser()

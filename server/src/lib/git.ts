@@ -161,7 +161,10 @@ async function git(
   return stdout;
 }
 
-interface GitWorktree {
+export interface GitWorktree {
+  head: string;
+  locked: boolean;
+  detached: boolean;
   path: string;
   branch: string;
   main: boolean;
@@ -228,6 +231,9 @@ export async function listGitWorktrees(dir: string): Promise<GitWorktree[]> {
     const branch = fields.find((field) => field.startsWith(prefix))?.slice(prefix.length);
 
     return {
+      head: fields.find((field) => field.startsWith('HEAD '))?.slice(5) ?? '',
+      locked: fields.some((field) => field === 'locked' || field.startsWith('locked ')),
+      detached: fields.includes('detached'),
       path: root,
       branch: branch ?? (fields.includes('detached') ? '(detached)' : ''),
       main: index === 0,
