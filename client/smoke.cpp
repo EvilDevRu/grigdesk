@@ -2886,7 +2886,11 @@ private slots:
         QTRY_VERIFY(window->property("ready").toBool());
         QTRY_VERIFY(item("rail-shelf"));
         window->resize(1440, 900);
+
+        const auto initialChat = window->property("chatId").toString();
         const auto draft = QStringLiteral("А если при отправке пропадёт сеть?");
+
+        QVERIFY(!initialChat.isEmpty());
         item("input")->setProperty("text", draft);
         snapshot("chat");
         drag("listDivider", 38);
@@ -2932,7 +2936,7 @@ private slots:
         swipe({325, 280}, {-210, 0});
         QTRY_VERIFY(item("conversation")->isVisible());
         QCOMPARE(item("input")->property("text").toString(), draft);
-        QCOMPARE(window->property("chatId").toString(), "atlas");
+        QCOMPARE(window->property("chatId").toString(), initialChat);
         QTest::keyClick(window, Qt::Key_Back);
         QTRY_VERIFY(item("sidebar")->isVisible());
     }
