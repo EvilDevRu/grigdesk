@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"path"
 	"strings"
+
+	"grigdesk.local/tools/client/core/internal/linechanges"
 )
 
 type Reply struct {
@@ -120,13 +122,13 @@ type partial struct {
 }
 
 type delta struct {
-	Blocks      []block `json:"blocks"`
-	Path        string  `json:"path"`
-	Fingerprint string  `json:"fingerprint"`
-	Binary      bool    `json:"binary"`
-	TooBig      bool    `json:"tooBig"`
-	Old         *string `json:"oldContent"`
-	New         *string `json:"newContent"`
+	Blocks      []linechanges.Block `json:"blocks"`
+	Path        string              `json:"path"`
+	Fingerprint string              `json:"fingerprint"`
+	Binary      bool                `json:"binary"`
+	TooBig      bool                `json:"tooBig"`
+	Old         *string             `json:"oldContent"`
+	New         *string             `json:"newContent"`
 }
 
 type side struct {
@@ -254,7 +256,7 @@ func comparison(q Query, raw []byte) Reply {
 		if result.TooBig {
 			return Reply{Error: "editorTooLarge"}
 		}
-		result.Blocks = blocks(*result.Old, *result.New)
+		result.Blocks = linechanges.Blocks(*result.Old, *result.New)
 		return Reply{Data: result}
 	case "partial-diff":
 		var result partial

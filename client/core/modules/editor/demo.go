@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"grigdesk.local/tools/client/core/catalog"
+	"grigdesk.local/tools/client/core/internal/linechanges"
 )
 
 //go:embed demo.json
@@ -223,7 +224,7 @@ func changes(from, to files) []change {
 			state = "A"
 		}
 		row := change{Path: name, Status: state}
-		for _, piece := range blocks(old, to[name]) {
+		for _, piece := range linechanges.Blocks(old, to[name]) {
 			row.Add += piece.NewCount
 			row.Del += piece.OldCount
 		}

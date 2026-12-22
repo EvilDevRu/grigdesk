@@ -1,6 +1,6 @@
 import QtQuick
 import GrigDesk.Editor 1.0
-import "../../theme"
+import "../theme"
 
 QtObject {
     id: view
@@ -8,6 +8,7 @@ QtObject {
     required property bool columns
     readonly property DiffLines oldLines: DiffLines {}
     readonly property DiffLines newLines: DiffLines {}
+    readonly property string family: oldLines.family
     readonly property string path: data?.path || ""
     readonly property var before: oldLines.setup(data?.oldContent || "", path, Skin.colors.light)
     readonly property var after: newLines.setup(data?.newContent || "", path, Skin.colors.light)

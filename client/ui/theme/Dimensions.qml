@@ -133,6 +133,19 @@ QtObject {
     readonly property int taskFooter: 38 + step * 4
     readonly property int taskEditor: 112
 
+    readonly property int pipelineQueue: 352
+    readonly property int pipelineRow: 80 + step * 6
+    readonly property int pipelineNode: 46 + step * 2
+    readonly property int pipelineDot: 24 + step * 2
+    readonly property int pipelineStep: 116 + step * 6
+    readonly property int pipelineStrip: 182 + step * 8
+    readonly property int pipelineSheet: 1160
+    readonly property int pipelineMap: 765
+    readonly property int pipelineCell: 166
+    readonly property int pipelineResult: 304
+    readonly property int pipelinePrompt: 516
+    readonly property int pipelineDecision: 84 + step * 4
+
     readonly property int meetingWidth: 1032
     readonly property int videoStep: 22 + step * 2
     readonly property int videoTimeline: touch ? 44 : 39

@@ -6,9 +6,8 @@ PanelList {
     id: workspace
     readonly property var catalog: host.context.catalog
     readonly property bool remote: ["shelf", "routes"].includes(page)
-    readonly property bool fromCatalog: page === "pipeline"
     readonly property bool fromChat: page === "terminal"
-    readonly property bool card: !remote && !fromCatalog && !fromChat
+    readonly property bool card: !remote && !fromChat
 
     readonly property string routeProject: {
         if (page !== "routes") {
@@ -44,8 +43,8 @@ PanelList {
         }
         return {module: "panel", kind: "list", filter: page, project: routeProject}
     }
-    busy: fromCatalog ? catalog.fetching : fetching
-    problem: fromCatalog ? catalog.error : failure
+    busy: fetching
+    problem: failure
     hint: page === "shelf" && unavailable.length ? labels.boardUnavailable + " · " + unavailable.join(", ")
         : page === "terminal" ? labels.commandsHint
         : card ? labels.fullApp : ""
@@ -59,33 +58,16 @@ PanelList {
     onReload: {
         if (card) {
             nav.refresh(false)
-        } else if (fromCatalog || (page === "routes" && !routeProject)) {
+        } else if (page === "routes" && !routeProject) {
             catalog.refresh()
-        }
-    }
-    onInvoke: row => {
-        if (row.command === "quickChat") {
-            host.events.compose(row)
         }
     }
 
     /**
-     * У списков разные действия. Создание всегда открывает форму для проверки
-     * рабочей папки или номера задачи и не отправляет сообщение автоматически.
+     * Терминал показывает команды из разговора, заглушки инструментов
+     * берут описание из каталога, остальные строки приходят от сервера.
      */
     function collect() {
-        if (page === "pipeline") {
-            return catalog.tasks.map(t => ({
-                title: t.title || "#" + t.id,
-                task: t.id,
-                detail:["#" + t.id, t.profile, t.route, t.running ? labels.working : ""]
-                    .filter(Boolean).join(" · "),
-                project:catalog.project(t.profile)?.id || "",
-                disabled: host.context.writing,
-                symbol: "plus",
-                command: "quickChat"
-            }))
-        }
         if (fromChat) {
             return host.context.excerpts(page)
         }

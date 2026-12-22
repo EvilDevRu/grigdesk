@@ -23,8 +23,9 @@ type Server struct {
 
 type Remote struct {
 	endpoint
-	id  int
-	pin string
+	id   int
+	pin  string
+	host string
 }
 
 var (
@@ -43,6 +44,18 @@ func (s Server) Valid() bool {
 // Схема соединения добавляется транспортом и не вводится пользователем.
 func (s Server) Address() string {
 	return net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
+}
+
+// Host возвращает только имя текущей машины для прямых ссылок на стенды.
+// После смены удалённого профиля старый номер не подменяем localhost.
+func Host(port int) string {
+	if port > 0 && Valid(port) {
+		return "localhost"
+	}
+	if remote := active.Load(); port < 0 && remote != nil && remote.id == port {
+		return remote.host
+	}
+	return ""
 }
 
 // NewRemote проверяет полный сертификат по пину до передачи кода или данных.
@@ -76,8 +89,9 @@ func NewRemote(id int, s Server, cert tls.Certificate) *Remote {
 		CheckRedirect: noRedirect,
 	}
 	return &Remote{
-		id:  id,
-		pin: s.Pin,
+		id:   id,
+		host: s.Host,
+		pin:  s.Pin,
 		endpoint: endpoint{
 			client: client,
 			secure: settings,

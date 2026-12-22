@@ -80,6 +80,27 @@ stopped attempt from its card if the pinned catalog and route were moved.
 If the pinned Go version still requires the old path, select Rebind runtime in the
 stage dialog and retry closing the attempt.
 
+## Following an attempt in the Qt client
+
+Open **Pipeline** in the sections menu to see existing attempts. Use the main application
+to create an attempt or change runner settings.
+
+1. Choose a project or search by task title or number. Tasks awaiting you come first,
+   followed by stopped, running and finished tasks. Scroll the filters sideways on a
+   narrow screen. Each count reflects your search and project selection.
+2. Open a task. On a wide screen the list stays on the left. On a phone the arrow above
+   the title returns to the list. **Task chat** opens a form with the task number and project.
+3. Select a stage to read its result. Expand the diagram to see transitions between rows.
+   On a phone, **All stages** lists stages with their status and runner.
+   Choose **Go to current stage** to follow progress again.
+4. At acceptance, check the report, checks and files. Select a file or open **Changes**
+   to compare lines. **Log** shows recent events and current activity. **Runners** appears
+   when runner details are available for the stage.
+
+The queue refreshes automatically. A task created without starting it offers **Start**
+once preparation is complete. Stopping and resuming require confirmation. Archived attempts
+are read-only. See [Human decisions and stops](gates.md) for acceptance and failure analysis.
+
 ## Creation without automatic start
 
 To assign executors per node before work begins, turn off "Automatically start the

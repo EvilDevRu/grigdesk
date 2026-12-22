@@ -28,6 +28,11 @@ QtObject {
     readonly property int videoHeader: 690
     readonly property int videoShort: 480
     readonly property int videoCompact: 300
+    readonly property int pipelineSplit: 944
+    readonly property int pipelineHeader: 1040
+    readonly property int pipelineResult: 710
+    readonly property int pipelineShort: 555
+    readonly property int pipelineTiny: 393
     readonly property int projects: 900
     readonly property int dockProjects: 1080
     readonly property int sheet: 650

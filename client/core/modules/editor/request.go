@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"grigdesk.local/tools/client/core/internal/linechanges"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
@@ -234,7 +235,10 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 			return invalid()
 		}
 		return Reply{Data: delta{
-			Path: q.Path, Old: q.Baseline, New: q.Content, Blocks: blocks(*q.Baseline, *q.Content),
+			Path:   q.Path,
+			Old:    q.Baseline,
+			New:    q.Content,
+			Blocks: linechanges.Blocks(*q.Baseline, *q.Content),
 		}}
 	}
 	if q.Kind == "turn-files" {

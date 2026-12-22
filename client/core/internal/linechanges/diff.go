@@ -1,4 +1,6 @@
-package editor
+// Package linechanges сравнивает строки редактора и рабочих копий конвейера.
+// Координаты отсчитываются от единицы, как в нумерации исходников.
+package linechanges
 
 import (
 	"slices"
@@ -6,7 +8,7 @@ import (
 	"strings"
 )
 
-type block struct {
+type Block struct {
 	OldStart int `json:"oldStart"`
 	NewStart int `json:"newStart"`
 	OldCount int `json:"oldCount"`
@@ -20,7 +22,7 @@ type point struct {
 
 // Разделитель остаётся в строке. Отсутствие последнего перевода строки
 // считается изменением даже при полностью совпадающем печатном тексте.
-func lines(source string) []string {
+func Lines(source string) []string {
 	rows := strings.SplitAfter(source, "\n")
 	if len(rows) > 0 && rows[len(rows)-1] == "" {
 		rows = rows[:len(rows)-1]
@@ -137,7 +139,7 @@ func (d *difference) compare(a, b []string, x, y, depth int) {
 		}
 	}
 	if len(matches) == 0 {
-		d.pieces = append(d.pieces, block{x, y, len(a), len(b)})
+		d.pieces = append(d.pieces, Block{x, y, len(a), len(b)})
 		return
 	}
 
@@ -150,14 +152,14 @@ func (d *difference) compare(a, b []string, x, y, depth int) {
 }
 
 type difference struct {
-	pieces    []block
+	pieces    []Block
 	remaining int64
 }
 
 // Передаём в Qt только координаты отличий. Кадры, цвета и переключение
 // раскладки не требуют новых запросов к серверу или копии каждой строки.
-func blocks(before, after string) []block {
-	d := difference{pieces: []block{}, remaining: 2000000}
-	d.compare(lines(before), lines(after), 1, 1, 0)
+func Blocks(before, after string) []Block {
+	d := difference{pieces: []Block{}, remaining: 2000000}
+	d.compare(Lines(before), Lines(after), 1, 1, 0)
 	return d.pieces
 }

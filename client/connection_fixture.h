@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTest>
@@ -30,7 +31,7 @@ class ConnectionFixture final {
     bool installed = false;
 
     /**
-     * Закрываем каждый запрос для достоверного исчезновения сети при close().
+     * Закрываем запросы, кроме явно удержанного потока событий.
      * Все пути рабочей области требуют уже полученную тестовую cookie.
      */
     void answer(QTcpSocket *socket) {
@@ -80,7 +81,11 @@ class ConnectionFixture final {
             if (path == "/api/events") {
                 QVERIFY(lower.contains("accept: text/event-stream"));
                 socket->write(headers + "Content-Type: text/event-stream\r\n\r\n: ready\n\n");
-                socket->disconnectFromHost();
+                if (keepEvents) {
+                    events = socket;
+                } else {
+                    socket->disconnectFromHost();
+                }
                 return;
             }
             if (extra) {
@@ -160,6 +165,9 @@ class ConnectionFixture final {
 public:
     quint16 port = 0;
     std::function<QByteArray(const QByteArray &, const QByteArray &)> extra;
+
+    bool keepEvents = false;
+    QPointer<QTcpSocket> events;
 
     static bool isolated() {
         const auto test = qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT");

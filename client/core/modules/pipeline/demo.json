@@ -1,0 +1,290 @@
+{
+  "stages": [
+    {
+      "id": "scout",
+      "key": "SCOUT",
+      "kind": "agent",
+      "scope": "bootstrap",
+      "label": "Разведка",
+      "dur": 108,
+      "runner": {
+        "actual": "codex",
+        "model": "GPT-5.3"
+      }
+    },
+    {
+      "id": "plan",
+      "key": "PLAN",
+      "kind": "agent",
+      "label": "План",
+      "dur": 245,
+      "runner": {
+        "actual": "claude",
+        "model": "Sonnet 4.6"
+      }
+    },
+    {
+      "id": "implement",
+      "key": "IMPLEMENT",
+      "kind": "agent",
+      "label": "Реализация",
+      "dur": 961,
+      "runner": {
+        "actual": "codex",
+        "model": "GPT-5.3",
+        "chain": [
+          "codex",
+          "claude"
+        ],
+        "attempts": [
+          {
+            "runner": "codex",
+            "model": "GPT-5.3",
+            "effort": "high"
+          }
+        ]
+      }
+    },
+    {
+      "id": "tests",
+      "key": "TESTS",
+      "kind": "code",
+      "label": "Проверки",
+      "dur": 84,
+      "comment": "42 проверки пройдены, ошибок нет."
+    },
+    {
+      "id": "review",
+      "key": "REVIEW",
+      "kind": "agent",
+      "label": "Ревью",
+      "dur": 236,
+      "runner": {
+        "actual": "claude",
+        "model": "Sonnet 4.6"
+      },
+      "comment": "Замечания прошлого прохода устранены."
+    },
+    {
+      "id": "gate_accept",
+      "key": "GATE_ACCEPT",
+      "kind": "human",
+      "label": "Приёмка"
+    },
+    {
+      "id": "ship",
+      "key": "SHIP",
+      "kind": "agent",
+      "label": "Публикация",
+      "runner": {
+        "primary": "codex"
+      }
+    }
+  ],
+  "stall": {
+    "node": "tests",
+    "stage": "TESTS",
+    "title": "Не прошёл тест формата суммы",
+    "hint": "В русской версии отчёта дробная часть отделена точкой. Таблица распознаёт сумму как текст.",
+    "detail": "export_csv.test.ts · 64\nОжидалось   1 250,50\nПолучено    1 250.50",
+    "arbitrable": true
+  },
+  "discussion": {
+    "id": "c_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "node": "tests",
+    "state": "awaiting_user",
+    "decisionRevision": 1,
+    "messages": [
+      {
+        "author": "node",
+        "text": "export_csv.test.ts · 64 — неверный разделитель дробной части.",
+        "status": "complete"
+      }
+    ],
+    "capabilities": {
+      "status": "supported",
+      "targets": [
+        {
+          "label": "Реализация",
+          "node": "implement",
+          "executorKind": "agent",
+          "acceptsInstruction": true,
+          "resetNodes": [
+            "tests",
+            "review"
+          ],
+          "resetLabels": [
+            "Проверки",
+            "Ревью"
+          ]
+        },
+        {
+          "label": "Проверки",
+          "node": "tests",
+          "executorKind": "command",
+          "canRetryUnchanged": true,
+          "resetNodes": [
+            "review"
+          ],
+          "resetLabels": [
+            "Ревью"
+          ]
+        }
+      ]
+    },
+    "result": {
+      "summary": "Формат суммы не учитывает язык отчёта.",
+      "questions": [],
+      "proposals": [
+        {
+          "id": "locale",
+          "label": "Исправить формат суммы",
+          "explanation": "Применить формат суммы из настроек отчёта. Добавить проверку для русской локали и повторить экспорт.",
+          "expectedResult": "Сумма распознаётся как число.",
+          "recommended": true,
+          "kind": "apply",
+          "action": {
+            "kind": "return_to_node",
+            "targetNode": "implement",
+            "instruction": "Учти локаль при экспорте суммы и проверь оба формата."
+          }
+        }
+      ]
+    }
+  },
+  "materials": {
+    "12": {
+      "documents": {
+        "report": "Карточка задачи теперь открывается на весь экран телефона. После возврата к списку сохраняются выбранный проект, фильтры и позиция прокрутки.",
+        "review": "Проверены навигация, восстановление фильтров и поведение кнопки «Назад». Блокирующих замечаний нет.",
+        "recon": "На узком экране список и карточка делили доступную ширину. Для чтения карточки оставалось слишком мало места.",
+        "plan": "1. Вынести карточку на отдельный экран.\n2. Сохранить выбор проекта и фильтры.\n3. Проверить возврат к списку на телефоне.",
+        "ship": "Сборка подготовлена и опубликована."
+      },
+      "branch": "feat/mobile-detail",
+      "active": "TaskList.qml",
+      "files": [
+        {
+          "repo": "mobile",
+          "path": "TaskDetail.qml",
+          "status": "M",
+          "add": 3,
+          "del": 1,
+          "oldContent": "Item {\n    visible: !!task\n    property var task\n}\n",
+          "newContent": "Item {\n    visible: !!task && page.active\n    anchors.fill: parent\n    focus: visible\n    property var task\n}\n"
+        },
+        {
+          "repo": "mobile",
+          "path": "TaskList.qml",
+          "status": "M",
+          "add": 2,
+          "del": 1,
+          "oldContent": "function back() {\n    filters.clear()\n}\n",
+          "newContent": "function back() {\n    filters.restore()\n    list.contentY = savedY\n}\n"
+        },
+        {
+          "repo": "mobile",
+          "path": "TaskModel.qml",
+          "status": "M",
+          "add": 1,
+          "del": 0,
+          "oldContent": "property string project\n",
+          "newContent": "property string project\nproperty real savedY\n"
+        },
+        {
+          "repo": "mobile",
+          "path": "tst_navigation.qml",
+          "status": "A",
+          "add": 5,
+          "del": 0,
+          "oldContent": "",
+          "newContent": "function test_restore() {\n    openTask()\n    goBack()\n    compare(list.contentY, savedY)\n}\n"
+        }
+      ]
+    },
+    "24": {
+      "documents": {
+        "recon": "Для выпуска нужны сборки под Linux и Android. На обоих устройствах используется одна версия клиента.",
+        "plan": "1. Зафиксировать версию и собрать список изменений.\n2. Собрать пакеты для Linux и Android.\n3. Проверить обновление и возврат к предыдущей версии."
+      },
+      "branch": "release/desktop",
+      "active": "release.md",
+      "files": []
+    },
+    "29": {
+      "documents": {
+        "recon": "Редактор использовал одну палитру для всех тем.",
+        "plan": "Брать цвета текста и фона из настроек окна.",
+        "report": "Редактор меняет цвета вместе с темой окна.",
+        "review": "Проверены светлая и тёмная темы.",
+        "ship": "Изменения опубликованы."
+      },
+      "branch": "feat/editor-theme",
+      "active": "Theme.qml",
+      "files": [
+        {
+          "repo": "desktop",
+          "path": "Editor.qml",
+          "status": "M",
+          "add": 1,
+          "del": 1,
+          "oldContent": "color: palette.text\n",
+          "newContent": "color: Skin.colors.ink\n"
+        }
+      ]
+    },
+    "36": {
+      "documents": {
+        "recon": "Отчёт передаёт суммы в таблицу строками. Разделитель зависит от языка отчёта.",
+        "plan": "1. Добавить столбец с суммой.\n2. Проверить русскую и английскую версии CSV."
+      },
+      "branch": "fix/csv-locale",
+      "active": "export_csv.test.ts",
+      "files": [
+        {
+          "repo": "reports",
+          "path": "export_csv.ts",
+          "status": "M",
+          "add": 1,
+          "del": 1,
+          "oldContent": "return String(total)\n",
+          "newContent": "return total.toFixed(2)\n"
+        }
+      ]
+    },
+    "41": {
+      "documents": {
+        "recon": "На телефоне фотографии занимают всю высоту карточки.",
+        "plan": "Ограничить высоту галереи и закрепить кнопку покупки."
+      },
+      "branch": "feat/product-view",
+      "active": "Product.qml",
+      "files": [
+        {
+          "repo": "catalog",
+          "path": "Product.qml",
+          "status": "M",
+          "add": 1,
+          "del": 1,
+          "oldContent": "height: page.height\n",
+          "newContent": "height: page.height / 2\n"
+        }
+      ]
+    },
+    "51": {
+      "documents": {
+        "recon": "Каждый чат хранит сообщения по времени. Список загружает историю частями.",
+        "plan": "Добавить поиск по тексту и переход к найденному сообщению."
+      },
+      "branch": "feat/chat-search",
+      "active": "History.qml",
+      "files": []
+    },
+    "53": {
+      "documents": {},
+      "branch": "feat/project-groups",
+      "active": "Tasks.qml",
+      "files": []
+    }
+  }
+}

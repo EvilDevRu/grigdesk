@@ -52,9 +52,9 @@ An older server that only provides Russian articles displays a language notice i
 - [Projects and repositories: details, narrow-screen configuration and connection skill](projects.md)
 - [Tasks and triage: stale data, recovery and unknown action outcomes](tasks.md)
 - [Inbox, Telegram and GitHub](incoming.md)
-- [Starting and running pipelines](pipelines.md)
+- [Starting and running pipelines](pipelines.md), including the Qt queue, stages and file changes
 - [Pipeline widget on your phone](pipeline-widget.md)
-- [Human decisions and stops](gates.md)
+- [Human decisions and stops](gates.md), including confirmation in Qt
 - [Routes: graph, properties and stage list](routes.md)
 - [Plugins](plugins.md)
 - [Code and Git: files, search, blame, AI summaries and build stages](code.md)

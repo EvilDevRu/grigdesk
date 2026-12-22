@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"grigdesk.local/tools/client/core/internal/linechanges"
 )
 
 // В учебном режиме каждую замену представляем неделимой парой.
@@ -15,8 +17,8 @@ func preview(q Query, before, after string) partial {
 		Token: hash(q.Root + "\x00" + q.Path + "\x00" + q.Group + "\x00" + fingerprint),
 		Hunks: []hunk{},
 	}
-	left, right := lines(before), lines(after)
-	for i, piece := range blocks(before, after) {
+	left, right := linechanges.Lines(before), linechanges.Lines(after)
+	for i, piece := range linechanges.Blocks(before, after) {
 		item := hunk{ID: strconv.Itoa(i + 1)}
 		for j := range max(piece.OldCount, piece.NewCount) {
 			change := atom{ID: item.ID + ":" + strconv.Itoa(j+1)}
@@ -45,8 +47,8 @@ func (c *checkout) partial(q Query, before, after string) Reply {
 	if data.Token != q.Token {
 		return Reply{Error: "editorGitFailed"}
 	}
-	source := lines(before)
-	pieces := blocks(before, after)
+	source := linechanges.Lines(before)
+	pieces := linechanges.Blocks(before, after)
 	var output strings.Builder
 	used, next := 0, 0
 	for i, item := range data.Hunks {
