@@ -66,6 +66,8 @@ QtObject {
     readonly property int agentWidth: 374
     readonly property int editorGutter: 64
     readonly property int menuItem: 44
+    readonly property int toolsMenuWidth: 184
+    readonly property int toolsMenuRow: touch ? menuItem : 36 + step * 2
     readonly property int bar: touch ? 48 : 41
     readonly property int resourceButton: 132
     readonly property int resourceTrack: 46
