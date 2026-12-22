@@ -625,6 +625,7 @@ ApplicationWindow {
         WindowBar {
             id: mainBar
             objectName: "mainBar"
+            navigationWidth: leftRail.implicitWidth
             frameInset: mainChrome.inset
             Layout.fillWidth: true
             visible: app.windowBarVisible

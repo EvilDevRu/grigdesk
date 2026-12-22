@@ -1165,7 +1165,15 @@ private slots:
 
         const auto initial = window->size();
         const auto chat = window->property("chatId");
-        const QPoint title(380, 20);
+
+        QTRY_VERIFY(!itemBounds("windowMark").isEmpty());
+        QTRY_COMPARE(itemBounds("windowMark").center().x(), itemBounds("leftRail").center().x());
+        QTRY_VERIFY(!itemBounds("railAvatar-atlas").isEmpty());
+        QTRY_COMPARE(itemBounds("collapseList").center().x(), itemBounds("railAvatar-atlas").center().x());
+
+        // Область градиента должна пропускать двойной щелчок в рамку окна.
+        const QPoint title(182, 20);
+
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, title);
         QTRY_COMPARE(window->visibility(), QWindow::Maximized);
         QTRY_VERIFY(!item(QStringLiteral("windowEdge-%1").arg(Qt::RightEdge)));

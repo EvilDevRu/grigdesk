@@ -13,6 +13,7 @@ Rectangle {
     required property bool unreadOnly
     required property Operations operations
     required property int unread
+    required property int navigationWidth
     required property int frameInset
 
     // Учитываем кнопки повторной загрузки и текущих операций до выбора подписей.
@@ -34,6 +35,40 @@ Rectangle {
     onVisibleChanged: {
         if (!visible && details.visible) {
             details.close()
+        }
+    }
+
+    // Растягиваем градиент вдоль шапки. В узком окне ограничиваем его
+    // левой половиной панели, чтобы сохранить фон кнопок управления окном.
+    Canvas {
+        readonly property color glow: Skin.colors.windowGlow
+
+        anchors.left: parent.left
+        anchors.top: parent.top
+        height: parent.height
+        width: Math.min(bar.width / 2, height * 7)
+        visible: mark.visible
+        Accessible.ignored: true
+
+        onGlowChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onVisibleChanged: requestPaint()
+
+        onPaint: {
+            const ctx = getContext("2d")
+
+            ctx.reset()
+            ctx.scale(width / height, 1.52)
+
+            const wash = ctx.createRadialGradient(0, 0, 0, 0, 0, height)
+
+            wash.addColorStop(0, glow)
+            wash.addColorStop(0.48, Qt.alpha(glow, glow.a * 0.47))
+            wash.addColorStop(0.82, Qt.alpha(glow, glow.a * 0.1))
+            wash.addColorStop(1, Qt.alpha(glow, 0))
+            ctx.fillStyle = wash
+            ctx.fillRect(0, 0, height, height)
         }
     }
 
@@ -62,28 +97,21 @@ Rectangle {
     RowLayout {
         id: actions
         anchors.fill: parent
-        anchors.leftMargin: bar.small ? Skin.space.md : Skin.space.lg
+        anchors.leftMargin: bar.nav.phone || bar.crowded ? Skin.space.md : 0
         anchors.rightMargin: bar.frameInset + (bar.small ? Skin.space.xs : Skin.space.md)
         spacing: bar.small ? Skin.space.micro : Skin.space.tool
         Image {
+            id: mark
+            objectName: "windowMark"
             visible: !bar.crowded
             source: "qrc:/icon.png"
             sourceSize: Qt.size(76, 76)
-            Layout.preferredWidth: 23
-            Layout.preferredHeight: 23
-        }
-        Caption {
-            visible: bar.available >= Skin.limits.barLabel
-                || (!bar.small && !bar.desk.localMode && !bar.extra)
-            text: "GrigDesk"
-            Layout.leftMargin: Skin.space.tool
-            Layout.rightMargin: Skin.space.lg
-            font.pixelSize: Skin.text.brand
-            font.weight: Skin.text.bold
-        }
-        Separator {
-            vertical: true
-            visible: !bar.nav.phone
+            fillMode: Image.PreserveAspectFit
+            Layout.preferredWidth: bar.nav.phone ? 23 : bar.navigationWidth
+            Layout.preferredHeight: bar.nav.phone ? 23 : 26
+            Layout.rightMargin: bar.nav.phone ? 0 : Skin.space.tiny
+            Accessible.role: Accessible.Graphic
+            Accessible.name: "GrigDesk"
         }
         DeskButton {
             objectName: "collapseList"
