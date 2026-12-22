@@ -171,11 +171,21 @@ FocusScope {
         const snippets = []
         for (let i = transcript.count - 1; i >= 0; --i) {
             const message = transcript.get(i)
-            for (const text of Format.excerpts(page, message.text)) {
-                snippets.push({
-                    title: text,
-                    detail: message.role === "user" ? labels.you : labels.assistant
-                })
+            const texts = [message.text]
+            for (let j = message.progress.count - 1; j >= 0; --j) {
+                const step = message.progress.get(j)
+                if (step.explanation) {
+                    texts.push(step.title)
+                }
+            }
+
+            for (const source of texts) {
+                for (const text of Format.excerpts(page, source)) {
+                    snippets.push({
+                        title: text,
+                        detail: message.role === "user" ? labels.you : labels.assistant
+                    })
+                }
             }
         }
         return snippets

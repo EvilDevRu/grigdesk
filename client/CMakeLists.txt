@@ -56,6 +56,7 @@ list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.j
 
 add_library(client_bridge STATIC
     bridge.cpp bridge.h film.cpp vault.cpp notifications.cpp feedReader.cpp feedReader.h
+    chat/markdown.cpp chat/code.cpp chat/images.cpp chat/images.h
     video/recordings.cpp video/recordings.h
     ${terminal_sources}
     editor/sourceDocument.cpp editor/sourceDocument.h
@@ -141,6 +142,9 @@ else()
         add_client(qt_smoke smoke.cpp)
         target_sources(qt_smoke PRIVATE windowTest.h)
         target_link_libraries(qt_smoke PRIVATE Qt6::Test Qt6::Network)
+        add_client(qt_chat_test chatTest.cpp)
+        target_sources(qt_chat_test PRIVATE windowTest.h)
+        target_link_libraries(qt_chat_test PRIVATE Qt6::Test Qt6::Network)
         add_client(qt_editor_test editorTest.cpp)
         target_sources(qt_editor_test PRIVATE windowTest.h)
         target_link_libraries(qt_editor_test PRIVATE Qt6::Test)
@@ -158,19 +162,21 @@ else()
         target_sources(qt_showcase_test PRIVATE windowTest.h)
         target_link_libraries(qt_showcase_test PRIVATE Qt6::Test Qt6::Network)
         add_test(NAME chats COMMAND qt_smoke)
+        add_test(NAME chat_history COMMAND qt_chat_test)
         add_test(NAME docker COMMAND qt_docker_test)
         add_test(NAME editor COMMAND qt_editor_test)
         add_test(NAME video COMMAND qt_video_test)
         add_test(NAME showcase COMMAND qt_showcase_test)
-        set_tests_properties(chats docker projects video showcase PROPERTIES RESOURCE_LOCK test_home)
+        set_tests_properties(chats chat_history docker projects video showcase
+            PROPERTIES RESOURCE_LOCK test_home)
         add_test(NAME state COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/../tests/qt")
-        set_tests_properties(chats editor docker projects video showcase state PROPERTIES
+        set_tests_properties(chats chat_history editor docker projects video showcase state PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
         # Даже при ошибке стенда клиент не должен обнаружить установку пользователя.
         set(fixture "${CMAKE_CURRENT_BINARY_DIR}/test-home")
         file(MAKE_DIRECTORY "${fixture}/runtime")
         file(CHMOD "${fixture}/runtime" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-        set_property(TEST chats docker projects video showcase APPEND PROPERTY ENVIRONMENT
+        set_property(TEST chats chat_history docker projects video showcase APPEND PROPERTY ENVIRONMENT
             "HOME=${fixture}" "XDG_DATA_HOME=${fixture}/data" "XDG_CONFIG_HOME=${fixture}/config"
             "GRIGDESK_QT_TEST_ROOT=${fixture}" "XDG_RUNTIME_DIR=${fixture}/runtime"
             "GRIGDESK_WINDOW_KEY_PATH=${fixture}/runtime/key" "GRIGDESK_PORT=" "GRIGDESK_ENV_FILE=")

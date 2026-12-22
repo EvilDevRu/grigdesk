@@ -3,6 +3,7 @@ import QtQuick
 ListModel {
     id: pages
     required property var reader
+    property HistoryProjection projection: HistoryProjection {}
     property var query: ({})
     property var chat: null
     property int compactWindow: 0
@@ -16,11 +17,46 @@ ListModel {
     signal loaded(bool continuation)
 
     /**
+     * Сохраняем отдельные совпадения исходных реплик и действий даже после
+     * сворачивания в общий ответ. Индексы действуют до следующей загрузки.
+     */
+    function matches(needle, labels) {
+        const found = []
+        const contains = text => text.toLowerCase().includes(needle)
+        for (let i = 0; i < count; ++i) {
+            const row = get(i)
+            for (let j = 0; j < row.progress.count; ++j) {
+                const step = row.progress.get(j)
+                if (contains(step.title) || labels && !step.explanation
+                    && contains(projection.tool(step.title, labels).label)) {
+                    found.push({
+                        index: i,
+                        step: j
+                    })
+                }
+            }
+
+            let matched = contains(row.text)
+            for (let j = 0; !matched && j < row.files.count; ++j) {
+                matched = contains(row.files.get(j).fileName)
+            }
+            if (matched) {
+                found.push({
+                    index: i,
+                    step: -1
+                })
+            }
+        }
+        return found
+    }
+
+    /**
      * Смена области отменяет даже отложенный результат предыдущей страницы.
      * Пустой запрос оставляет ленту закрытой, не читая историю в фоне.
      */
     function reset(params) {
         reader.reset()
+        projection.first = null
         clear()
         query = params
         cursor = ""
@@ -66,12 +102,11 @@ ListModel {
             }
             if (!pages.extending) {
                 pages.chat = page.chat || null
+                pages.projection.first = null
                 pages.clear()
             }
             if (pages.query.kind === "history") {
-                if (page.rows.length) {
-                    pages.insert(0, Array.from(page.rows))
-                }
+                pages.projection.prepend(pages, page.rows)
             } else {
                 for (const head of page.rows) {
                     pages.append({

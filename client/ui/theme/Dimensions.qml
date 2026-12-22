@@ -103,6 +103,9 @@ QtObject {
     readonly property int expandedComposer: 232 + step * 8
     readonly property int sendButton: touch ? 44 : 36
     readonly property int attachments: 42
+    readonly property int chatFiles: 310
+    readonly property int chatImage: 360
+    readonly property int chatNode: 96
     readonly property int noticeLine: 22
     readonly property int modelPickerWidth: 628
     readonly property int modelPickerHeight: 434 + step * 20

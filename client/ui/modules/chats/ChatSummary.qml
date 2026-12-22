@@ -15,6 +15,7 @@ AbstractButton {
     readonly property var labels: desk.labels
     readonly property var words: desk.words
     readonly property var modelInfo: desk.session.modelInfo
+    readonly property var displayModel: modelInfo || desk.session.displayModel
     readonly property var reply: desk.session.response || {}
     readonly property var mode: modelInfo?.modes?.find(m => m.id === reply.mode)
     readonly property bool access: kind === "access"
@@ -25,8 +26,8 @@ AbstractButton {
     readonly property bool active: desk.controls.visible && desk.controls.owner === button
     readonly property color ink: access ? Skin.colors.pending
         : active ? Skin.colors.accent : modelChoice ? Skin.colors.ink : Skin.colors.soft
-    readonly property string provider: modelInfo?.provider || reply.modelRef?.provider || ""
-    readonly property string modelName: modelInfo?.name || reply.modelRef?.model
+    readonly property string provider: displayModel?.provider || reply.modelRef?.provider || ""
+    readonly property string modelName: displayModel?.name || reply.modelRef?.model
         || reply.model || labels.model
     readonly property string accessName: mode ? words.mode(mode) : reply.mode || labels.mode
     readonly property string effortName: reply.effort ? words.effort(reply.effort) : labels.replyDefault
@@ -46,7 +47,8 @@ AbstractButton {
     visible: modelChoice || (access ? !!modelInfo?.modes?.length : hasEffort || hasSpeed)
     enabled: host.editable || (tuning && desk.session.tuning)
     opacity: enabled ? 1 : Skin.sizes.disabled
-    Accessible.name: modelChoice ? [labels.model, modelInfo?.providerName || provider, modelName].join(" · ")
+    Accessible.name: modelChoice
+        ? [labels.model, displayModel?.providerName || provider, modelName].join(" · ")
         : access ? labels.mode + " · " + accessName
         : [hasEffort ? labels.effort + " · " + words.effort(reply.effort) : "",
             hasSpeed ? labels.speed + " · " + words.speed(reply.speed) : ""].filter(Boolean).join("\n")
@@ -69,9 +71,10 @@ AbstractButton {
             spacing: button.iconOnly ? Skin.space.xs : Skin.space.sm
 
             ProviderIcon {
+                objectName: button.modelChoice ? "composerProvider" : ""
                 visible: button.modelChoice
                 provider: button.provider
-                providerColor: button.modelInfo?.providerColor || ""
+                providerColor: button.displayModel?.providerColor || ""
                 size: Skin.sizes.icon
             }
             Glyph {

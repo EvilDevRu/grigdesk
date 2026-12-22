@@ -38,6 +38,7 @@ type Summary struct {
 }
 
 type Page struct {
+	Image         []byte     `json:"image,omitempty"`
 	CompactWindow int64      `json:"compactWindow"`
 	TurnReady     bool       `json:"turnReady"`
 	Summary       *Summary   `json:"summary,omitempty"`
@@ -186,10 +187,10 @@ func decodeHistory(data []byte, q Query) Page {
 	return historyPage(head, rows, w.Before)
 }
 
-// Передаём в визуальную модель только имена вложений.
-// Адреса и служебные идентификаторы из старых реплик для отправки не используются.
+// Граница окна определяется до группировки соседних реплик одного запуска.
+// В строках для чтения нет команд, ссылок вложений и служебных тел ответов.
 func historyPage(head chat.Head, messages []chat.Message, cursor string) Page {
-	rows := make([]chat.Message, len(messages))
+	rows := make([]chat.HistoryRow, len(messages))
 	for i, message := range messages {
 		rows[i] = message.Public()
 	}
@@ -213,6 +214,8 @@ func Timeout(q Query) time.Duration {
 // не переключает пользователя на вымышленные чаты.
 func Handle(ctx context.Context, port int, q Query) Page {
 	switch q.Kind {
+	case "image":
+		return fetchImage(ctx, port, q)
 	case "transcribe":
 		return transcribe(ctx, port, q.PCM)
 	case "compact", "forget", "new", "pin", "archive", "workspace", "rename",

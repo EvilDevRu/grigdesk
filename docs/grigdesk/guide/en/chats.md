@@ -87,6 +87,21 @@ you select a project on the left rail, its name appears only in the list header.
 An unread reply gives the chat a bold title and a highlighted time or date, even with
 previews off. The bar on the left marks the open chat.
 
+In the Qt transcript, each reply shows the provider and model for that turn. Changing
+the model in the composer leaves earlier labels intact. A chat bubble appears when
+the provider is unknown. Select **Activity** to read the agent’s updates and see tool
+calls. A check mark indicates a confirmed success. Select the count next to a tool
+to see each successful call in a series. Search the loaded history by tool label
+or original name to expand the matching step. Questions and errors remain visible.
+
+**Copy** preserves the original formatting syntax of the reply. Each code block has
+its own copy button. You can expand long blocks. **Reply** adds a quote to your draft
+and keeps your existing text and attachments. Send the message when you are ready.
+In narrow windows, table values can appear next to their column labels. Wide tables
+scroll horizontally. Select an image in a reply to enlarge it. The first four images
+load automatically. Select **Load** beside a caption to view another image. If the file
+is unavailable or the image points to an external site, the caption remains visible.
+
 The Task picker in the header shows each task’s number, title, and board logo. When multiple
 boards are enabled, the All and board buttons appear below the search field, just like in the
 model picker. Search covers all boards. A single board uses a flat list. Choosing a task changes
@@ -191,11 +206,12 @@ If refreshing history before sending fails, the reason appears beside the compos
 Answers and actions remain in the transcript. Unsent text is saved as a draft.
 Questions prepared from help open a separate conversation and wait for you to send them.
 
-Mermaid blocks in answers appear as diagrams. Select “Show code” to see the source
+In the main app, Mermaid blocks in answers appear as diagrams. Select “Show code” to see the source
 and “Show diagram” to return to the image. If rendering fails, the transcript
-shows the source with a message.
+shows the source with a message. Qt lets you switch views for simple chains
+and displays the source for other diagrams.
 
-During a turn, an ellipsis next to a tool call indicates that its result is pending.
+In the main app, an ellipsis next to a tool call indicates that its result is pending.
 When the result arrives, a check mark indicates success, or a cross appears with an error message.
 For Bash, the exit code appears beside the cross when available. Expand the row to see
 the command output.

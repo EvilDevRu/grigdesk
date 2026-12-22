@@ -2,6 +2,7 @@
 
 #include <QFutureWatcher>
 #include <QQmlApplicationEngine>
+#include <QQuickTextDocument>
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QVariantMap>
@@ -55,9 +56,13 @@ public:
     Q_INVOKABLE QString projectIconFilter() const;
     Q_INVOKABLE QString projectIcon(const QUrl &file);
     Q_INVOKABLE QString markdown(const QString &source, int size);
+    Q_INVOKABLE QVariantList markdown(const QString &source, const QVariantMap &style);
+    Q_INVOKABLE QString highlightCode(QQuickTextDocument *item, const QString &language, bool light);
+    Q_INVOKABLE QUrl chatImage(QObject *owner, const QString &chat, const QString &source) const;
 
 signals:
     void received(const QVariantMap &page);
+    void invalidated();
     void notificationTested(bool accepted);
 
 private:

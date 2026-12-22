@@ -65,6 +65,16 @@ Rectangle {
         desk.session.perform("send", {text: input.text, files: draft.files})
     }
 
+    /**
+     * Цитата дополняет черновик того же чата, не теряя исходный текст и файлы.
+     * До явной отправки человек может изменить или удалить любую строку.
+     */
+    function quote(source) {
+        desk.drafts.quote(chatId, source)
+        input.forceActiveFocus()
+        input.cursorPosition = input.length
+    }
+
     function filename(value) {
         try {
             return decodeURIComponent(value.split("/").pop())
@@ -100,8 +110,9 @@ Rectangle {
             delegate: DeskButton {
                 required property string modelData
                 required property int index
-                text: composer.filename(modelData).slice(0, 25)
-                description: composer.labels.removeFile
+                width: Math.min(implicitWidth, ListView.view.width)
+                text: composer.filename(modelData)
+                description: composer.labels.removeFile + " · " + text
                 symbol: "close"
                 selected: true
                 enabled: !composer.posting

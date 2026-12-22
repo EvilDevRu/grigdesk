@@ -121,6 +121,12 @@ func Get(ctx context.Context, port int, path string) ([]byte, string) {
 	return Request(ctx, port, "GET", path, nil, "")
 }
 
+// Raster использует ту же авторизацию, проверку версии и политику перенаправлений,
+// что и JSON. Больший лимит разрешён только для подтверждённого типа картинки.
+func Raster(ctx context.Context, port int, path string) ([]byte, string) {
+	return Exchange(ctx, port, "GET", path, nil, Options{raster: true})
+}
+
 // Все действия проходят через тот же вход, включая загрузку файла и опрос итогов.
 // На сетевом сбое запись не повторяется: сервер мог уже принять запрос.
 func Request(ctx context.Context, port int, method, path string, body []byte, mime string) ([]byte, string) {
@@ -220,7 +226,30 @@ func ExchangeReader(
 	default:
 		return nil, "offline"
 	}
+	if opts.raster {
+		return readRaster(res)
+	}
 	return readBody(res, 8<<20)
+}
+
+// Проверяем объявленный тип до чтения и сверяем с началом тела. SVG, текст
+// ошибки и произвольный бинарный файл не передаются декодерам изображений.
+func readRaster(res *http.Response) ([]byte, string) {
+	kind, _, _ := strings.Cut(res.Header.Get("Content-Type"), ";")
+	switch kind {
+	case "image/png", "image/jpeg", "image/gif", "image/webp":
+	default:
+		return nil, "invalid"
+	}
+
+	data, failure := readBody(res, 10_000_000)
+	if failure != "" {
+		return nil, failure
+	}
+	if http.DetectContentType(data) != kind {
+		return nil, "invalid"
+	}
+	return data, ""
 }
 
 // Лимит относится к распакованному содержимому. Один дополнительный байт
