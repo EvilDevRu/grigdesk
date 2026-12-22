@@ -11,6 +11,7 @@
 
 #include <QBuffer>
 #include <QClipboard>
+#include <QDeadlineTimer>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QDesktopServices>
@@ -61,12 +62,15 @@ static QVariantMap readPage(quint64 request, int port, const QVariantMap &query)
  */
 PageReader::PageReader(int port, QObject *parent) : QObject(parent), port(port) {
     connect(&job, &QFutureWatcher<QVariantMap>::finished, this, [this]() {
+        // Не держим ответ с одноразовой строкой внутри завершённой задачи
+        // до следующего открытия панели. Это касается и отменённых чтений.
+        const auto page = job.future().takeResult();
         request = 0;
         running = false;
         if (!pending.isEmpty()) {
             fetch(std::exchange(pending, {}));
         } else if (!obsolete) {
-            emit received(job.result());
+            emit received(page);
         }
     });
 }
@@ -141,6 +145,10 @@ void PageReader::previewPairing() {
 
 void PageReader::copy(const QString &source) {
     QGuiApplication::clipboard()->setText(source);
+}
+
+qint64 PageReader::monotonicMs() const {
+    return QDeadlineTimer::current(Qt::PreciseTimer).deadline();
 }
 
 class OfflineDocument final : public QTextDocument {
@@ -403,7 +411,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "videoFrame", "videoClip", "videoTarget", "videoWrite",
                              "filmList", "filmVoices", "filmEdit", "filmWatch",
                              "filmFrame", "filmFile",
-                             "settingsRead", "settingsWrite", "settingsAction",
+                             "settingsRead", "settingsWrite", "settingsAction", "devicePairing",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit",
                              "editorDiff",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",

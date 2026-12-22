@@ -218,8 +218,9 @@ the startup window to close. On first launch the client connects to this compute
 and starts its server if necessary. Later launches return to your chosen machine.
 
 If you installed only the client, including GrigDesk Qt on Android, use
-[direct computer pairing](connections.md) on first launch. In Qt on the server computer,
-open Settings → Connections → Devices → Pair a device to create the string.
+[direct computer pairing](connections.md) on first launch. In Qt on a connected device,
+select the machine name in the top bar, then Computer. Name the new device,
+check the server address and create a pairing string.
 See [how to grant or revoke access](settings.md). On Linux, pairing requires
 a Secret Service keyring and libsecret.
 

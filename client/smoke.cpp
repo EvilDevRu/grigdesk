@@ -423,6 +423,103 @@ private slots:
     }
 
     /**
+     * Меню выдаёт два разных приглашения. Телефон требует подтверждения
+     * своей попытки, а для компьютера приложение только копирует строку.
+     */
+    void deviceInvitations() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        SettingsFixture fixture;
+        fixture.server.install();
+        fixture.server.listen();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *root = engine.rootObjects().first();
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1200, 800);
+        QTRY_VERIFY(item("card-0"));
+
+        auto *clipboard = QGuiApplication::clipboard();
+        clipboard->setText("test");
+        click("connectionStatus");
+        snapshot("invite-menu", "connectionSurface");
+        QCOMPARE(fixture.phoneCodes, 0);
+        click("invitePhone");
+        QTRY_VERIFY(item("inviteQr")->isVisible());
+        QTRY_COMPARE(item("inviteQr")->property("status").toInt(), 1);
+        auto *qr = item("inviteQr");
+        const auto cells = qr->property("sourceSize").toSize().width();
+        QCOMPARE(cells, 25 + 8);
+        QTRY_VERIFY(qr->width() > 0);
+        const auto rect = qr->mapRectToScene(qr->boundingRect());
+        QCOMPARE(rect.width(), rect.height());
+        QCOMPARE(qRound(rect.width() * window->devicePixelRatio()) % cells, 0);
+        QCOMPARE(clipboard->text(), "test");
+        snapshot("invite-qr", "connectionSurface");
+        click("inviteCopy");
+        QCOMPARE(clipboard->text(), "GRIGDESK:PHONE:2:REVNTw");
+        clipboard->clear();
+
+        QTRY_VERIFY(fixture.phoneChecks > 0);
+        QVERIFY(item("inviteWaiting")->isVisible());
+        QVERIFY(!item("inviteResult")->isVisible());
+        fixture.phoneConnected = true;
+        QTRY_VERIFY(item("inviteDone")->isVisible());
+        QCOMPARE(item("inviteResult")->property("text").toString(), QStringLiteral("Телефон подключён"));
+        QVERIFY(item("inviteQr")->property("source").toUrl().isEmpty());
+        QVERIFY(!item("inviteCopy")->isVisible());
+        QCOMPARE(fixture.phoneCodes, 1);
+        snapshot("invite-success", "connectionSurface");
+        click("inviteDevices");
+        QTRY_VERIFY(item("pairDevice") && item("pairDevice")->isEnabled());
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        window->resize(390, 700);
+        click("connectionStatus");
+        click("inviteComputer");
+        QTRY_VERIFY(item("menuPairName")->isVisible());
+        QCOMPARE(item("menuPairAddress")->property("text").toString(), "192.0.2.1:8145");
+        QVERIFY(!item("inviteCreate")->isEnabled());
+        item("menuPairName")->setProperty("text", QStringLiteral("Ноутбук"));
+        snapshot("invite-computer", "connectionSurface");
+        click("inviteCreate");
+        QTRY_VERIFY(item("inviteCopy")->isVisible());
+        QVERIFY(!item("inviteQr")->isVisible());
+        QVERIFY(!item("inviteResult")->isVisible());
+        snapshot("invite-string", "connectionSurface");
+        click("inviteCopy");
+        QCOMPARE(clipboard->text(), "GRIGDESK:PAIR:1:synth-pair-window-settings");
+        clipboard->clear();
+        click("inviteBack");
+        QTRY_VERIFY(item("invitePhone")->isVisible());
+        QVERIFY(!item("inviteCopy")->isVisible());
+        fixture.phoneConnected = false;
+        fixture.phoneExpired = true;
+        click("invitePhone");
+        QTRY_VERIFY(item("inviteQr")->isVisible());
+        snapshot("invite-narrow", "connectionSurface");
+        QTRY_VERIFY(item("inviteRetry")->isVisible());
+        QVERIFY(item("inviteQr")->property("source").toUrl().isEmpty());
+        QVERIFY(!item("inviteCopy")->isVisible());
+        QCOMPARE(fixture.phoneCodes, 2);
+        snapshot("invite-expired", "connectionSurface");
+        fixture.phoneExpired = false;
+        click("inviteRetry");
+        QTRY_VERIFY(item("inviteQr")->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        click("connectionStatus");
+        QVERIFY(item("inviteQr")->property("source").toUrl().isEmpty());
+        QCOMPARE(fixture.phoneCodes, 3);
+    }
+
+    /**
      * Только локальная фикстура выдаёт порт и временную сессию. Изменяем
      * правила, разрешение поиска и часть обращения через реальные кнопки.
      */

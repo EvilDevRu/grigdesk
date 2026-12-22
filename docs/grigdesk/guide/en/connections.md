@@ -26,12 +26,35 @@ the local server if its process has exited. The workspace opens when the server 
 ## Connecting in GrigDesk Qt
 
 On Linux with a local server installed, the client opens it automatically on first launch.
-To use another computer, click the machine name in the top bar and select Connect computer.
-In a narrow window, click the computer icon. If only the client is installed, pairing opens
-automatically on first launch.
+Click the machine name in the top bar, or the computer icon in a narrow window.
+Use the top of the menu to grant another device access to this machine.
+Use the bottom of the menu to switch machines in this client.
 
-1. On the server, open Server access. Choose Connect computer in the device list
-   and copy the pairing string.
+### Pair a device with the selected machine
+
+Check the machine name and make sure it is online. You can also invite a device from
+a client connected to a remote machine. The new device gets access only to that machine.
+
+- **Phone.** Choose Phone. If the server offers several networks or relays, pick one the phone
+  can reach. In the full GrigDesk app on Android, select Add machine and scan the QR code
+  or paste the pairing string. Keep the menu open until it says “Phone connected”.
+  This means the server has confirmed that this phone signed in.
+- **Computer or GrigDesk Qt on Android.** Choose Computer, name the new device
+  and check that it can reach the server address. Select Create pairing string,
+  then Copy pairing string. This method requires direct access. Check the connection
+  on the new device.
+
+The code is valid for ten minutes and can be used once. Share it only with your own device.
+Closing the menu, switching machines or losing the connection hides the code.
+It does not revoke the code on the server or clear the clipboard. Request a new code
+if it expires. To revoke access for a paired device, open Settings → Connections → Devices.
+
+### Add a machine to this client
+
+Select Add machine. If only the client is installed, pairing opens automatically on first launch.
+
+1. Copy the computer pairing string from the machine menu in Qt. You can also get it
+   in the main app under Server access → Connect computer.
 2. In GrigDesk Qt, click Paste pairing string or press Ctrl+V. Verify the address
    with the server owner and click Connect. Use the same direct pairing option in Qt
    on Android. Pasting leaves the string in the clipboard.

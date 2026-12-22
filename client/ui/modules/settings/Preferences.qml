@@ -82,6 +82,9 @@ Sheet {
         if (key === "uiKit") {
             key = "about"
             number = 2
+        } else if (key === "devices") {
+            key = "connection"
+            number = 1
         }
         if (key === "agents" && entity) {
             provider = entity

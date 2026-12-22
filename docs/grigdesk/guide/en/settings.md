@@ -32,6 +32,8 @@ Demo mode does not connect accounts or install software.
   the changes. Under Devices, select Pair a device, name it, check the address and select
   Create pairing string. Copy the single-use string to the other device. You can also
   revoke another device’s access here.
+  To [show a phone QR code or create a computer pairing string](connections.md),
+  click the machine name in the Qt top bar. This also works for a remote machine.
 - Under Agents → Access, choose an agent and select Add profile. Follow the sign-in steps.
   Select Activate to use the new profile. On the Installation tab, read the command
   and warnings before approving.

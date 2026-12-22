@@ -98,6 +98,13 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 			"manifest_incompatible":   "prefIncompatible",
 			"recovery_required":       "prefRecoveryRequired",
 			"client_listener_off":     "settingsListenerOff",
+			"device_revoked":          "revoked",
+			"access_unavailable":      "inviteUnavailable",
+			"relay_unavailable":       "inviteUnavailable",
+			"choose_address":          "inviteChooseNetwork",
+			"choose_relay":            "inviteChooseRelay",
+			"qr_too_large":            "inviteTooLarge",
+			"pair_busy":               "inviteBusy",
 			"client_address_unknown":  "settingsAddressRequired",
 			"bad_client_address":      "settingsAddressRequired",
 			"bad_network":             "settingsAddressRequired",
@@ -122,6 +129,9 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 		return failure("invalid")
 	}
 
+	if q.Resource == "phonePairing" {
+		return phonePairing(ctx, port, q)
+	}
 	if q.Kind == "action" {
 		return action(ctx, port, q)
 	}

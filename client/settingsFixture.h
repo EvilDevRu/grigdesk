@@ -7,6 +7,27 @@
  * настоящую передачу запроса QML → Go → HTTP без запуска Git или входа в аккаунт.
  */
 class SettingsFixture final {
+    // QR содержит только синтетическую строку с пометкой DEMO. Клиент
+    // показывает ту же матрицу, что пришла с тестового сервера.
+    static QByteArray phoneCode() {
+        return R"({"text":"GRIGDESK:PHONE:2:REVNTw","expiresInMs":600000,
+            "attemptId":"0123456789abcdef0123456789abcdef","qr":{"size":25,"rows":[
+                "1111111001101000001111111","1000001000000101101000001",
+                "1011101000110001101011101","1011101001101110101011101",
+                "1011101000000111001011101","1000001011110101001000001",
+                "1111111010101010101111111","0000000001000010100000000",
+                "1001011011011010010100000","0110000100100110000001110",
+                "1011001100000000001101011","0100010101000110000100001",
+                "1101111111001001011100101","0010010110011100110000100",
+                "1010101000101110010111001","0100110001101101110110001",
+                "1111011100110100111110011","0000000010100101100010000",
+                "1111111001100000101010111","1000001010110000100010101",
+                "1011101000111110111110101","1011101010111111100100000",
+                "1011101001011001101011001","1000001000011101011000000",
+                "1111111011111011110011111"
+            ]}})";
+    }
+
     // Список включает доступных исполнителей и исполнителя без входа.
     // Все три карточки доступны даже при пустом списке моделей.
     static QByteArray agents() {
@@ -128,6 +149,10 @@ public:
     int saved = 0;
     int prepared = 0;
     int applied = 0;
+    int phoneCodes = 0;
+    int phoneChecks = 0;
+    bool phoneConnected = false;
+    bool phoneExpired = false;
     ConnectionFixture server;
 
     // Маршруты настроек дополняют стандартную выдачу начального окна.
@@ -186,6 +211,21 @@ public:
             if (path == "/api/devices/pairing") {
                 return QByteArray(
                     R"({"text":"GRIGDESK:PAIR:1:synth-pair-window-settings","expiresInMs":600000})");
+            }
+            if (path == "/api/devices/phone-pairing" && request.startsWith("POST ")) {
+                ++phoneCodes;
+                return phoneCode();
+            }
+            if (path == "/api/devices/phone-pairing/0123456789abcdef0123456789abcdef"
+                && request.startsWith("GET ")) {
+                ++phoneChecks;
+                if (phoneExpired) {
+                    return QByteArray(R"({"status":"expired"})");
+                }
+                if (phoneConnected) {
+                    return QByteArray(R"({"status":"connected","device":{"id":"mobile","name":"Test"}})");
+                }
+                return QByteArray(R"({"status":"pending"})");
             }
             return QByteArray();
         };

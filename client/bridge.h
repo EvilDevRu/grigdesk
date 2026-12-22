@@ -51,6 +51,7 @@ public:
     Q_INVOKABLE void notify(NotificationEvent event, const QString &language, bool sound);
     Q_INVOKABLE void requestNotifications();
     Q_INVOKABLE void copy(const QString &source);
+    Q_INVOKABLE qint64 monotonicMs() const;
     Q_INVOKABLE QString projectIconFilter() const;
     Q_INVOKABLE QString projectIcon(const QUrl &file);
     Q_INVOKABLE QString markdown(const QString &source, int size);

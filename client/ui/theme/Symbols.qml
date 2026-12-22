@@ -122,6 +122,8 @@ QtObject {
         paste: "M8 5H5v16h14V5h-3M8 3h8v4H8zM9 12h6M9 16h6",
         alert: "M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v6m0 3v.5",
         server: "M3 4h18v12H3zM8 20h8m-4-4v4",
+        phone: "M7 2.5h10q1.5 0 1.5 1.5v16q0 1.5-1.5 1.5H7q-1.5 0-1.5-1.5V4Q5.5 2.5 7 2.5M10 18h4",
+        laptop: "M4 16V4h16v12M4 16h16l2 4H2z",
         pulse: "M2 12h5l3-9 4 18 3-9h5",
         keyboard: "M2 5h20v14H2zm4 4h.3m3.7 0h.3m3.7 0h.3m3.7 0h.3M7 14h10",
         theme: "M20 12a8 8 0 1 0-8 8q2 0 2-2v-2q0-2 2-2h2q2 0 2-2M8 10h.2M12 8h.2M16 10h.2",

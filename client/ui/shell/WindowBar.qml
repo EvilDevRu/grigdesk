@@ -198,7 +198,9 @@ Rectangle {
                 sourceComponent: ConnectionMenu {
                     machines: bar.machines
                     labels: bar.labels
+                    reader: bar.desk.readers.devicePairing
                     trigger: computer
+                    onDevicesRequested: bar.desk.settings("devices")
                 }
             }
         }
