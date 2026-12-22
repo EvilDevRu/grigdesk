@@ -8,10 +8,14 @@ Item {
     id: row
     required property var pane
     required property var field
+    property bool heading: false
+    property bool divider: true
+    property int inputWidth: Skin.sizes.settingsChoice
 
     readonly property var labels: pane.labels
     readonly property var session: pane.session
     readonly property string resource: field.resource
+    readonly property bool plugin: resource === "plugins"
     readonly property string key: field.key
     readonly property var change: session.edit(resource, key)
     readonly property var value: session.value(resource, key)
@@ -27,14 +31,16 @@ Item {
     readonly property bool allowed: !omitted && !field.disabled && applicable()
     readonly property string hint: omitted ? labels.prefMissing : invalid ? problem() : field.hint || ""
     readonly property int controlWidth: toggle ? Skin.sizes.switchArea : wideDensity
-        ? Skin.sizes.editorMin : Math.min(width * 0.49, Skin.sizes.settingsChoice)
-    readonly property real captionWidth: stacked ? width : width - controlWidth - Skin.space.xl
+        ? Skin.sizes.editorMin : Math.min(width * 0.49, inputWidth)
+    readonly property real captionWidth: stacked ? width : Math.max(0, width - controlWidth - Skin.space.xl)
+    readonly property bool fullHint: plugin && toggle && width < Skin.limits.boardCompact
     readonly property real captionHeight: title.height + (note.visible ? note.height + Skin.space.xs : 0)
+    readonly property int textInset: plugin ? Skin.space.pluginInset : Skin.space.xs
 
-    // У строки с одной подсказкой и без неё совпадают оси полей и разделители.
-    // Перенос текста или составной редактор по-прежнему увеличивают высоту.
+    // В схеме плагина пояснения могут занять несколько строк. Оставляем
+    // место до разделителя даже в самой плотной раскладке.
     implicitHeight: stacked ? captionHeight + control.height + 2 * Skin.space.lg + Skin.space.md
-        : Math.max(Skin.sizes.settingsLine, captionHeight + 2 * Skin.space.xs,
+        : Math.max(Skin.sizes.settingsLine, captionHeight + 2 * textInset,
             control.height + Skin.space.lg)
     Layout.fillWidth: true
     Layout.minimumWidth: 0
@@ -137,9 +143,11 @@ Item {
     Caption {
         id: title
         width: Math.max(0, row.captionWidth - Skin.space.xl)
+        height: row.fullHint ? Math.max(implicitHeight, Skin.sizes.switchHeight) : implicitHeight
         y: row.stacked ? Skin.space.lg : Math.round((row.height - row.captionHeight) / 2)
         text: row.field.title
-        font.pixelSize: Skin.text.label
+        font.pixelSize: row.heading ? Skin.text.title : Skin.text.label
+        font.weight: row.heading ? Skin.text.strong : row.plugin ? Skin.text.medium : Skin.text.regular
         color: row.allowed ? Skin.colors.ink : Skin.colors.muted
         elide: Text.ElideNone
         wrapMode: Text.Wrap
@@ -151,14 +159,15 @@ Item {
         }
     }
 
-    // В узкой форме пояснение идёт под полем. Длина пояснения больше
-    // не меняет расстояние от названия до самого элемента ввода.
+    // Тумблер плагина стоит напротив названия. У поля ввода своя ось,
+    // чтобы при смене пояснения на ошибку курсор оставался на месте.
     Loader {
         id: control
         enabled: row.allowed
         width: row.stacked ? row.width : row.controlWidth
         x: row.width - width
         y: row.stacked ? title.y + title.height + Skin.space.md
+            : row.plugin && row.toggle ? Math.max(0, title.y + Math.round((title.height - height) / 2))
             : Math.round((Skin.sizes.settingsLine - height) / 2)
         sourceComponent: {
             if (row.toggle) {
@@ -175,7 +184,9 @@ Item {
     }
     Caption {
         id: note
-        width: Math.max(0, row.captionWidth)
+        objectName: "prefHint-" + row.key
+        width: row.fullHint ? row.width : row.plugin
+            ? Math.min(row.captionWidth, Skin.sizes.settingsHint) : row.captionWidth
         y: (row.stacked ? control.y + control.height : title.y + title.height) + Skin.space.xs
         visible: !!row.hint
         text: row.hint
@@ -185,6 +196,7 @@ Item {
         wrapMode: Text.Wrap
     }
     Separator {
+        visible: row.divider
         anchors.bottom: parent.bottom
         width: parent.width
     }
@@ -195,6 +207,7 @@ Item {
             objectName: "pref-" + row.key
             leftPadding: Skin.sizes.switchArea - Skin.sizes.switchWidth
             label: row.field.title
+            Accessible.description: row.hint
             checked: !!row.value
             onClicked: row.put(!row.value)
         }
@@ -205,6 +218,7 @@ Item {
             objectName: "pref-" + row.key
             searchIcon: false
             Accessible.name: row.field.title
+            Accessible.description: row.hint
             clearLabel: row.labels.clear
             placeholderText: row.number ? "0" : row.labels.prefNone
             inputMethodHints: row.number ? Qt.ImhFormattedNumbersOnly : Qt.ImhNone
@@ -225,6 +239,7 @@ Item {
         Choice {
             objectName: "pref-" + row.key
             label: row.field.title
+            Accessible.description: row.hint
             items: row.pane.book.choices(row.field)
             value: String(row.value ?? "")
             onPicked: id => {

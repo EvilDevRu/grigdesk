@@ -1,6 +1,8 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
 import "../../client/ui/modules/settings" as SettingsUI
+import "../../client/ui/theme"
 
 TestCase {
     id: suite
@@ -38,10 +40,27 @@ TestCase {
     SettingsUI.SettingsIndex {
         id: book
         desk: ({
-            labels: {prefNone: "Пусто"},
+            labels: new Proxy({prefNone: "Пусто"}, {
+                get: (labels, key) => labels[key] || String(key)
+            }),
             profile
         })
         session: form
+    }
+
+    readonly property var pluginPane: ({
+        book,
+        session: form,
+        labels: book.labels,
+        section: "tools",
+        tab: 1
+    })
+    Component {
+        id: pluginForm
+        SettingsUI.PluginFields {
+            width: 827
+            pane: suite.pluginPane
+        }
     }
 
     SignalSpy {
@@ -200,6 +219,7 @@ TestCase {
         const card = {
             id: "sample",
             name: "Отчёты",
+            description: "Еженедельная сводка",
             settings: [field]
         }
         form.load("plugins")
@@ -209,13 +229,91 @@ TestCase {
         })
         compare(book.results(label).length, 1)
         compare(book.results(value).length, 0)
+        compare(book.results(card.description).map(item => item.key), ["sample/enabled"])
+
         const ordinary = book.dynamic(card, field, "plugins")
+
+        compare(book.pluginGroups(card, [ordinary]), [{rows: [ordinary]}])
         compare(book.display(ordinary, value), value)
         for (const spec of [{type: "secret"}, {secret: true}]) {
             const secret = book.dynamic(card, Object.assign({}, field, spec), "plugins")
             verify(secret.secret)
             compare(book.display(secret, value), "••••")
         }
+    }
+
+    // У сервера могут быть новые поля и другой порядок схемы.
+    // При сужении формы сохраняем ввод и показываем пояснение на всю ширину.
+    function test_pluginLayout() {
+        const permission = {
+            key: "docker/field/allowVolumeRemoval",
+            label: "Удаление томов",
+            type: "checkbox",
+            hint: "Том может содержать данные. ".repeat(6)
+        }
+        const lines = {
+            key: "docker/field/logTailLines",
+            label: "Строк при открытии",
+            type: "number"
+        }
+        const extra = {
+            key: "docker/slot/menu",
+            label: "Пункт меню",
+            type: "checkbox"
+        }
+        const card = {
+            id: "docker",
+            name: "Docker",
+            description: "Обзор контейнеров",
+            system: true,
+            settings: [lines, extra, permission]
+        }
+
+        read("plugins", {
+            "docker/enabled": true,
+            [permission.key]: false,
+            [extra.key]: true,
+            [lines.key]: 500
+        })
+
+        const editor = createTemporaryObject(pluginForm, suite.Window.window.contentItem, {card})
+
+        verify(editor)
+        tryVerify(() => editor.height > 0)
+
+        const groups = editor.groups
+
+        compare(groups.map(group => group.rows.map(field => field.key)),
+            [[permission.key], [lines.key], [extra.key]])
+        verify(groups[0].rows[0].confirmOn.endsWith(permission.hint))
+        compare(book.pluginGroups(card, [lines]).map(group => group.title),
+            [book.labels.prefDockerMonitoring])
+
+        const toggle = findChild(editor, "pref-docker/enabled")
+        const input = findChild(editor, "pref-" + lines.key)
+        const note = findChild(editor, "prefHint-" + permission.key)
+        const description = findChild(editor, "prefHint-docker/enabled")
+
+        verify(toggle && description && note && input)
+        compare(toggle.label, book.labels.prefDockerPlugin)
+        compare(description.text, card.description)
+        compare(toggle.Accessible.description, card.description)
+        tryCompare(input, "width", Skin.sizes.narrowField)
+        waitForPolish(editor)
+        verify(note.lineCount > 1)
+        verify(note.parent.height - note.y - note.height >= Skin.space.pluginInset)
+
+        const top = input.mapToItem(editor, 0, 0).y
+
+        form.put(groups[1].rows[0], "-", true)
+        tryCompare(input, "invalid", true)
+        waitForPolish(editor)
+        compare(input.mapToItem(editor, 0, 0).y, top)
+
+        editor.width = 292
+        tryCompare(input, "width", editor.width)
+        compare(note.width, editor.width)
+        compare(input.text, "-")
     }
 
     // Отмена новой модели восстанавливает усилие прежней модели.

@@ -170,6 +170,12 @@ QtObject {
         group("system", 4, "logging", [["level", "prefLogLevel", "choice"]])
     ].reduce((list, group) => list.concat(group), [])
 
+    readonly property var dockerPermissions: [
+        "docker/field/allowVolumeRemoval",
+        "docker/field/allowImagePruneAll",
+        "docker/field/allowExec"
+    ]
+
     // Общая форма строит строки и поисковые результаты по одной схеме.
     // Подписи извлекаются только из объявленных ключей языка интерфейса.
     function group(section, tab, resource, entries) {
@@ -234,9 +240,11 @@ QtObject {
         if (field.key === "db/field/allowDdlAdmin") {
             return labels.prefConfirmDdl
         }
-        const privileged = ["db/field/autoRead", "db/field/autoReadProd", "docker/field/allowVolumeRemoval",
-            "docker/field/allowImagePruneAll", "docker/field/allowExec"]
-        return privileged.includes(field.key) ? labels.prefConfirmAgent + "\n" + (field.hint || "") : ""
+
+        const privileged = dockerPermissions.includes(field.key)
+            || ["db/field/autoRead", "db/field/autoReadProd"].includes(field.key)
+
+        return privileged ? labels.prefConfirmAgent + "\n" + (field.hint || "") : ""
     }
 
     function namedPlugin(card) {
@@ -249,10 +257,45 @@ QtObject {
     function pluginToggle(card) {
         return dynamic(card, {
             key: card.id + "/enabled",
-            label: card.name,
+            label: card.system && card.id === "docker" ? labels.prefDockerPlugin : card.name,
+            hint: card.description || "",
             type: "toggle",
             disabled: card.incompatible && !card.enabled
         }, "plugins")
+    }
+
+    // У Docker права и параметры наблюдения решают разные задачи.
+    // Сохраняем поля новых версий сервера и порядок внутри каждой группы.
+    function pluginGroups(card, rows) {
+        if (!card?.system || card.id !== "docker") {
+            return rows.length ? [{rows}] : []
+        }
+
+        const permissions = {
+            title: labels.prefPermissions,
+            rows: []
+        }
+        const monitoring = {
+            title: labels.prefDockerMonitoring,
+            rows: [],
+            compact: true
+        }
+        const other = {
+            title: labels.prefOptions,
+            rows: []
+        }
+
+        for (const row of rows) {
+            if (dockerPermissions.includes(row.key)) {
+                permissions.rows.push(row)
+            } else if (["docker/field/logTailLines", "docker/field/statsIntervalSeconds"].includes(row.key)) {
+                monitoring.rows.push(row)
+            } else {
+                other.rows.push(row)
+            }
+        }
+
+        return [permissions, monitoring, other].filter(group => group.rows.length)
     }
 
     /**

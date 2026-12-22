@@ -10,6 +10,7 @@ QtObject {
     readonly property int themeTile: 122
     readonly property int themeSmall: 102
     readonly property int settingsChoice: 255
+    readonly property int settingsHint: 640
     readonly property int startupWidth: 540
     readonly property int startupHeight: 360
     readonly property int machineIcon: 26

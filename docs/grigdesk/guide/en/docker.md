@@ -27,6 +27,11 @@ On Linux and Android, the panel controls Docker on the computer selected in Grig
 Check its name in the header before taking action. When you start the Linux client
 with `--demo`, changes affect only the in-memory example.
 
+In [Settings](settings.md), open Tools → Docker. The top switch enables the plugin.
+Under Permissions, you can separately allow volume removal, cleanup of all unused images,
+and access to the container terminal. Under Logs and statistics, set the number of lines
+to show when opening a log and the refresh interval in seconds. Select Apply.
+
 1. In Containers, search by name, service, image or port. Use the state filter next to the search field.
    Click a project to collapse it. The project’s “…” menu applies to the whole Compose group.
    Review the full list before confirming. Restarting a project can start stopped containers too.

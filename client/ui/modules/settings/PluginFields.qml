@@ -16,6 +16,7 @@ ColumnLayout {
     readonly property var book: pane.book
     readonly property var rows: card ? (card.settings || []).map(field =>
         placed(book.dynamic(card, field, "plugins"))) : []
+    readonly property var groups: book.pluginGroups(card, rows)
 
     function placed(field) {
         return Object.assign({}, field, {section: pane.section, tab: pane.tab})
@@ -26,17 +27,8 @@ ColumnLayout {
     SettingRow {
         visible: !!editor.card
         pane: editor.pane
+        heading: true
         field: editor.placed(editor.book.pluginToggle(editor.card || {id: "", name: ""}))
-    }
-    Caption {
-        visible: !!text
-        Layout.fillWidth: true
-        Layout.topMargin: Skin.space.lg
-        text: editor.card?.description || ""
-        lineHeight: Skin.text.reading
-        wrapMode: Text.Wrap
-        elide: Text.ElideNone
-        color: Skin.colors.muted
     }
     SettingsHint {
         visible: !!editor.card?.incompatible || !!editor.card?.needsRestart
@@ -106,11 +98,37 @@ ColumnLayout {
         Layout.minimumWidth: 0
         spacing: 0
         Repeater {
-            model: editor.rows
-            SettingRow {
+            model: editor.groups
+            ColumnLayout {
+                id: fieldGroup
                 required property var modelData
-                pane: editor.pane
-                field: modelData
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                spacing: 0
+                Caption {
+                    visible: !!text
+                    Layout.fillWidth: true
+                    Layout.topMargin: Skin.space.xxl
+                    Layout.bottomMargin: Skin.space.xs
+                    color: Skin.colors.accent
+                    font.pixelSize: Skin.text.meta
+                    font.weight: Skin.text.strong
+                    font.letterSpacing: Skin.text.tracking
+                    text: (fieldGroup.modelData.title || "").toUpperCase()
+                    wrapMode: Text.Wrap
+                }
+                Repeater {
+                    model: fieldGroup.modelData.rows
+                    SettingRow {
+                        required property int index
+                        required property var modelData
+                        pane: editor.pane
+                        field: modelData
+                        divider: index + 1 < fieldGroup.modelData.rows.length
+                        inputWidth: fieldGroup.modelData.compact && number
+                            ? Skin.sizes.narrowField : Skin.sizes.settingsChoice
+                    }
+                }
             }
         }
         SettingsHint {

@@ -23,6 +23,7 @@ QtObject {
     readonly property int row: md + micro
     readonly property int itemInset: lg - hairline
     readonly property int panel: lg + micro
+    readonly property int pluginInset: panel + step * micro
     readonly property int sidebar: xl - hairline
     readonly property int sheet: xxl + micro
     readonly property int message: inlineGap + step * micro
