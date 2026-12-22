@@ -1,9 +1,16 @@
 # Минимум системы для собранных файлов и окна
 
-Собранные `grigdesk-server`, `b24`, `grigdesk-relay` и `deepseek` динамически связаны
+Проверенные сборки `grigdesk-server`, `b24` и `deepseek` динамически связаны
 с glibc. По таблице символов (`objdump -T`) старшая требуемая версия — `GLIBC_2.28`,
 для libstdc++ — `GLIBCXX_3.4.21`. Значит, на системе со старшей glibc ниже 2.28 они
 не загрузятся; это нижняя граница, а не проверенный запуск на такой системе.
+
+[Ретранслятор](../mobile/relay-binary.md) для Linux x64 собирается на Go с `CGO_ENABLED=0`
+в `tools/build-go-utilities.sh` и `tools/goReleaseUtility.mts`. У статического ELF нет
+зависимости от Node.js или системной glibc. Это можно проверить командами
+`file bin/utilities/relay` и `readelf -d bin/utilities/relay`.
+[Мастер установки на VPS](relay-setup.md) отдельно проверяет glibc 2.28 или новее
+и набор системных библиотек в `server/src/lib/mobile/relayDeployment/preflight.ts`.
 
 Окно `grigdesk-app` собрано как AppImage. Его runtime не связан с libfuse статически,
 а загружает `libfuse.so.2` через `dlopen` при старте. Без этой библиотеки AppImage

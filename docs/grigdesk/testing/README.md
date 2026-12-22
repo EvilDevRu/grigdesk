@@ -282,7 +282,7 @@ GRIGDESK_QT_TEST_BINARY="$OUT/linux/qt_editor_test" \
 - [Сквозные фикстуры чата: завершение SSE, ожидание состояния и закрытие окна до сервера](window-store-fixture-close.md)
 - [Версия шапки фикстуры фиксируется до нормализации store](chat-fixture-head-version.md)
 - [Фикстуры чата: meta до boot, история, ACK окна и завершение очереди](chat-catalog-fixtures.md)
-- [Очистка фикстуры: hooks, ChildProcess exit, Qwen Host до удаления home, dispose writer и фоновые ходы Telegram](node-test-hook-cleanup.md)
+- [Очистка фикстуры ретранслятора, выход ChildProcess, Qwen Host, dispose writer и фоновые ходы Telegram](node-test-hook-cleanup.md)
 - [Проверка старта сервера использует своё состояние](boot-smoke-state-isolation.md)
 - [Тест ждёт сигнал HTTP-фикстуры после отказа исходного хода](async-fixture-producer-failure.md)
 - [Намеренное удержание хода расходует общий срок тестовой фикстуры](fixture-held-turn-deadline.md)

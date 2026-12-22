@@ -17,7 +17,7 @@
 - [Чтение и запись UTF-8 по версии из редактора Qt](../plugins/code-interface.md#файлы-редактора-qt)
 - [Проверка версии индекса перед коммитом из Qt](../plugins/code-review.md#подтверждение-коммита-в-редакторе-qt)
 - [Серверные области каталога проектов и явное чтение архива](../overview/projects-api.md#жизненный-цикл)
-- [Серверное задание relay: общий API, выбор и отмена ожидания, SSH, порт и возобновление VPS](relay-setup.md)
+- [Установка ретранслятора на VPS, выбор файла из архива сервера, SSH и возобновление задания](relay-setup.md)
 
 - [Остановка до выхода ОС: независимые сторожа worker, потеря launcher, код 75 и поэтапный журнал](shutdown-watchdogs.md)
 - [Изоляция исходящих интеграций: буферизованный HTTP, DNS для потоков и восстановление](isolated-statistics-fetch.md)
@@ -88,7 +88,7 @@
 - [Изолированная SEA-приёмка: закрытый checkout, host Node stub, read-only R и перенос](sea-isolation.md)
 - [Отдельная приёмка SEA: сборка, полный slow gate, npm cache и коды отказа](sea-release-gate.md)
 - [Зависимости SEA от хоста: системные библиотеки, Python, CLI и дополнительные runtime](sea-host-requirements.md)
-- [Минимум системы: glibc 2.28 у собранных ELF и libfuse.so.2 у AppImage окна](binary-host-minimum.md)
+- [Требования к glibc, статическая сборка ретранслятора и libfuse.so.2 для AppImage](binary-host-minimum.md)
 - [Единая папка данных: раскладка, помесячные вложения, перенос, Android и копия обновлятора](data-home.md)
 - [Сервер только API: встроенный интерфейс, снимки и страницы плагинов](api-only-server.md)
 - [Дочерний сервер приложения: владение по IPC, код 75, обновление и журналы Qt и Electron](desktop-owned-server.md)

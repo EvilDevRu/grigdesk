@@ -134,10 +134,10 @@
 | `node/files.ts` | ENOENT→null, временная папка, fsync; read-only modes готового дерева без обхода symlinks |
 | `node/logArchives.ts` | Потоковый gzip, восстановление raw, импорт прежнего .1 и снимки чтения по inode |
 | `node/rotatingLog.ts` | Общий Writable для stdout/stderr: ротация по размеру и пределы числа, возраста и объёма архивов |
-| `node/cliSeaBuild.ts` | Общая сборка CLI tracker/pipeline/routes: bundle через переданную зависимость пакета, SEA, проверка версии и атомарная публикация |
+| `tools/goReleaseUtility.mts` | [Сборка семи утилит на Go](go-utilities-build.md), включая ретранслятор, и проверка версии, платформы и среды выполнения каждого файла выпуска |
 | `node/cliBuildArgs.ts` | Разбор каталогов сборки CLI с собственным package/cache и проверкой до эффектов |
 | `node/seaBuild.ts` | Имя архива Node, SEA config и потоковая загрузка; инструменты сборки остаются у пакетов |
-| `node/nodeRuntime.ts` | Манифест Node 24, кэш архива с SHA256, `SEA_FUSE`, запрет tracked output и атомарная публикация файла Б24/DeepSeek/посредника/сервера; шаги конкретного сборщика остаются у пакета |
+| `node/nodeRuntime.ts` | Манифест Node 24, кэш архива с SHA-256, `SEA_FUSE`, защита файлов под контролем Git и атомарная публикация серверного SEA |
 | `node/seaRuntime.ts` | Проверка готового R без boot: startup для окна, полный хеш для выбора пакета |
 | `runtime/serverBinary.ts` | Чистый decoder публичной metadata одиночного ELF: identity, Node/ABI, capabilities, без приватного индекса |
 | `node/serverBinaryRuntime.ts` | Пробы ELF, prepare/release и удержание preparation при запуске; [контракт launcher](../server/server-binary.md#launcher-ipc-и-кэш) |

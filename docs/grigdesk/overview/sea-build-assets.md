@@ -12,8 +12,9 @@
 подпись с копии, передаёт postject имя сегмента `NODE_SEA`, затем ставит
 ad hoc подпись и проверяет её до публикации файла. Архив закреплённого Node
 24.21.0 для этой платформы описан в `server/build/node-runtime-darwin-arm64.json`.
-Опись используют сервер, maintenance, tracker, pipeline, routes, voice, relay и
-DeepSeek. У DeepSeek тот же pin выбирает ABI worker и его отдельный кэш зависимостей.
+Эту опись использует сборщик сервера. Для [семи утилит на Go](go-utilities-build.md),
+включая [ретранслятор](../mobile/relay-binary.md), `tools/goReleaseUtility.mts`
+вызывает `go build` без встраивания Node.js.
 Нативные запуски helper и отдельных CLI проверяет `macos-sea-build.e2e.mts`.
 
 Поведение проверяет `tests/projectContract.test.mts` репозитория grigdesk-dsh; совместимость существующего
