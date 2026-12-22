@@ -16,8 +16,27 @@ network availability and settings.
 4. Confirm the proposed action. Track message processing separately from the resulting task.
 5. Restore failed source access in settings and retry the specific failed action.
 
-Pending / History tabs preserve filters. Channels expands connection and intake settings.
+In the web interface, the Pending and History tabs preserve filters. Channels expands connection and intake settings.
 Initial loading reserves tab and search positions so the loaded queue does not shift them.
+
+## Inbox in GrigDesk Qt
+
+Open **Inbox** to review requests from Telegram and GitHub Issues.
+Use **Telegram** to configure the bot, manage rules or read a specific chat or topic.
+Demo mode is read-only.
+
+1. Under **To review**, search by request title, source, channel or project.
+   Tab counts include all loaded requests before filtering. A warning appears if only
+   part of the queue is available.
+2. Open a request. In a wide window the conversation appears on the right. In a narrow
+   window the back arrow returns to the list with your search intact. When a model is
+   reviewing the request, an indicator appears above the conversation.
+3. All messages without a decision are selected initially. Keep only the messages that
+   belong in one task. Add notes about attachments if needed.
+4. Choose **Create task** or **Skip** and confirm. If other messages still need a decision,
+   the list shows how many are left.
+5. Once every message has a decision, the request moves to **History**. To review a skipped
+   message again, choose **Reopen** below it. Existing tasks are preserved.
 
 ## Telegram in GrigDesk Qt
 
@@ -54,7 +73,7 @@ still in the quiet window and items outside the current page.
 ## Limits and recovery
 
 If GrigDesk Qt loses its connection during a write, the operation ends with a warning.
-The client does not retry it automatically. Telegram reloads its data when the connection returns.
+The client does not retry it automatically. The current section reloads when the connection returns.
 If the connection drops while creating a task, the open card blocks another attempt.
 Check the tracker before submitting the task again.
 

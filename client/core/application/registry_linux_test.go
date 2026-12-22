@@ -79,7 +79,9 @@ func TestPanelReads(t *testing.T) {
 		case "/api/tracker/atlas/dashboard":
 			io.WriteString(w, `{"trackerId":"atlas","generation":0,"tasks":[{"id":"12","title":"A","status":2}]}`)
 		case "/api/inbox":
-			io.WriteString(w, `{"items":[{"source":{"title":"C"},"messages":[{"text":"private"}]}]}`)
+			fmt.Fprintf(w, `{"channels":[],"items":[{"ref":"one","revision":"v1_%s",
+				"source":{"title":"C"},"messages":[{"messageRef":"m","text":"private"}]}]}`,
+				strings.Repeat("x", 43))
 		case "/api/db/engines":
 			io.WriteString(w, `{"engines":[{"id":"mysql","label":"MySQL"}]}`)
 		case "/api/db/profiles":
@@ -119,7 +121,7 @@ func TestPanelReads(t *testing.T) {
 	}
 	for id, title := range checks {
 		module := "panel"
-		if id == "board" || id == "sandboxes" {
+		if id == "board" || id == "sandboxes" || id == "inbox" {
 			module = id
 		}
 		args := map[string]any{
@@ -148,6 +150,7 @@ func TestPanelReads(t *testing.T) {
 		`{"module":"panel","kind":"list","filter":"/api/terminal"}`,
 		`{"module":"panel","kind":"list","filter":"routes","project":"../profiles"}`,
 		`{"module":"panel","kind":"list","filter":"board"}`,
+		`{"module":"panel","kind":"list","filter":"inbox"}`,
 		`{"module":"panel","kind":"list","filter":"db"}`,
 		`{"module":"panel","kind":"list","filter":"docker"}`,
 		`{"module":"panel","kind":"list","filter":"ssh"}`,

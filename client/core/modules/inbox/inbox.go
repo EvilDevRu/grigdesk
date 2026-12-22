@@ -15,6 +15,8 @@ import (
 type Query struct {
 	Kind            string
 	Ref             string
+	Preview         bool
+	History         bool
 	ChatID          int64
 	ThreadID        int64
 	Revision        string
@@ -25,12 +27,16 @@ type Query struct {
 }
 
 type Reply struct {
-	Error    string         `json:"error,omitempty"`
-	Item     *incoming.Card `json:"item,omitempty"`
-	ReadOnly bool           `json:"readOnly,omitempty"`
-	Changed  bool           `json:"changed,omitempty"`
-	TaskID   string         `json:"taskId,omitempty"`
-	Notice   string         `json:"notice,omitempty"`
+	Error     string         `json:"error,omitempty"`
+	Rows      []Row          `json:"rows,omitempty"`
+	Partial   bool           `json:"partial,omitempty"`
+	Truncated bool           `json:"truncated,omitempty"`
+	Judging   string         `json:"judging,omitempty"`
+	Item      *incoming.Card `json:"item,omitempty"`
+	ReadOnly  bool           `json:"readOnly,omitempty"`
+	Changed   bool           `json:"changed,omitempty"`
+	TaskID    string         `json:"taskId,omitempty"`
+	Notice    string         `json:"notice,omitempty"`
 }
 
 // Постановка задачи может потребовать разбора вложений. У ожидания SSE
@@ -48,6 +54,9 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 	if q.Kind == "watch" && port != 0 {
 		return watch(ctx, port)
 	}
+	if q.Kind == "list" {
+		return list(ctx, port, q)
+	}
 	if !incoming.ValidRef(q.Ref) {
 		return Reply{Error: "invalid"}
 	}
@@ -60,12 +69,9 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 	}
 	for i, item := range feed.Items {
 		if item.Ref == q.Ref {
-			channel := feed.Channel(item.Channel.ID)
-			locked := port == 0 || channel == nil || channel.ReadOnly || channel.Connection != "connected"
-			return Reply{
-				Item:     &feed.Items[i],
-				ReadOnly: locked,
-			}
+			reply := Reply{Rows: []Row{summarize(&feed.Items[i])}}
+			reply.selectItem(port, feed, &feed.Items[i])
+			return reply
 		}
 	}
 	return Reply{Error: "inboxChanged"}

@@ -53,6 +53,10 @@
 пакеты подписок на журнал и статистику [Docker](qt-client.md#правая-панель-docker).
 В `ui/theme/` общая точка входа `Skin` связывает профиль, размеры, палитру и шрифты.
 В `ui/components/` находятся кнопки, поля, списки, переключатели, уведомления и состояния.
+Разделы [Telegram и Входящие](qt-client.md#telegram-и-входящие) используют общую проекцию
+`core/incoming`, подписку `state/InboxWatch.qml` и запись через `state/ChannelWriter.qml`.
+В обоих разделах работают `components/IncomingMessage.qml`, `components/TelegramMark.qml`
+и проверка адреса источника в `services/Format.qml`.
 Карточка, создание задачи и редактор ролика используют общее поле `MultilineInput.qml`.
 Для [презентаций](qt-client.md#презентации) `platform/transport.Stream` передаёт проверенный
 бинарный ответ в поток с ограничением длины в рамках текущей сессии.

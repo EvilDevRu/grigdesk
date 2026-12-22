@@ -1,5 +1,6 @@
 import QtQuick
 import "../../services"
+import "../../state" as State
 
 QtObject {
     id: state
@@ -252,8 +253,7 @@ QtObject {
                 fingerprint: policy?.policyFingerprint
             }
         }
-        for (const reader of [readers.telegramTopics, readers.telegramSource, readers.telegramTracker,
-                              readers.inboxWatch]) {
+        for (const reader of [readers.telegramTopics, readers.telegramSource, readers.telegramTracker]) {
             reader.reset()
         }
     }
@@ -407,15 +407,6 @@ QtObject {
         }
     }
 
-    function watch() {
-        if (mounted && writer.available) {
-            readers.inboxWatch.fetch({
-                module: "inbox",
-                kind: "watch"
-            })
-        }
-    }
-
     Component.onCompleted: {
         directory.expanded = memory.expanded || {}
         directory.search = memory.search || ""
@@ -423,7 +414,6 @@ QtObject {
         directory.project = memory.project || ""
         mounted = true
         reload()
-        watch()
     }
 
     property Connections leaving: Connections {
@@ -485,12 +475,9 @@ QtObject {
                 return
             }
             if (!state.writer.available) {
-                reconnect.stop()
-                state.readers.inboxWatch.reset()
                 state.resetSecrets()
                 return
             }
-            state.watch()
             state.reload()
         }
 
@@ -515,21 +502,10 @@ QtObject {
             state.reload()
         }
     }
-    property Connections watcher: Connections {
-        target: state.readers.inboxWatch
-        function onReceived(reply) {
-            if (!state.mounted) {
-                return
-            }
-            if (reply.error) {
-                reconnect.restart()
-                return
-            }
-            state.watch()
-            if (reply.changed) {
-                state.refreshDue = true
-            }
-        }
+    property State.InboxWatch watcher: State.InboxWatch {
+        reader: state.readers.inboxWatch
+        active: state.mounted && state.writer.available
+        onInvalidated: state.refreshDue = true
     }
 
     // События служат поводом перечитать снимок. Форма с локальными правками
@@ -539,13 +515,5 @@ QtObject {
         running: state.mounted && state.writer.available && state.refreshDue && !state.draft.dirty
             && !state.loading && !state.writing && !state.host.dialog
         onTriggered: state.reload()
-    }
-    property Timer reconnect: Timer {
-        id: reconnect
-        interval: 5000
-        onTriggered: {
-            state.watch()
-            state.refreshDue = true
-        }
     }
 }

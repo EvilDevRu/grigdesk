@@ -134,20 +134,5 @@
         "label": "3D"
       }
     }
-  ],
-  "inbox": [
-    {
-      "ref": "demo_mayak",
-      "title": "У рюкзака «Тропа» не меняется фото",
-      "project": "Маяк Web"
-    },
-    {
-      "title": "Подготовка релиза",
-      "project": "Atlas"
-    },
-    {
-      "title": "Индекс для каталога",
-      "project": "North"
-    }
   ]
 }

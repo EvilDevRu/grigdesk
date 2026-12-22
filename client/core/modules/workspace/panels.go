@@ -1,15 +1,12 @@
 package workspace
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
 
-	"grigdesk.local/tools/client/core/catalog"
-	"grigdesk.local/tools/client/core/incoming"
 	"grigdesk.local/tools/client/core/platform/api"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
@@ -20,90 +17,18 @@ type Query struct {
 	Project string
 }
 
-// В строки не попадают пароли, адреса серверов, команды контейнеров, тексты
-// входящих и содержимое файлов. Терминал SSH обслуживает собственный модуль.
 type panelItem struct {
-	Title   string `json:"title"`
-	Detail  string `json:"detail"`
-	Ref     string `json:"ref,omitempty"`
-	Command string `json:"command,omitempty"`
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
 }
 
-var panelFeeds = map[string]struct{ path, key string }{
-	"inbox": {"/api/inbox", "items"},
-}
-
-type panelEntry map[string]any
-
-func (v panelEntry) text(key string) string {
-	value, _ := v[key].(string)
-	return value
-}
-
-func info(a, b string) string {
-	if a == "" || b == "" {
-		return a + b
-	}
-	return a + " · " + b
-}
-
-// Для каждой панели перечислены доступные для показа поля. Остальные
-// данные остаются внутри адаптера и не попадают в общий список строк.
-func (v panelEntry) item(id string) panelItem {
-	switch id {
-	case "inbox":
-		source, _ := v["source"].(map[string]any)
-		channel, _ := v["channel"].(map[string]any)
-		title := cmp.Or(v.text("title"), panelEntry(source).text("title"), panelEntry(channel).text("label"))
-		row := panelItem{Title: title, Detail: info(v.text("project"), v.text("status"))}
-		if ref := v.text("ref"); incoming.ValidRef(ref) {
-			row.Ref = ref
-			row.Command = "inboxOpen"
-		}
-		return row
-	}
-	return panelItem{}
-}
-
-// Данные читаются только после выбора. Имя из каталога никогда не используется
-// как URL. Неизвестный модуль открывает свою карточку в интерфейсе, без запроса.
+// Общая панель читает только опубликованные маршруты. Остальные разделы
+// используют собственные запросы, произвольный путь из меню не принимается.
 func Panel(ctx context.Context, port int, q Query) api.Page[[]panelItem] {
-	if q.Kind != "list" {
+	if q.Kind != "list" || q.Filter != "routes" {
 		return api.Page[[]panelItem]{Error: "invalid"}
 	}
-	if q.Filter == "routes" {
-		return publishedRoutes(ctx, port, q.Project)
-	}
-	feed, ok := panelFeeds[q.Filter]
-	if !ok {
-		return api.Page[[]panelItem]{Error: "invalid"}
-	}
-
-	var payload map[string]json.RawMessage
-	raw := catalog.SampleNavigation()
-	key := q.Filter
-	if port != 0 {
-		body, err := transport.Get(ctx, port, feed.path)
-		if err != "" {
-			return api.Page[[]panelItem]{Error: err}
-		}
-		raw, key = body, feed.key
-	}
-
-	var entries []panelEntry
-	if json.Unmarshal(raw, &payload) != nil || json.Unmarshal(payload[key], &entries) != nil || entries == nil {
-		return api.Page[[]panelItem]{Error: "invalid"}
-	}
-
-	rows := make([]panelItem, 0, len(entries))
-	for _, v := range entries {
-		item := v.item(q.Filter)
-		if item.Title == "" && item.Detail == "" {
-			return api.Page[[]panelItem]{Error: "invalid"}
-		}
-		rows = append(rows, item)
-	}
-	return api.Page[[]panelItem]{Rows: rows}
+	return publishedRoutes(ctx, port, q.Project)
 }
 
 var profileID = regexp.MustCompile(`^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,127}$`)
