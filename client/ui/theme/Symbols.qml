@@ -8,6 +8,7 @@ QtObject {
         integrate: "M3 3h7v7H3zM14 14h7v7h-7zM14 6h4v4M10 18H6v-4",
         trash: "M3 6h18M6 6l1 15h10l1-15M9 6V3h6v3m-5 4v7m4-7v7",
         changes: "M8 5h13M8 12h13M8 19h13M3 5h1M3 12h1M3 19h1",
+        reply: "m10 5-7 7 7 7v-4h3q5 0 8 4 0-10-11-10z",
         lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
         key: "M10 15a5 5 0 1 1-2-2L18 3h3v3h-3v3h-3v2Z",
         tableGrid: "M3 4h18v16H3zM3 10h18M3 15h18M10 10v10",

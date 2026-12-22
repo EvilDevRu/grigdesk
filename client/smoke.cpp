@@ -633,7 +633,10 @@ private slots:
      */
     void markdown() {
         PageReader reader(0, this);
-        const auto html = reader.markdown("**ok** ![hint](file:///missing) <img src='http://invalid'>", 15);
+        const auto input = "**ok** ![hint](file:///missing) <img src='http://invalid'>";
+        const auto blocks = reader.markdown(input, {});
+        QCOMPARE(blocks.size(), 1);
+        const auto html = blocks.first().toMap().value("html").toString();
         QVERIFY(!html.contains("<img", Qt::CaseInsensitive));
         QVERIFY(html.contains("hint"));
         QVERIFY(!reader.openWebLink("https://example.test/"));

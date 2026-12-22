@@ -55,23 +55,35 @@ type Attachment struct {
 }
 
 type Step struct {
-	Kind  string          `json:"k"`
-	Name  string          `json:"name"`
-	Text  string          `json:"text"`
-	Files json.RawMessage `json:"files,omitempty"`
+	Kind      string          `json:"k"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Model     json.RawMessage `json:"model,omitempty"`
+	Text      string          `json:"text"`
+	Files     json.RawMessage `json:"files,omitempty"`
+	At        int64           `json:"at"`
+	OK        *bool           `json:"ok"`
+	ExitCode  *int            `json:"exitCode"`
+	Truncated bool            `json:"truncated"`
+	Dropped   int             `json:"dropped"`
 }
 
 type Message struct {
-	Changed     string       `json:"changed"`
 	Steps       []Step       `json:"steps,omitempty"`
-	Tools       string       `json:"tools"`
 	Attachments []Attachment `json:"attachments,omitempty"`
-	Files       string       `json:"files"`
-	Effort      string       `json:"effort"`
 	TurnID      string       `json:"turnId,omitempty"`
 	Delivery    string       `json:"delivery,omitempty"`
-	ActualModel string       `json:"actualModel"`
 	Role        string       `json:"role"`
 	Text        string       `json:"text"`
 	SentAt      int64        `json:"sentAt"`
+	At          int64        `json:"at"`
+	StartedAt   int64        `json:"startedAt"`
+	Kind        string       `json:"kind"`
+	RunID       string       `json:"runId"`
+	BlockID     string       `json:"assistantMessageId"`
+	FinalID     string       `json:"finalAssistantMessageId"`
+	Model       string       `json:"model"`
+	ModelRef    *ModelRef    `json:"modelRef"`
+	ActualModel string       `json:"actualModel"`
+	Stopped     bool         `json:"stopped"`
 }

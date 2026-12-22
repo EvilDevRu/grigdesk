@@ -78,7 +78,7 @@ func TestLocalReader(t *testing.T) {
 		t.Fatal(result)
 	}
 	result = Handle(ctx, port, Query{Kind: "history", ChatID: "a", Cursor: "next"})
-	if result.Error != "" || result.Rows.([]chat.Message)[0].Text != "<i>проверка</i>" {
+	if result.Error != "" || result.Rows.([]chat.HistoryRow)[0].Text != "<i>проверка</i>" {
 		t.Fatal(result)
 	}
 

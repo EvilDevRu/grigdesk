@@ -20,14 +20,14 @@ func TestDemo(t *testing.T) {
 	id := result.Rows.([]chat.Head)[0].ID
 	query := Query{Kind: "history", ChatID: id}
 	recent := Handle(ctx, 0, query)
-	if recent.Cursor == "" || len(recent.Rows.([]chat.Message)) != 5 {
+	if recent.Cursor == "" || len(recent.Rows.([]chat.HistoryRow)) != 5 {
 		t.Fatal(recent)
 	}
 
 	query.Cursor = recent.Cursor
 	older := Handle(ctx, 0, query)
-	if older.Cursor != "" || len(older.Rows.([]chat.Message)) != 3 ||
-		older.Rows.([]chat.Message)[2].SentAt >= recent.Rows.([]chat.Message)[0].SentAt {
+	if older.Cursor != "" || len(older.Rows.([]chat.HistoryRow)) != 3 ||
+		older.Rows.([]chat.HistoryRow)[2].SentAt >= recent.Rows.([]chat.HistoryRow)[0].SentAt {
 		t.Fatal(older)
 	}
 

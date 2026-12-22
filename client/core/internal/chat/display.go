@@ -35,31 +35,87 @@ func changedFiles(steps []Step) string {
 	return strings.Join(paths, "\n")
 }
 
-// Public формирует копию для истории без локальных ссылок и служебных шагов.
-// Полная реплика остаётся у хранилища и не меняется при повторном чтении.
-func (m Message) Public() Message {
-	names := make([]string, 0, len(m.Attachments))
-	for _, file := range m.Attachments {
-		names = append(names, file.Name)
+// HistoryRow отделяет модель ленты от записи хранилища. Даже новые поля
+// ответа сервера не станут доступны в QML без явного выбора здесь.
+type HistoryRow struct {
+	Role         string   `json:"role"`
+	Text         string   `json:"text"`
+	SentAt       int64    `json:"sentAt"`
+	StartedAt    int64    `json:"startedAt"`
+	RunID        string   `json:"runId"`
+	BlockID      string   `json:"blockId"`
+	Intermediate bool     `json:"intermediate"`
+	Stopped      bool     `json:"stopped"`
+	Provider     string   `json:"provider"`
+	Model        string   `json:"modelName"`
+	ActualModel  string   `json:"actualModel"`
+	Changed      string   `json:"changed"`
+	Files        []string `json:"files"`
+	Actions      []Action `json:"actions"`
+}
+
+// Public передаёт автора этой реплики независимо от текущих настроек чата.
+// Существующий массив шагов, даже пустой, отличает дополненный финал от пояснения.
+func (m Message) Public() HistoryRow {
+	row := HistoryRow{
+		Role:    m.Role,
+		Text:    m.Text,
+		SentAt:  m.SentAt,
+		Files:   make([]string, 0, len(m.Attachments)),
+		Actions: []Action{},
 	}
-	var tools []string
-	for _, step := range m.Steps {
-		if step.Kind == "tool" && step.Name != "" {
-			tools = append(tools, step.Name)
-			if len(tools) == 20 {
-				break
-			}
+	if row.SentAt == 0 {
+		row.SentAt = m.At
+	}
+	for _, file := range m.Attachments {
+		if name := strings.TrimSpace(file.Name); name != "" {
+			row.Files = append(row.Files, name)
 		}
 	}
-	m.Changed = ""
-	if m.Role == "assistant" {
-		m.Changed = changedFiles(m.Steps)
+	if m.Role != "assistant" && m.Role != "error" {
+		return row
 	}
-	m.Steps = nil
-	m.Tools = strings.Join(tools, "  ·  ")
-	m.Attachments = nil
-	m.Files = strings.Join(names, ", ")
-	return m
+
+	row.RunID = m.RunID
+	row.BlockID = m.BlockID
+	row.StartedAt = m.StartedAt
+	row.Stopped = m.Stopped
+	row.Model = m.Model
+	row.ActualModel = m.ActualModel
+	if m.ModelRef != nil {
+		row.Provider = m.ModelRef.Provider
+		if m.ModelRef.Model != "" {
+			row.Model = m.ModelRef.Model
+		}
+	}
+	row.fillStart(m.Steps)
+	row.Actions = actions(m.Steps)
+	if m.Role == "assistant" {
+		row.Changed = changedFiles(m.Steps)
+		row.Intermediate = m.Kind == "assistant-block" && m.FinalID == "" && m.Steps == nil &&
+			!m.Stopped && len(m.Attachments) == 0
+	}
+	return row
+}
+
+// Старые ответы могут содержать модель и время только в шаге начала.
+// Не подставляем данные из текущей настройки или время произвольного инструмента.
+func (row *HistoryRow) fillStart(steps []Step) {
+	for _, step := range steps {
+		if step.Kind != "start" {
+			continue
+		}
+		if row.StartedAt == 0 && step.At > 0 {
+			row.StartedAt = step.At
+		}
+		if row.Model == "" && row.ActualModel == "" {
+			var model string
+			if json.Unmarshal(step.Model, &model) == nil {
+				row.Model = model
+			}
+		}
+		break
+	}
 }
 
 // Activity оставляет текст публичного шага или имя инструмента для строки прогресса.

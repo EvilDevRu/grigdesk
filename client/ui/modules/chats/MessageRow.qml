@@ -6,44 +6,74 @@ import "../../services"
 import "../../theme"
 
 Item {
-    id: message
+    id: row
     required property var desk
     required property Pages pages
     required property int index
     required property string role
     required property string text
-    required property string files
-    required property string tools
+    required property var files
+    required property var progress
+    required property int actionCount
+    required property bool failedAction
+    required property int dropped
+    required property bool opened
+    required property bool stopped
     required property string changed
+    required property string modelName
+    required property string provider
     required property string actualModel
-    required property string effort
     required property double sentAt
+    required property double startedAt
     required property bool hit
+    required property int stepHit
+
     readonly property bool mine: role === "user"
-    readonly property var commands: role === "assistant" && desk.sshAvailable
-        ? Format.excerpts("terminal", text) : []
-    readonly property bool rich: !mine && role === "assistant"
-        && prefs.markdown && /[*#_`]|\n|\[/.test(text)
+    readonly property bool narrow: width < Skin.limits.conversation
+    readonly property bool hovering: hover.hovered
+    readonly property bool failed: role === "error"
     readonly property var prefs: desk.appearance
     readonly property var labels: desk.labels
     readonly property string dateKey: desk.day(sentAt)
     readonly property bool stamp: !!sentAt && prefs.time
-    readonly property bool newDay: stamp && (index === 0
-        || !Format.sameDate(sentAt, pages.get(index - 1)?.sentAt || 0))
+    readonly property bool newDay: stamp && startsDay()
     readonly property bool latest: index === pages.count - 1
-    height: bubble.height + (newDay ? 44 : 0)
+    readonly property int inset: narrow || failed ? 0 : Skin.sizes.avatar + Skin.space.lg
 
-    HoverHandler { id: hover }
+    signal interacted()
+    signal reveal(Item target)
+    signal reply(string source)
+
+    objectName: "message-" + index
+    height: bubble.y + bubble.height
+
+    /**
+     * У старых ответов и служебных записей может не быть времени.
+     * Сравниваем с предыдущей датированной репликой, чтобы не повторять разделитель.
+     */
+    function startsDay() {
+        for (let i = index - 1; i >= 0; --i) {
+            const previous = pages.get(i)?.sentAt
+            if (previous) {
+                return !Format.sameDate(sentAt, previous)
+            }
+        }
+        return true
+    }
+
+    HoverHandler {
+        id: hover
+    }
     RowLayout {
+        id: day
         width: parent.width
-        visible: message.newDay
+        visible: row.newDay
         spacing: Skin.space.sidebar
         Separator {
             Layout.fillWidth: true
         }
         Caption {
-            text: message.dateKey === "earlier" ? Format.date(message.sentAt)
-                : message.labels[message.dateKey]
+            text: row.dateKey === "earlier" ? Format.date(row.sentAt) : row.labels[row.dateKey]
             color: Skin.colors.muted
             font.pixelSize: Skin.text.caption
         }
@@ -51,172 +81,156 @@ Item {
             Layout.fillWidth: true
         }
     }
+
     Rectangle {
         id: bubble
-        y: message.newDay ? 44 : 0
+        y: row.newDay ? day.implicitHeight + Skin.space.xxl : 0
         anchors.right: parent.right
-        anchors.rightMargin: Skin.space.tiny
-        width: message.mine ? Math.min(message.width * 0.88, message.width - 39,
-            Math.max(100, body.implicitWidth,
-            filesText.implicitWidth) + 36 + (time.visible ? time.implicitWidth + 14 : 0)) : message.width - 3
-        height: block.implicitHeight + (message.mine ? 24 : 6)
+        anchors.rightMargin: Skin.space.xs
+        readonly property int pad: row.mine || row.failed ? Skin.space.panel : Skin.space.tiny
+        width: Math.max(0, row.mine ? Math.min(row.width * 0.9, row.width - Skin.sizes.button,
+            (contents.item?.natural || 0) + pad * 2) : row.width - Skin.space.xs)
+        height: contents.implicitHeight + (row.mine || row.failed ? 2 * Skin.space.lg : 0)
         radius: Skin.radius.message
-        color: message.mine ? Skin.colors.bubble : "transparent"
-        border.color: message.hit ? Skin.colors.accent : "transparent"
+        bottomRightRadius: row.mine ? Skin.radius.xs : radius
+        color: row.mine ? Skin.colors.bubble : row.failed ? Qt.alpha(Skin.colors.warn, 0.05)
+            : row.hit ? Skin.colors.active : "transparent"
+        border.color: row.hit ? Skin.colors.accent : row.mine ? Qt.alpha(Skin.colors.accent, 0.19)
+            : row.failed ? Qt.alpha(Skin.colors.warn, 0.32) : "transparent"
 
-        ColumnLayout {
-            id: block
+        Loader {
+            id: contents
             anchors.centerIn: parent
-            width: parent.width - (message.mine ? 32 : 12)
-            spacing: Skin.space.message
+            width: Math.max(0, parent.width - bubble.pad * 2)
+            sourceComponent: row.mine ? question : response
+        }
+        MessageCopy {
+            visible: row.mine && !!row.text
+            opacity: row.hovering || Skin.touch || visualFocus || hovered ? 1 : 0
+            x: -width - Skin.space.xs
+            anchors.verticalCenter: parent.verticalCenter
+            desk: row.desk
+            source: row.text
+        }
+    }
+
+    Component {
+        id: question
+        Column {
+            id: user
+            readonly property int natural: Math.max(Math.ceil(body.implicitWidth) + Skin.space.micro
+                + (clock.visible ? Math.ceil(clock.implicitWidth) + Skin.space.panel : 0),
+                row.files.count ? Skin.sizes.chatFiles : 0)
+            spacing: Skin.space.md
             RowLayout {
-                visible: !message.mine
-                Layout.fillWidth: true
-                spacing: Skin.space.inlineGap
-                Rectangle {
-                    implicitWidth: 24
-                    implicitHeight: 24
-                    color: Skin.colors.active
-                    radius: Skin.radius.badge
-                    Glyph {
-                        anchors.centerIn: parent
-                        name: "spark"
-                        ink: Skin.colors.accent
-                        size: Skin.sizes.iconSmall
-                    }
+                width: user.width
+                spacing: Skin.space.panel
+                MessageText {
+                    id: body
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    desk: row.desk
+                    text: row.text || (row.files.count ? "" : row.labels.empty)
+                    visible: !!text
                 }
                 Caption {
-                    Layout.maximumWidth: block.width * 0.58
-                    text: message.actualModel || message.desk.selected?.modelRef?.provider
-                        || message.labels.assistant
-                    color: message.role === "error" ? Skin.colors.warn : Skin.colors.ink
-                    font.pixelSize: Skin.text.label
-                    font.weight: Skin.text.strong
-                }
-                Caption {
-                    visible: message.stamp
-                    text: Format.time(message.sentAt)
+                    id: clock
+                    Layout.alignment: Qt.AlignBottom
+                    visible: row.stamp
+                    text: Format.time(row.sentAt)
                     color: Skin.colors.muted
                     font.pixelSize: Skin.text.caption
                 }
-                Item { Layout.fillWidth: true }
+            }
+            MessageFiles {
+                width: user.width
+                visible: !!row.files.count
+                files: row.files
+            }
+        }
+    }
+
+    Component {
+        id: response
+        ColumnLayout {
+            id: answer
+            spacing: Skin.space.message
+            MessageAgent {
+                Layout.fillWidth: true
+                message: row
+            }
+            MessageProgress {
+                Layout.leftMargin: row.inset
+                Layout.fillWidth: true
+                visible: !!row.progress.count || !!row.dropped
+                message: row
+            }
+            MessageBody {
+                Layout.fillWidth: true
+                Layout.leftMargin: row.inset
+                Layout.topMargin: Skin.space.xs
+                visible: !!source
+                desk: row.desk
+                source: row.text || (row.files.count || row.progress.count ? "" : row.labels.empty)
+                rich: row.role === "assistant" && row.prefs.markdown
+                commandKey: row.role === "assistant" ? String(row.index) : ""
+                onInteracted: row.interacted()
+            }
+            MessageFiles {
+                Layout.leftMargin: row.inset
+                Layout.fillWidth: true
+                visible: !!row.files.count
+                files: row.files
             }
             Caption {
-                Layout.fillWidth: true
-                visible: !!message.tools
-                text: message.tools
-                color: Skin.colors.muted
+                Layout.leftMargin: row.inset
+                visible: row.stopped || row.failed && !!row.provider
+                text: row.stopped ? row.labels.chatStopped : row.labels.chatError
                 font.pixelSize: Skin.text.caption
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: Skin.space.panel
-                TextEdit {
-                    id: body
-                    Layout.fillWidth: true
-                    font.family: Skin.text.family
-                    font.weight: Skin.text.regular
-                    font.pixelSize: message.prefs.size
-                    color: Skin.colors.ink
-                    readOnly: true
-                    selectByMouse: true
-                    wrapMode: TextEdit.Wrap
-                    selectionColor: Skin.colors.accent
-                    selectedTextColor: Skin.colors.accentInk
-                    onLinkActivated: link => {
-                        if (message.desk.localMode && !message.desk.readers.history.openWebLink(link)) {
-                            message.desk.events.problem("invalid", false)
-                        }
-                    }
-                    textFormat: message.rich ? TextEdit.RichText : TextEdit.PlainText
-                    text: message.rich ? message.desk.readers.history.markdown(message.text,
-                        message.prefs.size) : message.text || message.labels.empty
-                }
-                Caption {
-                    id: time
-                    visible: message.mine && message.stamp
-                    Layout.alignment: Qt.AlignBottom
-                    text: Format.time(message.sentAt)
-                    color: Skin.colors.soft
-                    font.pixelSize: Skin.text.meta
-                }
-            }
-            Caption {
-                id: filesText
-                Layout.fillWidth: true
-                visible: !!message.files
-                text: message.files
-                color: Skin.colors.accent
-                wrapMode: Text.Wrap
-            }
-            Repeater {
-                model: message.commands
-                delegate: RowLayout {
-                    id: snippet
-                    required property int index
-                    required property string modelData
-                    Layout.fillWidth: true
-                    spacing: Skin.space.sm
-                    DeskButton {
-                        objectName: "ssh-stage-" + message.index + "-" + snippet.index
-                        flatStyle: true
-                        symbol: "ssh"
-                        text: message.labels.sshStage
-                        font.pixelSize: Skin.text.caption
-                        onClicked: message.desk.events.stageCommand(snippet.modelData)
-                    }
-                    Caption {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        text: message.commands.length > 1 ? snippet.modelData.split("\n")[0] : ""
-                        font.pixelSize: Skin.text.caption
-                        font.family: Skin.text.mono
-                        color: Skin.colors.muted
-                    }
-                }
+                color: row.failed ? Skin.colors.warn : Skin.colors.pending
             }
             DeskButton {
-                objectName: "editor-turn-" + message.index
-                Layout.maximumWidth: block.width
-                readonly property var dir: message.desk.selected?.workdir
-                readonly property var paths: message.changed ? message.changed.split("\n") : []
+                objectName: "editor-turn-" + row.index
+                Layout.leftMargin: row.inset
+                Layout.maximumWidth: answer.width - row.inset
+                readonly property var dir: row.desk.selected?.workdir
+                readonly property var paths: row.changed ? row.changed.split("\n") : []
                 visible: paths.length > 0 && dir?.kind === "project"
                 symbol: "split"
-                text: message.labels.editorTurnCount.replace("{count}", paths.length)
-                description: message.labels.editorTurnOpen
-                onClicked: message.desk.events.editorChanges({
+                text: row.labels.editorTurnCount.replace("{count}", paths.length)
+                description: row.labels.editorTurnOpen
+                onClicked: row.desk.events.editorChanges({
                     project: dir.projectId,
                     repo: dir.repoKey || "",
                     root: dir.worktreePath || "",
                     paths
                 })
             }
-            CopyAction {
-                visible: !message.mine && message.latest
-                text: copied.running ? message.labels.copied : message.labels.copy
-                font.pixelSize: Skin.text.caption
+            Row {
+                Layout.leftMargin: Math.max(0, row.inset - Skin.space.compact)
+                Layout.maximumWidth: Math.max(0, answer.width - row.inset)
+                visible: !!row.text && row.latest
+                spacing: Skin.space.sm
+                MessageCopy {
+                    objectName: "copyMessage-" + row.index
+                    desk: row.desk
+                    source: row.text
+                    withText: true
+                }
+                DeskButton {
+                    objectName: "replyMessage-" + row.index
+                    visible: !row.desk.selected?.archived && !row.desk.session.posting
+                        && row.role === "assistant"
+                    implicitHeight: Skin.touch ? Skin.sizes.button : Skin.sizes.avatarSmall
+                    flatStyle: true
+                    symbol: "reply"
+                    iconSize: Skin.sizes.iconSmall
+                    text: row.labels.chatReply
+                    description: row.labels.chatQuote
+                    font.pixelSize: Skin.text.caption
+                    onClicked: row.reply(row.text)
+                }
             }
-        }
-        CopyAction {
-            visible: message.mine || !message.latest
-            opacity: hover.hovered || Skin.touch || visualFocus || copied.running ? 1 : 0
-            x: message.mine ? -width - 1 : parent.width - width - 8
-            y: message.mine ? (parent.height - height) / 2 : 1
-        }
-    }
-    Timer {
-        id: copied
-        interval: Skin.motion.copied
-    }
-    component CopyAction: DeskButton {
-        flatStyle: true
-        implicitHeight: Skin.touch ? 36 : 25
-        symbol: copied.running ? "check" : "copy"
-        iconSize: Skin.sizes.iconSmall
-        description: message.labels.copy
-        onClicked: {
-            message.desk.readers.history.copy(message.text)
-            copied.restart()
         }
     }
 }

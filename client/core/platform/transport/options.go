@@ -24,6 +24,9 @@ type Options struct {
 	// Некоторые модули различают отказ демона и недоступный сервер по коду 5xx.
 	MapServerErrors bool
 
+	// У растровых изображений собственный предел и проверка сигнатуры.
+	raster bool
+
 	// Только SessionRequest для разрешённых путей БД и SSH.
 	tunnel  string
 	session bool

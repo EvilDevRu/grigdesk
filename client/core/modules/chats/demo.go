@@ -28,7 +28,7 @@ type conversation struct {
 	Messages []chat.Message
 }
 
-// Сдвигаем только даты демонстрационного набора, сохраняя интервалы между репликами.
+// Фиксируем исполнителя примера до редактирования чата и сохраняем интервалы реплик.
 // И чтение, и первая запись инициализируют его под одной блокировкой на весь процесс.
 func (store *demoStore) loadExamples() bool {
 	if store.chats != nil {
@@ -44,7 +44,12 @@ func (store *demoStore) loadExamples() bool {
 	for i := range rows {
 		rows[i].Updated += shift
 		for j := range rows[i].Messages {
-			rows[i].Messages[j].SentAt += shift
+			message := &rows[i].Messages[j]
+			message.SentAt += shift
+			if message.Role == "assistant" && message.Model == "" {
+				model := rows[i].ModelRef
+				message.ModelRef = &model
+			}
 		}
 	}
 	store.chats = rows

@@ -25,17 +25,9 @@ Item {
      */
     function findMatches() {
         const needle = search.text.trim().toLowerCase()
-        const found = []
-        if (needle) {
-            for (let i = 0; i < pages.count; ++i) {
-                if (pages.get(i).text.toLowerCase().includes(needle)) {
-                    found.push(i)
-                }
-            }
-        }
-        hits = found
+        hits = needle ? pages.matches(needle, labels) : []
         current = -1
-        if (found.length) {
+        if (hits.length) {
             moveHit(1)
         }
     }
@@ -50,9 +42,8 @@ Item {
         }
         thread.follow = false
         current = (current + direction + hits.length) % hits.length
-        thread.positionViewAtIndex(hits[current], ListView.Beginning)
+        thread.positionViewAtIndex(hits[current].index, ListView.Beginning)
     }
-
 
     function toggleSearch() {
         searching = !searching
@@ -206,9 +197,35 @@ Item {
                 id: thread
                 objectName: "thread"
                 property bool follow: true
+                property Item stepTarget: null
+
+                /**
+                 * Позиции шагов уже известны до того, как ListView пересчитает
+                 * высоту раскрытой реплики. Ожидаем её, сохраняя один переход.
+                 */
+                function revealStep() {
+                    if (!stepTarget || !stepTarget.matched || !search.text) {
+                        stepTarget = null
+                        return
+                    }
+                    const top = stepTarget.mapToItem(contentItem, 0, 0).y
+                    if (top + stepTarget.height > originY + contentHeight) {
+                        return
+                    }
+
+                    const end = originY + contentHeight - height
+                    contentY = Math.max(originY - topMargin, Math.min(end, top - Skin.space.xxl))
+                    stepTarget = null
+                }
+
                 onWidthChanged: Qt.callLater(conversation.keepLast)
                 onHeightChanged: Qt.callLater(conversation.keepLast)
-                onContentHeightChanged: Qt.callLater(conversation.keepLast)
+                onContentHeightChanged: {
+                    Qt.callLater(conversation.keepLast)
+                    if (stepTarget) {
+                        Qt.callLater(revealStep)
+                    }
+                }
                 onMovementStarted: follow = false
                 onMovementEnded: follow = atYEnd
                 anchors.fill: parent
@@ -242,7 +259,14 @@ Item {
                     width: thread.width
                     desk: conversation.desk
                     pages: conversation.pages
-                    hit: conversation.hits[conversation.current] === index
+                    hit: conversation.hits[conversation.current]?.index === index
+                    stepHit: hit ? conversation.hits[conversation.current].step : -1
+                    onReveal: target => {
+                        thread.stepTarget = target
+                        Qt.callLater(thread.revealStep)
+                    }
+                    onInteracted: thread.follow = false
+                    onReply: source => composer.quote(source)
                 }
             }
             StateMessage {
@@ -270,9 +294,9 @@ Item {
             Layout.leftMargin: Skin.space.xxl
             Layout.rightMargin: Skin.space.xxl
             Layout.bottomMargin: Skin.space.sm
-            Glyph {
-                name: "spark"
-                ink: Skin.colors.ok
+            ProviderIcon {
+                provider: conversation.desk.session.runningProvider
+                size: Skin.sizes.avatarGroup
             }
             Caption {
                 Layout.fillWidth: true
@@ -291,6 +315,7 @@ Item {
             }
         }
         Composer {
+            id: composer
             Layout.fillWidth: true
             objectName: "composer"
             Layout.maximumWidth: conversation.measure

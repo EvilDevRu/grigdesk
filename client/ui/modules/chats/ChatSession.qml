@@ -16,6 +16,7 @@ QtObject {
     property var action: null
     property var turn: null
     property string activity: ""
+    property string runningProvider: ""
     readonly property string chatId: selected?.id || ""
     readonly property bool ready: !!selected && !history.failure && !history.loading
     readonly property bool busy: !!action
@@ -24,6 +25,10 @@ QtObject {
     readonly property bool posting: action?.kind === "send" && action.chatId === chatId
     readonly property bool canPost: editable && canSend && !turn
     readonly property var modelInfo: catalog.modelByKey(catalog.key(selected?.modelRef))
+    // У старой беседы может быть лишь имя модели. Такое совпадение годится
+    // для подписи и значка, настройки по-прежнему требуют явной пары.
+    readonly property var displayModel: catalog.chatModel(selected?.modelRef?.provider || "",
+        selected?.modelRef?.model || selected?.model || "")
     readonly property int threshold: {
         const window = selected?.contextWindow || 0
         if (!window || ["unavailable", "legacy-unavailable"].includes(selected?.contextMetric)) {
@@ -80,6 +85,9 @@ QtObject {
         })
         const query = Object.assign({}, action)
         delete query.editorText
+        if (kind === "send") {
+            runningProvider = selected?.modelRef?.provider || displayModel?.provider || ""
+        }
         writer.fetch(query)
     }
 

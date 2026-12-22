@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "chat/images.h"
 #include "feedReader.h"
 #include "video/recordings.h"
 #ifdef QT_MULTIMEDIA_LIB
@@ -13,15 +14,11 @@
 #include <QClipboard>
 #include <QFileInfo>
 #include <QImageReader>
-#include <QDesktopServices>
 #include <QFile>
 #include <QUrl>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QGuiApplication>
-#include <QTextBlock>
-#include <QTextCursor>
-#include <QTextDocument>
 #include <QThreadPool>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -117,20 +114,6 @@ void PageReader::usePort(int number) {
 }
 
 /**
- * Обычная ссылка открывается только по действию человека во внешнем браузере.
- * Запрещены локальные файлы, пользовательские схемы и учётные данные в адресе.
- */
-bool PageReader::openWebLink(const QString &source) {
-    const QUrl url(source, QUrl::StrictMode);
-    if (!port || source.size() > 8192 || !url.isValid() || url.host().isEmpty()
-        || !url.userInfo().isEmpty() || (url.scheme() != "https" && url.scheme() != "http")) {
-        return false;
-    }
-
-    return QDesktopServices::openUrl(url);
-}
-
-/**
  * Читаем буфер только по явной команде. Одноразовая строка не становится
  * свойством QML, предпросмотр вернёт лишь адрес проверенного формата.
  */
@@ -141,50 +124,6 @@ void PageReader::previewPairing() {
 
 void PageReader::copy(const QString &source) {
     QGuiApplication::clipboard()->setText(source);
-}
-
-class OfflineDocument final : public QTextDocument {
-    QVariant loadResource(int, const QUrl &) override {
-        return {};
-    }
-};
-
-/**
- * Markdown из ответа не должен обращаться за ресурсами. Запрещаем сырой HTML
- * и заменяем изображения подписями до передачи документа компоненту Qt Quick.
- */
-QString PageReader::markdown(const QString &source, int size) {
-    OfflineDocument document;
-    auto font = QGuiApplication::font();
-    font.setPixelSize(size);
-    document.setDefaultFont(font);
-    const QTextDocument::MarkdownFeatures github(QTextDocument::MarkdownDialectGitHub);
-    document.setMarkdown(source, github | QTextDocument::MarkdownNoHTML);
-
-    QList<QTextFragment> images;
-    for (auto block = document.begin(); block.isValid(); block = block.next()) {
-        if (block.textList()) {
-            QTextBlockFormat listStyle;
-            listStyle.setTopMargin(size * 0.4);
-            listStyle.setBottomMargin(size * 0.2);
-            QTextCursor(block).mergeBlockFormat(listStyle);
-        }
-        for (auto it = block.begin(); !it.atEnd(); ++it) {
-            if (it.fragment().charFormat().isImageFormat()) {
-                images.prepend(it.fragment());
-            }
-        }
-    }
-
-    for (const auto &image : images) {
-        const auto alt = image.charFormat().stringProperty(QTextFormat::ImageAltText);
-        QTextCursor cursor(&document);
-        cursor.setPosition(image.position());
-        cursor.setPosition(image.position() + image.length(), QTextCursor::KeepAnchor);
-        cursor.insertText(alt.isEmpty() ? QStringLiteral("[…]") : alt, QTextCharFormat());
-    }
-
-    return document.toHtml();
 }
 
 /**
@@ -275,6 +214,7 @@ PageReader::~PageReader() {
 }
 
 void PageReader::reset() {
+    emit invalidated();
     if (request) {
         GrigdeskCancel(std::exchange(request, 0));
     }
@@ -414,6 +354,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     for (const auto *name : {"dockerLogs", "dockerStats"}) {
         readers.insert(name, QVariant::fromValue(new FeedReader(port, &engine)));
     }
+    installChatImages(engine, readers.value("history").value<PageReader *>());
 
     // Сервер определяет видимость плагинов. Только локальный реестр Go
     // может назначить разделу собственное представление из ресурсов Qt.

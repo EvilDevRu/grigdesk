@@ -137,9 +137,13 @@ TestCase {
         compare(chats.get(1).modelName, "two")
 
         directory.models = [{provider: "A", id: "one"}]
+        session.open(head, false)
+        compare(session.displayModel.provider, "A")
+        verify(!session.modelInfo)
         compare(directory.chatModel("", "one").provider, "A")
         verify(!directory.chatModel("B", "one"))
         directory.models = directory.models.concat([{provider: "B", id: "one"}])
+        verify(!session.displayModel)
         verify(!directory.chatModel("", "one"))
         compare(directory.chatModel("B", "one").provider, "B")
         directory.models = []

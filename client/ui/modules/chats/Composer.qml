@@ -17,6 +17,7 @@ Rectangle {
     readonly property bool slim: width < (voice.visible ? Skin.limits.voiceTools : Skin.limits.textTools)
     readonly property bool editable: desk.session.editable
     readonly property var modelInfo: desk.session.modelInfo
+    readonly property var displayModel: desk.session.displayModel
     readonly property string mode: desk.localMode
         ? modelInfo?.modes?.find(m => m.id === chat.mode)?.label || chat.mode || labels.mode
         : chat.mode === "read" && small ? labels.readShort : labels[chat.mode] || labels.mode
@@ -70,6 +71,16 @@ Rectangle {
         desk.session.perform("send", {text: input.text, files: draft.files})
     }
 
+    /**
+     * Цитата дополняет черновик того же чата, не теряя исходный текст и файлы.
+     * До явной отправки человек может изменить или удалить любую строку.
+     */
+    function quote(source) {
+        desk.drafts.quote(chatId, source)
+        input.forceActiveFocus()
+        input.cursorPosition = input.length
+    }
+
     function filename(value) {
         try {
             return decodeURIComponent(value.split("/").pop())
@@ -105,8 +116,9 @@ Rectangle {
             delegate: DeskButton {
                 required property string modelData
                 required property int index
-                text: composer.filename(modelData).slice(0, 25)
-                description: composer.labels.removeFile
+                width: Math.min(implicitWidth, ListView.view.width)
+                text: composer.filename(modelData)
+                description: composer.labels.removeFile + " · " + text
                 symbol: "close"
                 selected: true
                 enabled: !composer.posting
@@ -178,12 +190,35 @@ Rectangle {
                 Layout.maximumWidth: composer.small ? 132 : 226
                 Layout.minimumWidth: 38
                 flatStyle: true
-                symbol: composer.slim ? "" : "spark"
+                id: modelButton
                 leftPadding: composer.slim ? Skin.space.tiny : Skin.space.compact
                 dropdown: !composer.slim
                 font.pixelSize: composer.small ? Skin.text.caption : Skin.text.body
-                text: composer.chat.modelRef?.model || composer.chat.model || composer.labels.model
+                text: composer.displayModel?.name || composer.chat.modelRef?.model || composer.chat.model
+                    || composer.labels.model
                 description: composer.labels.model + " · " + text
+                contentItem: RowLayout {
+                    spacing: Skin.space.sm
+                    ProviderIcon {
+                        objectName: "composerProvider"
+                        provider: composer.chat.modelRef?.provider || composer.displayModel?.provider || ""
+                        providerColor: composer.displayModel?.providerColor || ""
+                        size: Skin.sizes.icon
+                    }
+                    Caption {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        visible: !composer.slim || modelButton.width >= Skin.sizes.avatar * 2
+                        text: modelButton.text
+                        font.pixelSize: modelButton.font.pixelSize
+                    }
+                    Glyph {
+                        visible: modelButton.dropdown
+                        name: "arrow"
+                        size: Skin.sizes.iconArrow
+                        ink: modelButton.ink
+                    }
+                }
                 ink: Skin.colors.ink
                 enabled: composer.editable
                 onClicked: composer.desk.options("options")
