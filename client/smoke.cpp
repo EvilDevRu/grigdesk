@@ -2942,6 +2942,290 @@ private slots:
     }
 
     /**
+     * Координаты всплывающей панели учитывают масштаб интерфейса и смену окна.
+     * Клик по соседней кнопке открывает её сразу, не требуя закрыть первую панель.
+     */
+    void scaledChatControls() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QStringLiteral(R"({"theme":1,"scale":150,"density":2})"));
+        prefs.sync();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "en", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1560, 1020);
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("tuning")->isVisible());
+        const auto inside = [this] {
+            auto *panel = item("chatControls");
+            if (!panel || !panel->isVisible()) {
+                return false;
+            }
+            const auto rect = panel->mapRectToScene(panel->boundingRect());
+            return window->contentItem()->boundingRect().contains(rect);
+        };
+        click("options");
+        QTRY_VERIFY(inside());
+        snapshot("models-light", "chatControls");
+        click("tuning");
+        QTRY_VERIFY(inside());
+        QTRY_VERIFY(item("speed-fast")->isVisible());
+        snapshot("response-light", "chatControls");
+        click("permissions");
+        QTRY_VERIFY(inside());
+        QTRY_VERIFY(item("chatMode-read")->isVisible());
+        snapshot("access-light", "chatControls");
+        window->resize(480, 852);
+        QTRY_COMPARE(window->width(), 480);
+        QTRY_VERIFY(inside());
+        snapshot("access-light-phone");
+        click("cancelAccess");
+        click("options");
+        QTRY_VERIFY(inside());
+        click("modelSearch");
+        item("modelSearch")->setProperty("text", "no-such-model");
+        QTRY_COMPARE(item("modelResults")->property("count").toInt(), 0);
+        click("modelRetry");
+        QTRY_COMPARE(item("modelSearch")->property("text").toString(), "");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    /**
+     * Большой каталог задаётся только для окна теста. Проверяем сохранённые пары,
+     * одинаковые имена, длинные списки и переход к одному исполнителю.
+     */
+    void modelCatalog() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("chatModels/index", QStringLiteral(R"({"0":{
+            "favorites":["Codex/GPT-5.3","Claude/Opus","DeepSeek/Pro"],
+            "recent":["Kimi/K3","Claude/Sonnet","Qwen/Max"]}})"));
+        prefs.sync();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("tuning")->isVisible());
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto initial = catalog->property("models").value<QJSValue>().toVariant().toList();
+        QVERIFY(!initial.isEmpty());
+        auto base = initial.first().toMap();
+        base["efforts"] = QStringList{"low", "medium", "high", "xhigh", "max", "persistent"};
+        base["chatSpeedModes"] = QStringList{"standard", "fast", "ultrafast"};
+        QVariantList models;
+        const auto add = [&](const char *provider, const char *id, const char *name) {
+            auto entry = base;
+            entry["provider"] = provider;
+            entry["id"] = id;
+            entry["name"] = name;
+            models.append(entry);
+        };
+        add("Codex", "GPT-5.3", "GPT-5.3");
+        add("Codex", "Mini", "GPT Mini");
+        add("Codex", "Core", "GPT Core");
+        const auto one = models;
+        add("Claude", "Opus", "Opus");
+        add("Claude", "Sonnet", "Sonnet");
+        add("DeepSeek", "Pro", "DeepSeek Pro");
+        add("DeepSeek", "Flash", "Flash");
+        add("Kimi", "K3", "Kimi K3");
+        add("Kimi", "Mini", "Kimi Mini");
+        add("GLM", "Flash", "Flash");
+        add("GLM", "Plus", "GLM Plus");
+        add("Qwen", "Max", "Qwen Max");
+        add("Qwen", "Plus", "Qwen Plus");
+        QVERIFY(catalog->setProperty("models", models));
+        item("input")->setProperty("text", "Проверь, почему упали тесты.");
+        click("options");
+        QTRY_COMPARE(item("modelResults")->property("count").toInt(), 6);
+        snapshot("models-quick", "chatControls");
+        window->resize(390, 750);
+        snapshot("models-quick-phone");
+        QVERIFY(item("chatControls")->mapToScene(QPointF()).y() + item("chatControls")->height()
+            < item("composer")->mapToScene(QPointF()).y());
+        window->resize(1360, 860);
+        item("modelSearch")->setProperty("text", "Flash");
+        QTRY_COMPARE(item("modelResults")->property("count").toInt(), 2);
+        click("starModel-GLM/Flash");
+        snapshot("models-duplicate", "chatControls");
+        click("closeModels");
+        click("options");
+        QTRY_VERIFY(item("pickModel-GLM/Flash"));
+        QVERIFY(!item("pickModel-DeepSeek/Flash"));
+        click("options");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        click("tuning");
+        click("moreEfforts");
+        QTRY_VERIFY(item("effort-persistent")->isVisible());
+        snapshot("response-levels", "chatControls");
+        click("closeResponse");
+        QVERIFY(catalog->setProperty("models", one));
+        click("options");
+        QTRY_COMPARE(item("modelResults")->property("count").toInt(), 3);
+        snapshot("models-single", "chatControls");
+        click("pickModel-Codex/Mini");
+        QVERIFY(!item("modelMemory")->isVisible());
+        QVERIFY(!item("confirmAccess")->isEnabled());
+        click("cancelAccess");
+        QCOMPARE(window->property("selected").toMap().value("model").toString(), "GPT-5.3");
+    }
+
+    /**
+     * Все настройки открываем из поля ввода. Проверяем настоящую запись и отмену
+     * в демо, перенос параметров, выбор прав с возвратом и клавиатуру на узком экране.
+     */
+    void chatControls() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("tuning") && item("tuning")->isVisible());
+        auto *input = item("input");
+        QVERIFY(input);
+        input->setProperty("text", "Проверь, почему упали тесты.");
+        const auto selected = [this](const char *name) {
+            return window->property("selected").toMap().value(name).toString();
+        };
+        const auto opened = [this] {
+            return window->property("dialogOpen").toBool();
+        };
+
+        click("tuning");
+        QTRY_VERIFY(opened());
+        snapshot("response", "chatControls");
+        click("effort-medium");
+        click("speed-fast");
+        QTRY_COMPARE(selected("effort"), "medium");
+        QTRY_COMPARE(selected("speed"), "fast");
+        QVERIFY(opened());
+        snapshot("response-saved", "chatControls");
+        click("undoResponse");
+        QTRY_COMPARE(selected("speed"), "standard");
+        QCOMPARE(selected("effort"), "medium");
+        click("undoResponse");
+        QTRY_COMPARE(selected("effort"), "high");
+        click("closeResponse");
+
+        click("permissions");
+        QTRY_VERIFY(item("confirmAccess") && !item("confirmAccess")->isEnabled());
+        click("chatMode-auto");
+        QCOMPARE(selected("mode"), "read");
+        snapshot("access", "chatControls");
+        click("confirmAccess");
+        QTRY_COMPARE(selected("mode"), "auto");
+        QTRY_VERIFY(!opened());
+        click("permissions");
+        click("chatMode-read");
+        click("confirmAccess");
+        QTRY_COMPARE(selected("mode"), "read");
+
+        click("options");
+        QTRY_VERIFY(item("modelSearch"));
+        snapshot("models", "chatControls");
+        click("starModel-Codex/GPT-5.3");
+        click("modelGroup-provider:Qwen");
+        item("modelSearch")->setProperty("text", "sonnet");
+        QTRY_COMPARE(item("modelResults")->property("count").toInt(), 1);
+        snapshot("models-search", "chatControls");
+        click("pickModel-Claude/Sonnet 4.6");
+        QTRY_VERIFY(item("modelMemory")->isVisible());
+        QVERIFY(!item("confirmAccess")->isEnabled());
+        click("chatMode-auto");
+        snapshot("models-confirm", "chatControls");
+        click("backToModels");
+        QCOMPARE(item("modelSearch")->property("text").toString(), "sonnet");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_COMPARE(item("modelSearch")->property("text").toString(), "");
+        click("closeModels");
+        QCOMPARE(selected("model"), "GPT-5.3");
+        QCOMPARE(selected("mode"), "read");
+
+        window->resize(320, 568);
+        click("options");
+        QTRY_VERIFY(item("starModel-Codex/GPT-5.3"));
+        click("modelGroup-all");
+        snapshot("models-phone");
+        click("modelSearch");
+        item("modelSearch")->setProperty("text", "claude");
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(item("modelMemory")->isVisible());
+        snapshot("models-confirm-phone");
+        click("cancelAccess");
+        click("tuning");
+        snapshot("response-phone");
+        click("closeResponse");
+        click("permissions");
+        snapshot("access-phone");
+        click("cancelAccess");
+        QCOMPARE(input->property("text").toString(), "Проверь, почему упали тесты.");
+        QCOMPARE(selected("model"), "GPT-5.3");
+
+        window->resize(1360, 860);
+        click("newChat");
+        item("chatTitle")->setProperty("text", "Тест");
+        click("model");
+        click("modelGroup-provider:Qwen");
+        click("pickModel-Qwen/Qwen Max");
+        QTRY_VERIFY(item("model")->property("text").toString().contains("Qwen Max"));
+        QCOMPARE(item("chatTitle")->property("text").toString(), "Тест");
+        QCOMPARE(selected("model"), "GPT-5.3");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!opened());
+
+        click("tuning");
+        click("speed-fast");
+        QTRY_COMPARE(selected("speed"), "fast");
+        click("closeResponse");
+
+        click("options");
+        click("modelGroup-provider:Claude");
+        click("pickModel-Claude/Sonnet 4.6");
+        QTRY_VERIFY(item("modelReplyReset")->isVisible());
+        QCOMPARE(item("modelReplyReset")->property("text").toString(),
+                 QStringLiteral("Скорость изменится на «Обычная»."));
+        click("backToModels");
+        click("modelGroup-provider:Codex");
+        click("pickModel-Codex/Mini");
+        QTRY_VERIFY(!item("modelReplyReset")->isVisible());
+        click("chatMode-read");
+        click("confirmAccess");
+        QTRY_COMPARE(selected("model"), "Mini");
+        QCOMPARE(selected("effort"), "high");
+        QCOMPARE(selected("speed"), "fast");
+        QTRY_VERIFY(!opened());
+
+        click("options");
+        click("modelGroup-provider:Claude");
+        click("pickModel-Claude/Sonnet 4.6");
+        click("chatMode-read");
+        click("confirmAccess");
+        QTRY_COMPARE(selected("model"), "Sonnet 4.6");
+        QCOMPARE(selected("effort"), "high");
+        QCOMPARE(selected("speed"), "standard");
+        QTRY_VERIFY(!opened());
+
+        // Возвращаем общему демочату исходную модель перед следующим сценарием.
+        click("options");
+        click("modelGroup-provider:Codex");
+        click("pickModel-Codex/GPT-5.3");
+        click("chatMode-read");
+        click("confirmAccess");
+        QTRY_COMPARE(selected("model"), "GPT-5.3");
+        QTRY_VERIFY(!opened());
+    }
+
+    /**
      * Одно окно последовательно проходит широкую и компактную раскладку.
      * Обе страницы запрашиваются через настоящий мост Qt → Go без сервера.
      */
@@ -2991,8 +3275,10 @@ private slots:
         QCOMPARE(window->property("prefs").toMap().value("density").toInt(), 1);
         click("options");
         snapshot("options");
-        choose("model", Qt::Key_Down);
-        click("saveOptions");
+        click("modelGroup-provider:Claude");
+        click("pickModel-Claude/Sonnet 4.6");
+        click("chatMode-read");
+        click("confirmAccess");
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
         QTRY_COMPARE(thread->property("count").toInt(), 5);
         QTRY_COMPARE(window->property("selected").toMap().value("model").toString(), "Sonnet 4.6");

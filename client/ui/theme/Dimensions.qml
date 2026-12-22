@@ -102,6 +102,17 @@ QtObject {
     readonly property int sendButton: touch ? 44 : 36
     readonly property int attachments: 42
     readonly property int noticeLine: 22
+    readonly property int modelPickerWidth: 628
+    readonly property int modelPickerHeight: 434 + step * 20
+    readonly property int modelGroupWidth: 188
+    readonly property int modelRow: touch ? 48 : 42 + step * 4
+    readonly property int modelDetailRow: modelRow + 10
+    readonly property int modelSummary: 215
+    readonly property int accessSummary: 168
+    readonly property int replySummary: 224
+    readonly property int replyWidth: 532
+    readonly property int accessWidth: 502
+    readonly property int optionHeader: 58 + step * 4
 
     readonly property int taskRow: 70 + step * 6
     readonly property int taskPhone: 102 + step * 8

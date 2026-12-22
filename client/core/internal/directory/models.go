@@ -46,6 +46,9 @@ func TaskString(value any) (string, bool) {
 type Mode struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
+	Hint     string `json:"hint,omitempty"`
+	LabelKey string `json:"labelKey,omitempty"`
+	HintKey  string `json:"hintKey,omitempty"`
 	Explicit bool   `json:"requiresExplicitSelection,omitempty"`
 }
 
@@ -56,6 +59,7 @@ type Model struct {
 	ProviderName  string   `json:"providerName,omitempty"`
 	ProviderColor string   `json:"providerColor,omitempty"`
 	Name          string   `json:"name"`
+	Aliases       []string `json:"aliases,omitempty"`
 	Efforts       []string `json:"efforts"`
 	Speeds        []string `json:"chatSpeedModes"`
 	Modes         []Mode   `json:"modes"`

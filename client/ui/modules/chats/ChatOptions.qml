@@ -139,19 +139,33 @@ Sheet {
                     visible: selection.showAgent
                     Layout.fillWidth: true
                     spacing: Skin.space.lg
-                    Select {
-                        label: pane.labels.model
-                        name: "model"
-                        items: pane.desk.catalog.choices
-                        value: selection.modelKey
-                        onPicked: id => selection.choose(id)
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: Skin.space.tool
+                        Caption {
+                            text: pane.labels.model
+                            color: Skin.colors.soft
+                            font.pixelSize: Skin.text.caption
+                        }
+                        DeskButton {
+                            id: modelButton
+                            objectName: "model"
+                            Layout.fillWidth: true
+                            alignLeft: true
+                            dropdown: true
+                            text: selection.agent
+                                ? (selection.agent.providerName || selection.agent.provider) + " · "
+                                    + (selection.agent.name || selection.agent.id)
+                                : pane.labels.model
+                            onClicked: pane.desk.controls.show(modelButton, "model", null, selection)
+                        }
                     }
                     Select {
                         label: pane.labels.mode
-                        visible: !!selection.agent?.modes?.length
-                        items: (selection.agent?.modes || []).map(m => ({
-                            id:m.id,
-                            label:pane.desk.localMode ? m.label : pane.labels[m.id]
+                        visible: selection.selectableModes.length > 0
+                        items: selection.selectableModes.map(m => ({
+                            id: m.id,
+                            label: pane.desk.words.mode(m)
                         }))
                         value: selection.mode
                         onPicked: id => selection.mode = id
@@ -165,7 +179,7 @@ Sheet {
                             label: pane.labels.effort
                             items: [""].concat(Array.from(selection.agent?.efforts || [])).map(k => ({
                                 id:k,
-                                label:k ? pane.labels[k] || k : pane.labels.defaults
+                                label: pane.desk.words.effort(k)
                             }))
                             value: selection.effort
                             onPicked: id => selection.effort = id
@@ -175,7 +189,7 @@ Sheet {
                             label: pane.labels.speed
                             items: [""].concat(Array.from(selection.agent?.chatSpeedModes || [])).map(k => ({
                                 id:k,
-                                label:pane.labels[k || "defaults"] || k
+                                label: pane.desk.words.speed(k)
                             }))
                             value: selection.speed
                             onPicked: id => selection.speed = id

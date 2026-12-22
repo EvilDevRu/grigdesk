@@ -25,8 +25,10 @@ import (
 
 const sampleModels = `{"providers":[{"id":"test","available":true,
 "chatSpeed":{"modes":["standard","fast","ultrafast"]},
-"modes":[{"id":"read","label":"read"},{"id":"danger","requiresExplicitSelection":true}],
-"models":[{"id":"one","name":"One","efforts":["high"],"chatSpeedModes":["standard","fast"]},
+"modes":[{"id":"read","label":"read","hint":"read files","labelKey":"core.agentModeReadOnly",
+"hintKey":"core.agentModeReadOnlyHint"},{"id":"danger","requiresExplicitSelection":true}],
+"models":[{"id":"one","name":"One","aliases":["one-1.0"],"efforts":["high"],
+"chatSpeedModes":["standard","fast"]},
 {"id":"two","nonChat":true}],"credentials":[{"value":"private"}]}]}`
 
 // Числовая привязка в старом чате должна давать тот же путь, что строковая.
@@ -72,6 +74,12 @@ func TestCapabilities(t *testing.T) {
 	body, _ := json.Marshal(entries)
 	if len(entries) != 1 || len(entries[0].Speeds) != 2 || len(entries[0].Modes) != 1 ||
 		bytes.Contains(body, []byte("private")) {
+		t.Fatal(entries)
+	}
+	mode := entries[0].Modes[0]
+	if mode.Hint != "read files" || mode.LabelKey != "core.agentModeReadOnly" ||
+		mode.HintKey != "core.agentModeReadOnlyHint" ||
+		len(entries[0].Aliases) != 1 || entries[0].Aliases[0] != "one-1.0" {
 		t.Fatal(entries)
 	}
 

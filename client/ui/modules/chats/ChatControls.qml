@@ -1,0 +1,213 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls.Basic
+import "../../components"
+import "../../theme"
+
+Popup {
+    id: pane
+    required property var desk
+
+    property string section: ""
+    property string currentKey: ""
+    property real revision: 0
+    property Item owner: null
+    property Item anchorItem: null
+    property real bottom: 0
+    property ChatForm creation: null
+    readonly property alias selection: form
+    readonly property bool models: section === "model"
+    readonly property bool tuning: section === "tuning"
+    readonly property int edge: Skin.space.md
+    readonly property Item overlay: desk.Overlay.overlay
+    readonly property real roomWidth: overlay.width / scale
+    readonly property real roomHeight: overlay.height / scale
+    readonly property real targetWidth: models && picker.multiple ? Skin.sizes.modelPickerWidth
+        : tuning ? Skin.sizes.replyWidth : Skin.sizes.accessWidth
+    readonly property real targetHeight: models ? picker.naturalHeight
+        : tuning ? response.naturalHeight : access.naturalHeight
+
+    parent: owner || overlay
+    modal: !!creation
+    dim: false
+    focus: true
+    scale: Skin.zoom
+    transformOrigin: Popup.TopLeft
+    padding: 0
+    closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+    width: Math.min(targetWidth, roomWidth - 2 * edge)
+    height: Math.min(targetHeight, roomHeight - 2 * edge,
+        anchorItem ? Math.max(Skin.sizes.choicePopupMaxHeight, bottom - edge) : targetHeight)
+    background: PopupSurface {
+        color: Skin.colors.panel
+        border.color: Skin.colors.line
+    }
+
+    /**
+     * Координаты внутри редактора и координаты оверлея связаны через несколько
+     * раскладок. После изменения размера учитываем уже законченную раскладку.
+     */
+    function position() {
+        if (!owner || !overlay || !parent) {
+            return
+        }
+
+        const trigger = owner.mapToItem(overlay, 0, 0)
+        const start = anchorItem ? trigger.x / scale : (roomWidth - width) / 2
+        bottom = anchorItem ? anchorItem.mapToItem(overlay, 0, 0).y / scale - Skin.space.lg : 0
+        const left = Math.max(edge, Math.min(start, roomWidth - width - edge))
+        const above = Math.max(edge, Math.min(bottom - height, roomHeight - height - edge))
+        const top = anchorItem ? above : (roomHeight - height) / 2
+        const point = parent.mapFromItem(overlay, Math.round(left * scale), Math.round(top * scale))
+        x = point.x
+        y = point.y
+    }
+
+    onClosed: {
+        owner = null
+        anchorItem = null
+        creation = null
+    }
+    Connections {
+        target: pane.overlay.Window.window
+        enabled: pane.visible
+        function onAfterAnimating() {
+            pane.position()
+        }
+    }
+
+    /**
+     * Окно нового чата передаёт собственную форму. Выбор вернётся в неё
+     * без команды серверу и без изменения открытого разговора.
+     */
+    function show(trigger, kind, anchor, draft = null) {
+        if (visible && owner === trigger) {
+            close()
+            return
+        }
+        owner = trigger
+        anchorItem = anchor
+        creation = draft
+        if (!creation) {
+            form.prepare("options", null, "", "")
+        }
+        currentKey = creation ? creation.modelKey : form.modelKey
+        revision = desk.selected?.revision || 0
+        section = kind
+        if (models) {
+            picker.reset()
+        } else if (tuning) {
+            response.reset()
+        }
+        position()
+        open()
+        if (models) {
+            picker.focusSearch()
+        }
+    }
+
+    /**
+     * Выбор модели в текущем чате всегда начинается с проверки прав.
+     * Повторное нажатие на текущую модель закрывает список без записи.
+     */
+    function choose(key) {
+        if (key === currentKey) {
+            close()
+        } else if (creation) {
+            creation.choose(key)
+            close()
+        } else {
+            form.choose(key)
+            section = "access"
+            access.forceActiveFocus()
+        }
+    }
+
+    function backToModels() {
+        form.prepare("options", null, "", "")
+        section = "model"
+        picker.focusSearch()
+    }
+
+    /**
+     * Согласие на сброс ограничено прежней парой исполнителя и модели.
+     * Если разговор успел измениться, выбор требуется повторить.
+     */
+    function confirm(switching) {
+        if (!desk.session.editable || !form.valid
+                || currentKey !== desk.catalog.key(desk.selected.modelRef)) {
+            return
+        }
+        const fields = {options: form.options()}
+        if (switching) {
+            fields.resetFrom = desk.selected.modelRef
+        }
+        desk.session.perform("options", fields)
+    }
+
+    Connections {
+        target: pane.desk
+        function onChatIdChanged() {
+            if (!pane.creation) {
+                pane.close()
+            }
+        }
+        function onConnectedChanged() {
+            if (!pane.desk.connected) {
+                pane.close()
+            }
+        }
+    }
+    Connections {
+        target: pane.desk.session
+        function onSelectedChanged() {
+            if (!pane.visible || pane.creation) {
+                return
+            }
+            const version = pane.desk.selected?.revision
+            if (pane.desk.session.tuning) {
+                pane.revision = version || 0
+            } else if (version !== pane.revision) {
+                pane.close()
+            }
+        }
+        function onCommitted(kind) {
+            if (kind === "options" && !pane.creation) {
+                pane.close()
+            }
+        }
+    }
+
+    ChatForm {
+        id: form
+        catalog: pane.desk.catalog
+        localMode: pane.desk.localMode
+        chat: pane.desk.selected || ({})
+    }
+
+    contentItem: Item {
+        objectName: "chatControls"
+        ModelPicker {
+            id: picker
+            anchors.fill: parent
+            visible: pane.models
+            desk: pane.desk
+            currentKey: pane.currentKey
+            onSelected: key => pane.choose(key)
+            onDismissed: pane.close()
+        }
+        ChatAccess {
+            id: access
+            anchors.fill: parent
+            visible: pane.section === "access"
+            pane: pane
+        }
+        ChatResponse {
+            id: response
+            anchors.fill: parent
+            visible: pane.tuning
+            desk: pane.desk
+            onDismissed: pane.close()
+        }
+    }
+}

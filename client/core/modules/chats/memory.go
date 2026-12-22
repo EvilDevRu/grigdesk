@@ -2,6 +2,22 @@ package chats
 
 import "context"
 
+// Сервер управляет в том числе привязками без видимого идентификатора сессии.
+// При переходе между исполнителями отправляем исходную пару до смены модели.
+func resetSession(ctx context.Context, port int, body object) string {
+	var reply struct {
+		OK    bool
+		Reset bool
+	}
+	if err := write(ctx, port, "POST", "/api/chat/session/reset", body, &reply); err != "" {
+		return err
+	}
+	if !reply.OK || !reply.Reset {
+		return "invalid"
+	}
+	return ""
+}
+
 // Сжатие учитывает задачу и действующую сессию. Сброс просит сервер очистить
 // память именно выбранной модели. История не заменяется в обоих случаях.
 func memory(ctx context.Context, port int, q Query) Page {
@@ -14,15 +30,8 @@ func memory(ctx context.Context, port int, q Query) Page {
 	}
 	body := object{"chatKey": q.ChatID, "modelRef": h.ModelRef}
 	if q.Kind == "forget" {
-		var reply struct {
-			OK    bool
-			Reset bool
-		}
-		if err := write(ctx, port, "POST", "/api/chat/session/reset", body, &reply); err != "" {
+		if err := resetSession(ctx, port, body); err != "" {
 			return Page{Error: err}
-		}
-		if !reply.OK || !reply.Reset {
-			return Page{Error: "invalid"}
 		}
 		return Page{State: "done"}
 	}

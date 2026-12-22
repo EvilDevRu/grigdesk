@@ -14,15 +14,10 @@ Rectangle {
     property bool expanded: false
     readonly property var chat: desk.selected || ({})
     readonly property bool small: width < Skin.limits.conversation
+    readonly property bool voiceShown: voice.visible
     readonly property bool slim: width < (voice.visible ? Skin.limits.voiceTools : Skin.limits.textTools)
     readonly property bool editable: desk.session.editable
-    readonly property var modelInfo: desk.session.modelInfo
-    readonly property string mode: desk.localMode
-        ? modelInfo?.modes?.find(m => m.id === chat.mode)?.label || chat.mode || labels.mode
-        : chat.mode === "read" && small ? labels.readShort : labels[chat.mode] || labels.mode
-    readonly property string details: labels.speed + " · "
-        + (labels[chat.speed] || chat.speed || labels.defaults)
-        + "\n" + labels.effort + " · " + (labels[chat.effort] || chat.effort || labels.defaults)
+    readonly property alias modelButton: modelButton
     readonly property string notice: !desk.connected ? labels.disconnectHint
         : !desk.session.canSend ? labels.oldServer
         : desk.voice.recording ? labels.recording
@@ -173,50 +168,28 @@ Rectangle {
                 Layout.leftMargin: Skin.space.sm
                 Layout.rightMargin: Skin.space.sm
             }
-            DeskButton {
+            ChatSummary {
+                id: modelButton
                 objectName: "options"
-                Layout.maximumWidth: composer.small ? 132 : 226
-                Layout.minimumWidth: 38
-                flatStyle: true
-                symbol: composer.slim ? "" : "spark"
-                leftPadding: composer.slim ? Skin.space.tiny : Skin.space.compact
-                dropdown: !composer.slim
-                font.pixelSize: composer.small ? Skin.text.caption : Skin.text.body
-                text: composer.chat.modelRef?.model || composer.chat.model || composer.labels.model
-                description: composer.labels.model + " · " + text
-                ink: Skin.colors.ink
-                enabled: composer.editable
-                onClicked: composer.desk.options("options")
+                kind: "model"
+                host: composer
             }
-            DeskButton {
-                objectName: "permissions"
-                Layout.maximumWidth: composer.small ? 110 : 184
-                Layout.minimumWidth: Skin.sizes.button
-                flatStyle: true
-                symbol: composer.slim && voice.visible ? "" : "shield"
-                leftPadding: composer.slim ? Skin.space.tiny : Skin.space.compact
-                dropdown: !composer.small
-                font.pixelSize: composer.small ? Skin.text.caption : Skin.text.body
-                text: composer.mode
-                description: composer.labels.mode + " · " + composer.mode
-                ink: composer.chat.mode === "auto" ? Skin.colors.pending : Skin.colors.soft
-                enabled: composer.editable
-                onClicked: composer.desk.options("options")
-            }
-            DeskButton {
+            ChatSummary {
                 objectName: "tuning"
-                visible: !composer.small
-                flatStyle: true
-                symbol: "options"
-                description: composer.details
-                enabled: composer.editable
-                onClicked: composer.desk.options("options")
+                kind: "tuning"
+                host: composer
+            }
+            ChatSummary {
+                objectName: "permissions"
+                kind: "access"
+                host: composer
             }
             Item { Layout.fillWidth: true }
             ContextButton {
                 visible: !composer.desk.voice.recording || !composer.small
                 desk: composer.desk
                 brief: composer.width < Skin.limits.context
+                iconOnly: composer.slim
             }
             DeskButton {
                 visible: composer.desk.voice.recording

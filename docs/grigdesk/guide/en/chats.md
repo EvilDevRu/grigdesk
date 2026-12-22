@@ -35,6 +35,25 @@ An executor card carries its own settings in an expandable panel. For Claude the
 of commits, so the toggle is off by default. Turn it on deliberately — a clean commit
 message remains the norm.
 
+## Change chat settings in GrigDesk Qt
+
+Below the message field, select the model name, the effort and speed indicator, or the
+shield. On narrow screens you may see just the icons. Your draft stays in place.
+
+- **Model.** With multiple agents, select a group or All models. Search by model name,
+  ID or agent across all groups. Select the star next to a model to pin it in Quick picks.
+  Recent models also appear there. With one agent, pinned models appear at the top
+  of the list. Favorites are saved on this device separately for each connection.
+  When you switch models, supported effort carries over, and supported speed carries over
+  within the same agent.
+- **Response settings.** Select the effort and speed for future messages. Use the
+  ellipsis to see additional levels when available. Once the change is saved, select
+  Undo to restore the previous value. You can undo changes one at a time while the panel is open.
+- **Access mode.** Choose the permissions and select Change mode. When selecting a different
+  model, choose access again if the agent offers a choice. Use the back arrow to return
+  to the search results. Confirming a switch to another agent resets the agent’s memory.
+  Your messages stay in the chat.
+
 ## What to do
 
 1. Open Chats, select or create a conversation and choose an executor, model and available effort level.

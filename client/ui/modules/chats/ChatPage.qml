@@ -42,7 +42,10 @@ FocusScope {
     readonly property alias selected: chatSession.selected
     readonly property alias ready: chatSession.ready
     readonly property alias chatId: chatSession.chatId
-    readonly property alias editorDialog: editor
+    readonly property var editorDialog: controlPanel.visible ? controlPanel : editor
+    readonly property alias controls: controlPanel
+    readonly property alias modelHistory: favorites
+    readonly property alias words: chatLabels
     readonly property bool unreadOnly: browser.filter === "unread"
     readonly property int unread: chats.summary.unread || 0
     readonly property bool writing: chatSession.busy
@@ -52,6 +55,16 @@ FocusScope {
     signal answered()
     signal hideAgent()
 
+    ChatLabels {
+        id: chatLabels
+        labels: area.labels
+        localMode: area.localMode
+    }
+    ModelHistory {
+        id: favorites
+        port: area.port
+        profile: area.profile
+    }
     DraftStore {
         id: draftStore
         port: area.port
@@ -76,6 +89,11 @@ FocusScope {
         connected: area.connected
         canSend: !area.localMode || chats.turnReady
         compactWindow: chats.compactWindow
+        onSelectedChanged: {
+            if (selected?.modelRef?.provider && selected?.modelRef?.model) {
+                favorites.remember(area.catalog.key(selected.modelRef))
+            }
+        }
         onStarted: area.events.problem("", false)
         onAnswered: area.answered()
         onFailed: (reason, saved) => area.events.problem(reason, saved)
@@ -186,7 +204,11 @@ FocusScope {
     }
 
     function options(section) {
-        editor.show(section)
+        if (section === "options") {
+            controlPanel.show(room.field.modelButton, "model", room.field)
+        } else {
+            editor.show(section)
+        }
     }
 
     function openChat(row) {
@@ -241,6 +263,10 @@ FocusScope {
         id: editor
         desk: area
         projectFilter: browser.project
+    }
+    ChatControls {
+        id: controlPanel
+        desk: area
     }
 
     RowLayout {
