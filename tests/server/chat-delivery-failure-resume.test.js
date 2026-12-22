@@ -3,6 +3,7 @@
 // сервера. Здесь проверяется контракт ответа: сбой доставки помечается той же меткой
 // прерывания, несёт ленту и id сессии, а обычный ответ метки не получает.
 import assert from 'node:assert/strict';
+import { seedChatFile } from './helpers/chat-turns.js';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -36,6 +37,8 @@ async function apiFixture(t, { executor }) {
     port: 18141,
   };
 
+  app.chatConfig = config;
+
   await app.register(chatModule, {
     config,
     factoryState: { async readEnv() { return {}; } },
@@ -54,20 +57,14 @@ async function apiFixture(t, { executor }) {
 }
 
 async function saveChat(app, id) {
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const saved = await seedChatFile(app, {
         id,
         modelRef: { provider: 'claude', model: 'claude-test' },
         messages: [],
         createdAt: Date.UTC(2026, 8, 1),
         updatedAt: Date.UTC(2026, 8, 1),
         revision: 0,
-      },
-    },
-  });
+      });
   assert.equal(saved.statusCode, 200);
 }
 

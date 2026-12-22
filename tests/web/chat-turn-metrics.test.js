@@ -117,12 +117,21 @@ test('MET-05: отметки не уезжают в историю чата', as
   sess.progressTokensEstimate = true;
 
   const sent = [];
-  apiHarness.put = async (url, body) => { sent.push({ url, body }); return {}; };
+  const prior = apiHarness.patch;
 
-  await chat._saveChatNow(sess);
+  apiHarness.patch = async (url, body) => {
+    sent.push({ url, body });
+
+    return prior(url, body);
+  };
+
+  // Единственная клиентская запись — PATCH view-полей: runtime-отметки в него не попадают.
+  chat.setDraft(sess.id, 'правка для синхронизации');
+  await chat._writeChat(sess.id, { force: true });
   const payload = JSON.stringify(sent.map((call) => call.body));
 
-  assert.ok(sent.length > 0, 'история чата не сохранялась — проверять нечего');
-  assert.equal(payload.includes('turnStartedAt'), false, 'отметка начала хода попала в историю');
-  assert.equal(payload.includes('progressTokensEstimate'), false, 'признак оценки попал в историю');
+  assert.ok(sent.length > 0, 'view-синхронизация не отправлена — проверять нечего');
+  assert.equal(payload.includes('turnStartedAt'), false, 'отметка начала хода попала в запись');
+  assert.equal(payload.includes('progressTokensEstimate'), false, 'признак оценки попал в запись');
+  assert.equal(payload.includes('messages'), false, 'лента сообщений клиентом не пишется');
 });

@@ -1,7 +1,7 @@
 import { setImmediate } from 'node:timers/promises';
 
 import {
-  protocolChanges, protocolHead, protocolPage, protocolReconcile, protocolWindow, protocolWindowAck,
+  protocolChanges, protocolHead, protocolPage, protocolWindow,
 } from './chat-protocol.js';
 
 export const SNAPSHOT_KEY = 'grigdesk-chat-snapshot';

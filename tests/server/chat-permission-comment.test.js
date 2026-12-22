@@ -7,6 +7,7 @@
 // ACP-outcome несёт только выбранный optionId, поэтому сервер отвечает окну
 // commentDelivered/textDelivered:false, и текст уедет отдельным сообщением (см. стор чата).
 import assert from 'node:assert/strict';
+import { seedChatFile } from './helpers/chat-turns.js';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -36,6 +37,8 @@ async function apiFixture(t, executor = null) {
     factoryHome: root,
     port: 18140,
   };
+
+  app.chatConfig = config;
 
   await app.register(chatModule, {
     config,
@@ -433,21 +436,14 @@ test('serverRequest/resolved снимает прямой MCP-спрос и за�
 test('висящий спрос называет чат: waiting отдаёт название и задачу из истории', async (t) => {
   const { app, events } = await apiFixture(t);
   // Клиент сохраняет чат до model POST, поэтому к моменту спроса шапка уже на диске.
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const saved = await seedChatFile(app, {
         id: 'c-named',
         title: 'Телеграм-пульт мусор',
         taskId: '4187',
         messages: [],
         createdAt: Date.UTC(2026, 7, 19),
         updatedAt: Date.UTC(2026, 7, 19),
-      },
-      archived: false,
-    },
-  });
+      });
   assert.equal(saved.statusCode, 200);
 
   const pending = app.inject({

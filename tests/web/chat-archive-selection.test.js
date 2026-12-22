@@ -41,35 +41,40 @@ test('выбор архивного чата открывает его на ме
   assert.equal(archived.closedAt, 300, 'метка архивирования не снята');
 });
 
-test('новое сообщение достаёт выбранный чат из архива до запуска агента', async () => {
+test('новое сообщение достаёт выбранный чат из архива до приёма хода', async () => {
   const opened = session('opened');
-  const archived = session('archived', { closedAt: 300, draft: 'Продолжаем' });
+  const archived = session('archived', { closedAt: 300 });
   const chat = await chatStoreFixture({ sessions: [opened], archived: [archived] });
   const archivedInStore = chat.archived[0];
   const calls = [];
-  apiHarness.put = async (url, body) => {
-    calls.push({ method: 'PUT', url, body });
-    return { ok: true };
-  };
+
   apiHarness.post = async (url, body) => {
     calls.push({ method: 'POST', url, body });
-    return { reply: 'Готово', sessionId: 'continued-session' };
+
+    return {
+      accepted: true,
+      turnId: body.turnId,
+      state: 'started'
+    };
   };
+  chat.turnProtocol = 1;
 
   chat.selectChat(archived.id);
   const accepted = await chat.send(archived.id, 'Продолжаем');
+
+  await new Promise((resolve) => setTimeout(resolve, 50));
 
   assert.equal(accepted, true);
   assert.equal(chat.archived.length, 0);
   assert.equal(chat.sessions.at(-1), archivedInStore, 'в активные перенесён исходный объект');
   assert.equal(chat.activeId, archived.id);
-  assert.equal(archived.closedAt, undefined);
-  assert.deepEqual(archived.messages.map((message) => message.role), ['user', 'assistant']);
+  assert.equal(archived.closedAt, undefined, 'возврат из архива снят вместе с PATCH');
+  assert.equal(chat.sessions.at(-1).messages.at(-1).role, 'user');
+  assert.ok(!calls.some((call) => call.method === 'PUT'), 'клиент не пишет историю');
 
-  const save = calls.find((call) => call.method === 'PUT' && call.url === '/api/chat/store/chat');
   const run = calls.find((call) => call.method === 'POST' && call.url === '/api/chat');
-  assert.ok(save, 'продолжаемый чат сохранён перед запуском агента');
-  assert.equal(save.body.archived, false, 'первое сохранение продолжения уже не архивное');
-  assert.ok(run, 'после сохранения запущен новый ход');
-  assert.ok(calls.indexOf(save) < calls.indexOf(run), 'перенос сохранён до model POST');
+
+  assert.ok(run, 'ход принят POST-ом с turnId');
+  assert.match(run.body.turnId, /^t/);
+  chat.$dispose();
 });

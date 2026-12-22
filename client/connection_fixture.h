@@ -112,13 +112,15 @@ class ConnectionFixture final {
      */
     static QByteArray page(const QByteArray &path) {
         if (path == "/api/chat/store/list") {
-            return R"({"listProtocol":2,"historyWindowProtocol":1,"turnProtocol":1,"workdirProtocol":1,
+            return R"({"listProtocol":2,"historyWindowProtocol":1,"serverHistoryProtocol":1,
+                "turnProtocol":1,"workdirProtocol":1,
                 "sessions":[{"id":"release","title":"Подготовка релиза","model":"GPT-5.3",
                 "snippetSource":"Что осталось проверить?"}],"archived":[],"page":{"hasMore":false},
                 "summary":{"active":1}})";
         }
         if (path == "/api/chat/store/chat/release") {
-            return R"({"chat":{"id":"release","title":"Подготовка релиза","model":"GPT-5.3",
+            return R"({"serverHistoryProtocol":1,
+                "chat":{"id":"release","title":"Подготовка релиза","model":"GPT-5.3",
                 "messages":[{"role":"user","text":"Что осталось проверить?"},
                 {"role":"assistant","text":"Осталось проверить запуск на чистой установке."}]},
                 "window":{"offset":0,"end":2,"total":2}})";

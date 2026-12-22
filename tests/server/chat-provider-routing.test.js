@@ -8,6 +8,7 @@ import path from 'node:path';
 import { ChatTurnLocks } from '../../server/src/lib/chat/turnLocks.ts';
 import { ChatSessionBindingStore } from '../../server/src/lib/chat/sessionBindingStore.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
+import { ChatHistoryWriter } from '../../server/src/lib/chat/historyWriter.ts';
 import { withChatImageHint } from '../../server/src/lib/chat/imageHint.ts';
 import {
   KIMI_RETRY_CONTRACT,
@@ -21,6 +22,7 @@ import chatModule from '../../server/src/modules/chat/index.ts';
 import { createClaudeTurnCollector } from '../../server/src/lib/executors/_claudeStream.ts';
 import kimiExecutor from '../../server/src/lib/executors/kimi.ts';
 import qwenExecutor from '../../server/src/lib/executors/qwen.ts';
+import { seedChatFile, waitFor } from './helpers/chat-turns.js';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
@@ -53,6 +55,8 @@ async function apiFixture(t, { executor = null, withArtifacts = false, registry 
     ...(withArtifacts ? { artifactsDir: path.join(root, 'artifacts') } : {}),
   };
 
+  app.chatConfig = config;
+
   await app.register(chatModule, {
     config,
     factoryState: { async readEnv() { return {}; } },
@@ -80,20 +84,14 @@ async function apiFixture(t, { executor = null, withArtifacts = false, registry 
 }
 
 async function saveKimiChat(app, id = 'kimi-chat') {
-  const response = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const response = await seedChatFile(app, {
         id,
         modelRef: { provider: 'kimi', model: 'kimi-test' },
         messages: [],
         createdAt: Date.UTC(2026, 7, 1),
         updatedAt: Date.UTC(2026, 7, 1),
         revision: 0,
-      },
-    },
-  });
+      });
   assert.equal(response.statusCode, 200);
   return response;
 }
@@ -260,20 +258,14 @@ test('нечат-модель каталога не запускает ход и
       ],
     },
   });
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const saved = await seedChatFile(app, {
         id: 'video-chat',
         modelRef: { provider: 'claude', model: 'wan3.0-video' },
         messages: [],
         createdAt: Date.UTC(2026, 10, 1),
         updatedAt: Date.UTC(2026, 10, 1),
         revision: 0,
-      },
-    },
-  });
+      });
 
   assert.equal(saved.statusCode, 200);
 
@@ -354,26 +346,39 @@ test('chat API не принимает client-owned surface и не запуск
     },
     { role: 'assistant', text: 'Прежний ответ' },
   ];
-  const saved = await app.inject({
+
+  await seedChatFile(app, {
+    id: 'route-chat',
+    modelRef: oldRef,
+    sessionId: 'retired-fixture-session',
+    pendingSeed: 'Старая память',
+    contextTokens: 123,
+    messages,
+    createdAt: Date.UTC(2026, 7, 1),
+    updatedAt: Date.UTC(2026, 7, 1),
+  });
+
+  // surface — серверное поле: PUT ленты нет, PATCH view его не принимает.
+  const putGone = await app.inject({
     method: 'PUT',
     url: '/api/chat/store/chat',
-    payload: {
-      chat: {
-        id: 'route-chat',
-        surface: 'embedded',
-        modelRef: oldRef,
-        sessionId: 'retired-fixture-session',
-        pendingSeed: 'Старая память',
-        contextTokens: 123,
-        messages,
-        createdAt: Date.UTC(2026, 7, 1),
-        updatedAt: Date.UTC(2026, 7, 1),
-        revision: 0,
-      },
-    },
+    payload: { chat: {
+      id: 'route-chat',
+      surface: 'embedded',
+      messages,
+      createdAt: 1
+    } },
   });
-  assert.equal(saved.statusCode, 200);
-  assert.equal(saved.json().surface, 'chats');
+
+  assert.equal(putGone.statusCode, 404, 'PUT истории удалён');
+
+  const forged = await app.inject({
+    method: 'PATCH',
+    url: '/api/chat/store/chat/route-chat',
+    payload: { patch: { surface: 'embedded' } },
+  });
+
+  assert.equal(forged.statusCode, 400, 'surface нельзя ни прислать, ни переписать');
 
   const run = await app.inject({
     method: 'POST',
@@ -409,8 +414,8 @@ test('chat API не принимает client-owned surface и не запуск
   assert.equal(reset.statusCode, 200);
   assert.equal(reset.json().reset, true);
 
-  const state = await app.inject({ method: 'GET', url: '/api/chat/store' });
-  const current = state.json().sessions.find((chat) => chat.id === 'route-chat');
+  const state = await app.inject({ method: 'GET', url: '/api/chat/store/chat/route-chat' });
+  const current = state.json().chat;
 
   assert.deepEqual(current.modelRef, oldRef);
   assert.deepEqual(current.messages, messages);
@@ -418,18 +423,14 @@ test('chat API не принимает client-owned surface и не запуск
   assert.equal(current.pendingSeed, '');
   assert.equal(current.contextTokens, 0);
 
+  // Смена модели окна — view-PATCH (контракт §7), ленты он не касается.
   const chosen = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
-        ...current,
-        modelRef: { provider: 'claude', model: 'claude-test' },
-      },
-    },
+    method: 'PATCH',
+    url: '/api/chat/store/chat/route-chat',
+    payload: { patch: { modelRef: { provider: 'claude', model: 'claude-test' } } },
   });
 
-  assert.equal(chosen.statusCode, 200);
+  assert.equal(chosen.statusCode, 200, chosen.body);
 
   const next = await app.inject({
     method: 'POST',
@@ -445,8 +446,8 @@ test('chat API не принимает client-owned surface и не запуск
   assert.equal(runs.length, 1);
   assert.equal(runs[0].sessionId, null);
 
-  const after = await app.inject({ method: 'GET', url: '/api/chat/store' });
-  const history = after.json().sessions.find((chat) => chat.id === 'route-chat').messages;
+  const after = await app.inject({ method: 'GET', url: '/api/chat/store/chat/route-chat' });
+  const history = after.json().chat.messages;
 
   assert.deepEqual(history.slice(0, messages.length), messages);
 });
@@ -478,20 +479,14 @@ test('contextCache идёт живьём в SSE, переживает F5 в acti
     },
   };
   const { app, events } = await apiFixture(t, { executor });
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const saved = await seedChatFile(app, {
         id: 'context-cache-chat',
         modelRef: { provider: 'claude', model: 'claude-test' },
         messages: [],
         createdAt: Date.UTC(2026, 7, 1),
         updatedAt: Date.UTC(2026, 7, 1),
         revision: 0,
-      },
-    },
-  });
+      });
   assert.equal(saved.statusCode, 200);
 
   const running = app.inject({
@@ -541,12 +536,10 @@ test('остановленный ход возвращает весь после
       throw Object.assign(new Error('Остановлен'), { stopped: true, sessionId: 'stopped-session' });
     },
   } });
-  const saved = await app.inject({
-    method: 'PUT', url: '/api/chat/store/chat', payload: { chat: {
+  const saved = await seedChatFile(app, {
       id: 'context-stop', modelRef: { provider: 'claude', model: 'claude-test' },
       messages: [], revision: 0,
-    } },
-  });
+    });
   assert.equal(saved.statusCode, 200);
   const response = await app.inject({
     method: 'POST', url: '/api/chat', payload: {
@@ -567,7 +560,8 @@ test('Kimi forged sessionId отсекается до executor-а, resume бер
     async run() { assert.fail('forged session не должна доходить до run'); },
   } });
   const saved = await saveKimiChat(app);
-  assert.deepEqual(saved.json().modelRef, { provider: 'kimi', model: 'kimi-test' });
+
+  assert.deepEqual(saved.chat.modelRef, { provider: 'kimi', model: 'kimi-test' });
 
   const forged = await app.inject({
     method: 'POST',
@@ -704,20 +698,14 @@ test('пустой запуск объясняется в ленте отмет�
     },
   };
   const { app, events } = await apiFixture(t, { executor });
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const saved = await seedChatFile(app, {
         id: 'empty-start-chat',
         modelRef: { provider: 'claude', model: 'claude-test' },
         messages: [],
         createdAt: Date.UTC(2026, 7, 1),
         updatedAt: Date.UTC(2026, 7, 1),
         revision: 0,
-      },
-    },
-  });
+      });
   assert.equal(saved.statusCode, 200);
 
   const run = await app.inject({
@@ -863,11 +851,7 @@ test('resume после стопа; при проглатывании — инв
   assert.equal(stopped.json().sessionId, 'session-1');
 
   // Клиент сохранил остановленный ход в историю: флаг stopped + лента шагов.
-  const historyPut = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const historyPut = await seedChatFile(app, {
         id: 'brief-chat',
         modelRef: { provider: 'kimi', model: 'kimi-test' },
         createdAt: Date.UTC(2026, 7, 1),
@@ -886,9 +870,7 @@ test('resume после стопа; при проглатывании — инв
             ],
           },
         ],
-      },
-    },
-  });
+      });
   assert.equal(historyPut.statusCode, 200);
 
   // Следующий ход делает resume той же session, но prompt «проглатывается».
@@ -911,11 +893,7 @@ test('resume после стопа; при проглатывании — инв
   assert.equal(binding.sessionId, null, 'проглатывание инвалидирует binding');
 
   // Клиент дописал ошибку проглатывания: assistant-последним остаётся остановленный ход.
-  const errorPut = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const errorPut = await seedChatFile(app, {
         id: 'brief-chat',
         modelRef: { provider: 'kimi', model: 'kimi-test' },
         createdAt: Date.UTC(2026, 7, 1),
@@ -933,9 +911,7 @@ test('resume после стопа; при проглатывании — инв
           { role: 'user', text: 'продолжай' },
           { role: 'error', text: 'Kimi завершил ход без ответа. Сессия сброшена; повтори сообщение явно.' },
         ],
-      },
-    },
-  });
+      });
   assert.equal(errorPut.statusCode, 200);
 
   // Повторное сообщение: session новая → досье передаёт, что успел сделать остановленный ход.
@@ -959,11 +935,7 @@ test('resume после стопа; при проглатывании — инв
     'подсказка следует за исходной просьбой');
 
   // Клиент дописал обычный ответ: досье одноразовое и дальше не подмешивается.
-  const followupPut = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const followupPut = await seedChatFile(app, {
         id: 'brief-chat',
         modelRef: { provider: 'kimi', model: 'kimi-test' },
         createdAt: Date.UTC(2026, 7, 1),
@@ -978,9 +950,7 @@ test('resume после стопа; при проглатывании — инв
           { role: 'user', text: 'продолжай' },
           { role: 'assistant', text: 'готово' },
         ],
-      },
-    },
-  });
+      });
   assert.equal(followupPut.statusCode, 200);
 
   const fourth = await app.inject({
@@ -1059,18 +1029,14 @@ test('R1: ошибка Claude после message_start сохраняет зам
       throw new Error('fixture-before-context');
     },
   } });
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
+  const saved = await seedChatFile(app, {
       id: 'context-before-measurement',
       modelRef: { provider: 'claude', model: 'claude-test' },
       sessionId: 'previous-context-session',
       messages: [],
       revision: 0,
       ...previous,
-    } },
-  });
+    });
 
   assert.equal(saved.statusCode, 200);
 
@@ -1083,8 +1049,10 @@ test('R1: ошибка Claude после message_start сохраняет зам
       message: 'Проверь',
     },
   });
-  const state = await app.inject({ method: 'GET', url: '/api/chat/store' });
-  const current = state.json().sessions.find((chat) => chat.id === 'context-before-measurement');
+  const state = await app.inject({
+    method: 'GET', url: '/api/chat/store/chat/context-before-measurement',
+  });
+  const current = state.json().chat;
 
   assert.equal(response.statusCode, 500);
   assert.equal(response.json().message, 'fixture-before-context');
@@ -1096,12 +1064,27 @@ test('R1: ошибка Claude после message_start сохраняет зам
 
 for (const accepted of [false, true]) {
   test(`R6: отказ записи контекста сохраняет исходную ошибку, accepted=${accepted}`, async (t) => {
-    const { app } = await apiFixture(t, { executor: {
+    const { app, events } = await apiFixture(t, { executor: {
       id: 'claude',
+      /**
+       * Замер успевает попасть в память до ошибки исполнителя.
+       * Отказ сохранения контекста не должен подменять ошибку самого хода.
+       */
       async run(options) {
         options.onProgress(8, { contextTokens: 3300, contextMetric: 'active-input-v1' });
-        t.mock.method(ChatHistoryStore.prototype, 'patchExecution', async () => {
-          throw new Error('fixture-history-unavailable');
+        // Отказывает только запись замера из catch. Итог и журнал остаются настоящими.
+        const mutate = ChatHistoryWriter.prototype.mutateChat;
+
+        t.mock.method(ChatHistoryWriter.prototype, 'mutateChat', function (id, update) {
+          return mutate.call(this, id, (record, exists) => {
+            const patch = update(record, exists);
+
+            if (patch?.contextTokens === 3300) {
+              throw new Error('fixture-history-unavailable');
+            }
+
+            return patch;
+          });
         });
 
         throw Object.assign(new Error('fixture-original-turn-error'), { code: 'fixture_turn_failed' });
@@ -1109,16 +1092,12 @@ for (const accepted of [false, true]) {
     } });
     const warnings = t.mock.method(app.log, 'warn');
 
-    await app.inject({
-      method: 'PUT',
-      url: '/api/chat/store/chat',
-      payload: { chat: {
+    await seedChatFile(app, {
         id: 'context-write-error',
         modelRef: { provider: 'claude', model: 'claude-test' },
         messages: [],
         revision: 0,
-      } },
-    });
+      });
 
     const response = await app.inject({
       method: 'POST',
@@ -1134,20 +1113,18 @@ for (const accepted of [false, true]) {
     if (accepted) {
       assert.equal(response.statusCode, 202);
 
-      let pending;
+      await waitFor(() => events.some((event) => event.event === 'chat-done'
+        && event.data.turnId === 'turn-history-failure-0001'), { what: 'конец отказавшего хода' });
 
-      for (let attempt = 0; attempt < 100 && !pending; attempt += 1) {
-        const result = await app.inject({ method: 'GET', url: '/api/chat/pending' });
+      const stored = (await app.inject({
+        method: 'GET', url: '/api/chat/store/chat/context-write-error',
+      })).json().chat;
+      const final = (stored?.messages || []).find((item) => (
+        item.turnId === 'turn-history-failure-0001' && item.role !== 'user'
+      ));
 
-        pending = result.json().pending.find((item) => item.turnId === 'turn-history-failure-0001');
-
-        if (!pending) {
-          await new Promise((resolve) => setTimeout(resolve, 10));
-        }
-      }
-
-      assert.equal(pending?.role, 'error');
-      assert.equal(pending?.reply, 'fixture-original-turn-error');
+      assert.equal(final?.role, 'error');
+      assert.equal(final.text, 'fixture-original-turn-error');
     } else {
       assert.equal(response.statusCode, 500);
       assert.equal(response.json().message, 'fixture-original-turn-error');
@@ -1162,25 +1139,42 @@ test('R6: ошибка без контекстного замера не пиш�
   let writes = 0;
   const { app } = await apiFixture(t, { executor: {
     id: 'claude',
+    /**
+     * Считаем попытки записи контекста через оба метода писателя.
+     * Остальные правки, включая сохранение финала, проходят как обычно.
+     */
     async run() {
-      t.mock.method(ChatHistoryStore.prototype, 'patchExecution', async () => {
-        writes += 1;
+      const { mutateChat, patchMeta } = ChatHistoryWriter.prototype;
+
+      t.mock.method(ChatHistoryWriter.prototype, 'mutateChat', function (id, update) {
+        return mutateChat.call(this, id, (record, exists) => {
+          const patch = update(record, exists);
+
+          if (patch?.executionRunId) {
+            writes += 1;
+          }
+
+          return patch;
+        });
+      });
+      t.mock.method(ChatHistoryWriter.prototype, 'patchMeta', function (id, patch) {
+        if (patch.context !== undefined) {
+          writes += 1;
+        }
+
+        return patchMeta.call(this, id, patch);
       });
 
       throw new Error('fixture-no-context');
     },
   } });
 
-  await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
+  await seedChatFile(app, {
       id: 'empty-context-error',
       modelRef: { provider: 'claude', model: 'claude-test' },
       messages: [],
       revision: 0,
-    } },
-  });
+    });
 
   const response = await app.inject({
     method: 'POST',
@@ -1206,16 +1200,12 @@ test('ошибка хода сохраняет последний контекс
       throw new Error('fixture-turn-error');
     },
   } });
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
+  const saved = await seedChatFile(app, {
       id: 'context-error',
       modelRef: { provider: 'claude', model: 'claude-test' },
       messages: [],
       revision: 0,
-    } },
-  });
+    });
 
   assert.equal(saved.statusCode, 200);
 
@@ -1232,8 +1222,8 @@ test('ошибка хода сохраняет последний контекс
   assert.equal(response.statusCode, 500);
   assert.equal(response.json().contextTokens, 3300);
 
-  const state = await app.inject({ method: 'GET', url: '/api/chat/store' });
-  const current = state.json().sessions.find((chat) => chat.id === 'context-error');
+  const state = await app.inject({ method: 'GET', url: '/api/chat/store/chat/context-error' });
+  const current = state.json().chat;
 
   assert.equal(current.contextTokens, 3300);
   assert.equal(response.json().message, 'fixture-turn-error');
@@ -1249,22 +1239,33 @@ test('ошибка хода сохраняет последний контекс
     },
   });
 
-  assert.equal(accepted.statusCode, 202);
+  assert.equal(accepted.statusCode, 202, accepted.body);
 
-  let pending;
+  let final;
 
-  for (let attempt = 0; attempt < 100 && !pending; attempt += 1) {
-    const result = await app.inject({ method: 'GET', url: '/api/chat/pending' });
+  // Финал-ошибка — в ленте чата: сервер пишет её до ack journal done.
+  for (let attempt = 0; attempt < 100 && !final; attempt += 1) {
+    const stored = (await app.inject({
+      method: 'GET', url: '/api/chat/store/chat/context-error',
+    })).json().chat;
 
-    pending = result.json().pending.find((item) => item.turnId === 'turn-context-error-0001');
+    final = (stored?.messages || []).find((item) => (
+      item.turnId === 'turn-context-error-0001' && item.role !== 'user'
+    ));
 
-    if (!pending) {
+    if (!final) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
   }
 
-  assert.equal(pending?.role, 'error');
-  assert.equal(pending?.contextTokens, 3300);
+  assert.equal(final?.role, 'error');
+
+  // Замер контекста error-хода уезжает в серверные метаданные записи.
+  const after = (await app.inject({
+    method: 'GET', url: '/api/chat/store/chat/context-error',
+  })).json().chat;
+
+  assert.equal(after.contextTokens, 3300);
 });
 
 
@@ -1298,16 +1299,12 @@ for (const stopped of [false, true]) {
         };
       },
     } });
-    const saved = await app.inject({
-      method: 'PUT',
-      url: '/api/chat/store/chat',
-      payload: { chat: {
+    const saved = await seedChatFile(app, {
         id: 'usage-roundtrip',
         modelRef: { provider: 'claude', model: 'claude-test' },
         messages: [],
         revision: 0,
-      } },
-    });
+      });
 
     assert.equal(saved.statusCode, 200);
 
@@ -1320,8 +1317,8 @@ for (const stopped of [false, true]) {
         message: 'Сверь метрики',
       },
     });
-    const state = await app.inject({ method: 'GET', url: '/api/chat/store' });
-    const current = state.json().sessions.find((chat) => chat.id === 'usage-roundtrip');
+    const state = await app.inject({ method: 'GET', url: '/api/chat/store/chat/usage-roundtrip' });
+    const current = state.json().chat;
 
     assert.equal(response.statusCode, 200);
 

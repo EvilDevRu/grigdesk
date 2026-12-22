@@ -169,7 +169,6 @@
         "revealRequest": "",
         "pending": {},
         "saveError": null,
-        "snapshotRecovery": {},
         "compactWindow": 0,
         "speech": {
           "engine": "browser",
@@ -216,7 +215,6 @@
         },
         "turnProtocol": 0,
         "workdirProtocol": 0,
-        "historyStepReuseProtocol": 0,
         "deliveries": {},
         "inTurnProtocol": 0,
         "inTurnRuns": {},

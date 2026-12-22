@@ -42,9 +42,9 @@ async function finishWithOutputLimit(app, events, control, chatKey, turnId) {
   await waitFor(() => events.some((entry) => entry.event === 'chat-done'
     && entry.data.turnId === turnId), { what: 'конец хода со сбоем' });
 
-  const pending = (await app.inject('/api/chat/pending')).json().pending;
+  const { chat } = (await app.inject('/api/chat/store/chat/' + chatKey + '?window=1')).json();
 
-  return pending.find((entry) => entry.turnId === turnId);
+  return chat.messages.find((entry) => entry.turnId === turnId && entry.role === 'error');
 }
 
 test('сбой хода пишет причину один раз и только при включённой диагностике', async (t) => {
@@ -64,7 +64,7 @@ test('сбой хода пишет причину один раз и тольк�
   );
 
   assert.equal(withDiagnostics.role, 'error');
-  assert.match(withDiagnostics.reply, /лимита токенов вывода/u);
+  assert.match(withDiagnostics.text, /лимита токенов вывода/u);
   assert.equal(withDiagnostics.interruptedBy, 'delivery_failure');
 
   diagnostics = false;
@@ -118,8 +118,8 @@ test('ошибка запуска исполнителя отдаёт свой �
   await waitFor(() => events.some((entry) => entry.event === 'chat-done'
     && entry.data.turnId === turnId), { what: 'конец упавшего хода' });
 
-  const pending = (await app.inject('/api/chat/pending')).json().pending;
-  const crashed = pending.find((entry) => entry.turnId === turnId);
+  const { chat } = (await app.inject('/api/chat/store/chat/crash-log-chat?window=1')).json();
+  const crashed = chat.messages.find((entry) => entry.turnId === turnId && entry.role === 'error');
   const failures = logged.filter((entry) => entry.event === 'chat.turn.failure');
   const ends = logged.filter((entry) => entry.event === 'chat.turn.end');
 

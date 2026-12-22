@@ -30,14 +30,14 @@ codex и qwen Host, второе — у claude (проверено замеро�
 и у qwen Host (native cron/loop и background_notification через `_qwencode/start_turn`).
 
 **Непрошеный ход некому вернуть ответом на HTTP-запрос**, поэтому его итог уезжает через
-`chats/pending` + SSE `chat-orphan`. У каждого фонового цикла собственный `runId`; события
-`chat-turn-start`, `chat-step`, `chat-progress`, `chat-orphan` и `chat-done` несут
+серверной ленты + SSE `chat-store`. У каждого фонового цикла собственный `runId`; события
+`chat-turn-start`, `chat-step`, `chat-progress`, `assistant-block` и `chat-done` несут
 `source: 'background'` и этот id. Снимок модели, исполнителя и папок берётся из параметров
 живого процесса. `/api/chat/active` возвращает фон вместе с шагами и последними метриками,
 поэтому окно восстанавливает запуск после перезагрузки.
 
 Сообщение человека во время фона ждёт обычной очереди до окончания работы и публикации
-фонового результата. Ответы не меняются местами: pending хранит `runId`, `source` и
+фонового результата. Ответы не меняются местами: лента хранит `runId`, `source` и
 `unsolicited: true`, а `_collectPending()` добавляет фон в переписку без реплики человека.
 Подробности — [жизненный цикл фона](background-run-lifecycle.md).
 

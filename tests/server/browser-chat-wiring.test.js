@@ -9,6 +9,7 @@ import chatModule from '../../server/src/modules/chat/index.ts';
 import { createBrowserAccess } from '../../server/src/lib/browser/browserAccess.ts';
 import { createBrowserOwners } from '../../server/src/lib/browser/browserOwners.ts';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
+import { seedChatFile } from './helpers/chat-turns.js';
 import { BROWSER_USAGE_GUIDANCE } from '../../shared/browser/browserTool.ts';
 import { real, serverBrowserFixture, serverBrowserSite } from './helpers/browserServer.mts';
 
@@ -104,6 +105,8 @@ async function fixture(t, provider = 'claude', help = undefined, service = null)
     port: 18140,
   };
 
+  app.chatConfig = config;
+
   await app.register(chatModule, {
     help,
     config,
@@ -184,17 +187,13 @@ async function fixture(t, provider = 'claude', help = undefined, service = null)
 
     const record = ensured.json().chat;
     const model = `${provider}-fixture`;
-    const saved = await app.inject({
-      method: 'PUT',
-      url: '/api/chat/store/chat',
-      payload: {
-      chat: {
-        ...record,
-        model,
-        modelRef: { provider, model },
-        updatedAt: Number(record.updatedAt || 0) + 1
-      },
-    }
+
+    // Модель companion-чата сеется прямым файлом: PUT ленты удалён (контракт §7).
+    const saved = await seedChatFile(app, {
+      ...record,
+      model,
+      modelRef: { provider, model },
+      updatedAt: Number(record.updatedAt || 0) + 1,
     });
 
     assert.equal(saved.statusCode, 200, saved.body);

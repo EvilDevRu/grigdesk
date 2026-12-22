@@ -1,5 +1,3 @@
-import { toRaw } from 'vue';
-
 export interface ChatHistorySnapshot {
   id?: string;
   revision?: number;
@@ -28,32 +26,4 @@ function copyMetadata(value: unknown): unknown {
  */
 export function ownHistorySteps(value: unknown): unknown[] {
   return Array.isArray(value) ? value.map(copyMetadata) : [];
-}
-
-/**
- * Логический снимок запроса отделяет все изменяемые метаданные до первого await.
- * Исторические steps неизменяемы и разделяют raw-ссылки без обхода их элементов.
- */
-export function captureChatHistorySnapshot(chat: ChatHistorySnapshot): ChatHistorySnapshot {
-  const snapshot: ChatHistorySnapshot = {};
-
-  for (const [field, metadata] of Object.entries(chat)) {
-    if (field !== 'messages' || !Array.isArray(chat.messages)) {
-      snapshot[field] = copyMetadata(metadata);
-
-      continue;
-    }
-
-    snapshot.messages = chat.messages.map((message) => {
-      const result: Record<string, unknown> = {};
-
-      for (const [key, value] of Object.entries(message)) {
-        result[key] = key === 'steps' && Array.isArray(value) ? toRaw(value) : copyMetadata(value);
-      }
-
-      return result;
-    });
-  }
-
-  return snapshot;
 }

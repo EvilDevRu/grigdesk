@@ -45,8 +45,8 @@ async function runWithDraft(t, finish) {
   await waitFor(() => events.some((entry) => entry.event === 'chat-done'), { what: 'конец хода' });
 
   return events
-    .filter((entry) => entry.event === 'chat-assistant-message')
-    .map((entry) => entry.data.block)
+    .filter((entry) => entry.event === 'assistant-block')
+    .map((entry) => entry.data)
     .filter((block) => block.assistantMessageId === 'assistant-fixture-d001');
 }
 
@@ -102,16 +102,21 @@ test('поздний колбэк исполнителя после конца �
   });
 
   const late = events.slice(doneAt)
-    .filter((entry) => entry.event === 'chat-assistant-message')
-    .map((entry) => entry.data.block);
-  const dir = path.join(root, 'chats', 'in-turn-assistant', done.data.runId);
-  const draft = JSON.parse(await fs.readFile(path.join(dir, 'assistant-fixture-d002.json'), 'utf8'));
+    .filter((entry) => entry.event === 'assistant-block')
+    .map((entry) => entry.data);
 
   assert.deepEqual(late.filter((block) => block.complete === false && !block.abandoned), [],
     'после конца хода окно не получает открытых блоков');
+
+  // Дurable-часть — лента чата: закрытый концом хода черновик лежит брошенным,
+  // поздняя дельта не завела ни события, ни записи.
+  const response = await app.inject({ method: 'GET', url: '/api/chat/store/chat/chat-fixture' });
+  const messages = response.json().chat.messages;
+  const draft = messages.find((m) => m.assistantMessageId === 'assistant-fixture-d002');
+
   assert.equal(draft.abandoned, true, 'черновик хода брошен концом хода');
-  await assert.rejects(fs.access(path.join(dir, 'assistant-fixture-late1.json')),
-    { code: 'ENOENT' }, 'поздняя дельта не заводит блок на диске');
+  assert.equal(messages.some((m) => m.assistantMessageId === 'assistant-fixture-late1'), false,
+    'поздняя дельта не заводит блок в ленте');
 });
 
 test('после падения сервера открытый блок прошлого процесса брошен на старте', async (t) => {
@@ -137,17 +142,25 @@ test('после падения сервера открытый блок про�
     complete: false,
   });
 
-  const { runId } = crashed.events.find((entry) => entry.event === 'chat-assistant-message').data;
-  const file = path.join(crashed.root, 'chats', 'in-turn-assistant', runId,
-    'assistant-fixture-d004.json');
+  // Падение: незакрытый блок жил только в памяти публикаций — на диске его нет.
+  // Новый процесс поднимается на том же root и сверяет журнал ходов: незавершённый
+  // получает в ленту ошибку с меткой перезапуска, фантомного блока не появляется.
+  const revived = await chatAppFixture(t, {
+    executor: controlledExecutor().executor, root: crashed.root,
+  });
 
-  // Падение: ход не закончился, блок на диске открыт. Новый процесс поднимается на том же root.
-  await chatAppFixture(t, { executor: controlledExecutor().executor, root: crashed.root });
+  const response = await revived.app.inject({
+    method: 'GET', url: '/api/chat/store/chat/chat-fixture',
+  });
+  const messages = response.json().chat.messages;
 
-  const block = JSON.parse(await fs.readFile(file, 'utf8'));
+  assert.equal(messages.some((m) => m.assistantMessageId === 'assistant-fixture-d004'
+    && m.complete === true), false, 'брошенный блок не объявился полным');
 
-  assert.equal(block.abandoned, true, 'запуск прошлого процесса мёртв — блок брошен');
-  assert.equal(block.complete, false, 'брошенный блок не объявляется полным');
+  const failure = messages.find((m) => m.turnId === 'turn-fixture-d004' && m.role === 'error');
+
+  assert.ok(failure, 'ход прерван перезапуском и это записано');
+  assert.equal(failure.interruptedBy, 'server_shutdown');
 });
 
 test('сторож: «Стоп» посреди реплики закрывает её черновик как оборванный', async (t) => {
@@ -183,8 +196,8 @@ test('сторож: «Стоп» посреди реплики закрывае�
   await waitFor(() => events.some((entry) => entry.event === 'chat-done'), { what: 'конец хода' });
 
   const blocks = events
-    .filter((entry) => entry.event === 'chat-assistant-message')
-    .map((entry) => entry.data.block)
+    .filter((entry) => entry.event === 'assistant-block')
+    .map((entry) => entry.data)
     .filter((block) => block.assistantMessageId === 'assistant-fixture-d003');
 
   assert.equal(blocks.at(-1).abandoned, true);

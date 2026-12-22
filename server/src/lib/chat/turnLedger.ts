@@ -11,14 +11,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import type { ResolvedWorkdir } from './workdir.ts';
-import { writeDurableFile } from '../durableFile.ts';
 import type { ChatModeSelection } from '../../../../shared/chat/chatPermissionModes.ts';
-
-export type MobileTurnOwner = {
-  deviceId: string;
-  clientId: string;
-  contentHash: string;
-};
 
 export type TurnState = 'queued' | 'running' | 'done';
 
@@ -33,16 +26,14 @@ export interface TurnEntry {
   outcome?: string;
   // Вопрос человека: итог после падения сервера обязан нести его, как обычный pending.
   userText?: string;
+  historyClearId?: string;
+  mobileHistoryEpoch?: number;
   userSentAt?: number;
   hadAttachments?: boolean;
   workspace?: ResolvedWorkdir;
   permissionMode?: string;
   modeSelection?: ChatModeSelection;
-  // Серверная метка сохранённых ходов; обычное тело HTTP-запроса её не назначает.
-  mobileOwner?: MobileTurnOwner;
   runId?: string;
-  mobileHistoryEpoch?: number;
-  historySuppressed?: boolean;
 }
 
 export const TURN_ID_RE = /^[A-Za-z0-9_-]{8,80}$/;
@@ -103,8 +94,8 @@ export class ChatTurnLedger {
    * Читает журнал один раз за процесс. Возвращает ходы, которые прошлый процесс
    * принял, но не довёл до итога: вызывающий обязан выдать по ним ошибку окну.
    */
-  load(): Promise<TurnEntry[]> {
-    this.loading ||= this.readAll();
+  load(reserved = new Set<string>()): Promise<TurnEntry[]> {
+    this.loading ||= this.readAll(reserved);
 
     return this.loading;
   }
@@ -113,14 +104,6 @@ export class ChatTurnLedger {
     return this.entries.get(turnId) || null;
   }
 
-  /**
-   * Принятые мобильные ходы нужны сверке истории после падения и перед чтением.
-   * Возвращает копии метаданных, не создавая вторую очередь исполнения.
-   */
-  mobileTurns(chatKey?: string): TurnEntry[] {
-    return [...this.entries.values()].filter((entry) => entry.mobileOwner
-      && (!chatKey || entry.chatKey === chatKey)).map((entry) => ({ ...entry }));
-  }
 
   /** Принятые, но ещё не начатые ходы в порядке приёма; по чату или все. */
   queued(chatKey = ''): TurnEntry[] {
@@ -130,23 +113,26 @@ export class ChatTurnLedger {
   }
 
   /**
-   * Новая запись. В память попадает сразу: повтор, пришедший до конца записи на диск,
-   * уже видит ход принятым.
+   * Файл журнала резервирует ход до записи вопроса. Публикуем запись для
+   * /turns, остановки и повторов после обеих записей. При отказе ленты снимаем
+   * резерв, чтобы клиент мог снова послать тот же turnId.
    */
-  async put(entry: TurnEntry): Promise<TurnEntry> {
+  async put(entry: TurnEntry, appendUser?: () => Promise<unknown>): Promise<TurnEntry> {
     const stored = { ...entry };
 
-    this.entries.set(stored.turnId, stored);
+    await this.chain(stored.turnId, async () => {
+      await this.writeEntry(stored);
 
-    try {
-      await this.persist(stored.turnId);
-    } catch (error) {
-      if (this.entries.get(stored.turnId) === stored) {
-        this.entries.delete(stored.turnId);
+      try {
+        await appendUser?.();
+      } catch (error) {
+        await fs.rm(this.fileOf(stored.turnId), { force: true });
+
+        throw error;
       }
 
-      throw error;
-    }
+      this.entries.set(stored.turnId, stored);
+    });
 
     this.putsSincePrune += 1;
 
@@ -209,18 +195,20 @@ export class ChatTurnLedger {
         return;
       }
 
-      const file = this.fileOf(turnId);
-
-      if (entry.mobileOwner) {
-        await writeDurableFile(file, JSON.stringify(entry));
-
-        return;
-      }
-
-      await fs.mkdir(this.dir, { recursive: true });
-      await fs.writeFile(`${file}.tmp`, JSON.stringify(entry));
-      await fs.rename(`${file}.tmp`, file);
+      await this.writeEntry(entry);
     });
+  }
+
+  /**
+   * И резерв, и последующие состояния пишем атомарно под очередью turnId.
+   * После сбоя процесса читается только целый файл, временный пропускается.
+   */
+  private async writeEntry(entry: TurnEntry): Promise<void> {
+    const file = this.fileOf(entry.turnId);
+
+    await fs.mkdir(this.dir, { recursive: true });
+    await fs.writeFile(`${file}.tmp`, JSON.stringify(entry));
+    await fs.rename(`${file}.tmp`, file);
   }
 
   /**
@@ -246,7 +234,7 @@ export class ChatTurnLedger {
    * Полное чтение каталога при первом обращении. Просроченные законченные ходы
    * удаляются сразу, незаконченные возвращаются вызывающему как наследство падения.
    */
-  private async readAll(): Promise<TurnEntry[]> {
+  private async readAll(reserved: ReadonlySet<string>): Promise<TurnEntry[]> {
     let files: string[] = [];
 
     try {
@@ -272,10 +260,13 @@ export class ChatTurnLedger {
         continue;
       }
 
-      if (!isTurnEntry(entry)) {
+      if (!isTurnEntry(entry) || file !== entry.turnId + '.json') {
         continue;
       }
-      if (entry.state === 'done' && (entry.finishedAt || entry.acceptedAt) < cutoff) {
+      // Готовый ответ может пережить неделю простоя. Не теряем его владельца
+      // перед проверкой старых журналов при первом запуске после обновления.
+      if (entry.state === 'done' && (entry.finishedAt || entry.acceptedAt) < cutoff
+        && !reserved.has(entry.turnId)) {
         await fs.rm(full, { force: true }).catch(() => {});
         continue;
       }

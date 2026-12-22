@@ -1,77 +1,42 @@
-// Изменение чата должно разъезжаться по окнам вместе со свежей шапкой: получателю
-// не нужен отдельный GET head, чтобы поправить строку списка или метку. Проверяем
-// оба пути записи шапки — полный PUT старого клиента и точечный PATCH метаданных.
+// Изменение ленты должно разъезжаться по окнам вместе со свежей шапкой: получателю
+// не нужен отдельный GET head, чтобы поправить строку списка или метку непрочитанного.
+// Пишет только серверный автор (ChatHistoryWriter), поэтому проверяем его пути:
+// точечный PATCH view-состояния, принятый ход и отмену задержанной рассылки.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { promises as fs } from 'node:fs';
-import { createRequire } from 'node:module';
-import os from 'node:os';
-import path from 'node:path';
 
-import chatModule from '../../server/src/modules/chat/index.ts';
+import { chatAppFixture, controlledExecutor, turnBody, waitFor } from './helpers/chat-turns.js';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 
-const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
-const Fastify = requireFromServer('fastify');
+const TEST_MODEL_REF = { provider: 'test-provider', model: 'test-model' };
+
+const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 /**
- * Поднимает изолированный HTTP-модуль и освобождает его таймеры перед файлами.
- * События записываются в момент рассылки, чтобы проверить порядок относительно ACK.
+ * Создаёт пустую карточку и дожидается её рассылки. Следующее действие теста
+ * должно наблюдать события только после завершения начальной публикации.
  */
-async function chatModuleApp(t, events) {
-  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-broadcast-'));
-  const app = Fastify({ logger: false });
+async function seedChat(app, events, id, extra = {}) {
+  const response = await app.inject({
+    method: 'PATCH',
+    url: `/api/chat/store/chat/${id}`,
+    payload: { patch: { modelRef: { ...TEST_MODEL_REF }, ...extra } },
+  });
 
-  t.after(async () => {
-    await app.close();
-    await fs.rm(root, { recursive: true, force: true });
-  });
-  app.decorate('sse', {
-    broadcast(event, data) {
-      events.push({ event, data });
-    },
-  });
-  await app.register(chatModule, {
-    config: {
-      chatsDir: path.join(root, 'chats'),
-      chatStoreLegacyPath: path.join(root, 'legacy.json'),
-      chatBindingsDir: path.join(root, 'bindings'),
-      rootDir: root,
-      factoryHome: root,
-      port: 18140,
-    },
-  });
-  await app.ready();
-
-  return app;
+  assert.equal(response.statusCode, 200, response.body);
+  await waitFor(() => events.some((entry) => entry.event === 'chat-store' && entry.data.id === id));
 }
 
-test('BROADCAST-HEAD: PUT и PATCH шлют chat-store со свежей шапкой', async (t) => {
-  const events = [];
-  const app = await chatModuleApp(t, events);
-  const chat = {
-    id: 'chat-b1',
-    title: 'Речь',
-    messages: [{ role: 'user', text: 'Вопрос' }],
-    createdAt: 1,
-    updatedAt: 2,
-  };
+test('BROADCAST-HEAD: PATCH шлёт chat-store со свежей шапкой, PUT истории больше нет', async (t) => {
+  const { app, events } = await chatAppFixture(t);
 
-  const put = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat },
-  });
+  await seedChat(app, events, 'chat-b1', { title: 'Речь', unread: true });
 
-  assert.equal(put.statusCode, 200, put.body);
+  const created = events.filter((entry) => entry.event === 'chat-store');
 
-  const stored = events.filter((entry) => entry.event === 'chat-store');
-
-  assert.equal(stored.length, 1, 'запись нового чата рассылается один раз');
-  assert.equal(stored[0].data.id, 'chat-b1');
-  assert.equal(stored[0].data.head?.id, 'chat-b1', 'событие несёт шапку изменённого чата');
-  assert.equal(stored[0].data.head?.title, 'Речь');
-
+  assert.equal(created.length, 1, 'создание рассылается один раз');
+  assert.equal(created[0].data.id, 'chat-b1');
+  assert.equal(created[0].data.head?.title, 'Речь', 'событие несёт шапку изменённого чата');
   events.length = 0;
 
   const patch = await app.inject({
@@ -81,120 +46,130 @@ test('BROADCAST-HEAD: PUT и PATCH шлют chat-store со свежей шап�
   });
 
   assert.equal(patch.statusCode, 200, patch.body);
+  await waitFor(() => events.some((entry) => entry.event === 'chat-store'));
 
-  const patched = events.find((entry) => entry.event === 'chat-store');
+  const changed = events.filter((entry) => entry.event === 'chat-store');
 
-  assert.ok(patched, 'PATCH шапки рассылает событие');
-  assert.equal(patched.data.origin, 'win-1');
-  assert.equal(patched.data.head?.title, 'Новое имя', 'шапка в событии уже содержит правку');
+  assert.equal(changed.length, 1, 'одна запись — одна рассылка');
+  assert.equal(changed[0].data.head?.title, 'Новое имя', 'шапка в событии уже содержит правку');
+  assert.equal(changed[0].data.version, changed[0].data.head?.version, 'версия события — версия ленты');
+
+  const put = await app.inject({
+    method: 'PUT',
+    url: '/api/chat/store/chat',
+    payload: { chat: {
+      id: 'chat-b1',
+      title: 'прошлое',
+      messages: [],
+      createdAt: 1
+    } },
+  });
+
+  assert.equal(put.statusCode, 404, 'PUT истории удалён вместе с клиентским автором');
 });
 
 test('BROADCAST-POINT: запись и рассылка не зависят от обхода общего каталога', async (t) => {
-  const events = [];
-  const app = await chatModuleApp(t, events);
+  const { app, events } = await chatAppFixture(t);
 
+  await seedChat(app, events, 'point-broadcast', { title: 'Адресная запись', unread: true });
+  events.length = 0;
   await app.inject('/api/chat/store/list');
   t.mock.method(ChatHistoryStore.prototype, 'webHeads', async () => {
     throw new Error('Общий каталог занят');
   });
 
   const response = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
-      id: 'point-broadcast',
-      title: 'Адресная запись',
-      messages: [],
-      createdAt: 1,
-    } },
+    method: 'PATCH',
+    url: '/api/chat/store/chat/point-broadcast',
+    payload: { patch: { unread: false } },
   });
-  const event = events.find((entry) => entry.event === 'chat-store');
 
   assert.equal(response.statusCode, 200);
+  await waitFor(() => events.some((entry) => entry.event === 'chat-store'));
+
+  const event = events.find((entry) => entry.event === 'chat-store');
+
   assert.equal(event?.data.head?.title, 'Адресная запись');
+  assert.equal(event?.data.head?.unread, false);
 });
 
-for (const [firstOrigin, secondOrigin, expectedOrigin] of [
-  ['window-a', 'window-b', ''],
-  ['window-a', 'window-a', 'window-a'],
-  ['', 'window-b', ''],
-]) {
-  test(`BROADCAST-ORIGIN: объединение ${firstOrigin || 'server'} → ${secondOrigin}`, async (t) => {
-    const gate = Promise.withResolvers();
-    const entered = Promise.withResolvers();
-    const events = [];
+test('BROADCAST-THROTTLE: быстрый повтор отменяет задержанную первую шапку', async (t) => {
+  const gate = Promise.withResolvers();
+  const { app, events } = await chatAppFixture(t);
 
-    t.after(() => gate.resolve());
+  t.after(() => gate.resolve());
+  await seedChat(app, events, 'broadcast-throttle', { title: 'Прежнее название', unread: true });
+  events.length = 0;
 
-    const app = await chatModuleApp(t, events);
-    const id = 'broadcast-origin';
+  const catalogHead = ChatHistoryStore.prototype.catalogHead;
+  let held = 0;
 
-    await app.inject({
-      method: 'PUT',
-      url: '/api/chat/store/chat',
-      payload: { chat: {
-        id,
-        title: 'Прежнее название',
-        unread: true,
-        messages: [],
-        createdAt: 1,
-      } },
-    });
-    events.length = 0;
+  // Первую версию читают и SSE, и ответ PATCH. Держим обе шапки, чтобы проверка
+  // ждала именно задержанной рассылки независимо от порядка файловых чтений.
+  t.mock.method(ChatHistoryStore.prototype, 'catalogHead', async function (head) {
+    if (head?.id === 'broadcast-throttle' && head.title === 'Название из первого окна' && head.unread) {
+      held += 1;
+      await gate.promise;
+    }
 
-    const readEntry = ChatHistoryStore.prototype.readEntry;
-    const patchExecution = ChatHistoryStore.prototype.patchExecution;
-    let written = false;
-    let held = false;
-
-    t.mock.method(ChatHistoryStore.prototype, 'patchExecution', async function (...args) {
-      const saved = await patchExecution.apply(this, args);
-
-      written = true;
-
-      return saved;
-    });
-    t.mock.method(ChatHistoryStore.prototype, 'readEntry', async function (chatId) {
-      const hold = written && !held && chatId === id;
-
-      if (hold) {
-        held = true;
-      }
-
-      const entry = await readEntry.call(this, chatId);
-
-      if (hold) {
-        entered.resolve();
-        await gate.promise;
-      }
-
-      return entry;
-    });
-
-    const first = app.inject({
-      method: 'PATCH',
-      url: `/api/chat/store/chat/${id}`,
-      payload: { patch: { title: 'Название из первого окна' }, origin: firstOrigin },
-    });
-
-    await entered.promise;
-
-    const second = await app.inject({
-      method: 'PATCH',
-      url: `/api/chat/store/chat/${id}`,
-      payload: { patch: { unread: false }, origin: secondOrigin },
-    });
-
-    gate.resolve();
-    assert.equal((await first).statusCode, 200);
-    assert.equal(second.statusCode, 200);
-
-    const changed = events.filter((entry) => entry.event === 'chat-store');
-
-    assert.equal(changed.length, 1, 'поздняя первая шапка отменена');
-    assert.equal(changed[0].data.head.title, 'Название из первого окна');
-    assert.equal(changed[0].data.head.unread, false);
-    assert.equal(changed[0].data.origin, expectedOrigin,
-      'чужую правку нельзя спрятать под origin последнего писателя');
+    return catalogHead.call(this, head);
   });
-}
+
+  const first = app.inject({
+    method: 'PATCH',
+    url: '/api/chat/store/chat/broadcast-throttle',
+    payload: { patch: { title: 'Название из первого окна' } },
+  });
+
+  await waitFor(() => held === 2, { what: 'шапки первого PATCH и его рассылки' });
+
+  const second = await app.inject({
+    method: 'PATCH',
+    url: '/api/chat/store/chat/broadcast-throttle',
+    payload: { patch: { unread: false } },
+  });
+
+  gate.resolve();
+  assert.equal((await first).statusCode, 200);
+  assert.equal(second.statusCode, 200);
+  await settle();
+  await settle();
+
+  const changed = events.filter((entry) => entry.event === 'chat-store');
+
+  assert.equal(changed.length, 1, 'поздняя первая шапка отменена');
+  assert.equal(changed[0].data.head.title, 'Название из первого окна');
+  assert.equal(changed[0].data.head.unread, false);
+});
+
+test('BROADCAST-TURN: принятый ход рассыпает chat-store, финал — раньше chat-done', async (t) => {
+  const control = controlledExecutor();
+  const { app, events } = await chatAppFixture(t, { executor: control.executor });
+
+  await seedChat(app, events, 'broadcast-turn');
+  events.length = 0;
+
+  const started = await app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: turnBody('broadcast-turn', 'turn-broadcast-1', 'Проверь ленту'),
+  });
+
+  assert.equal(started.statusCode, 202, started.body);
+
+  const [run] = await control.waitForRuns(1);
+
+  await settle();
+
+  assert.ok(events.some((entry) => entry.event === 'chat-store'),
+    'реплика человека — уже серверная запись, окно узнаёт шапкой');
+  events.length = 0;
+
+  run.release('Ответ готов');
+  await waitFor(() => events.some((entry) => entry.event === 'chat-done'), { what: 'конец хода' });
+
+  const order = events.map((entry) => entry.event);
+
+  assert.ok(order.includes('chat-store') && order.indexOf('chat-store') < order.indexOf('chat-done'),
+    'финал durable до события конца: `chat-store` раньше `chat-done`');
+});

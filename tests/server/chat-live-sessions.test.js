@@ -5,6 +5,7 @@
 // процесс не умирает вместе с ответом, что непрошеный ход доезжает наружу и что «стоп»
 // прерывает ход, а не разговор.
 import assert from 'node:assert/strict';
+import { seedChatFile } from './helpers/chat-turns.js';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -400,7 +401,7 @@ test('модуль чата гейтит живую сессию настрой�
   assert.equal(source.includes('liveSessions.interrupt(chatKey)'), true);
   // Непрошеный ход обязан уезжать в историю: без этого он виден только в логе.
   assert.equal(source.includes('onBackgroundTurn'), true);
-  assert.equal(source.includes("fastify.sse.broadcast('chat-orphan'"), true);
+  assert.equal(source.includes('settleTurnToTape(chatKey'), true);
 
   const prefs = await readFile(
     new URL('../../server/src/lib/prefsStore.ts', import.meta.url),
@@ -489,15 +490,17 @@ async function apiFixture(t, {
     },
   };
 
+  const config = {
+    chatsDir: path.join(root, 'chats'),
+    chatStoreLegacyPath: path.join(root, 'legacy.json'),
+    chatBindingsDir: path.join(root, 'bindings'),
+    rootDir: root,
+    factoryHome: root,
+    port: 18140,
+  };
+
   await app.register(chatModule, {
-    config: {
-      chatsDir: path.join(root, 'chats'),
-      chatStoreLegacyPath: path.join(root, 'legacy.json'),
-      chatBindingsDir: path.join(root, 'bindings'),
-      rootDir: root,
-      factoryHome: root,
-      port: 18140,
-    },
+    config,
     factoryState: {
       async readEnv() {
         return {
@@ -534,11 +537,7 @@ async function apiFixture(t, {
   });
 
   async function chat(id = 'live-chat') {
-    const saved = await app.inject({
-      method: 'PUT',
-      url: '/api/chat/store/chat',
-      payload: {
-        chat: {
+    const saved = await seedChatFile(config, {
           id,
           title: 'Разговор про сборку',
           ...(taskId ? { taskId } : {}),
@@ -547,9 +546,7 @@ async function apiFixture(t, {
           messages: [],
           createdAt: Date.UTC(2026, 7, 19),
           updatedAt: Date.UTC(2026, 7, 19),
-        },
-      },
-    });
+        });
     assert.equal(saved.statusCode, 200, saved.body);
     return id;
   }
@@ -1802,7 +1799,7 @@ test('фоновый ход виден как обычный запуск с с�
   assert.equal(Object.hasOwn(active[0], 'inTurn'), false);
 });
 
-test('итог фона пишется в pending с runId и source раньше chat-done', async (t) => {
+test('итог фона пишется в ленту с runId раньше chat-done', async (t) => {
   const f = await apiFixture(t);
   const key = await f.chat();
 
@@ -1813,32 +1810,42 @@ test('итог фона пишется в pending с runId и source раньш�
   hooks.onBackgroundStart();
   await hooks.onBackground({ reply: 'фон готов', steps: [] });
 
-  const bg = f.events.filter((e) => e.data.source === 'background');
+  const bg = f.events.filter((e) => e.data?.source === 'background');
 
-  assert.deepEqual(bg.map((e) => e.event), ['chat-turn-start', 'chat-orphan', 'chat-done']);
+  assert.deepEqual(bg.map((e) => e.event), ['chat-turn-start', 'chat-done']);
   assert.ok(bg.every((e) => e.data.runId === bg[0].data.runId));
 
-  const pending = (await f.app.inject('/api/chat/pending')).json().pending;
+  // Durable-часть — финал ленты того же запуска.
+  const chat = (await f.app.inject({ method: 'GET', url: `/api/chat/store/chat/${key}` })).json().chat;
+  const final = chat.messages.find((m) => m.runId === bg[0].data.runId && m.role !== 'user');
 
-  assert.equal(pending.length, 1);
-  assert.equal(pending[0].reply, 'фон готов');
-  assert.equal(pending[0].runId, bg[0].data.runId);
-  assert.equal(pending[0].source, 'background');
-  assert.equal(pending[0].unsolicited, true);
-  assert.equal(pending[0].role, 'assistant');
+  assert.equal(final.text, 'фон готов');
+  assert.equal(final.role, 'assistant');
   assert.deepEqual((await f.app.inject('/api/chat/active')).json().active, []);
 });
 
-test('сбой записи итога фона не изображает доставку', async (t) => {
+test('сбой записи итога фона не изображает доставку, но гасит индикатор', async (t) => {
   const f = await apiFixture(t);
   const key = await f.chat();
 
   await f.turn(key);
   f.handles[0].spec.hooks.onBackgroundStart();
-  await writeFile(path.join(f.root, 'chats', 'pending'), 'x');
+
+  const { ChatHistoryWriter } = await import('../../server/src/lib/chat/historyWriter.ts');
+
+  t.mock.method(ChatHistoryWriter.prototype, 'appendFinal', async () => {
+    throw new Error('диск отказал');
+  });
   await f.handles[0].spec.hooks.onBackground({ reply: 'фон готов', steps: [] });
-  assert.equal(f.events.some((e) => e.event === 'chat-orphan'), false);
-  assert.equal(f.events.filter((e) => e.event === 'chat-done' && e.data.source === 'background').length, 1);
+  assert.equal(f.events.some((e) => e.event === 'chat-orphan'), false,
+    'pending-события больше нет');
+  assert.equal(f.events.filter((e) => e.event === 'chat-done' && e.data?.source === 'background').length, 1,
+    ' конец хода окна всё равно получают');
+
+  const chat = (await f.app.inject({ method: 'GET', url: `/api/chat/store/chat/${key}` })).json().chat;
+
+  assert.equal(chat.messages.some((m) => m.text === 'фон готов'), false,
+    'несохранённый итог не притворяется durable');
   assert.deepEqual((await f.app.inject('/api/chat/active')).json().active, []);
 });
 

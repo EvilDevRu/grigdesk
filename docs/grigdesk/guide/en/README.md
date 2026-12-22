@@ -41,7 +41,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Installing the application](installation.md)
 - [Updates and rollback](updates.md)
 - [Data, data folder layout, backups and cleanup without blocking young data](data-and-backups.md)
-- [Conversations with agents](chats.md)
+- [Conversations with agents: updating, clearing a chat and recovering replies](chats.md)
 - [Conversation memory and context](chat-context.md)
 - [Conversation working folder](chat-workdir.md)
 - [Chat list filters: Android project icon, filter panel and reset](chat-list-filters.md)

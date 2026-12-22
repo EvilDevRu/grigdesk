@@ -1,4 +1,4 @@
-import { historyWindow, historyPrefixHash } from '../../../server/src/lib/chat/historyWindow.ts';
+import { historyWindow } from '../../../server/src/lib/chat/historyWindow.ts';
 import { createHash } from 'node:crypto';
 
 /**
@@ -45,20 +45,6 @@ export function protocolList(value) {
   };
 }
 
-/**
- * Полные pending доступны только для явно загруженных лент, как в серверном reconcile.
- * Неверная очередь не исправляется фикстурой и остаётся входом проверки decoder.
- */
-export function protocolReconcile(value = { pending: [] }, loadedIds = []) {
-  return {
-    heads: [],
-    gone: [],
-    deliveries: [],
-    ...value,
-    pending: Array.isArray(value.pending)
-      ? value.pending.filter((entry) => loadedIds.includes(entry.chatKey)) : value.pending,
-  };
-}
 
 /**
  * Дельта сравнивает непрозрачные версии, переданные окном, с тем же каталогом.
@@ -79,19 +65,6 @@ export function protocolChanges(store, known = {}, onlyKnown = false) {
   };
 }
 
-/**
- * Барьер хранит прежнюю управляемую очередь, а транспорт выполняет настоящий POST reconcile.
- * Остальные POST проходят в исходную подмену, порядок PUT и DELETE остаётся наблюдаемым.
- */
-export function reconcileWith(post, readPending) {
-  return async (url, body, options) => {
-    if (url === '/api/chat/store/reconcile') {
-      return protocolReconcile(await readPending('/api/chat/pending'), body.loadedIds);
-    }
-
-    return post(url, body, options);
-  };
-}
 
 /**
  * Браузерные фикстуры обслуживают каталог и адресные чтения из одной синтетической истории.
@@ -109,7 +82,6 @@ export function protocolRoutes(store) {
       archived: [],
       gone: [],
     },
-    '/api/chat/store/reconcile': protocolReconcile(),
   };
 
   for (const chat of [...complete.sessions, ...complete.archived]) {
@@ -178,6 +150,7 @@ export function protocolPage(store, url = '/api/chat/store/list?page=1&archived=
     archived: archived ? heads : [],
     listProtocol: 2,
     historyWindowProtocol: 1,
+    serverHistoryProtocol: 1,
     page: {
       nextCursor: offset + 40 < filtered.length ? String(offset + 40) : null,
       hasMore: offset + 40 < filtered.length,
@@ -212,26 +185,5 @@ export function protocolWindow(chat, url) {
   return {
     ...historyWindow(chat, params.get('before') || ''),
     version: protocolHead(chat).version,
-  };
-}
-
-/**
- * Синтетический writer подтверждает ровно отправленное окно и его границу.
- * Фикстура не имитирует потерю ACK, пока сценарий явно её не задаст.
- */
-export function protocolWindowAck(body) {
-  if (!body.window) {
-    return { ok: true };
-  }
-
-  return {
-    ok: true,
-    window: {
-      ...body.window,
-      baseEnd: body.window.offset + body.chat.messages.length,
-      baseHash: historyPrefixHash(body.chat.messages, body.chat.messages.length),
-      before: null,
-      hasOlder: false,
-    },
   };
 }

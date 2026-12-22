@@ -21,10 +21,10 @@
 CLI без lifecycle отдаёт поток ходу сразу.
 
 Запись проходит `running` → `publishing` → удалена. При публикации итог сначала пишется
-в pending с `runId`, `source: 'background'`, `unsolicited: true`, затем идут `chat-orphan`
-и `chat-done`. Сбой записи журналируется; orphan не изображает доставку, done закрывает
-индикатор. Смерть процесса закрывает running без выдуманного ответа; publishing ждёт
-своей записи.
+в ленту чата (`appendFinal` с `runId`, `source: 'background'`), затем уходят `chat-store`
+и `chat-done`. Сбой записи ленты журналируется; `chat-done` не изображает доставку, а
+закрывает индикатор. Смерть процесса закрывает running без выдуманного ответа; publishing
+ждёт своей записи.
 
 Очередь модуля ждёт конца всех running и publishing циклов чата. Только после этого ход
 становится running в ledger и объявляет `chat-turn-start`. Пул ждёт работающий фон до

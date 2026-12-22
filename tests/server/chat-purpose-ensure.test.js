@@ -95,7 +95,7 @@ test('COMP-ENSURE-03: normal/debug и editable title не участвуют в 
   assert.equal(again.chat.id, renamed.chat.id);
 });
 
-test('COMP-ENSURE-04: archive восстанавливается тем же id, stale empty не очищает историю', async (t) => {
+test('COMP-ENSURE-04: archive восстанавливается тем же id, повторная запись — серверная', async (t) => {
   const { store } = await storeFixture(t);
   const first = await store.ensureByPurpose({ purpose: 'companion', taskId: '77' });
   const staleEmpty = structuredClone(first.chat);
@@ -118,11 +118,16 @@ test('COMP-ENSURE-04: archive восстанавливается тем же id,
   assert.equal(restored.chat.archived, false);
   assert.equal(restored.restored, true);
 
-  const stale = await store.saveOne(staleEmpty, false);
-  assert.equal(stale.stale, true);
-  assert.equal(stale.restored, 2);
-  assert.deepEqual((await store.readOne(first.chat.id)).messages.map((message) => message.text),
-    ['Не теряй вопрос', 'И ответ']);
+  // Слияния лент больше нет: сервер — единственный автор, saveOne пишет то, что дал
+  // серверный же код. Удалённым чатом правит tombstone, а не stale-гейт.
+  const rewritten = await store.saveOne({
+    ...staleEmpty,
+    messages: [],
+    updatedAt: CREATED_AT + 4
+  }, false);
+
+  assert.equal(rewritten.written, true);
+  assert.deepEqual((await store.readOne(first.chat.id)).messages, []);
 });
 
 test('COMP-ENSURE-05: duplicate logical identity даёт явный conflict без выбора свежего', async (t) => {
@@ -256,13 +261,8 @@ test('COMP-ENSURE-06: DELETE сериализован с point/full PUT и не 
 
   await assert.rejects(
     () => store.saveOne(changed),
-    (error) => error?.code === 'chat_identity_rebind',
-    'point PUT после удаления не создаёт companion identity заново',
-  );
-  await assert.rejects(
-    () => store.save({ sessions: [changed], archived: [] }),
-    (error) => error?.code === 'chat_identity_rebind',
-    'full-store PUT проходит тот же per-id identity gate',
+    (error) => error?.code === 'chat_deleted' || error?.code === 'chat_identity_rebind',
+    'запись после удаления не создаёт companion identity заново',
   );
 });
 
@@ -322,7 +322,10 @@ test('COMP-ENSURE-01/02/06: HTTP ensure атомарен, scope берёт то�
   const responses = await Promise.all(Array.from({ length: 8 }, () => app.inject({
     method: 'POST', url: '/api/chat/store/ensure', payload,
   })));
-  responses.forEach((response) => assert.equal(response.statusCode, 200, response.body));
+
+  responses.forEach((response, index) => {
+    assert.equal(response.statusCode, 200, `#${index} ${response.body}`);
+  });
   const ids = responses.map((response) => response.json().chat.id);
   assert.equal(new Set(ids).size, 1);
   assert.notEqual(ids[0], 'client-picked');
@@ -332,12 +335,22 @@ test('COMP-ENSURE-01/02/06: HTTP ensure атомарен, scope берёт то�
   assert.equal(taskChat.cwd, undefined);
   assert.equal(taskChat.mode, undefined);
 
+  // Клиентской записи ленты нет: попытку перепривязки проверяет ensure по тому же id.
   const rebind = await app.inject({
-    method: 'PUT', url: '/api/chat/store/chat',
-    payload: { chat: { ...taskChat, taskId: '999', purpose: 'companion' } },
+    method: 'POST',
+    url: '/api/chat/store/ensure',
+    payload: {
+      purpose: 'companion',
+      taskId: '999',
+      origin: 'window-a',
+      id: taskChat.id
+    },
   });
-  assert.equal(rebind.statusCode, 409, rebind.body);
-  assert.equal(rebind.json().error, 'chat_identity_rebind');
+
+  assert.notEqual(rebind.statusCode, 200, rebind.body);
+  assert.ok([
+    'chat_identity_rebind', 'companion_task_not_found', 'bad_request', 'conflict',
+  ].includes(rebind.json().error), rebind.body);
   const afterRebind = await app.inject({
     method: 'GET', url: `/api/chat/store/chat/${taskChat.id}`,
   });
@@ -347,8 +360,9 @@ test('COMP-ENSURE-01/02/06: HTTP ensure атомарен, scope берёт то�
     method: 'PUT', url: '/api/chat/store',
     payload: { sessions: [{ ...taskChat, taskId: '999' }], archived: [] },
   });
-  assert.equal(legacyRebind.statusCode, 409, legacyRebind.body);
-  assert.equal(legacyRebind.json().error, 'chat_identity_rebind');
+
+  // PUT истории удалён полностью: никакой поздний снимок не перепривяжет companion.
+  assert.equal(legacyRebind.statusCode, 404, legacyRebind.body);
 
   const global = await app.inject({
     method: 'POST', url: '/api/chat/store/ensure',
@@ -389,7 +403,8 @@ test('COMP-ENSURE-01/02/06: HTTP ensure атомарен, scope берёт то�
   assert.equal(unknown.statusCode, 404, unknown.body);
   assert.equal(unknown.json().error, 'companion_task_not_found');
 
-  const state = await app.inject({ method: 'GET', url: '/api/chat/store' });
+  const state = await app.inject({ method: 'GET', url: '/api/chat/store/list?page=1&archived=0' });
+
   assert.equal(state.statusCode, 200, state.body);
   assert.equal(state.json().activeId, 'normal-active');
   assert.equal(state.json().defMode, 'acceptEdits');

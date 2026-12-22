@@ -95,16 +95,15 @@ func TestCapabilities(t *testing.T) {
 
 type apiFixture struct {
 	sync.Mutex
-	t      *testing.T
-	id     string
-	turn   string
-	posts  int
-	merged bool
-	done   bool
+	t     *testing.T
+	id    string
+	turn  string
+	posts int
+	done  bool
 }
 
 // Локальный HTTP-сервер принимает только известные маршруты. При запуске хода
-// он проверяет, что запись уже подтверждена, а идентификаторы не подменились.
+// он проверяет, что вопрос пришёл один раз, а идентификаторы не подменились.
 func (f *apiFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.Lock()
 	defer f.Unlock()
@@ -128,26 +127,32 @@ func (f *apiFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	route := r.Method + " " + r.URL.Path
+	if r.Method == "PATCH" && f.id == "" {
+		f.id = strings.TrimPrefix(r.URL.Path, "/api/chat/store/chat/")
+		patch := body["patch"].(object)
+		if body["expectedRevision"] != float64(0) || patch["model"] != "one" ||
+			patch["mode"] != "read" || patch["workdir"].(object)["repoKey"] != nil || patch["messages"] != nil {
+			f.t.Error(body)
+		}
+		fmt.Fprintf(w, `{"head":{"id":%q,"revision":5}}`, f.id)
+		return
+	}
 	switch route {
 	case "GET /api/providers":
 		io.WriteString(w, sampleModels)
-	case "PUT /api/chat/store/chat":
-		chat := body["chat"].(object)
-		f.id = chat["id"].(string)
-		if chat["model"] != "one" || chat["mode"] != "read" || chat["workdir"].(object)["repoKey"] != nil {
-			f.t.Error(chat)
-		}
-		io.WriteString(w, `{"ok":true,"written":true}`)
+	case "GET /api/chat/store/list":
+		io.WriteString(w, `{"serverHistoryProtocol":1}`)
 	case "PATCH /api/chat/store/chat/" + f.id:
 		if body["patch"].(object)["pinned"] != true || len(body["patch"].(object)) != 1 {
 			f.t.Error(body)
 		}
 		fmt.Fprintf(w, `{"head":{"id":%q,"pinned":true}}`, f.id)
 	case "GET /api/chat/store/chat/" + f.id:
-		fmt.Fprintf(w, `{"chat":{"id":%q,"model":"one","revision":5,"mode":"read",
+		fmt.Fprintf(w, `{"serverHistoryProtocol":1,"chat":{"id":%q,"model":"one","revision":5,"mode":"read",
 			"modelRef":{"model":"one","provider":"test"},"taskId":1234567890123456789,"sessionId":"fixture",
+			"modeSelection":null,
 			"messages":[{"role":"assistant","text":"old","steps":[{"kind":"note"}]}]},
-			"window":{"offset":0,"end":1,"total":1,"baseHash":"base","prefixHash":"prefix"}}`, f.id)
+			"window":{"offset":0,"end":1,"total":1}}`, f.id)
 	case "POST /api/chat/session/reset":
 		if body["chatKey"] != f.id || body["modelRef"] == nil {
 			f.t.Error(body)
@@ -162,10 +167,15 @@ func (f *apiFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"revision":5,"workspaceKey":"sandbox","transfer":"none"}`)
 	case "POST /api/chat/upload", "POST /api/chat/transcribe":
 		f.media(w, r)
-	case "PUT /api/chat/store/chat/window":
-		f.persist(w, body)
 	case "POST /api/tasks/1234567890123456789/chat":
-		if f.turn == "" || f.turn != body["turnId"] || body["workspaceKey"] != "sandbox" ||
+		if _, ok := body["modeSelection"]; ok {
+			f.t.Error("Сброшенный маркер режима нельзя посылать в запросе хода")
+		}
+		f.turn, _ = body["turnId"].(string)
+		if body["messages"] != nil || body["attachments"].([]any)[0].(object)["name"] != "data.txt" {
+			f.t.Error(body)
+		}
+		if f.turn == "" || body["workspaceKey"] != "sandbox" ||
 			body["sessionId"] != "fixture" || body["chatKey"] != f.id || body["message"] != "test" {
 			f.t.Error(body)
 		}
@@ -192,28 +202,10 @@ func (f *apiFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.done = true
 		io.WriteString(w, `{"ok":true}`)
-	case "POST /api/chat/store/reconcile":
-		f.merged = true
-		io.WriteString(w, `{"heads":[]}`)
 	default:
 		f.t.Error(route)
 		w.WriteHeader(400)
 	}
-}
-
-// Проверяем, что старая лента не обрезается и вложение оказалось у вопроса.
-// Реальный сервер дополнительно сверяет границы под блокировкой.
-func (f *apiFixture) persist(w http.ResponseWriter, body object) {
-	rows := body["chat"].(object)["messages"].([]any)
-	if len(rows) != 2 || rows[0].(object)["steps"] == nil || body["window"].(object)["baseHash"] != "base" {
-		f.t.Error(body)
-	}
-	message := rows[1].(object)
-	if message["attachments"].([]any)[0].(object)["name"] != "data.txt" {
-		f.t.Error(message)
-	}
-	f.turn = message["turnId"].(string)
-	io.WriteString(w, `{"ok":true,"written":true,"revision":6}`)
 }
 
 // Вместо настоящего микрофона отправляем тишину. Проверяем заголовок WAV
@@ -312,7 +304,7 @@ func TestLocalActions(t *testing.T) {
 	}
 	f.Lock()
 	defer f.Unlock()
-	if !f.merged || f.posts != 1 {
-		t.Fatal(f.posts, f.merged)
+	if f.posts != 1 {
+		t.Fatal(f.posts)
 	}
 }

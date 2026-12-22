@@ -9,7 +9,6 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 
-import { ChatAssistantMessages } from '../../server/src/lib/chat/assistantMessages.ts';
 import { ChatInTurnLedger } from '../../server/src/lib/chat/inTurnLedger.ts';
 import { InTurnMessages } from '../../server/src/lib/chat/inTurnMessages.ts';
 import { IN_TURN_ATTACHMENT_LIMIT, IN_TURN_BACKLOG_LIMIT } from '../../shared/chat/chatInTurnContracts.ts';
@@ -18,11 +17,64 @@ async function tmpDir() {
   return fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-in-turn-core-'));
 }
 
-/** Сборка координатора с журналами во временном каталоге: никакого общего состояния. */
+/**
+ * Блоки ответа в памяти публикаций (assistantPublisher) вместо прежнего durable-журнала:
+ * тесту нужен только источник byRun + ручная жизнь блока (begin/delta/complete).
+ */
+function memoryAssistant() {
+  const byRun = new Map();
+
+  return {
+    byRun: (runId) => byRun.get(runId) || [],
+    /**
+     * Запоминаем открытый блок вместе с его позицией в ходе.
+     * Последующие дельты меняют этот же объект в списке запуска.
+     */
+    begin({ runId, chatKey, assistantMessageId, sequence }) {
+      const list = byRun.get(runId) || [];
+      const block = {
+        kind: 'assistant',
+        chatKey,
+        runId,
+        assistantMessageId,
+        sequence,
+        revision: 1,
+        text: '',
+        complete: false,
+        at: 1000,
+      };
+
+      list.push(block);
+      byRun.set(runId, list);
+
+      return block;
+    },
+    appendDelta(runId, assistantMessageId, delta) {
+      const block = (byRun.get(runId) || []).find((b) => b.assistantMessageId === assistantMessageId);
+
+      block.text += delta;
+      block.revision += 1;
+    },
+    /**
+     * Публикация завершает уже начатый блок на месте.
+     * Увеличенная ревизия позволяет отличить закрытие от последней дельты.
+     */
+    complete(runId, assistantMessageId) {
+      const block = (byRun.get(runId) || []).find((b) => b.assistantMessageId === assistantMessageId);
+
+      block.complete = true;
+      block.revision += 1;
+
+      return block;
+    },
+  };
+}
+
+/** Сборка координатора: журнал сообщений на диске, блоки — в памяти. */
 async function makeCoordinator(onChange = null) {
   const dir = await tmpDir();
   const ledger = new ChatInTurnLedger({ dir: path.join(dir, 'messages'), now: () => 1000 });
-  const assistant = new ChatAssistantMessages({ dir: path.join(dir, 'assistant'), now: () => 1000 });
+  const assistant = memoryAssistant();
 
   return new InTurnMessages({ ledger, assistant, now: () => 1000, onChange });
 }

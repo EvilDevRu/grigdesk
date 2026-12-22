@@ -403,7 +403,18 @@ test('провайдер не резолвлен — только секция G
   assert.deepEqual(items.map((i) => i.cmd), ['/compact', '/clear', '/reset', '/new']);
 });
 
-test('команды GrigDesk работают как раньше (/new, /clear)', async (t) => {
+test('/clear запускает только очистку с серверным сбросом памяти', async (t) => {
+  const { wrapper, calls, sendCalls } = await mountChat(t);
+
+  await wrapper.find('textarea').setValue('/clear');
+  await wrapper.find('textarea').trigger('keydown', { key: 'Enter' });
+
+  assert.equal(calls.clearChat, 1);
+  assert.equal(calls.resetContext, 0);
+  assert.equal(sendCalls.length, 0);
+});
+
+test('команда /new создаёт сеанс', async (t) => {
   const { wrapper, calls, sendCalls } = await mountChat(t);
   await wrapper.find('textarea').setValue('/new');
   await wrapper.find('textarea').trigger('keydown', { key: 'Enter' });

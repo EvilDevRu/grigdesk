@@ -28,7 +28,14 @@ import type {
   InTurnReceiptEvent,
   InTurnUnavailableReason,
 } from '../../../../shared/chat/chatInTurnContracts.ts';
-import type { ChatAssistantMessages } from './assistantMessages.ts';
+import type { StreamBlock } from './assistantPublisher.ts';
+
+// Единственное, что координатор знает о блоках: их порядок по запуску. Журнала
+// больше нет — источник живёт в памяти публикаций (assistantPublisher).
+interface BlockReader {
+  byRun: (runId: string) => StreamBlock[];
+}
+
 import type { ChatInTurnLedger, InTurnRecord } from './inTurnLedger.ts';
 
 export interface InTurnAcceptInput {
@@ -98,7 +105,7 @@ const CLOSED_REPLY = 'Ход завершился до передачи сооб
 export class InTurnMessages {
   readonly ledger: ChatInTurnLedger;
 
-  readonly assistant: ChatAssistantMessages;
+  readonly assistant: BlockReader;
 
   private readonly now: () => number;
 
@@ -113,7 +120,7 @@ export class InTurnMessages {
     onChange = null,
   }: {
     ledger: ChatInTurnLedger;
-    assistant: ChatAssistantMessages;
+    assistant: BlockReader;
     now?: () => number;
     onChange?: ((event: InTurnChangeEvent) => void) | null;
   }) {

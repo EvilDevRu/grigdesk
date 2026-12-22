@@ -178,8 +178,15 @@ async function serverChat(app, id) {
   return (await app.inject({ method: 'GET', url: `/api/chat/store/chat/${id}` })).json().chat;
 }
 
-async function serverPending(app) {
-  return (await app.inject({ method: 'GET', url: '/api/chat/pending' })).json().pending;
+/**
+ * pending-каталога нет: финалы хода — записи ленты сервера (role assistant/error/note).
+ */
+async function serverPending(app, chatKey = 'chat-fixture') {
+  const chat = (await app.inject({
+    method: 'GET', url: `/api/chat/store/chat/${chatKey}`,
+  })).json()?.chat;
+
+  return (chat?.messages || []).filter((message) => message.role !== 'user' && message.turnId);
 }
 
 function replies(chat, id) {
@@ -271,85 +278,7 @@ test('ошибка подготовки из очереди снимает ра�
   await waitFor(() => replies(view.chat, id).length === 2 && !view.chat.session(id).sending);
 });
 
-test('20 завершённых блоков с серверными записями сохраняются sparse без лишних full PUT', async (t) => {
-  const w = await world(t);
-  const id = 'live-reuse-chat';
-  const historical = [{
-    role: 'assistant',
-    text: 'Прошлый ответ',
-    runId: 'history-run',
-    assistantMessageId: 'history-answer',
-    steps: [{
-      k: 'tool',
-      text: 'Неизменяемое тело',
-      input: { command: 'history' },
-    }],
-  }];
-
-  await saveChat(w.app, id, { messages: historical });
-
-  const view = await w.openWindow(id);
-  const session = view.chat.session(id);
-
-  await view.chat.send(id, 'Длинный ход с инструментами');
-  await w.waitForRuns(1);
-
-  let serverWrite = false;
-  let writes = 0;
-  const save = ChatHistoryStore.prototype.saveOne;
-
-  t.mock.method(ChatHistoryStore.prototype, 'saveOne', async function (chat, archived, options) {
-    if (chat.id === id && serverWrite) {
-      serverWrite = false;
-      writes += 1;
-
-      // Обе операции используют настоящий per-chat lock того же экземпляра сервера.
-      // Метрики становятся durable, пока клиент сохраняет законченный блок.
-      const pending = this.patchExecution(id, () => ({ contextTokens: writes }));
-      const [, result] = await Promise.all([pending, save.call(this, chat, archived, options)]);
-
-      return result;
-    }
-
-    return save.call(this, chat, archived, options);
-  });
-
-  const start = view.transport.log.length;
-
-  for (let index = 0; index < 20; index += 1) {
-    w.runs[0].options.onStep({
-      k: 'tool',
-      text: `Инструмент ${index}`,
-      at: Date.now(),
-    });
-    await w.runs[0].options.onAssistantMessage({
-      assistantMessageId: `live-block-${String(index).padStart(8, '0')}`,
-      text: `Завершённый блок ${index}`,
-      sourceRevision: 1,
-      complete: true,
-    });
-    await waitFor(() => session.messages.some((message) => message.text === `Завершённый блок ${index}`));
-    serverWrite = true;
-    await view.chat._writeChat(id);
-  }
-
-  const puts = view.transport.log.slice(start)
-    .filter((entry) => entry.method === 'PUT' && entry.url !== '/api/chat/store/meta');
-  const durations = puts.map((entry) => entry.ackMs).sort((left, right) => left - right);
-
-  assert.equal(writes, 20);
-  assert.ok(puts.length >= 20);
-  assert.equal(puts.every((entry) => entry.url === '/api/chat/store/chat/window'), true);
-  assert.equal(puts.every((entry) => entry.status === 200), true);
-  assert.deepEqual((await serverChat(w.app, id)).messages[0].steps, historical[0].steps);
-  t.diagnostic(`sparse ACK: n=${durations.length}, p95=${durations[Math.ceil(durations.length * 0.95) - 1]
-    .toFixed(2)} мс, max=${durations.at(-1).toFixed(2)} мс`);
-
-  w.runs[0].release('Итог');
-  await waitFor(() => replies(view.chat, id).some((message) => message.text === 'Итог'));
-});
-
-test('F5 между записью реплики и приёмом: видно «не доставлено», запуск ровно один', async (t) => {
+test('F5 до приёма хода: неотправленное не в ленте, повтор — один запуск', async (t) => {
   const w = await world(t);
 
   await saveChat(w.app, 'f5-chat');
@@ -360,53 +289,35 @@ test('F5 между записью реплики и приёмом: видно 
 
   await first.chat.send('f5-chat', 'Собери отчёт');
 
+  // Cut 'before': запрос не долетел. Реплику пишет сервер при приёме — на сервере пусто.
   const durable = await serverChat(w.app, 'f5-chat');
-  const saved = durable.messages.at(-1);
 
-  assert.equal(saved.role, 'user');
-  assert.ok(saved.turnId, 'реплика уехала в историю вместе с устойчивым id хода');
-  assert.equal(saved.delivery, 'sending', 'история честно помнит, что приём ещё не подтверждён');
-
-  // F5: прежнее окно исчезло вместе со своими повторами.
+  assert.equal((durable.messages || []).length, 0, 'непринятая реплика не попала в ленту');
   w.closeWindow(first);
 
+  // F5: снимков истории нет — окно перечитывает серверную ленту и честно пуста.
   const reloaded = await w.openWindow('f5-chat');
-  const session = reloaded.chat.session('f5-chat');
 
-  assert.equal(session.sending, false, 'исполнителя нет — «думает…» не рисуем');
-  assert.equal(reloaded.chat.deliveries[saved.turnId]?.state, 'lost',
-    'окно после F5 показывает «не доставлено», а не голую реплику');
+  assert.equal(reloaded.chat.session('f5-chat').messages.length, 0,
+    'после F5 фантомных реплик и очередей восстановления нет');
+  assert.equal(reloaded.chat.session('f5-chat').sending, false, 'думает… не рисуем');
   assert.equal(w.runs.length, 0);
 
-  await reloaded.chat.retryDelivery('f5-chat', saved.turnId);
+  reloaded.transport.net.cut = () => null;
+  await reloaded.chat.send('f5-chat', 'Собери отчёт');
   await w.waitForRuns(1);
-  // Прежний запрос всё-таки долетел: тот же turnId повторно ничего не запускает.
-  const late = await w.app.inject({
-    method: 'POST',
-    url: '/api/chat',
-    payload: {
-      chatKey: 'f5-chat',
-      turnId: saved.turnId,
-      modelRef: durable.modelRef,
-      message: 'Собери отчёт',
-    },
-  });
-
-  assert.equal(late.json().duplicate, true);
   w.runs[0].release('Отчёт готов');
 
   await waitFor(() => replies(reloaded.chat, 'f5-chat').length === 1, { what: 'ответ в окне' });
   await settle();
   assert.equal(w.runs.length, 1, 'исполнитель запущен ровно один раз');
-  assert.equal(replies(reloaded.chat, 'f5-chat').length, 1);
 
-  const user = reloaded.chat.session('f5-chat').messages.find((m) => m.turnId === saved.turnId);
+  const stored = await serverChat(w.app, 'f5-chat');
+  const userMessages = stored.messages.filter((m) => m.role === 'user');
 
-  assert.equal(user.delivery, undefined, 'после приёма отметка доставки снята');
-  assert.equal(reloaded.chat.deliveries[saved.turnId], undefined);
-  await waitFor(async () => replies(await serverChat(w.app, 'f5-chat')).length === 1, {
-    what: 'ответ в устойчивой истории',
-  });
+  assert.equal(userMessages.length, 1, 'реплику записал сервер один раз');
+  assert.equal(userMessages[0].delivery, undefined, 'отметка доставки — рантайм окна, не лента');
+  assert.equal(stored.messages.filter((m) => m.role === 'assistant').length, 1);
 });
 
 test('потерянный ACK при оборванном SSE: повтор тем же turnId не запускает ход второй раз', async (t) => {
@@ -480,14 +391,20 @@ test('потерянный ответ на приём при живом SSE: с�
 
   await view.chat.send('ack-sse-chat', 'Проверь сборку');
 
-  const message = view.chat.session('ack-sse-chat').messages.at(-1);
+  const turnId = view.chat.session('ack-sse-chat').messages.at(-1).turnId;
 
-  await waitFor(() => message.delivery === undefined, { what: 'подтверждение по chat-turn-start' });
+  // Окно перечитывает ленту (chat-store) — сравниваем живой объект, а не снятый снимок.
+  await waitFor(() => {
+    const m = (view.chat.session('ack-sse-chat').messages || [])
+      .find((x) => x.role === 'user' && x.turnId === turnId);
+
+    return m && m.delivery === undefined;
+  }, { what: 'подтверждение по chat-turn-start' });
   await new Promise((resolve) => {
     setTimeout(resolve, 1200);
   });
   assert.equal(posts, 1, 'сервер уже сказал, что ход идёт, — повторять нечего');
-  assert.equal(view.chat.deliveries[message.turnId], undefined, 'таймер повтора снят');
+  assert.equal(view.chat.deliveries[turnId], undefined, 'таймер повтора снят');
   assert.equal(w.runs.length, 1);
   w.runs[0].release('Готово');
   await waitFor(() => replies(view.chat, 'ack-sse-chat').length === 1, { what: 'ответ' });
@@ -506,7 +423,8 @@ test('ход кончился при оборванном SSE: переподк�
 
   view.online = false;
   w.runs[0].release('Сделано, пока тебя не было');
-  await waitFor(async () => (await serverPending(w.app)).length === 1, { what: 'итог в pending' });
+  await waitFor(async () => (await serverPending(w.app, 'sse-chat')).length === 1,
+    { what: 'итог в ленте сервера' });
   assert.equal(replies(view.chat, 'sse-chat').length, 0, 'окно без связи ответа пока не видит');
 
   view.online = true;
@@ -518,19 +436,19 @@ test('ход кончился при оборванном SSE: переподк�
   await settle();
   await settle();
 
-  assert.equal(replies(view.chat, 'sse-chat').length, 1, 'повторные hello не дублируют ответ');
+  assert.equal(replies(view.chat, 'sse-chat').length === 1, true, 'повторные hello не дублируют ответ');
   assert.equal(view.chat.session('sse-chat').sending, false, '«думает…» снято без F5');
-  await waitFor(async () => (await serverPending(w.app)).length === 0, { what: 'pending подтверждён' });
-  assert.equal(replies(await serverChat(w.app, 'sse-chat')).length, 1, 'в общей истории ответ один');
 
-  const turnId = view.chat.session('sse-chat').messages.find((m) => m.role === 'user').turnId;
+  const storedReplies = (await serverChat(w.app, 'sse-chat')).messages
+    .filter((m) => m.role === 'assistant');
+
+  assert.equal(storedReplies.length, 1, 'в общей ленте ответ один');
+
   const log = view.transport.log;
-  const saved = log.findIndex((entry) => entry.method === 'PUT' && entry.replyIds.includes(turnId));
-  const acked = log.findIndex((entry) => entry.method === 'DELETE'
-    && entry.url === `/api/chat/pending/${turnId}`);
 
-  assert.ok(saved >= 0 && acked > saved,
-    'pending подтверждается только после записи ответа в историю');
+  assert.equal(log.some((entry) => entry.method === 'PUT'), false, 'PUT истории окно не шлёт');
+  assert.equal(log.some((entry) => entry.url.startsWith('/api/chat/pending')), false,
+    'pending-механизма больше нет');
 });
 
 test('несколько сообщений одного чата и второе окно: порядок и ровно один ответ на каждое', async (t) => {

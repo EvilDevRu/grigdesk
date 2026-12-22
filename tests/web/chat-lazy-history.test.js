@@ -3,10 +3,10 @@ import test from 'node:test';
 
 import { ChatTurnLedger } from '../../server/src/lib/chat/turnLedger.ts';
 import { IN_TURN_PAGE_LIMIT } from '../../shared/chat/chatInTurnContracts.ts';
-import { readChat, putPending, sampleChat, writeChat } from '../server/helpers/chat-list.js';
+import { readChat, sampleChat, writeChat } from '../server/helpers/chat-list.js';
 import { controlledExecutor, turnBody, waitFor } from '../server/helpers/chat-turns.js';
 import { chatNotifications, setChatVisible } from './helpers/chat-store.js';
-import { drain, memoryStorage, SNAPSHOT_KEY } from './helpers/chat-load.js';
+import { drain, memoryStorage } from './helpers/chat-load.js';
 import {
   CATALOG,
   DETAIL,
@@ -224,7 +224,7 @@ test('HEAD-MUTATIONS: действия головы не передают неп
 
   assert.deepEqual(saved.messages, original.messages);
   assert.equal(saved.draft, original.draft);
-  assert.equal(saved.updatedAt, original.updatedAt);
+  assert.ok(saved.updatedAt >= original.updatedAt, 'сервер двигает отметку записи');
   assert.equal(saved.title, 'Другое имя');
   assert.equal(detailReads(calls, original.id).length, 0);
   assert.equal(calls.some((call) => call.method === 'PUT' && call.body?.chat?.id === original.id), false);
@@ -239,7 +239,6 @@ test('HEAD-NO-PUT: force и прямой writer не подтверждают г
 
   const { chat, calls } = await world.open();
 
-  await chat._putChat(original.id, true).catch(() => {});
   await chat._writeChat(original.id, { force: true }).catch(() => {});
   chat._persist(true);
   await drain();
@@ -401,139 +400,6 @@ test('HEAD-UNREAD: окончательный ответ уведомляет о
   assert.equal(detailReads(calls, original.id).length, 0);
 });
 
-for (const mode of ['two-windows', 'sender-closed', 'old-pending']) {
-  test(`LAZY-PENDING-FOREIGN: ${mode} сохраняет ответ без скрытой гидратации`, async (t) => {
-
-    const control = controlledExecutor();
-
-    const execute = control.executor.run;
-
-    control.executor.inTurnInput = {
-      protocol: 1,
-      text: true,
-      confirmation: 'forwarded',
-    };
-    control.executor.run = (options) => {
-      options.onInTurnReady?.({
-        async deliver() {
-          return {
-            ok: true,
-            state: 'forwarded',
-          };
-        },
-        close() {},
-      });
-
-      return execute(options);
-    };
-
-    const original = sampleChat('foreign-pending', { messages: [] });
-
-    const world = await serverWorld(t, [original], { executor: control.executor });
-
-    let first = null;
-
-    let second;
-
-    if (mode === 'old-pending') {
-      await putPending(world, {
-        id: 'foreign-old01',
-        chatKey: original.id,
-        reply: 'Ответ другого окна',
-        at: Date.now() - 60000,
-        steps: [{
-          k: 'text',
-          text: 'Старый шаг',
-        }],
-      });
-      second = await world.open();
-    } else {
-      first = await world.open();
-      second = await world.open();
-      await ensureMessages(first.chat, original.id);
-      await first.chat.send(original.id, 'Вопрос другого окна');
-      await control.waitForRuns(1);
-      await first.chat._loadActive();
-      assert.equal(await first.chat.sendInTurn(original.id, 'Уточнение из окна'), true);
-
-      const started = world.events.find((event) => event.event === 'chat-turn-start');
-
-      if (started) {
-        second.sse(started.event, started.data);
-      }
-      if (mode === 'sender-closed') {
-        first.chat.loaded = false;
-        first.chat.$dispose();
-      }
-
-      await control.runs[0].options.onAssistantMessage?.({
-        assistantMessageId: 'foreign-block01',
-        text: 'Промежуточный ответ',
-        sourceRevision: 1,
-        complete: true,
-      });
-      control.runs[0].release('Ответ другого окна');
-      await waitFor(async () => (await world.app.inject('/api/chat/pending')).json().pending.length === 1);
-    }
-
-    const surface = second.chat.registerSurface('скрытый телефон', {
-      chatId: original.id,
-      visible: false,
-    });
-
-    t.after(() => surface.dispose());
-    second.sse('chat-orphan', { chatKey: original.id });
-    second.sse('chat-done', { chatKey: original.id });
-    second.sse('hello', {});
-    await waitFor(async () => (await readChat(world, original)).messages
-      .filter((message) => message.text === 'Ответ другого окна').length === 1);
-    await second.chat._collectPending();
-    await second.chat._collectPending();
-    await waitFor(() => second.chat.list('')[0]?.unread === true);
-    await waitFor(() => second.calls.every((call) => call.done));
-    assert.equal(detailReads(second.calls, original.id).length, 0);
-
-    const writes = second.calls.filter((call) => call.method === 'PUT');
-
-    const acknowledgements = second.calls.filter((call) => call.method === 'DELETE');
-
-    assert.equal(writes.some((call) => call.body?.chat?.id === original.id), false);
-    assert.equal(acknowledgements.some((call) => call.url.includes('/pending/')), false);
-    assert.deepEqual(second.chat._find(original.id).messages || [], []);
-
-    for (const call of second.calls) {
-      assert.equal(JSON.stringify(call.response).includes('"messages"'), false, call.url);
-      assert.equal(JSON.stringify(call.response).includes('"steps"'), false, call.url);
-    }
-
-    if (first && mode === 'two-windows') {
-      first.sse('chat-store', {
-        id: original.id,
-        origin: 'другое-окно',
-      });
-      first.sse('chat-done', { chatKey: original.id });
-      await first.chat._loadActive();
-      await waitFor(() => first.chat._find(original.id).messages
-        .filter((message) => message.text === 'Ответ другого окна').length === 1);
-      assert.equal(first.chat._find(original.id).sending, false);
-      await first.chat._writeChat(original.id, { force: true });
-      assert.equal((await readChat(world, original)).messages
-        .filter((message) => message.text === 'Ответ другого окна').length, 1);
-    }
-
-    await ensureMessages(second.chat, original.id);
-    assert.equal(detailReads(second.calls, original.id).length, 1);
-    assert.equal(second.chat._find(original.id).messages
-      .filter((message) => message.text === 'Ответ другого окна').length, 1);
-    assert.ok(second.chat._find(original.id).messages.at(-1).steps.length > 0);
-
-    if (mode !== 'old-pending') {
-      assert.equal(second.chat._find(original.id).messages
-        .filter((message) => message.text === 'Уточнение из окна').length, 1);
-    }
-  });
-}
-
 test('LAZY-ACTIVE: turn-start и assistant-block головы не создают messages', async (t) => {
 
   const original = sampleChat('head-active');
@@ -547,7 +413,7 @@ test('LAZY-ACTIVE: turn-start и assistant-block головы не создаю�
     runId: 'head-run01',
     turnId: 'head-turn01',
   });
-  sse('chat-assistant-message', {
+  sse('assistant-block', {
     chatKey: id,
     runId: 'head-run01',
     assistantMessageId: 'head-block01',
@@ -559,69 +425,6 @@ test('LAZY-ACTIVE: turn-start и assistant-block головы не создаю�
   assert.deepEqual(chat._find(id).messages || [], []);
   assert.equal(chat._find(id).updatedAt, original.updatedAt);
   assert.equal(calls.some((call) => call.method === 'PUT' && call.body?.chat?.id === id), false);
-});
-
-test('LAZY-SNAPSHOT: ответ A восстановлен при более новом B без замены каталога C', async (t) => {
-
-  const one = sampleChat('snapshot-a', { updatedAt: 100 });
-
-  const two = sampleChat('snapshot-b', { updatedAt: 9999 });
-
-  const three = sampleChat('snapshot-c');
-
-  const world = await serverWorld(t, [one, two, three]);
-
-  const snapshot = {
-    sessions: [{
-      ...one,
-      updatedAt: 200,
-      messages: [...one.messages,
-    {
-      role: 'assistant',
-      text: 'Спасённый ответ',
-      pid: 'snapshot-reply01',
-    }],
-    }],
-    archived: [],
-  };
-
-  memoryStorage(t, { [SNAPSHOT_KEY]: JSON.stringify(snapshot) });
-
-  const { chat, calls } = await world.open();
-
-  await waitFor(async () => (await readChat(world, one)).messages
-    .some((message) => message.pid === 'snapshot-reply01'));
-  assert.equal(chat._find(two.id).title, two.title);
-  assert.ok(chat._find(three.id));
-  assert.equal(detailReads(calls, three.id).length, 0);
-
-  const saved = await readChat(world, one);
-
-  assert.equal(saved.messages.filter((message) => message.pid === 'snapshot-reply01').length, 1);
-  assert.equal(chat.historyStepReuseProtocol, 1);
-});
-
-test('LAZY-SNAPSHOT-FAIL: отказ списка не читает и не переписывает страховку', async (t) => {
-
-  const saved = JSON.stringify({
-    sessions: [sampleChat()],
-    archived: [],
-  });
-
-  const { calls: storageCalls, values } = memoryStorage(t, { [SNAPSHOT_KEY]: saved });
-
-  const { chat } = await lazyWindow(t, {
-    storage: false,
-    onCall: async ({ url }) => {
-      if (url === CATALOG || url === '/api/chat/store') {
-        throw new TypeError('Нет связи');
-      }
-    },
-  });
-
-  assert.equal(chat.loaded, false);
-  assert.equal(storageCalls.some((call) => call[1] === SNAPSHOT_KEY), false);
-  assert.equal(values.get(SNAPSHOT_KEY), saved);
 });
 
 for (const state of ['known', 'accepting', 'unknown']) {
@@ -692,10 +495,12 @@ for (const state of ['known', 'accepting', 'unknown']) {
     assert.equal(detailReads(view.calls, original.id).length, 0);
     assert.equal(view.calls.some((call) => call.method === 'POST' && call.url === '/api/chat'), false);
 
+    // Ленту правит только серверный автор: клиентская сверка доставки не
+    // переписывает чужие байты (старый remove-delivery PUT удалён).
     const saved = await readChat(world, original);
 
-    assert.equal(saved.messages[0].delivery, state === 'known' ? undefined : 'sending');
-    assert.equal(Boolean(saved.messages[0].outbox), state !== 'known');
+    assert.equal(saved.messages[0].delivery, 'sending');
+    assert.equal(Boolean(saved.messages[0].outbox), true);
 
     if (state === 'accepting') {
       gate.resolve();
@@ -715,168 +520,6 @@ for (const state of ['known', 'accepting', 'unknown']) {
       assert.equal(requests[0].body.turnId, turnId);
       control.runs[0].release('Повтор принят');
     }
-  });
-}
-
-for (const failure of ['none', 'page', 'put']) {
-  test(`LAZY-PENDING: полная лента, ${failure}, все страницы до PUT и ACK`, async (t) => {
-
-    const turnId = 'loaded-pending01';
-
-    const runId = 'loaded-run0001';
-
-    const original = sampleChat('loaded-pending', { messages: [{
-      role: 'user',
-      text: 'Вопрос',
-      turnId,
-    }] });
-
-    const records = Array.from({ length: IN_TURN_PAGE_LIMIT + 1 }, (_, index) => ({
-      chatKey: original.id,
-      runId,
-      parentTurnId: turnId,
-      messageId: `loaded-message-${index}`,
-      sequence: index + 1,
-      revision: 1,
-      state: 'consumed',
-      fingerprint: `hash-${index}`,
-      text: `Уточнение ${index}`,
-      acceptedAt: Date.now(),
-      updatedAt: Date.now(),
-    }));
-
-    const world = await serverWorld(t, [original], {
-      inTurn: records,
-      turns: [{
-        turnId,
-        chatKey: original.id,
-        state: 'done',
-        acceptedAt: Date.now(),
-        runId,
-      }],
-    });
-
-    const view = await world.open();
-
-    await ensureMessages(view.chat, original.id);
-    await putPending(world, {
-      id: turnId,
-      turnId,
-      runId,
-      chatKey: original.id,
-      reply: 'Итог полной ленты',
-      at: Date.now(),
-      userText: 'Вопрос',
-      steps: [{
-        k: 'text',
-        text: 'Шаг финала',
-      }],
-    });
-
-    const originalGet = view.api.get;
-
-    const originalPut = view.api.put;
-
-    let broken = failure !== 'none';
-
-    view.api.get = async (url, options) => {
-      if (broken && failure === 'page' && /afterSequence=[1-9]/.test(url)) {
-        throw new TypeError('Не пришла вторая страница');
-      }
-
-      return originalGet(url, options);
-    };
-    view.api.put = async (...args) => {
-      if (broken && failure === 'put') {
-        throw new TypeError('История не записалась');
-      }
-
-      return originalPut(...args);
-    };
-
-    const start = view.calls.length;
-
-    await view.chat._collectPending();
-
-    if (broken) {
-      assert.equal(view.calls.slice(start).some((call) => call.method === 'DELETE'), false);
-      assert.equal((await world.app.inject('/api/chat/pending')).json().pending.length, 1);
-    }
-
-    broken = false;
-    await view.chat._collectPending();
-    await view.chat._collectPending();
-
-    const calls = view.calls.slice(start);
-
-    const put = calls.findIndex((call) => call.method === 'PUT' && call.body?.chat?.id === original.id);
-
-    const ack = calls.findIndex((call) => call.method === 'DELETE' && call.url.includes('/pending/'));
-
-    const saved = await readChat(world, original);
-
-    assert.ok(calls.some((call) => call.url === '/api/chat/store/reconcile'));
-    assert.ok(put >= 0 && ack > put, 'полная запись предшествует ACK');
-    assert.equal(saved.messages.filter((message) => message.pid === turnId).length, 1);
-
-    for (const record of records) {
-      assert.equal(saved.messages.filter((message) => message.messageId === record.messageId).length, 1);
-    }
-  });
-}
-
-for (const failure of ['detail', 'put']) {
-  test(`LAZY-SNAPSHOT-FAIL: ${failure} сохраняет единственную свежую копию ответа`, async (t) => {
-
-    const original = sampleChat('snapshot-failed', { updatedAt: 100 });
-
-    const world = await serverWorld(t, [original]);
-
-    const snapshot = {
-      sessions: [{
-        ...original,
-        updatedAt: 200,
-        messages: [...original.messages,
-      {
-        role: 'assistant',
-        text: 'Единственная копия',
-        pid: 'saved-only01',
-      }],
-      }],
-      archived: [],
-    };
-
-    const storage = memoryStorage(t, { [SNAPSHOT_KEY]: JSON.stringify(snapshot) });
-
-    const network = (await import('./helpers/chat-lazy.js')).windowApi(world.app);
-
-    const method = failure === 'detail' ? 'get' : 'put';
-
-    const request = network.api[method];
-
-    let failed = false;
-
-    network.api[method] = async (url, body) => {
-      if (url.startsWith(DETAIL) || method === 'put' && url === '/api/chat/store/chat') {
-        failed = true;
-
-        throw new TypeError('Синтетический отказ восстановления');
-      }
-
-      return request(url, body);
-    };
-
-    const { chat } = await world.open(network);
-
-    await waitFor(() => failed, { what: `введённый отказ ${failure}` });
-    chat._persist(true);
-    await drain();
-
-    const retained = JSON.parse(storage.values.get(SNAPSHOT_KEY));
-
-    const copy = retained.sessions.find((session) => session.id === original.id);
-
-    assert.equal(copy.messages.filter((message) => message.pid === 'saved-only01').length, 1);
   });
 }
 
@@ -928,10 +571,8 @@ test('RESYNC-RETRY: отказавшая сверка после hello повт�
   const remoteTitle = 'Переименован с компьютера';
   let refusing = true;
   let attempts = 0;
-  let reconcilesDuringRefusal = 0;
 
-  // Отказ затрагивает только дельту каталога. Запрос pending должен дойти до сервера
-  // в том же проходе, пока отказ ещё активен и автоматический повтор не начался.
+  // Отказ затрагивает только дельту каталога: повтор сверки обязан найтись сам.
   api.post = async (url, body, options) => {
     if (url === '/api/chat/store/changes') {
       attempts += 1;
@@ -939,9 +580,6 @@ test('RESYNC-RETRY: отказавшая сверка после hello повт�
       if (refusing) {
         throw new TypeError('Нет связи фикстуры');
       }
-    }
-    if (url === '/api/chat/store/reconcile' && refusing) {
-      reconcilesDuringRefusal += 1;
     }
 
     return original(url, body, options);
@@ -951,8 +589,7 @@ test('RESYNC-RETRY: отказавшая сверка после hello повт�
   // прежней до следующего обрыва: живой поток второго hello не присылает.
   view.sse('hello', { bootId: 'fixture-boot' });
   await waitFor(() => attempts === 1);
-  await waitFor(() => reconcilesDuringRefusal === 1, { what: 'сверка pending при отказе каталога' });
-  assert.equal(attempts, 1, 'pending сверяется в первом проходе');
+  assert.equal(attempts, 1, 'первая сверка после hello сделана');
 
   const { head } = (await world.app.inject(`/api/chat/store/head/${shown[0].id}`)).json();
   const renamed = await world.app.inject({

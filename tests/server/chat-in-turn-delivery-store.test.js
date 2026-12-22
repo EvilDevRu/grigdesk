@@ -105,12 +105,16 @@ test('POST → общий SSE → store: уточнение и ответ вид
   await waitFor(() => events.some((event) => event.event === 'chat-done'), {
     what: 'завершение исходного хода',
   });
-  await chat._collectPending();
+  // pending нет: финал приходит лентой — окно перечитывает чат (PUT тоже удалён).
+  await chat._pullChat('chat-fixture', false);
+  await new Promise((resolve) => setTimeout(resolve, 40));
   const messages = chat.session('chat-fixture').messages;
   assert.equal(messages.filter((message) => message.assistantMessageId === 'answer-mid-12345').length, 1);
   assert.equal(messages.filter((message) => message.assistantMessageId === 'answer-final-1234').length, 1);
   assert.equal(messages.filter((message) => message.messageId === steer[0].messageId).length, 1);
-  assert.equal(messages.find((message) => message.assistantMessageId === 'answer-final-1234').pid,
+  assert.equal(
+    messages.find((message) => message.assistantMessageId === 'answer-final-1234').turnId
+      ?? messages.find((message) => message.assistantMessageId === 'answer-final-1234').pid,
     'turn-fixture-0001');
   assert.equal(runs.length, 1);
 });

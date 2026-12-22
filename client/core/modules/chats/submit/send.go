@@ -11,7 +11,6 @@ import (
 type Target interface {
 	Preview(context.Context) (chat.Preview, string)
 	Upload(context.Context, string) (chat.Attachment, string)
-	Save(context.Context, chat.Message) (chat.Receipt, string)
 	Start(context.Context, string, chat.Message) (Ack, string)
 }
 
@@ -35,7 +34,7 @@ type Result struct {
 }
 
 // Send привязывает загрузку и запуск к одной проверенной рабочей области.
-// Пока хранилище не подтвердило реплику целиком, запуск запрещён.
+// Первую и единственную запись реплики выполняет сервер при приёме хода.
 func Send(ctx context.Context, target Target, r Request) Result {
 	if !r.Draft.Valid() || !chat.ValidID(r.TurnID) {
 		return Result{Error: "invalid"}
@@ -64,29 +63,21 @@ func Send(ctx context.Context, target Target, r Request) Result {
 		msg.Attachments = append(msg.Attachments, file)
 	}
 
-	saved, err := target.Save(ctx, msg)
-	if err != "" {
-		return Result{Error: err}
-	}
-	if err := saved.Check(); err != "" {
-		return Result{Error: err}
-	}
-
 	ack, err := target.Start(ctx, preview.WorkspaceKey, msg)
 	return outcome(r.TurnID, ack, err)
 }
 
 // При потере подтверждения проверяем тот же ход без повторной отправки.
-// При явном отказе сообщаем, что реплика уже попала в историю.
+// При явном отказе оставляем черновик. Чужой ответ не подтверждает приём.
 func outcome(id string, ack Ack, err string) Result {
 	if err == "offline" || err == "invalid" {
 		return Result{TurnID: id, State: "checking"}
 	}
 	if err != "" {
-		return Result{Error: err, State: "saved"}
+		return Result{Error: err}
 	}
 	if !ack.Accepted || ack.TurnID != id {
-		return Result{Error: "invalid", State: "saved"}
+		return Result{TurnID: id, State: "checking"}
 	}
 	return Result{TurnID: id, State: "running"}
 }

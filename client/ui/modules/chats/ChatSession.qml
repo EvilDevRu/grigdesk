@@ -16,6 +16,7 @@ QtObject {
     property var action: null
     property var queuedTuning: null
     property var turn: null
+    property var awaitingAck: null
     property string activity: ""
     property string runningProvider: ""
     readonly property string chatId: selected?.id || ""
@@ -180,16 +181,15 @@ QtObject {
             return
         }
         action = null
-        const saved = page.state === "saved"
-        if (job.kind === "send" && (!page.error || saved)) {
-            drafts.acknowledge(job)
-        }
         if (page.error) {
-            failed(page.error, saved)
-            if (saved) {
-                refresh(job.chatId)
-            }
+            failed(page.error, false)
             return
+        }
+        if (job.kind === "send") {
+            awaitingAck = page.state === "checking" ? job : null
+            if (!awaitingAck) {
+                drafts.acknowledge(job)
+            }
         }
         committed(job.kind)
         if (job.kind === "send" && page.turnId) {
@@ -259,12 +259,19 @@ QtObject {
             if (page.error) {
                 session.failed(page.error, false)
             }
+            // Не стираем текст после обрыва, пока сервер не подтвердил сам ход.
+            // Проверка сверяет и состав черновика, набранного за это время.
+            if (session.awaitingAck && !page.error && ["running", "queued", "done"].includes(page.state)) {
+                session.drafts.acknowledge(session.awaitingAck)
+                session.awaitingAck = null
+            }
             session.activity = page.details || ""
             if (page.state === "done" || page.error === "unknownTurn") {
                 const id = session.turn.chatId
                 if (page.state === "done" && !page.error) {
                     session.answered()
                 }
+                session.awaitingAck = null
                 session.turn = null
                 session.refresh(id)
             }

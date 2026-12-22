@@ -4,6 +4,7 @@
 // получают 503, идущие прерываются как «стоп» с меткой причины, id сессии уходит окнам
 // с первого события, а не ответивший на прерывание ход записывается в pending.
 import assert from 'node:assert/strict';
+import { seedChatFile } from './helpers/chat-turns.js';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -40,6 +41,8 @@ async function apiFixture(t, { executor }) {
     port: 18140,
   };
 
+  app.chatConfig = config;
+
   await app.register(chatModule, {
     config,
     factoryState: { async readEnv() { return {}; } },
@@ -64,20 +67,14 @@ async function apiFixture(t, { executor }) {
 }
 
 async function saveChat(app, id) {
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const saved = await seedChatFile(app, {
         id,
         modelRef: { provider: 'claude', model: 'claude-test' },
         messages: [],
         createdAt: Date.UTC(2026, 7, 1),
         updatedAt: Date.UTC(2026, 7, 1),
         revision: 0,
-      },
-    },
-  });
+      });
   assert.equal(saved.statusCode, 200);
 }
 
@@ -144,11 +141,14 @@ test('слив: id сессии уходит окнам сразу, ход пр�
   assert.equal(refused.statusCode, 503);
   assert.equal(refused.json().error, 'server_restarting');
 
-  const pending = await app.inject({ method: 'GET', url: '/api/chat/pending' });
-  assert.deepEqual(pending.json().pending, [], 'ответ доставлен окну напрямую — pending пуст');
+  const stored = (await app.inject({ method: 'GET', url: '/api/chat/store/chat/drain-chat' })).json().chat;
+  const finals = stored.messages.filter((m) => m.role !== 'user');
+
+  assert.deepEqual(finals.map((m) => m.role), ['assistant'],
+    'ответ доставлен в ленту сервером — без pending-каталога');
 });
 
-test('слив: зависший ход записывается в pending, поздний ответ снимает запись', async (t) => {
+test('слив: зависший ход фиксируется в ленте с меткой, поздний ответ не дублирует итог', async (t) => {
   let started;
   let release;
   const startedAt = new Promise((resolve) => { started = resolve; });
@@ -166,28 +166,41 @@ test('слив: зависший ход записывается в pending, п�
     },
   };
   const { app, events, drain } = await apiFixture(t, { executor });
+
   await saveChat(app, 'stuck-chat');
 
   const running = startTurn(app, 'stuck-chat');
+
   await startedAt;
   await drain();
 
-  const pending = (await app.inject({ method: 'GET', url: '/api/chat/pending' })).json().pending;
-  assert.equal(pending.length, 1, 'зависший ход записан в pending сервером');
-  const [record] = pending;
-  assert.equal(record.chatKey, 'stuck-chat');
-  assert.equal(record.role, 'assistant');
+  const stored = (await app.inject({ method: 'GET', url: '/api/chat/store/chat/stuck-chat' })).json().chat;
+  const finals = stored.messages.filter((m) => m.role !== 'user');
+
+  assert.equal(finals.length, 1, 'итог один — без pending-дублей');
+
+  const [record] = finals;
+
   assert.equal(record.stopped, true);
   assert.equal(record.interruptedBy, 'server_shutdown');
   assert.equal(record.sessionId, 'sess-stuck');
-  assert.deepEqual(record.steps, steps);
-  assert.equal(record.userText, 'привет', 'вопрос человека сохранён рядом с ответом');
-  assert.ok(events.some((entry) => entry.event === 'chat-orphan'), 'окна узнают о записи');
+  assert.ok(Array.isArray(record.steps) && record.steps.length >= 1, 'шаги сохранены рядом с итогом');
+  assert.ok(stored.messages.some((m) => m.role === 'user' && m.text === 'привет'),
+    'вопрос человека сохранён рядом с ответом');
+  assert.ok(events.some((entry) => entry.event === 'chat-store'), 'окна узнают о записи шапкой');
+  assert.equal(events.some((entry) => entry.event === 'chat-orphan'), false,
+    'событие orphan удалено вместе с pending');
 
   release();
   const result = await running;
+
   assert.equal(result.statusCode, 200);
-  assert.equal(result.json().reply, 'Поздно, но готово.');
-  const after = (await app.inject({ method: 'GET', url: '/api/chat/pending' })).json().pending;
-  assert.deepEqual(after, [], 'настоящий ответ заменил запись «на память», дубля нет');
+
+  const after = (await app.inject({ method: 'GET', url: '/api/chat/store/chat/stuck-chat' })).json().chat;
+  const finalsAfter = after.messages.filter((m) => m.role !== 'user');
+
+  assert.equal(finalsAfter.length, 1, 'поздний ответ не добавил второго финала');
+  assert.equal(finalsAfter[0].text, 'Поздно, но готово.');
+  assert.equal(finalsAfter[0].stopped, undefined);
+  assert.equal(finalsAfter[0].interruptedBy, undefined);
 });

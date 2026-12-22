@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { reconcileWith } from './helpers/chat-protocol.js';
 
 import { apiHarness, chatStoreFixture, sseOf } from './helpers/chat-store.js';
 import { chatStatus } from '../../web/src/views/chat/chatStatus.ts';
@@ -162,54 +161,6 @@ test('late done, progress и metadata A не меняют работающий B
   assert.equal(session.progressTokens, 12);
 });
 
-test('finally pending A повторно сверяет run после асинхронного получения ответа', async () => {
-  const { chat, sse, session } = await fixture();
-  let release;
-
-  apiHarness.get = (url) => url === '/api/chat/pending'
-    ? new Promise((resolve) => {
-      release = resolve;
-    }) : Promise.resolve(emptyPage);
-  apiHarness.post = reconcileWith(apiHarness.post, apiHarness.get);
-
-  sse('chat-turn-start', start('run-a', { turnId: 'turn-a' }));
-  sse('chat-done', {
-    chatKey: CHAT,
-    runId: 'run-a',
-    turnId: 'turn-a',
-  });
-  sse('chat-turn-start', start('run-b', { turnId: 'turn-b' }));
-  release({ pending: [] });
-  await new Promise((resolve) => {
-    setImmediate(resolve);
-  });
-
-  assert.equal(chat.runtimeFor(CHAT).active, true);
-  assert.equal(chat.runtimeFor(CHAT).runId, 'run-b');
-  assert.equal(session.sending, true);
-  assert.equal(chat.inTurnFor(CHAT).runId, 'run-b');
-});
-
-test('старый итог попадает в историю без подмены нового контекста и канала уточнений', async () => {
-  const { chat, sse, session } = await fixture();
-
-  sse('chat-turn-start', start('run-b'));
-  session.sessionId = 'session-b';
-  await chat._reconcileInTurn(CHAT, 'run-a');
-  chat._applyPending(session, {
-    id: 'pending-a',
-    chatKey: CHAT,
-    runId: 'run-a',
-    reply: 'Итог A',
-    sessionId: 'session-a',
-  });
-
-  assert.equal(session.messages.at(-1).text, 'Итог A');
-  assert.equal(session.sessionId, 'session-b');
-  assert.equal(session.sending, true);
-  assert.equal(chat.inTurnFor(CHAT).runId, 'run-b');
-});
-
 test('метаданные не сохраняют durable историю, compact и фон получают отдельные признаки', async () => {
   const { chat, sse, session } = await fixture();
   let saves = 0;
@@ -294,21 +245,6 @@ function view(chat, session) {
   };
 }
 
-/** Управляемая подмена прохода pending: тест сам решает, когда он закончился. */
-function holdCollect(chat) {
-  const held = { calls: 0, release: null };
-
-  chat._collectPending = () => {
-    held.calls += 1;
-
-    return new Promise((resolve) => {
-      held.release = resolve;
-    });
-  };
-
-  return held;
-}
-
 const settle = () => new Promise((resolve) => {
   setImmediate(resolve);
 });
@@ -335,43 +271,6 @@ test('фоновый запуск из SSE получает снимок, чис
   assert.equal(chat.inTurnFor(CHAT)?.active ?? false, false);
   assert.equal(gets.filter((url) => url.startsWith('/api/chat/in-turn')).length, 0);
   assert.equal(view(chat, session).phase, 'running');
-});
-
-test('фоновый chat-done гасит ход только после разбора pending', async () => {
-  const { chat, sse, session } = await backgroundFixture();
-
-  sse('chat-turn-start', start('run-bg', { source: 'background' }));
-
-  const held = holdCollect(chat);
-
-  sse('chat-done', {
-    chatKey: CHAT,
-    runId: 'run-bg',
-    source: 'background',
-    queued: 0,
-  });
-  assert.equal(held.calls, 1);
-  assert.equal(session.sending, true);
-  assert.equal(chat.runtimeFor(CHAT).active, true);
-  assert.deepEqual(view(chat, session), { phase: 'running', thinking: 1 });
-
-  await chat._loadActive();
-  assert.equal(chat.runtimeFor(CHAT).active, true, 'сверка с пустым active не гасит завершение');
-  assert.equal(session.sending, true);
-
-  sse('chat-done', {
-    chatKey: CHAT,
-    runId: 'run-bg',
-    source: 'background',
-    queued: 0,
-  });
-  assert.equal(held.calls, 1, 'повторный done не запускает второе завершение');
-
-  held.release();
-  await settle();
-  assert.equal(chat.runtimeFor(CHAT).active, false);
-  assert.equal(session.sending, false);
-  assert.deepEqual(view(chat, session), { phase: 'idle', thinking: 0 });
 });
 
 test('F5 восстанавливает фоновый запуск без канала уточнений', async () => {
@@ -452,15 +351,12 @@ test('завершение фонового A не гасит следующий
     const { chat, sse, session } = await backgroundFixture();
 
     sse('chat-turn-start', start('run-a', { source: 'background' }));
-
-    const held = holdCollect(chat);
-
     sse('chat-done', {
       chatKey: CHAT,
       runId: 'run-a',
       source: 'background',
     });
-    assert.equal(held.calls, 1, `${next}: фоновый done ждёт разбора pending`);
+    await settle();
 
     const nextSource = next === 'background' ? { source: 'background' } : { turnId: 'turn-b' };
 
@@ -470,93 +366,26 @@ test('завершение фонового A не гасит следующий
       runId: 'run-b',
       step: { k: 'tool', at: 3 },
     });
-    held.release();
-    await settle();
+
+    // Поздний повтор конца того же фонового хода — не повод гасить новый запуск.
     sse('chat-done', {
       chatKey: CHAT,
       runId: 'run-a',
       source: 'background',
     });
-    sse('chat-progress', {
-      chatKey: CHAT,
-      runId: 'run-a',
-      tokens: 999,
-    });
-    sse('chat-step', {
-      chatKey: CHAT,
-      runId: 'run-a',
-      step: { k: 'tool', at: 4 },
-    });
+    await settle();
+    assert.equal(chat.runtimeFor(CHAT).runId, 'run-b', `${next}: ход B жив после позднего done A`);
+    assert.equal(session.sending, true, `${next}: индикатор остался`);
 
-    assert.equal(chat.runtimeFor(CHAT).runId, 'run-b', next);
-    assert.equal(chat.runtimeFor(CHAT).active, true, next);
-    assert.equal(session.sending, true, next);
-    assert.deepEqual(session.steps.map((step) => step.at), [3], next);
-    assert.notEqual(session.progressTokens, 999, next);
+    sse('chat-done', {
+      chatKey: CHAT,
+      runId: 'run-b',
+      ...(next === 'background' ? { source: 'background' } : { turnId: 'turn-b' }),
+    });
+    await settle();
+    assert.equal(chat.runtimeFor(CHAT).active, false, `${next}: свой конец гасит свой запуск`);
   }
 });
-
-test('фоновый pending до done: итог и контекст применены, ход не погашен, канал не открыт', async () => {
-  const { chat, sse, session, gets } = await backgroundFixture();
-  const deletes = [];
-  const pending = {
-    id: 'o-bg',
-    chatKey: CHAT,
-    runId: 'run-bg',
-    source: 'background',
-    unsolicited: true,
-    role: 'assistant',
-    reply: 'Итог фона',
-    sessionId: 'session-bg',
-    contextTokens: 777,
-    effort: 'high',
-    at: 5,
-  };
-
-  apiHarness.get = async (url) => {
-    gets.push(url);
-
-    return url === '/api/chat/pending' ? { pending: [pending] } : emptyPage;
-  };
-  apiHarness.post = reconcileWith(apiHarness.post, apiHarness.get);
-  apiHarness.put = async () => ({
-    ok: true,
-    written: true,
-    revision: 1,
-  });
-  apiHarness.del = async (url) => {
-    deletes.push(url);
-
-    return { ok: true };
-  };
-  sse('chat-turn-start', start('run-bg', { source: 'background' }));
-  await chat._collectPending();
-  await chat._collectPending();
-
-  assert.equal(session.messages.filter((message) => message.pid === 'o-bg').length, 1);
-  assert.equal(session.messages.at(-1).runId, 'run-bg');
-  assert.equal(session.sessionId, 'session-bg');
-  assert.equal(session.contextTokens, 777);
-  assert.equal(session.effort || '', '');
-  assert.equal(session.messages.find((message) => message.pid === 'o-bg').effort, 'high');
-  assert.equal(session.sending, true);
-  assert.equal(chat.runtimeFor(CHAT).active, true);
-  assert.equal(gets.filter((url) => url.startsWith('/api/chat/in-turn')).length, 0);
-  assert.ok(deletes.includes('/api/chat/pending/o-bg'));
-
-  sse('chat-turn-start', start('run-next', { source: 'background' }));
-  session.sessionId = 'session-next';
-  chat._applyPending(session, {
-    ...pending,
-    id: 'o-bg-late',
-    reply: 'Поздний',
-    sessionId: 'session-old',
-  });
-  assert.equal(session.messages.at(-1).text, 'Поздний');
-  assert.equal(session.sessionId, 'session-next');
-  assert.equal(chat.runtimeFor(CHAT).runId, 'run-next');
-});
-
 test('фон поверх живого канала уточнений закрывает его для композера', async () => {
   const { chat, sse } = await backgroundFixture();
   const posts = [];
@@ -686,14 +515,13 @@ test('фон, раскрытый после остановленного ход�
   sse('chat-turn-start', start('run-m', { turnId: 'turn-m' }));
   session.stopping = true;
 
-  const held = holdCollect(chat);
-
   sse('chat-done', {
     chatKey: CHAT,
     runId: 'run-m',
     turnId: 'turn-m',
     queued: 0,
   });
+  await settle();
   sse('chat-turn-start', start('run-bg', {
     source: 'background',
     restored: true,
@@ -702,7 +530,6 @@ test('фон, раскрытый после остановленного ход�
   }));
   assert.equal(session.stopping, false);
 
-  held.release();
   await settle();
   assert.equal(chat.runtimeFor(CHAT).runId, 'run-bg');
   assert.equal(chat.runtimeFor(CHAT).active, true, 'завершение прошлого хода не гасит фон');

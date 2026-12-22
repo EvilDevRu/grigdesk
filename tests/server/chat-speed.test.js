@@ -2,19 +2,24 @@ import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { chatAppFixture, controlledExecutor, saveChat, turnBody, waitFor }
-  from './helpers/chat-turns.js';
+import {
+  chatAppFixture,
+  controlledExecutor,
+  saveChat,
+  turnBody,
+  waitFor,
+  seedChatFile,
+} from './helpers/chat-turns.js';
 
 /**
- * Настройка меняется тем же CAS PUT, что у окна; скорость не передаётся model prompt.
- * Свежая revision берётся с диска, чтобы тест не обходил реальную границу хранения.
+ * Настройка меняется view-PATCH, как у окна; скорость не передаётся model prompt.
  */
 async function choose(app, id, speed) {
-  const current = (await app.inject(`/api/chat/store/chat/${id}`)).json().chat;
+  // Скорость — view-настройка окна: PATCH, как это делает стор (контракт §7).
   const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: { ...current, speed } },
+    method: 'PATCH',
+    url: `/api/chat/store/chat/${id}`,
+    payload: { patch: { speed } },
   });
 
   assert.equal(saved.statusCode, 200, saved.body);
@@ -93,9 +98,13 @@ for (const speed of ['fast', 'ultrafast']) {
       && event.data.turnId === 'speed-invalid-0001'));
     assert.equal(control.runs.length, 0);
 
-    const pending = (await app.inject('/api/chat/pending')).json().pending;
+    const chat = (await app.inject({
+      method: 'GET', url: '/api/chat/store/chat/speed-unsupported',
+    })).json().chat;
+    const failure = (chat?.messages || []).find((item) => item.turnId === 'speed-invalid-0001'
+      && item.role !== 'user');
 
-    assert.match(pending.find((item) => item.turnId === 'speed-invalid-0001').reply, /ускорение|скорост/iu);
+    assert.match(failure?.text || failure?.reply || '', /ускорение|скорост/iu);
     assert.equal(events.filter((event) => event.event === 'chat-done'
       && event.data.turnId === 'speed-invalid-0001').length, 1);
   });
@@ -163,7 +172,11 @@ test('SPEED-CORRUPT: повреждённая durable скорость отка�
     && event.data.turnId === 'speed-corrupt-0001'));
   assert.equal(control.runs.length, 0);
 
-  const pending = (await app.inject('/api/chat/pending')).json().pending;
+  const chat = (await app.inject({
+    method: 'GET', url: '/api/chat/store/chat/speed-corrupt',
+  })).json().chat;
+  const failure = (chat?.messages || []).find((item) => item.turnId === 'speed-corrupt-0001'
+    && item.role !== 'user');
 
-  assert.match(pending.find((item) => item.turnId === 'speed-corrupt-0001').reply, /скорость/iu);
+  assert.match(failure?.text || '', /скорость/iu);
 });

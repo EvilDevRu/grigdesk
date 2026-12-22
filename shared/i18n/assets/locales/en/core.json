@@ -1140,6 +1140,7 @@
   "chatListLoadNetwork": "No connection to the server",
   "chatListLoadTimeout": "The server did not respond in time",
   "chatListLoadServer": "Server error",
+  "chatHistoryUpgradeRequired": "Update the GrigDesk server and reload this window to save chat history.",
   "chatListLoadAccess": "Server access is unavailable",
   "chatListRetry": "Retry",
   "chatStoreNotLoaded": "You can create a chat after the list loads",

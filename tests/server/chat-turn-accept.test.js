@@ -4,9 +4,14 @@
 // запуск. Теперь окно шлёт устойчивый turnId, сервер коротко подтверждает приём,
 // повтор с тем же turnId ничего не запускает второй раз, а итог приходит через pending.
 import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+
+import { ChatHistoryWriter } from '../../server/src/lib/chat/historyWriter.ts';
+import { ChatTurnLedger } from '../../server/src/lib/chat/turnLedger.ts';
 
 import {
   chatAppFixture,
@@ -41,8 +46,36 @@ function post(app, body) {
   });
 }
 
-async function pendingOf(app) {
-  return (await app.inject({ method: 'GET', url: '/api/chat/pending' })).json().pending;
+/**
+ * Итоги ходов читаются из ленты сервера: pending-каталога больше нет (контракт §5).
+ * Возвращает финальные записи (assistant/error/note) указанного чата, новые — первыми.
+ */
+async function pendingOf(app, chatKey = 'chat-fixture') {
+  const response = await app.inject({
+    method: 'GET', url: `/api/chat/store/chat/${chatKey}`,
+  });
+  const chat = response.json()?.chat;
+  const messages = chat?.messages || [];
+  const lastUserOf = (turnId) => (messages.find((m) => m.role === 'user' && m.turnId === turnId) || {}).text;
+
+  return messages
+    .filter((message) => message.role !== 'user' && message.turnId)
+    .map((message) => ({
+      id: message.turnId,
+      chatKey,
+      turnId: message.turnId,
+      runId: message.runId || undefined,
+      role: message.role,
+      text: message.text,
+      reply: message.text,
+      userText: lastUserOf(message.turnId),
+      steps: message.steps || [],
+      stopped: message.stopped,
+      interruptedBy: message.interruptedBy,
+      sessionId: message.sessionId ?? chat.sessionId,
+      ...(message.cost !== undefined ? { cost: message.cost } : {}),
+    }))
+    .filter((entry) => entry.role !== undefined);
 }
 
 async function turnsOf(app, ids) {
@@ -79,30 +112,26 @@ test('приём: короткое подтверждение до конца х
   runs[0].release('Готово');
 
   const [result] = await waitFor(async () => {
-    const pending = await pendingOf(app);
+    const finals = await pendingOf(app, 'accept-chat');
 
-    return pending.length ? pending : null;
-  }, { what: 'итог хода в pending' });
+    return finals.length ? finals : null;
+  }, { what: 'итог хода в ленте' });
 
-  assert.equal(result.id, 'turn-accept-0001', 'id записи — turnId: окно сверяет ответ со своим сообщением');
-  assert.equal(result.turnId, 'turn-accept-0001');
-  assert.equal(result.chatKey, 'accept-chat');
+  assert.equal(result.turnId, 'turn-accept-0001',
+    'итог привязан к turnId: окно сверит его со своей репликой');
   assert.equal(result.role, 'assistant');
-  assert.equal(result.reply, 'Готово');
-  assert.equal(result.userText, 'привет');
+  assert.equal(result.text, 'Готово');
 
   const done = await waitFor(() => events.find((entry) => entry.event === 'chat-done'), {
-    what: 'сигнал о завершении после записи pending',
+    what: 'сигнал о завершении после записи ленты',
   });
 
   assert.equal(done.data.turnId, 'turn-accept-0001');
   assert.equal(done.data.queued, 0);
 
-  const orphan = events.find((entry) => entry.event === 'chat-orphan');
+  const stored = events.findIndex((entry) => entry.event === 'chat-store');
 
-  assert.equal(orphan.data.turnId, 'turn-accept-0001');
-  assert.ok(
-    events.indexOf(orphan) < events.indexOf(done),
+  assert.ok(stored < events.indexOf(done),
     'итог записан до сигнала о конце хода: окно, услышавшее chat-done, находит ответ',
   );
   assert.equal((await turnsOf(app, ['turn-accept-0001']))['turn-accept-0001'].state, 'done');
@@ -135,14 +164,15 @@ test('потерянный ACK: повтор той же отправки не �
   assert.equal(runs.length, 1, 'повтор с тем же turnId исполнителя не будит');
 
   runs[0].release('Один раз');
-  await waitFor(async () => (await pendingOf(app)).length === 1, { what: 'итог' });
+  await waitFor(async () => (await turnsOf(app, [body.turnId]))[body.turnId]?.state === 'done',
+    { what: 'журнал закрыт после записи ответа' });
 
   const late = await quick(post(app, body), 'поздний повтор после конца хода');
 
   assert.equal(late.json().duplicate, true);
   assert.equal(late.json().state, 'done');
   assert.equal(runs.length, 1, 'и после конца хода повтор ничего не запускает');
-  assert.equal((await pendingOf(app)).length, 1, 'ответ один');
+  assert.equal((await pendingOf(app, 'dup-chat')).length, 1, 'ответ один');
 });
 
 test('два одинаковых запроса, пришедших одновременно, дают один запуск', async (t) => {
@@ -165,7 +195,7 @@ test('два одинаковых запроса, пришедших однов�
   runs[0].release();
 });
 
-test('старый полный PUT без нового чата не удаляет запись принятого первого хода', async (t) => {
+test('PUT клиента не может стереть ленту принятого хода', async (t) => {
   const { executor, runs, waitForRuns } = controlledExecutor();
   const { app } = await chatAppFixture(t, { executor });
 
@@ -176,30 +206,30 @@ test('старый полный PUT без нового чата не удаля
   assert.equal(accepted.statusCode, 202, accepted.body);
   await waitForRuns(1);
 
-  const before = (await app.inject('/api/chat/store/chat/new-chat')).json().chat;
-
-  assert.equal(before.workdirState, undefined, 'первый ход ещё не создал session state');
-
-  const saved = await app.inject({
+  const legacy = await app.inject({
     method: 'PUT',
     url: '/api/chat/store',
     payload: { sessions: [], archived: [] },
   });
 
-  assert.equal(saved.statusCode, 200, saved.body);
-  assert.equal((await app.inject('/api/chat/store/chat/new-chat')).json().chat.id, 'new-chat');
+  assert.equal(legacy.statusCode, 404, 'PUT истории нет — стирать нечему');
+
+  const still = (await app.inject('/api/chat/store/chat/new-chat')).json().chat;
+
+  assert.equal(still.id, 'new-chat');
+  assert.ok(still.messages.some((m) => m.role === 'user' && m.turnId === 'turn-preserve-chat'),
+    'реплика принятого хода живёт в ленте сервера');
   runs[0].release('Разговор сохранён');
 
-  const pending = await waitFor(async () => {
-    const entries = await pendingOf(app);
+  const finals = await waitFor(async () => {
+    const entries = await pendingOf(app, 'new-chat');
 
     return entries.length ? entries : null;
-  });
+  }, { what: 'итог в ленте' });
 
-  assert.equal(pending[0].reply, 'Разговор сохранён');
-  assert.equal(pending[0].role, 'assistant');
+  assert.equal(finals[0].reply, 'Разговор сохранён');
+  assert.equal(finals[0].role, 'assistant');
 });
-
 test('turnId принадлежит одному чату: чужой чат с тем же id получает отказ', async (t) => {
   const { executor, runs } = controlledExecutor();
   const { app } = await chatAppFixture(t, { executor });
@@ -226,12 +256,19 @@ test('отказ до приёма ничего не записывает и н�
   const { executor, runs } = controlledExecutor();
   const { app } = await chatAppFixture(t, { executor });
 
-  const refused = await quick(post(app, turnBody('never-saved', 'turn-refused-01')), 'отказ');
+  // Неизвестный chatKey больше не отказ: чат создаёт первый ход. Отказ — только
+  // проваленный preflight (модель вне каталога): ни журнала, ни ленты, ни запуска.
+  const refused = await quick(post(app, turnBody('never-saved', 'turn-refused-01', 'x', {
+    modelRef: { provider: 'missing', model: 'nope' },
+  })), 'отказ');
 
   assert.equal(refused.statusCode, 400);
-  assert.equal(refused.json().error, 'unknown_chat');
   assert.deepEqual(await turnsOf(app, ['turn-refused-01']), { 'turn-refused-01': null });
   assert.equal(runs.length, 0);
+
+  const stored = await app.inject({ method: 'GET', url: '/api/chat/store/chat/never-saved' });
+
+  assert.equal((stored.json()?.chat?.messages || []).length, 0, 'реплика отказавшего хода не записана');
 });
 
 test('несколько сообщений одного чата принимаются сразу и исполняются строго по очереди', async (t) => {
@@ -266,7 +303,7 @@ test('несколько сообщений одного чата принима
   }
 
   const pending = await waitFor(async () => {
-    const list = await pendingOf(app);
+    const list = await pendingOf(app, 'queue-chat');
 
     return list.length === 3 ? list : null;
   }, { what: 'три итога' });
@@ -306,7 +343,7 @@ test('слив остановки: ход из очереди получает �
   await drain();
 
   const pending = await waitFor(async () => {
-    const list = await pendingOf(app);
+    const list = await pendingOf(app, 'drain-queue');
 
     return list.length === 2 ? list : null;
   }, { what: 'итоги обоих ходов' });
@@ -348,7 +385,7 @@ test('после падения сервера незавершённые ход
   const second = controlledExecutor();
   const restarted = await chatAppFixture(t, { executor: second.executor, root: crashed.root });
   const pending = await waitFor(async () => {
-    const list = await pendingOf(restarted.app);
+    const list = await pendingOf(restarted.app, 'crash-chat');
 
     return list.length === 2 ? list : null;
   }, { what: 'итоги прерванных ходов' });
@@ -370,9 +407,9 @@ test('после падения сервера незавершённые ход
   assert.equal(second.runs.length, 0);
 });
 
-test('перезапуск сохраняет готовый веб-ответ, если он записан раньше отметки в журнале', async (t) => {
+test('перезапуск сохраняет готовый ответ: финал в ленте важнее незакрытого журнала', async (t) => {
   const first = controlledExecutor();
-  const { app, root } = await chatAppFixture(t, { executor: first.executor });
+  const { app, root, config } = await chatAppFixture(t, { executor: first.executor });
   const turnId = 'turn-saved-0001';
   const chatKey = 'saved-chat';
 
@@ -380,19 +417,35 @@ test('перезапуск сохраняет готовый веб-ответ, 
   await quick(post(app, turnBody(chatKey, turnId)), 'приём хода');
   await first.waitForRuns(1);
 
-  const directory = path.join(root, 'chats', 'pending');
-  const saved = { id: turnId, turnId, chatKey, role: 'assistant', reply: 'Готовый ответ', at: Date.now() };
+  // Падение между записью финала в ленту и отметкой журнала: итог уже durable.
+  const chat = (await app.inject({ method: 'GET', url: `/api/chat/store/chat/${chatKey}` })).json().chat;
 
-  await mkdir(directory, { recursive: true });
-  await writeFile(path.join(directory, `${turnId}.json`), JSON.stringify(saved));
+  chat.messages.push({
+    role: 'assistant',
+    text: 'Готовый ответ',
+    turnId,
+    runId: String(chat.messages.find((m) => m.turnId === turnId)?.runId || 'run-saved'),
+    at: Date.now(),
+    serverCanonical: true,
+  });
+
+  const month = new Date(chat.createdAt).toISOString().slice(0, 7);
+  const file = path.join(config.chatsDir, month, `${chatKey}.json`);
+
+  await writeFile(file, JSON.stringify(chat));
 
   const second = controlledExecutor();
   const restarted = await chatAppFixture(t, { executor: second.executor, root });
   const turns = await turnsOf(restarted.app, [turnId]);
 
-  assert.deepEqual(await pendingOf(restarted.app), [saved]);
   assert.equal(turns[turnId].state, 'done');
-  assert.equal(turns[turnId].outcome, 'reply');
+  assert.equal(turns[turnId].outcome, 'reply', 'журнал закрыт готовым ответом, не ошибкой');
+
+  const finals = await pendingOf(restarted.app, chatKey);
+  const mine = finals.filter((item) => item.turnId === turnId);
+
+  assert.equal(mine.length, 1, 'ошибка перезапуска не дописана поверх настоящего итога');
+  assert.equal(mine[0].reply, 'Готовый ответ');
   assert.equal(second.runs.length, 0);
 });
 
@@ -402,9 +455,9 @@ test('история объявляет протокол приёма, стар�
 
   await saveChat(app, 'legacy-chat');
 
-  const store = (await app.inject({ method: 'GET', url: '/api/chat/store' })).json();
+  const list = (await app.inject({ method: 'GET', url: '/api/chat/store/list?page=1&archived=0' })).json();
 
-  assert.equal(store.turnProtocol, 1);
+  assert.equal(list.turnProtocol, 1, 'каталог объявляет протокол приёма');
 
   const legacy = post(app, {
     chatKey: 'legacy-chat',
@@ -418,8 +471,12 @@ test('история объявляет протокол приёма, стар�
   const response = await legacy;
 
   assert.equal(response.statusCode, 200);
-  assert.equal(response.json().reply, 'Синхронно', 'Telegram-пульт и старые окна получают ответ как прежде');
-  assert.deepEqual(await pendingOf(app), []);
+  assert.equal(response.json().reply, 'Синхронно', 'Telegram-пульт получает ответ как прежде');
+
+  const finals = await pendingOf(app, 'legacy-chat');
+
+  assert.equal(finals.length, 1, 'синхронный итог тоже пишется в ленту сервером');
+  assert.equal(finals[0].reply, 'Синхронно');
 });
 
 /**
@@ -507,11 +564,14 @@ test('ходы, принятые во время фона, ждут его ит�
   f.runs[2].release();
   await waitFor(() => f.events.some((e) => e.event === 'chat-done' && e.data.turnId === ids[1]));
 
-  const orphan = f.events.findIndex((e) => e.event === 'chat-orphan' && e.data.source === 'background');
+  // Событие orphan удалено вместе с pending: порядок дают chat-store (durable итог)
+  // и chat-done источника background.
+  const store = f.events.findIndex((e) => e.event === 'chat-store' && e.data.head?.id === 'bg-chat');
   const done = f.events.findIndex((e) => e.event === 'chat-done' && e.data.source === 'background');
   const start = f.events.findIndex((e) => e.event === 'chat-turn-start' && e.data.turnId === ids[0]);
 
-  assert.ok(orphan >= 0 && orphan < done && done < start);
+  assert.ok(done >= 0 && store >= 0 && store < done && done < start,
+    'фон: лента раньше конца, конец раньше следующего запуска');
   await post(f.app, turnBody('bg-chat', ids[0]));
   assert.equal(f.runs.length, 3);
 });
@@ -654,7 +714,7 @@ test('слив остановки с фоном: ход из очереди по
   assert.equal(response.json().state, 'queued');
   await f.drain();
 
-  const pending = (await pendingOf(f.app)).find((entry) => entry.turnId === 'turn-bg-0002');
+  const pending = (await pendingOf(f.app, "bg-chat")).find((entry) => entry.turnId === 'turn-bg-0002');
 
   assert.ok(pending);
   assert.equal(pending.role, 'error');
@@ -663,3 +723,162 @@ test('слив остановки с фоном: ход из очереди по
   await new Promise((resolve) => setTimeout(resolve, 30));
   assert.equal(f.runs.length, 1);
 });
+
+for (const [faultCount, clear] of [[1, false], [2, false], [2, true]]) {
+  test(`EIO на финале (${faultCount}), очистка перед рестартом=${clear}`, async (t) => {
+    const { executor, runs, waitForRuns } = controlledExecutor();
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-final-'));
+    const chatKey = 'fault-chat';
+    const turnId = 'turn-final-eio';
+    const reply = 'Готовый ответ после сбоя записи';
+    const { app, config } = await chatAppFixture(t, { root, executor });
+
+    let current = app;
+
+    t.after(async () => {
+      await current.close();
+      await fs.rm(root, {
+        recursive: true,
+        force: true,
+        maxRetries: 5,
+      });
+    });
+
+    const { file } = await saveChat(app, chatKey);
+    const input = turnBody(chatKey, turnId, 'Вопрос при сбое записи');
+    const accepted = await post(app, input);
+
+    assert.equal(accepted.statusCode, 202, accepted.body);
+
+    const [run] = await waitForRuns(1);
+    const rename = fs.rename;
+    const retrying = Promise.withResolvers();
+    const releaseRetry = Promise.withResolvers();
+    let writes = 0;
+    const mock = t.mock.method(fs, 'rename', async (source, destination) => {
+      if (writes < 2 && destination === file && (await fs.readFile(source, 'utf8')).includes(reply)) {
+        writes += 1;
+
+        if (writes === 2) {
+          retrying.resolve();
+          await releaseRetry.promise;
+        }
+        if (writes <= faultCount) {
+          throw Object.assign(new Error('Отказ rename финала'), { code: 'EIO' });
+        }
+      }
+
+      return rename(source, destination);
+    });
+
+    run.release(reply);
+    await quick(retrying.promise, 'повтор записи готового ответа');
+
+    try {
+      const [tape, turns, duplicate] = await Promise.all([
+        app.inject(`/api/chat/store/chat/${chatKey}`),
+        turnsOf(app, [turnId]),
+        post(app, input),
+      ]);
+
+      assert.deepEqual(tape.json().chat.messages.map((message) => message.role), ['user']);
+      assert.equal(turns[turnId].state, 'running');
+      assert.equal(duplicate.json().state, 'running');
+      assert.equal(duplicate.json().duplicate, true);
+    } finally {
+      releaseRetry.resolve();
+    }
+
+    if (faultCount === 2) {
+      const recoveryFile = path.join(config.chatsDir, 'turn-results', turnId + '.json');
+
+      await waitFor(async () => {
+        const saved = await fs.readFile(recoveryFile, 'utf8').catch(() => null);
+
+        return saved && JSON.parse(saved).reply === reply;
+      }, { what: 'резервный файл готового ответа' });
+      assert.equal((await turnsOf(app, [turnId]))[turnId].state, 'running');
+      assert.equal(writes, 2);
+      mock.mock.restore();
+
+      if (clear) {
+        const url = `/api/chat/store/chat/${chatKey}/clear`;
+
+        await waitFor(async () => {
+          const response = await app.inject({ method: 'POST', url });
+
+          return response.statusCode === 200;
+        }, { what: 'очистка после освобождения хода' });
+      }
+
+      await app.close();
+
+      const restarted = await chatAppFixture(t, { root, executor });
+
+      current = restarted.app;
+    }
+
+    await waitFor(async () => (await turnsOf(current, [turnId]))[turnId].state === 'done',
+      { what: 'журнал после записи финала' });
+
+    const turns = await turnsOf(current, [turnId]);
+    const tape = await current.inject(`/api/chat/store/chat/${chatKey}`);
+    const duplicate = await post(current, input);
+    const ledgerFile = path.join(config.chatsDir, 'turns', turnId + '.json');
+    const ledger = await waitFor(async () => {
+      const entry = JSON.parse(await fs.readFile(ledgerFile, 'utf8'));
+
+      return entry.state === 'done' ? entry : null;
+    }, { what: 'статус done на диске' });
+
+    assert.deepEqual(tape.json().chat.messages.map((message) => message.text),
+      clear ? [] : [input.message, reply]);
+
+    if (clear) {
+      assert.equal(tape.json().chat.sessionId, null);
+      assert.equal(tape.json().chat.unread, false);
+    }
+
+    assert.equal(turns[turnId].outcome, clear ? 'interrupted' : 'reply');
+    assert.equal(ledger.state, 'done');
+    assert.equal(ledger.outcome, turns[turnId].outcome);
+    assert.equal(duplicate.json().state, 'done');
+    assert.equal(duplicate.json().duplicate, true);
+    assert.equal(writes, 2);
+    assert.equal(runs.length, 1);
+  });
+}
+
+for (const [owner, method] of [[ChatTurnLedger, 'put'], [ChatHistoryWriter, 'appendUser']]) {
+  test(`отказ ${method} оставляет ленту и журнал пустыми до повтора`, async (t) => {
+    const { executor, runs, waitForRuns } = controlledExecutor();
+    const { app, config, events } = await chatAppFixture(t, { executor });
+    const id = 'admission-retry';
+    const turnId = 'turn-admission-retry';
+    const input = turnBody(id, turnId);
+    const url = '/api/chat/store/chat/' + id;
+
+    await saveChat(app, id);
+
+    const fault = t.mock.method(owner.prototype, method, async () => {
+      throw new Error('fixture-admission-failure');
+    });
+    const failed = await post(app, input);
+
+    fault.mock.restore();
+    assert.equal(failed.statusCode, 500);
+    assert.deepEqual((await app.inject(url)).json().chat.messages, []);
+    assert.equal((await turnsOf(app, [turnId]))[turnId], null);
+    await assert.rejects(fs.stat(path.join(config.chatsDir, 'turns', turnId + '.json')), { code: 'ENOENT' });
+    assert.equal(runs.length, 0);
+    assert.equal((await post(app, input)).statusCode, 202);
+
+    const [run] = await waitForRuns(1);
+
+    run.release('готово');
+    await waitFor(() => events.some(({ event }) => event === 'chat-done'));
+    assert.equal(runs.length, 1);
+    assert.deepEqual((await app.inject(url)).json().chat.messages.map((item) => item.text),
+      [input.message, 'готово']);
+  });
+}

@@ -8,12 +8,14 @@ import type { InTurnAttachment } from '../../../../shared/chat/chatInTurnContrac
 
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif']);
 // Тип картинки по расширению: окно рисует миниатюру только для image/*.
-const IMAGE_MIME: Record<string, string> = {
+const ATTACHMENT_MIME: Record<string, string> = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.webp': 'image/webp',
   '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.pdf': 'application/pdf',
 };
 const ATTACHMENT_NAME_LIMIT = 200;
 const MONTHLY_ATTACHMENT = /^(\d{4}-(?:0[1-9]|1[0-2]))-([\w-]{12}-.+)$/u;
@@ -161,12 +163,26 @@ export function chatAttachmentsBlock(
 }
 
 /**
- * Картинки уточнения от окна → записи вложений в форме сообщения истории. Любой негодный
- * элемент отклоняет весь список: молча потерянная картинка выглядела бы переданной агенту.
+ * Запись вложения для окна: адрес строится по проверенному сервером имени файла.
+ * Имя для показа отделено от имени на диске, MIME определяется по расширению файла.
  */
-export async function resolveInTurnAttachments(
+export function describeChatAttachment(file: string, name: unknown): InTurnAttachment {
+  return {
+    file,
+    name: String(name || file).slice(0, ATTACHMENT_NAME_LIMIT),
+    url: `/api/chat/attachment/${encodeURIComponent(file)}`,
+    mime: ATTACHMENT_MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+  };
+}
+
+/**
+ * В историю попадают только существующие вложения. Для уточнения любая
+ * недоступная картинка отклоняет запрос, как и неподдерживаемый тип файла.
+ */
+export async function resolveMessageAttachments(
   root: string,
   value: unknown,
+  { imageOnly = false } = {},
 ): Promise<InTurnAttachment[] | null> {
   if (value === undefined) {
     return [];
@@ -178,18 +194,13 @@ export async function resolveInTurnAttachments(
   const attachments: InTurnAttachment[] = [];
 
   for (const item of value as Array<{ file?: unknown; name?: unknown } | null>) {
-    const resolved = await resolveChatAttachment(root, item?.file, { imageOnly: true });
+    const resolved = await resolveChatAttachment(root, item?.file, { imageOnly });
 
-    if (!resolved) {
+    if (resolved) {
+      attachments.push(describeChatAttachment(resolved.file, item?.name));
+    } else if (imageOnly) {
       return null;
     }
-
-    attachments.push({
-      file: resolved.file,
-      name: String(item?.name || resolved.file).slice(0, ATTACHMENT_NAME_LIMIT),
-      url: `/api/chat/attachment/${resolved.file}`,
-      mime: IMAGE_MIME[path.extname(resolved.file).toLowerCase()] || '',
-    });
   }
 
   return attachments;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { protocolPage, protocolReconcile } from './helpers/chat-protocol.js';
+import { protocolPage } from './helpers/chat-protocol.js';
 
 import { api as realApi } from '../../web/src/shared/apiClient.ts';
 import { chatStoreFixture, sseOf } from './helpers/chat-store.js';
@@ -73,16 +73,7 @@ test('LOAD-02', async (t) => {
   const originalPost = api.post;
 
   api.post = async (url, body, options) => {
-    if (url === '/api/chat/store/reconcile') {
-      calls.push(['POST', url, body, options]);
-
-      return protocolReconcile({ pending: [{
-        id: 'pending-1',
-        chatKey: SERVER_CHAT.id,
-        reply: 'Поздний ответ',
-        at: 400,
-      }] }, body.loadedIds);
-    }
+    calls.push(['POST', url, body, options]);
 
     return originalPost(url, body, options);
   };
@@ -137,10 +128,8 @@ test('LOAD-02', async (t) => {
   chat._persist(true);
   chat._persist();
 
-  const writer = await chat._writeChat(SERVER_CHAT.id, { force: true }).then(() => null, (error) => error);
-  const putter = await chat._putChat(SERVER_CHAT.id, true).then(() => null, (error) => error);
+  const writer = await chat._writeChat(SERVER_CHAT.id, { force: true });
 
-  await chat._collectPending();
   await chat._loadActive();
   await chat._reconcileDeliveries();
   sseOf(chat)('hello', {});
@@ -153,8 +142,8 @@ test('LOAD-02', async (t) => {
     'до загрузки нет PUT/DELETE истории, меты, pending и POST workdir');
   assert.equal(newId, null);
   assert.equal(after, before, 'создание не меняет локальную историю и мету');
-  assert.ok(writer instanceof Error, 'writer обязан отклониться, а не подтвердить запись');
-  assert.ok(putter instanceof Error, 'прямой PUT обязан отклониться');
+  assert.equal(writer, null, 'до загрузки записи нет');
+  assert.ok(!calls.some(([method]) => method === 'PUT'), 'PUT истории не вызывается никогда');
   assert.equal(storage.calls.some(([kind]) => kind !== 'get'), false, 'копия не перезаписывается');
 });
 
@@ -232,7 +221,8 @@ test('LOAD-04', async (t) => {
   assert.equal(chat.loaded, true);
   assert.equal(chat.activeId, SERVER_CHAT.id);
   assert.equal(chat.revealRequest, SERVER_CHAT.id);
-  assert.equal(calls.filter(([, url]) => url === '/api/chat/store/reconcile').length, 1);
+  assert.equal(calls.filter(([, url]) => url === '/api/chat/store/reconcile').length, 0,
+    'сверка pending/страховок удалена вместе с PUT-историей');
   assert.equal(calls.filter(([, url]) => url === '/api/chat/waiting?include=ssh,db').length, 1);
   assert.equal(calls.filter(([, url]) => url === '/api/chat/active').length, 1);
 });

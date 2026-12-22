@@ -7,7 +7,7 @@ import type { ChatCatalogPage } from '../../../shared/chat/chatPaging.ts';
 import { messageKey } from '../../../shared/chat/chatMessageIdentity.ts';
 
 import { isChatSpeed, chatSpeedModes } from '../../../shared/chat/chatSpeed.ts';
-import { chatReplyKey, chatSearchSnippet, compareChatListRows, projectWebChatHead }
+import { chatReplyKey, chatSearchSnippet, compareChatListRows, isIntermediateReply, projectWebChatHead }
   from '../../../shared/chat/chatListProjection.ts';
 import type { ChatListOrder } from '../../../shared/chat/chatListProjection.ts';
 import { isChatTaskTitlePlaceholder } from '../../../shared/chat/chatTaskTitle.ts';
@@ -24,7 +24,7 @@ import { shallowReactive, toRaw } from 'vue';
 import { isRecord } from '../../../shared/lib/objects.ts';
 import { errorMessage } from '../../../shared/lib/errors.ts';
 import {
-  decodeChatHead, decodeChatList, decodeChatPage, decodeChatWindow, decodeChatReconcile, isChatSession,
+  decodeChatHead, decodeChatList, decodeChatPage, decodeChatWindow, isChatSession,
   decodeChatEnvelope, decodeChatEvent, decodeWorkdirPreview, decodeInTurnReceipt, decodeInTurnPage,
 } from '../shared/chatContracts.ts';
 import type {
@@ -33,9 +33,8 @@ import type {
   ChatRunEvent, ChatSession, ChatStep, ChatState, ChatStoreData, ChatLoadError, ContextCache, SpeechSnapshot,
   WorkdirCandidate, WorkdirPreview, WorkdirProposal,
 } from '../shared/chatContracts.ts';
-import type { ChatHistorySnapshot } from '../shared/chatHistorySnapshot.ts';
 import type { ChatInTurnRun } from './chatInTurn.ts';
-import type { InTurnPage, InTurnAvailability, InTurnReceipt }
+import type { InTurnAssistantBlock, InTurnPage, InTurnAvailability, InTurnReceipt }
   from '../../../shared/chat/chatInTurnContracts.ts';
 
 import { normalizeChatWorkdir, normalizeRecentWorkdirs, sameChatWorkdir }
@@ -52,12 +51,6 @@ import { quickPermission } from '../shared/quickPermission.ts';
 import { sseSubscribe } from '../composables/useSse.ts';
 import { mdToText } from '../shared/md.ts';
 import { createChatListPreviewCache } from '../shared/chatListPreview.ts';
-import { captureChatHistorySnapshot } from '../shared/chatHistorySnapshot.ts';
-import {
-  createChatPersistenceProjectionCache,
-  stringifyChatStoreSnapshot,
-} from '../shared/chatPersistenceProjection.ts';
-import { createChatHistoryStepReuseState, isHistoryStepsChanged } from '../shared/chatHistoryStepReuse.ts';
 import { createChatSelectionState, sameChatSelections } from '../shared/chatSelectionState.ts';
 import { effectivePermissionMode, permissionModeRequest } from '../shared/chatPermissionMode.ts';
 import { chatVisibility } from '../shared/chatVisibility.ts';
@@ -75,9 +68,7 @@ import {
   newChatInTurnRun,
 } from './chatInTurn.ts';
 import {
-  applyGeneratedChatTitle,
   firstMessageTitle,
-  provisionalChatTitle,
   shouldRequestChatTitle,
 } from '../shared/chatTitle.ts';
 import { uiLocalePort } from '../shared/uiLocalePort.ts';
@@ -329,7 +320,6 @@ export function normalizeSpeechSnapshot(
   };
 }
 // Старое браузерное хранилище — остаётся только как источник одноразовой миграции.
-const LS_KEY = 'grigdesk-chat-v2';
 
 /**
  * Ошибка HTTP сохраняет статус и тело для прежних ветвей CAS и восстановления сессии.
@@ -419,8 +409,6 @@ function availableWorkdir(store: object, value: unknown) {
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryDelay = 0;
-// Ждёт ли записи страховочный снимок (см. _persist): изменилась переписка, а не черновик.
-let needSnapshot = false;
 
 interface ChatLoadRuntime {
   pageUsage?: Map<string, boolean>;
@@ -471,13 +459,7 @@ interface ChatLoadRuntime {
   headOnly: Set<string>;
   epochs: Map<string, number>;
   details: Map<string, Promise<void>>;
-  snapshots: Map<string, ChatSession>;
-  snapshotSources: Map<string, string>;
-  snapshotJobs: Map<string, Promise<void>>;
-  snapshotTimer: ReturnType<typeof setTimeout> | null;
-  snapshotDelays: Map<string, number>;
-  mergedSnapshots: Set<string>;
-  importedLegacy: boolean;
+  viewSync: Map<string, Record<string, unknown>>;
   resync: Promise<void> | null;
   resyncedAt: number;
   deliverySeen: Map<string, { chatId: string; at: number }>;
@@ -499,22 +481,6 @@ interface ChatLoadRuntime {
 
 const chatLoads = new WeakMap<object, ChatLoadRuntime>();
 
-/**
- * Расхождение метки прочтения или принадлежности архиву с подтверждённой шапкой.
- * Чужая запись (материализация pending, PATCH другого окна) меняет unread молча, и тогда
- * отпечаток «уже отправлено» ложно глушит корректирующий PUT: сервер навсегда держит
- * точку «не прочитано» на ответе, который окно уже показало как прочитанное. Без
- * Архивность не входит в отпечаток ленты, поэтому восстановление тоже требует записи.
- * Без подтверждённой шапки правило не применяется — новый локальный чат ещё не имеет
- * серверного состояния, и сравнивать не с чем.
- */
-function chatFlagsDivergedFromHead(
-  store: { isArchived(id: string): boolean }, id: string, unread: unknown,
-): boolean {
-  const head = chatLoadRuntimeFor(store).heads.get(id);
-
-  return !!head && (!!unread !== !!head.unread || store.isArchived(id) !== !!head.archived);
-}
 
 /**
  * Загрузка, отмена и повторы принадлежат экземпляру стора, вне сериализуемого state.
@@ -560,13 +526,7 @@ function chatLoadRuntimeFor(store: object): ChatLoadRuntime {
     headOnly: new Set(),
     epochs: new Map(),
     details: new Map(),
-    snapshots: new Map(),
-    snapshotSources: new Map(),
-    snapshotJobs: new Map(),
-    snapshotTimer: null,
-    snapshotDelays: new Map(),
-    mergedSnapshots: new Set(),
-    importedLegacy: false,
+    viewSync: new Map(),
     resync: null,
     resyncedAt: 0,
     deliverySeen: new Map(),
@@ -596,7 +556,6 @@ function chatLoadRuntimeFor(store: object): ChatLoadRuntime {
       runtime.heads.clear();
       clearTimeout(runtime.timer ?? undefined);
       clearTimeout(runtime.resyncTimer ?? undefined);
-      clearTimeout(runtime.snapshotTimer ?? undefined);
       runtime.pullQueue.forEach((entry) => clearTimeout(entry.timer ?? undefined));
       runtime.pullQueue.clear();
       runtime.controller?.abort();
@@ -648,7 +607,8 @@ function scheduleChatLoad(
   },
   runtime: ChatLoadRuntime,
 ): void {
-  if (runtime.disposed || store.loaded || store.loadError === 'access' || runtime.timer) {
+  if (runtime.disposed || store.loaded || store.loadError === 'access'
+    || store.loadError === 'incompatible' || runtime.timer) {
     return;
   }
 
@@ -690,46 +650,46 @@ function scheduleReconnectRetry(
   unrefTimer(runtime.resyncTimer);
 }
 
-// ── Что уже лежит на сервере ──────────────────────────────────────────────────
-// id чата → его отпечаток (fingerprintOf) на момент последней УСПЕШНОЙ записи. По этой карте шлём только
-// изменившееся: раньше каждое сохранение тащило весь стор одним телом, и когда история
-// доросла до лимита запроса, сервер стал отвечать 413 — переписка перестала сохраняться
-// совсем, а клиент молча ретраил. Теперь объём запроса не зависит от размера истории.
-const historyPersistence = new WeakMap<object, ReturnType<typeof createChatHistoryStepReuseState>>();
-const persistenceProjections = new WeakMap<object, ReturnType<typeof createChatPersistenceProjectionCache>>();
 const selectionStates = new WeakMap<object, ReturnType<typeof createChatSelectionState>>();
+// ── View-состояние: единственное, что клиент пишет на сервер ──────────────────
+// История принадлежит серверному автору (контракт §1, §9): PUT ленты, merge, CAS
+// ревизий, step-reuse и страховочный снимок удалены. Окно синхронизирует только узкие
+// view-поля — черновик, прочтение, заголовок, выбор модели; per-field last-write-wins.
+const VIEW_FIELDS = [
+  'title',
+  'draft',
+  'draftAttachments',
+  'model',
+  'modelRef',
+  'modelRefState',
+  'effort',
+  'mode',
+  'modeSelection',
+  'speed',
+  'unread',
+  'archived',
+  'closedAt',
+] as const;
 
 /**
- * Подтверждения и dirty-сигнатуры принадлежат экземпляру стора, а не Pinia-снимку.
- * Поколение данных защищает от позднего ACK после принятого GET или удаления чата.
- * Devtools оборачивает каждый action новым Proxy; runtime использует общий raw-ключ.
+ * Выбор пользователя хранится отдельно от сериализуемого состояния Pinia:
+ * общий lifecycle освобождает его при загрузке и уничтожении стора.
  */
-function historyPersistenceFor(store: object) {
+function selectionStateFor(store: object) {
   const key = toRaw(store);
-  let state = historyPersistence.get(key);
+  let state = selectionStates.get(key);
 
   if (!state) {
-    state = createChatHistoryStepReuseState();
-    historyPersistence.set(key, state);
-    selectionStates.set(key, createChatSelectionState());
-    persistenceProjections.set(key, createChatPersistenceProjectionCache({
-      active: slimOf,
-      archived: archivedSlimOf,
-      fingerprint: fingerprintOf,
-      snapshot: (chat) => snapshotOf(store, chat),
-    }));
+    state = createChatSelectionState();
+    selectionStates.set(key, state);
 
     const dispose = '$dispose' in store && typeof store.$dispose === 'function' ? store.$dispose : null;
 
     if (dispose && '$dispose' in store) {
       store.$dispose = () => {
         state?.clear();
-        selectionStates.get(key)?.clear();
         selectionStates.delete(key);
         previewCaches.get(key)?.clear();
-        persistenceProjections.get(key)?.clear();
-        persistenceProjections.delete(key);
-        historyPersistence.delete(key);
         dispose.call(store);
       };
     }
@@ -739,13 +699,11 @@ function historyPersistenceFor(store: object) {
 }
 
 /**
- * Выбор пользователя хранится отдельно от сериализуемого состояния Pinia.
- * Общий lifecycle сохранения освобождает его при загрузке и уничтожении стора.
+ * Последняя синхронизированная с сервером копия view-полей каждого чата. От неё
+ * считается дельта: изменившееся уходит PATCH-ом, не изменившееся не порождает запрос.
  */
-function selectionStateFor(store: object) {
-  historyPersistenceFor(store);
-
-  return selectionStates.get(toRaw(store))!;
+function viewSyncFor(store: object): Map<string, Record<string, unknown>> {
+  return chatLoadRuntimeFor(store).viewSync;
 }
 
 const previewCaches = new WeakMap<object, ReturnType<typeof createChatListPreviewCache>>();
@@ -777,8 +735,8 @@ const postingTurns = new Set<string>();
 // turnId → контекст страницы на момент отправки: автоматический повтор несёт тот же.
 // Отсутствие записи значит, что реплику отправляло другое окно или окно до F5.
 const outgoing = new Map<string, { context: unknown }>();
-// Подбор pending и сверка после переподключения — по одному за раз; просьба, пришедшая
-// во время прохода, даёт ещё один проход после него (повторные hello, chat-orphan).
+// Сверка после переподключения — по одному за раз; просьба, пришедшая
+// во время прохода, даёт ещё один проход после него (повторные hello).
 let collectJob: Promise<void> | null = null;
 let collectAgain = false;
 let reconnectJob: Promise<void> | null = null;
@@ -816,14 +774,6 @@ function deliveryOf(chatId: string, state: string, attempt: number) {
   };
 }
 
-function chatRevisionConflict() {
-  const error = new Error(tr('core.chatSelectionConflict'));
-
-  Object.assign(error, { code: 'chat_revision_conflict' });
-
-  return error;
-}
-
 
 /**
  * Распознаёт прежние сетевые отказы и отмену запроса по имени ошибки.
@@ -835,17 +785,12 @@ function isConnectionError(error: unknown) {
     || (isRecord(error) ? error.name : '') === 'AbortError';
 }
 
-// Время отправки хранится у самой реплики, а не вычисляется из updatedAt чата:
-// последний меняется и после ответа агента, переименования и синхронизации окон.
-function messageSentAt(value: unknown) {
-  const sentAt = Number(value);
-
-  return Number.isSafeInteger(sentAt) && sentAt > 0 ? sentAt : 0;
-}
-
 // Ответ может приехать тремя путями: прямо в send(), из chats/pending после обрыва
 // вкладки или синхронизацией истории с другого устройства. Ключи не дают одному ответу
 // зазвонить дважды, если пути пересеклись. Set ограничиваем, чтобы долгая вкладка не росла.
+// «Разрешать до конца сессии»: chatKey → инструменты, которые агент получает сам,
+// без всплывашки. Живёт только в этом окне: право действия не едет ни в историю, ни на сервер.
+const permAutoAllow: Record<string, Set<string>> = {};
 const notifiedReplies = new Set<string>();
 
 
@@ -884,30 +829,6 @@ function messageNoticeKey(chatId: string, message: ChatMessage, index: number) {
 }
 
 /**
- * Свежесть меняется от SSE и не является локальной правкой переписки.
- * В страховке остаются только доказанная граница и подтверждённые ключи.
- */
-function savedWindow(window: import('../../../shared/chat/chatPaging.ts').ChatHistoryWindow) {
-  const { stale, ...saved } = window;
-
-  return saved;
-}
-
-/**
- * В запрос не попадают cursor, local keys и runtime-признаки свежести.
- * Содержимое базы подтверждается сервером под существующей блокировкой чата.
- */
-function windowRequestBase(window: import('../../../shared/chat/chatPaging.ts').ChatHistoryWindow) {
-  return {
-    offset: window.offset,
-    prefixHash: window.prefixHash,
-    historyEpoch: window.historyEpoch,
-    baseEnd: window.baseEnd,
-    baseHash: window.baseHash,
-  };
-}
-
-/**
  * ACK относится к конкретному поколению местной optimistic-правки.
  * Отдельная summary-сверка не ждёт задержанного ответа общего resync.
  */
@@ -936,14 +857,6 @@ async function catalogMutation<T>(
       void store._syncCatalogSummary();
     }
   }
-}
-
-// Промежуточная реплика идущего хода — блок без итога: ни ленты шагов, ни прикреплённого финала.
-// Оповещение и «непрочитано» относятся к итогу хода; агент, который пишет реплику на каждом
-// шаге (GLM, DeepSeek), иначе звонил бы весь ход. Правило то же, что у ленты чата.
-function isIntermediateReply(message: ChatMessage) {
-  return message?.kind === 'assistant-block'
-    && !message.finalAssistantMessageId && !Array.isArray(message.steps);
 }
 
 // EventSource может прислать несколько hello подряд. Пропущенный за время
@@ -997,47 +910,6 @@ function pushStep(steps: ChatStep[], step: ChatStep) {
     text: tr('core.coreRannieShagiHodaSkryty', { dropped }),
     at: Date.now(),
   });
-}
-
-// Выжимка после сжатия едет агенту первым блоком следующего сообщения. Формат блока
-// знает только это окно, поэтому и снимать его — здесь же: сервер запоминает в pending
-// весь текст запроса как «вопрос пользователя», а в переписке блоку не место — там уже
-// есть и вся история, и плашка о сжатии.
-const SEED_OPEN = '[Выжимка предыдущего разговора — продолжаем с этого места]';
-const SEED_CLOSE = '[/Выжимка]';
-
-function withSeed(seed: string, text: string) {
-  return seed ? `${SEED_OPEN}\n${seed}\n${SEED_CLOSE}\n\n${text}` : text;
-}
-
-
-/**
- * Убирает только служебный префикс сжатого контекста из текста человека.
- * Обычный текст и незакрытый префикс остаются по прежним правилам.
- */
-function stripSeed(userText: unknown) {
-  const text = String(userText || '');
-
-  if (!text.startsWith(SEED_OPEN)) {
-    return text;
-  }
-
-  const end = text.indexOf(`\n${SEED_CLOSE}\n\n`);
-
-  return end < 0 ? text : text.slice(end + SEED_CLOSE.length + 3);
-}
-// Сама выжимка из текста запроса: итог принятого хода, сбросившего сессию, обязан
-// вернуть её в ожидание — окно, отправлявшее ход, могло уже перезагрузиться.
-function seedOf(userText: unknown) {
-  const text = String(userText || '');
-
-  if (!text.startsWith(SEED_OPEN)) {
-    return '';
-  }
-
-  const end = text.indexOf(`\n${SEED_CLOSE}\n\n`);
-
-  return end < 0 ? '' : text.slice(SEED_OPEN.length + 1, end);
 }
 
 // Рантайм-поля чата: живут только в окне и на сервер не едут (см. slimOf). При замене
@@ -1141,170 +1013,6 @@ function draftAttachmentsOf(value: unknown) {
       url: String(a.url || ''),
       mime: String(a.mime || ''),
     }));
-}
-
-/**
- * Чат в том виде, в каком он едет на сервер: без рантайм-полей (sending/error/steps).
- * Пустые вложения черновика не пишем — запись чата без черновика не меняется.
- */
-function slimOf(s: ChatRecord) {
-  return {
-
-    workdir: s.workdir,
-    workdirState: s.workdirState,
-
-    id: s.id,
-    taskId: s.taskId,
-    title: s.title,
-    model: s.model,
-    modelRef: s.modelRef || null,
-    // Служебные рабочие чаты (например Debug) остаются обычными пользовательскими
-    // чатами, но эта устойчивая метка позволяет повторной кнопке открыть тот же
-    // разговор вместо размножения сессий. По заголовку связывать нельзя — он редактируемый.
-
-    purpose: s.purpose || '',
-    sourceChatId: s.sourceChatId || null,
-
-    ...(s.logicalIdentity ? { logicalIdentity: s.logicalIdentity } : {}),
-
-    schema: s.schema,
-    surface: s.surface,
-    revision: s.revision,
-
-    effort: s.effort,
-    ...(s.speed !== undefined ? { speed: s.speed } : {}),
-    mode: s.mode || '',
-    modeSelection: s.modeSelection,
-
-    messages: s.messages,
-    ...(s.historyWindow ? { historyWindow: savedWindow(s.historyWindow), windowRefs: s.windowRefs } : {}),
-    ...(s.clearHistory ? { clearHistory: true } : {}),
-    sessionId: s.sessionId,
-    contextTokens: s.contextTokens,
-
-    contextWindow: s.contextWindow || 0,
-    contextMetric: s.contextMetric || '',
-
-    contextIsEstimate: !!s.contextIsEstimate,
-
-    totalInputTokens: s.totalInputTokens || 0,
-    cachedInputTokens: s.cachedInputTokens || 0,
-
-    contextCache: normalizeContextCache(s.contextCache),
-    // Выжимка после сжатия у исполнителя без родного компакта: ждёт следующего
-    // сообщения, чтобы уехать первой в новую сессию. Обязана переживать F5 — иначе
-    // сжатие превратилось бы в потерю памяти агента.
-
-    pendingSeed: s.pendingSeed || '',
-
-    compactedAt: s.compactedAt || 0,
-
-    draft: s.draft || '',
-    ...(s.draftAttachments?.length ? { draftAttachments: s.draftAttachments } : {}),
-    unread: !!s.unread,
-    createdAt: s.createdAt,
-    updatedAt: s.updatedAt,
-
-  };
-}
-
-// Лента шагов хода, переехавшая в сообщение (`msg.steps`), занимает основную часть
-// большой истории. Всё, что сериализуется на каждое сохранение, обязано считаться
-// БЕЗ неё, иначе главный поток встаёт на сотни
-// миллисекунд — в том числе прямо во время набора текста (черновик сохраняется тем же
-// путём). На сервер шаги при этом едут как обычно: экономим на служебных копиях, не на
-// самих данных.
-function stripSteps(chat: ChatHistorySnapshot) {
-  const messages = (chat.messages || []).map((m) => {
-    if (!m?.steps) {
-      return m;
-    }
-
-    const { steps, ...rest } = m;
-
-    return rest;
-  });
-
-  return { ...chat, messages };
-}
-
-/**
- * Подтверждённые steps представлены refs, а новые сохраняются целиком.
- * Потерянный ACK не превращает единственную новую ленту в пустую страховку.
- */
-function snapshotOf(store: object, chat: ChatHistorySnapshot): ChatHistorySnapshot {
-  if (!chat.historyWindow) {
-    return stripSteps(chat);
-  }
-
-  const request = historyPersistenceFor(store).request(chat, 1, null);
-
-  return { ...request.chat, windowRefs: request.reuseSteps || chat.windowRefs };
-}
-
-/**
- * Отпечаток чата — ответ на единственный вопрос: «эта версия уже уехала на сервер?».
- * Шаги заменены своим числом; замены массивов ловит отдельная dirty-сигнатура ссылок и версий.
- * Неизменяемые исторические тела не обходятся при служебном сравнении. Полный
- * `JSON.stringify` большой истории заметно блокировал КАЖДОЕ сохранение и держал вторую
- * копию тех же строк в карте `sentChats`.
- */
-function fingerprintOf(chat: ChatHistorySnapshot) {
-  const finish = startChatPerformance('chat.fingerprint', () => ({ messages: chat.messages?.length || 0 }));
-  const messages = (chat.messages || []).map((m) => (Array.isArray(m.steps) && m.steps.length
-    ? { ...m, steps: m.steps.length }
-    : m));
-
-  const result = JSON.stringify({ ...chat, messages });
-
-  finish();
-
-  return result;
-}
-
-
-/**
- * Применяет подтверждённые метаданные записи к тому же объекту чата.
- * Optional-поля меняются только при собственном ключе ответа сервера.
- */
-function applySaveAck(
-  session: ChatRecord | null,
-  response: Pick<ChatEnvelope,
-    'revision' | 'schema' | 'surface' | 'modelRef' | 'modelRefState'
-    | 'workdir' | 'taskId' | 'workdirState' | 'sessionId' | 'pendingSeed' | 'pinned'> | null,
-  { runtimeOnly = false, preserveModel = false } = {},
-) {
-  if (!session || !response) {
-    return;
-  }
-  if (!runtimeOnly && Number.isSafeInteger(response.revision)) {
-    session.revision = response.revision;
-  }
-  if (!runtimeOnly && typeof response.pinned === 'boolean') {
-    session.pinned = response.pinned;
-  }
-  if (!runtimeOnly && Number.isSafeInteger(response.schema)) {
-    session.schema = response.schema;
-  }
-  if (!runtimeOnly && response.surface) {
-    session.surface = response.surface;
-  }
-  if (!runtimeOnly && !preserveModel && response.modelRef) {
-    session.modelRef = response.modelRef;
-  }
-  if (!runtimeOnly && !preserveModel && response.modelRefState) {
-    session.modelRefState = response.modelRefState;
-  }
-
-  if (Object.hasOwn(response, 'taskId')) {
-    clearPreviousTaskTitle(session, response.taskId);
-  }
-
-  for (const key of ['workdir', 'taskId', 'workdirState', 'sessionId', 'pendingSeed'] as const) {
-    if (Object.hasOwn(response, key)) {
-      Object.assign(session, { [key]: response[key] });
-    }
-  }
 }
 
 /**
@@ -1475,114 +1183,6 @@ function clearSessionContext(session: ChatSession | null, { discardSeed = false 
 // Архив сохраняем тем же узким снимком, что и активный чат, плюс момент закрытия.
 // Сам объект в памяти может продолжать получать ответ агента уже после архивирования,
 // но рантайм-поля (sending/error/steps) в файл истории попадать не должны.
-function archivedSlimOf(s: ChatRecord) {
-  return { ...slimOf(s), closedAt: s.closedAt || s.updatedAt || s.createdAt || Date.now() };
-}
-
-// ── Страховочный снимок истории в браузере ────────────────────────────────────
-// Сервер пишет историю в файлы, но между «ответ пришёл» и «PUT долетел» есть окно:
-// если в него попадает рестарт сервера, последний ответ пропадает. Снимок закрывает
-// именно это окно — при загрузке берём его, если он свежее серверного.
-const SNAP_KEY = 'grigdesk-chat-snapshot';
-// Сколько последних чатов оставляем, когда снимок целиком не влез в квоту.
-const SNAP_FALLBACK_CHATS = 20;
-
-// Снимок страхует ПОСЛЕДНИЙ ОТВЕТ, а не архив лент шагов, поэтому шаги в него не идут:
-// без них большая история уменьшается на порядок и помещается в квоту localStorage.
-// До этой правки обе попытки записи падали с QuotaExceededError — то есть страховки не
-// существовало вовсе, а платили за неё сотнями миллисекунд блокировки главного потока.
-/**
- * Полный страховочный снимок переиспользует JSON неизменённых чатов без обхода их сообщений.
- * При нехватке квоты сохраняется прежний fallback: двадцать последних разговоров целиком.
- */
-function writeSnapshot(payload: Record<string, unknown> & { sessions: ChatHistorySnapshot[] },
-  projections: {
-    sessions: Array<{ snapshot: { value: string } }>;
-    archived: Array<{ snapshot: { value: string } }>;
-  }) {
-  const finish = startChatPerformance('chat.snapshot', () => ({
-    chats: projections.sessions.length + projections.archived.length,
-    chars: [...sessions, ...archived].reduce((sum, json) => sum + json.length, 0),
-  }));
-  const sessions = projections.sessions.map((entry) => entry.snapshot.value);
-  const archived = projections.archived.map((entry) => entry.snapshot.value);
-
-  try {
-    localStorage.setItem(SNAP_KEY, stringifyChatStoreSnapshot(payload, sessions, archived));
-  } catch {
-    // Не влезло — оставляем последние чаты целиком. По СООБЩЕНИЯМ резать бесполезно:
-    // типичная история короче такого лимита, поэтому прежний `slice(-30)` почти не
-    // уменьшал снимок и вторая попытка падала ровно там же, где первая.
-    try {
-      const recent = (payload.sessions || []).map((chat, index) => ({ chat, index }))
-        .sort((a, b) => Number(b.chat.updatedAt || 0) - Number(a.chat.updatedAt || 0))
-        .slice(0, SNAP_FALLBACK_CHATS);
-      const json = stringifyChatStoreSnapshot(payload, recent.map(({ index }) => sessions[index]!), []);
-
-      localStorage.setItem(SNAP_KEY, json);
-    } catch {
-      // localStorage недоступен — работаем без страховки.
-    }
-  }
-
-  finish();
-}
-
-
-/**
- * Читает страховочный снимок через общую проверку оболочки истории.
- * Повреждение JSON или отказ storage возвращают прежний пустой fallback.
- */
-function readSnapshot() {
-  try {
-    return decodeChatEnvelope(JSON.parse(localStorage.getItem(SNAP_KEY) || 'null'));
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Выбрасывает один чат из страховочного снимка навсегда — чат удалён на сервере.
- * Без этого удалённая копия пережидала удаление в localStorage, и следующая
- * загрузка ставила её в очередь восстановления, воскрешая разговор на всех устройствах.
- */
-function dropSnapshotEntry(id: string) {
-  try {
-    const stored = readSnapshot();
-
-    if (!stored) {
-      return;
-    }
-
-    const sessions = (stored.sessions || []).filter((entry) => entry.id !== id);
-    const archived = (stored.archived || []).filter((entry) => entry.id !== id);
-
-    if (sessions.length === (stored.sessions || []).length
-      && archived.length === (stored.archived || []).length) {
-      return;
-    }
-
-    stored.sessions = sessions;
-    stored.archived = archived;
-    localStorage.setItem(SNAP_KEY, JSON.stringify(stored));
-  } catch {
-    // Недоступный storage не мешает остальной уборке: снимок перезапишет следующая запись.
-  }
-}
-
-/**
- * «Возраст» состояния — самое свежее изменение среди чатов. По нему решаем,
- * кто новее: серверная копия или локальный снимок (в другом окне могли писать).
- */
-function stampOf(store: ChatStoreData | null) {
-  return Math.max(0, ...(store?.sessions || []).map((s) => s.updatedAt || 0));
-}
-
-// «Разрешать до конца сессии»: chatKey → Set(инструментов). Только в памяти —
-// умирает с перезагрузкой страницы, в allowlist навсегда ничего не попадает.
-const permAutoAllow: Record<string, Set<string>> = {};
-
-/** Внешняя страница всегда требует отдельного ручного завершения и не запоминается. */
 function canRememberPermission(req: ChatRequest) {
   return req?.canRemember !== false && req?.input?.kind !== 'external_url';
 }
@@ -1634,12 +1234,10 @@ export const useChatStore = defineStore('chat', {
     revealRequest: '',
     pending: {},
     saveError: null,
-    snapshotRecovery: {},
     compactWindow: 0,
     speech: normalizeSpeechSnapshot(null),
     turnProtocol: 0,
     workdirProtocol: 0,
-    historyStepReuseProtocol: 0,
     deliveries: {},
     inTurnProtocol: 0,
     inTurnRuns: {},
@@ -1658,6 +1256,7 @@ export const useChatStore = defineStore('chat', {
         timeout: messageRef('core.chatListLoadTimeout'),
         server: messageRef('core.chatListLoadServer'),
         access: messageRef('core.chatListLoadAccess'),
+        incompatible: messageRef('core.chatHistoryUpgradeRequired'),
       };
 
       return s.loadError ? messages[s.loadError] : null;
@@ -1802,8 +1401,6 @@ export const useChatStore = defineStore('chat', {
       return (q, showArchived = false, filters = EMPTY_CHAT_FILTERS) => {
       const finish = startChatPerformance('chat.list', () => ({ chats: source.length }));
 
-      historyPersistenceFor(this);
-
       let previews = previewCaches.get(toRaw(this));
 
       if (!previews) {
@@ -1833,9 +1430,10 @@ export const useChatStore = defineStore('chat', {
           const remote = s.pagingEnabled ? page?.matches?.[sess.id]
             : this.search.query.trim().toLowerCase() === t && this.search.archived === archived
               ? this.search.matches[sess.id] : undefined;
-          const local = !headOnly
-            && !historyPersistenceFor(this).isSent(sess,
-              fingerprintOf(archived ? archivedSlimOf(sess) : slimOf(sess)))
+          const synced = viewSyncFor(this).get(sess.id);
+          const local = !chatLoadRuntimeFor(this).headOnly.has(sess.id)
+            && JSON.stringify((sess as Record<string, unknown>).draft ?? null)
+              !== JSON.stringify(synced?.draft ?? null)
             ? chatSearchSnippet({
               title: sess.title,
               taskId: sess.taskId,
@@ -2951,7 +2549,6 @@ export const useChatStore = defineStore('chat', {
         await this._writeChat(id);
 
         const window = local.historyWindow;
-        const fingerprint = fingerprintOf(slimOf(local));
         const epoch = runtime.epochs.get(id) || 0;
         const controller = new AbortController();
 
@@ -2982,7 +2579,7 @@ export const useChatStore = defineStore('chat', {
           const older = decodeChatWindow(raw.window, data.chat.messages.length);
 
           if (older.end !== window.offset || runtime.disposed || this._find(id) !== local
-            || (runtime.epochs.get(id) || 0) !== epoch || fingerprintOf(slimOf(local)) !== fingerprint) {
+            || (runtime.epochs.get(id) || 0) !== epoch) {
             return;
           }
 
@@ -2997,12 +2594,6 @@ export const useChatStore = defineStore('chat', {
           };
           runtime.baseKeys.set(id, local.messages.map(messageKey));
           setHistoryMessageIndices(local);
-
-          const state = historyPersistenceFor(this);
-          const snapshot = captureChatHistorySnapshot(slimOf(local));
-
-          state.acceptLoaded(local);
-          state.markSent(snapshot, fingerprintOf(snapshot));
         } catch (error) {
           if (!runtime.disposed) {
             this.historyPaging[id]!.error = errorMessage(error, tr('core.chatHistoryOlderFailed'));
@@ -3028,314 +2619,6 @@ export const useChatStore = defineStore('chat', {
      * При смене базы перечитываем только прежний размер окна ограниченными порциями.
      * Из старой копии переносим лишь неподтверждённые добавления, а не удалённую историю.
      */
-    async _rebaseHistoryWindow(id: string): Promise<void> {
-      const runtime = chatLoadRuntimeFor(this);
-      const local = this._find(id);
-
-      if (!local) {
-        return;
-      }
-
-      const captured = captureChatHistorySnapshot(slimOf(local));
-      const counts = new Map<string, number>();
-
-      for (const key of runtime.baseKeys.get(id) || local.historyWindow?.confirmedKeys || []) {
-        counts.set(key, (counts.get(key) || 0) + 1);
-      }
-
-      const additions = (captured.messages || []).filter((message) => {
-        const key = messageKey(message);
-        const count = counts.get(key) || 0;
-
-        if (count) {
-          counts.set(key, count - 1);
-
-          return false;
-        }
-
-        return true;
-      });
-      const controller = new AbortController();
-      const generation = historyPersistenceFor(this).generation(id);
-      const fingerprint = fingerprintOf(slimOf(local));
-
-      runtime.resyncControllers.add(controller);
-
-      try {
-        const raw = await api.get(`/api/chat/store/chat/${id}?window=1`, {
-          signal: controller.signal, retry: false,
-        });
-        const data = decodeChatEnvelope(raw);
-
-        if (!data.chat || !isRecord(raw) || typeof raw.version !== 'string') {
-          throw new Error(tr('core.chatHistoryBaseFailed'));
-        }
-
-        data.chat.historyWindow = decodeChatWindow(raw.window, data.chat.messages.length);
-
-        const wanted = (captured.messages?.length || 0) - additions.length;
-        let cursor = data.chat.historyWindow.before;
-        let boundary = data.chat.historyWindow;
-
-        while (cursor && data.chat.messages.length < wanted) {
-          const url = `/api/chat/store/chat/${id}?window=1&before=${encodeURIComponent(cursor)}`;
-          const page = await api.get(url, {
-            signal: controller.signal, retry: false,
-          });
-          const older = decodeChatEnvelope(page);
-
-          if (!older.chat || !isRecord(page)) {
-            throw new Error(tr('core.chatHistoryOlderFailed'));
-          }
-
-          boundary = decodeChatWindow(page.window, older.chat.messages.length);
-          data.chat.messages.unshift(...older.chat.messages);
-          cursor = boundary.before;
-        }
-
-        if (runtime.disposed || this._find(id) !== local
-          || historyPersistenceFor(this).generation(id) !== generation
-          || fingerprintOf(slimOf(local)) !== fingerprint) {
-          throw new Error(tr('core.chatHistoryChanged'));
-        }
-
-        data.chat.historyWindow = {
-          ...data.chat.historyWindow,
-          offset: boundary.offset,
-          prefixHash: boundary.prefixHash,
-          before: boundary.before,
-          hasOlder: boundary.hasOlder,
-        };
-        this._acceptHistoryWindow(data.chat, raw.version);
-
-        const keys = new Set(local.messages.map(messageKey));
-
-        for (const message of additions) {
-          if (!keys.has(messageKey(message))) {
-            local.messages.push(message as ChatMessage);
-          }
-        }
-
-        local.draft = String(captured.draft || '');
-        local.draftAttachments = captured.draftAttachments as ChatAttachment[] || [];
-
-        if (captured.clearHistory) {
-          local.messages = [];
-          local.clearHistory = true;
-        }
-      } finally {
-        runtime.resyncControllers.delete(controller);
-      }
-    },
-    /**
-     * Частичная запись всегда использует отдельный URI, включая refs fallback.
-     * Старый сервер не может принять её за полный разговор при откате версии.
-     */
-    async _putWindowChat(id: string, force: boolean, attempt = 0): Promise<ChatEnvelope | null> {
-      const runtime = chatLoadRuntimeFor(this);
-      const live = this._find(id);
-
-      if (!live?.historyWindow || runtime.disposed) {
-        return null;
-      }
-
-      const state = historyPersistenceFor(this);
-      const archived = this.isArchived(id);
-      const snapshot = captureChatHistorySnapshot(archived ? archivedSlimOf(live) : slimOf(live));
-      const fingerprint = fingerprintOf(snapshot);
-      const steps = state.signature(snapshot);
-      const generation = state.generation(id);
-
-      // Расхождение unread с подтверждённой шапкой пишется принудительно: точка
-      // «не прочитано» на сервере может держаться только на молчаливой чужой записи.
-      if (!force && !chatFlagsDivergedFromHead(this, id, live.unread)
-        && state.isSent(snapshot, fingerprint)) {
-        return null;
-      }
-
-      const selected = selectionStateFor(this).capture(id);
-      const confirmedReply = state.replyKey(id);
-      const request = state.request(snapshot, this.historyStepReuseProtocol, live.steps);
-      const base = { ...live.historyWindow };
-      const edit = runtime.counterEdits.get(id)?.sequence;
-
-      runtime.catalogWrites += 1;
-      runtime.catalogEpoch += 1;
-
-      let response: ChatEnvelope;
-
-      try {
-        const raw = await api.put('/api/chat/store/chat/window', {
-          chat: Object.fromEntries(Object.entries(request.chat).filter(([key]) => (
-            !['historyWindow', 'windowRefs', 'clearHistory'].includes(key)
-          ))),
-          archived,
-          origin: WINDOW_ID,
-          window: windowRequestBase(base),
-          ...(snapshot.clearHistory ? { clearHistory: true } : {}),
-          ...(request.reuseSteps || snapshot.windowRefs
-            ? { reuseSteps: request.reuseSteps || snapshot.windowRefs } : {}),
-        });
-
-        response = decodeChatEnvelope(raw);
-
-        if (!isRecord(raw) || !isRecord(raw.window)
-          || !Number.isSafeInteger(raw.window.offset) || Number(raw.window.offset) < 0
-          || typeof raw.window.prefixHash !== 'string' || !/^[a-f0-9]{64}$/.test(raw.window.prefixHash)
-          || !Number.isSafeInteger(raw.window.baseEnd)
-          || typeof raw.window.baseHash !== 'string' || !/^[a-f0-9]{64}$/.test(raw.window.baseHash)) {
-          throw new Error(tr('core.chatHistoryWindowAckMissing'));
-        }
-        if (runtime.disposed || this._find(id) !== live || state.generation(id) !== generation) {
-          return response;
-        }
-
-        const confirmedHead = runtime.heads.get(id);
-        const newerHead = Number(confirmedHead?.revision || 0) > Number(response.revision || 0);
-
-        const acknowledged = { ...snapshot };
-
-        if (!newerHead) {
-          applySaveAck(live, response, {
-            preserveModel: selectionStateFor(this).newerModel(id, selected),
-          });
-        }
-
-        applySaveAck(acknowledged, response);
-        live.historyWindow = {
-          ...base,
-          ...raw.window,
-          end: base.offset + (snapshot.messages?.length || 0),
-          total: Math.max(Number(raw.window.baseEnd || 0), base.offset + (snapshot.messages?.length || 0)),
-          confirmedKeys: (snapshot.messages || []).map(messageKey),
-          // ACK подтверждает запись, но не возвращает тела steps из страховочных refs.
-          // Такое окно остаётся неполным до адресного GET с самими шагами.
-          stale: newerHead || !!live.windowRefs || !!response.restored || !!response.dropped,
-        };
-
-        if (snapshot.clearHistory) {
-          live.historyWindow.end = 0;
-          live.historyWindow.hasOlder = false;
-          live.historyWindow.before = null;
-          delete live.clearHistory;
-        }
-
-        acknowledged.historyWindow = savedWindow(live.historyWindow);
-        delete acknowledged.clearHistory;
-
-        // Подтверждение сравнивается с той же проекцией, что следующий снимок.
-        // Runtime-свежесть и дополнительные поля ACK не являются местными правками.
-        for (const key of Object.keys(acknowledged)) {
-          if (!Object.hasOwn(snapshot, key)) {
-            delete acknowledged[key];
-          }
-        }
-
-        state.acceptAck(snapshot, response, steps);
-        state.markSent(acknowledged, fingerprintOf(acknowledged), steps);
-
-        // ACK подтверждает последний финал и steps даже при stale. Полный отпечаток
-        // снимаем отдельно: непринятые настройки и прочтение остаются для следующей записи.
-        if (response.stale) {
-          state.sentChats.delete(id);
-        }
-
-        runtime.baseKeys.set(id, (snapshot.messages || []).map(messageKey));
-
-        // Наша запись — новая правда о прочтении: гасим расхождение с подтверждённой
-        // шапкой, чтобы принудительный обход отпечатка не повторялся на каждом persist.
-        if (confirmedHead && !response.stale && !newerHead) {
-          confirmedHead.unread = !!snapshot.unread;
-          confirmedHead.archived = archived;
-        }
-
-        if (!response.stale && edit !== undefined && runtime.counterEdits.get(id)?.sequence === edit) {
-          runtime.counterEdits.get(id)!.confirmed = true;
-        }
-
-        runtime.epochs.set(id, (runtime.epochs.get(id) || 0) + 1);
-
-        if (!response.stale && !newerHead) {
-          const optimistic = runtime.optimisticCards.delete(id);
-
-          this._updateCatalogCard(id, { contentChanged: optimistic || !!snapshot.clearHistory });
-        }
-
-        if (response.stale) {
-          const rawHead = await api.get(`/api/chat/store/head/${id}`, { retry: false });
-          const responseHead = decodeChatHead(isRecord(rawHead) ? rawHead.head : null);
-
-          if (runtime.disposed || this._find(id) !== live || state.generation(id) !== generation) {
-            return response;
-          }
-
-          const currentHead = runtime.heads.get(id);
-          const head = currentHead && Number(currentHead.revision || 0) > Number(responseHead.revision || 0)
-            ? currentHead : responseHead;
-
-          const localReply = projectWebChatHead({ ...live }, '').lastReply?.key || '';
-          const remoteReply = head.lastReply?.key || '';
-          const newLocalReply = !!localReply && localReply !== confirmedReply
-            && localReply === remoteReply && head.revision === response.revision;
-
-          live.unread = newLocalReply ? !!live.unread
-            : localReply === remoteReply ? !!live.unread && !!head.unread : !!head.unread;
-          live.pinned = head.pinned === true;
-          selectionStateFor(this).rebase(id, live, head, selected);
-          live.revision = head.revision;
-          this._updateCatalogCard(id);
-
-          if (attempt < 1 && !force) {
-            return this._putWindowChat(id, true, attempt + 1);
-          }
-
-          // Несколько приложений могут опередить обе записи. История уже принята:
-          // следующий проход с паузой согласует метаданные, не объявляя потерю истории.
-          this._persist(false, { delayMs: 1000 });
-
-          return response;
-        }
-        if (!response.stale) {
-          selectionStateFor(this).acknowledge(id, selected, acknowledged);
-        }
-
-        return response;
-      } catch (caught) {
-        const error = chatFailure(caught);
-
-        // Чат удалён на сервере: это не ошибка сохранения и не повод для повтора.
-        // Забываем чат вместе со страховкой — иначе восстановление воскрешало
-        // удалённый разговор, а окно продолжало писать в стёртую переписку.
-        if (isChatDeletedFailure(error)) {
-          this._dropRemoteChat(id);
-
-          return null;
-        }
-
-        if (error.status === 409
-          && ['chat_window_changed', 'chat_steps_changed'].includes(String(error.data?.error))
-          && attempt < 1 && !runtime.disposed) {
-          if (selectionStateFor(this).newer(id, selected)) {
-            throw chatRevisionConflict();
-          }
-
-          await this._rebaseHistoryWindow(id);
-
-          return this._putWindowChat(id, true, attempt + 1);
-        }
-
-        this._saveFailed(true, error.message);
-        this.messageLoads[id] = { state: 'loaded', error: error.message };
-
-        throw caught;
-      } finally {
-        runtime.catalogWrites -= 1;
-
-        if (!runtime.disposed && (runtime.summaryPending || runtime.counterEdits.size)) {
-          void this._syncCatalogSummary();
-        }
-      }
-    },
     isChatMessagesLoaded(id: string): boolean {
       return !!this._find(id) && (this.messageLoads[id]?.state === 'loaded'
         || !chatLoadRuntimeFor(this).headOnly.has(id));
@@ -3366,10 +2649,6 @@ export const useChatStore = defineStore('chat', {
       clearTimeout(runtime.pullQueue.get(id)?.timer ?? undefined);
       runtime.pullQueue.delete(id);
       runtime.epochs.set(id, (runtime.epochs.get(id) || 0) + 1);
-      runtime.snapshots.delete(id);
-      runtime.snapshotDelays.delete(id);
-      runtime.mergedSnapshots.delete(id);
-      delete this.snapshotRecovery[id];
       delete this.messageLoads[id];
     },
     /**
@@ -3398,6 +2677,66 @@ export const useChatStore = defineStore('chat', {
         .filter(([key, value]) => value !== before[key as keyof typeof before]));
     },
     /**
+     * Снимок view-полей чата: то немногое, что клиент вправе писать на сервер
+     * (контракт §7). Остальные поля ленты принадлежат серверному автору.
+     */
+    _viewFields(chat: ChatSession) {
+      const next: Record<string, unknown> = {};
+
+      for (const key of VIEW_FIELDS) {
+        const view = chat as Record<string, unknown>;
+
+        const value = view[key];
+
+        next[key] = value === undefined ? null : value;
+      }
+
+      // Булевы view-поля сервер принимает только boolean: undefined превращается в false,
+      // а не в null, который PATCH отклонил бы как чужеродное значение.
+      next.unread = !!chat.unread;
+
+      // Архивность — факт списка, а не поля чата: в базу сравнения она попадает
+      // вычисленно, иначе переезд между списками не станет дельтой PATCH.
+      next.archived = this.isArchived(chat.id!);
+
+      return next;
+    },
+    /**
+     * Дельта view-полей против последней синхронизированной копии. Разница — весь
+     * смысл PATCH-очереди: не изменившееся не порождает запрос.
+     */
+    _viewDelta(chat: ChatSession): Record<string, unknown> {
+      const synced = viewSyncFor(this).get(chat.id);
+      const patch: Record<string, unknown> = {};
+      const current = this._viewFields(chat);
+
+      // Новый чат ещё ни разу не подтверждён сервером: вся его view-копия — дельта.
+      if (!synced) {
+        if (!chatLoadRuntimeFor(this).heads.has(chat.id)) {
+          return {
+            ...current,
+            workdir: chat.workdir,
+            taskId: chat.taskId || null,
+          };
+        }
+
+        return patch;
+      }
+
+      for (const key of VIEW_FIELDS) {
+        if (JSON.stringify(current[key] ?? null) !== JSON.stringify(synced[key] ?? null)) {
+          patch[key] = current[key] ?? null;
+        }
+      }
+
+      // При архивации без явной отметки закрытия сервер сам поставит closedAt.
+      if (patch.archived === true && current.closedAt == null && synced.closedAt == null) {
+        delete patch.closedAt;
+      }
+
+      return patch;
+    },
+    /**
      * Состав страницы уже известен из ответа. Приём карточек не должен дополнительно
      * добавлять их в общий список или запускать повторное чтение фильтрованной выдачи.
      */
@@ -3413,37 +2752,48 @@ export const useChatStore = defineStore('chat', {
       }
     },
     /**
-     * Шапка обновляет строку на месте, сохраняя runtime и локальную правку метаданных.
-     * Она никогда не подтверждает steps и не превращает placeholder в полную ленту.
+     * Шапка из списка или SSE: строка, прочтение, архив. Ленту она не заменяет —
+     * лента принадлежит серверному автору и приходит адресным GET окна.
      */
     _applyChatHead(head: ChatSession, notify = true, confirmed = false) {
       const runtime = chatLoadRuntimeFor(this);
       const previous = runtime.heads.get(head.id);
       const local = this._find(head.id);
-      const full = !!local && !runtime.headOnly.has(head.id);
-      const dirty = !!local && this._dirty(local);
       const revision = Math.max(previous?.revision || 0, local?.revision || 0);
 
       if (typeof head.revision === 'number' && head.revision < revision) {
         return false;
       }
 
-      // Чужое прочтение применяем и поверх несохранённого названия головы.
-      // Местное прочтение относится лишь к прежнему ответу, новый финал оно не скрывает.
-      if (local && dirty && !full) {
-        const sameReply = (previous?.lastReply?.key || '') === (head.lastReply?.key || '');
-
-        local.unread = sameReply ? !!local.unread && !!head.unread : !!head.unread;
-      }
-
-      if (local) {
-        local.pinned = head.pinned === true;
-      }
-
       runtime.heads.set(head.id, { ...head });
       runtime.versions.set(head.id, head.version!);
       runtime.epochs.set(head.id, (runtime.epochs.get(head.id) || 0) + 1);
 
+      // Ревизия — серверный счётчик записей: карточка знает её по последней шапке.
+      if (local && Number.isSafeInteger(head.revision)) {
+        local.revision = head.revision;
+      }
+
+      // Сниппет поисковой выдачи относится к строке списка: переносим его на карточку,
+      // иначе перечитывание поиска (`_find(id).snippetSource`) потеряет совпадение.
+      const snippetCard = this._find(head.id);
+
+      if (snippetCard && head.snippetSource !== undefined) {
+        (snippetCard as Record<string, unknown>).snippetSource = head.snippetSource;
+      }
+
+      // Неизвестный чат: шапка создаёт карточку без ленты. Ленту возьмёт открытие,
+      // а строка списка живёт уже теперь — чат виден без перезагрузки.
+      if (!local) {
+        const created = { ...head, messages: [] } as ChatSession;
+
+        this._normalize([created]);
+        insertByCreated(created.archived ? this.archived : this.sessions, created);
+        runtime.headOnly.add(created.id!);
+        viewSyncFor(this).set(created.id!, this._viewFields(created));
+      }
+
+      // Переезд между активными и архивными — по серверному флагу.
       if (local && this.isArchived(head.id) !== !!head.archived
         && !runtime.counterEdits.get(head.id)?.confirmed
         && !runtime.counterEdits.has(head.id)) {
@@ -3459,128 +2809,148 @@ export const useChatStore = defineStore('chat', {
 
       const contentChanged = confirmed && runtime.optimisticCards.delete(head.id);
 
-      if (full || dirty) {
-        // Метка прочтения — состояние сервера, а не местная правка ленты. Загруженная
-        // лента применяет её тем же правилом, что и лёгкая шапка: местное прочтение
-        // не отменяет новый серверный ответ, но и не держит метку, которую сервер
-        // уже погасил (материализация pending, PATCH другого окна).
-        if (full && local && !dirty) {
-          const sameReply = (previous?.lastReply?.key || '') === (head.lastReply?.key || '');
+      // Серверные view-поля применяем к карточке там, где за окном не числится
+      // несинхронизированной правки: локальный черновик или свежий заголовок дождутся
+      // своего PATCH, а не откатятся чужой шапкой.
+      const card = local || this._find(head.id);
 
-          local.unread = sameReply ? !!local.unread && !!head.unread : !!head.unread;
-          local.title = head.title;
-          local.closedAt = head.closedAt;
+      if (card) {
+        const synced = viewSyncFor(this).get(head.id);
+        const sameReply = (previous?.lastReply?.key || '') === (head.lastReply?.key || '');
+        // Шапка не подтверждает поля, которых в ней нет (в частности, вложения).
+        const base = synced ? { ...synced } : this._viewFields(card);
 
-          // Принятые серверные метаданные не являются местной правкой сообщений.
-          // Иначе latest оставлял бы новый ответ в candidate даже у чистого окна внизу.
-          const snapshot = this.isArchived(head.id) ? archivedSlimOf(local) : slimOf(local);
+        card.pinned = head.pinned === true;
+        base.archived = !!head.archived;
 
-          historyPersistenceFor(this).markSent(snapshot, fingerprintOf(snapshot));
+        for (const key of ['title', 'draft', 'effort', 'mode', 'speed', 'closedAt'] as const) {
+          const pending = JSON.stringify((card as Record<string, unknown>)[key] ?? null)
+            !== JSON.stringify(synced?.[key] ?? null);
+
+          if (pending) {
+            // Несинхронизированная местная правка: сохраняем её и в карточке, и в базе
+            // сравнения — PATCH догонит сервер сам.
+            base[key] = synced?.[key] ?? null;
+
+            continue;
+          }
+          if (head[key] !== undefined) {
+            (card as Record<string, unknown>)[key] = head[key];
+          }
+
+          // Шапка несёт не все поля: для отсутствующего база остаётся текущим
+          // значением карточки, иначе сверка выдумает несуществующую правку.
+          base[key] = head[key] !== undefined ? head[key] : (card as Record<string, unknown>)[key] ?? null;
         }
 
-        this._updateCatalogCard(head.id, { head, contentChanged });
+        // Прочтение — состояние сервера: новый чужой ответ всегда возвращает метку,
+        // а снятое этим окном unread не восстанавливается прежней шапкой.
+        if (!sameReply || card.unread) {
+          card.unread = !!head.unread;
+        }
 
-        return true;
-      }
+        base.unread = !!head.unread;
+        viewSyncFor(this).set(head.id, base);
 
-      const target = head.archived ? this.archived : this.sessions;
-      const source = head.archived ? this.sessions : this.archived;
-      const position = source.findIndex((chat) => chat.id === head.id);
-
-      if (position >= 0) {
-        source.splice(position, 1);
-      }
-
-      const live = local || { ...head, messages: [] };
-
-      Object.assign(live, head, runtimeOf(live));
-      delete live.archived;
-      runtime.headOnly.add(head.id);
-
-      if (!target.some((chat) => chat.id === head.id)) {
-        insertByCreated(target, live);
-      }
-      if (notify && head.lastReply && head.lastReply.key !== previous?.lastReply?.key) {
-        this._notifyReply(live, head.lastReply.text, head.lastReply.key, { markUnread: false });
+        // Новый окончательный ответ чужого окна: уведомляем один раз по ключу финала.
+        // Промежуточные блоки в lastReply не попадают — их проекция не считает ответом.
+        if (notify && previous && head.lastReply && head.lastReply.key !== (previous.lastReply?.key || '')) {
+          this._notifyReply(card, head.lastReply.text || '', head.lastReply.key,
+            { markUnread: false });
+        }
       }
 
       this._updateCatalogCard(head.id, { head, contentChanged });
 
+      if (notify && !this.pagingEnabled) {
+        void this._refreshChatSearch();
+      }
+
       return true;
     },
     /**
-     * Одна очередь PATCH сохраняет только изменённые разрешённые метаданные головы.
-     * Подтверждение не откатывает правки, набранные во время сетевого запроса.
+     * Одна очередь PATCH: сохраняет только изменённые view-поля. Подтверждение не
+     * откатывает правки, набранные во время сетевого запроса.
      */
     _patchChatHead(id: string): Promise<ChatEnvelope | null> {
       const runtime = chatLoadRuntimeFor(this);
       const prior = runtime.patches.get(id) || Promise.resolve(null);
       const job = prior.catch(() => null).then(async () => {
-        const live = this._find(id);
-        const base = runtime.heads.get(id);
-
-        if (!live || !base || runtime.disposed) {
+        // До загрузки каталога окно ничего не подтверждает: правки дождутся
+        // ближайшего _persist после успешного списка.
+        if (!this.loaded) {
           return null;
         }
 
-        const patch = this._headMetadataPatch(id);
-        const sent = this._headMetadata(id);
-        const edit = runtime.counterEdits.get(id)?.sequence;
+        const live = this._find(id);
+        const base = runtime.heads.get(id);
+
+        if (!live || runtime.disposed) {
+          return null;
+        }
+
+        const patch = this._viewDelta(live);
 
         if (!Object.keys(patch).length) {
           return null;
         }
 
+        const sent = { ...patch };
+        // Прочтение относится к показанному ответу. За время PATCH сервер мог
+        // закончить следующий ход, в том числе в другом окне.
+        const readReplyKey = patch.unread === false
+          ? (runtime.headOnly.has(id) ? base : projectWebChatHead(live, ''))?.lastReply?.key || ''
+          : undefined;
         const response = await catalogMutation(this, id, () => (
-          api.patch(`/api/chat/store/chat/${id}`, { patch, origin: WINDOW_ID })
+          api.patch(`/api/chat/store/chat/${id}`, {
+            patch,
+            origin: WINDOW_ID,
+            ...(readReplyKey !== undefined ? { readReplyKey } : {}),
+          })
         ));
-        const responseHead = decodeChatHead(isRecord(response) ? response.head : null);
+        // Ответ PATCH может не нести шапку (старый транспорт) — это не ошибка:
+        // дельта уже принята, строку списка догонит SSE.
+        const responseHead = isRecord(response) && response.head ? decodeChatHead(response.head) : null;
 
         if (runtime.disposed || this._find(id) !== live) {
           return null;
         }
 
         const current = runtime.heads.get(id);
-        const head = current && (current.revision || 0) > (responseHead.revision || 0)
+        const head = current && responseHead
+          && Number(current.revision || 0) > Number(responseHead.revision || 0)
           ? current : responseHead;
-        const local = this._headMetadata(id);
-        const metadata = this._headMetadata(id, head);
-        const laterEdit = runtime.counterEdits.get(id)?.sequence;
-        const sameReply = ((current || base).lastReply?.key || '') === (head.lastReply?.key || '');
 
-        // ACK подтверждает отправленные поля, но мог принести и чужое изменение.
-        // Сохраняем только правки, сделанные после отправки; старый ответ не откатывает SSE.
-        for (const key of ['title', 'unread', 'closedAt'] as const) {
-          if ((key === 'unread' && !sameReply) || (local[key] === sent[key]
-            && !(key === 'unread' && laterEdit !== undefined && laterEdit !== edit))) {
-            Object.assign(live, { [key]: metadata[key] });
+        if (head) {
+          this._applyChatHead({
+            ...base,
+            ...head,
+            id,
+          }, false, true);
+        }
+
+        // Страницы обновляет _updateCatalogCard только при изменении состава.
+        // Старую непостраничную выборку необходимо перечитать явно.
+        if (!this.pagingEnabled) {
+          void this._refreshChatSearch();
+        }
+
+        // ACK подтверждает отправленные поля; набранные в полёте правки останутся
+        // дельтой до следующего PATCH.
+        const synced = viewSyncFor(this).get(id) || {};
+        const merged = { ...synced };
+
+        for (const key of Object.keys(sent) as Array<keyof typeof sent>) {
+          if (key === 'unread' && head) {
+            merged.unread = !!head.unread;
+          } else {
+            merged[key] = sent[key];
           }
         }
 
-        if (live.closedAt === null) {
-          delete live.closedAt;
-        }
-        if (local.archived === sent.archived && local.archived !== metadata.archived) {
-          const source = local.archived ? this.archived : this.sessions;
-          const target = metadata.archived ? this.archived : this.sessions;
+        viewSyncFor(this).set(id, { ...synced, ...merged });
 
-          source.splice(source.indexOf(live), 1);
-          insertByCreated(target, live);
-        }
-
-        runtime.heads.set(id, head);
-        this._applyChatHead(head, false, true);
-
-        const epoch = (runtime.epochs.get(id) || 0) + 1;
-
-        runtime.epochs.set(id, epoch);
-        live.revision = head.revision;
-
-        return {};
-      }).finally(() => {
-        if (runtime.patches.get(id) === job) {
-          runtime.patches.delete(id);
-        }
+        return null;
       });
 
       runtime.patches.set(id, job);
@@ -3747,218 +3117,6 @@ export const useChatStore = defineStore('chat', {
      * Страховка каждого чата восстанавливает ответ и черновик поверх серверной ленты.
      * До успешного PUT единственная копия остаётся в карте и прежнем localStorage.
      */
-    async _restoreChatSnapshot(id: string) {
-      const runtime = chatLoadRuntimeFor(this);
-      const copy = runtime.snapshots.get(id);
-
-      if (!copy || runtime.disposed) {
-        return;
-      }
-
-      this.snapshotRecovery[id] = {
-        state: 'restoring',
-        error: '',
-        retryAt: 0,
-      };
-
-      try {
-        if (copy.historyWindow) {
-          const local = this._find(id);
-
-          if (!local) {
-            this._normalize([copy]);
-            (copy.archived ? this.archived : this.sessions).push(copy);
-          } else {
-            Object.assign(local, copy, runtimeOf(local));
-          }
-
-          runtime.headOnly.delete(id);
-          this.messageLoads[id] = { state: 'loaded', error: '' };
-          runtime.baseKeys.set(id, copy.historyWindow.confirmedKeys || []);
-
-          const restored = this._find(id);
-
-          await this._putWindowChat(id, true);
-
-          if (runtime.disposed || runtime.snapshots.get(id) !== copy || this._find(id) !== restored) {
-            return;
-          }
-
-          runtime.snapshots.delete(id);
-
-          try {
-            const stored = readSnapshot();
-            const source = runtime.snapshotSources.get(id);
-
-            if (stored && source) {
-              stored.sessions = (stored.sessions || []).filter((entry) => (
-                entry.id !== id || JSON.stringify(entry) !== source
-              ));
-              stored.archived = (stored.archived || []).filter((entry) => (
-                entry.id !== id || JSON.stringify(entry) !== source
-              ));
-              localStorage.setItem(SNAP_KEY, JSON.stringify(stored));
-            }
-          } catch {
-            // Сервер уже подтвердил данные, оставшаяся страховка повторяется безопасно.
-          }
-
-          runtime.snapshotSources.delete(id);
-          runtime.snapshotDelays.delete(id);
-          delete this.snapshotRecovery[id];
-
-          const raw = await api.get(`/api/chat/store/head/${id}`, { retry: false });
-          const live = this._find(id);
-
-          if (runtime.disposed || !live || live !== restored) {
-            return;
-          }
-
-          const head = decodeChatHead(isRecord(raw) ? raw.head : null);
-          const keepHistory = this.openedChatIds.includes(id) || this._visible(id) || this._dirty(live);
-
-          // Пока шла страховка, человек мог открыть ленту или внести новые правки.
-          // Сохраняем её вместе с границей окна до успешной сверки; очистка нужна
-          // только скрытой нетронутой копии, которая ещё не была показана человеку.
-          if (keepHistory) {
-            if (live.historyWindow) {
-              live.historyWindow.stale = true;
-            }
-          } else {
-            live.messages = [];
-            delete live.historyWindow;
-            delete live.windowRefs;
-            runtime.headOnly.add(id);
-            delete this.messageLoads[id];
-          }
-
-          this._applyChatHead(head, false);
-          this._persist(true);
-
-          if (keepHistory && this._visible(id)) {
-            await this._writeChat(id);
-            await this._refreshChatWindow(id);
-          }
-
-          return;
-        }
-        if (this._find(id) && !runtime.mergedSnapshots.has(id)) {
-          await this.ensureChatMessages(id);
-
-          if (!this.isChatMessagesLoaded(id)) {
-            throw new Error(this.messageLoads[id]?.error || tr('core.coreNeZagruzilasIstoriyaDlya'));
-          }
-          if (runtime.disposed || runtime.snapshots.get(id) !== copy) {
-            return;
-          }
-
-          const live = this._find(id)!;
-          const messages = live.messages.slice();
-          const keys = new Set(messages.map((message, index) => messageNoticeKey(id, message, index)));
-
-          for (const [index, message] of copy.messages.entries()) {
-            const key = messageNoticeKey(id, message, index);
-
-            if (!keys.has(key)) {
-              messages.push(message);
-              keys.add(key);
-            }
-          }
-
-          live.messages = messages;
-          live.draft = copy.draft;
-          live.draftAttachments = copy.draftAttachments;
-          live.updatedAt = Math.max(live.updatedAt || 0, copy.updatedAt || 0);
-        } else if (!this._find(id)) {
-          this._normalize([copy]);
-          (copy.archived ? this.archived : this.sessions).push(copy);
-        }
-
-        runtime.mergedSnapshots.add(id);
-        historyPersistenceFor(this).resetBase(id);
-
-        const response = await this._writeChat(id, { force: true });
-
-        if (runtime.disposed || runtime.snapshots.get(id) !== copy) {
-          return;
-        }
-        if (!response) {
-          throw new Error(tr('core.coreServerNePodtverdilVosstanovlenie'));
-        }
-
-        runtime.snapshots.delete(id);
-        runtime.snapshotDelays.delete(id);
-        runtime.mergedSnapshots.delete(id);
-        delete this.snapshotRecovery[id];
-      } catch (error) {
-        if (runtime.disposed || runtime.snapshots.get(id) !== copy) {
-          return;
-        }
-
-        const delay = Math.min((runtime.snapshotDelays.get(id) || 500) * 2, 30000);
-
-        runtime.snapshotDelays.set(id, delay);
-        this.snapshotRecovery[id] = {
-          state: 'error',
-          error: errorMessage(error, tr('core.chatNeUdalosVosstanovitStrahovochnuyu')),
-          retryAt: Date.now() + delay,
-        };
-      }
-    },
-    /**
-     * Страховки восстанавливаются отдельно от первого списка, максимум по две сразу.
-     * Неуспех сохраняет исходную копию и повторяется с паузой; dispose выключает очередь.
-     */
-    _restoreChatSnapshots() {
-      const runtime = chatLoadRuntimeFor(this);
-
-      if (runtime.disposed) {
-        return;
-      }
-
-      clearTimeout(runtime.snapshotTimer ?? undefined);
-      runtime.snapshotTimer = null;
-
-      for (const id of runtime.snapshots.keys()) {
-        if (runtime.snapshotJobs.size >= 2) {
-          break;
-        }
-        if (runtime.snapshotJobs.has(id) || (this.snapshotRecovery[id]?.retryAt || 0) > Date.now()) {
-          continue;
-        }
-
-        const job = this._restoreChatSnapshot(id).finally(() => {
-          runtime.snapshotJobs.delete(id);
-          this._restoreChatSnapshots();
-        });
-
-        runtime.snapshotJobs.set(id, job);
-      }
-
-      const retries = [...runtime.snapshots.keys()]
-        .filter((id) => !runtime.snapshotJobs.has(id))
-        .map((id) => this.snapshotRecovery[id]?.retryAt || 0)
-        .filter((at) => at > Date.now());
-
-      if (retries.length) {
-        runtime.snapshotTimer = setTimeout(() => {
-          this._restoreChatSnapshots();
-        }, Math.max(1, Math.min(...retries) - Date.now()));
-        unrefTimer(runtime.snapshotTimer);
-      }
-      if (runtime.importedLegacy && !runtime.snapshots.size) {
-        localStorage.removeItem(LS_KEY);
-        runtime.importedLegacy = false;
-      }
-    },
-    /**
-     * Поиск работает по всему серверному каталогу, даже когда сообщения не открывали.
-     * Поколение запроса защищает результат от старого текста и архивного scope.
-     */
-    /**
-     * Смена поля сразу отменяет право старого поиска обновить текущую выдачу.
-     * Сам запрос может ждать debounce компонента, не сохраняя прошлое поколение.
-     */
     beginChatSearch(query: string, archived = false, filters: ChatListFilters = EMPTY_CHAT_FILTERS) {
       chatLoadRuntimeFor(this).searchEpoch += 1;
       this.search = {
@@ -4009,8 +3167,9 @@ export const useChatStore = defineStore('chat', {
         if (epoch === runtime.searchEpoch) {
           this.search.loading = page.loading;
           this.search.error = page.error;
-          this._syncSearchMatches(chatPageKey(value, archived, activeFilters), page);
-          this._refreshStaleChatPage();
+          this.search.matches = Object.fromEntries([...page.ids, ...page.overlayIds].map((id) => [
+            id, String(this._find(id)?.snippetSource || ''),
+          ]));
         }
 
         return;
@@ -4396,10 +3555,9 @@ export const useChatStore = defineStore('chat', {
       runtime.timer = null;
       runtime.controller = new AbortController();
       this.loading = true;
-      historyPersistenceFor(this).clear();
       selectionStateFor(this).clear();
-      persistenceProjections.get(toRaw(this))?.clear();
       previewCaches.get(toRaw(this))?.clear();
+      viewSyncFor(this).clear();
 
       const job = (async () => {
         let j;
@@ -4422,6 +3580,12 @@ export const useChatStore = defineStore('chat', {
           return;
         }
 
+        if (j.serverHistoryProtocol !== 1) {
+          this.loadError = 'incompatible';
+
+          return;
+        }
+
         this.pagingEnabled = true;
         this._acceptChatFilterProtocols(j);
         Object.assign(this.pageFor('', false), j.page, {
@@ -4436,7 +3600,6 @@ export const useChatStore = defineStore('chat', {
         this.compactWindow = Math.max(0, Number(j.compactWindow) || 0);
         this.turnProtocol = Number(j.turnProtocol) === TURN_PROTOCOL ? TURN_PROTOCOL : 0;
         this.workdirProtocol = Number(j.workdirProtocol) === 1 ? 1 : 0;
-        this.historyStepReuseProtocol = j.historyStepReuseProtocol === 1 ? 1 : 0;
 
         const picked = pickStore({
           ...j,
@@ -4454,62 +3617,24 @@ export const useChatStore = defineStore('chat', {
         this.loaded = true;
         this.loadError = null;
         runtime.delay = 0;
-        this._markSent({ fromServer: true });
 
-        const snapshot = readSnapshot();
-
-        for (const copy of [...(snapshot?.sessions || []), ...(snapshot?.archived || [])]) {
-          const current = this._find(copy.id);
-
-          if (copy.historyWindow || !current || (copy.updatedAt || 0) > (current.updatedAt || 0)) {
-            runtime.snapshots.set(copy.id, copy);
-            runtime.snapshotSources.set(copy.id, JSON.stringify(copy));
-          }
+        // Страховочный снимок и pending убраны: лента — серверная, её читают заново.
+        // Инициализация готова, как только применён каталог; содержимое чатов
+        // догружается лениво при открытии.
+        for (const chat of [...this.sessions, ...(this.archived || [])]) {
+          viewSyncFor(this).set(chat.id, this._viewFields(chat));
         }
 
-        if (!j.summary.active && !j.summary.archived && !runtime.snapshots.size) {
-          try {
-            const legacy = decodeChatEnvelope(JSON.parse(localStorage.getItem(LS_KEY) || 'null'));
-
-            for (const copy of [...(legacy.sessions || []), ...(legacy.archived || [])]) {
-              runtime.snapshots.set(copy.id, copy);
-              runtime.importedLegacy = true;
-            }
-          } catch { /* Повреждённая прежняя копия не заменяет каталог. */ }
-        }
-
-        this._loadVisibleChats();
-
-        /**
-         * Pending ждёт первую попытку восстановления, сохраняя порядок записи и ACK.
-         * Наличие страховок отделяет эту работу от готовности списка и завершения ensure.
-         */
-        const recover = async () => {
-          this._restoreChatSnapshots();
-
-          while (runtime.snapshotJobs.size && !runtime.disposed) {
-            await Promise.all([...runtime.snapshotJobs.values()]);
-          }
-
-          if (runtime.disposed) {
-            return;
-          }
-
-          await this._collectPending();
+        // Первое раскрытие вкладки: видимые ленты, очередь ожидания, активные ходы
+        // и сверка неподтверждённых реплик — по лёгкому reconnect-набору.
+        const warm = async () => {
+          await this._loadVisibleChats();
           await this._loadWaiting();
           await this._loadActive();
           await this._reconcileDeliveries();
         };
 
-        if (runtime.snapshots.size) {
-          void recover().catch((error) => {
-            if (!runtime.disposed) {
-              this._saveFailed(true, errorMessage(error, tr('core.chatNeUdalosSveritIstoriyu')));
-            }
-          });
-        } else {
-          await recover();
-        }
+        await warm();
       })().finally(() => {
         if (runtime.promise === job) {
           runtime.promise = null;
@@ -4578,397 +3703,65 @@ export const useChatStore = defineStore('chat', {
       }
     },
     /**
-     * Недоставленные ответы (chats/pending на сервере): раскладываем по чатам, dedup по
-     * pid в сообщении, подтверждаем удалением. Проход один за раз: повторные hello и
-     * chat-orphan во время прохода дают ещё один проход после него, а не гонку двух.
+     * Синхронизация view-состояния: дебаунс + одна очередь PATCH на чат. Ленту
+     * клиент не пишет никогда (контракт §9): сюда попадают только черновик,
+     * прочтение, заголовок и выбор модели. snapshot — устаревший параметр вызовов,
+     * сохранён в сигнатуре, чтобы не трогать десятки точек.
      */
-    _collectPending(): Promise<void> {
-      if (collectJob) {
-        collectAgain = true;
-
-        return collectJob;
-      }
-
-      collectJob = (async () => {
-        do {
-          collectAgain = false;
-          await this._collectPendingOnce();
-        } while (collectAgain);
-      })().finally(() => {
-        collectJob = null;
-      });
-
-      return collectJob;
-    },
-    /**
-     * Один проход по pending. Запись подтверждается (DELETE) только после того, как
-     * ответ устойчиво лёг в историю на сервере: раньше подтверждение уходило сразу, а
-     * запись — дебаунсом, и закрытие вкладки между ними теряло ответ насовсем. Запись
-     * чата, которого в окне нет, не удаляется: её подберёт окно, где этот чат есть.
-     */
-    async _collectPendingOnce() {
-      if (!this.loaded) {
-        return;
-      }
-
-      const runtime = chatLoadRuntimeFor(this);
-      const epochs = new Map(runtime.epochs);
-      const catalogMutation = runtime.catalogEpoch;
-      const isCurrent = (id: string) => !runtime.disposed
-        && (runtime.epochs.get(id) || 0) === (epochs.get(id) || 0);
-      let j = null;
-
-      try {
-        j = decodeChatReconcile(await api.post('/api/chat/store/reconcile', {
-          ...(this.pagingEnabled ? { knownIds: [...chatLoadRuntimeFor(this).versions.keys()] } : {}),
-          loadedIds: [...this.sessions, ...this.archived]
-            .filter((chat) => this.isChatMessagesLoaded(chat.id)).map((chat) => chat.id),
-          deliveryIds: [...chatLoadRuntimeFor(this).heads.values()]
-            .filter((head) => head.pendingDelivery && !this.isChatMessagesLoaded(head.id))
-            .map((head) => head.id),
-        }));
-
-        this._acceptCatalogSummary(j.summary, catalogMutation);
-
-        for (const head of j.heads) {
-          if (!isCurrent(head.id)) {
-            continue;
-          }
-
-          this._applyChatHead(head);
-
-          // Принятая шапка сама меняет поколение; receipt относится к ней же.
-          // Более позднее открытие или запись по-прежнему отменяет этот ответ.
-          epochs.set(head.id, runtime.epochs.get(head.id)!);
-
-          if (!head.pendingDelivery && !this.isChatMessagesLoaded(head.id)) {
-            for (const [turnId, entry] of runtime.deliverySeen) {
-              if (entry.chatId === head.id) {
-                runtime.deliverySeen.delete(turnId);
-                this._forgetDelivery(turnId);
-              }
-            }
-          }
-        }
-        for (const id of j.gone) {
-          if (isCurrent(id)) {
-            this._dropRemoteChat(id);
-          }
-        }
-        for (const receipt of j.deliveries) {
-          if (!isCurrent(receipt.chatId) || !this._find(receipt.chatId)
-            || this.isChatMessagesLoaded(receipt.chatId)) {
-            continue;
-          }
-
-          const firstSeen = runtime.deliverySeen.get(receipt.turnId)?.at || Date.now();
-          const at = receipt.sentAt || firstSeen;
-
-          runtime.deliverySeen.set(receipt.turnId, { chatId: receipt.chatId, at });
-
-          if (receipt.state !== 'unknown') {
-            continue;
-          }
-
-          const remaining = FOREIGN_DELIVERY_GRACE_MS - (Date.now() - at);
-
-          if (remaining <= 0) {
-            this.deliveries[receipt.turnId] = deliveryOf(receipt.chatId, 'lost', 0);
-          } else if (!reconcileTimer) {
-            reconcileTimer = setTimeout(() => {
-              reconcileTimer = null;
-              void this._reconcileDeliveries();
-            }, remaining);
-            unrefTimer(reconcileTimer);
-          }
-        }
-      } catch {
-        return;
-      }
-
-      if (runtime.disposed) {
-        return;
-      }
-
-      const entries = Array.isArray(j?.pending) ? j.pending : [];
-
-      if (!entries.length) {
-        return;
-      }
-
-      const settled = new Map();
-
-      for (const p of entries) {
-        if (!p?.id) {
-          continue;
-        }
-
-        const place = p.chatKey && this.isChatMessagesLoaded(p.chatKey) ? this._find(p.chatKey) : null;
-
-        if (!place) {
-          continue;
-        }
-
-        // Даже уже видимый pid не доказывает, что страницы уточнений этого run записаны.
-        // Пока сверка не закончилась, pending остаётся на сервере как страховка.
-        if (p.runId && p.source !== 'background' && !await this._reconcileInTurn(place.id, p.runId)) {
-          continue;
-        }
-
-        this._applyPending(place, p);
-
-        if (!settled.has(place.id)) {
-          settled.set(place.id, []);
-        }
-
-        settled.get(place.id).push(p.id);
-      }
-      for (const [chatId, ids] of settled) {
-        try {
-          await this._writeChat(chatId);
-        } catch {
-          // Запись истории не прошла — подтверждать нечем, pending подождёт.
-          this._persist();
-          continue;
-        }
-
-        for (const id of ids) {
-          await api.del(`/api/chat/pending/${id}`).catch(() => { /* подберём в следующий раз */ });
-        }
-      }
-    },
-    /**
-     * Чат для записи pending. Если в окне его нет, он мог появиться на другом устройстве
-     * за время разрыва — тянем с сервера. 'gone' — сервер такого чата не знает.
-     */
-    async _chatForPending(chatKey?: string) {
-      const local = this._find(chatKey);
-
-      if (!chatKey || !this.isChatMessagesLoaded(chatKey)) {
-        return null;
-      }
-
-      if (local) {
-        return local;
-      }
-      if (!chatKey) {
-        return 'gone';
-      }
-
-      try {
-        const raw = await api.get(
-          `/api/chat/store/chat/${chatKey}${this.pagingEnabled ? '?window=1' : ''}`,
-        );
-        const { chat } = decodeChatEnvelope(raw);
-
-        if (this.pagingEnabled && chat && isRecord(raw)) {
-          chat.historyWindow = decodeChatWindow(raw.window, chat.messages.length);
-        }
-
-        if (!chat?.id) {
-          return 'gone';
-        }
-
-        this._applyRemoteChat(chat, !!chat.archived, { notifyReply: false });
-
-        return this._find(chatKey);
-      } catch (caught) {
-          const error = chatFailure(caught);
-
-        return error?.status === 404 ? 'gone' : null;
-      }
-    },
-    /**
-     * Разложить одну запись pending в чат. Повторный вызов с той же записью ничего не
-     * меняет (dedup по pid), поэтому проход можно безопасно повторять.
-     */
-    _applyPending(s: ChatSession, p: ChatResult) {
-      // Ответ мог прийти после F5: применяем семантическое имя, только если человек
-      // не заменил временный заголовок вручную, пока агент работал.
-      // Сервер помнит весь текст запроса, а человек писал только то, что после
-      // блока выжимки: сравниваем и восстанавливаем видимую часть, иначе выжимка
-      // всплывала бы в переписке отдельным «сообщением пользователя».
-      const userText = stripSeed(p.userText);
-      const current = this.runtimeRuns[s.id];
-      // Старый сервер мог восстановить ошибку без runId. Связываем её с видимой
-      // лентой только по точному совпадению принятого хода, чтобы не задеть следующий.
-      const interruptedRun = p.role === 'error' && p.interruptedBy === 'server_shutdown'
-        && p.turnId && current?.turnId === p.turnId && (!p.runId || p.runId === current.runId)
-        ? current : null;
-      const runId = p.runId || interruptedRun?.runId;
-      const ownsRuntime = !current?.active || (!!runId && runId === current.runId);
-
-      if (p.title) {
-        const provisional = provisionalChatTitle(userText, { hasAttachments: !!p.hadAttachments });
-
-        applyGeneratedChatTitle(s, p.title, provisional);
-      }
-      // Итог принятого хода: его реплика больше не ждёт ни приёма, ни очереди.
-      if (p.turnId) {
-        this._settleTurnMessage(s, p.turnId, { finished: true });
-      }
-      if (interruptedRun?.active) {
-        interruptedRun.active = false;
-        delete interruptedRun.finishing;
-        this._touchRun(s.id);
-        this._closeInTurnDrafts(s.id, runId);
-
-        const inTurn = this.inTurnRuns[s.id];
-
-        if (inTurn && inTurn.runId === runId) {
-          inTurn.active = false;
-        }
-
-        if (!s.inflight) {
-          s.sending = s.messages.some((message) => message.role === 'user' && message.queued);
-          s.stopping = false;
-        }
-      }
-
-      const seen = (s.messages || []).some((m) => m.pid === p.id);
-
-      if (seen) {
-        return;
-      }
-      if (p.compact && !ownsRuntime) {
-        return;
-      }
-      if (p.compact) {
-        // Окно перезагрузили посреди сжатия: его итог — не ответ агента, а семя новой
-        // сессии. Потерять его — значит потерять память после сжатия, а старый id
-        // сессии увёл бы следующий ход обратно в полный контекст.
-        try {
-          applyCompactResult(s, p, s.contextTokens || 0);
-        } catch (caught) {
-          const e = chatFailure(caught);
-
-          s.messages.push({
-            role: 'error',
-            text: tr('core.coreSzhatKontekstNeUdalos', { message: e.message }),
-          });
-        }
-
-        s.messages.at(-1)!.pid = p.id;
-        s.compacting = false;
-        s.sending = false;
-        s.offline = false;
-        s.updatedAt = p.at || Date.now();
-
-        return;
-      }
-      // Гонка last-write-wins могла затереть сам вопрос — восстанавливаем его перед ответом.
-      const restored = p.turnId
-        ? (s.messages || []).some((m) => m.role === 'user' && m.turnId === p.turnId)
-        : (s.messages || []).slice(-12).some((m) => m.role === 'user' && m.text === userText);
-      // Видимый хвост запуска доказывает, что вопрос уже находится в старшей части ленты.
-      // Частичная загрузка не должна восстанавливать его копию после финального ответа.
-      const representedRun = (s.messages || []).some((m) =>
-        !!runId && m.runId === runId || !!p.turnId && m.parentTurnId === p.turnId);
-
-      if (userText && !restored && !representedRun) {
-        const sentAt = messageSentAt(p.userSentAt);
-
-        s.messages.push({
-          role: 'user',
-          text: userText,
-          pid: `${p.id}:u`,
-          ...(p.turnId ? { turnId: p.turnId } : {}),
-          ...(sentAt ? { sentAt } : {}),
-        });
-      }
-
-      const role = p.role || 'assistant';
-
-      applyAssistantFinal(s.messages, { ...p, runId }, {
-        role,
-        text: p.reply || tr('core.corePusto'),
-        cost: p.cost ?? null,
-        pid: p.id,
-        steps: p.steps?.length ? p.steps : interruptedRun ? s.steps || [] : [],
-        model: p.model || '',
-        actualModel: p.actualModel || '',
-        effort: p.effort || '',
-        // Как и в send(): остановленный ход помечаем для серверного досье.
-        ...(p.stopped ? { stopped: true } : {}),
-        // Прерван перезапуском сервера или обрывом CLI: по метке чат предложит продолжить ход.
-        ...(p.interruptedBy ? { interruptedBy: p.interruptedBy } : {}),
-      });
-      // Выжимка ушла вместе с этим ходом. Если он её не донёс (сессия сброшена, ход
-      // упал), она снова ждёт следующего сообщения — как это делал send() в своём окне.
-      const seed = p.turnId && (p.sessionReset || role === 'error') ? seedOf(p.userText) : '';
-
-      if (seed && !s.pendingSeed) {
-        s.pendingSeed = seed;
-      }
-      if (ownsRuntime && p.sessionReset) {
-        clearSessionContext(s);
-        s.sessionResetFailed = false;
-      } else if (ownsRuntime) {
-        if (p.sessionId) {
-          s.sessionId = p.sessionId;
-        }
-
-        applyContextUsage(s, p);
-
-        if (p.sessionResetFailed) {
-          s.sessionResetFailed = true;
-        }
-      }
-      if (role === 'error' && p.turnId) {
-        s.error = p.reply || '';
-      }
-      // Строку хода старого синхронного запуска снимаем здесь. У принятого хода её
-      // снимает chat-done или сверка активных ходов: в очереди чата мог стартовать
-      // следующий ход, и ответ предыдущего не должен гасить его «думает…».
-      if (!p.turnId && p.source !== 'background' && ownsRuntime) {
-        s.sending = false;
-      }
-      // Ответ оборванного хода забран — плашка «связь прервалась» своё отслужила.
-      s.offline = false;
-      s.updatedAt = p.at || Date.now();
-      this._notifyReply(s, p.reply || tr('core.corePusto'), `${p.chatKey}:pid:${p.id}`);
-    },
-    // Сохранение на сервер с дебаунсом — вызовы дискретные, но склеиваем всплески.
-    // flush=true — писать немедленно (критичные моменты: только что добавленное
-    // сообщение пользователя не должно потеряться из-за гонки окон/перезагрузки).
-    // snapshot=false — сохранение, ради которого страховочный снимок не нужен (черновик:
-    // он не ответ агента, терять при рестарте сервера там нечего). Флаг накапливается, а не
-    // берётся у последнего вызова: иначе правка черновика, пришедшая в те же 300 мс дебаунса,
-    // отменила бы снимок только что полученного ответа.
     _persist(flush = false, { snapshot = true, delayMs = 300 } = {}) {
+      void snapshot;
+
       if (!this.loaded || chatLoadRuntimeFor(this).disposed) {
         return;
       }
 
       clearTimeout(persistTimer ?? undefined);
 
-      if (snapshot) {
-        needSnapshot = true;
-      }
-
-      /**
-       * Снимок и dirty-проверка переиспользуют проекции неизменённых реактивных чатов.
-       * Очереди берут свежие данные отдельно, а страховка сохраняется до отправки запросов.
-       */
+      // Один проход записи: view-дельты грязных чатов PATCH-ем, исчезнувшие карточки —
+      // DELETE, мета дефолтов — PUT store/meta. Фоновая лента не сериализуется.
       const write = () => {
         if (!this.loaded || chatLoadRuntimeFor(this).disposed) {
           return;
         }
 
-        const finish = startChatPerformance('chat.persist', () => ({
-          chats: this.sessions.length + (this.archived?.length || 0),
-        }));
-        const state = historyPersistenceFor(this);
-
-        const cache = persistenceProjections.get(toRaw(this))!;
-        const loadedSessions = this.sessions.filter((chat) => this.isChatMessagesLoaded(chat.id));
-        const loadedArchived = (this.archived || [])
-          .filter((chat) => this.isChatMessagesLoaded(chat.id));
-        const allChats = [...this.sessions, ...(this.archived || [])];
-        const projections = {
-          sessions: loadedSessions.map((chat) => cache.get(chat)),
-          archived: loadedArchived.map((chat) => cache.get(chat, true)),
+        const finish = () => {
+          retryDelay = 0;
+          this._saveFailed(false);
         };
+        const jobs = [];
+
+        for (const chat of [...this.sessions, ...(this.archived || [])]) {
+          if (this._dirty(chat)) {
+            jobs.push(this._writeChat(chat.id));
+          }
+        }
+
+        // Чат исчез из стора (удалён явно) — убираем и на сервере. DELETE
+        // идёт один раз: очередь deleting не даёт повторить его соседним проходам.
+        const alive = new Set([...this.sessions, ...(this.archived || [])].map((chat) => chat.id));
+
+        for (const id of new Set([...chatLoadRuntimeFor(this).versions.keys(),
+          ...viewSyncFor(this).keys()])) {
+          if (alive.has(id) || chatLoadRuntimeFor(this).deleting.has(id)) {
+            continue;
+          }
+
+          chatLoadRuntimeFor(this).deleting.add(id);
+          jobs.push(catalogMutation(this, id, () => api.del(`/api/chat/store/chat/${id}?origin=${WINDOW_ID}`))
+            .then(() => {
+              const runtime = chatLoadRuntimeFor(this);
+
+              runtime.versions.delete(id);
+              runtime.heads.delete(id);
+              runtime.headOnly.delete(id);
+              viewSyncFor(this).delete(id);
+              selectionStateFor(this).forget(id);
+            })
+            .catch(() => {})
+            .finally(() => chatLoadRuntimeFor(this).deleting.delete(id)));
+        }
+
+        // Мета дефолтов — единственная запись вне чатов: она не история.
         const meta = {
           activeId: this.activeId,
           defModel: this.defModel,
@@ -4978,83 +3771,6 @@ export const useChatStore = defineStore('chat', {
           defWorkdir: this.defWorkdir,
           recentWorkdirs: this.recentWorkdirs,
         };
-        // Страховочный снимок в браузере: переживает падение и перезапуск сервера.
-        // Без него ответ, пришедший последним, терялся насовсем — «следующего изменения»,
-        // на котором он бы сохранился, могло и не быть.
-        if (needSnapshot && !chatLoadRuntimeFor(this).snapshots.size) {
-          writeSnapshot({
-            ...meta,
-            sessions: loadedSessions.map(slimOf),
-            archived: loadedArchived.map(archivedSlimOf),
-          }, projections);
-          needSnapshot = false;
-        }
-        // Каждый чат — свой запрос, и только если он реально изменился.
-        const jobs = [];
-        const alive = new Set(allChats.map((chat) => chat.id));
-
-        for (const id of chatLoadRuntimeFor(this).headOnly) {
-          const head = this._find(id);
-
-          if (head && this._dirty(head)) {
-            jobs.push(this._writeChat(id));
-          }
-        }
-        // Чат, которого нет на сервере в этом виде, ставится в очередь записи; чаты,
-        // попавшие в alive, переживут сверку удалённых ниже.
-        const push = (c: ChatRecord, projection: { fingerprint: { value: string } }) => {
-          if (!c?.id) {
-            return;
-          }
-
-          alive.add(c.id);
-
-          // Расхождение unread с подтверждённой шапкой требует записи даже при
-          // неизменном отпечатке: сервер мог сменить флаги молча (см. chatFlagsDivergedFromHead).
-          if (state.isSent(c, projection.fingerprint.value)
-            && !chatFlagsDivergedFromHead(this, c.id, c.unread)) {
-            return;
-          }
-          // Очередь чата сама возьмёт свежий снимок в момент отправки и не пошлёт
-          // тот же снимок второй раз, пока предыдущий PUT ждёт ответа.
-          if (flush) {
-            jobs.push(this._writeChat(c.id));
-
-            return;
-          }
-
-          // Страховка уже записана: обычный PUT получает отдельную задачу браузера.
-          // Очередь заново читает чат; dispose отменяет ещё не начатую запись этого экземпляра.
-          const send = new Promise((resolve) => setTimeout(resolve, 0)).then(() => (
-            historyPersistence.get(toRaw(this)) === state ? this._writeChat(c.id!) : null
-          ));
-
-          jobs.push(send);
-        };
-
-        // Dirty-сигнатуре нужны только id и messages; JSON-отпечаток уже есть в проекции.
-        loadedSessions.forEach((c, index) => push(c, projections.sessions[index]!));
-        loadedArchived.forEach((c, index) => push(c, projections.archived[index]!));
-        cache.prune(allChats);
-        // Чат исчез из стора (удалили, вытеснили из архива) — убираем и на сервере.
-        for (const id of new Set([
-          ...historyPersistenceFor(this).sentChats.keys(), ...chatLoadRuntimeFor(this).versions.keys(),
-        ])) {
-          if (alive.has(id) || chatLoadRuntimeFor(this).deleting.has(id)) {
-          continue;
-        }
-
-          chatLoadRuntimeFor(this).deleting.add(id);
-          jobs.push(catalogMutation(this, id, () => api.del(`/api/chat/store/chat/${id}?origin=${WINDOW_ID}`))
-            .then(() => {
-              chatLoadRuntimeFor(this).versions.delete(id);
-              chatLoadRuntimeFor(this).heads.delete(id);
-              chatLoadRuntimeFor(this).headOnly.delete(id);
-              historyPersistenceFor(this).forget(id);
-              selectionStateFor(this).forget(id);
-            }).finally(() => chatLoadRuntimeFor(this).deleting.delete(id)));
-        }
-
         const metaJson = JSON.stringify(meta);
 
         if (metaJson !== sentMeta) {
@@ -5071,27 +3787,24 @@ export const useChatStore = defineStore('chat', {
 
         Promise.all(jobs)
           .then(() => {
-          if (chatLoadRuntimeFor(this).disposed) {
-            return;
-          }
+            if (chatLoadRuntimeFor(this).disposed) {
+              return;
+            }
 
-          retryDelay = 0;
-          this._saveFailed(false);
-        })
+            retryDelay = 0;
+            this._saveFailed(false);
+          })
           .catch((e) => {
             if (chatLoadRuntimeFor(this).disposed) {
               return;
             }
 
             // Сервер недоступен (перезапускается) — повторяем с нарастающей паузой.
-            // Успевшие запросы уже отметились в sentChats, повтор их не тронет.
             retryDelay = Math.min(retryDelay ? retryDelay * 2 : 1000, 15000);
             clearTimeout(retryTimer ?? undefined);
             retryTimer = setTimeout(write, retryDelay);
             this._saveFailed(true, e?.message || '');
           });
-
-        finish();
       };
 
       if (flush) {
@@ -5101,10 +3814,8 @@ export const useChatStore = defineStore('chat', {
       }
     },
     /**
-     * Барьер перед запуском executor-а: server-owned record с modelRef должен быть
-     * durable раньше POST /api/chat. Иначе быстрый запрос мог обогнать debounce истории.
-     * Пишет через общую очередь чата: летящий PUT того же чата сначала получает ответ,
-     * и CAS-база барьера — уже его ревизия, а не устаревшая копия.
+     * Барьер перед запуском хода: выбор модели/режима должен быть на сервере до POST,
+     * потому что исполнитель берётся из сохранённой записи (server-owned modelRef).
      */
     async _saveChatNow(session: ChatSession): Promise<ChatEnvelope | null> {
       if (!session?.id) {
@@ -5112,106 +3823,30 @@ export const useChatStore = defineStore('chat', {
       }
 
       clearTimeout(persistTimer ?? undefined);
-      // Именно эту модель человек видел в отправляющем окне. stale-ack сообщает
-      // server-owned модель чужой ревизии; принять её и продолжить означало бы
-      // незаметно запустить не того исполнителя. На повторном CAS сохраняем свой выбор.
-      const intendedWorkdir = session.workdir;
-      const intendedTask = session.taskId || null;
-      const intendedEpoch = session.workdirState?.epoch || 0;
-      const intendedSelection = {
-        model: session.model,
-        modelRef: session.modelRef ? { ...session.modelRef } : session.modelRef,
-        effort: session.effort,
-        mode: session.mode,
-        modeSelection: session.modeSelection ? { ...session.modeSelection } : undefined,
-        speed: session.speed,
-      };
-      const runtime = chatLoadRuntimeFor(this);
-      const selections = selectionStateFor(this);
-      const selected = selections.capture(session.id);
 
-      for (let attempt = 0; attempt < CHAT_SAVE_ATTEMPTS; attempt += 1) {
-        const response = await this._writeChat(session.id, { force: true });
-
-        if (runtime.disposed || this._find(session.id) !== session) {
-          throw new Error(tr('core.chatHistoryChanged'));
-        }
-        if (selections.newer(session.id, selected)) {
-          throw chatRevisionConflict();
-        }
-
-        let confirmed = !response?.stale && sameChatSelections(intendedSelection, session);
-
-        if (response?.stale) {
-          const rawHead = await api.get(`/api/chat/store/head/${session.id}`, { retry: false });
-          const responseHead = decodeChatHead(isRecord(rawHead) ? rawHead.head : null);
-
-          if (runtime.disposed || this._find(session.id) !== session) {
-            throw new Error(tr('core.chatHistoryChanged'));
-          }
-          if (selections.newer(session.id, selected)) {
-            throw chatRevisionConflict();
-          }
-
-          const currentHead = runtime.heads.get(session.id);
-          const head = currentHead && Number(currentHead.revision || 0) > Number(responseHead.revision || 0)
-            ? currentHead : responseHead;
-
-          // stale не отменяет durable-историю. Если настройки запуска совпадают,
-          // чужие черновики и ответы не требуют ещё одной общей CAS-победы.
-          confirmed = head.id === session.id && Number(head.revision || 0) >= Number(response.revision || 0)
-            && (head.taskId || null) === intendedTask && sameChatSelections(intendedSelection, head);
-        }
-        if (!sameChatWorkdir(intendedWorkdir, session.workdir)
-          || intendedTask !== (session.taskId || null)
-          || intendedEpoch !== (session.workdirState?.epoch || 0)) {
-          throw new Error(tr('core.coreRabochayaPapkaIzmenenaV'));
-        }
-        if (confirmed) {
-          // Дополнительная шапка могла подтвердить исходный выбор после чужого.
-          // Запуск читает живой чат, поэтому его настройки должны совпасть с проверенными.
-          Object.assign(session, intendedSelection, {
-            modelRef: intendedSelection.modelRef ? { ...intendedSelection.modelRef } : null,
-          });
-
-          return response;
-        }
-
-        // Даже успешный ACK мог прийти после внутреннего восстановления базы 409.
-        // Повторяем запись с исходными настройками, сохраняя уже подтверждённую историю.
-        Object.assign(session, intendedSelection, {
-          modelRef: intendedSelection.modelRef ? { ...intendedSelection.modelRef } : null,
-        });
-      }
-
-      throw chatRevisionConflict();
+      return this._writeChat(session.id, { force: true });
     },
     /**
-     * Запись одного чата по очереди. Пока летит PUT, новые просьбы о записи этого чата
-     * склеиваются в одну следующую, и снимок для неё берётся в момент отправки: правка,
-     * сделанная во время полёта, не теряется, а одинаковый снимок второй раз не уходит.
-     * force — барьер перед запуском хода: писать, даже если сервер уже видел этот
-     * снимок, потому что нужен сам ответ (stale и ревизия для CAS).
+     * Одна запись чата: PATCH view-дельты через общую очередь чата. Удалённый на
+     * сервере разговор больше не воскресает: 404/409 снимает чат из окна целиком.
      */
     _writeChat(id: string, { force = false } = {}): Promise<ChatEnvelope | null> {
       if (!this.isChatMessagesLoaded(id) && this.loaded) {
         return this._patchChatHead(id);
       }
-      if (!this.loaded) {
-        return Promise.reject(new Error(tr('core.chatStoreNotLoaded')));
+
+      const live = this._find(id);
+
+      if (!live) {
+        return Promise.resolve(null);
+      }
+      if (!force && !this._dirty(live)) {
+        return Promise.resolve(null);
       }
 
       let slot = chatSaves.get(id);
-      const release = (run: Promise<ChatEnvelope | null>) => {
-        run.catch(() => {}).then(() => {
-          if (chatSaves.get(id) === slot && slot?.tail === run && !slot.next) {
-            chatSaves.delete(id);
-          }
-        });
-      };
 
       if (!slot) {
-        // Записи этого чата нет в полёте — PUT уходит сразу, без круга по очереди.
         slot = {
           tail: null,
           next: null,
@@ -5219,10 +3854,24 @@ export const useChatStore = defineStore('chat', {
         };
         chatSaves.set(id, slot);
 
-        const run = this._putChat(id, force);
+        const run = this._patchChatHead(id).catch((caught) => {
+          const error = chatFailure(caught);
+
+          if (isChatDeletedFailure(error)) {
+            this._dropRemoteChat(id);
+
+            return null;
+          }
+
+          throw caught;
+        });
 
         slot.tail = run;
-        release(run);
+        run.finally(() => {
+          if (chatSaves.get(id) === slot && slot?.tail === run && !slot.next) {
+            chatSaves.delete(id);
+          }
+        });
 
         return run;
       }
@@ -5233,309 +3882,43 @@ export const useChatStore = defineStore('chat', {
         return slot.next;
       }
 
-      const run = slot.tail!.catch(() => {}).then(() => {
-        slot.next = null;
-
+      const run = slot.tail!.catch(() => null).then(() => {
         const forced = slot.force;
 
         slot.force = false;
+        slot.next = null;
 
-        return this._putChat(id, forced);
+        return this._patchChatHead(id).catch((caught) => {
+          if (isChatDeletedFailure(chatFailure(caught))) {
+            this._dropRemoteChat(id);
+
+            return null;
+          }
+
+          throw caught;
+        });
       });
 
       slot.next = run;
       slot.tail = run;
-      release(run);
+      run.finally(() => {
+        if (chatSaves.get(id) === slot && slot?.tail === run && !slot.next) {
+          chatSaves.delete(id);
+        }
+      });
 
       return run;
     },
     /**
-     * Один PUT чата: снимок берётся в момент отправки, уже записанный без force не
-     * уходит. Ответ сервера (ревизия, модель) применяется и к живому чату, и к отпечатку:
-     * иначе следующий снимок считался бы отличным от сервера и уехал бы повторно.
-     */
-    async _putChat(id: string, force: boolean, attempt = 0): Promise<ChatEnvelope | null> {
-      if (!this.loaded) {
-        throw new Error(tr('core.chatStoreNotLoaded'));
-      }
-
-      if (!this.isChatMessagesLoaded(id)) {
-        throw new Error(tr('core.coreSoobscheniyaChataEscheNe'));
-      }
-
-      const live = this._find(id);
-
-      if (!live) {
-        return null;
-      }
-      if (live.historyWindow) {
-        return this._putWindowChat(id, force, attempt);
-      }
-
-      if (this.workdirProtocol && live.workdirInitializing) {
-        await this._initializeWorkdir(live);
-      }
-
-      if (!this.loaded) {
-        throw new Error(tr('core.chatStoreNotLoaded'));
-      }
-
-      const archived = (this.archived || []).some((item) => item.id === id);
-      const state = historyPersistenceFor(this);
-      const snapshot = measureChatPerformance('chat.put.prepare', () => (
-        captureChatHistorySnapshot(archived ? archivedSlimOf(live) : slimOf(live))
-      ), () => ({ messages: live.messages?.length || 0, steps: live.steps?.length || 0 }));
-
-      if (live.revision && !normalizeChatWorkdir(snapshot.workdir)) {
-        delete snapshot.workdir;
-      }
-
-      const fingerprint = fingerprintOf(snapshot);
-      const steps = state.signature(snapshot);
-      const generation = state.generation(id);
-      const confirmedReplyKey = state.replyKey(id);
-      const selections = selectionStateFor(this);
-      const selected = selections.capture(id);
-
-      // Расхождение unread с подтверждённой шапкой пишется принудительно: точка
-      // «не прочитано» на сервере может держаться только на молчаливой чужой записи.
-      if (!force && !chatFlagsDivergedFromHead(this, id, live.unread)
-        && state.isSent(snapshot, fingerprint)) {
-        return null;
-      }
-
-      const request = state.request(snapshot, this.historyStepReuseProtocol, live.steps);
-      let response;
-      const put = (url: string, body: Record<string, unknown>) => catalogMutation(
-        this, id, () => api.put(url, body),
-      );
-
-      try {
-        response = decodeChatEnvelope(await put(request.route, {
-          chat: request.chat,
-          archived,
-          origin: WINDOW_ID,
-          ...(request.reuseSteps ? { reuseSteps: request.reuseSteps } : {}),
-        }));
-      } catch (caught) {
-        let error: ReturnType<typeof chatFailure> | null = chatFailure(caught);
-
-        // Чат удалён на сервере: не показываем ошибку сохранения и не повторяем
-        // запрос — чат и его страховка забываются совсем, как при событии gone.
-        if (isChatDeletedFailure(error)) {
-          this._dropRemoteChat(id);
-
-          return null;
-        }
-
-        if (!request.reuseSteps || (!isHistoryStepsChanged(error)
-          && error.status !== 404 && error.status !== 405)) {
-          throw error;
-        }
-
-        if (isHistoryStepsChanged(error)) {
-          const result = await api.get(`/api/chat/store/head/${id}`, { retry: false });
-          const head = decodeChatHead(isRecord(result) ? result.head : null);
-
-          if (head.id !== id || !Number.isSafeInteger(head.revision) || !head.revision) {
-            throw chatRevisionConflict();
-          }
-          if (chatLoadRuntimeFor(this).disposed || this._find(id) !== live
-            || state.generation(id) !== generation) {
-            return null;
-          }
-
-          try {
-            response = decodeChatEnvelope(await put(request.route, {
-              chat: request.chat,
-              archived,
-              origin: WINDOW_ID,
-              reuseSteps: { ...request.reuseSteps, baseRevision: head.revision },
-            }));
-            error = null;
-          } catch (retryError) {
-            error = chatFailure(retryError);
-
-            if (!isHistoryStepsChanged(error) && error.status !== 404 && error.status !== 405) {
-              throw error;
-            }
-          }
-        }
-
-        if (error) {
-          if (chatLoadRuntimeFor(this).disposed || this._find(id) !== live
-            || state.generation(id) !== generation) {
-            return null;
-          }
-
-          state.resetBase(id);
-
-          if (error.status === 404 || error.status === 405) {
-            this.historyStepReuseProtocol = 0;
-            state.clearBases();
-          }
-
-          // Повторный named409 подтверждает несовпадение refs после свежей головы.
-          // Полный retry сохраняет исходный снимок и CAS; поздние правки остаются для следующей записи.
-          response = decodeChatEnvelope(await put('/api/chat/store/chat', {
-            chat: snapshot,
-            archived,
-            origin: WINDOW_ID
-          }));
-        }
-      }
-
-      if (!response) {
-        throw chatRevisionConflict();
-      }
-
-      const current = this._find(id);
-
-      if (chatLoadRuntimeFor(this).disposed || current !== live || state.generation(id) !== generation
-        || (typeof response?.revision === 'number' && Number.isSafeInteger(response.revision)
-          && (current.revision || 0) > response.revision)) {
-        return response;
-      }
-
-      if (this.historyStepReuseProtocol === 1) {
-        state.acceptAck(snapshot, response, steps);
-      } else {
-        state.resetBase(id);
-      }
-
-      const acknowledged = { ...snapshot };
-
-      applySaveAck(acknowledged, response);
-
-      if (!response?.stale) {
-        selections.acknowledge(id, selected, acknowledged);
-      }
-
-      // Отпечаток — только полей снимка. Поле ответа, которого снимок не несёт (например,
-      // modelRefState), навсегда делало чат «несохранённым», и каждая следующая запись
-      // отправляла его целиком заново.
-      for (const key of Object.keys(acknowledged)) {
-        if (!Object.hasOwn(snapshot, key)) {
-          delete acknowledged[key];
-        }
-      }
-
-      state.markSent(acknowledged, fingerprintOf(acknowledged), steps);
-
-      if (response.stale) {
-        state.sentChats.delete(id);
-      }
-
-      if (response?.stale && !force) {
-        // До GET нельзя выдавать старым настройкам свежую CAS-базу или менять селект.
-        // Служебные поля памяти и папки по прежнему принадлежат серверу.
-        applySaveAck(current, response, { runtimeOnly: true });
-
-        const raw = await api.get(this.historyStepReuseProtocol === 1
-          ? `/api/chat/store/head/${id}` : `/api/chat/store/chat/${id}`);
-        let remote = this.historyStepReuseProtocol === 1
-          ? decodeChatHead(isRecord(raw) ? raw.head : null) : decodeChatEnvelope(raw).chat;
-
-        // Старые серверы с protocol 1 не включали effort/mode/speed в head.
-        // Их отсутствие не доказывает default: полный GET нужен только для такого контракта.
-        if (remote && this.historyStepReuseProtocol === 1
-          && (!Object.hasOwn(remote, 'effort') || !Object.hasOwn(remote, 'mode')
-            || !Object.hasOwn(remote, 'speed'))) {
-          remote = decodeChatEnvelope(await api.get(`/api/chat/store/chat/${id}`)).chat;
-        }
-
-        const latest = this._find(id);
-
-        if (chatLoadRuntimeFor(this).disposed || latest !== live || state.generation(id) !== generation) {
-          return response;
-        }
-        if (!remote || remote.id !== id || !Number.isSafeInteger(remote.revision)) {
-          throw chatRevisionConflict();
-        }
-        if ((latest.revision || 0) > (remote.revision || 0)) {
-          return response;
-        }
-
-        const localReplyKey = projectWebChatHead({ ...latest }, '').lastReply?.key || '';
-        const remoteReplyKey = (Object.hasOwn(remote, 'lastReply')
-          ? remote.lastReply?.key : projectWebChatHead({ ...remote }, '').lastReply?.key) || '';
-        // Сервер мог добавить новый локальный итог при первом stale PUT, сохранив
-        // старый unread. Отличаем его от снимка уже прочитанного в другом окне ответа.
-        const newLocalReply = !!localReplyKey && localReplyKey !== confirmedReplyKey
-          && (localReplyKey === remoteReplyKey ? remote.revision === response.revision
-            : !remoteReplyKey || latest.messages.some((message, index) => (
-              messageNoticeKey(id, message, index) === remoteReplyKey
-            )));
-
-        latest.unread = newLocalReply ? !!latest.unread
-          : localReplyKey === remoteReplyKey ? !!latest.unread && !!remote.unread : !!remote.unread;
-        latest.pinned = remote.pinned === true;
-        selections.rebase(id, latest, remote, selected);
-        applySaveAck(latest, remote, { runtimeOnly: true });
-        latest.revision = remote.revision;
-        this._updateCatalogCard(id);
-
-        if (attempt < 1) {
-          return this._putChat(id, false, attempt + 1);
-        }
-
-        this._persist(false, { delayMs: 1000 });
-
-        return response;
-      }
-
-      const confirmed = chatLoadRuntimeFor(this).heads.get(id);
-      const newerHead = Number(confirmed?.revision || 0) > Number(response?.revision || 0);
-
-      if (!newerHead) {
-        applySaveAck(current, response, { preserveModel: selections.newerModel(id, selected) });
-      }
-
-      if (response.stale) {
-        this._persist(false, { delayMs: 1000 });
-      }
-
-      // Наша запись — новая правда о прочтении: гасим расхождение с подтверждённой
-      // шапкой, чтобы принудительный обход отпечатка не повторялся на каждом persist.
-      if (confirmed && !response?.stale && !newerHead) {
-        confirmed.unread = !!snapshot.unread;
-        confirmed.archived = archived;
-      }
-
-      chatLoadRuntimeFor(this).epochs.set(id, (chatLoadRuntimeFor(this).epochs.get(id) || 0) + 1);
-
-      if (!response?.stale && !newerHead) {
-        const contentChanged = chatLoadRuntimeFor(this).optimisticCards.delete(id);
-
-        this._updateCatalogCard(id, { contentChanged });
-      }
-
-      return response;
-    },
-    /**
-     * Стор совпал с серверным — запоминаем слепки, чтобы первое же сохранение
-     * не гнало всю историю заново.
+     * Подтверждённая сервером копия — новая база сравнения view-полей:
+     * следующие сохранение или сверка не считают эти данные местной правкой.
      */
     _markSent({ fromServer = false } = {}) {
-      const state = historyPersistenceFor(this);
-
-      state.clear();
+      void fromServer;
       selectionStateFor(this).clear();
 
-      for (const [sessions, archived] of [[this.sessions, false], [this.archived || [], true]] as const) {
-        for (const session of sessions) {
-          if (!this.isChatMessagesLoaded(session.id)) {
-            continue;
-          }
-
-          const snapshot = archived ? archivedSlimOf(session) : slimOf(session);
-
-          state.markSent(snapshot, fingerprintOf(snapshot));
-
-          if (fromServer) {
-            state.acceptLoaded(session);
-          }
-        }
+      for (const chat of [...this.sessions, ...(this.archived || [])]) {
+        viewSyncFor(this).set(chat.id, this._viewFields(chat));
       }
 
       sentMeta = JSON.stringify({
@@ -5673,6 +4056,12 @@ export const useChatStore = defineStore('chat', {
       const s = this._get(id) || this.archived.find((x) => x.id === id);
 
       if (!s?.unread) {
+        return;
+      }
+
+      // Наблюдатель компонента видит unread уже из шапки. Пока первое окно
+      // загружается, его ещё нет на экране. Прочтение повторится после GET.
+      if (!s.historyWindow && chatLoadRuntimeFor(this).windowJobs.has(id)) {
         return;
       }
 
@@ -5880,7 +4269,7 @@ export const useChatStore = defineStore('chat', {
         if (!d) {
           return;
         }
-        if (!d && name !== 'chat-orphan') {
+        if (!d) {
           return;
         }
 
@@ -6020,21 +4409,31 @@ export const useChatStore = defineStore('chat', {
           } else if (d.chatKey && d.runId) {
             this._reconcileInTurn(d.chatKey, d.runId!);
           }
-        } else if (name === 'chat-assistant-message') {
+        } else if (name === 'assistant-block') {
+          // Контракт §8: блок идёт плоским событием. Завершённые блоки уже в ленте
+          // (окно догонит их через chat-store), здесь — живая доработка черновика.
           const run = this.inTurnRuns[d.chatKey];
+          const block: InTurnAssistantBlock = {
+            runId: String(d.runId || ''),
+            chatKey: String(d.chatKey || ''),
+            assistantMessageId: String(d.assistantMessageId || ''),
+            text: String(d.text || ''),
+            complete: d.complete === true,
+            ...(d.abandoned === true ? { abandoned: true } : {}),
+            sequence: Number(d.sequence) || 0,
+            revision: Number(d.revision) || 0,
+            startedAt: Number(d.startedAt) || Date.now(),
+          };
 
-          if (run?.runId === d.runId && d.block) {
-            const changed = mergeInTurnEntry(run!, d.block);
+          if (run && d.runId && run.runId === d.runId) {
+            const changed = mergeInTurnEntry(run, block);
 
-            if (changed && d.block.complete) {
-              this._materializeInTurn(run!);
+            if (changed && block.complete) {
+              this._materializeInTurn(run);
             }
           } else if (d.chatKey && d.runId) {
             this._reconcileInTurn(d.chatKey, d.runId!);
           }
-        } else if (name === 'chat-orphan') {
-          // Ответ остался без адресата (то окно умерло) — подбираем в этом окне.
-          this._collectPending();
         } else if (name === 'chat-progress') {
           // Живой расход хода «Думаю… · N ток.». Прогресс = агент точно работает:
           // восстанавливаем и sending (окно могло перезагрузиться посреди хода).
@@ -6075,6 +4474,7 @@ export const useChatStore = defineStore('chat', {
           // Со дна очереди пошёл следующий ход: снимаем «ждёт очереди» с самого раннего
           // ожидающего сообщения — теперь оно в работе, а не в списке ожидания.
           const s = this._find(d.chatKey);
+
 
           const previousRunId = this.runtimeRuns[d.chatKey]?.runId;
 
@@ -6183,7 +4583,8 @@ export const useChatStore = defineStore('chat', {
           // всё ещё забирать итог: сначала ждём pending, затем сверяем работу с сервером,
           // чтобы не оставить «работает» и не погасить уже начавшийся следующий ход.
           if (d.turnId && !d.runId) {
-            this._collectPending().finally(() => this._loadActive());
+            // Отказ после приёма: итог уже в ленте, забираем чат и живые ходы.
+            void this._pullChat(d.chatKey, false).finally(() => this._loadActive());
 
             return;
           }
@@ -6194,7 +4595,7 @@ export const useChatStore = defineStore('chat', {
 
           if (current?.active && (d.runId ? current.runId !== d.runId : !!current.runId)) {
             if (d.turnId) {
-              this._collectPending();
+              void this._pullChat(d.chatKey, this.isArchived(d.chatKey));
             }
 
             return;
@@ -6257,14 +4658,10 @@ export const useChatStore = defineStore('chat', {
               s.compacting = false;
             }
           };
-          // Итог принятого хода уже лежит в pending: строку хода снимаем, когда ответ
-          // встал в переписку, иначе между ними мелькала бы пустота.
-          if (delayed) {
-            this._collectPending().finally(finish);
-          }
-          else {
-            finish();
-          }
+          // Итог принятого хода уже в ленте: chat-store догонит окно, строку хода
+          // снимаем сразу — между финалом и пустотой мелькать нечему.
+          void delayed;
+          finish();
         }
       });
     },
@@ -6593,20 +4990,12 @@ export const useChatStore = defineStore('chat', {
      * запись). Такой чат чужой копией НЕ перетираем: наша запись всё равно уедет следом
      * и победит, а принятая сейчас серверная версия стёрла бы набранное.
      */
+    /**
+     * Локальная правка = расхождение view-полей с последней синхронизированной
+     * копией. Лента на сервере меняется без ведома окна и грязным не считается.
+     */
     _dirty(chat: ChatSession) {
-      if (!this.isChatMessagesLoaded(chat.id)) {
-        const next = this._headMetadata(chat.id);
-        const before = this._headMetadata(chat.id, chatLoadRuntimeFor(this).heads.get(chat.id));
-
-        return next.title !== before.title || next.unread !== before.unread
-          || next.archived !== before.archived || next.closedAt !== before.closedAt;
-      }
-
-      const archived = this.isArchived(chat.id);
-      const snapshot = archived ? archivedSlimOf(chat) : slimOf(chat);
-
-      return !historyPersistenceFor(this).isSent(snapshot, fingerprintOf(snapshot))
-        || chatFlagsDivergedFromHead(this, chat.id, chat.unread);
+      return Object.keys(this._viewDelta(chat)).length > 0;
     },
     /**
      * Чат изменили в другом окне (в т.ч. на другом устройстве) — забираем именно его.
@@ -6786,8 +5175,12 @@ export const useChatStore = defineStore('chat', {
         return;
       }
 
-      if (this.pagingEnabled && local?.historyWindow) {
-        local.historyWindow.stale = true;
+      // В новом и только что очищенном чате ещё нет курсора. Для видимой
+      // ленты первый же ответ загружает окно тем же путём, что и следующие.
+      if (this.pagingEnabled && local && (local.historyWindow || this._visible(id))) {
+        if (local.historyWindow) {
+          local.historyWindow.stale = true;
+        }
 
         if (this._visible(id)) {
           await this._refreshChatWindow(id);
@@ -6915,7 +5308,17 @@ export const useChatStore = defineStore('chat', {
       const live = i >= 0 ? target[i] : moved;
 
       if (live) {
+        // Событие собственного PATCH может обогнать подготовку POST. Подтверждённые
+        // ключи относятся к GET, местные отправки остаются поверх серверного окна.
+        const pending = live.messages.filter((message) => message.role === 'user'
+          && message.delivery === 'sending' && message.turnId && outgoing.has(message.turnId)
+          && !next.messages.some((item) => item.role === 'user' && item.turnId === message.turnId));
+
         Object.assign(live, next, runtimeOf(live));
+
+        if (pending.length) {
+          live.messages = [...next.messages, ...pending];
+        }
 
         if (i < 0) {
           insertByCreated(target, live);
@@ -6926,10 +5329,8 @@ export const useChatStore = defineStore('chat', {
       if (next.historyWindow) {
         next.historyWindow.confirmedKeys = next.messages.map(messageKey);
         runtime.baseKeys.set(next.id, next.messages.map(messageKey));
-        delete (live || next).windowRefs;
       }
-      // Копия пришла с сервера — значит она там и лежит: помечаем отправленной, иначе
-      // ближайший persist погнал бы её обратно и разбудил остальные окна вхолостую.
+
       const applied = live || next;
 
       setHistoryMessageIndices(applied);
@@ -6945,12 +5346,9 @@ export const useChatStore = defineStore('chat', {
           this._notifyReply(applied, freshReply.message.text || '', freshReply.key, { markUnread: false });
         }
 
-      const appliedSnapshot = archived ? archivedSlimOf(applied) : slimOf(applied);
-      const state = historyPersistenceFor(this);
-
       selectionStateFor(this).reset(chat.id);
-      state.markSent(appliedSnapshot, fingerprintOf(appliedSnapshot));
-      state.acceptLoaded(applied);
+      // Серверная копия — новая база: её view-поля уже подтверждены сервером.
+      viewSyncFor(this).set(applied.id, this._viewFields(applied));
       // Реплику с неподтверждённым приёмом отправляет другое окно. Если оно умерло до
       // подтверждения, это окно само покажет «не доставлено» — после паузы на ответ.
       const foreign = (applied.messages || [])
@@ -6978,17 +5376,9 @@ export const useChatStore = defineStore('chat', {
         return;
       }
 
-      // Удалённый чат выбывает и из очереди восстановления, и из страховочной
-      // копии localStorage: иначе копия пережидала удаление, и следующая загрузка
-      // возвращала стёртый разговор на сервер и во все окна.
-      const runtime = chatLoadRuntimeFor(this);
-
-      runtime.snapshots.delete(id);
-      runtime.snapshotSources.delete(id);
-      runtime.snapshotDelays.delete(id);
-      runtime.mergedSnapshots.delete(id);
-      delete this.snapshotRecovery[id];
-      dropSnapshotEntry(id);
+      // Удалённый чат выбывает из всех локальных отображений; серверная лента
+      // уже закрыта tombstone-ом и не воскреснет поздними событиями.
+      viewSyncFor(this).delete(id);
 
       for (const list of [this.sessions, this.archived || []]) {
         const i = list.findIndex((c) => c.id === id);
@@ -7011,9 +5401,8 @@ export const useChatStore = defineStore('chat', {
         }
       }
 
-      historyPersistenceFor(this).forget(id);
+      viewSyncFor(this).delete(id);
       selectionStateFor(this).forget(id);
-      persistenceProjections.get(toRaw(this))?.remove(id);
       previewCaches.get(toRaw(this))?.remove(id);
 
       if (this.activeId === id) {
@@ -7177,11 +5566,6 @@ export const useChatStore = defineStore('chat', {
 
             this.turnProtocol = Number(data.turnProtocol) === TURN_PROTOCOL ? TURN_PROTOCOL : 0;
             this.workdirProtocol = Number(data.workdirProtocol) === 1 ? 1 : 0;
-            this.historyStepReuseProtocol = Number(data.historyStepReuseProtocol) === 1 ? 1 : 0;
-
-            if (!this.historyStepReuseProtocol) {
-              historyPersistenceFor(this).clearBases();
-            }
           }
 
           const top = (Array.isArray(raw.topHeads) ? raw.topHeads.map(decodeChatHead) : [])
@@ -7388,11 +5772,6 @@ export const useChatStore = defineStore('chat', {
       // Сервер мог смениться за время разрыва (перезапуск с новой версией).
       this.turnProtocol = Number(j?.turnProtocol) === TURN_PROTOCOL ? TURN_PROTOCOL : 0;
       this.workdirProtocol = Number(j?.workdirProtocol) === 1 ? 1 : 0;
-      this.historyStepReuseProtocol = j?.historyStepReuseProtocol === 1 ? 1 : 0;
-
-      if (!this.historyStepReuseProtocol) {
-        historyPersistenceFor(this).clearBases();
-      }
 
       for (const head of [...j.sessions, ...j.archived]) {
         const local = this._find(head.id);
@@ -7851,7 +6230,6 @@ export const useChatStore = defineStore('chat', {
       this._invalidateChatDetail(id);
       this._updateCatalogCard(id);
       previewCaches.get(toRaw(this))?.remove(id);
-      historyPersistenceFor(this).resetBase(id);
 
       if (this.activeId === id) {
         this.activeId = this.sessions.find((chat) => chat.purpose !== 'route-editor')?.id
@@ -8419,29 +6797,48 @@ export const useChatStore = defineStore('chat', {
       this._persist();
     },
     /**
-     * Осознанная очистка записывается полным PUT с прежними правилами CAS.
-     * Подтверждения старых лент больше не принадлежат пустой истории.
+     * Осознанная очистка — серверная команда: лент укорачивает автор записи,
+     * окно лишь применяет результат и снимает локальные подтверждения окна.
      */
-    clearChat(id: string) {
-      if (!this.isChatMessagesLoaded(id)) {
-        return;
-      }
-
+    async clearChat(id: string): Promise<boolean> {
       const session = this._find(id);
 
-      if (!session) {
-        return;
+      if (!session || !this.isChatMessagesLoaded(id) || sessionResetJobs.has(id)) {
+        return false;
       }
 
-      session.messages = [];
+      // Сервер одним действием очищает ленту и память. Следующий send и
+      // параллельный reset дожидаются именно этой операции.
+      session.sessionResetting = true;
 
-      if (session.historyWindow) {
-        session.clearHistory = true;
-      }
+      const job = catalogMutation(this, id, () => api.post(`/api/chat/store/chat/${id}/clear`, {
+        origin: WINDOW_ID,
+      })).then(() => {
+        const runtime = chatLoadRuntimeFor(this);
 
-      session.error = null;
-      historyPersistenceFor(this).resetBase(id);
-      this._persist();
+        runtime.epochs.set(id, (runtime.epochs.get(id) || 0) + 1);
+        runtime.candidates.delete(id);
+        runtime.baseKeys.set(id, []);
+        delete this.historyPaging[id];
+        delete session.historyWindow;
+        session.messages = [];
+        clearSessionContext(session, { discardSeed: true });
+        session.sessionResetFailed = false;
+        session.error = null;
+
+        return true;
+      }).catch((caught) => {
+        session.error = chatFailure(caught).message;
+
+        return false;
+      }).finally(() => {
+        session.sessionResetting = false;
+        sessionResetJobs.delete(id);
+      });
+
+      sessionResetJobs.set(id, job);
+
+      return job;
     },
     /**
      * Сброс памяти агента: следующее сообщение уйдёт БЕЗ --resume, то есть в чистую
@@ -8449,8 +6846,7 @@ export const useChatStore = defineStore('chat', {
      * поэтому визуально «ничего не произошло» — это ловушка, из-за которой сброс легко
      * спутать со сжатием. Ждущую выжимку тоже гасим: раз память сбрасывают осознанно,
      * подсовывать агенту старое состояние нельзя.
-     * note: false — не оставлять плашку (зовёт `/clear`, где историю только что вычистили
-     * и единственной записью осталось бы наше же сообщение о сбросе).
+     * При смене модели до первого хода можно пропустить плашку о сбросе.
      */
     resetContext(id: string, { note = true } = {}) {
       const s = this._find(id);
@@ -8716,226 +7112,17 @@ export const useChatStore = defineStore('chat', {
       // Фиксируем именно момент отправки запроса. updatedAt всего чата для этого не
       // годится: он ещё несколько раз изменится, пока агент ответит и история сохранится.
       const sentAt = Date.now();
-      // Сервер принимает ходы по turnId — короткий приём вместо POST на весь ход.
-      if (this.turnProtocol === TURN_PROTOCOL) {
-        return this._sendTurn(s, {
-          text,
-          atts,
-          sentAt,
-          queued,
-          slashCommand,
-          requestTitle,
-        });
-      }
-
-      s.messages.push({
-        role: 'user',
+      // Ход всегда принимается по turnId (контракт §7): короткий POST, реплика и
+      // итог — на сервере. Синхронный «POST на весь ход» удалён вместе с легаси.
+      return this._sendTurn(s, {
         text,
+        atts,
         sentAt,
-        ...(atts.length ? { attachments: atts } : {}),
-        ...(queued ? { queued: true } : {}),
+        queued,
+        slashCommand,
+        requestTitle,
       });
-      // Счётчик незакрытых отправок: «думает…» гасим, только когда закончилась ПОСЛЕДНЯЯ,
-      // иначе ответ первого хода снимал бы индикатор у ещё работающего второго.
-      s.inflight = (s.inflight || 0) + 1;
-      s.sending = true;
-      s.error = null;
-      s.offline = false;
-      // лента предыдущего хода уже уехала в своё сообщение, а живой размер контекста
-      // прошлого хода к новому отношения не имеет: до первого замера кольцо показывает
-      // сохранённую цифру.
-      if (!queued) {
-        s.progressTokens = 0;
-        s.progressTokensEstimate = false;
-        // Ход начинается прямо сейчас, в этом окне: от этой отметки считается «сколько идёт».
-        s.turnStartedAt = sentAt;
-        s.steps = [];
-        s.liveContext = 0;
-        s.liveContextUsage = null;
-        s.liveContextCache = null;
-      }
-
-      s.updatedAt = sentAt;
-      this._updateCatalogCard(id, { optimistic: true });
-      // После сжатия «выжимкой» сессии ещё нет: агент увидит состояние работы первым
-      // блоком этого сообщения. В переписку на экране блок не попадает — там уже есть и
-      // вся история, и плашка о сжатии. Снимаем семя ДО запроса (иначе гонка со вторым
-      // окном засеяла бы сессию дважды), при провале возвращаем на место.
-      const seed = this.workdirProtocol ? '' : s.pendingSeed || '';
-
-      if (seed) {
-          s.pendingSeed = '';
-        }
-      // До этой границы любой сбой означает «агент точно НЕ стартовал». После начала
-      // POST сетевой исход неоднозначен: сервер мог принять запрос и продолжить ход уже
-      // без окна — только тогда уместна плашка offline и ожидание chats/pending.
-      let modelRequestStarted = false;
-      // Durable save выполняется ниже после разрешения modelRef и до запуска executor-а.
-      try {
-        const url = s.taskId ? `/api/tasks/${s.taskId}/chat` : '/api/chat';
-        // Контекст страницы фиксируется здесь ровно один раз перед durable save/model POST.
-        const context = useUiContextStore().capture(router.currentRoute.value).promptContext;
-        // Модель: сохранённый алиас резолвим в конкретную (что показано в селекте, то и считает),
-        // пустое значение — модель по умолчанию из реестра.
-        const resolvedModel = await requestModel(s);
-        const effortLevels = resolvedModel.model?.efforts || [];
-
-        s.model = resolvedModel.id;
-        s.modelRef = { provider: resolvedModel.provider.id, model: resolvedModel.model.id };
-
-        const permissionRequest = permissionModeRequest(s, resolvedModel.provider);
-        // Пока реестр не сообщил уровни или старый выбор исчез из свежего каталога,
-        // явный effort не отправляем: CLI применит собственный актуальный дефолт.
-        const requestEffort = effortLevels.includes(s.effort || '') ? s.effort || '' : '';
-
-        await this._saveChatNow(s);
-        await this.prepareWorkdirSend(s);
-        modelRequestStarted = true;
-
-        const r = decodeChatEnvelope(await api.post(url, {
-
-          ...(this.workdirProtocol ? {
-            workdir: s.workdir, workspaceKey: s.workdirPreview?.workspaceKey,
-          } : {}),
-
-          message: withSeed(seed, text),
-
-          model: resolvedModel.id,
-          modelRef: s.modelRef,
-
-          effort: requestEffort,
-
-          ...permissionRequest,
-
-          sessionId: s.sessionId,
-          context,
-          chatKey: id,
-          requestTitle,
-          sentAt,
-
-          ...(slashCommand ? { slashCommand } : {}),
-
-          ...(atts.length ? { attachments: atts.map((a) => ({ file: a.file, name: a.name })) } : {}),
-
-        }));
-        // Сервер вырезал служебный маркер из ответа и вернул готовое трёхсловное имя.
-        // Ручное переименование, сделанное во время хода, не перетираем.
-        if (requestTitle) {
-          applyGeneratedChatTitle(s, r.title, autoTitle);
-        }
-        // Пустой id не затираем: у оборванного хода («стоп», лимит) его может не быть,
-        // а прежняя сессия жива — иначе следующий вопрос уйдёт без --resume и агент
-        // не вспомнит ничего из разговора.
-        if (r.sessionReset) {
-          if (seed && !s.pendingSeed) {
-          s.pendingSeed = seed;
-        }
-
-          clearSessionContext(s);
-          s.sessionResetFailed = false;
-        } else {
-          if (r.sessionId) {
-            s.sessionId = r.sessionId;
-          }
-
-          applyContextUsage(s, r);
-        }
-        // Лента хода переезжает в сообщение (серверная копия полнее: SSE мог что-то не донести),
-        // actualModel/effort — чем CLI отработал на самом деле (алиасы он резолвит сам).
-        // Плашка note — подтверждение служебной команды без вывода: не ответ агента,
-        // ленту шагов и подпись модели ей не приклеиваем.
-        if (r.note) {
-          s.messages.push({ role: 'note', text: r.reply });
-        } else {
-          const responseSteps = (r.steps?.length ? r.steps : s.steps) || [];
-
-          applyAssistantFinal(s.messages, r, {
-            // Сбой доставки (CLI не достучался до API) — не ответ агента: показываем
-            // плашкой ошибки, но с лентой и сессией, чтобы ход можно было продолжить.
-            role: r.deliveryFailure ? 'error' : 'assistant',
-            text: r.reply || tr('core.corePusto'),
-            cost: r.cost,
-            steps: responseSteps,
-            model: r.model || s.model,
-            actualModel: r.actualModel || '',
-            effort: Object.hasOwn(r, 'effort') ? (r.effort || '') : requestEffort,
-            // Метка остановленного хода: по ней сервер соберёт досье для новой
-            // Kimi-сессии, чтобы агент знал, что успел сделать оборванный ход.
-            ...(r.stopped ? { stopped: true } : {}),
-            // Прерван перезапуском сервера или обрывом CLI: по метке чат предложит продолжить ход.
-            ...(r.interruptedBy ? { interruptedBy: r.interruptedBy } : {}),
-          });
-        }
-
-        s.steps = [];
-        // Пользователь не смотрит на этот exact chat на зарегистрированной поверхности —
-        // ставим метку «непрочитано» и показываем оповещение.
-        this._notifyReply(s, r.reply || tr('core.corePusto'));
-      } catch (caught) {
-          const e = chatFailure(caught);
-
-        if (e.data?.sessionReset) {
-          if (seed && !s.pendingSeed) {
-          s.pendingSeed = seed;
-        }
-
-          clearSessionContext(s);
-          s.sessionResetFailed = false;
-        }
-        if (e.data?.sessionResetFailed) {
-          s.sessionResetFailed = true;
-        }
-        if (!e.data?.sessionReset) {
-          applyContextUsage(s, e.data);
-        }
-
-        s.error = e.message;
-        // Сетевой обрыв ПОСЛЕ начала model POST — не провал хода: сервер мог принять
-        // запрос, агент живёт в его процессе, а ответ доедет через chats/pending.
-        // Ошибка до POST (включая stale/CAS и сеть на durable save) однозначна: агент
-        // не стартовал. Её показываем как обычную ошибку и не оставляем вечное «думает…».
-        if (modelRequestStarted && isConnectionError(caught)) {
-          s.offline = true;
-        } else {
-          s.offline = false;
-          // Упавший ход всё равно нёс работу: агент успел прочитать файлы и что-то
-          // поправить, и это уже на диске. Раньше лента такого хода пропадала целиком
-          // (сервер шлёт при ошибке только текст), и разобраться, докуда он дошёл,
-          // было не по чему. Переносим в сообщение то, что доехало по SSE.
-          const failedSteps = s.steps?.length ? [...s.steps] : [];
-
-          s.messages.push({
-            role: 'error',
-            text: e.message,
-            ...(failedSteps.length ? { steps: failedSteps } : {}),
-          });
-          s.steps = [];
-        }
-        // Ход не дошёл — выжимку возвращаем в ожидание, иначе повтор сообщения ушёл бы
-        // в пустую сессию и агент потерял бы всё, что помнил до сжатия.
-        if (seed && !s.pendingSeed) {
-          s.pendingSeed = seed;
-        }
-      } finally {
-        s.inflight = Math.max(0, (s.inflight || 1) - 1);
-        // Ещё есть незакрытые отправки этого чата — ход продолжается, «думает…» не снимаем.
-        // Оборванная связь — тоже не повод его снимать: агент работает дальше, а правду о
-        // нём вернут SSE (`chat-done`) и сверка активных ходов при восстановлении связи.
-        if (!s.inflight && !s.offline && !this.runtimeRuns[s.id]?.active) {
-          s.sending = false;
-          s.stopping = false;
-          s.progressTokens = 0;
-            s.progressTokensEstimate = false;
-            s.turnStartedAt = 0;
-        }
-
-        s.updatedAt = Date.now();
-        this._persist();
-      }
-
-      return true;
     },
-
     /**
      * Отправка по протоколу приёма. Реплика уходит в историю вместе с turnId и отметкой
      * «приём не подтверждён» ДО запроса: F5 в любой момент оставляет честный след, по
@@ -8953,13 +7140,12 @@ export const useChatStore = defineStore('chat', {
       requestTitle: boolean;
     }) {
       const turnId = newTurnId();
-      const seed = this.workdirProtocol ? '' : s.pendingSeed || '';
       // Всё, без чего повтор после F5 не совпал бы с исходной отправкой, лежит у самой
       // реплики до подтверждения приёма и снимается вместе с отметкой доставки.
+      // Выжимку сессии вклеивает сервер (claimSeed) — клиент её не переносит.
       const outbox = {
-        ...(seed ? { seed } : {}),
         ...(slashCommand ? { slashCommand } : {}),
-        ...(requestTitle ? { requestTitle: true } : {}),
+        ...(requestTitle ? { requestTitle: true, provisionalTitle: s.title } : {}),
       };
       const message = {
         role: 'user',
@@ -8971,11 +7157,6 @@ export const useChatStore = defineStore('chat', {
         ...(atts.length ? { attachments: atts } : {}),
         ...(queued ? { queued: true } : {}),
       };
-      // Выжимка уезжает вместе с репликой: второе окно её уже не возьмёт, а F5 до приёма
-      // её не потеряет — повтор отправки возьмёт её из outbox.
-      if (seed) {
-        s.pendingSeed = '';
-      }
 
       s.messages.push(message);
       s.error = null;
@@ -9007,9 +7188,9 @@ export const useChatStore = defineStore('chat', {
         return true;
       }
 
-      await this._deliverTurn(s.id, turnId);
+      const status = await this._deliverTurn(s.id, turnId);
 
-      return true;
+      return status !== 'missing';
     },
     /**
      * Тело POST приёма по реплике — и для первой попытки, и для повтора после F5. Текст,
@@ -9040,7 +7221,7 @@ export const useChatStore = defineStore('chat', {
           ...(m.outbox?.workspaceKey ? {
             workspaceKey: m.outbox.workspaceKey, workdir: m.outbox.workdir,
           } : {}),
-          message: withSeed(m.outbox?.seed || '', m.text || ''),
+          message: m.text || '',
           model: resolvedModel.id,
           modelRef: { provider: resolvedModel.provider.id, model: resolvedModel.model.id },
           effort: effortLevels.includes(s.effort || '') ? s.effort || '' : '',
@@ -9054,6 +7235,7 @@ export const useChatStore = defineStore('chat', {
           context,
           chatKey: s.id,
           requestTitle: !!m.outbox?.requestTitle,
+          ...(m.outbox?.requestTitle ? { provisionalTitle: m.outbox.provisionalTitle } : {}),
           sentAt: m.sentAt,
           turnId: m.turnId,
           ...(m.outbox?.slashCommand ? { slashCommand: m.outbox.slashCommand } : {}),
@@ -9076,9 +7258,11 @@ export const useChatStore = defineStore('chat', {
       const m = (s?.messages || []).find((x) => x.role === 'user' && x.turnId === turnId);
 
       if (!s || !m || m.delivery !== 'sending') {
+        const missing = !m && outgoing.has(turnId);
+
         this._forgetDelivery(turnId);
 
-        return 'settled';
+        return missing ? 'missing' : 'settled';
       }
       if (postingTurns.has(turnId)) {
         return 'posting';
@@ -9158,8 +7342,8 @@ export const useChatStore = defineStore('chat', {
         delete m.queued;
       }
       if (state === 'done') {
-        // Ход закончился, пока окно не знало о приёме: ответ ждёт в pending.
-        this._collectPending();
+        // Ход закончился, пока окно не знало о приёме: итог уже в ленте — тянем окно.
+        void this._pullChat(s.id, this.isArchived(s.id));
       } else {
         s.sending = true;
         // Строку хода начинаем здесь: chat-turn-start сюда ещё не дошёл.
@@ -9183,16 +7367,12 @@ export const useChatStore = defineStore('chat', {
      */
     _refuseTurn(s: ChatSession, m: ChatMessage, caught: unknown) {
       const e = chatFailure(caught);
-      const seed = m.outbox?.seed || '';
 
       this._forgetDelivery(m.turnId!);
       delete m.delivery;
       delete m.outbox;
       delete m.queued;
 
-      if (seed && !s.pendingSeed) {
-        s.pendingSeed = seed;
-      }
       if (e?.data?.sessionReset) {
         clearSessionContext(s);
         s.sessionResetFailed = false;
@@ -9300,7 +7480,11 @@ export const useChatStore = defineStore('chat', {
             && Date.now() - entry.at >= FOREIGN_DELIVERY_GRACE_MS)));
 
       if (needsHeads) {
-        await this._collectPending();
+        for (const head of [...runtime.heads.values()]) {
+          if (head.pendingDelivery && !this.isChatMessagesLoaded(head.id)) {
+            await this._pullChat(head.id, !!head.archived);
+          }
+        }
       }
 
       const open = [];
@@ -9410,7 +7594,6 @@ export const useChatStore = defineStore('chat', {
             }
           }
 
-          await this._collectPending();
           await this._loadActive();
           await this._reconcileDeliveries();
           this._redeliverNow();

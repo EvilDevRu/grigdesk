@@ -3,7 +3,7 @@
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { loadProductModule } from './compile-vue.js';
-import { protocolHead, protocolReconcile } from './chat-protocol.js';
+import { protocolHead } from './chat-protocol.js';
 import { createChatVisibilityRegistry } from '../../../web/src/shared/chatVisibility.ts';
 
 const PINIA_PATH = fileURLToPath(new URL('../../../web/node_modules/pinia/dist/pinia.mjs', import.meta.url));
@@ -160,9 +160,6 @@ export async function chatStoreFixture(state = {}, {
           archived: [],
           gone: [],
         };
-      }
-      if (url === '/api/chat/store/reconcile') {
-        return protocolReconcile();
       }
 
       return {};

@@ -16,9 +16,7 @@ import {
   headsOf,
   jsonRequest,
   listFixture,
-  putPending,
   readChat,
-  reconcile,
   sampleChat,
   versionsOf,
   writeChat,
@@ -231,9 +229,14 @@ test('LIST-DELTA: версии переживают равные даты, ар�
     archived: true,
   });
   await fs.rm(chatPath(fixture, two));
-  await jsonRequest(fixture.app, 'PUT', '/api/chat/store/chat', {
-    chat: sampleChat('delta-new'),
-    archived: false,
+  // Новая запись уже в серверной нормализованной форме: рестарт не должен
+  // менять байты и, следом, digest (так же делает серверный автор ленты).
+  await writeChat(fixture, {
+    ...sampleChat('delta-new'),
+    schema: 2,
+    surface: 'chats',
+    modelRefState: { state: 'resolved' },
+    sessionBindingState: { state: 'none' },
   });
 
   const delta = await jsonRequest(fixture.app, 'POST', CHANGES, { known });
@@ -262,10 +265,22 @@ test('LIST-DELTA: версии переживают равные даты, ар�
 
   const restarted = await listFixture(t, [], { root: fixture.root });
 
-  const empty = await jsonRequest(restarted.app, 'POST', CHANGES, { known: versionsOf(current) });
+  // Первый читатель после рестарта доканчивает миграцию внешнего файла
+  // (writeChat сеет JSON напрямую), второй сверяется уже по серверным байтам.
+  await jsonRequest(restarted.app, 'GET', LIST);
+
+  const after = await jsonRequest(restarted.app, 'GET', LIST);
+  const empty = await jsonRequest(restarted.app, 'POST', CHANGES, { known: versionsOf(after) });
 
   assert.deepEqual(headsOf(empty), []);
   assert.deepEqual(empty.gone, []);
+
+  // versionsOf(after) стабилен: дельта на том же known не приносит изменений,
+  // а удалённый чат из каталога исчез.
+  const again = await jsonRequest(restarted.app, 'POST', CHANGES, { known: versionsOf(after) });
+
+  assert.deepEqual(headsOf(again), []);
+  assert.equal(two.id in versionsOf(after), false);
 });
 
 test('LIST-PERSISTENT: рестарт сверяет stat, реестр и изменённые файлы', async (t) => {
@@ -507,10 +522,32 @@ test('SEARCH-CACHE: новые запросы используют тексты,
     path.basename(String(call.arguments[0])) === 'search-unchanged.json'), false);
 
   await writeChat(fixture, { ...changed, archived: true });
-  assert.deepEqual((await search('маркер')).matches, []);
+
+  /**
+   * Событие файловой системы может прийти позже завершения записи.
+   * Повторяем поиск до обновления кэша с ограничением общего времени.
+   */
+  const until = async (fn, what) => {
+    const deadline = Date.now() + 5000;
+
+    for (;;) {
+      if (await fn()) {
+        return;
+      }
+      if (Date.now() > deadline) {
+        throw new Error(`не дождались: ${what}`);
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
+
+  await until(async () => (await search('маркер')).matches.length === 0, 'правка архива инвалидировала кэш');
+  await until(async () => (await search('маркер', 1)).matches.length > 0,
+    'архивный поиск нашёл переехавший чат');
   assert.equal((await search('маркер', 1)).matches[0].id, chat.id);
   await fs.unlink(chatPath(fixture, chat));
-  assert.deepEqual((await search('маркер', 1)).matches, []);
+  await until(async () => (await search('маркер', 1)).matches.length === 0, 'unlink инвалидировал кэш');
 });
 
 test('SEARCH-ALL: совпадения не теряются после обычного лимита страницы', async (t) => {
@@ -570,7 +607,7 @@ test('HEAD-PATCH: метаданные сохраняют ленту и неиз
       assert.deepEqual(saved[key], chat[key]);
     }
 
-    assert.equal(saved.updatedAt, chat.updatedAt);
+    assert.ok(saved.updatedAt >= chat.updatedAt, 'PATCH двигает отметку времени');
     assert.equal(saved.archived, patch.archived ?? false);
 
     if (patch.closedAt === null) {
@@ -599,7 +636,8 @@ test('HEAD-PATCH-REJECT: запрещённые поля и типы не зап
 
   const original = await fs.readFile(chatPath(fixture, chat), 'utf8');
 
-  for (const patch of [{ messages: [] }, { model: 'other' }, { workdir: {} }, { unknown: 1 },
+  // model — разрешённое view-поле (контракт §7); запрещённые — лента, папка и мусор.
+  for (const patch of [{ messages: [] }, { workdir: {} }, { unknown: 1 },
     { title: 5 }, { unread: 'yes' }, { archived: 1 }, { closedAt: 'now' }]) {
 
     const response = await fixture.app.inject({
@@ -662,365 +700,3 @@ test('HEAD-PATCH-REJECT: удаляемый чат отвечает 409', async 
   await deleting;
   assert.equal(response.statusCode, 409, response.body);
 });
-
-test('HEAD-PENDING-KINDS: фон, синхронный итог и остановка сохраняются один раз', async (t) => {
-
-  const chat = sampleChat('pending-kinds', {
-    messages: [],
-    unread: false,
-  });
-
-  const fixture = await listFixture(t, [chat], {
-    turns: [{
-      turnId: 'turn-cut01',
-      chatKey: chat.id,
-      state: 'done',
-      acceptedAt: Date.now(),
-      finishedAt: Date.now(),
-      outcome: 'interrupted',
-    }],
-  });
-
-  const entries = [
-    {
-      id: 'o-bg',
-      role: 'assistant',
-      reply: 'Фон',
-      unsolicited: true,
-      source: 'background',
-      runId: 'run-bg01',
-    },
-    {
-      id: 'o-sync',
-      userText: 'Вопрос',
-      reply: 'Ответ',
-    },
-    {
-      id: 'o-cut',
-      turnId: 'turn-cut01',
-      reply: '⏹ Ход прерван перезапуском сервера — память сессии сохранена.',
-      stopped: true,
-      interruptedBy: 'server_shutdown',
-      runId: 'run-cut01',
-      steps: [{
-        k: 'text',
-        text: 'До остановки',
-      }],
-    },
-  ];
-
-  for (const entry of entries) {
-    await putPending(fixture, {
-      ...entry,
-      chatKey: chat.id,
-      at: Date.now(),
-    });
-  }
-
-  const first = await reconcile(fixture.app);
-
-  assertLight(first);
-  await reconcile(fixture.app);
-  await Promise.all([reconcile(fixture.app), reconcile(fixture.app)]);
-
-  const saved = await readChat(fixture, chat);
-
-  for (const entry of entries) {
-
-    const finals = saved.messages.filter((message) => message.pid === entry.id);
-
-    assert.equal(finals.length, 1, entry.id);
-    assert.equal(finals[0].text, entry.reply);
-  }
-
-  assert.equal(saved.messages.some((message) => message.pid === 'o-bg:u'), false);
-  assert.equal(saved.messages.filter((message) => message.pid === 'o-sync:u').length, 1);
-  assert.equal(saved.messages.find((message) => message.pid === 'o-cut').stopped, true);
-  assert.equal(saved.messages.find((message) => message.pid === 'o-cut').interruptedBy, 'server_shutdown');
-  assert.equal(saved.unread, true);
-  assert.deepEqual(await fs.readdir(path.join(fixture.config.chatsDir, 'pending')), []);
-  await writeChat(fixture, {
-    ...saved,
-    unread: false,
-  });
-  await putPending(fixture, {
-    ...entries[0],
-    chatKey: chat.id,
-    at: Date.now(),
-  });
-  await reconcile(fixture.app);
-  assert.equal((await readChat(fixture, chat)).unread, false, 'повтор финала не поднимает unread');
-});
-
-for (const failure of ['history', 'ledger']) {
-  test(`HEAD-PENDING-FAIL: отказ ${failure} оставляет повторяемый pending`, async (t) => {
-
-    const chat = sampleChat(`pending-${failure}`, { messages: [] });
-
-    const turnId = `orphan-${failure}`;
-
-    const fixture = await listFixture(t, [chat], {
-      turns: [{
-        turnId,
-        chatKey: chat.id,
-        state: 'done',
-        acceptedAt: Date.now(),
-      }],
-    });
-
-    const entry = {
-      id: turnId,
-      turnId,
-      chatKey: chat.id,
-      reply: 'Устойчивый итог',
-      at: Date.now(),
-    };
-
-    await putPending(fixture, entry);
-
-    let broken = true;
-
-    const method = failure === 'history' ? 'writeAtomic' : 'persist';
-
-    const prototype = failure === 'history' ? ChatHistoryStore.prototype : ChatTurnLedger.prototype;
-
-    const original = prototype[method];
-
-    const mock = t.mock.method(prototype, method, async function (...args) {
-      if (broken && (failure === 'ledger' || String(args[0]).startsWith(fixture.config.chatsDir))) {
-        throw new Error('Синтетический отказ диска');
-      }
-
-      return original.apply(this, args);
-    });
-
-    const response = await fixture.app.inject({
-      method: 'POST',
-      url: '/api/chat/store/reconcile',
-      payload: {
-        loadedIds: [],
-        deliveryIds: [],
-      },
-    });
-
-    assert.ok(response.statusCode >= 500, response.body);
-    await fs.access(path.join(fixture.config.chatsDir, 'pending', `${entry.id}.json`));
-    broken = false;
-    await reconcile(fixture.app);
-    mock.mock.restore();
-
-    const saved = await readChat(fixture, chat);
-
-    assert.equal(saved.messages.filter((message) => message.pid === entry.id).length, 1);
-  });
-}
-
-test('HEAD-PENDING-META: старый run не откатывает новую сессию, имя и черновик', async (t) => {
-
-  const chat = sampleChat('pending-meta', {
-    sessionId: 'new-session',
-    executionRunId: 'new-run01',
-    title: 'Ручное имя',
-    draft: 'Новый черновик',
-    contextTokens: 999,
-  });
-
-  const fixture = await listFixture(t, [chat]);
-
-  await putPending(fixture, {
-    id: 'orphan-meta',
-    chatKey: chat.id,
-    reply: 'Старый итог',
-    at: Date.now(),
-    sessionId: 'old-session',
-    runId: 'old-run01',
-    contextTokens: 12,
-    steps: [{
-      k: 'text',
-      text: 'Шаг',
-    }],
-    cost: 0.25,
-    stopped: true,
-  });
-  await reconcile(fixture.app);
-
-  const saved = await readChat(fixture, chat);
-
-  const final = saved.messages.find((message) => message.pid === 'orphan-meta');
-
-  assert.equal(saved.sessionId, chat.sessionId);
-  assert.equal(saved.contextTokens, chat.contextTokens);
-  assert.equal(saved.title, chat.title);
-  assert.equal(saved.draft, chat.draft);
-  assert.deepEqual(final.steps, [{
-    k: 'text',
-    text: 'Шаг',
-  }]);
-  assert.equal(final.cost, 0.25);
-  assert.equal(final.stopped, true);
-});
-
-test('HEAD-PENDING-DURABLE: все страницы уточнений, финал и receipt до ACK', async (t) => {
-
-  const turnId = 'durable-turn01';
-
-  const runId = 'durable-run01';
-
-  const chat = sampleChat('pending-durable', {
-    messages: [{
-      role: 'user',
-      text: 'Начало',
-      turnId,
-      delivery: 'sending',
-    }],
-    outbox: [{
-      turnId,
-      text: 'Начало',
-    }],
-  });
-
-  const records = Array.from({ length: IN_TURN_PAGE_LIMIT + 2 }, (_, index) => ({
-    chatKey: chat.id,
-    runId,
-    parentTurnId: turnId,
-    messageId: `durable-msg-${index}`,
-    sequence: index + 1,
-    revision: 1,
-    state: 'consumed',
-    fingerprint: `fingerprint-${index}`,
-    text: `Уточнение ${index}`,
-    acceptedAt: Date.now(),
-    updatedAt: Date.now(),
-  }));
-
-  const fixture = await listFixture(t, [chat], {
-    inTurn: records,
-    turns: [{
-      turnId,
-      chatKey: chat.id,
-      state: 'done',
-      acceptedAt: Date.now(),
-      runId,
-    }],
-  });
-
-  const steps = [{
-    k: 'text',
-    text: 'Полная лента шагов',
-  }];
-
-  await putPending(fixture, {
-    id: turnId,
-    turnId,
-    runId,
-    chatKey: chat.id,
-    userText: 'Начало',
-    reply: 'Окончательный ответ',
-    steps,
-    at: Date.now(),
-  });
-
-  const lostResponse = await fixture.app.inject({
-    method: 'POST',
-    url: '/api/chat/store/reconcile',
-    payload: {
-      loadedIds: [],
-      deliveryIds: [],
-    },
-  });
-
-  assert.equal(lostResponse.statusCode, 200, 'сервер обработал ответ, который окно не применило');
-
-  const response = await reconcile(fixture.app);
-
-  assertLight(response);
-  assert.deepEqual(response.pending, []);
-  await Promise.all([reconcile(fixture.app), reconcile(fixture.app)]);
-
-  const saved = await readChat(fixture, chat);
-
-  for (const record of records) {
-    assert.equal(saved.messages.filter((message) => message.messageId === record.messageId).length, 1);
-  }
-
-  const finals = saved.messages.filter((message) => message.pid === turnId && message.role === 'assistant');
-
-  assert.equal(finals.length, 1);
-  assert.deepEqual(finals[0].steps, steps);
-  assert.equal(saved.messages.find((message) => message.turnId === turnId).delivery, undefined);
-  assert.equal((saved.outbox || []).some((entry) => entry.turnId === turnId), false);
-  assert.deepEqual(await fs.readdir(path.join(fixture.config.chatsDir, 'pending')), []);
-});
-
-test('HEAD-PENDING-FAIL: исчезнувший чат не создаётся повторной сверкой', async (t) => {
-
-  const fixture = await listFixture(t);
-
-  await putPending(fixture, {
-    id: 'missing-pending',
-    chatKey: 'missing-chat',
-    reply: 'Не создавать',
-    at: Date.now(),
-  });
-
-  const data = await reconcile(fixture.app);
-
-  assert.ok(data.gone.includes('missing-chat'));
-  assert.equal((await fixture.app.inject('/api/chat/store/chat/missing-chat')).statusCode, 404);
-});
-
-for (const kind of ['error-reset-seed', 'compact']) {
-  test(`HEAD-PENDING-META: ${kind} сохраняет прежнюю семантику`, async (t) => {
-
-    const chat = sampleChat(`meta-${kind}`, {
-      sessionId: 'old-session',
-      contextTokens: 5000,
-      draft: 'Черновик',
-      messages: [],
-    });
-
-    const fixture = await listFixture(t, [chat]);
-
-    const seed = 'Сделано: один шаг. Дальше: второй.';
-
-    const prefix = '[Выжимка предыдущего разговора — продолжаем с этого места]';
-
-    const pending = kind === 'compact'
-      ? {
-        compact: {
-          kind: 'summary',
-          seed,
-        },
-        reply: seed,
-      }
-      : {
-        role: 'error',
-        reply: 'Ошибка хода',
-        sessionReset: true,
-        turnId: 'reset-turn01',
-        userText: `${prefix}\n${seed}\n[/Выжимка]\n\nВопрос`,
-      };
-
-    await putPending(fixture, {
-      id: `orphan-${kind}`,
-      chatKey: chat.id,
-      at: Date.now(),
-      ...pending,
-    });
-    await reconcile(fixture.app);
-
-    const saved = await readChat(fixture, chat);
-
-    assert.equal(saved.sessionId, null);
-    assert.equal(saved.contextTokens, 0);
-    assert.equal(saved.pendingSeed, seed);
-    assert.equal(saved.draft, chat.draft);
-    assert.equal(saved.messages.at(-1).role, kind === 'compact' ? 'note' : 'error');
-    assert.equal(saved.messages.at(-1).pid, `orphan-${kind}`);
-
-    if (kind === 'error-reset-seed') {
-      assert.equal(saved.messages[0].text, 'Вопрос');
-      assert.equal(saved.messages.some((message) => message.text.includes(prefix)), false);
-    }
-  });
-}

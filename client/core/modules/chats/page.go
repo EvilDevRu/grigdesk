@@ -106,6 +106,7 @@ func (q Query) path() string {
 func decodeList(data []byte, q Query) Page {
 	var result struct {
 		Summary               *Summary
+		ServerHistoryProtocol int
 		TurnProtocol          int
 		WorkdirProtocol       int
 		CompactWindow         int64
@@ -147,7 +148,7 @@ func decodeList(data []byte, q Query) Page {
 		Cursor:        result.Page.NextCursor,
 		Summary:       result.Summary,
 		CompactWindow: result.CompactWindow,
-		TurnReady:     result.TurnProtocol == 1 && result.WorkdirProtocol == 1,
+		TurnReady:     result.ServerHistoryProtocol == 1 && result.TurnProtocol == 1 && result.WorkdirProtocol == 1,
 	}
 }
 

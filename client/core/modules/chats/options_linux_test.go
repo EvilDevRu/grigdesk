@@ -16,6 +16,7 @@ import (
 type switchFixture struct {
 	sync.Mutex
 	t        *testing.T
+	legacy   bool
 	reject   bool
 	conflict bool
 	resets   int
@@ -39,7 +40,11 @@ func (f *switchFixture) serve(w http.ResponseWriter, r *http.Request) {
 			"total":    1,
 			"baseHash": f.record["revision"],
 		}
-		json.NewEncoder(w).Encode(object{"chat": f.record, "window": window})
+		response := object{"chat": f.record, "window": window}
+		if !f.legacy {
+			response["serverHistoryProtocol"] = 1
+		}
+		json.NewEncoder(w).Encode(response)
 	case "POST /api/chat/session/reset":
 		var body struct {
 			ChatKey  string
@@ -60,18 +65,22 @@ func (f *switchFixture) serve(w http.ResponseWriter, r *http.Request) {
 			f.record["revision"] = 7
 		}
 		io.WriteString(w, `{"ok":true,"reset":true}`)
-	case "PUT /api/chat/store/chat/window":
-		var body snapshot
-		if json.NewDecoder(r.Body).Decode(&body) != nil ||
-			body.Chat["pendingSeed"] != f.record["pendingSeed"] || body.Window["baseHash"] != body.Chat["revision"] ||
-			body.Chat["mode"] != "read" || body.Chat["taskId"] != "123" ||
-			body.Chat["messages"].([]any)[0].(object)["text"] != "текст" {
-			f.t.Error("Ожидалось свежее окно с исходной перепиской и задачей")
+	case "PATCH /api/chat/store/chat/thread":
+		var body struct {
+			Patch            object
+			ExpectedRevision int
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.ExpectedRevision != 5+f.resets ||
+			body.Patch["mode"] != "read" || body.Patch["taskId"] != nil || body.Patch["messages"] != nil ||
+			body.Patch["pendingSeed"] != nil {
+			f.t.Error("Ожидались только настройки для свежей ревизии")
 		}
 		f.writes++
-		f.record = body.Chat
-		f.record["revision"] = f.record["revision"].(float64) + 1
-		io.WriteString(w, `{"ok":true,"written":true}`)
+		for key, value := range body.Patch {
+			f.record[key] = value
+		}
+		f.record["revision"] = body.ExpectedRevision + 1
+		json.NewEncoder(w).Encode(object{"head": f.record})
 	default:
 		f.t.Error("Неожиданный запрос", r.Method, r.URL.Path)
 		w.WriteHeader(http.StatusBadRequest)
@@ -91,6 +100,7 @@ func TestChatOptions(t *testing.T) {
 		failure string
 		resets  int
 	}{
+		{"legacy", source, &source, "read", "incompatible", 0},
 		{"unconfirmed", source, nil, "read", "expired", 0},
 		{"wrongSource", source, &target, "read", "expired", 0},
 		{"unsupported", source, &source, "danger", "noModel", 0},
@@ -102,6 +112,7 @@ func TestChatOptions(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			f := &switchFixture{
 				t:        t,
+				legacy:   test.name == "legacy",
 				conflict: test.name == "conflict",
 				reject:   test.name == "reject",
 				record: object{

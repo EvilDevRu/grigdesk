@@ -2,7 +2,6 @@ package submit
 
 import (
 	"context"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -12,8 +11,6 @@ import (
 type fakeTarget struct {
 	calls   []string
 	preview chat.Preview
-	receipt chat.Receipt
-	saved   chat.Message
 	started chat.Message
 	key     string
 	ack     Ack
@@ -33,12 +30,6 @@ func (f *fakeTarget) Upload(_ context.Context, path string) (chat.Attachment, st
 	return chat.Attachment{File: "stored/" + path}, ""
 }
 
-func (f *fakeTarget) Save(_ context.Context, message chat.Message) (chat.Receipt, string) {
-	f.calls = append(f.calls, "save")
-	f.saved = message
-	return f.receipt, ""
-}
-
 func (f *fakeTarget) Start(_ context.Context, key string, message chat.Message) (Ack, string) {
 	f.calls = append(f.calls, "start")
 	f.key, f.started = key, message
@@ -53,13 +44,12 @@ func example() (Request, *fakeTarget) {
 	r.Head.ModelRef = chat.ModelRef{Provider: "agent", Model: "model"}
 	return r, &fakeTarget{
 		preview: chat.Preview{WorkspaceKey: "workspace", Transfer: "resume", Revision: 7},
-		receipt: chat.Receipt{OK: true},
 		ack:     Ack{Accepted: true, TurnID: r.TurnID},
 	}
 }
 
 // Сбой на любом шаге до запуска обрывает цепочку немедленно.
-// В частности, конфликт записи после загрузки не запускает исполнителя.
+// Версия папки проверяется ещё до загрузки файлов.
 func TestSendGuards(t *testing.T) {
 	for _, test := range []struct {
 		name, reason, calls string
@@ -89,12 +79,6 @@ func TestSendGuards(t *testing.T) {
 		{"attachment", "badFile", "preview a bad", func(r *Request, _ *fakeTarget) {
 			r.Draft.Files[1] = "bad"
 		}},
-		{"stale", "expired", "preview a b save", func(_ *Request, f *fakeTarget) {
-			f.receipt.Stale = true
-		}},
-		{"partial", "expired", "preview a b save", func(_ *Request, f *fakeTarget) {
-			f.receipt.Dropped = 1
-		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			r, f := example()
@@ -107,8 +91,8 @@ func TestSendGuards(t *testing.T) {
 	}
 }
 
-// При неоднозначном ответе опрашиваем тот же ход. Отказ после записи
-// отличаем от потери ответа и от ошибки до записи.
+// При неоднозначном ответе опрашиваем тот же ход. Явный отказ
+// сохраняет черновик и не создаёт ложного подтверждения записи.
 func TestSendOutcome(t *testing.T) {
 	for _, test := range []struct {
 		failure, ackID string
@@ -117,18 +101,18 @@ func TestSendOutcome(t *testing.T) {
 		{"", "turn", Result{TurnID: "turn", State: "running"}},
 		{"offline", "", Result{TurnID: "turn", State: "checking"}},
 		{"invalid", "", Result{TurnID: "turn", State: "checking"}},
-		{"rejected", "", Result{Error: "rejected", State: "saved"}},
-		{"", "another", Result{Error: "invalid", State: "saved"}},
+		{"rejected", "", Result{Error: "rejected"}},
+		{"", "another", Result{TurnID: "turn", State: "checking"}},
 	} {
 		r, f := example()
 		f.ack.TurnID, f.failure = test.ackID, test.failure
 		result := Send(t.Context(), f, r)
-		if result != test.want || strings.Join(f.calls, " ") != "preview a b save start" {
+		if result != test.want || strings.Join(f.calls, " ") != "preview a b start" {
 			t.Fatal(result, f.calls)
 		}
-		if f.key != f.preview.WorkspaceKey || !reflect.DeepEqual(f.saved, f.started) ||
-			f.saved.TurnID != r.TurnID || f.saved.SentAt != r.SentAt || len(f.saved.Attachments) != 2 ||
-			f.saved.Attachments[1].File != "stored/b" {
+		if f.key != f.preview.WorkspaceKey ||
+			f.started.TurnID != r.TurnID || f.started.SentAt != r.SentAt || len(f.started.Attachments) != 2 ||
+			f.started.Attachments[1].File != "stored/b" {
 			t.Fatal(f)
 		}
 	}

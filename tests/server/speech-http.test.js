@@ -427,7 +427,9 @@ test('speech WebSocket закрывает соединение, не присл�
 
 test('chat snapshot и multipart-транскрипция идут через один SpeechRuntime', async (t) => {
   const fixture = await chatFixture(t);
-  const store = await fixture.app.inject({ method: 'GET', url: '/api/chat/store' });
+  const store = await fixture.app.inject({
+    method: 'GET', url: '/api/chat/store/list?page=1&archived=0',
+  });
   assert.equal(store.statusCode, 200);
   assert.deepEqual(store.json().speech, {
     engine: 'whisper',

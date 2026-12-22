@@ -10,8 +10,8 @@ import (
 )
 
 type snapshot struct {
-	Chat   object
-	Window object
+	Chat                  object
+	ServerHistoryProtocol int
 }
 
 // Читаем последнее окно перед правкой, сохраняя неизвестные поля, шаги и вложения.
@@ -25,8 +25,11 @@ func current(ctx context.Context, port int, q Query) (snapshot, chat.Head, strin
 	page := decodeHistory(data, q)
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	if page.Error != "" || decoder.Decode(&s) != nil || s.Window["baseHash"] == nil {
+	if page.Error != "" || decoder.Decode(&s) != nil {
 		return s, chat.Head{}, "invalid"
+	}
+	if s.ServerHistoryProtocol != 1 {
+		return s, chat.Head{}, "incompatible"
 	}
 	if !page.Chat.CanEdit(q.Revision) {
 		return s, chat.Head{}, "expired"
@@ -47,24 +50,9 @@ func setOptions(record object, o chat.Options) {
 	record["model"] = o.ModelRef.Model
 	record["effort"] = o.Effort
 	record["mode"] = o.Mode
-	delete(record, "modeSelection")
+	record["modeSelection"] = nil
 	record["speed"] = nil
 	if o.Speed != "" {
 		record["speed"] = o.Speed
 	}
-}
-
-// При наличии окна передаём его вместе с исходными полями разговора.
-// Подтверждение записи одинаково для параметров чата и отправки сообщения.
-func save(ctx context.Context, port int, s snapshot, now int64) (chat.Receipt, string) {
-	path := "/api/chat/store/chat"
-	s.Chat["updatedAt"] = now
-	body := object{"chat": s.Chat, "archived": false}
-	if s.Window != nil {
-		path += "/window"
-		body["window"] = s.Window
-	}
-	var receipt chat.Receipt
-	err := write(ctx, port, "PUT", path, body, &receipt)
-	return receipt, err
 }

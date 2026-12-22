@@ -70,18 +70,3 @@ func (p Preview) Check(revision int64) string {
 	}
 	return ""
 }
-
-type Receipt struct {
-	OK      bool
-	Stale   bool
-	Dropped int
-}
-
-// Check требует подтверждения всей записи. Частичное сохранение опасно
-// и для смены параметров, и для запуска модели после добавления реплики.
-func (r Receipt) Check() string {
-	if !r.OK || r.Stale || r.Dropped != 0 {
-		return "expired"
-	}
-	return ""
-}

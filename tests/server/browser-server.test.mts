@@ -243,7 +243,7 @@ async function qtFixture(f: Awaited<ReturnType<typeof fixture>>) {
     modelRef: { provider: 'fixture', model: 'Тест' },
   };
   let turnId = '';
-  let messages = [
+  const messages = [
     { role: 'user', text: 'Проверь форму на стенде.' },
     { role: 'assistant', text: 'Открыл страницу. Можно проверить ввод вместе.' },
   ];
@@ -274,12 +274,14 @@ async function qtFixture(f: Awaited<ReturnType<typeof fixture>>) {
     listProtocol: 2,
     historyWindowProtocol: 1,
     turnProtocol: 1,
+    serverHistoryProtocol: 1,
     workdirProtocol: 1,
     sessions: [chat],
     archived: [],
     page: { hasMore: false },
   }));
   app.get('/api/chat/store/chat/own', async () => ({
+    serverHistoryProtocol: 1,
     chat: { ...chat, messages },
     window: {
       offset: 0,
@@ -294,15 +296,17 @@ async function qtFixture(f: Awaited<ReturnType<typeof fixture>>) {
     workspaceKey: 'fixture',
     transfer: 'none',
   }));
-  app.put<{ Body: { chat: { messages: typeof messages } } }>('/api/chat/store/chat/window',
-    async (request) => {
-      messages = request.body.chat.messages;
 
-      return { ok: true, written: true };
-    });
-  app.post<{ Body: { turnId: string; chatKey: string } }>('/api/chat', async (request, reply) => {
+  type ChatPost = {
+    turnId: string;
+    chatKey: string;
+    message: string;
+  };
+
+  app.post<{ Body: ChatPost }>('/api/chat', async (request, reply) => {
     assert.equal(request.body.chatKey, chat.id);
-    assert.equal(messages.at(-1)?.text, 'Покажи открытую страницу.');
+    assert.equal(request.body.message, 'Покажи открытую страницу.');
+    messages.push({ role: 'user', text: request.body.message });
     turnId = request.body.turnId;
 
     return reply.code(202).send({ accepted: true, turnId });

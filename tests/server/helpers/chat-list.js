@@ -165,22 +165,3 @@ export function assertLight(value) {
  * Кладёт полный результат в прежнюю папку pending фикстуры.
  * Удаление файла проверяется отдельно от ответа маршрута.
  */
-export async function putPending(fixture, entry) {
-
-  const dir = path.join(fixture.config.chatsDir, 'pending');
-
-  await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, `${entry.id}.json`), JSON.stringify(entry));
-}
-
-/**
- * Запрашивает сверку голов без загруженных лент по умолчанию.
- * Идентификаторы полных чатов и доставки задаются отдельными параметрами.
- */
-export async function reconcile(app, extra = {}) {
-  return jsonRequest(app, 'POST', '/api/chat/store/reconcile', {
-    loadedIds: [],
-    deliveryIds: [],
-    ...extra,
-  });
-}

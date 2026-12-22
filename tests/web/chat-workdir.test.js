@@ -547,24 +547,21 @@ test('определённый отказ перехода по задаче в�
 
 test('предпросмотр не отправляет на сервер чистый чат целиком', async () => {
   const { chat, session } = await fixture();
-  let puts = 0;
+  const patches = [];
+  const priorPatch = apiHarness.patch;
 
-  apiHarness.put = async () => {
-    puts += 1;
+  apiHarness.patch = async (url, body) => {
+    patches.push({ url, body });
 
-    return {
-      ok: true,
-      revision: session.revision,
-      stale: false
-    };
+    return priorPatch(url, body);
   };
   apiHarness.post = async () => preview('none', 'first', FIRST.path);
 
   await chat.previewWorkdir('chat');
-  assert.equal(puts, 0, 'чистый чат уже совпадает с сервером');
+  assert.equal(patches.length, 0, 'чистый чат уже совпадает с сервером');
   session.draft = 'Несохранённый черновик';
   await chat.previewWorkdir('chat');
-  assert.equal(puts, 1, 'несохранённая правка уходит до чтения записи сервером');
+  assert.equal(patches.length, 1, 'несохранённая view-правка уходит до чтения записи сервером');
 });
 
 test('выбор текущей папки без переноса памяти не создаёт перехода', async () => {
@@ -587,22 +584,20 @@ test('подтверждение сервера с полем вне снимк�
   const { chat, session } = await fixture();
   let puts = 0;
 
-  apiHarness.put = async () => {
+  // ACK PATCH не несёт «полей вне снимка»: view-база обновляется сама,
+  // повторной отправки неизменённого чата нет.
+  const priorPatch = apiHarness.patch;
+
+  apiHarness.patch = async (url, body) => {
     puts += 1;
 
-    return {
-      ok: true,
-      revision: session.revision + 1,
-      stale: false,
-      // Поле ответа, которого нет в снимке чата: раньше из-за него отпечатки не совпадали.
-      modelRefState: { state: 'resolved' },
-    };
+    return priorPatch(url, body);
   };
   session.draft = 'Черновик';
   await chat._writeChat('chat');
   assert.equal(puts, 1);
   await chat._writeChat('chat');
-  assert.equal(puts, 1, 'неизменённый чат повторно целиком не отправляется');
+  assert.equal(puts, 1, 'неизменённый чат повторно не отправляется');
 });
 
 test('PD-chat-catalog: deleted очищает default/recent, поздняя мета не возвращает выбор', async () => {

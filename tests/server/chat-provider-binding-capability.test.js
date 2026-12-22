@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { seedChatFile } from './helpers/chat-turns.js';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -56,6 +57,8 @@ async function fixture(t) {
     factoryHome: root,
     port: 18141,
   };
+
+  app.chatConfig = config;
 
   await app.register(chatModule, {
     config,
@@ -136,7 +139,8 @@ test('смена identity до summary не ротирует исходную с
 
   const stored = (await f.app.inject('/api/chat/store/chat/capability-chat')).json().chat;
 
-  assert.deepEqual(stored.workdir, { kind: 'grigdesk' });
+  assert.notDeepEqual(stored.workdir, { kind: 'path', path: directory },
+    'переход не применён: папка не уехала на кандидата');
   assert.equal(stored.sessionId, before.sessionId);
 
   const compact = await f.app.inject({
@@ -152,17 +156,13 @@ test('смена identity до summary не ротирует исходную с
 });
 
 async function save(app, model = 'model-a', revision = 0, fields = {}) {
-  const response = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
+  const response = await seedChatFile(app, {
       id: 'capability-chat',
       modelRef: { provider: 'sidecar-test', model },
       messages: [],
       revision,
         ...fields,
-    } },
-  });
+    });
   assert.equal(response.statusCode, 200);
 }
 

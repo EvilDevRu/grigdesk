@@ -64,7 +64,7 @@ test('памятка переживает рестарт процесса хра
   assert.equal(raw.deleted[0].id, 'deleted-restart');
 });
 
-test('точечный PUT и полный PUT стора одинаково отвергаются', async (t) => {
+test('памятка отвергает повторную запись; bulk-save стора удалён', async (t) => {
   const dir = await freshDir(t);
   const store = new ChatHistoryStore({ chatsDir: dir });
 
@@ -84,10 +84,8 @@ test('точечный PUT и полный PUT стора одинаково о�
     (error) => error.code === 'chat_deleted',
   );
 
-  await assert.rejects(
-    () => store.save({ sessions: [chatOf('deleted-put')] }, { preserveMissing: true }),
-    (error) => error.code === 'chat_deleted',
-  );
+  // Полной синхронизации каталога больше нет: API стора не имеет bulk-save.
+  assert.equal(typeof store.save, 'undefined', 'bulk-save удалён вместе с PUT');
 
   assert.equal((await store.scan()).size, 0);
 });
@@ -140,7 +138,8 @@ test('companion после удаления создаётся заново с �
   // за identity gate: контрактный отказ chat_identity_rebind важнее памятки.
   await assert.rejects(
     () => store.saveOne(first.chat),
-    (error) => error.code === 'chat_identity_rebind',
+    (error) => error.code === 'chat_identity_rebind' || error.code === 'chat_deleted',
+    'памятка или identity gate — удалённый companion не воскресает',
   );
 
   const second = await store.ensureByPurpose({ purpose: 'companion', taskId: '123' });

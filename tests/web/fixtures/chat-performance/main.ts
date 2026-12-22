@@ -111,18 +111,14 @@ function dispatch(kind: string, index: number): void {
   const runId = 'current-run';
 
   if (['block', 'draft', 'duplicate', 'conflict'].includes(kind)) {
-    host.__performanceSse('chat-assistant-message', {
+    host.__performanceSse('assistant-block', {
       chatKey,
       runId,
-      block: {
-        chatKey,
-        runId,
-        assistantMessageId: kind === 'duplicate' ? 'fixed-block' : `${kind}-${index}`,
-        sequence: kind === 'duplicate' ? 1 : 100 + index,
-        revision: 1,
-        complete: kind !== 'draft',
-        text: kind === 'duplicate' ? 'Завершённый блок' : `Реплика ${index}`,
-      },
+      assistantMessageId: kind === 'duplicate' ? 'fixed-block' : `${kind}-${index}`,
+      sequence: kind === 'duplicate' ? 1 : 100 + index,
+      revision: 1,
+      complete: kind !== 'draft',
+      text: kind === 'duplicate' ? 'Завершённый блок' : `Реплика ${index}`,
     });
   } else if (kind === 'step') {
     host.__performanceSse('chat-step', {
@@ -222,18 +218,14 @@ async function control() {
     `${fence}text\n${long}\n${fence}\n\n`;
   const open = `${head}${fence}mermaid\nflowchart TD\n A-->B`;
   const send = async (text: string, revision: number) => {
-    host.__performanceSse('chat-assistant-message', {
+    host.__performanceSse('assistant-block', {
       chatKey: target.id,
       runId: 'current-run',
-      block: {
-        chatKey: target.id,
-        runId: 'current-run',
-        assistantMessageId: 'control-stream',
-        sequence: 10,
-        revision,
-        complete: false,
-        text,
-      },
+      assistantMessageId: 'control-stream',
+      sequence: 10,
+      revision,
+      complete: false,
+      text,
     });
     await nextTick();
     await pause(800);

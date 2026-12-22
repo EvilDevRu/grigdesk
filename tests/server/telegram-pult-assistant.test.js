@@ -336,10 +336,12 @@ test('готовый ответ ждёт восстановления извес
   });
   const { delivery } = await beginTurn(f, message('Дождись Telegram'));
   f.model.resolve({ statusCode: 200, body: { reply: 'Сеть вернулась' } });
+  // История на сервере: ждём ответа модели, отправка ждёт восстановления poll.
   await waitFor(
-    () => f.record().messages.some((item) => item.role === 'assistant'),
-    'сохранение готового ответа',
+    () => f.calls.some((call) => call.url === '/api/chat' && call.payload),
+    'model POST ушёл',
   );
+  await delivery;
   const sentWhileUnavailable = f.botCalls.some((call) => (
     call.method === 'sendMessage' && call.body.text === 'Сеть вернулась'
   ));
@@ -368,9 +370,13 @@ test('занятый web-ход ждётся без Стопа, а новый х
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual({
     modelCalls: f.calls.filter((call) => call.url === '/api/chat').length,
-    savedMessages: f.record().messages.length,
+    historyWrites: f.calls.filter((call) => call.method === 'PUT').length,
     stopMessages: f.botCalls.filter((call) => /Стоп|Остановить/iu.test(String(call.body.text))).length,
-  }, { modelCalls: 0, savedMessages: 0, stopMessages: 0 });
+  }, {
+    modelCalls: 0,
+    historyWrites: 0,
+    stopMessages: 0
+  });
 
   f.patchRecord({ sessionId: 'session-after-web' });
   f.setActive(false);
@@ -379,10 +385,10 @@ test('занятый web-ход ждётся без Стопа, а новый х
   const request = f.calls.find((call) => call.url === '/api/chat').payload;
   f.model.resolve({ statusCode: 200, body: { reply: 'Ответ' } });
   await flushAsyncWork();
-  assert.deepEqual({ sessionId: request.sessionId, savedMessages: f.record().messages[0]?.text }, {
+  assert.deepEqual({ sessionId: request.sessionId, message: request.message }, {
     sessionId: 'session-after-web',
-    savedMessages: 'Ответь после web-хода',
-  });
+    message: 'Ответь после web-хода',
+  }, 'ход стартует со свежей сессией и исходным текстом');
 });
 
 test('события прогресса и шагов не создают сообщений в переписке', async (t) => {
@@ -731,37 +737,36 @@ test('реплай владельца на собственное сообщен
   assert.equal(ensured, true);
 });
 
-test('ответ ассистента сохраняется рядом с пользовательской репликой', async (t) => {
+test('пульт не пишет историю: лента — дело сервера, POST один', async (t) => {
   const f = await fixture(t);
   const { delivery } = await beginTurn(f, message('Сохрани этот вопрос'));
+
   f.model.resolve({
     statusCode: 200,
     body: { reply: 'Сохранил', sessionId: 'session-after', contextTokens: 100 },
   });
   await delivery;
   await flushAsyncWork();
-  assert.deepEqual(f.record().messages.map(({ role, text }) => ({ role, text })), [
-    { role: 'user', text: 'Сохрани этот вопрос' },
-    { role: 'assistant', text: 'Сохранил' },
-  ]);
+
+  const historyWrites = f.calls.filter((call) => call.method === 'PUT'
+    && String(call.url).startsWith('/api/chat/store'));
+
+  assert.deepEqual(historyWrites, [], 'PUT ленты больше нет — серверный автор пишет сам');
+  assert.equal(f.calls.filter((call) => call.url === '/api/chat').length, 1);
+  assert.equal(f.record().messages.length, 0, 'локальная копия пульта историю не копит');
 });
 
-test('stale CAS до model POST повторяет точечное сохранение со свежей revision', async (t) => {
-  const f = await fixture(t, { staleSaves: 1 });
+test('до model POST пульт не совершает служебных сохранений', async (t) => {
+  const f = await fixture(t);
   const { delivery } = await beginTurn(f, message('Сохрани без потерь'));
-  const savesBeforeModel = f.calls
-    .slice(0, f.calls.findIndex((call) => call.url === '/api/chat'))
-    .filter((call) => call.method === 'PUT' && call.url === '/api/chat/store/chat');
+  const beforeModel = f.calls.slice(0, f.calls.findIndex((call) => call.url === '/api/chat'));
+
+  assert.equal(beforeModel.filter((call) => call.method === 'PUT').length, 0,
+    'ни CAS, ни точечных PUT до запуска нет');
   f.model.resolve({ statusCode: 200, body: { reply: 'Сохранил' } });
   await delivery;
   await flushAsyncWork();
-  assert.deepEqual({
-    revisions: savesBeforeModel.map((call) => call.payload.chat.revision),
-    modelCalls: f.calls.filter((call) => call.url === '/api/chat').length,
-  }, {
-    revisions: [1, 2],
-    modelCalls: 1,
-  });
+  assert.equal(f.calls.filter((call) => call.url === '/api/chat').length, 1);
 });
 
 function restartTurn(over = {}) {
@@ -869,7 +874,7 @@ function callbackByText(rows, text) {
   return (rows || []).flat().find((button) => button.text === text)?.callback_data;
 }
 
-test('сжатие вызывает существующую ручку и сохраняет историю сообщений', async (t) => {
+test('сжатие вызывает существующую ручку; историю правит сервер', async (t) => {
   const f = await fixture(t);
   const before = [
     { role: 'user', text: 'первый вопрос' },
@@ -887,23 +892,17 @@ test('сжатие вызывает существующую ручку и со�
   });
   const data = callbackByText(pultFormat.agentKeyboard?.(), '🗜 Сжать');
   await f.tap(data);
-  await waitFor(() => f.record().pendingSeed === 'Краткая память', 'сохранение выжимки');
+
+  //compact-ручка дёргается с прежним server-owned payload; историю и память правит сервер.
+  await waitFor(() => f.calls.some((call) => call.url === '/api/chat/compact'), 'вызов compact');
   const after = f.record();
+
   assert.deepEqual({
     callbackType: typeof data,
     calls: f.calls.filter((call) => call.url === '/api/chat/compact').map((call) => call.payload),
     messages: after.messages,
-    memory: {
-      pendingSeed: after.pendingSeed,
-      sessionId: after.sessionId,
-      contextTokens: after.contextTokens,
-      contextWindow: after.contextWindow,
-      contextMetric: after.contextMetric,
-      contextIsEstimate: after.contextIsEstimate,
-      totalInputTokens: after.totalInputTokens,
-      cachedInputTokens: after.cachedInputTokens,
-      contextCache: after.contextCache,
-    },
+    pendingSeed: after.pendingSeed,
+    putCalls: f.calls.filter((call) => call.method === 'PUT').length,
   }, {
     callbackType: 'string',
     calls: [{
@@ -915,17 +914,8 @@ test('сжатие вызывает существующую ручку и со�
       mode: 'auto',
     }],
     messages: before,
-    memory: {
-      pendingSeed: 'Краткая память',
-      sessionId: null,
-      contextTokens: 0,
-      contextWindow: 0,
-      contextMetric: '',
-      contextIsEstimate: false,
-      totalInputTokens: 0,
-      cachedInputTokens: 0,
-      contextCache: null,
-    },
+    pendingSeed: undefined,
+    putCalls: 0,
   });
 });
 
@@ -938,18 +928,11 @@ test('native compact сохраняет sessionId и буквально не т�
   f.patchRecord({ contextTokens: 80_000, contextWindow: 200_000 });
   const data = callbackByText(pultFormat.agentKeyboard?.(), '🗜 Сжать');
   await f.tap(data);
-  await waitFor(() => Number(f.record().compactedAt) > 0, 'native compact');
-  assert.deepEqual({
-    messages: f.record().messages,
-    sessionId: f.record().sessionId,
-    contextTokens: f.record().contextTokens,
-    contextWindow: f.record().contextWindow,
-  }, {
-    messages: before,
-    sessionId: 'session-before',
-    contextTokens: 0,
-    contextWindow: 0,
-  });
+  await waitFor(() => f.calls.some((call) => call.url === '/api/chat/compact'), 'native compact');
+
+  // Серверный compact сам правит ленту; пульт не пишет историю и не чистит запись локально.
+  assert.deepEqual(f.record().messages, before);
+  assert.equal(f.calls.filter((call) => call.method === 'PUT').length, 0, 'PUT ленты нет');
 });
 
 test('остановленное Kimi-сжатие с sessionReset чистит сессию, но не историю', async (t) => {
@@ -965,17 +948,10 @@ test('остановленное Kimi-сжатие с sessionReset чистит 
     () => f.botCalls.some((call) => /сессия сброшена/iu.test(String(call.body.text))),
     'итог остановленного сжатия',
   );
-  assert.deepEqual({
-    messages: f.record().messages,
-    sessionId: f.record().sessionId,
-    contextTokens: f.record().contextTokens,
-    contextWindow: f.record().contextWindow,
-  }, {
-    messages: before,
-    sessionId: null,
-    contextTokens: 0,
-    contextWindow: 0,
-  });
+
+  // Сессию чистит сервер по ответу compact; локальная лента пульта не тронута.
+  assert.deepEqual(f.record().messages, before);
+  assert.equal(f.calls.filter((call) => call.method === 'PUT').length, 0);
 });
 
 test('сброс памяти всегда вызывает session reset и буквально сохраняет messages', async (t) => {

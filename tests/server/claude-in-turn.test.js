@@ -9,7 +9,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { ChatAssistantMessages } from '../../server/src/lib/chat/assistantMessages.ts';
 import { ChatAssistantPublisher } from '../../server/src/lib/chat/assistantPublisher.ts';
 import claude, { claudeProviderSettingsArgs } from '../../server/src/lib/executors/claude.ts';
 import { claudeSessionArgs, openClaudeStreamSession } from '../../server/src/lib/executors/_claudeStream.ts';
@@ -565,7 +564,7 @@ async function startFixture(t, { mode = 'session', exit = false, blocks = '1' } 
   const events = [];
   const published = [];
   const steps = [];
-  const messages = new ChatAssistantMessages({ dir: journalDir });
+  const messages = null;
   const env = {
     ...process.env,
     GRIGDESK_CLAUDE_FIXTURE_BLOCKS: blocks,
@@ -577,8 +576,13 @@ async function startFixture(t, { mode = 'session', exit = false, blocks = '1' } 
   await copyFile(FIXTURE, bin);
   await chmod(bin, 0o755);
 
+  // Блоки живут в памяти публикаций; durable-запись идёт в ленту writer, здесь её нет.
   const publisher = new ChatAssistantPublisher({
-    messages,
+    writer: { appendBlock: async () => ({
+      revision: 0,
+      version: 'v',
+      at: Date.now()
+    }) },
     nextSequence: () => sequence += 1,
     onMessage: (block) => published.push(block),
   });
@@ -622,7 +626,6 @@ async function startFixture(t, { mode = 'session', exit = false, blocks = '1' } 
     session,
     release,
     journalDir,
-    messages,
     publisher,
     events,
     published,
@@ -645,8 +648,8 @@ for (const mode of ['session', 'run']) {
     await f.publisher.flush(runId);
 
     assert.equal(settled, false, 'Исходный ход ещё работает.');
-    assert.equal(f.messages.live(runId).length, 0, 'Готовые реплики больше не показывают «Пишет…».');
-    assert.deepEqual(f.messages.byRun(runId).map((block) => block.text), commentaryText);
+    assert.equal(f.publisher.live(runId).length, 0, 'Готовые реплики больше не показывают «Пишет…».');
+    assert.deepEqual(f.publisher.byRun(runId).map((block) => block.text), commentaryText);
     assert.equal(f.events.some((event) => event.assistantMessageId === 'subagent-message-1'), false);
 
     for (const [id, text] of commentaryBlocks) {
@@ -663,18 +666,16 @@ for (const mode of ['session', 'run']) {
 
     await f.publisher.flush(runId);
 
-    const restored = new ChatAssistantMessages({ dir: f.journalDir });
-
-    await restored.load();
-
     assert.equal(result.reply, 'Проверка закончена.\nВсе документы проверены.');
     assert.equal(result.assistantMessageId, 'assistant-final', 'Финал дополняет уже показанный блок.');
 
-    const blocks = await restored.readRun(runId);
+    // Durable-журнала блоков больше нет: показанные блоки — память публикаций
+    // до финала, а закрытые пишет в ленту серверный writer (проверено в replies).
+    const blocks = f.publisher.byRun(runId);
 
     assert.equal(blocks.every((block) => block.complete), true);
     assert.deepEqual(blocks.map((block) => block.text), [...commentaryText, result.reply]);
-    assert.equal(f.messages.live(runId).length, 0);
+    assert.equal(f.publisher.live(runId).length, 0);
   });
 }
 
@@ -690,9 +691,9 @@ test('Claude: обрыв процесса сохраняет завершённ�
   await rejected;
   await f.publisher.flush(runId);
 
-  assert.deepEqual(f.messages.byRun(runId).filter((block) => block.complete).map((block) => block.text),
+  assert.deepEqual(f.publisher.byRun(runId).filter((block) => block.complete).map((block) => block.text),
     commentaryText);
-  assert.deepEqual(f.messages.live(runId).map((block) => block.assistantMessageId), ['assistant-final']);
+  assert.deepEqual(f.publisher.live(runId).map((block) => block.assistantMessageId), ['assistant-final']);
   assert.equal(f.events.some((event) => event.assistantMessageId === 'assistant-final'
     && event.complete), false);
 });
@@ -710,8 +711,8 @@ for (const mode of ['session', 'run']) {
 
     assert.equal(settled, false, 'Команда ещё выполняется.');
     assert.equal(f.steps.some((step) => step.k === 'res'), false, 'Результата команды ещё нет.');
-    assert.equal(f.messages.live(runId).length, 0, 'Реплика перед командой не висит «Пишет…».');
-    assert.deepEqual(f.messages.byRun(runId).map((block) => [block.assistantMessageId, block.text]),
+    assert.equal(f.publisher.live(runId).length, 0, 'Реплика перед командой не висит «Пишет…».');
+    assert.deepEqual(f.publisher.byRun(runId).map((block) => [block.assistantMessageId, block.text]),
       [['held-tool-message', 'Ветки нет — создам.']]);
 
     await writeFile(f.release, '');
@@ -724,7 +725,7 @@ for (const mode of ['session', 'run']) {
     assert.equal(result.assistantMessageId, 'held-tool-final');
     assert.equal(f.events.filter((event) => event.assistantMessageId === 'held-tool-message'
       && event.complete).length, 1, 'Результат команды не завершает реплику повторно.');
-    assert.equal(f.messages.byRun(runId).every((block) => block.complete), true);
+    assert.equal(f.publisher.byRun(runId).every((block) => block.complete), true);
   });
 }
 
@@ -741,13 +742,12 @@ for (const mode of ['session', 'run']) {
       ['Ветки нет.\nСоздам.', true],
     ], 'субагент не закрывает растущий текст, главная граница сохраняет весь блок');
     assert.equal(f.steps.some((step) => step.k === 'tool' && step.id === 'synthetic-held-tool'), false);
-    assert.equal(f.messages.live(runId).length, 0);
+    assert.equal(f.publisher.live(runId).length, 0);
 
-    const restored = new ChatAssistantMessages({ dir: f.journalDir });
-
-    await restored.load();
-    assert.deepEqual((await restored.readRun(runId)).map((block) => [block.text, block.complete]),
-      [['Ветки нет.\nСоздам.', true]], 'журнал восстанавливает законченный текст ещё до вызова');
+    // Отдельного durable-журнала блоков нет: закрытый блок живёт в памяти публикаций,
+    // в ленту чата его пишет серверный writer (см. chat-in-turn-replies).
+    assert.deepEqual(f.publisher.byRun(runId).map((block) => [block.text, block.complete]),
+      [['Ветки нет.\nСоздам.', true]], 'законченный текст доступен сразу после границы');
 
     await writeFile(f.release, '');
     await f.run;
@@ -756,7 +756,7 @@ for (const mode of ['session', 'run']) {
     assert.equal(f.events.filter((event) => event.assistantMessageId === 'held-tool-message'
       && event.complete).length, 1);
     assert.equal(f.events.some((event) => event.abandoned), false);
-    assert.deepEqual(f.messages.byRun(runId).map((block) => [block.assistantMessageId, block.text]), [
+    assert.deepEqual(f.publisher.byRun(runId).map((block) => [block.assistantMessageId, block.text]), [
       ['held-tool-message', 'Ветки нет.\nСоздам.'],
       ['held-tool-message-2', 'Ветка создана.'],
     ]);

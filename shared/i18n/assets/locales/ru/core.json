@@ -1158,6 +1158,7 @@
   "chatListLoadNetwork": "Нет связи с сервером",
   "chatListLoadTimeout": "Сервер не ответил вовремя",
   "chatListLoadServer": "Ошибка сервера",
+  "chatHistoryUpgradeRequired": "Для записи истории чатов обновите сервер GrigDesk и перезагрузите окно.",
   "chatListLoadAccess": "Нет доступа к серверу",
   "chatListRetry": "Повторить",
   "chatStoreNotLoaded": "Создать чат можно после загрузки списка",

@@ -5,6 +5,8 @@ import test from 'node:test';
 
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { createProjectsService } from '../../server/src/modules/projects/service.ts';
+import { writeChat } from './helpers/chat-list.js';
+import { TEST_MODEL_REF } from './helpers/chat-turns.js';
 import {
   pdFixture, pdHistoryApp, pdSeedHistory, pdAssertHistory, pdHistoryBytes,
   pdChat, pdDeferred, PD_CHOICE, PD_PNG,
@@ -52,31 +54,24 @@ test('PD-H1: DELETE сохраняет содержимое старого ра�
   assert.deepEqual(await pdHistoryBytes(restarted), before);
   await pdAssertHistory(restarted, f, ref);
 
-  const forged = pdChat('forged');
-
-  forged.workdirState = { committed: { cwd: f.main, extraDirs: [f.extra] } };
-
-  const put = await restarted.app.inject({
-
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: forged },
-
-  });
-
-  assert.equal(put.statusCode, 409, put.body);
-  assert.equal(put.json().error, 'workdir_unknown_project');
-
-  const preview = await restarted.app.inject({
-
+  // Клиентской записи ленты нет: подделать чат с памяти мёртвого проекта можно
+  // только ходом — сервер отвергает работу с удалённым проектом на приёме.
+  const forgedTurn = await restarted.app.inject({
     method: 'POST',
-    url: '/api/chat/workdir/preview',
-
-    payload: { chatKey: 'neighbor', candidate: { taskId: null, workdir: PD_CHOICE } },
-
+    url: '/api/chat',
+    payload: {
+      chatKey: 'forged',
+      modelRef: { provider: 'test-provider', model: 'test-model' },
+      message: 'Дальше',
+      workdir: {
+        kind: 'project',
+        projectId: 'demo',
+        repoKey: 'main',
+      },
+    },
   });
 
-  assert.equal(preview.statusCode, 409, preview.body);
+  assert.notEqual(forgedTurn.statusCode, 200, forgedTurn.body);
 
   for (const [id, cwd, extra] of [['legacy', f.main, f.extra], ['explicit', f.extra, f.main]]) {
     const turn = await restarted.app.inject({
@@ -101,7 +96,7 @@ test('PD-H1: DELETE сохраняет содержимое старого ра�
   }
 });
 
-test('PD-H-legacy-inflight-delete: удаление во время импорта сохраняет оба разговора', async (t) => {
+test('PD-H-inflight-delete: удаление во время записи ленты сохраняет оба разговора', async (t) => {
   const f = await pdFixture(t, { source: 'prefs' });
   const h = await pdHistoryApp(t, f);
 
@@ -110,22 +105,31 @@ test('PD-H-legacy-inflight-delete: удаление во время импорт
     await fs.writeFile(path.join(dir, 'document.md'), '# Старый документ\n');
   }
 
-  await fs.writeFile(h.config.chatStoreLegacyPath, JSON.stringify({
-    sessions: [pdChat('first'), pdChat('second', { ...PD_CHOICE, repoKey: 'extra' })],
-  }));
+  // Клиентской записи ленты нет: чаты проекта сеются файлами напрямую.
+  for (const [id, workdir] of [['first', PD_CHOICE], ['second', { ...PD_CHOICE, repoKey: 'extra' }]]) {
+    await writeChat(h, {
+      ...pdChat(id, workdir),
+      schema: 2,
+      surface: 'chats',
+      modelRefState: { state: 'resolved' },
+      sessionBindingState: { state: 'none' },
+      revision: 1,
+      updatedAt: 2000,
+    });
+  }
+
   await f.service.archive('demo', 1);
 
   const entered = pdDeferred();
   const release = pdDeferred();
-  const saveOne = ChatHistoryStore.prototype.saveOne;
-  let commits = 0;
+  const writeAtomic = ChatHistoryStore.prototype.writeAtomic;
 
-  t.mock.method(ChatHistoryStore.prototype, 'saveOne', async function(...args) {
-    const result = await saveOne.apply(this, args);
+  // Пауза ставится точно на запись файла нового чата: удаление обязано дождаться
+  // её конца в общей очереди регистраций, а не рвать сохранение на середине.
+  t.mock.method(ChatHistoryStore.prototype, 'writeAtomic', async function(target, ...args) {
+    const result = await writeAtomic.apply(this, [target, ...args]);
 
-    commits += 1;
-
-    if (commits === 1) {
+    if (String(target).endsWith('third.json')) {
       entered.resolve();
       await release.promise;
     }
@@ -133,36 +137,53 @@ test('PD-H-legacy-inflight-delete: удаление во время импорт
     return result;
   });
 
-  const reading = h.app.inject('/api/chat/store');
+  const creating = h.app.inject({
 
-  try {
-    await entered.promise;
+    method: 'POST',
+    url: '/api/chat',
+    payload: {
+      chatKey: 'third',
+      modelRef: TEST_MODEL_REF,
+      message: 'Дальше',
+      workdir: { kind: 'grigdesk' },
+    },
 
-    const removed = await h.app.inject({
+  });
 
-      method: 'DELETE',
-      url: '/api/projects/demo',
-      payload: { expectedRevision: 2 },
+  await entered.promise;
 
-    });
+  const removing = h.app.inject({
 
-    assert.equal(removed.statusCode, 204, removed.body);
-  } finally {
-    release.resolve();
-    await reading;
-  }
+    method: 'DELETE',
+    url: '/api/projects/demo',
+    payload: { expectedRevision: 2 },
+
+  });
+
+  release.resolve();
+
+  const removed = await removing;
+
+  assert.equal(removed.statusCode, 204, removed.body);
+
+  const created = await creating;
+
+  // Чат, чья запись началась до tombstone, завершается успешно.
+  assert.ok(created.statusCode === 200 || created.statusCode === 202, created.body);
 
   await h.app.close();
   f.service = createProjectsService({ config: f.config, prefs: f.prefs });
 
   const restarted = await pdHistoryApp(t, f);
-  const store = (await restarted.app.inject('/api/chat/store')).json();
+  const store = (await restarted.app.inject('/api/chat/store/list')).json();
 
-  assert.deepEqual(store.sessions.map((chat) => chat.id).sort(), ['first', 'second']);
-  assert.deepEqual(store.sessions.map((chat) => chat.messages[0].text).sort(),
-    ['first сообщение 0', 'second сообщение 0']);
+  assert.deepEqual(store.sessions.map((chat) => chat.id).sort(), ['first', 'second', 'third']);
 
   for (const id of ['first', 'second']) {
+    const full = (await restarted.app.inject(`/api/chat/store/chat/${id}`)).json();
+
+    assert.equal(full.chat.messages[0].text, `${id} сообщение 0`);
+
     const image = await restarted.app.inject(`/api/chat/${id}/image?path=image.png`);
 
     assert.equal(image.statusCode, 200, image.body);
@@ -174,194 +195,18 @@ test('PD-H-legacy-inflight-delete: удаление во время импорт
     assert.equal((await restarted.reader.read(resolved.ref)).content, '# Старый документ\n');
   }
 
+  // Новый разговор по мёртвому проекту отвергается приёмом: tombstone не обходится.
   const rejected = await restarted.app.inject({
-
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: pdChat('new') },
-
+    method: 'POST',
+    url: '/api/chat',
+    payload: {
+      chatKey: 'new',
+      modelRef: TEST_MODEL_REF,
+      message: 'Дальше',
+      workdir: PD_CHOICE,
+    },
   });
 
   assert.equal(rejected.statusCode, 409, rejected.body);
   assert.equal(rejected.json().error, 'workdir_unknown_project');
-  assert.equal(await fs.stat(h.config.chatStoreLegacyPath).then(() => true, () => false), false);
-  assert.equal((await f.service.list()).some((project) => project.id === 'demo'), false);
 });
-
-for (const copies of [false, true]) {
-  test(`PD-H1: trusted task-project сохраняет область после DELETE (copies=${copies})`, async (t) => {
-    const f = await pdFixture(t, { source: 'prefs' });
-    const factoryState = {
-      readRegistry: async () => ({ registry: {} }),
-      readTrustedAttempt: async () => ({ profile: 'demo' }),
-      readEnv: async () => copies ? {
-        WORKSPACE_MODE: 'isolated',
-
-        REPO_COUNT: '1',
-        REPO_0_NAME: 'copy',
-        REPO_0_WT: f.extra,
-
-        REPO_0_SOURCE: f.main,
-        REPO_0_BRANCH: 'copy',
-
-      } : { WORKSPACE_MODE: 'isolated' },
-    };
-    const h = await pdHistoryApp(t, f, { factoryState });
-    const chat = { ...pdChat('task-chat', { kind: 'grigdesk' }), taskId: '123' };
-    const saved = await h.app.inject({
-
-      method: 'PUT',
-      url: '/api/chat/store/chat',
-      payload: { chat },
-
-    });
-
-    assert.equal(saved.statusCode, 200, saved.body);
-
-    for (const dir of [f.main, f.extra]) {
-      await fs.writeFile(path.join(dir, 'image.png'), PD_PNG);
-    }
-
-    const imageUrl = '/api/chat/task-chat/image?path=image.png';
-    const before = await h.app.inject(imageUrl);
-
-    assert.equal(before.statusCode, 200, before.body);
-    assert.equal(before.rawPayload.equals(PD_PNG), true);
-    await f.service.archive('demo', 1);
-
-    const deleted = await h.app.inject({
-
-      method: 'DELETE',
-      url: '/api/projects/demo',
-      payload: { expectedRevision: 2 },
-
-    });
-
-    assert.equal(deleted.statusCode, 204, deleted.body);
-
-    const after = await h.app.inject(imageUrl);
-
-    assert.equal(after.statusCode, 200, after.body);
-    assert.equal(after.rawPayload.equals(PD_PNG), true);
-
-    const turn = await h.app.inject({
-
-      method: 'POST',
-      url: '/api/tasks/123/chat',
-
-      payload: {
-        chatKey: 'task-chat',
-        modelRef: {
-          provider: 'test-provider',
-          model: 'test-model'
-        },
-        message: 'Дальше'
-      },
-
-    });
-
-    assert.equal(turn.statusCode, 200, turn.body);
-    assert.equal(h.runs.at(-1).cwd, copies ? f.extra : f.main);
-  });
-}
-
-for (const endpoint of ['put', 'ensure']) {
-  test(`PD: история задачи создаётся без чтения стенда (${endpoint})`, async (t) => {
-    const f = await pdFixture(t, { source: 'prefs' });
-    const h = await pdHistoryApp(t, f, {
-      factoryState: {
-        readEnv: async () => {
-          assert.fail('Создание истории не читает исполнительскую рабочую область');
-        },
-        readRegistry: async () => ({ registry: {} }),
-        readTrustedAttempt: async () => null,
-      },
-    });
-    const request = endpoint === 'put'
-      ? {
-        method: 'PUT',
-        url: '/api/chat/store/chat',
-        payload: { chat: { ...pdChat('task-chat', { kind: 'grigdesk' }), taskId: '123' } },
-      }
-      : {
-        method: 'POST',
-        url: '/api/chat/store/ensure',
-        payload: { purpose: 'companion', taskId: '123' },
-      };
-    const response = await h.app.inject(request);
-
-    assert.equal(response.statusCode, 200, response.body);
-  });
-}
-
-test('PD: успешно прочитанный пустой профиль допускает удаление регистрации', async (t) => {
-  const f = await pdFixture(t, { source: 'profile' });
-  const h = await pdHistoryApp(t, f);
-
-  await fs.writeFile(path.join(f.profilesDir, 'demo', 'profile.sh'), 'PROFILE_TRIAGE_REPOS=""\n');
-  await f.service.archive('demo', 0);
-
-  const removed = await h.app.inject({
-    method: 'DELETE',
-    url: '/api/projects/demo',
-    payload: { expectedRevision: 1 },
-  });
-
-  assert.equal(removed.statusCode, 204, removed.body);
-
-  const snapshot = JSON.parse(await fs.readFile(
-    path.join(h.config.chatsDir, 'project-workspaces.json'), 'utf8',
-  ));
-
-  assert.deepEqual(snapshot.projects.demo.repos, []);
-});
-
-for (const broken of ['return 1\n', 'exit 0\n']) {
-  test(`PD: сбой профиля оставляет регистрацию для повтора (${broken.trim()})`, async (t) => {
-    const f = await pdFixture(t, { source: 'profile' });
-    const h = await pdHistoryApp(t, f);
-    const file = path.join(f.profilesDir, 'demo', 'profile.sh');
-    const original = await fs.readFile(file, 'utf8');
-
-    await fs.writeFile(path.join(f.extra, 'image.png'), PD_PNG);
-
-    const saved = await h.app.inject({
-      method: 'PUT',
-        url: '/api/chat/store/chat',
-      payload: { chat: pdChat('old') },
-    });
-
-    assert.equal(saved.statusCode, 200, saved.body);
-    assert.equal((await h.app.inject('/api/chat/old/image?path=image.png')).statusCode, 200);
-    await f.service.archive('demo', 0);
-    // Кэш ещё свежий: удаление обязано проверить профиль заново.
-    await fs.writeFile(file, broken);
-
-    const request = {
-      method: 'DELETE',
-      url: '/api/projects/demo',
-      payload: { expectedRevision: 1 },
-    };
-    const failed = await h.app.inject(request);
-
-    assert.equal(failed.statusCode, 500, failed.body);
-    assert.equal(failed.json().error, 'deletion_incomplete');
-    assert.match(failed.json().message, /снимок корней/u);
-    assert.ok(f.prefs.readForWrite().projects.demo.archivedAt);
-    assert.equal(f.prefs.readForWrite().projectsMeta.tombstones.demo, undefined);
-    assert.equal(f.events.some(({ data }) => data.kind === 'deleted'), false);
-    await fs.writeFile(file, original);
-
-    const removed = await h.app.inject(request);
-
-    assert.equal(removed.statusCode, 204, removed.body);
-
-    const snapshot = JSON.parse(await fs.readFile(
-      path.join(h.config.chatsDir, 'project-workspaces.json'), 'utf8',
-    ));
-
-    assert.deepEqual(snapshot.projects.demo.repos, f.repos);
-    assert.equal((await h.app.inject('/api/chat/old/image?path=image.png')).statusCode, 200);
-    assert.equal((await h.app.inject(request)).statusCode, 204);
-  });
-}

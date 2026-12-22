@@ -6,6 +6,8 @@ import test from 'node:test';
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import { projectRepos } from '../../server/src/lib/projects.ts';
 import { resolveChatWorkdir } from '../../server/src/lib/chat/workdir.ts';
+import { writeChat } from './helpers/chat-list.js';
+import { TEST_MODEL_REF } from './helpers/chat-turns.js';
 import {
   pdFixture, pdHistoryApp, pdSeedHistory, pdHistoryBytes, pdChat, pdDeferred, PD_CHOICE, PD_NOW,
 } from './helpers/projects-deletion.js';
@@ -310,13 +312,23 @@ test('PD-H-failure: повреждённый снимок запрещает fin
   assert.equal(finalized, true);
 });
 
-test('PD-H-legacy-store: удаление до импорта сохраняет оба legacy-чата', async (t) => {
+test('PD-H-store: удаление проекта сохраняет оба его чата ленты', async (t) => {
   const f = await pdFixture(t, { source: 'prefs' });
   const h = await pdHistoryApp(t, f);
 
-  await fs.writeFile(h.config.chatStoreLegacyPath, JSON.stringify({
-    sessions: [pdChat('first'), pdChat('second')],
-  }));
+  // Клиентской записи ленты нет: чаты проекта сеются файлами напрямую.
+  for (const id of ['first', 'second']) {
+    await writeChat(h, {
+      ...pdChat(id, PD_CHOICE),
+      schema: 2,
+      surface: 'chats',
+      modelRefState: { state: 'resolved' },
+      sessionBindingState: { state: 'none' },
+      revision: 1,
+      updatedAt: 2000,
+    });
+  }
+
   await f.service.archive('demo', 1);
 
   const removal = await h.app.inject({
@@ -329,15 +341,21 @@ test('PD-H-legacy-store: удаление до импорта сохраняет
 
   assert.equal(removal.statusCode, 204, removal.body);
 
-  const history = (await h.app.inject('/api/chat/store')).json();
+  const history = (await h.app.inject('/api/chat/store/list')).json();
 
   assert.deepEqual(history.sessions.map((chat) => chat.id).sort(), ['first', 'second']);
 
+  // PUT ленты нет: новый разговор по мёртвому проекту отвергается приёмом хода.
   const rejected = await h.app.inject({
 
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: pdChat('new') },
+    method: 'POST',
+    url: '/api/chat',
+    payload: {
+      chatKey: 'new',
+      modelRef: TEST_MODEL_REF,
+      message: 'Дальше',
+      workdir: PD_CHOICE,
+    },
 
   });
 
@@ -364,9 +382,14 @@ test('PD-H-reference-race: новый чат ждёт удаление и отв
 
   const creating = h.app.inject({
 
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: pdChat('new') },
+    method: 'POST',
+    url: '/api/chat',
+    payload: {
+      chatKey: 'new',
+      modelRef: TEST_MODEL_REF,
+      message: 'Дальше',
+      workdir: PD_CHOICE,
+    },
 
   });
 

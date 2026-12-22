@@ -3,6 +3,7 @@
 // без инвалидации Kimi binding при пустом выводе).
 // Тесты test-first по плану docs/plans/chat-model-slash-commands-plan.md (§3).
 import assert from 'node:assert/strict';
+import { seedChatFile } from './helpers/chat-turns.js';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -481,6 +482,8 @@ async function chatFixture(t, { executor }) {
     port: 18141,
   };
 
+  app.chatConfig = config;
+
   await app.register(chatModule, {
     config,
     factoryState: { async readEnv() { return {}; } },
@@ -503,20 +506,14 @@ async function chatFixture(t, { executor }) {
 }
 
 async function saveChat(app, id, provider, model) {
-  const response = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const response = await seedChatFile(app, {
         id,
         modelRef: { provider, model },
         messages: [],
         createdAt: Date.UTC(2026, 7, 1),
         updatedAt: Date.UTC(2026, 7, 1),
         revision: 0,
-      },
-    },
-  });
+      });
   assert.equal(response.statusCode, 200);
 }
 

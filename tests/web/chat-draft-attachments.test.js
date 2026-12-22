@@ -33,18 +33,17 @@ function chatOf(id, extra = {}) {
 function recordingServer() {
   const writes = [];
 
-  apiHarness.put = async (url, body) => {
+  const prior = apiHarness.patch;
+
+  apiHarness.patch = async (url, body) => {
     writes.push({
       url,
       body: JSON.parse(JSON.stringify(body)),
     });
 
-    return {
-      ok: true,
-      written: true,
-      revision: writes.length + 1,
-    };
+    return {};
   };
+  void prior;
 
   return writes;
 }
@@ -65,9 +64,9 @@ test('вложение черновика дописывается в свой �
   assert.deepEqual(chat.sessions[0].draftAttachments, [SHOT]);
   assert.deepEqual(chat.sessions[1].draftAttachments || [], [], 'соседний чат не задет');
 
-  const sent = writes.filter((write) => write.body.chat?.id === 'a').at(-1);
+  const sent = writes.filter((write) => write.url === '/api/chat/store/chat/a').at(-1);
 
-  assert.deepEqual(sent.body.chat.draftAttachments, [SHOT], 'на сервер — ссылка, без path');
+  assert.deepEqual(sent.body.patch.draftAttachments, [SHOT], 'на сервер — ссылка, без path');
 });
 
 test('загрузка, закончившаяся после переключения, попадает в чат, где её начали', async () => {
@@ -88,9 +87,9 @@ test('очищенные вложения пропадают из записи �
   await tick();
   await tick();
 
-  const sent = writes.filter((write) => write.body.chat?.id === 'a').at(-1);
+  const sent = writes.filter((write) => write.url === '/api/chat/store/chat/a').at(-1);
 
-  assert.equal(sent.body.chat.draftAttachments, undefined);
+  assert.deepEqual(sent.body.patch.draftAttachments, [], 'пустой набор уезжает явными []');
 });
 
 test('загруженный чат получает только корректные вложения черновика', async () => {

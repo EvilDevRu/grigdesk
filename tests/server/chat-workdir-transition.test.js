@@ -3,13 +3,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 
-import { chatAppFixture, TEST_MODEL_REF, waitFor } from './helpers/chat-turns.js';
+import { chatAppFixture, TEST_MODEL_REF, waitFor, seedChatFile } from './helpers/chat-turns.js';
 
 /**
  * Настоящие HTTP-маршруты работают с временным cwd и фейковым исполнителем.
  * Выжимка и первый ход новой сессии наблюдаются на границе executor.run.
  */
-async function fixture(t, { taskId = null, title = '' } = {}) {
+async function fixture(t, { taskId = null, title = '', purpose } = {}) {
   const runs = [];
   const executor = {
     id: 'test-provider',
@@ -31,21 +31,17 @@ async function fixture(t, { taskId = null, title = '' } = {}) {
 
   await Promise.all([first, second, third].map((dir) => fs.mkdir(dir)));
 
-  const response = await f.app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const response = await seedChatFile(f.app, {
         id: 'moving-chat',
         taskId,
+        purpose,
         title,
         modelRef: TEST_MODEL_REF,
+        modeSelection: null,
         messages: [],
         workdir: { kind: 'path', path: first },
         createdAt: Date.now(),
-      }
-    },
-  });
+      });
 
   assert.equal(response.statusCode, 200, response.body);
 
@@ -141,6 +137,66 @@ async function change(f, directory, transfer, operationId) {
   return { body, response };
 }
 
+test('PATCH инициализирует рабочую папку с проверкой проекта', async (t) => {
+  const f = await fixture(t);
+  const url = '/api/chat/store/chat/initial-workdir';
+  const unknown = {
+    kind: 'project',
+    projectId: 'absent-project',
+    repoKey: null
+  };
+  const rejected = await f.app.inject({
+    method: 'PATCH',
+    url,
+    payload: { patch: { workdir: unknown } }
+  });
+
+  assert.equal(rejected.statusCode, 409, rejected.body);
+  assert.equal(rejected.json().error, 'workdir_unknown_project');
+  assert.equal((await f.app.inject(url)).statusCode, 404);
+
+  const workdir = { kind: 'path', path: f.first };
+  const created = await f.app.inject({
+    method: 'PATCH',
+    url,
+    payload: { patch: { workdir } }
+  });
+
+  assert.equal(created.statusCode, 200, created.body);
+  assert.deepEqual((await f.app.inject(url)).json().chat.workdir, workdir);
+});
+
+test('PATCH сохраняет память и папку существующего чата, включая закреплённую папку', async (t) => {
+  for (const purpose of [undefined, 'companion']) {
+    const f = await fixture(t, { purpose });
+
+    if (!purpose) {
+      assert.equal((await send(f.app)).statusCode, 200);
+    }
+
+    const before = await read(f.app);
+    const url = '/api/chat/store/chat/moving-chat';
+    const patch = { workdir: { kind: 'path', path: f.second } };
+    const rejected = await f.app.inject({
+      method: 'PATCH',
+      url,
+      payload: { patch }
+    });
+
+    assert.equal(rejected.statusCode, 409, rejected.body);
+    assert.equal(rejected.json().error, 'workdir_change_required');
+
+    const repeated = await f.app.inject({
+      method: 'PATCH',
+      url,
+      payload: { patch: { workdir: before.workdir } }
+    });
+
+    assert.equal(repeated.statusCode, 200, repeated.body);
+    assert.deepEqual(await read(f.app), before);
+  }
+});
+
 test('явный null в preview не подменяется сохранённой папкой', async (t) => {
   const f = await fixture(t);
   const response = await f.app.inject({
@@ -165,9 +221,9 @@ test('снятие задачи очищает прежний #номер даж
   assert.equal(response.json().chat.title, '');
 
   const stale = await f.app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: { ...previous, draft: 'Набранный в другом окне текст' } },
+    method: 'PATCH',
+    url: '/api/chat/store/chat/moving-chat',
+    payload: { patch: { draft: 'Набранный в другом окне текст' } },
   });
 
   assert.equal(stale.statusCode, 200, stale.body);
@@ -279,20 +335,10 @@ test('во время summary draft сохраняется, сообщения �
 
   await waitFor(() => release);
 
-  const current = await read(f.app);
   const saving = await f.app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
-        ...current,
-        draft: 'Набран во время выжимки',
-        messages: [{
-          role: 'user',
-          text: 'Ещё сообщение'
-        }]
-      },
-    }
+    method: 'PATCH',
+    url: '/api/chat/store/chat/moving-chat',
+    payload: { patch: { draft: 'Набран во время выжимки' } },
   });
 
   assert.equal(saving.statusCode, 200, saving.body);
@@ -306,8 +352,9 @@ test('во время summary draft сохраняется, сообщения �
   const stored = await read(f.app);
 
   assert.equal(stored.draft, 'Набран во время выжимки');
-  assert.ok(stored.messages.some((m) => m.text === 'Ещё сообщение'));
-  assert.equal(stored.messages.filter((m) => m.operationId === 'operation-blocked').length, 1);
+  assert.ok(stored.messages.some((m) => m.text === 'Продолжай'), 'реплика хода в ленте');
+  assert.ok(stored.messages.some((m) => m.operationId === 'operation-blocked'),
+    'плашка перехода переживает запись черновика');
 });
 
 test('цель исчезла во время summary: failed освобождает чат для выбора третьей папки', async (t) => {
@@ -459,10 +506,12 @@ test('принятый queued ход отказывает при изменен�
   });
   assert.equal(f.runs.length, 1);
 
-  const pending = (await f.app.inject('/api/chat/pending')).json();
-  const refused = pending.pending.find((item) => item.turnId === 'accepted-second');
+  const chat = (await f.app.inject({ method: 'GET', url: '/api/chat/store/chat/moving-chat' })).json().chat;
+  const refused = (chat.messages || []).find((item) => item.turnId === 'accepted-second'
+    && item.role !== 'user');
 
-  assert.equal(refused.error, 'stale_chat_workdir');
+  assert.equal(refused.role, 'error');
+  assert.match(refused.text, /пути|папк/iu, 'отказ из-за смены realpath записан в ленту');
 });
 
 test('рестарт из ready завершает commit без повторной выжимки', async (t) => {
@@ -502,22 +551,29 @@ test('рестарт из ready завершает commit без повторн�
  * Так выглядят все чаты, которые шли на прежнем сервере.
  */
 async function withConversation(f) {
+  // «Разговор был» до выбора папки: ленту севаем прямым файлом, не запуская
+  // исполнителя — живой session-процесс здесь мешает сценарию перехода.
   const current = await read(f.app);
-  const saved = await f.app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
-        ...current,
-        messages: [
-          { role: 'user', text: 'Старый вопрос' },
-          { role: 'assistant', text: 'Старый ответ' },
-        ],
-      },
-    },
-  });
 
-  assert.equal(saved.statusCode, 200, saved.body);
+  await seedChatFile(f.app, {
+    ...current,
+    revision: (current.revision || 0) + 1,
+    messages: [
+      {
+        role: 'user',
+        text: 'Старый вопрос',
+        turnId: 'turn-old-0001',
+        sentAt: Date.now()
+      },
+      {
+        role: 'assistant',
+        text: 'Старый ответ',
+        turnId: 'turn-old-0001',
+        at: Date.now()
+      },
+    ],
+    updatedAt: Date.now(),
+  });
 }
 
 function notesOf(chat) {
@@ -554,12 +610,19 @@ test('пустой чат и выбор той же папки меняют вы
   assert.deepEqual(notesOf(await read(f.app)), []);
 });
 
-test('обычный ход записывает исполняемое состояние чата одной записью', async (t) => {
+test('обычный ход durable: реплика и итог записаны, дублей нет', async (t) => {
   const f = await fixture(t);
   const before = (await read(f.app)).revision;
 
   assert.equal((await send(f.app)).statusCode, 200);
-  assert.equal((await read(f.app)).revision, before + 1);
+
+  const after = await read(f.app);
+
+  assert.ok(after.revision > before, 'ход поднял ревизию ленты');
+  assert.equal(after.messages.filter((m) => m.role === 'user').length, 1);
+  assert.equal(after.messages.filter((m) => m.role === 'assistant').length, 1);
+  assert.equal(after.messages.filter((m) => m.role === 'user' && m.text === 'Продолжай').length, 1,
+    'реплика одна: appendUser и финал не дублируют друг друга');
 });
 
 /**

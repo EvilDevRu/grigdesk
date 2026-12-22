@@ -10,8 +10,9 @@
   только завершённые блоки и отдаёт их **без полей `complete` и `abandoned`**
   (`server/src/lib/chat/inTurnHistory.ts`); окно переносит только `complete` и ставит
   `complete: true` (`web/src/stores/chatInTurn.ts`, `materializeInTurnMessages`).
-- Запись store (`chat.inTurnRuns[chatKey].entries`) — живой черновик: она приходит по SSE
-  `chat-assistant-message` и живёт только в памяти окна (отсюда «до F5»).
+- Запись store (`chat.inTurnRuns[chatKey].entries`) — живой черновик: он приходит по SSE
+  `assistant-block` незакрытым и живёт только в памяти окна (отсюда «до F5» для
+  незавершённого; закрытый блок сервер пишет в ленту до сигнала).
 - Лента (`web/src/views/chat/chatTimeline.ts`, `projectTimeline`) показывает запись store
   **без строки истории** только у хода, который окно считает идущим. Если строка истории
   уже есть, побеждает она: при слиянии `complete` и `abandoned` из записи store

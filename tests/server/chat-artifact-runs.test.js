@@ -13,7 +13,12 @@ import { cleanupArtifacts } from '../../shared/node/artifactsCleanup.ts';
 import { acquireDirectoryLock } from '../../shared/node/directoryLock.ts';
 import { CHAT_IMAGE_FIXTURES } from '../fixtures/chatImages.mjs';
 import {
-  chatAppFixture, controlledExecutor, TEST_MODEL_REF, turnBody, waitFor,
+  chatAppFixture,
+  controlledExecutor,
+  TEST_MODEL_REF,
+  turnBody,
+  waitFor,
+  seedChatFile,
 } from './helpers/chat-turns.js';
 
 const linux = { skip: process.platform !== 'linux' };
@@ -126,11 +131,7 @@ test('ARTIFACT-RUN: общее хранилище проекта и чтение
     },
   });
   const id = 'artifact-chat';
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const saved = await seedChatFile(app, {
         id,
         modelRef: TEST_MODEL_REF,
         workdir: {
@@ -140,9 +141,7 @@ test('ARTIFACT-RUN: общее хранилище проекта и чтение
         },
         messages: [],
         createdAt: Date.now(),
-      },
-    },
-  });
+      });
 
   assert.equal(saved.statusCode, 200, saved.body);
   await waitFor(() => fs.access(expired.directory).then(() => false, (error) => error.code === 'ENOENT'));

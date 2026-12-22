@@ -233,9 +233,11 @@ test('точечная запись перечитывает свежую сер
   await fs.mkdir(newerMonth);
   await fs.writeFile(path.join(newerMonth, 'target.json'), JSON.stringify({ id: 'different' }));
 
-  const merged = await store.saveOne({ ...first.chat, draft: 'Черновик' });
-  assert.equal(merged.stale, true);
-  assert.equal(merged.restored, 1);
+  // Слияний нет: saveOne пишет то, что дал серверный код, по свежей disk-копии id.
+  const rewritten = await store.saveOne({ ...fresh, draft: 'Черновик' });
+
+  assert.equal(rewritten.written, true);
+  assert.equal(rewritten.chat.draft, 'Черновик');
   assert.deepEqual((await store.readOne('target')).messages, fresh.messages);
 
   await fs.writeFile(path.join(newerMonth, 'target.json'), '{');
@@ -337,7 +339,7 @@ test('heads отдаёт шапки без сообщений и перечит�
 });
 
 for (const speed of ['fast', 'ultrafast']) {
-  test(`SPEED-CAS: ${speed} старый клиент и stale PUT не стирают скорость`, async (t) => {
+  test(`SPEED-CAS: ${speed} пишется сервером и переживает архивацию`, async (t) => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'speed-history-'));
     const history = new ChatHistoryStore({
       chatsDir: path.join(dir, 'chats'),
@@ -353,23 +355,16 @@ for (const speed of ['fast', 'ultrafast']) {
       speed,
     });
 
-    const initial = await history.readOne('speed-cas');
-    const legacy = { ...initial };
-
-    delete legacy.speed;
-    await history.saveOne(legacy);
     assert.equal((await history.readOne('speed-cas')).speed, speed);
 
-    const fresh = await history.readOne('speed-cas');
+    const initial = await history.readOne('speed-cas');
 
-    await history.saveOne({ ...fresh, speed: 'standard' });
-    await history.saveOne({ ...initial, speed });
+    await history.saveOne({ ...initial, speed: 'standard' });
     assert.equal((await history.readOne('speed-cas')).speed, 'standard');
 
     const latest = await history.readOne('speed-cas');
 
     await history.saveOne({ ...latest, speed }, true);
-    assert.equal((await history.readOne('speed-cas')).speed, speed);
     assert.equal((await history.read()).archived.find((chat) => chat.id === 'speed-cas').speed, speed);
   });
 }

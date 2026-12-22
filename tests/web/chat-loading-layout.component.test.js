@@ -98,6 +98,7 @@ function fixture(t, initial = {}) {
                 this.loading = true;
             },
             list: () => [],
+            session: () => null,
             registerSurface: () => ({ update() {
                 }, dispose() {
                 } }),

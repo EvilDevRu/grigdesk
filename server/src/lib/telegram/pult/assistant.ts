@@ -111,7 +111,6 @@ const STOP_AFTER_MS = 30_000;
 const TYPING_EVERY_MS = 4_000;
 const ACTIVE_POLL_MS = 1_000;
 const TELEGRAM_HEALTH_POLL_MS = 1_000;
-const CHAT_SAVE_ATTEMPTS = 3;
 
 /** Повторная правка тем же текстом уже достигла нужного состояния. */
 const isUnchangedEdit = (error: unknown) => /message is not modified/iu.test(errorText(error));
@@ -123,38 +122,6 @@ const positive = (value: unknown) => {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : 0;
 };
-
-const nonNegative = (value: unknown) => {
-  const number = Number(value);
-  return Number.isFinite(number) && number >= 0 ? number : null;
-};
-
-function clearSessionContext(record: Payload, { discardSeed = false }: {
-  discardSeed?: boolean;
-} = {}): void {
-  record.sessionId = null;
-  record.contextTokens = 0;
-  record.contextWindow = 0;
-  record.contextMetric = '';
-  record.contextIsEstimate = false;
-  record.totalInputTokens = 0;
-  record.cachedInputTokens = 0;
-  record.contextCache = null;
-  record.liveContextCache = null;
-  if (discardSeed) {
-    record.pendingSeed = '';
-    record.compactedAt = 0;
-  }
-}
-
-function applyContextUsage(record: Payload, result: Payload, run: RunState | null): void {
-  Object.assign(record, normalizeContextUsage(run), normalizeContextUsage(result));
-  const totalInputTokens = nonNegative(result.totalInputTokens);
-  if (totalInputTokens !== null) record.totalInputTokens = totalInputTokens;
-  const cachedInputTokens = nonNegative(result.cachedInputTokens);
-  if (cachedInputTokens !== null) record.cachedInputTokens = cachedInputTokens;
-  if (Object.hasOwn(result, 'contextCache')) record.contextCache = result.contextCache || null;
-}
 
 function deferred() {
   let resolve: () => void = () => {};
@@ -180,10 +147,6 @@ function activeItems(body: unknown): Payload[] {
   if (Array.isArray(source?.runs)) return source.runs as Payload[];
 
   return [];
-}
-
-function cloneMessages(record: Payload | null | undefined): unknown[] {
-  return Array.isArray(record?.messages) ? structuredClone(record.messages) as unknown[] : [];
 }
 
 export class TelegramPultAssistant {
@@ -300,28 +263,11 @@ export class TelegramPultAssistant {
     return chat;
   }
 
-  async _saveRecord(record: Payload, owner: PultOwner): Promise<Payload> {
-    let candidate = record;
-    for (let attempt = 0; attempt < CHAT_SAVE_ATTEMPTS; attempt += 1) {
-      const saved = await this._api('PUT', '/api/chat/store/chat', {
-        chat: candidate,
-        archived: false,
-        origin: `telegram-pult:${owner.accountRef}`,
-      });
-      if (!saved.stale) return this._readRecord(String(record.id));
-      candidate = {
-        ...candidate,
-        ...(Number.isSafeInteger(saved.revision) ? { revision: saved.revision } : {}),
-        ...(Number.isSafeInteger(saved.schema) ? { schema: saved.schema } : {}),
-        ...(saved.surface ? { surface: saved.surface } : {}),
-      };
-    }
-    throw Object.assign(
-      new Error('Чат одновременно меняется в другом окне. Повтори сообщение.'),
-      { code: 'chat_revision_conflict' },
-    );
-  }
-
+  /**
+   * Историю хода пишет сервер: POST /api/chat сам кладёт реплику человека в ленту,
+   * финал — appendFinal. Прежний PUT чата целиком удалён (контракт §7), поэтому
+   * пульт больше не владеет записью, только чтением.
+   */
   async _resolveRecord(record: Payload): Promise<{ model: Payload; modelRef: Payload }> {
     const providersBody = await this._api('GET', '/api/providers');
     const providers = (Array.isArray(providersBody.providers)
@@ -539,22 +485,13 @@ export class TelegramPultAssistant {
     return record;
   }
 
-  async _saveUserBeforeRun(prepared: Prepared): Promise<void> {
-    const current = await this._refreshPrepared(prepared);
-    const seed = String(current.pendingSeed || '');
-    prepared.seed = seed;
-    prepared.message = seed
-      ? `[Выжимка предыдущего разговора — продолжаем с этого места]\n${seed}\n[/Выжимка]\n\n${prepared.userText}`
-      : prepared.userText;
-    prepared.record = await this._saveRecord({
-      ...current,
-      messages: [
-        ...cloneMessages(current),
-        { role: 'user', text: prepared.userText, sentAt: prepared.sentAt },
-      ],
-      updatedAt: this.now(),
-      ...(seed ? { pendingSeed: '' } : {}),
-    }, prepared.owner);
+  /**
+   * Семя выжимки подклеивает сервер на своём claimSeed: пуль передаёт чистый текст,
+   * реплику в ленту пишет POST /api/chat, а не клиентский PUT.
+   */
+  async _prepareUserMessage(prepared: Prepared): Promise<void> {
+    await this._refreshPrepared(prepared);
+    prepared.message = prepared.userText;
   }
 
   async _run(
@@ -564,10 +501,12 @@ export class TelegramPultAssistant {
     signalStarted: () => void,
   ): Promise<void> {
     let run: RunState | null = null;
+
     try {
       await this._waitForFree(prepared.chatKey);
+
       if (operation.kind === 'message') {
-        await this._saveUserBeforeRun(prepared);
+        await this._prepareUserMessage(prepared);
       } else {
         await this._refreshPrepared(prepared);
         if (!prepared.record.sessionId) {
@@ -645,11 +584,6 @@ export class TelegramPultAssistant {
       const body = (response.body || {}) as Payload;
 
       if (operation.kind === 'compact') {
-        if (body.stopped) {
-          if (body.sessionReset) await this._saveSessionReset(prepared);
-        } else {
-          await this._saveCompactResult(prepared, body);
-        }
         await this._settle(run, { deleteStop: false, dropTurn: false });
         const delivery = await this._deliverText(
           run,
@@ -662,7 +596,6 @@ export class TelegramPultAssistant {
         );
         await this._completeDelivery(run, delivery);
       } else {
-        await this._saveAssistantResult(prepared, body, run);
         await this._settle(run, { deleteStop: false, dropTurn: false });
 
         const delivery = await this._sendResult(prepared, body, run);
@@ -670,7 +603,6 @@ export class TelegramPultAssistant {
       }
     } catch (error) {
       signalStarted();
-      if (prepared.seed) await this._restoreSeed(prepared).catch(() => {});
       this.log.warn?.({ code: errorCode(error) }, 'telegram-pult: ход ассистента завершился ошибкой');
       if (run) {
         await this._settle(run, { deleteStop: false, dropTurn: false });
@@ -691,68 +623,6 @@ export class TelegramPultAssistant {
     } finally {
       if (this.runs.get(prepared.chatKey) === run) this.runs.delete(prepared.chatKey);
     }
-  }
-
-  async _restoreSeed(prepared: Prepared): Promise<void> {
-    const current = await this._readRecord(prepared.chatKey);
-    if (!current.pendingSeed) await this._saveRecord({ ...current, pendingSeed: prepared.seed }, prepared.owner);
-  }
-
-  async _saveAssistantResult(prepared: Prepared, result: Payload, run: RunState): Promise<void> {
-    const current = await this._readRecord(prepared.chatKey);
-    const text = String(result.reply || '(пусто)');
-    const message: Payload = {
-      role: 'assistant',
-      text,
-      ...(result.cost !== undefined ? { cost: result.cost } : {}),
-      ...(Array.isArray(result.steps) ? { steps: result.steps } : {}),
-      model: result.model || (prepared.modelRef as Payload).model,
-      actualModel: result.actualModel || '',
-      effort: Object.hasOwn(result, 'effort') ? (result.effort || '') : (current.effort || ''),
-      ...(result.stopped ? { stopped: true } : {}),
-    };
-    const next: Payload = {
-      ...current,
-      messages: [...cloneMessages(current), message],
-      updatedAt: this.now(),
-    };
-    if (result.sessionReset) {
-      if (prepared.seed && !next.pendingSeed) next.pendingSeed = prepared.seed;
-      clearSessionContext(next);
-    } else {
-      if (result.sessionId) next.sessionId = result.sessionId;
-      applyContextUsage(next, result, run);
-    }
-    prepared.finalRecord = await this._saveRecord(next, prepared.owner);
-  }
-
-  async _saveCompactResult(prepared: Prepared, result: Payload): Promise<void> {
-    const current = await this._readRecord(prepared.chatKey);
-    const messages = cloneMessages(current);
-    const compact = (result.compact || result.compaction || {}) as Payload;
-    const seed = String(compact.seed || compact.text || '');
-    if (!['summary', 'native'].includes(String(compact.kind))) {
-      throw new Error('Сервер не вернул результат сжатия — память не изменена.');
-    }
-    const next: Payload = { ...current, messages, updatedAt: this.now() };
-
-    if (compact.kind === 'summary') {
-      if (!seed) throw new Error('Сервер не вернул выжимку — память не сжата.');
-      next.pendingSeed = seed;
-    }
-    clearSessionContext(next);
-    if (compact.kind !== 'summary') next.sessionId = result.sessionId || current.sessionId || null;
-    next.compactedAt = this.now();
-    await this._saveRecord(next, prepared.owner);
-  }
-
-  async _saveSessionReset(prepared: Prepared, { discardSeed = false }: {
-    discardSeed?: boolean;
-  } = {}): Promise<void> {
-    const current = await this._readRecord(prepared.chatKey);
-    const next: Payload = { ...current, messages: cloneMessages(current), updatedAt: this.now() };
-    clearSessionContext(next, { discardSeed });
-    await this._saveRecord(next, prepared.owner);
   }
 
   _contextWindow(prepared: Prepared, result: Payload): number {
@@ -958,7 +828,6 @@ export class TelegramPultAssistant {
         chatKey: prepared.chatKey,
         modelRef: prepared.modelRef,
       });
-      await this._saveSessionReset(prepared, { discardSeed: true });
       return { ok: true, text: 'Память ассистента сброшена; история переписки сохранена.' };
     } catch (error) {
       return { ok: false, text: errorText(error) || 'Память не сбросилась.' };

@@ -9,9 +9,63 @@ import test from 'node:test';
 import { CHAT_IMAGE_MAX_BYTES, isWithinChatImageRoot, readChatImage }
   from '../../server/src/lib/chat/chatImages.ts';
 import { CHAT_IMAGE_FIXTURES } from '../fixtures/chatImages.mjs';
-import { chatAppFixture, TEST_MODEL_REF } from './helpers/chat-turns.js';
+import { chatAppFixture, seedChatFile, TEST_MODEL_REF, turnBody } from './helpers/chat-turns.js';
 import { config } from '../../server/src/config.ts';
 import authPlugin, { SESSION_COOKIE } from '../../server/src/plugins/auth.ts';
+
+test('окно обычного и синхронного хода читает метаданные и файлы вложений', async (t) => {
+  const executor = { id: 'test-provider', async run() {
+    return { reply: 'Ответ' };
+  } };
+  const { app, config } = await chatAppFixture(t, { executor });
+  const dir = path.join(config.chatsDir, 'attachments');
+  const png = {
+    file: 'схема.png',
+    name: 'Схема.png',
+    mime: 'image/png'
+  };
+  const pdf = {
+    file: 'spec.pdf',
+    name: 'Описание.pdf',
+    mime: 'application/pdf'
+  };
+
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, png.file), CHAT_IMAGE_FIXTURES.png);
+  await fs.writeFile(path.join(dir, pdf.file), '%PDF-1.4');
+
+  for (const asyncTurn of [true, false]) {
+    const id = asyncTurn ? 'attachments-async' : 'attachments-sync';
+    const attachments = [png, pdf].map(({ file, name }) => ({
+      file,
+      name,
+      url: '/wrong'
+    }));
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/chat',
+      payload: turnBody(id, asyncTurn ? 'turn-with-files' : undefined, 'Файлы', { attachments }),
+    });
+
+    assert.equal(response.statusCode, asyncTurn ? 202 : 200, response.body);
+
+    const { chat } = (await app.inject(`/api/chat/store/chat/${id}?window=1`)).json();
+    const stored = chat.messages.find(({ role }) => role === 'user').attachments;
+
+    assert.deepEqual(stored, [png, pdf].map((file) => ({
+      ...file,
+      url: `/api/chat/attachment/${encodeURIComponent(file.file)}`,
+    })));
+
+    for (const attachment of stored) {
+      const file = await app.inject(attachment.url);
+
+      assert.equal(file.statusCode, 200, file.body);
+      assert.equal(file.headers['content-type'], attachment.mime);
+      assert.deepEqual(file.rawPayload, await fs.readFile(path.join(dir, attachment.file)));
+    }
+  }
+});
 
 /**
  * Временная рабочая область содержит настоящие растры и отдельный внешний каталог.
@@ -304,26 +358,20 @@ test('CHAT-IMG-05: подмена пути, рост и ошибки чтени�
 });
 
 /**
- * Сохраняет synthetic чат штатным PUT, чтобы маршрут читал текущую durable область.
- * Папки проекта принадлежат временной fixture, а исполнитель не запускается.
+ * Посей synthetic чат прямым файлом ленты (PUT истории удалён), чтобы маршрут читал
+ * текущую durable область. Папки проекта принадлежат временной fixture, исполнитель
+ * не запускается.
  */
 async function saveImageChat(f, workdir, id = 'image-chat', headers = {}) {
-  const response = await f.app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    headers,
-    payload: {
-      chat: {
-        id,
-        modelRef: TEST_MODEL_REF,
-        workdir,
-        messages: [],
-        createdAt: Date.now(),
-      },
-    },
-  });
+  void headers;
 
-  assert.equal(response.statusCode, 200, response.body);
+  await seedChatFile(f.app, {
+    id,
+    modelRef: TEST_MODEL_REF,
+    workdir,
+    messages: [],
+    createdAt: Date.now(),
+  });
 }
 
 /**

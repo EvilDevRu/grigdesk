@@ -15,6 +15,7 @@ import { describeGlmGeneration } from '../../server/src/lib/glm/generation.ts';
 import { glmChatHome } from '../../server/src/lib/glm/launch.ts';
 import { glmSessionJournalDir } from '../../server/src/lib/glm/session.ts';
 import chatModule from '../../server/src/modules/chat/index.ts';
+import { seedChatFile } from './helpers/chat-turns.js';
 import { GLM_FIXTURE_PLUGIN, writeGlmArtifactFixture } from '../helpers/glmArtifactFixture.mts';
 
 const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -193,6 +194,7 @@ async function chatFixture(t, f) {
   };
 
   app.decorate('sse', { broadcast() {} });
+  app.chatConfig = config;
   await app.register(chatModule, {
     config,
     factoryState: { readEnv: async () => ({}) },
@@ -204,20 +206,14 @@ async function chatFixture(t, f) {
   });
   t.after(() => app.close());
 
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
-        id: 'glm-chat',
-        modelRef: { provider: 'glm', model: MODEL },
-        messages: [],
-        revision: 0,
-        // Чат без проекта резолвится в home; binding cwd обязан указывать на
-        // корень фикстуры, поэтому workdir задаётся явно.
-        workdir: { kind: 'path', path: f.root },
-      },
-    },
+  const saved = await seedChatFile(app, {
+    id: 'glm-chat',
+    modelRef: { provider: 'glm', model: MODEL },
+    messages: [],
+    revision: 0,
+    // Чат без проекта резолвится в home; binding cwd обязан указывать на
+    // корень фикстуры, поэтому workdir задаётся явно.
+    workdir: { kind: 'path', path: f.root },
   });
 
   assert.equal(saved.statusCode, 200, saved.body);

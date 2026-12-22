@@ -683,10 +683,6 @@ test(
         throw Object.assign(new Error('bad_chat_page'), { status: 400 });
       }
 
-      if (url === '/api/chat/store/reconcile') {
-        stages.push('pending');
-      }
-
       return post(url, body, options);
     };
 
@@ -728,9 +724,9 @@ test(
 
     assert.equal(JSON.parse(localStorage.getItem('chat.list.filters')).unread, true);
 
-    assert.ok(stages.indexOf('pending') > stages.indexOf('plain-page'));
-
-    assert.ok(stages.indexOf('active') > stages.indexOf('pending'));
+    assert.equal(stages.includes('pending'), false, 'reconcile-сверка удалена вместе с pending');
+    assert.ok(stages.indexOf('plain-page') >= 0, 'каталог перечитан без фильтра');
+    assert.ok(stages.indexOf('active') > stages.indexOf('plain-page'));
 
     assert.ok(stages.indexOf('deliveries') > stages.indexOf('active'));
   });
@@ -1441,6 +1437,10 @@ for (const [index, query] of [[39, ''], [40, ''], [81, 'Синтетическо
     assert.equal(chat.list('').some((row) => row.id === id), index === 39);
 
     chat.selectChat(id);
+
+    const surface = chat.registerSurface({}, { chatId: id, visible: true });
+
+    t.after(() => surface.dispose());
     await chat.ensureChatMessages(id);
 
     const beforeDraft = view.calls.length;
@@ -1477,7 +1477,8 @@ for (const [index, query] of [[39, ''], [40, ''], [81, 'Синтетическо
 
     run.release('Ответ синхронизации');
     await waitFor(() => world.events.some((entry) => entry.event === 'chat-done'));
-    await chat._collectPending();
+    await waitFor(() => chat.session(id).messages.some((m) => m.text === 'Ответ синхронизации'),
+      { what: 'ответ сохранён в ленте' });
     await waitFor(() => observer.chat.list('', false, alpha)[0]?.id === id, {
       what: 'проектный кэш во втором окне',
     });
@@ -1593,7 +1594,13 @@ test('CATALOG-RECONNECT: активный поиск сверяется сраз
   const remote = windowApi(world.app);
 
   await remote.api.patch(`/api/chat/store/chat/${removed.id}`, { patch: { title: 'Новое название' } });
-  await remote.api.put('/api/chat/store/chat', { chat: missed, archived: false });
+  await remote.api.patch('/api/chat/store/chat/' + missed.id, {
+    patch: {
+          title: missed.title,
+          workdir: missed.workdir,
+          modelRef: missed.modelRef,
+        },
+  });
 
   const before = network.calls.length;
 

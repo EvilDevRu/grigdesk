@@ -2,6 +2,19 @@
 
 A conversation stores messages and a draft. Its executor runs on the selected server in the specified working folder.
 
+## Keeping a conversation across an update
+
+Wait for running and queued turns to finish. Save important drafts and check that the latest
+replies are visible. Make a [backup](data-and-backups.md). Update the server, web app and Qt
+together. Reload open tabs and check that Qt is connected to the intended server. If the app
+reports a compatibility issue, keep your draft and check the versions before sending.
+
+At startup the server checks for replies awaiting storage. After a disconnect, check the
+history to see if the server received your question. Before resuming interrupted work with
+a new message, check which actions the agent has already completed. Context depends on
+access to the original executor session. Test it in a separate conversation by asking the
+agent to recall a detail shared before the update without repeating the detail.
+
 ## Before you begin
 
 Configure an executor in settings. Models and effort levels come from the installed CLI or live catalog
@@ -204,7 +217,13 @@ If refreshing history before sending fails, the reason appears beside the compos
 ## Result
 
 Answers and actions remain in the transcript. Unsent text is saved as a draft.
+If you rename the conversation while the agent prepares its first reply, your title stays in place.
+Loading earlier messages preserves your draft text. Renaming the conversation in another window keeps draft attachments.
 Questions prepared from help open a separate conversation and wait for you to send them.
+A draft with review notes from Code keeps the selected task and working folder.
+After reopening it, check both in the conversation header and send the notes.
+Open a sent image from its thumbnail or a document from its named link.
+The context indicator tooltip shows the saved measurements from the completed turn.
 
 In the main app, Mermaid blocks in answers appear as diagrams. Select “Show code” to see the source
 and “Show diagram” to return to the image. If rendering fails, the transcript
@@ -254,9 +273,16 @@ An expired list cursor automatically reloads the previous depth; Refresh list re
 Unread status is shared across devices. Android needs an updated application for these behaviours;
 the server cannot replace its embedded interface.
 
-After restart, local recovery messages stay visible during reconciliation and when switching chats.
-Blocks from earlier replies load when you open the relevant conversation. If the
-server stopped during a reply, the saved beginning of that block is marked as interrupted.
+On startup, the server brings replies saved by the previous version into the conversation
+next to their questions. An interrupted turn keeps its saved steps and shows “Continue turn.”
+If the agent finishes during shutdown, the completed reply replaces the interruption
+message and the action disappears.
+
+The `/clear` command clears the transcript and resets session memory in one step.
+Once it succeeds, restarting the server will not bring back an old reply. If a turn was already
+accepted in another window, wait for it to finish before clearing. If clearing started
+first, send your message after it finishes.
+
 Large history still loads in batches. If repeated concurrent changes prevent a fresh history load,
 loading eventually shows an error and Retry rather than waiting forever. Local edits remain saved.
 Reading an older reply never hides a newer reply, even if acknowledgement is delayed.

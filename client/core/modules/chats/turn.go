@@ -36,10 +36,8 @@ func follow(ctx context.Context, port int, q Query) Page {
 	}
 	if t.State == "done" {
 		progress(port, q, true)
-		body := object{"loadedIds": []string{}, "deliveryIds": []string{q.ChatID}, "knownIds": []string{q.ChatID}}
-		if err := write(ctx, port, "POST", "/api/chat/store/reconcile", body, nil); err != "" {
-			return Page{Error: err}
-		}
+		// К моменту подтверждения итог уже в ленте. Окно перечитает историю
+		// общим обработчиком завершения, даже если событие SSE потерялось.
 		return Page{State: "done"}
 	}
 	if q.Kind == "stop" {

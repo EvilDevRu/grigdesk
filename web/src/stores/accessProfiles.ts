@@ -106,7 +106,7 @@ export const useAccessProfilesStore = defineStore('accessProfiles', {
      */
     refreshOnEvent(provider: string, name: string) {
       if (['hello', 'providers-update', 'access-profiles', 'state-change', 'chat-turn-start',
-        'chat-done', 'chat-orphan', 'chat-sessions', 'chat-store'].includes(name)) {
+        'chat-done', 'chat-sessions', 'chat-store'].includes(name)) {
         void this.load(provider);
       }
     },

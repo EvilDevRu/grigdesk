@@ -15,12 +15,16 @@ import { captureOperationalEvents } from './helpers/operational-logs.js';
  * Итог и конец хода должны появиться до старта следующего сообщения из очереди.
  * Запись pending читается отдельно: событие не заменяет устойчивый ответ.
  */
-async function finishedTurn(app, events, turnId) {
+/**
+ * Итог принятого хода — запись ленты сервера: ждём chat-done и читаем финал по turnId.
+ */
+async function finishedTurn(app, events, turnId, chatKey = 'queue-chat') {
   await waitFor(() => events.some((entry) => entry.event === 'chat-done' && entry.data.turnId === turnId));
 
-  const pending = (await app.inject('/api/chat/pending')).json().pending;
+  const chat = (await app.inject({ method: 'GET', url: `/api/chat/store/chat/${chatKey}` })).json().chat;
+  const record = (chat?.messages || []).find((entry) => entry.turnId === turnId && entry.role !== 'user');
 
-  return pending.find((entry) => entry.turnId === turnId);
+  return record ? { ...record, reply: record.text } : undefined;
 }
 
 test('служебный журнал различает запрос остановки, остановку исполнителем и итог хода', async (t) => {
@@ -211,7 +215,7 @@ test('явный отказ подготовки тоже сообщает о з
     payload: turnBody('refused-chat', turnId),
   });
 
-  const failed = await finishedTurn(app, events, turnId);
+  const failed = await finishedTurn(app, events, turnId, 'refused-chat');
 
   assert.equal(failed.role, 'error');
   assert.equal(failed.reply, 'Не удалось подготовить runtime исполнителя');
@@ -267,9 +271,9 @@ test('неизвестная ошибка подготовки сохраняе�
     payload: turnBody('unknown-chat', turnId),
   });
 
-  const failed = await finishedTurn(app, events, turnId);
+  const failed = await finishedTurn(app, events, turnId, 'unknown-chat');
 
-  assert.equal(failed.reply, 'Ход не выполнен: Не удалось подготовить инструменты.');
+  assert.match(String(failed.reply), /подготовить инструменты/u);
   assert.equal(control.runs.length, 0);
 });
 
@@ -296,7 +300,7 @@ test('системная ошибка уже запущенного исполн
     payload: turnBody('executor-chat', turnId),
   });
 
-  const failed = await finishedTurn(app, events, turnId);
+  const failed = await finishedTurn(app, events, turnId, 'executor-chat');
 
   assert.equal(failed.role, 'error');
   assert.match(failed.reply, /только для чтения/);

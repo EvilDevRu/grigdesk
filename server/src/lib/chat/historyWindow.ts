@@ -122,25 +122,3 @@ export function decodeWindowBase(value: unknown): ChatWindowBase | null {
 
   return base as unknown as ChatWindowBase;
 }
-
-/**
- * Невидимый префикс реконструируется из диска под withChatLock.
- * Изменённая база и явная очистка никогда не подменяются частичной лентой.
- */
-export function inflateHistoryWindow(
-  base: StoredChat | null, incoming: StoredChat, window: ChatWindowBase,
-): StoredChat {
-  const messages = base?.messages || [];
-
-  if (!base || window.offset > messages.length
-    || historyPrefixHash(messages, window.offset) !== window.prefixHash
-    || (window.historyEpoch !== undefined && window.historyEpoch !== Number(base.mobileHistoryEpoch || 0))
-    || (window.baseEnd !== undefined && (window.baseEnd > messages.length
-      || historyPrefixHash(messages, window.baseEnd) !== window.baseHash))) {
-    throw new ChatHistoryError('chat_window_changed', 'История изменилась. Повторите загрузку.');
-  }
-
-  const { historyWindow: _window, windowRefs: _refs, ...clean } = incoming;
-
-  return { ...clean, messages: [...messages.slice(0, window.offset), ...(incoming.messages || [])] };
-}

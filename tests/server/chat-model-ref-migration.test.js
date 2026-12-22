@@ -197,7 +197,7 @@ test('подготовка сохраняет байты нормализова�
   assert.deepEqual((await store.readOne('extra-field')).modelRef, chat.modelRef);
 });
 
-test('surface и binding-поля не принимаются от клиента, stale PUT не откатывает modelRef', async (t) => {
+test('surface нормализуется хранилищем; клиентских PUT/стale-гейтов больше нет', async (t) => {
   const { store } = await tempStore(t);
   const base = {
     id: 'chat-cas',
@@ -218,23 +218,10 @@ test('surface и binding-поля не принимаются от клиент�
     messages: [...first.chat.messages, { role: 'assistant', text: 'two' }],
     updatedAt: Date.UTC(2026, 7, 1, 2),
     surface: 'embedded',
-    binding: { sessionId: 'forged' },
   });
-  assert.equal(current.chat.revision, 2);
-  assert.equal(current.chat.surface, 'chats');
-  assert.equal(current.chat.binding, undefined);
-  assert.deepEqual(current.chat.modelRef, { provider: 'codex', model: 'gpt-5.6-sol' });
 
-  const stale = await store.saveOne({
-    ...base,
-    revision: 1,
-    modelRef: { provider: 'claude', model: 'claude-opus-5' },
-    messages: [...base.messages, { role: 'user', text: 'из старого окна' }],
-    updatedAt: Date.UTC(2026, 7, 1, 3),
-  });
-  assert.equal(stale.stale, true);
-  assert.deepEqual(stale.chat.modelRef, { provider: 'codex', model: 'gpt-5.6-sol' });
-  assert.ok(stale.chat.messages.some((message) => message.text === 'из старого окна'));
+  assert.equal(current.chat.surface, 'chats', 'surface нормализуется lower-слоем');
+  assert.deepEqual(current.chat.modelRef, { provider: 'codex', model: 'gpt-5.6-sol' });
 });
 
 test('ambiguous legacy record сохраняет явное состояние и не получает modelRef', async (t) => {

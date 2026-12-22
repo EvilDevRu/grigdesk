@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { protocolHead, protocolList, reconcileWith } from './helpers/chat-protocol.js';
+import { protocolHead, protocolList } from './helpers/chat-protocol.js';
 
 import {
   apiHarness,
@@ -89,20 +89,33 @@ test('WEB-01: чат, начатый на другом устройстве, п�
 test('WEB-02: своё эхо игнорируется — origin окна не перечитывает сам себя', async () => {
   const chat = await fixture();
   const sse = sseOf(chat);
-  let asked = false;
-  apiHarness.get = async () => { asked = true; return { chat: CHAT }; };
 
-  // origin своего окна тест не знает — берём его из запроса, который делает сам стор.
+  // origin своего окна тест не знает — берём его из PATCH, который делает сам стор.
   let origin = '';
-  apiHarness.put = async (_url, body) => { origin = body.origin; return { ok: true }; };
+  const priorPatch = apiHarness.patch;
+
+  apiHarness.patch = async (url, body) => {
+    origin = body?.origin ?? origin;
+
+    return priorPatch(url, body);
+  };
   chat.setTitle('c1', 'Переименовал');
-  chat._persist(true);
-  await new Promise(setImmediate);
+  await chat._saveChatNow(chat.sessions[0]);
   assert.ok(origin, 'запись помечена id окна');
+
+  const reads = [];
+
+  apiHarness.get = async (url) => {
+    if (url.startsWith('/api/chat/store/head/c1') || url.startsWith('/api/chat/store/chat/c1')) {
+      reads.push(url);
+    }
+
+    return { chat: CHAT };
+  };
 
   sse('chat-store', { id: 'c1', archived: false, origin, at: 2 });
   await new Promise(setImmediate);
-  assert.equal(asked, false, 'своё изменение перечитывать нечего');
+  assert.deepEqual(reads, [], 'своё изменение перечитывать нечего');
   assert.equal(chat.sessions[0].title, 'Переименовал');
 });
 
@@ -125,7 +138,7 @@ test('WEB-04: принятая копия не гасит идущий ход и
   serveChat({ ...CHAT, messages: [...CHAT.messages, { role: 'assistant', text: 'Ответ' }] });
 
   sse('chat-store', { id: 'c1', archived: false, origin: 'другое-окно', at: 4 });
-  await new Promise(setImmediate);
+  await new Promise((resolve) => setTimeout(resolve, 60));
 
   assert.equal(chat.sessions[0], live, 'объект обновляется на месте — на него держит ссылку send()');
   assert.equal(live.messages.length, 2, 'переписка подтянулась');
@@ -141,7 +154,7 @@ test('WEB-05: чат, закрытый на другом устройстве, �
   serveChat({ ...CHAT, archived: true, closedAt: 300 });
 
   sse('chat-store', { id: 'c1', archived: true, origin: 'другое-окно', at: 5 });
-  await new Promise(setImmediate);
+  await new Promise((resolve) => setTimeout(resolve, 60));
 
   assert.equal(chat.sessions.length, 0);
   assert.deepEqual(chat.archived.map((c) => c.id), ['c1']);
@@ -336,8 +349,9 @@ test('WEB-11: ответ, пришедший синхронизацией в ф�
 
   // Повторное SSE того же состояния не должно звонить снова.
   sse('chat-store', { id: 'c1', archived: false, origin: 'другое-окно', at: 11 });
-  await new Promise(setImmediate);
+  await new Promise((resolve) => setTimeout(resolve, 360));
   assert.equal(chatNotifications().length, 1);
+  chat.$dispose();
 });
 
 test('WEB-11b: промежуточная реплика идущего хода не помечает чат непрочитанным, итог хода — помечает',
@@ -367,7 +381,7 @@ test('WEB-11b: промежуточная реплика идущего хода
       origin: 'сервер',
       at: 10,
     });
-    await new Promise(setImmediate);
+    await new Promise((resolve) => setTimeout(resolve, 60));
 
     assert.equal(chatNotifications().length, 0, 'промежуточная реплика — не ответ');
     assert.equal(Boolean(chat.sessions[0].unread), false);
@@ -397,35 +411,3 @@ test('WEB-11b: промежуточная реплика идущего хода
     assert.equal(chatNotifications()[0][1], 'Этап готов.');
     assert.equal(chat.sessions[0].unread, true);
   });
-
-test('WEB-12: ответ из pending после обрыва фонового запроса тоже показывает оповещение', async () => {
-  const chat = await fixture({ sending: true, offline: true });
-  chat._visible = () => false;
-  apiHarness.get = async (url) => {
-    assert.equal(url, '/api/chat/pending');
-    return {
-      pending: [{
-        id: 'orphan-1', chatKey: 'c1', role: 'assistant', reply: 'Дошло после сна',
-        userText: 'Вопрос, потерянный окном', userSentAt: 250, at: 400,
-      }],
-    };
-  };
-  apiHarness.post = reconcileWith(apiHarness.post, apiHarness.get);
-
-  await chat._collectPending();
-
-  assert.equal(chatNotifications().length, 1);
-  assert.equal(chatNotifications()[0][1], 'Дошло после сна');
-  assert.equal(chat.sessions[0].unread, true);
-  assert.equal(chat.sessions[0].offline, false);
-  assert.deepEqual(chat.sessions[0].messages.slice(-2).map((message) => ({
-    role: message.role, text: message.text, sentAt: message.sentAt,
-  })), [
-    { role: 'user', text: 'Вопрос, потерянный окном', sentAt: 250 },
-    { role: 'assistant', text: 'Дошло после сна', sentAt: undefined },
-  ]);
-
-  // Тот же pending до подтверждения DELETE может попасть в следующую сверку.
-  await chat._collectPending();
-  assert.equal(chatNotifications().length, 1);
-});

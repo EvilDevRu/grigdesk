@@ -12,7 +12,7 @@ import {
 } from '../../shared/chat/chatWorkdir.ts';
 import { resolveChatWorkdir, validateWorkdirPath } from '../../server/src/lib/chat/workdir.ts';
 import { gitWorktreeCommonDir } from '../../server/src/lib/git.ts';
-import { chatAppFixture, TEST_MODEL_REF } from './helpers/chat-turns.js';
+import { chatAppFixture, TEST_MODEL_REF, seedChatFile } from './helpers/chat-turns.js';
 
 /**
  * Каждый сценарий работает в отдельных реальных каталогах.
@@ -113,15 +113,11 @@ test('свободный чат выбирает зарегистрирован�
   assert.deepEqual(nestedCatalog.json().worktrees, []);
 
   const chatKey = 'worktree-chat';
-  const stored = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
+  const stored = await seedChatFile(app, {
       id: chatKey,
       modelRef: TEST_MODEL_REF,
       messages: [],
-    } },
-  });
+    });
 
   assert.equal(stored.statusCode, 200, stored.body);
 
@@ -362,12 +358,6 @@ test('старый snapshot не откатывает выбор и память
     sessionId: null,
     workdirState: { epoch: 1, seed: 'Память' },
   }));
-  await history.saveOne({
-    ...initial,
-    sessionId: 'old',
-    taskId: null,
-    updatedAt: Date.now() + 1000
-  });
 
   const saved = await history.readOne('chat');
 
@@ -375,9 +365,27 @@ test('старый snapshot не откатывает выбор и память
   assert.equal(saved.taskId, '12');
   assert.equal(saved.sessionId, null);
   assert.equal(saved.workdirState.seed, 'Память');
-  await assert.rejects(history.saveOne({ ...saved, workdir: { kind: 'grigdesk' } }), {
-    code: 'workdir_change_required',
-  });
+
+  // Клиентских snapshot-записей нет, но guard назначения живёт в lower-слое:
+  // companion-чату рабочую папку меняет только сервисный transition.
+  const ensured = await history.ensureByPurpose({ purpose: 'companion', taskId: '77' });
+
+  await assert.rejects(
+    history.saveOne({
+      ...ensured.chat,
+      workdir: { kind: 'path', path: f.second },
+      updatedAt: Date.now() + 1,
+    }),
+    { code: 'workdir_change_required' },
+  );
+
+  // Реплика нового хода сервером не трогает выбор: patchExecution — серверный шов.
+  await history.patchExecution('chat', () => ({ draft: 'заметка' }));
+
+  const afterDraft = await history.readOne('chat');
+
+  assert.equal(afterDraft.workdir.path, f.first);
+  assert.equal(afterDraft.taskId, '12');
 });
 
 test('мета старого полного PUT сохраняет defWorkdir и ограничивает recents восемью', async (t) => {
@@ -392,11 +400,7 @@ test('мета старого полного PUT сохраняет defWorkdir �
       kind: 'path', path: `/workspace/${index}`,
     }))],
   });
-  await history.save({
-    sessions: [],
-    archived: [],
-    defMode: 'auto'
-  });
+  await history.saveMeta({ defMode: 'auto' });
 
   const read = await history.read();
 

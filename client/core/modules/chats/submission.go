@@ -50,23 +50,8 @@ func (s submission) Upload(ctx context.Context, path string) (chat.Attachment, s
 	return upload(ctx, s.port, path)
 }
 
-// Save добавляет реплику к исходному окну без пересборки старых сообщений.
-// При ошибочном формате хранилища отказываемся от замены истории.
-func (s submission) Save(ctx context.Context, msg chat.Message) (chat.Receipt, string) {
-	messages, ok := s.record.Chat["messages"].([]any)
-	if !ok {
-		return chat.Receipt{}, "invalid"
-	}
-	user := object{"role": msg.Role, "text": msg.Text, "sentAt": msg.SentAt, "turnId": msg.TurnID}
-	if len(msg.Attachments) > 0 {
-		user["attachments"] = msg.Attachments
-	}
-	s.record.Chat["messages"] = append(messages, user)
-	return save(ctx, s.port, s.record, msg.SentAt)
-}
-
-// Start берёт параметры модели из подтверждённого снимка.
-// Ссылки на вложения и идентификатор хода совпадают с записанными в историю.
+// Сервер записывает вопрос вместе с приёмом хода. Клиент отправляет сообщение
+// и вложения единожды, не включая переписку и данные служебных шагов.
 func (s submission) Start(ctx context.Context, key string, msg chat.Message) (submit.Ack, string) {
 	body := object{
 		"message":      msg.Text,

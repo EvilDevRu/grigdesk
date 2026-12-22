@@ -1,136 +1,128 @@
+// Публикация видимых ответов агента внутри идущего запуска.
+//
+// Незавершённый блок живёт только в памяти и SSE: дельты не пишутся на диск, иначе
+// каждый токен становился бы записью файла. По завершении блок становится durable —
+// ленту чата ведёт HistoryWriter.appendBlock, отдельного журнала блоков больше нет
+// (контракт серверной истории, §5–§6). Брошенный черновик (обрыв, стоп, пауза
+// автопродолжения) закрывается тем же appendBlock с complete:false: текст, который
+// человек уже видел, не обязан исчезать, но и полным не объявляется.
+//
+// Падение процесса стирает незакрытые черновики вместе с памятью — по контракту это
+// допустимая потеря «незавершённого стриминг-блока», закрытые блоки уже в ленте.
 import type {
   InTurnAssistantBlock,
   InTurnAssistantEvent,
 } from '../../../../shared/chat/chatInTurnContracts.ts';
-import type { ChatAssistantMessages } from './assistantMessages.ts';
+import { cutInTurnText, IN_TURN_BLOCK_TEXT_LIMIT } from '../../../../shared/chat/chatInTurnContracts.ts';
 
-interface AssistantPublisherOptions {
-  messages: ChatAssistantMessages;
-  nextSequence: (runId: string) => number;
-  onMessage: (block: InTurnAssistantBlock) => void;
+import type { ChatHistoryWriter } from './historyWriter.ts';
+
+// Блок идущего запуска: тот же облик, что отдавал durable-журнал, плюс отметки
+// незакрытости. Черновики (draft) ещё не имели права попасть в ленту.
+export interface StreamBlock extends InTurnAssistantBlock {
+  draft?: string;
 }
 
-// Публикация видимых ответов и барьер записи перед финалом хода.
-// Адаптер может не ждать callback, поэтому ошибки сохраняются до явного flush.
+interface PublisherOptions {
+  writer: ChatHistoryWriter;
+  nextSequence: (runId: string) => number;
+  onMessage: (block: StreamBlock) => void;
+  log?: { warn?: (fields: Record<string, unknown>, message: string) => void } | null;
+}
+
 export class ChatAssistantPublisher {
-  private readonly messages: ChatAssistantMessages;
+  private readonly writer: ChatHistoryWriter;
 
-  private readonly nextSequence: AssistantPublisherOptions['nextSequence'];
+  private readonly nextSequence: PublisherOptions['nextSequence'];
 
-  private readonly onMessage: AssistantPublisherOptions['onMessage'];
+  private readonly onMessage: PublisherOptions['onMessage'];
 
-  private readonly writes = new Map<string, Set<Promise<void>>>();
+  private readonly log: PublisherOptions['log'];
 
-  private readonly blockWrites = new Map<string, Promise<void>>();
+  // Запуск → блок → состояние; снимается по закрытии запуска (settleRun).
+  private readonly runs = new Map<string, Map<string, StreamBlock>>();
 
-  private readonly errors = new Map<string, Error>();
-
-  // Запуски, чей конец уже начался: их поздние черновики не заводят открытых блоков.
+  // Запуски, чей конец уже начался: поздний черновик не заводит новый открытый блок.
   private readonly closed = new Set<string>();
 
-  constructor({ messages, nextSequence, onMessage }: AssistantPublisherOptions) {
-    this.messages = messages;
+  // Записи одного блока сериализуются: completion не может обогнать свой draft.
+  private readonly writes = new Map<string, Promise<void>>();
+
+  constructor({ writer, nextSequence, onMessage, log = null }: PublisherOptions) {
+    this.writer = writer;
     this.nextSequence = nextSequence;
     this.onMessage = onMessage;
+    this.log = log;
   }
 
   /**
-   * Каждый callback идущего запуска регистрируется до возврата адаптеру, даже если тот его
-   * не ждёт; ошибка уже завершённой записи остаётся доступной барьеру финализации.
-   * Callback закрытого запуска не регистрируется: черновик после конца хода идёт обрывом,
-   * готовый текст принимается, а ошибку отдать уже некому.
+   * Каждый callback идущего запуска регистрируется до возврата адаптеру, даже если тот
+   * его не ждёт; запуск после settle принимает только готовый закрытый текст.
    */
   publish(runId: string, chatKey: string, event: InTurnAssistantEvent): Promise<void> {
-    if (this.closed.has(runId)) {
-      const late = event.complete ? event : { ...event, abandoned: true };
-
-      return this.queueMessage(runId, chatKey, late).catch(() => {});
+    if (this.closed.has(runId) && !event.complete && !event.abandoned) {
+      return Promise.resolve();
     }
 
-    const job = this.queueMessage(runId, chatKey, event);
-    const jobs = this.writes.get(runId) || new Set<Promise<void>>();
+    const job = this.writeMessage(runId, chatKey, event);
 
-    jobs.add(job);
-    this.writes.set(runId, jobs);
-    void job.then(
-      () => jobs.delete(job),
-      (error: Error) => {
-        jobs.delete(job);
-        this.errors.set(runId, error);
-      },
-    );
+    this.chain(runId, event.assistantMessageId, job);
 
     return job;
   }
 
+  /** Блоки запуска в порядке sequence — общий источник для ленты, страниц и финала. */
+  byRun(runId: string): StreamBlock[] {
+    return [...(this.runs.get(runId)?.values() ?? [])].sort((left, right) => left.sequence - right.sequence);
+  }
+
+  get(runId: string, assistantMessageId: string): StreamBlock | null {
+    return this.runs.get(runId)?.get(assistantMessageId) ?? null;
+  }
+
+  /** Незакрытые блоки: их черновик ещё не стал записью ленты. */
+  live(runId: string): StreamBlock[] {
+    return this.byRun(runId).filter((block) => !block.complete && !block.abandoned);
+  }
+
   /**
-   * Финал ждёт все известные записи своего запуска и проверяет их результат.
-   * Ошибку нельзя терять при очистке очереди: без неё pending скрывал бы потерю блока.
+   * Барьер финализации: ждёт все начатые публикации запуска. Ошибку durable-аппенда
+   * логируем и не поднимаем — итог хода обязан быть записан даже при отказе блока.
    */
   async flush(runId: string): Promise<void> {
-    const jobs = this.writes.get(runId);
+    const pending: Array<Promise<void>> = [];
 
-    if (jobs?.size) {
-      await Promise.allSettled([...jobs]);
-    }
-
-    this.writes.delete(runId);
-
-    const error = this.errors.get(runId);
-
-    this.errors.delete(runId);
-
-    if (error) {
-      throw error;
-    }
+    this.writes.forEach((job, key) => {
+      if (key.startsWith(`${runId}\u0000`)) {
+        pending.push(job);
+      }
+    });
+    await Promise.allSettled(pending);
   }
 
   /**
-   * Закрывает недописанные блоки запуска, НЕ снимая карты записей и ошибок: их читает
-   * барьер финала и обычный `flush`. Отметку «запуск закрыт» здесь НЕ ставим: ход ещё
-   * жив, и следующая попытка того же запуска обязана завести свой блок.
+   * Закрывает недописанные блоки запуска как брошенные, не снимая очередь записей:
+   * их читает барьер финала. Ход ещё жив — следующая попытка заведёт свой блок.
    */
   async abandonOpen(runId: string): Promise<void> {
-    const jobs = this.writes.get(runId);
+    await this.flush(runId);
 
-    if (jobs?.size) {
-      await Promise.allSettled([...jobs]);
-    }
-
-    for (const { assistantMessageId } of this.messages.byRun(runId)) {
-      // Свежая запись, а не снимок цикла: поздний обрыв мог уже закрыть блок.
-      const block = this.messages.get(runId, assistantMessageId);
-
-      if (!block || block.complete || block.abandoned) {
-        continue;
-      }
-
-      const abandoned = await this.messages.abandon(runId, assistantMessageId);
-
-      if (abandoned) {
-        this.onMessage(abandoned);
-      }
+    for (const block of this.live(runId)) {
+      await this.publish(runId, block.chatKey, {
+        assistantMessageId: block.assistantMessageId,
+        text: block.draft ?? block.text,
+        sourceRevision: block.revision,
+        complete: false,
+        abandoned: true,
+      });
     }
   }
 
   /**
-   * Запуск окончен: после его конца адаптер ничего не допишет. Отметка ставится до первого
-   * await — публикация во время ожидания записей уже поздняя. Ждём начатые записи и бросаем
-   * незакрытые черновики, чтобы ни у одного исполнителя не залип «Пишет…».
-   * Ошибки записи здесь не поднимаются — их отдаёт `flush` успешного финала.
+   * Запуск окончен: после его конца адаптер ничего не допишет. Открытые черновики
+   * закрываются обрывом, память освобождается, окнам больше нечего догонять.
    */
   async settleRun(runId: string): Promise<void> {
-    this.markClosed(runId);
-    await this.abandonOpen(runId);
-    this.writes.delete(runId);
-    this.errors.delete(runId);
-  }
-
-  /**
-   * Память о закрытых запусках ограничена: поздний колбэк приходит сразу после конца хода,
-   * а не через сотни ходов, поэтому старейшую отметку можно забыть.
-   */
-  private markClosed(runId: string): void {
     this.closed.add(runId);
 
     if (this.closed.size > 500) {
@@ -140,94 +132,115 @@ export class ChatAssistantPublisher {
         this.closed.delete(oldest);
       }
     }
+
+    await this.abandonOpen(runId);
+    this.runs.delete(runId);
   }
 
   /**
-   * Дельты одного блока публикуются в порядке приёма, включая ожидание первой записи.
-   * Иначе задержанный begin возвращал первую букву поверх полного черновика в окне.
+   * Очередь публикаций одного блока: следующая ждёт предыдущую, даже упавшую, —
+   * поздний draft не переставит завершение. Хвост снимается сам.
    */
-  private queueMessage(runId: string, chatKey: string, event: InTurnAssistantEvent): Promise<void> {
-    const key = JSON.stringify([runId, event.assistantMessageId]);
-    const previous = this.blockWrites.get(key);
-    const job = previous
-      ? previous.catch(() => {}).then(() => this.writeMessage(runId, chatKey, event))
-      : this.writeMessage(runId, chatKey, event);
-    const clear = () => {
-      if (this.blockWrites.get(key) === job) {
-        this.blockWrites.delete(key);
+  private chain(runId: string, assistantMessageId: string, job: Promise<void>): void {
+    if (!assistantMessageId) {
+      return;
+    }
+
+    const key = `${runId}\u0000${assistantMessageId}`;
+    const previous = this.writes.get(key) || Promise.resolve();
+    const tail = previous.then(() => job, () => job).then(() => {}, () => {});
+
+    this.writes.set(key, tail);
+    void tail.then(() => {
+      if (this.writes.get(key) === tail) {
+        this.writes.delete(key);
       }
-    };
-
-    this.blockWrites.set(key, job);
-    void job.then(clear, clear);
-
-    return job;
+    });
   }
 
   /**
-   * Sequence назначается при первом появлении блока, текст черновика живёт в памяти.
-   * Завершённый блок публикуется только после устойчивой записи полного текста; брошенный —
-   * после записи его последнего текста, а поздние дельты к нему уже не показываются.
+   * Один шаг публикации: память блока обновляется сразу, durable-аппенд в ленту
+   * идёт только при закрытии (complete или abandoned). SSE публикуется после
+   * устойчивой записи закрытого блока, черновик — сразу.
    */
   private async writeMessage(runId: string, chatKey: string, event: InTurnAssistantEvent): Promise<void> {
     if (!chatKey || !event?.assistantMessageId) {
       return;
     }
 
-    const known = this.messages.get(runId, event.assistantMessageId);
+    const run = this.runs.get(runId) ?? new Map<string, StreamBlock>();
 
-    if (event.abandoned && !event.complete) {
-      await this.abandonMessage(runId, event, known);
+    this.runs.set(runId, run);
 
+    const existing = run.get(event.assistantMessageId);
+
+    // Брошенный блок закрыт навсегда: поздние черновики его не оживляют.
+    if (existing?.abandoned && !event.complete && !event.abandoned) {
       return;
     }
 
-    if (!known) {
-      await this.messages.begin({
-        runId,
-        chatKey,
-        assistantMessageId: event.assistantMessageId,
-        sequence: this.nextSequence(runId),
-      });
-    }
+    const base: StreamBlock = existing ?? {
+      runId,
+      chatKey,
+      assistantMessageId: event.assistantMessageId,
+      sequence: this.nextSequence(runId),
+      revision: 0,
+      text: '',
+      complete: false,
+      startedAt: Date.now(),
+    };
 
-    if (event.complete) {
-      const block = await this.messages.complete(runId, event.assistantMessageId, { text: event.text });
+    const closing = event.complete === true || event.abandoned === true;
+    const raw = String(event.text ?? base.draft ?? base.text ?? '');
+    // Лимит обрезаёт только закрываемый блок: черновик живёт в памяти как есть,
+    // окно показывает живой текст, а durable получает отметку усечения.
+    const cut = closing ? cutInTurnText(raw, IN_TURN_BLOCK_TEXT_LIMIT) : { text: raw, truncated: false };
 
-      if (block) {
-        this.onMessage(block);
+    const updated: StreamBlock = {
+      ...base,
+      // Незакрытый блок несёт показанный текст в text (как в прежнем журнале):
+      // страницы и проекция читают только это поле.
+      text: cut.text,
+      ...(event.complete ? { complete: true } : {}),
+      ...(event.abandoned ? { abandoned: true, complete: false } : {}),
+      ...(closing && cut.truncated ? { truncated: true } : {}),
+    };
+    const unchanged = !!existing && updated.text === existing.text && updated.complete === existing.complete
+      && updated.abandoned === existing.abandoned && updated.truncated === existing.truncated;
+    const next = unchanged ? existing : {
+      ...updated,
+      revision: base.revision + 1,
+      completedAt: closing ? Date.now() : base.completedAt,
+    };
+
+    run.set(event.assistantMessageId, next);
+
+    if (!closing) {
+      if (!unchanged) {
+        this.onMessage(next);
       }
 
       return;
     }
 
-    const block = this.messages.get(runId, event.assistantMessageId);
-
-    if (!block || block.abandoned) {
-      return;
+    try {
+      await this.writer.appendBlock(chatKey, {
+        ...next,
+        role: 'assistant',
+      });
+    } catch (error) {
+      this.log?.warn?.(
+        {
+          err: (error as Error)?.message,
+          chatKey,
+          runId,
+        },
+        'чат: блок ответа не лёг в ленту',
+      );
     }
 
-    this.messages.setDraft(runId, event.assistantMessageId, event.text);
-    this.onMessage({ ...block, text: String(event.text ?? '') });
-  }
-
-  /**
-   * Обрыв относится только к уже показанному черновику: блок, которого окно не видело,
-   * заводить ради отметки незачем. Повторный обрыв не публикуется второй раз.
-   */
-  private async abandonMessage(
-    runId: string,
-    event: InTurnAssistantEvent,
-    known: InTurnAssistantBlock | null,
-  ): Promise<void> {
-    if (!known || known.complete || known.abandoned) {
-      return;
-    }
-
-    const block = await this.messages.abandon(runId, event.assistantMessageId, { text: event.text });
-
-    if (block) {
-      this.onMessage(block);
+    if (!unchanged) {
+      this.onMessage(next);
     }
   }
 }

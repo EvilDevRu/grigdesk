@@ -30,7 +30,15 @@ globalThis.__slashChatApi = apiHarness;
  */
 function slashStubs() {
   return {
-    '../shared/apiClient.ts': 'export const api = globalThis.__slashChatApi;',
+    '../shared/apiClient.ts': `export const api = globalThis.__slashChatApi;
+      export class ApiError extends Error {
+        constructor(message, details) {
+          super(message);
+          Object.assign(this, details || {});
+          this.name = 'ApiError';
+        }
+      }`,
+    './trackers.ts': 'export const useTrackersStore = () => ({ catalog: null, ensure() {}, load() {} });',
     '../shared/alerts.ts': `export const alertUser = () => true;
       export const dismissAlert = () => {}; export const dismissAlertScope = () => {};`,
     '../router.ts': `export const router = {currentRoute: {value: {path: '/chats', meta: {}}}};`,
@@ -70,6 +78,7 @@ async function fixture(sessions) {
   apiHarness.get = async () => ({ active: [] });
   apiHarness.post = async () => ({});
   apiHarness.put = async () => ({});
+  apiHarness.patch = async () => ({});
   apiHarness.del = async () => ({});
   chat._markSent();
 
@@ -97,27 +106,31 @@ test('send со slashCommand шлёт признак на сервер и не �
   const bodies = [];
 
   apiHarness.post = async (url, body) => {
-                       bodies.push({ url, body });
+    bodies.push({ url, body });
 
-                      return { reply: 'Session status: ok', sessionId: 'k1' };
-                    };
+    return {
+      accepted: true,
+      turnId: body.turnId,
+      state: 'started'
+    };
+  };
 
   const accepted = await chat.send('s1', '/status', [], { slashCommand: '/status' });
+
+  await new Promise((resolve) => setTimeout(resolve, 40));
 
   assert.equal(accepted, true);
   assert.equal(bodies.length, 1);
   assert.equal(bodies[0].url, '/api/chat');
   assert.equal(bodies[0].body.slashCommand, '/status');
   assert.equal(bodies[0].body.requestTitle, false, 'серверный титул-хук не запрашивается');
+  assert.match(bodies[0].body.turnId, /^t/, 'ход принимается по turnId');
 
   const s = chat.sessions[0];
 
   assert.equal(s.title, '', 'provisional-заголовок от текста команды не ставится');
-
-  const last = s.messages.at(-1);
-
-  assert.equal(last.role, 'assistant');
-  assert.equal(last.text, 'Session status: ok');
+  assert.ok(!s.messages.some((message) => message.role === 'assistant'),
+    'итог приходит лентой сервера, а не ответом POST');
 });
 
 test('поздний speech GET не откатывает снимок, уже обновлённый через SSE', async () => {
@@ -171,13 +184,23 @@ test('initial ensure сверяет speech без зависимости от у
 test('пустой вывод слэш-команды складывается плашкой role: note', async () => {
   const chat = await fixture([freshSession('s2')]);
 
-  apiHarness.post = async () => ({
-    reply: '✓ Команда /status выполнена локально — вывода нет.',
-    note: true,
-    sessionId: 'k1'
+  // Slash-cmd final is an explicit server-owned note in the chat tape.
+  apiHarness.post = async (url, body) => ({
+    accepted: true,
+    turnId: body.turnId,
+    state: 'done'
   });
+  chat._pullChat = async (id) => {
+    const session = chat.sessions.find((x) => x.id === id);
+
+    session.messages.push({
+      role: 'note',
+      text: '✓ Команда /status выполнена локально — вывода нет.',
+    });
+  };
 
   await chat.send('s2', '/status', [], { slashCommand: '/status' });
+  await new Promise((resolve) => setTimeout(resolve, 40));
 
   const last = chat.sessions[0].messages.at(-1);
 

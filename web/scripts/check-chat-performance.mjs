@@ -1,5 +1,9 @@
 #!/usr/bin/env node
 
+// Стенд описывает прежний протокол PUT-ленты и требует переработки под view-PATCH:
+// его замеры не интерпретировать как проверку серверного автора истории
+// (см. docs/grigdesk/web/chat-performance-conflict.md).
+
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';

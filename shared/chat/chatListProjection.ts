@@ -52,6 +52,15 @@ export function chatReplyKey(chatId: string, message: Message, index: number): s
 }
 
 /**
+ * Сервер пишет шаги уже в промежуточные блоки и снимает kind при записи финала.
+ * В старой ленте без serverCanonical массив шагов мог обозначать сам итог.
+ */
+export function isIntermediateReply(message: Message): boolean {
+  return message.kind === 'assistant-block' && !message.finalAssistantMessageId
+    && (message.serverCanonical === true || !Array.isArray(message.steps));
+}
+
+/**
  * Web-строка повторяет приоритет черновика, вложений и именно последней реплики.
  * Проекция отделена от mobile и никогда не содержит тела сообщений или вложений.
  */
@@ -90,8 +99,7 @@ export function projectWebChatHead(chat: Record<string, unknown>, version: strin
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]!;
 
-    if (message.role !== 'assistant' || (message.kind === 'assistant-block'
-      && !message.finalAssistantMessageId && !Array.isArray(message.steps))) {
+    if (message.role !== 'assistant' || isIntermediateReply(message)) {
       continue;
     }
 

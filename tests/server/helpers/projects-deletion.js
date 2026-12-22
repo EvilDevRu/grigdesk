@@ -15,6 +15,7 @@ import routesModule from '../../../server/src/modules/routes/index.ts';
 import documentsModule from '../../../server/src/modules/documents/index.ts';
 import { DocumentReader } from '../../../server/src/lib/documents/reader.ts';
 import { createProjectsService } from '../../../server/src/modules/projects/service.ts';
+import { writeChat } from './chat-list.js';
 import { chatAppFixture, Fastify, TEST_MODEL_REF } from './chat-turns.js';
 
 export const PD_NOW = '2026-10-20T10:00:00.000Z';
@@ -301,19 +302,22 @@ export function pdChat(id, workdir = PD_CHOICE) {
  * Проверка статуса отделяет ошибку fixture от ожидаемого отказа удаления.
  */
 export async function pdSeedHistory(h, f) {
+  // Ленту пишет только сервер; фикстура сеет файлы напрямую (PUT истории удалён).
   for (const [id, workdir] of [['legacy', PD_CHOICE], ['explicit', { kind: 'grigdesk' }],
   ['neighbor', {
     kind: 'project',
     projectId: 'other',
     repoKey: null
   }]]) {
-    const saved = await h.app.inject({
-      method: 'PUT',
-      url: '/api/chat/store/chat',
-      payload: { chat: pdChat(id, workdir) },
+    await writeChat(h, {
+      ...pdChat(id, workdir),
+      schema: 2,
+      surface: 'chats',
+      modelRefState: { state: 'resolved' },
+      sessionBindingState: { state: 'none' },
+      revision: 1,
+      updatedAt: 2000,
     });
-
-    assert.equal(saved.statusCode, 200, saved.body);
   }
 
   const candidate = { taskId: null, workdir: { ...PD_CHOICE, repoKey: 'extra' } };

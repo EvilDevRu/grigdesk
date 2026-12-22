@@ -372,7 +372,7 @@ TestCase {
 
     /**
      * Пока запрос в пути, пользователь может дописать другой черновик.
-     * Проверяем также отказ до записи и отказ запуска после записи.
+     * Только подтверждение сервера удаляет отправленный вариант черновика.
      */
     function test_receipt() {
         draftStore.put("a", "первое", ["один"])
@@ -390,8 +390,21 @@ TestCase {
         writerStub.received({error: "expired"})
         compare(draftStore.get("b").text, "второе")
         session.perform("send", draftStore.get("b"))
-        writerStub.received({error: "rejected", state: "saved"})
+        writerStub.received({error: "incompatible"})
+        compare(draftStore.get("b").text, "второе")
+        session.perform("send", draftStore.get("b"))
+        writerStub.received({turnId: "turn", state: "checking"})
+        compare(draftStore.get("b").text, "второе")
+        session.follow("poll")
+        monitorStub.received({error: "unknownTurn"})
+        compare(draftStore.get("b").text, "второе")
+        session.perform("send", draftStore.get("b"))
+        writerStub.received({turnId: "next", state: "checking"})
+        session.follow("poll")
+        monitorStub.received({state: "queued"})
         compare(draftStore.get("b").text, "")
+        session.follow("poll")
+        monitorStub.received({state: "done"})
         compare(transcript.requested, "b")
     }
 

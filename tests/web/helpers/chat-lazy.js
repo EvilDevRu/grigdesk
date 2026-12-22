@@ -48,7 +48,6 @@ export function catalog(chats) {
     activeId: chats[0]?.id ?? null,
     turnProtocol: 1,
     inTurnProtocol: 1,
-    historyStepReuseProtocol: 1,
   };
 }
 
@@ -108,7 +107,6 @@ export async function lazyWindow(t, {
         ...page,
         turnProtocol: 1,
         inTurnProtocol: 1,
-        historyStepReuseProtocol: 1,
         activeId: data.activeId,
       };
     }

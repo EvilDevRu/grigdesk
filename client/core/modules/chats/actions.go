@@ -96,8 +96,8 @@ func action(ctx context.Context, port int, q Query) Page {
 	return Page{Chat: &result.Head}
 }
 
-// Только новый чат записывается целиком. Для остальных обязательны исходное окно,
-// версия и подтверждение сохранения. Папка уже созданного чата меняется отдельно.
+// Создание и выбор модели меняют только поля карточки. До смены исполнителя
+// проверяем протокол записи, чтобы старый сервер не успел сбросить сессию.
 func edit(ctx context.Context, port int, q Query) Page {
 	raw, err := transport.Get(ctx, port, "/api/providers")
 	if err != "" {
@@ -108,20 +108,24 @@ func edit(ctx context.Context, port int, q Query) Page {
 	}
 
 	if q.Kind == "new" {
-		s := snapshot{Chat: candidate(q.Options)}
-		s.Chat["id"] = q.ChatID
-		s.Chat["title"] = strings.TrimSpace(q.Title)
-		s.Chat["messages"] = []chat.Message{}
-		s.Chat["createdAt"] = time.Now().UnixMilli()
-		return saveOptions(ctx, port, q, s)
+		data, err := transport.Get(ctx, port, "/api/chat/store/list?page=1&archived=0&limit=1")
+		if err != "" {
+			return Page{Error: err}
+		}
+		var options struct{ ServerHistoryProtocol int }
+		if json.Unmarshal(data, &options) != nil || options.ServerHistoryProtocol != 1 {
+			return Page{Error: "incompatible"}
+		}
+		q.Revision = 0
+		return saveOptions(ctx, port, q)
 	}
 
-	s, head, failure := current(ctx, port, q)
+	_, head, failure := current(ctx, port, q)
 	if failure != "" {
 		return Page{Error: failure}
 	}
 	if head.ModelRef.Provider == q.Options.ModelRef.Provider {
-		return saveOptions(ctx, port, q, s)
+		return saveOptions(ctx, port, q)
 	}
 	if q.ResetFrom == nil || *q.ResetFrom != head.ModelRef {
 		return Page{Error: "expired"}
@@ -138,33 +142,43 @@ func switchProvider(ctx context.Context, port int, q Query, head chat.Head) Page
 	}
 
 	q.Revision++
-	s, fresh, failure := current(ctx, port, q)
+	_, fresh, failure := current(ctx, port, q)
 	if failure != "" || fresh.HasSession || fresh.ModelRef != head.ModelRef {
 		return Page{Error: "modelAfterReset"}
 	}
 
-	page := saveOptions(ctx, port, q, s)
+	page := saveOptions(ctx, port, q)
 	if page.Error != "" {
 		return Page{Error: "modelAfterReset"}
 	}
 	return page
 }
 
-// Помимо квитанции клиенту нужна новая ревизия для следующего быстрого изменения.
-// Не выдаём за результат выбора модель, которую успело поменять другое окно.
-func saveOptions(ctx context.Context, port int, q Query, s snapshot) Page {
-	setOptions(s.Chat, q.Options)
-	receipt, err := save(ctx, port, s, time.Now().UnixMilli())
-	if err != "" {
+// Подтверждение содержит ревизию после сохранения или прежнюю при совпадении
+// всех полей. Чтение сверяет именно её, чтобы заметить вмешательство другого окна.
+func saveOptions(ctx context.Context, port int, q Query) Page {
+	patch := object{}
+	if q.Kind == "new" {
+		patch = candidate(q.Options)
+		if id, ok := directory.TaskString(q.Options.TaskID); ok {
+			patch["taskId"] = id
+		}
+		patch["title"] = strings.TrimSpace(q.Title)
+	}
+	setOptions(patch, q.Options)
+	var result struct{ Head chat.Head }
+	body := object{"patch": patch, "expectedRevision": q.Revision}
+	path := "/api/chat/store/chat/" + q.ChatID
+	if err := write(ctx, port, "PATCH", path, body, &result); err != "" {
 		return Page{Error: err}
 	}
-	if err := receipt.Check(); err != "" {
-		return Page{Error: err}
+	if result.Head.ID != q.ChatID || result.Head.Revision < 1 {
+		return Page{Error: "invalid"}
 	}
 	page := Handle(ctx, port, Query{Kind: "history", ChatID: q.ChatID})
 	if q.Kind == "options" && page.Chat != nil && (page.Chat.ModelRef != q.Options.ModelRef ||
 		page.Chat.Mode != q.Options.Mode || page.Chat.Effort != q.Options.Effort ||
-		page.Chat.Speed != q.Options.Speed || !page.Chat.CanEdit(q.Revision+1)) {
+		page.Chat.Speed != q.Options.Speed || !page.Chat.CanEdit(result.Head.Revision)) {
 		return Page{Error: "expired"}
 	}
 	return page
@@ -183,10 +197,10 @@ func chatPath(h chat.Head, action string) string {
 }
 
 // Копируем только разрешённые для конкретной операции поля снимка.
-// Серверные поля сохраняются в хранилище, но не попадают в тело запуска произвольно.
+// В PATCH null снимает выбор режима, а при запуске отсутствие выбора задаётся пропуском поля.
 func copyFields(dst, src object, fields ...string) {
 	for _, field := range fields {
-		if value, ok := src[field]; ok {
+		if value := src[field]; value != nil {
 			dst[field] = value
 		}
 	}

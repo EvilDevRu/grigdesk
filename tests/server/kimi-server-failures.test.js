@@ -233,15 +233,15 @@ test('Kimi: квота попадает в pending как ошибка, един
 
   assert.equal(response.statusCode, 202);
 
-  const pending = await waitFor(async () => {
-    const result = await f.app.inject({ method: 'GET', url: '/api/chat/pending?chatKey=quota-chat' });
+  const failure = await waitFor(async () => {
+    const result = await f.app.inject({ method: 'GET', url: '/api/chat/store/chat/quota-chat' });
+    const messages = result.json()?.chat?.messages || [];
 
-    return result.json().pending?.[0];
-  }, { what: 'ошибка квоты в pending' });
+    return messages.find((message) => message.role === 'error') || null;
+  }, { what: 'ошибка квоты в ленте' });
 
-  assert.equal(pending.role, 'error');
-  assert.notEqual(pending.stopped, true);
-  assert.match(pending.reply, /исчерпан лимит использования/u);
-  assert.match(pending.reply, /5-hour usage limit/u);
+  assert.notEqual(failure.stopped, true);
+  assert.match(failure.text, /исчерпан лимит использования/u);
+  assert.match(failure.text, /5-hour usage limit/u);
   assert.equal(runs, 1);
 });

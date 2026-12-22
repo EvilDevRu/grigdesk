@@ -2,8 +2,6 @@ import { ChatHistoryError } from './historyError.ts';
 
 export { ChatHistoryError } from './historyError.ts';
 
-import type { ChatWindowBase } from '../../../../shared/chat/chatPaging.ts';
-import { inflateHistoryWindow } from './historyWindow.ts';
 
 // Хранилище истории чатов: папка chats/ в корне проекта.
 // Каждый чат — свой файл chats/YYYY-MM/<id>.json (месяц СОЗДАНИЯ чата, файл не переезжает),
@@ -33,13 +31,7 @@ import { normalizeChatWorkdir, normalizeRecentWorkdirs, sameChatWorkdir }
   from '../../../../shared/chat/chatWorkdir.ts';
 import type { WorkdirState } from './workdirTransition.ts';
 
-import { mergeChat } from './mergeChat.ts';
-import type { ChatRecord } from './mergeChat.ts';
-import { mergeTurnJournalCopies, messageKey, turnJournalMessageKey }
-  from '../../../../shared/chat/chatMessageIdentity.ts';
-import { historyStepReuseAck, restoreHistorySteps } from './historyStepReuse.ts';
 import { serializeHistoryChat } from './historySerialization.ts';
-import type { HistoryStepReuseAck } from '../../../../shared/chat/chatHistoryStepReuse.ts';
 import type { ModelRegistry } from './modelRef.ts';
 import {
   CHAT_SCHEMA,
@@ -52,7 +44,7 @@ import {
 const SERVER_CHAT_KEYS = new Set([
   'schema', 'surface', 'revision', 'modelRefState', 'sessionBindingState',
   'logicalIdentity', 'workdirState', 'catalogProjectId', 'pinned',
-  'executionRunId', 'mobileHistoryAppliedAt', 'mobileHistoryEpoch',
+  'executionRunId', 'mobileHistoryAppliedAt', 'mobileHistoryEpoch', 'historyClearId',
   // Binding не должен оказаться в chat JSON даже под выдуманным клиентом именем.
   'binding', 'bindingGeneration', 'sessionBinding',
 ]);
@@ -67,6 +59,14 @@ export const ROUTE_CHAT_PURPOSE = 'route-editor';
 const ROUTE_CHAT_KEY = /^route-editor:([a-z0-9][a-z0-9_-]{0,40})$/u;
 const COMPANION_TASK_RE = /^[1-9][0-9]{0,18}$/;
 
+/**
+ * Идентификатор одинаков для адресного чтения и записи файла.
+ * В подстановку имени файла попадают только строки из этого набора символов.
+ */
+export function isChatId(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(value);
+}
+
 // Памятки об удалённых чатах живут в chats/deleted.json и переживают рестарт
 // процесса: без них страховочный снимок спящего телефона воскресал стёртый на
 // другом устройстве разговор — saveOne без прежнего файла просто создавал его заново.
@@ -74,9 +74,27 @@ const TOMBSTONES_FILE = 'deleted.json';
 const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const TOMBSTONE_MAX = 2000;
 
-// Запись чата на диске. Форма открытая: клиент владеет своими полями, сервер —
-// перечисленными в SERVER_CHAT_KEYS.
+/**
+ * Сообщение ленты: постоянные id (turnId, assistantMessageId) задаёт серверный автор.
+ */
+export interface ChatMessage {
+  role?: string;
+  text?: unknown;
+  [field: string]: unknown;
+}
+
+// Запись чата: лента + server-owned поля состояния.
+export interface ChatRecord {
+  messages?: ChatMessage[];
+  updatedAt?: number;
+  createdAt?: number;
+  title?: string;
+  [field: string]: unknown;
+}
+
+// Запись чата на диске.
 export interface StoredChat extends ChatRecord {
+  historyClearId?: string;
   speed?: ChatSpeed | null;
   id?: string;
   purpose?: string;
@@ -117,14 +135,10 @@ export interface ChatEntry {
   json: string;
 }
 
-// Итог сохранения одного чата.
+// Итог серверной записи одного чата.
 export interface SaveResult {
   written: boolean;
-  restored: number;
-  dropped: number;
-  stale?: boolean;
   chat?: StoredChat;
-  stepReuseAck?: HistoryStepReuseAck;
 }
 
 // Итог ensureByPurpose. `restored` здесь означает «поднят из архива», а не число
@@ -250,84 +264,6 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/**
- * Клиентское представление не получает серверные identity и durable receipt.
- * Сохранение старого окна сравнивается только с разрешёнными клиенту полями.
- */
-function clientChat(value: StoredChat | null | undefined): StoredChat {
-  const next: StoredChat = { ...(value || {}) };
-
-  for (const key of SERVER_CHAT_KEYS) {
-    delete next[key];
-  }
-
-  if (Array.isArray(next.messages)) {
-    next.messages = next.messages.map((message) => {
-      const { mobileId: _mobileId, ...clientMessage } = message;
-
-      return clientMessage;
-    });
-  }
-
-  return next;
-}
-
-/**
- * Серверные receipt и блоки перекрывают копию окна с тем же устойчивым id.
- * Повтор журнала может захватить невидимый префикс окна. Убираем копии после
- * его границы, сохраняя позиции префикса для ACK и метаданные финала.
- */
-function protectCanonicalMessages(
-  messages: NonNullable<ChatRecord['messages']>,
-  canonical: NonNullable<ChatRecord['messages']>,
-  fixedPrefix = 0,
-) {
-  const result: NonNullable<ChatRecord['messages']> = [];
-  const positions = new Map<string, number>();
-  let duplicates = 0;
-
-  for (const [index, message] of messages.entries()) {
-    const journalKey = turnJournalMessageKey(message);
-    const previous = journalKey ? positions.get(journalKey) : undefined;
-
-    if (previous !== undefined && index >= fixedPrefix) {
-      result[previous] = mergeTurnJournalCopies(result[previous]!, message);
-      duplicates += 1;
-
-      continue;
-    }
-
-    positions.set(journalKey || messageKey(message), result.length);
-    result.push(message);
-  }
-
-  const trustedRecords = new Map<string, NonNullable<ChatRecord['messages']>[number]>();
-
-  for (const message of canonical) {
-    if (!message?.serverCanonical) {
-      continue;
-    }
-
-    const journalKey = turnJournalMessageKey(message);
-    const key = journalKey || messageKey(message);
-    const previous = journalKey ? trustedRecords.get(journalKey) : undefined;
-    const trusted = previous ? mergeTurnJournalCopies(previous, message) : message;
-    const index = positions.get(key);
-
-    if (journalKey) {
-      trustedRecords.set(journalKey, trusted);
-    }
-    if (index === undefined) {
-      positions.set(key, result.length);
-      result.push(trusted);
-    } else {
-      result[index] = { ...result[index], ...trusted };
-    }
-  }
-
-  return { messages: result, duplicates };
-}
-
 function legacySessionState(chat: StoredChat | null | undefined) {
   if (chat?.sessionBindingState?.state) return chat.sessionBindingState;
   return chat?.sessionId
@@ -349,7 +285,6 @@ export function needsChatWorkdirRecovery(chat: StoredChat): boolean {
 export class ChatHistoryStore {
   readonly dir: string;
 
-  readonly legacyPath: string;
 
   readonly log: HistoryLog | null;
 
@@ -368,11 +303,6 @@ export class ChatHistoryStore {
   private locks: Map<string, Promise<void>>;
 
   private logicalLocks: Map<string, Promise<void>>;
-
-  private canonicalMessages: ((
-    chatId: string,
-    chat: StoredChat,
-  ) => ChatRecord['messages'] | Promise<ChatRecord['messages']>) | null = null;
 
   // Путь чат-файла → признаки файла и его шапка. Список чатов телефона не разбирает
   // неизменённые файлы заново: полная история весит сотни мегабайт.
@@ -404,7 +334,7 @@ export class ChatHistoryStore {
   private tombstonesLoaded = false;
   private tombstoneQueue: Promise<unknown> = Promise.resolve();
 
-  /** `legacyPath` — старая схема «вся история в одном файле», мигрируется однократно. */
+  /** `legacyPath` — принят для совместимости конструктора; импорт единого файла удалён. */
   constructor({
     chatsDir,
     isProjectDeleted = () => false,
@@ -431,7 +361,6 @@ export class ChatHistoryStore {
     this.catalogChanges = new ChatCatalogChanges(chatsDir);
     this.isProjectDeleted = isProjectDeleted;
     this.guardNewChat = guardNewChat;
-    this.legacyPath = legacyPath;
     this.log = log;
     this.registryProvider = registryProvider;
     this.catalogTaskProject = catalogTaskProject;
@@ -443,11 +372,6 @@ export class ChatHistoryStore {
     // Логическая идентичность → хвост атомарного создания или восстановления. Блокировки по id недостаточно:
     // до появления первого файла у двух окон ещё нет общего id чата.
     this.logicalLocks = new Map();
-  }
-
-  /** Привязка durable-журналов уточнений после создания их владельцев в chat module. */
-  setCanonicalMessages(source: NonNullable<ChatHistoryStore['canonicalMessages']>): void {
-    this.canonicalMessages = source;
   }
 
   closeCatalog(): void {
@@ -479,7 +403,8 @@ export class ChatHistoryStore {
       return null;
     }
     const chatId = String(id);
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(chatId)) {
+
+    if (!isChatId(chatId)) {
       return null;
     }
 
@@ -819,7 +744,6 @@ export class ChatHistoryStore {
 
   private webPrepared = false;
 
-  private legacyImport: Promise<void> | null = null;
 
   /**
    * Общая подготовка импортирует старую историю и прогревает короткие проекции.
@@ -829,7 +753,6 @@ export class ChatHistoryStore {
     if (!this.preparation) {
       this.preparation = (async () => {
         await this.ensureMigrated();
-        await this.importLegacy();
         this.webPrepared = true;
       })().catch((error) => {
         this.preparation = null;
@@ -887,7 +810,7 @@ export class ChatHistoryStore {
    * Проверки доступа получают свежие метаданные без сверки всего каталога.
    */
   async readHead(id: string): Promise<ChatHead | null> {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+    if (!isChatId(id)) {
       return null;
     }
 
@@ -923,7 +846,7 @@ export class ChatHistoryStore {
    * После подготовки достаточно проверить файл и актуальную принадлежность задачи.
    */
   async webHead(id: string): Promise<WebChatHead | null> {
-    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) {
+    if (!isChatId(id)) {
       return null;
     }
 
@@ -1057,71 +980,7 @@ export class ChatHistoryStore {
     return matches;
   }
 
-  /**
-   * Импорт прежнего общего файла разделяется полной выдачей и подготовкой каталога.
-   * Сама миграция формата остаётся в существующем save с legacyImport.
-   */
-  private importLegacy(): Promise<void> {
-    if (!this.legacyImport) {
-      this.legacyImport = this.importLegacyOnce().catch((error) => {
-        this.legacyImport = null;
-
-        throw error;
-      });
-    }
-
-    return this.legacyImport;
-  }
-
-  /**
-   * Только владелец singleflight переносит прежний файл и переименовывает источник.
-   * Параллельные полная выдача и каталог ждут завершённый импорт, а не гоняются за rename.
-   */
-  private async importLegacyOnce(): Promise<void> {
-    if (!this.legacyPath || [...this.headCache.values()].some((entry) => entry.head)) {
-      return;
-    }
-
-    // Между ensureMigrated и первым read мог появиться чат через saveOne.
-    // Пустой снимок шапок не разрешает импорт поверх уже непустого каталога.
-    await this.refreshHeads();
-
-    if ([...this.headCache.values()].some((entry) => entry.head)) {
-      return;
-    }
-
-    let legacy;
-
-    try {
-      legacy = JSON.parse(await fs.readFile(this.legacyPath, 'utf8'));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return;
-      }
-
-      throw error;
-    }
-
-    if (legacy?.sessions?.length || legacy?.archived?.length) {
-      await this.save(legacy, { legacyImport: true });
-
-      try {
-        await fs.rename(this.legacyPath, this.legacyPath + '.migrated');
-      } catch (error) {
-        // Другой store мог завершить тот же импорт после нашего чтения legacy.
-        // Подтверждённый файл миграции отличает эту гонку от потери источника.
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-          throw error;
-        }
-
-        await fs.access(this.legacyPath + '.migrated');
-      }
-
-      await this.refreshHeads();
-    }
-  }
-
-  /**
+    /**
    * Запись через tmp+rename: оборванная запись не оставляет полуфайл.
    * При durable приёме сообщения fsync завершается до ответа об успешной записи.
    */
@@ -1137,8 +996,15 @@ export class ChatHistoryStore {
 
     const temp = `${p}.${process.pid}.${randomUUID()}.tmp`;
 
-    await fs.writeFile(temp, data, { mode: 0o600, flag: 'wx' });
-    await fs.rename(temp, p);
+    try {
+      await fs.writeFile(temp, data, { mode: 0o600, flag: 'wx' });
+      await fs.rename(temp, p);
+    } catch (error) {
+      await fs.rm(temp, { force: true }).catch(() => {});
+
+      throw error;
+    }
+
     this.catalogChanges.record(p);
     await fs.chmod(p, 0o600).catch(() => {});
   }
@@ -1383,84 +1249,21 @@ export class ChatHistoryStore {
   }
 
   /**
-   * Раскладывает стор по файлам: пишет только изменившиеся чаты, удаляет файлы
-   * исчезнувших, переносит файл при смене месяца (не должно случаться).
-   * HTTP-восстановление задаёт preserveMissing: старый снимок не удаляет чужие новые чаты.
-   */
-  async save(body: {
-    sessions?: StoredChat[];
-    archived?: StoredChat[];
-    activeId?: string | null;
-    defModel?: unknown;
-    defModelRef?: unknown;
-    defEffort?: unknown;
-    defMode?: unknown;
-    defWorkdir?: unknown;
-    recentWorkdirs?: unknown;
-  }, { preserveMissing = false, legacyImport = false } = {}): Promise<void> {
-    await this.ensureMigrated();
-    await this.ensureDir();
-    const incoming = [
-      ...(body.sessions || []).map((c) => ({ ...c, archived: false })),
-      ...(body.archived || []).map((c) => ({ ...c, archived: true })),
-    ];
-    const existing = await this.scan();
-    const seen = new Set();
-
-    for (const c of incoming) {
-      if (!c.id) continue;
-      seen.add(c.id);
-      await this.saveOne(c, !!c.archived, { legacyImport });
-    }
-    for (const [id, v] of existing) {
-      // Полный PUT остался миграционным compatibility endpoint-ом. Server-created
-      // companion нельзя удалить устаревшим снимком всего стора; для явного удаления
-      // есть точечный DELETE.
-      if (!preserveMissing && !seen.has(id)
-        && v.chat?.purpose !== COMPANION_PURPOSE && v.chat?.purpose !== ROUTE_CHAT_PURPOSE
-        && !v.chat?.workdirState) {
-        await this.remove(id);
-      }
-    }
-
-    await this.saveMeta({
-      activeId: body.activeId ?? null,
-      defModel: body.defModel,
-      defModelRef: body.defModelRef,
-      defEffort: body.defEffort,
-      defMode: body.defMode,
-      defWorkdir: body.defWorkdir,
-      recentWorkdirs: body.recentWorkdirs,
-    });
-  }
-
-  /**
-   * Запись ОДНОГО чата — основной путь сохранения. Раньше клиент присылал весь стор
-   * одним телом; вместе с лентами шагов он дорос до лимита тела запроса, сервер начал
-   * отвечать 413, и история не сохранялась вовсе. Одно тело = один чат, и объём запроса
-   * больше не зависит от того, сколько всего чатов накопилось.
+   * Серверная запись одного чата: создание companion/route-лент и служебные переходы.
+   * Клиентского PUT истории больше нет — слияние лент, step-reuse, окна и защита
+   * canonical-реплик удалены вместе со старой схемой (контракт §2). Запись сериализована
+   * по id: конкурентные создания одного чата читают диск под общей очередью.
    *
-   * Присланная копия НЕ ЗАМЕЩАЕТ серверную, а сливается с ней (`mergeChat`): окно может
-   * отстать и принести ленту без чужих сообщений — раньше это стирало ответы, дошедшие
-   * до другого устройства. Запись сериализована по id: два окна, сохраняющие один чат
-   * одновременно, читали бы диск до записи друг друга и всё равно теряли сообщения.
-   *
-   * @returns {{written: boolean, restored: number, dropped: number}}
-   *   written — файл изменился (false — на диске уже лежит ровно это, частый случай
-   *   лишнего persist); restored/dropped — что дало слияние, см. merge-chat.js.
+   * Возвращает written=false, когда на диске лежит ровно это состояние.
    */
   async saveOne(
     chat: StoredChat | null | undefined,
     archived = false,
-    { serverIdentity = '', reuseSteps, legacyImport = false, window, clearHistory = false }: {
-      serverIdentity?: string;
-      reuseSteps?: unknown;
-      legacyImport?: boolean;
-      window?: ChatWindowBase;
-      clearHistory?: boolean;
-    } = {},
+    { serverIdentity = '' }: { serverIdentity?: string } = {},
   ): Promise<SaveResult> {
-    if (!chat?.id) return { written: false, restored: 0, dropped: 0 };
+    if (!chat?.id) {
+      return { written: false };
+    }
 
     const incoming = chat;
 
@@ -1468,264 +1271,99 @@ export class ChatHistoryStore {
 
     return this.withChatLock(incoming.id!, async () => {
       await this.ensureDir();
-      // Ищем прежний файл этого чата: он мог лежать в другом месяце (архив, ручная правка).
-      const prev = await this.readEntry(incoming.id);
-      // Чат удалён человеком — страховочная копия спящего устройства не имеет права
-      // воскресить его: телефон ставил отсутствующий на сервере чат в очередь
-      // восстановления, и стёртый разговор возвращался во все окна. Проверка нужна
-      // только при отсутствии файла: существующий чат живёт своей ревизией.
-      // Companion-записи с identity-полями не проходят здесь: их ждёт прежний
-      // identity gate с контрактным отказом chat_identity_rebind.
-      const declaresIdentity = incoming.purpose === COMPANION_PURPOSE
-        || incoming.purpose === ROUTE_CHAT_PURPOSE
-        || Object.hasOwn(incoming, 'logicalIdentity');
 
-      if (!prev && !declaresIdentity && await this.isDeletedChat(incoming.id!)) {
+      const prev = await this.readEntry(incoming.id);
+      const incomingId = String(incoming.id);
+
+      if (!prev && await this.isDeletedChat(incomingId)) {
         throw new ChatHistoryError('chat_deleted', 'Чат удалён.', { statusCode: 409 });
       }
-      /**
-       * Подготовленный снимок и запись остаются под блокировкой одного разговора.
-       * Новая запись дополнительно удерживает очередь регистраций до завершения commit.
-       */
-      const commit = async () => {
-        if (window) {
-          inflateHistoryWindow(prev?.chat || null, incoming, window);
-        }
-        if (clearHistory && (!prev || incoming.revision !== prev.chat.revision
-          || incoming.messages?.length !== 0)) {
-          throw new ChatHistoryError('chat_window_changed', 'Чат изменился. Повторите очистку.');
-        }
 
-        const source = window && prev ? {
-          ...prev.chat,
-          messages: (prev.chat.messages || []).slice(window.offset),
-        } : prev?.chat || null;
-        const suffix = reuseSteps === undefined
-          ? incoming
-          : restoreHistorySteps(incoming, source, reuseSteps);
-        const chat: StoredChat = window && !clearHistory
-          ? inflateHistoryWindow(prev?.chat || null, suffix, window)
-          : { ...suffix };
+      const chat: StoredChat = { ...incoming, archived: !!archived };
+      const choice = normalizeChatWorkdir(chat.workdir);
+      const registry = await this.registry();
 
-        delete chat.historyWindow;
-        delete chat.windowRefs;
-        delete chat.clearHistory;
+      delete chat.historyWindow;
+      delete chat.windowRefs;
+      delete chat.clearHistory;
 
-        if (Object.hasOwn(chat, 'speed') && !isChatSpeed(chat.speed)) {
-          throw new ChatHistoryError('bad_chat_speed', 'Некорректная скорость чата.', { statusCode: 400 });
-        }
+      if (Object.hasOwn(chat, 'speed') && !isChatSpeed(chat.speed)) {
+        throw new ChatHistoryError('bad_chat_speed', 'Некорректная скорость чата.', { statusCode: 400 });
+      }
+      if (Object.hasOwn(chat, 'workdir') && !choice) {
+        throw new ChatHistoryError('bad_workdir', 'Выбор папки повреждён.', { statusCode: 400 });
+      }
 
-        const registry = await this.registry();
-        const incomingRevision = Number.isSafeInteger(chat.revision) ? chat.revision : null;
-        const currentRevision = Number.isSafeInteger(prev?.chat?.revision)
-          ? Number(prev?.chat?.revision)
-          : 0;
-        // Клиент без revision — старая версия. Историю от него по-прежнему принимаем,
-        // но server-owned выбор модели уже не откатываем.
-        const stale = !!prev && incomingRevision !== currentRevision;
-        const clean = clientChat(chat);
-        const choice = normalizeChatWorkdir(chat.workdir);
+      chat.workdir = prev
+        ? (Object.hasOwn(prev.chat, 'workdir') ? prev.chat.workdir : { kind: 'grigdesk' })
+        : choice;
 
-        if (Object.hasOwn(chat, 'workdir') && !choice) {
-          throw new ChatHistoryError('bad_workdir', 'Выбор папки повреждён.', { statusCode: 400 });
-        }
-        if (prev && !stale && (
-          (Object.hasOwn(chat, 'workdir') && !sameChatWorkdir(chat.workdir, prev.chat.workdir))
-          || (Object.hasOwn(chat, 'taskId') && (chat.taskId || null) !== (prev.chat.taskId || null))
-        ) && prev.chat.purpose !== COMPANION_PURPOSE) {
-          throw new ChatHistoryError(
-            'workdir_change_required',
-            'Папка и задача меняются отдельным переходом.',
-          );
-        }
+      const previousIdentity = ownedIdentity(prev?.chat);
+      const declaresIdentity = chat.purpose === COMPANION_PURPOSE
+        || chat.purpose === ROUTE_CHAT_PURPOSE
+        || Object.hasOwn(chat, 'logicalIdentity');
+      let identity = previousIdentity;
 
-        clean.workdir = prev
-          ? (Object.hasOwn(prev.chat, 'workdir') ? prev.chat.workdir : { kind: 'grigdesk' })
-          : choice;
+      if (serverIdentity) {
+        identity = ownedIdentity(chat);
 
-        if (prev) {
-          clean.taskId = prev.chat.taskId ?? null;
-
-          if (String(chat.taskId || '') !== String(clean.taskId || '')
-            && isChatTaskTitlePlaceholder(clean.title, chat.taskId)) {
-            delete clean.title;
-          }
-        }
-
-        if (prev && !Object.hasOwn(chat, 'speed') && Object.hasOwn(prev.chat, 'speed')) {
-          clean.speed = prev.chat.speed;
-        }
-
-        const phase = prev?.chat.workdirState?.transition?.phase;
-
-        if (phase && !['done', 'failed'].includes(phase)
-          && ['modelRef', 'mode', 'modeSelection', 'effort', 'speed'].some((key) => (
-            Object.hasOwn(chat, key) && JSON.stringify(chat[key]) !== JSON.stringify(prev?.chat[key])
-          ))) {
-          throw new ChatHistoryError('chat_busy', 'Сначала дождитесь переноса разговора.');
-        }
-
-        const previousIdentity = ownedIdentity(prev?.chat);
-        let identity = previousIdentity;
-
-        if (serverIdentity) {
-          identity = ownedIdentity(chat);
-
-          if (!identity?.valid || identity.key !== serverIdentity) {
-            throw rebindError();
-          }
-        } else if (prev && previousIdentity) {
-          if (!previousIdentity.valid) {
-            throw identityConflict([prev.chat]);
-          }
-          if ((Object.hasOwn(chat, 'purpose') && chat.purpose !== prev.chat.purpose)
-            || (Object.hasOwn(chat, 'logicalIdentity') && chat.logicalIdentity !== previousIdentity.key)) {
-            throw rebindError();
-          }
-          if (Object.hasOwn(chat, 'taskId')) {
-            try {
-              if (normalizeCompanionTaskId(chat.taskId) !== previousIdentity.taskId) {
-                throw rebindError();
-              }
-            } catch {
-              throw rebindError();
-            }
-          }
-        } else if (declaresIdentity) {
+        if (!identity?.valid || identity.key !== serverIdentity) {
           throw rebindError();
         }
-        if (identity && choice?.kind !== 'grigdesk') {
-          throw new ChatHistoryError('workdir_change_required', 'Рабочая папка принадлежит назначению чата.');
+      } else if (prev && previousIdentity) {
+        if (!previousIdentity.valid) {
+          throw identityConflict([prev.chat]);
         }
-        if (identity) {
-          clean.purpose = serverIdentity ? chat.purpose : prev?.chat.purpose;
-          clean.taskId = identity.taskId;
-          clean.logicalIdentity = identity.key;
+        if ((Object.hasOwn(chat, 'purpose') && chat.purpose !== prev.chat.purpose)
+          || (Object.hasOwn(chat, 'logicalIdentity') && chat.logicalIdentity !== previousIdentity.key)) {
+          throw rebindError();
         }
-        const surface = CHAT_SURFACES.has(String(prev?.chat?.surface))
-          ? String(prev?.chat?.surface)
-          : this.defaultSurface;
-        let prepared: StoredChat;
-        if (stale) {
-          prepared = {
-            ...clean,
-            model: prev?.chat.model,
-            modelRef: prev?.chat.modelRef,
-            modelRefState: prev?.chat.modelRefState,
-          };
-        } else {
-          prepared = migrateChatModelRecord(clean, registry, { surface }).chat;
-        }
-        const { chat: merged, restored, dropped } = mergeChat(
-          prev?.chat || null,
-          prepared,
-          { allowClear: !stale },
-        );
-        const c: StoredChat = {
-          ...merged,
-          schema: CHAT_SCHEMA,
-          surface,
-          sessionBindingState: legacySessionState(prev?.chat || merged),
-          archived: !!archived,
-          // Закрепление меняется отдельным PATCH и переживает даже запись старого окна.
-          ...(prev?.chat.pinned === true ? { pinned: true } : {}),
+      } else if (declaresIdentity) {
+        throw rebindError();
+      }
+      if (identity && choice?.kind !== 'grigdesk') {
+        throw new ChatHistoryError('workdir_change_required', 'Рабочая папка принадлежит назначению чата.');
+      }
+      if (identity) {
+        chat.purpose = serverIdentity ? chat.purpose : prev?.chat.purpose;
+        chat.taskId = identity.taskId;
+        chat.logicalIdentity = identity.key;
+      }
+
+      const surface = CHAT_SURFACES.has(String(prev?.chat?.surface))
+        ? String(prev?.chat?.surface)
+        : this.defaultSurface;
+      const prepared = migrateChatModelRecord(chat, registry, { surface }).chat as StoredChat;
+      const currentRevision = Number.isSafeInteger(prev?.chat?.revision)
+        ? Number(prev?.chat?.revision)
+        : 0;
+      const c: StoredChat = {
+        ...prepared,
+        schema: CHAT_SCHEMA,
+        surface,
+        sessionBindingState: legacySessionState(prev?.chat || prepared),
+        archived: !!archived,
+        revision: currentRevision,
       };
 
-      // Маркеры исполнения принадлежат серверу даже у свежего клиентского PUT.
-      // Подтверждённая очистка меняет поколение, чтобы ledger не вернул старые реплики.
-      for (const key of ['executionRunId', 'mobileHistoryAppliedAt', 'mobileHistoryEpoch']) {
-        if (prev?.chat[key] !== undefined) {
-          c[key] = prev.chat[key];
-        }
+      // Маркеры исполнения принадлежат серверу и не сбрасываются служебной перезаписью.
+      if (prev?.chat.executionRunId !== undefined) {
+        c.executionRunId = prev.chat.executionRunId;
       }
 
-      const cleared = !stale && !!prev?.chat.messages?.length
-        && Array.isArray(chat.messages) && chat.messages.length === 0;
-
-      if (cleared) {
-        c.mobileHistoryEpoch = Number(prev?.chat.mobileHistoryEpoch || 0) + 1;
-        c.executionRunId = null;
-        c.mobileHistoryAppliedAt = 0;
-      }
-
-      const protectedHistory = cleared ? { messages: [], duplicates: 0 } : protectCanonicalMessages(
-        c.messages || [],
-        [
-          ...(prev?.chat.messages || []).filter((message) => message.serverCanonical),
-          ...(await this.canonicalMessages?.(String(chat.id), c) || []),
-        ],
-        window?.offset,
-      );
-
-      c.messages = protectedHistory.messages;
-
-      // Идентификаторы старых реплик принадлежат серверу, включая неканоническую историю веба.
-      // Кратность одинаковых legacy-реплик сохраняется: один прежний id не назначается двум сообщениям.
-      const mobileIds = new Map<string, string[]>();
-
-      for (const message of prev?.chat.messages || []) {
-        if (typeof message.mobileId !== 'string') {
-          continue;
-        }
-
-        const key = messageKey(message);
-        const ids = mobileIds.get(key) || [];
-
-        ids.push(message.mobileId);
-        mobileIds.set(key, ids);
-      }
-
-      for (const message of c.messages || []) {
-        const id = mobileIds.get(messageKey(message))?.shift();
-
-        if (id) {
-          message.mobileId = id;
-        }
-      }
-
-      if (stale && prev?.chat) {
-        c.model = prev.chat.model;
-        c.modelRef = prev.chat.modelRef;
-        c.modelRefState = prev.chat.modelRefState;
-        c.effort = prev.chat.effort;
-
-        if (Object.hasOwn(prev.chat, 'speed')) {
-          c.speed = prev.chat.speed;
-        } else {
-          delete c.speed;
-        }
-
-        c.mode = prev.chat.mode;
-        c.modeSelection = prev.chat.modeSelection;
-        c.unread = prev.chat.unread;
-      }
-      if (prev?.chat.workdirState) {
-        c.workdirState = prev.chat.workdirState;
-
-        for (const key of WORKDIR_MEMORY_KEYS) {
-          c[key] = prev.chat[key] ?? null;
-        }
-      }
       c.createdAt = c.createdAt || c.updatedAt || Date.now();
       const target = this.fileOf(c);
-      // Нет семантического изменения — revision не накручиваем из-за повторного PUT.
-      const currentShape = prev ? { ...c, revision: currentRevision } : null;
-      const serialized = await serializeHistoryChat(currentShape || c);
+      const serialized = await serializeHistoryChat(c);
 
-      if (prev && prev.path === target && serialized.json === prev.json) {
+      if (prev && prev.path === target && serialized.withRevision(currentRevision) === prev.json) {
         return {
           written: false,
-          restored,
-          dropped: dropped + protectedHistory.duplicates,
-          stale,
           chat: prev.chat,
-          stepReuseAck: historyStepReuseAck(chat, prev.chat)
         };
       }
-      c.revision = currentRevision + 1;
 
-      const json = serialized.withRevision(c.revision);
-      await this.writeAtomic(target, json);
+      c.revision = currentRevision + 1;
+      await this.writeAtomic(target, serialized.withRevision(c.revision));
 
       if (prev && prev.path !== target) {
         await fs.rm(prev.path, { force: true });
@@ -1734,27 +1372,8 @@ export class ChatHistoryStore {
 
       return {
         written: true,
-        restored,
-        dropped: dropped + protectedHistory.duplicates,
-        stale,
         chat: c,
-        stepReuseAck: historyStepReuseAck(chat, c)
       };
-      };
-
-      if (prev || legacyImport) {
-        return commit();
-      }
-
-      return this.guardNewChat(async () => {
-        const choice = normalizeChatWorkdir(incoming.workdir);
-
-        if (choice?.kind === 'project' && this.isProjectDeleted(choice.projectId)) {
-          throw new ChatHistoryError('workdir_unknown_project', 'Регистрация проекта удалена.');
-        }
-
-        return commit();
-      }, incoming);
     });
   }
 
@@ -1802,45 +1421,6 @@ export class ChatHistoryStore {
   }
 
   /**
-   * Барьер истории перед следующим ходом: короткий lock, свежая копия и одна
-   * атомарная запись. При ошибке вызывающий не запускает executor.
-   */
-  async syncMessages(
-    id: string,
-    project: (messages: ChatRecord['messages'], chat: StoredChat) => Promise<ChatRecord['messages']>,
-  ): Promise<StoredChat> {
-    await this.ensureMigrated();
-
-    return this.withChatLock(id, async () => {
-      const entry = await this.readEntry(id);
-
-      if (!entry) {
-        throw new ChatHistoryError('unknown_chat', 'Чат не найден.', { statusCode: 404 });
-      }
-
-      const messages = await project(entry.chat.messages, entry.chat);
-      const { messages: protectedMessages } = protectCanonicalMessages(
-        messages || [],
-        await this.canonicalMessages?.(id, entry.chat) || [],
-      );
-
-      if (stableJson(protectedMessages) === stableJson(entry.chat.messages)) {
-        return entry.chat;
-      }
-
-      const next = {
-        ...entry.chat,
-        messages: protectedMessages,
-        revision: Number(entry.chat.revision || 0) + 1,
-      };
-
-      await this.writeAtomic(entry.path, stableJson(next));
-
-      return next;
-    });
-  }
-
-  /**
    * Очередь записи на чат: сохранения одного чата выполняются по очереди, разных —
    * параллельно. Ошибка одного сохранения не рвёт цепочку следующим.
    */
@@ -1852,6 +1432,14 @@ export class ChatHistoryStore {
     this.locks.set(id, done);
     done.then(() => { if (this.locks.get(id) === done) this.locks.delete(id); });
     return next;
+  }
+
+  /**
+   * Создание нового чата проходит ту же очередь регистраций проекта, что saveOne.
+   * Нужна внешним авторам (writer), которые пишут ленту мимо старого пути.
+   */
+  async withNewChatGuard<T>(commit: () => Promise<T>, record?: StoredChat): Promise<T> {
+    return this.guardNewChat(commit, record);
   }
 
   /** Та же очередь, но до появления физического chat id — по logical identity. */
@@ -2023,7 +1611,7 @@ export class ChatHistoryStore {
   }
 
   /** Жив ли чат только в страховочных копиях клиентов: удалён и ещё не забыт. */
-  private async isDeletedChat(id: string): Promise<boolean> {
+  async isDeletedChat(id: string): Promise<boolean> {
     await this.loadTombstones();
     return this.tombstones.has(id);
   }
@@ -2172,7 +1760,6 @@ export class ChatHistoryStore {
    */
   async read(): Promise<Record<string, unknown>> {
     await this.ensureMigrated();
-    await this.importLegacy();
 
     const map = await this.scan();
     const meta = await this.readMetaRaw();

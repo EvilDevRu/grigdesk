@@ -219,6 +219,7 @@ export interface ChatMessage extends Record<string, unknown> {
     seed?: string;
     slashCommand?: string;
     requestTitle?: boolean;
+    provisionalTitle?: string;
     workspaceKey?: string;
     workdir?: ChatWorkdir | null;
     taskId?: string | number | null;
@@ -255,8 +256,6 @@ export interface WorkdirProposal {
 
 export interface ChatRecord extends Record<string, unknown>, ChatContextUsage {
   historyWindow?: ChatHistoryWindow;
-  windowRefs?: unknown;
-  clearHistory?: boolean;
   id?: string;
   messages?: ChatMessage[];
   archived?: boolean;
@@ -359,7 +358,6 @@ export interface ChatStoreData extends ChatMeta {
   compactWindow?: number;
   turnProtocol?: number;
   workdirProtocol?: number;
-  historyStepReuseProtocol?: number;
   speech?: unknown;
 }
 
@@ -439,7 +437,7 @@ export interface ChatEnvelope extends ChatStoreData, ChatResult {
   textDelivered?: boolean;
 }
 
-export type ChatLoadError = 'network' | 'timeout' | 'server' | 'access';
+export type ChatLoadError = 'network' | 'timeout' | 'server' | 'access' | 'incompatible';
 
 export interface ChatState {
   pagingEnabled: boolean;
@@ -485,16 +483,10 @@ export interface ChatState {
   revealRequest: string;
   pending: Record<string, ChatRequest>;
   saveError: string | null;
-  snapshotRecovery: Record<string, {
-    state: 'restoring' | 'error';
-    error: string;
-    retryAt: number;
-  }>;
   compactWindow: number;
   speech: SpeechSnapshot;
   turnProtocol: number;
   workdirProtocol: number;
-  historyStepReuseProtocol: number;
   deliveries: Record<string, {
     chatId: string;
     state: string;
@@ -695,7 +687,7 @@ function isChatEnvelope(value: unknown): value is ChatEnvelope {
     || !optionalFields(value, ['activeId', 'defModel', 'defEffort', 'defMode', 'reply', 'title',
       'sessionId', 'state', 'surface', 'pendingSeed'], 'string')
     || !optionalFields(value, ['compactWindow', 'turnProtocol', 'workdirProtocol',
-      'historyStepReuseProtocol', 'protocol', 'revision', 'schema', 'projectFiltersProtocol'], 'number')
+      'protocol', 'revision', 'schema', 'projectFiltersProtocol'], 'number')
     || (value.sessions != null && (!Array.isArray(value.sessions)
       || !value.sessions.every(isChatSession)))
     || (value.archived != null && (!Array.isArray(value.archived)
@@ -775,11 +767,12 @@ export interface ChatEvent extends ChatRunEvent, Omit<ChatRequest, 'chatKey'> {
  * События дефолтов сохраняют отсутствие own-полей и не стирают соседний выбор окна.
  */
 export function decodeChatEvent(name: string, value: unknown): ChatEvent | null {
-  const raw = value == null && name === 'chat-orphan' ? {} : value;
-
-  if (!isRecord(raw)) {
+  if (!isRecord(value)) {
     return null;
   }
+
+  const raw = value;
+
   if ((name === 'chat-permission' || name === 'chat-question') && !isChatRequest(raw)) {
     return null;
   }
@@ -902,6 +895,7 @@ export function decodeChatPage(value: unknown) {
 
   return {
     ...result,
+    serverHistoryProtocol: value.serverHistoryProtocol,
     page: value.page as { nextCursor: string | null; hasMore: boolean },
     summary: value.summary as unknown as ChatCatalogSummary,
     filtersProtocol: value.filtersProtocol === 1 ? 1 : 0,
@@ -929,32 +923,4 @@ export function decodeChatWindow(value: unknown, count: number): ChatHistoryWind
   }
 
   return value as unknown as ChatHistoryWindow;
-}
-
-/**
- * Сервер возвращает полные pending только для явно загруженных клиентом лент.
- * Неверный ответ не даёт подтверждать pending или считать шапку полной.
- */
-export function decodeChatReconcile(value: unknown) {
-  if (!isRecord(value) || !Array.isArray(value.pending) || !value.pending.every(isChatResult)
-    || !Array.isArray(value.heads) || !Array.isArray(value.gone)
-    || !value.gone.every((id) => typeof id === 'string') || !Array.isArray(value.deliveries)
-    || !value.deliveries.every((item) => isRecord(item) && typeof item.chatId === 'string'
-      && typeof item.turnId === 'string' && ['unknown', 'accepting'].includes(String(item.state))
-      && typeof item.sentAt === 'number')) {
-    throw new Error(t('core.coreNekorrektnyyOtvetSverkiChatov'));
-  }
-
-  return {
-    summary: value.summary,
-    pending: value.pending as ChatResult[],
-    heads: value.heads.map(decodeChatHead),
-    gone: value.gone as string[],
-    deliveries: value.deliveries as Array<{
-      chatId: string;
-      turnId: string;
-      state: string;
-      sentAt: number;
-    }>,
-  };
 }

@@ -548,23 +548,31 @@ test('NET-chat-waiting', async () => {
   chat.$dispose();
 });
 
-test('NET-chat-pending', async () => {
+test('NET-chat-sync: перечитывание не дергает reconcile и не пишет ленту', async () => {
   const chat = await chatStoreFixture({ sessions: [{ id: 'chat', messages: [] }] });
   const calls: string[] = [];
 
-  apiHarness.post = async (url: string) => {
-    calls.push(`POST ${url}`);
-
-    return { pending: 'bad' };
-  };
-  apiHarness.del = async (url: string) => {
-    calls.push(`DELETE ${url}`);
+  apiHarness.get = async (url: string) => {
+    calls.push(`GET ${url}`);
 
     return {};
   };
-  await chat._collectPending();
+  apiHarness.post = async (url: string) => {
+    calls.push(`POST ${url}`);
+
+    return {};
+  };
+  apiHarness.put = async (url: string) => {
+    calls.push(`PUT ${url}`);
+
+    return {};
+  };
+  await chat._pullChat('chat', false);
+  await chat._reconcileDeliveries();
+  assert.equal(calls.some((call) => call.includes('/api/chat/store/reconcile')), false,
+    'reconcile-сверка удалена вместе с pending');
+  assert.equal(calls.some((call) => call.startsWith('PUT ')), false, 'PUT ленты нет');
   assert.deepEqual(chat.sessions[0].messages, []);
-  assert.deepEqual(calls, ['POST /api/chat/store/reconcile']);
   chat.$dispose();
 });
 

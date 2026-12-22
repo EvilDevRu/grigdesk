@@ -1,6 +1,7 @@
 // Проверяет серверный контракт companion-чата: server-owned identity привязана к маршруту
 // хода, а сам ход идёт обычным путём в выбранном человеком режиме.
 import assert from 'node:assert/strict';
+import { seedChatFile } from './helpers/chat-turns.js';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -68,6 +69,8 @@ async function apiFixture(t, {
     ...routeConfig,
     ...(ticket ? { ticketsDir } : {}),
   };
+
+  app.chatConfig = config;
 
   await app.register(chatModule, {
     config,
@@ -186,18 +189,12 @@ async function saveCompanion(app, { taskId = null, provider = 'claude', profile 
   assert.equal(ensured.statusCode, 200, ensured.body);
   const chat = ensured.json().chat;
   const model = `${provider}-test`;
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const saved = await seedChatFile(app, {
         ...chat,
         model,
         modelRef: { provider, model },
         updatedAt: Number(chat.updatedAt || 0) + 1,
-      },
-    },
-  });
+      });
   assert.equal(saved.statusCode, 200, saved.body);
   const found = await app.inject({ method: 'GET', url: `/api/chat/store/chat/${chat.id}` });
   assert.equal(found.statusCode, 200, found.body);
@@ -377,7 +374,7 @@ test('Чат маршрутов принадлежит одному профил
   assert.equal(same.id, routeChat.id);
   assert.equal(same.logicalIdentity, 'route-editor:sample');
 
-  for (const url of ['/api/chat/store', '/api/chat/store/list', '/api/chat/store/list?page=1',
+  for (const url of ['/api/chat/store/list', '/api/chat/store/list?page=1',
     '/api/chat/store/search?q=sample']) {
     const listing = await app.inject({ method: 'GET', url });
 

@@ -127,8 +127,20 @@ async function fixture(t, script, prefs = {}) {
   return { ...controlled, ...app };
 }
 
+/**
+ * pending-каталога нет: итоги хода — финальные записи ленты сервера.
+ * Возвращаем объект в форме прежнего ответа, чтобы проверки не менялись.
+ */
 function pendingOf(app, chatKey) {
-  return app.inject({ method: 'GET', url: `/api/chat/pending?chatKey=${chatKey}` });
+  return app.inject({ method: 'GET', url: `/api/chat/store/chat/${chatKey}` }).then((response) => {
+    const chat = response.json()?.chat;
+    const pending = (chat?.messages || [])
+      .filter((message) => message.role !== 'user' && message.turnId)
+      .reverse()
+      .map((message) => ({ ...message, reply: message.text }));
+
+    return { json: () => ({ pending }) };
+  });
 }
 
 test('сбой после работы: просьба продолжить, один ход и один итог', async (t) => {

@@ -9,6 +9,7 @@ import chatModule from '../../server/src/modules/chat/index.ts';
 import providersModule from '../../server/src/modules/providers/index.ts';
 import authPlugin, { SESSION_COOKIE } from '../../server/src/plugins/auth.ts';
 import { PrefsStore } from '../../server/src/lib/prefsStore.ts';
+import { seedChatFile } from './helpers/chat-turns.js';
 import { createGlmFakeRuntime } from '../helpers/glmFakeRuntime.mts';
 
 const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -44,6 +45,8 @@ async function fixture(t, scenario = TEXT, { isolatedWorkdir = false } = {}) {
     port: 18145,
   };
 
+  app.chatConfig = config;
+
   app.decorate('sse', { broadcast: (event, data) => events.push({ event, data }) });
   await app.register(authPlugin, {
     authStore: {
@@ -69,19 +72,11 @@ async function fixture(t, scenario = TEXT, { isolatedWorkdir = false } = {}) {
   t.after(() => app.close());
 
   const headers = { cookie: `${SESSION_COOKIE}=${SESSION}` };
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    headers,
-    payload: {
-      chat: {
-        id: 'glm-chat',
-        modelRef: { provider: 'glm', model: MODEL },
-        ...(isolatedWorkdir ? { workdir: { kind: 'path', path: runtime.root } } : {}),
-        messages: [],
-        revision: 0,
-      },
-    },
+  const saved = await seedChatFile(app, {
+    id: 'glm-chat',
+    modelRef: { provider: 'glm', model: MODEL },
+    ...(isolatedWorkdir ? { workdir: { kind: 'path', path: runtime.root } } : {}),
+    messages: [],
   });
 
   assert.equal(saved.statusCode, 200, saved.body);
@@ -178,11 +173,16 @@ async function deliver(f, turnId) {
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 
-  const pending = (await f.app.inject({ url: '/api/chat/pending', headers: f.headers })).json().pending;
+  // pending-каталога нет: итог принятого хода — финальная запись ленты сервера.
+  const chat = (await f.app.inject({
+    url: '/api/chat/store/chat/glm-chat', headers: f.headers,
+  })).json()?.chat;
 
   return {
     accepted,
-    records: pending.filter((item) => item.turnId === turnId),
+    records: (chat?.messages || [])
+      .filter((item) => item.turnId === turnId && item.role !== 'user')
+      .map((item) => ({ ...item, reply: item.text })),
   };
 }
 

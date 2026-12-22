@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { seedChatFile } from './helpers/chat-turns.js';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -37,6 +38,8 @@ async function apiFixture(t, { executor, ticket = null } = {}) {
     port: 18140,
   };
 
+  app.chatConfig = config;
+
   await app.register(chatModule, {
     config,
     factoryState: { async readEnv() { return { WORKSPACE_MODE: 'isolated' }; } },
@@ -55,11 +58,7 @@ async function apiFixture(t, { executor, ticket = null } = {}) {
 }
 
 async function saveClaudeChat(app, id, taskId = null) {
-  const response = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const response = await seedChatFile(app, {
         id,
         taskId,
         modelRef: { provider: 'claude', model: 'claude-test' },
@@ -67,9 +66,7 @@ async function saveClaudeChat(app, id, taskId = null) {
         createdAt: Date.UTC(2026, 7, 1),
         updatedAt: Date.UTC(2026, 7, 1),
         revision: 0,
-      },
-    },
-  });
+      });
   assert.equal(response.statusCode, 200);
 }
 

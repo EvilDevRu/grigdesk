@@ -72,7 +72,7 @@ test('в обычных ходах похожий текст не считает
   assert.equal(result.title, undefined);
 });
 
-test('маркер названия очищается из SSE и журнала блока до переноса финала', async (t) => {
+test('маркер названия очищается из SSE и ленты блока до переноса финала', async (t) => {
   const { executor, waitForRuns } = controlledExecutor();
   const { app, events } = await chatAppFixture(t, { executor });
   const chatKey = 'chat-title-fixture';
@@ -98,10 +98,10 @@ test('маркер названия очищается из SSE и журнал�
     complete: true,
   });
 
-  const published = events.find((event) => event.event === 'chat-assistant-message');
+  const published = events.find((event) => event.event === 'assistant-block');
 
-  assert.equal(published.data.block.text, 'Документы проверены.');
-  assert.equal(published.data.block.complete, true);
+  assert.equal(published.data.text, 'Документы проверены.');
+  assert.equal(published.data.complete, true);
 
   const page = await app.inject({
     method: 'GET',
@@ -113,13 +113,58 @@ test('маркер названия очищается из SSE и журнал�
 
   run.release(reply, { assistantMessageId });
 
+  // Финал — запись ленты: сервер сам дописал итог и слил его с показанным блоком.
   const final = await waitFor(async () => {
-    const response = await app.inject({ method: 'GET', url: '/api/chat/pending' });
+    const response = await app.inject({ method: 'GET', url: `/api/chat/store/chat/${chatKey}` });
+    const messages = response.json()?.chat?.messages || [];
 
-    return response.json().pending.find((item) => item.turnId === 'turn-title-fixture');
-  }, { what: 'финал с очищенным названием' });
+    return messages.find((item) => item.turnId === 'turn-title-fixture'
+      && item.role === 'assistant');
+  }, { what: 'финал с очищенным названием в ленте' });
 
-  assert.equal(final.reply, 'Документы проверены.');
-  assert.equal(final.title, 'Проверка Трёх Документов');
-  assert.equal(final.finalAssistantMessageId, assistantMessageId);
+  assert.equal(final.text, 'Документы проверены.');
+  assert.equal(final.assistantMessageId, assistantMessageId);
+
+  const head = await app.inject({ method: 'GET', url: `/api/chat/store/head/${chatKey}` });
+
+  assert.equal(head.json().head.title, 'Проверка Трёх Документов');
 });
+
+for (const rename of [false, true]) {
+  test(`автоназвание заменяет только временное имя, переименование=${rename}`, async (t) => {
+    const { executor, waitForRuns } = controlledExecutor();
+    const { app, events } = await chatAppFixture(t, { executor });
+    const chatKey = 'chat-title-rename';
+    const url = '/api/chat/store/chat/' + chatKey;
+
+    await saveChat(app, chatKey, { title: 'Документы' });
+
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/chat',
+      payload: turnBody(chatKey, 'turn-title-rename', 'Документы', {
+        requestTitle: true,
+        provisionalTitle: 'Документы',
+      }),
+    });
+
+    assert.equal(response.statusCode, 202);
+
+    const [run] = await waitForRuns(1);
+
+    if (rename) {
+      const saved = await app.inject({
+        method: 'PATCH',
+        url,
+        payload: { patch: { title: 'Моё название' } },
+      });
+
+      assert.equal(saved.statusCode, 200);
+    }
+
+    run.release('Готово.\n[[GRIGDESK_CHAT_TITLE|Проверка Трёх Документов]]');
+    await waitFor(() => events.some(({ event }) => event === 'chat-done'));
+    assert.equal((await app.inject(url)).json().chat.title,
+      rename ? 'Моё название' : 'Проверка Трёх Документов');
+  });
+}

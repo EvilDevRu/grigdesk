@@ -149,11 +149,17 @@ test('CHAT-PIN: закрепление меняет первую порцию и
   const search = await jsonRequest(app, 'GET', firstPage + '&q=' + encodeURIComponent('Ответ'));
   assert.equal(search.sessions[0].id, 'older');
 
-  const saved = await jsonRequest(app, 'PUT', '/api/chat/store/chat', {
-    chat: { ...older, draft: 'Черновик старого окна', pinned: false },
-    archived: false,
+  const stale = await app.inject({
+    method: 'PUT',
+    url: '/api/chat/store/chat',
+    payload: { chat: { ...older, draft: 'Черновик старого окна', pinned: false } },
   });
-  assert.equal(saved.pinned, true);
+
+  assert.equal(stale.statusCode, 404);
+
+  const saved = await jsonRequest(app, 'PATCH', path, { patch: { draft: 'Новый черновик' } });
+
+  assert.equal(saved.head.pinned, true);
 
   const restarted = new ChatHistoryStore({ chatsDir: fixture.config.chatsDir });
   assert.equal((await restarted.webHead(older.id)).pinned, true);

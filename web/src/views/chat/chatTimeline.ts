@@ -1,3 +1,4 @@
+import { isIntermediateReply } from '../../../../shared/chat/chatListProjection.ts';
 import { mergeTurnJournalCopies, turnJournalMessageKey }
   from '../../../../shared/chat/chatMessageIdentity.ts';
 import type { ChatMessage } from '../../shared/chatContracts.ts';
@@ -68,13 +69,8 @@ interface CachedTurn {
 const MESSAGE_DEPENDENCIES = [
   'role', 'kind', 'runId', 'turnId', 'parentTurnId', 'messageId', 'assistantMessageId',
   'finalAssistantMessageId', 'sequence', 'startedAt', 'text', 'complete', 'abandoned', 'revision',
-  'model', 'actualModel', 'effort',
+  'model', 'actualModel', 'effort', 'serverCanonical',
 ] as const;
-
-function isIntermediate(message: TimelineMessage): boolean {
-  return message.kind === 'assistant-block'
-    && !message.finalAssistantMessageId && !Array.isArray(message.steps);
-}
 
 /**
  * Ключ сообщения не меняется при дописывании блока и переносе из SSE в историю.
@@ -90,8 +86,8 @@ function messageRow(message: TimelineMessage, index: number, offset = 0): ChatTi
     message,
     index,
     steps: message.steps || [],
-    heading: message.role === 'assistant' && !isIntermediate(message),
-    compact: isIntermediate(message),
+    heading: message.role === 'assistant' && !isIntermediateReply(message),
+    compact: isIntermediateReply(message),
     live: false,
     current: false,
     thinking: false,

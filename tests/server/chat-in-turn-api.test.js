@@ -9,6 +9,7 @@ import { Readable } from 'node:stream';
 import test from 'node:test';
 
 import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
+import { decodeInTurnPage } from '../../web/src/shared/chatContracts.ts';
 import {
   chatAppFixture,
   saveChat,
@@ -271,7 +272,7 @@ test('GET не отдаёт чужие записи и объявляет про
   await saveChat(app, 'chat-fixture');
   await saveChat(app, 'chat-other');
 
-  const store = await app.inject({ method: 'GET', url: '/api/chat/store' });
+  const store = await app.inject({ method: 'GET', url: '/api/chat/store/list?page=1&archived=0' });
 
   assert.equal(store.json().inTurnProtocol, 1);
 
@@ -390,7 +391,67 @@ async function readyRun(app, chatKey) {
   }, { what: 'готовый канал запуска' });
 }
 
-test('картинка уточнения доходит до порта путём из каталога вложений и видна в receipt', async (t) => {
+test('курсор уточнения находит те же блоки до финала, после финала и после перезапуска', async (t) => {
+  const { executor, runs } = inTurnExecutor();
+  const { app, root, events } = await chatAppFixture(t, { executor });
+  const chatKey = 'cursor-chat';
+  const turnId = 'turn-cursor-page';
+
+  await startTurn(app, chatKey, turnId);
+
+  const { runId } = await readyRun(app, chatKey);
+  const receipt = await app.inject({
+    method: 'POST',
+    url: '/api/chat/in-turn',
+    payload: {
+      chatKey,
+      targetRunId: runId,
+      messageId: 'cursor-message',
+      text: 'Следующий вопрос'
+    },
+  });
+
+  assert.equal(receipt.statusCode, 202, receipt.body);
+
+  for (const assistantMessageId of ['cursor-first', 'cursor-second']) {
+    await runs[0].options.onAssistantMessage({
+      assistantMessageId,
+      sourceRevision: 1,
+      text: 'Блок',
+      complete: true
+    });
+  }
+
+  const url = `/api/chat/in-turn?chatKey=${chatKey}&runId=${runId}&limit=1`;
+  const afterReceipt = `${url}&afterSequence=${receipt.json().sequence}`;
+  const before = decodeInTurnPage((await app.inject(afterReceipt)).json());
+
+  assert.equal(before.entries[0].assistantMessageId, 'cursor-first');
+  assert.equal(before.entries[0].sequence, receipt.json().sequence + 1);
+  assert.equal(before.nextAfterSequence, before.entries[0].sequence);
+
+  runs[0].hold.resolve();
+  await waitFor(() => events.some(({ event, data }) => event === 'chat-done' && data.turnId === turnId));
+
+  const after = decodeInTurnPage((await app.inject(afterReceipt)).json());
+
+  assert.deepEqual(after.entries, before.entries);
+  assert.equal(after.nextAfterSequence, before.nextAfterSequence);
+  await app.close();
+
+  const { app: restarted } = await chatAppFixture(t, { executor, root });
+  const first = decodeInTurnPage((await restarted.inject(afterReceipt)).json());
+  const next = await restarted.inject(`${url}&afterSequence=${first.nextAfterSequence}`
+    + `&throughSequence=${first.throughSequence}`);
+  const second = decodeInTurnPage(next.json());
+
+  assert.deepEqual(first.entries, before.entries);
+  assert.equal(second.entries[0].assistantMessageId, 'cursor-second');
+  assert.equal(second.entries[0].sequence, first.nextAfterSequence + 1);
+  assert.equal(second.nextAfterSequence, null);
+});
+
+test('картинка уточнения доходит до порта и возвращается при чтении окна', async (t) => {
   const { executor, delivered } = inTurnExecutor({ images: true });
   const { app, config } = await chatAppFixture(t, { executor });
   const attachDir = path.join(config.chatsDir, 'attachments');
@@ -417,6 +478,12 @@ test('картинка уточнения доходит до порта пут�
     url: `/api/chat/attachment/${shot.file}`,
     mime: 'image/png',
   }]);
+
+  const reading = await app.inject('/api/chat/store/chat/chat-fixture?window=1');
+  const stored = reading.json().chat.messages.find(({ messageId }) => messageId === payload.messageId);
+
+  assert.deepEqual(stored.attachments, accepted.json().attachments);
+  assert.equal((await app.inject(stored.attachments[0].url)).body, 'png-bytes');
 
   const sent = await waitFor(() => delivered.find((item) => item.messageId === 'message-fixture-0001'), {
     what: 'передачу картинки в порт',

@@ -2916,13 +2916,19 @@ async function runCommand(command: string | ChatCommand) {
     // Тот же путь, что у кольца: подтверждение обязательно — сжатие тратит ход агента.
     onCtxClick({ altKey: false });
   } else if (c.cmd === '/clear') {
-    if (pending.value.length) {
-      chat.setDraftAttachments(props.sid, []);
+    const id = props.sid;
+
+    if (!await chat.clearChat(id)) {
+      if (props.sid === id) {
+        inputErr.value = sess.value?.error || t('core.chatHistoryRefreshFailed');
+      }
+
+      return;
     }
 
-    chat.clearChat(props.sid);
-    // Историю только что вычистили — плашка о сбросе осталась бы единственной записью.
-    chat.resetContext(props.sid, { note: false });
+    if (props.sid === id && pending.value.length) {
+      chat.setDraftAttachments(id, []);
+    }
   } else if (c.cmd === '/reset') {
     chat.resetContext(props.sid);
   } else if (c.cmd === '/new') {

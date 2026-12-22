@@ -1,0 +1,565 @@
+// Crash-recovery серверного автора истории (контракт §10, §12): имитация падения
+// процесса — на диске остаются журнал хода и лента без итога. Новый процесс при старте
+// доводит незаконченные ходы до честной ошибки (running — с interruptedBy), не
+// перезапускает их, а повтор приёма тем же turnId остаётся duplicate. Настоящий финал,
+// уже легший в ленту, ошибка-заглушка не понижает.
+import assert from 'node:assert/strict';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+import {
+  chatAppFixture, controlledExecutor, TEST_MODEL_REF, turnBody, waitFor,
+} from './helpers/chat-turns.js';
+
+const CHAT_ID = 'crash-chat-1';
+
+/**
+ * Пишем ленту до старта модуля. Поля очистки задаются отдельно, чтобы проверить
+ * защиту от повторного импорта сообщений из предыдущего поколения.
+ */
+async function seedTape(config, id, messages, extra = {}) {
+  const month = new Date(Date.UTC(2026, 8, 1)).toISOString().slice(0, 7);
+  const file = path.join(config.chatsDir, month, `${id}.json`);
+
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, JSON.stringify({
+    id,
+    title: 'После падения',
+    modelRef: TEST_MODEL_REF,
+    model: TEST_MODEL_REF.model,
+    messages,
+    createdAt: Date.UTC(2026, 8, 1),
+    updatedAt: Date.UTC(2026, 8, 2),
+    revision: 1,
+    ...extra,
+  }));
+}
+
+/**
+ * Прямая запись файла хода в журнал. Так фикстура изображает состояние,
+ * которое оставил после себя остановленный процесс.
+ */
+async function seedLedger(config, entry) {
+  const dir = path.join(config.chatsDir, 'turns');
+
+  await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, `${entry.turnId}.json`), JSON.stringify(entry));
+}
+
+/** Читает ленту чата с диска, минуя HTTP: доказательство durability после «crash». */
+async function readTape(app, id) {
+  const month = new Date(Date.UTC(2026, 8, 1)).toISOString().slice(0, 7);
+  const file = path.join(app.chatConfig.chatsDir, month, `${id}.json`);
+
+  return JSON.parse(await fs.readFile(file, 'utf8'));
+}
+
+test('running-ход прошлого процесса получает итог-ошибку с interruptedBy', async (t) => {
+  const { executor, runs } = controlledExecutor();
+  const { app } = await chatAppFixture(t, {
+    executor,
+    beforeChat: async (_app, { config: chatConfig }) => {
+      await seedTape(chatConfig, CHAT_ID, [
+        {
+          role: 'user',
+          text: 'вопрос до падения',
+          turnId: 'turn-crash-run',
+          sentAt: Date.UTC(2026, 8, 2)
+        },
+      ]);
+      await seedLedger(chatConfig, {
+        turnId: 'turn-crash-run',
+        chatKey: CHAT_ID,
+        state: 'running',
+        acceptedAt: Date.UTC(2026, 8, 2),
+        startedAt: Date.UTC(2026, 8, 2),
+        userText: 'вопрос до падения',
+      });
+    },
+  });
+
+  await app.ready();
+
+  await waitFor(async () => {
+    const turns = (await app.inject({ method: 'GET', url: '/api/chat/turns?ids=turn-crash-run' })).json();
+
+    return turns.turns['turn-crash-run']?.state === 'done';
+  }, { what: 'startup довёл running-ход до итога' });
+
+  const tape = await readTape(app, CHAT_ID);
+  const final = tape.messages.at(-1);
+
+  assert.equal(tape.messages.length, 2, 'реплика цела, добавлен только итог');
+  assert.equal(final.role, 'error');
+  assert.equal(final.turnId, 'turn-crash-run');
+  assert.equal(final.interruptedBy, 'server_shutdown');
+  assert.match(final.text, /остановился до завершения хода/);
+
+  // Исполнитель не перезапускался: ходы прошлого процесса не продолжают сами себя.
+  assert.equal(runs.length, 0);
+});
+
+test('queued-ход без начала — ошибка «отправь ещё раз»; повтор turnId = duplicate', async (t) => {
+  const { executor, runs } = controlledExecutor();
+  const { app } = await chatAppFixture(t, {
+    executor,
+    beforeChat: async (_app, { config: chatConfig }) => {
+      await seedTape(chatConfig, CHAT_ID, []);
+      await seedLedger(chatConfig, {
+        turnId: 'turn-crash-queued',
+        chatKey: CHAT_ID,
+        state: 'queued',
+        acceptedAt: Date.UTC(2026, 8, 2),
+        userText: 'не начатый вопрос',
+      });
+    },
+  });
+
+  await app.ready();
+
+  await waitFor(async () => {
+    const turns = (await app.inject({ method: 'GET', url: '/api/chat/turns?ids=turn-crash-queued' })).json();
+
+    return turns.turns['turn-crash-queued']?.state === 'done';
+  }, { what: 'queued-ход закрыт на старте' });
+
+  const tape = await readTape(app, CHAT_ID);
+
+  assert.equal(tape.messages[0].text, 'не начатый вопрос');
+  assert.equal(tape.messages.length, 2);
+  assert.equal(tape.messages.at(-1).role, 'error');
+  assert.ok(!tape.messages.at(-1).interruptedBy, 'не начатый ход — без метки прерывания');
+
+  const repeat = await app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: turnBody(CHAT_ID, 'turn-crash-queued', 'не начатый вопрос'),
+  });
+
+  assert.equal(repeat.statusCode, 202, repeat.body);
+  assert.equal(repeat.json().duplicate, true, 'повтор прежним turnId не запускает исполнителя');
+  assert.equal(runs.length, 0);
+});
+
+test('настоящий финал в ленте startup-ошибка не понижает', async (t) => {
+  const { executor } = controlledExecutor();
+  const { app } = await chatAppFixture(t, {
+    executor,
+    beforeChat: async (_app, { config: chatConfig }) => {
+      await seedTape(chatConfig, CHAT_ID, [
+        {
+          role: 'user',
+          text: 'вопрос',
+          turnId: 'turn-crash-ok',
+          sentAt: Date.UTC(2026, 8, 2)
+        },
+        {
+          role: 'assistant',
+          text: 'полный ответ',
+          runId: 'run-crash-ok',
+          turnId: 'turn-crash-ok',
+          at: Date.UTC(2026, 8, 2),
+          serverCanonical: true,
+        },
+      ]);
+      await seedLedger(chatConfig, {
+        turnId: 'turn-crash-ok',
+        chatKey: CHAT_ID,
+        state: 'running',
+        acceptedAt: Date.UTC(2026, 8, 2),
+        startedAt: Date.UTC(2026, 8, 2),
+        runId: 'run-crash-ok',
+      });
+    },
+  });
+
+  await app.ready();
+
+  await waitFor(async () => {
+    const turns = (await app.inject({ method: 'GET', url: '/api/chat/turns?ids=turn-crash-ok' })).json();
+
+    return turns.turns['turn-crash-ok']?.state === 'done';
+  }, { what: 'журнал закрыт' });
+
+  const tape = await readTape(app, CHAT_ID);
+
+  assert.equal(tape.messages.length, 2, 'итог-ошибка не дописан');
+  assert.equal(tape.messages.at(-1).text, 'полный ответ');
+  assert.equal(tape.messages.at(-1).role, 'assistant');
+});
+
+test('тики usage переживают слив, а без слива теряются — loss логируется, не молчит', async (t) => {
+  const { executor } = controlledExecutor();
+  const { app } = await chatAppFixture(t, {
+    executor,
+    beforeChat: async (_app, { config: chatConfig }) => {
+      await seedTape(chatConfig, CHAT_ID, [
+        {
+          role: 'user',
+          text: 'ход',
+          turnId: 'turn-usage-1',
+          sentAt: Date.UTC(2026, 8, 2)
+        },
+      ]);
+      // Падающий процесс не успел слить буфер: тиков на диске просто нет —
+      // восстановление не должно выдумывать или дублировать метрики.
+      await seedLedger(chatConfig, {
+        turnId: 'turn-usage-1',
+        chatKey: CHAT_ID,
+        state: 'running',
+        acceptedAt: Date.UTC(2026, 8, 2),
+        startedAt: Date.UTC(2026, 8, 2),
+      });
+    },
+  });
+
+  await app.ready();
+
+  await waitFor(async () => {
+    const tape = await readTape(app, CHAT_ID);
+
+    return tape.messages.at(-1)?.role === 'error';
+  }, { what: 'итог-ошибка в ленте' });
+
+  const tape = await readTape(app, CHAT_ID);
+
+  assert.ok(!tape.usage, 'неслитые счётчики не превратились в выдуманные значения');
+});
+
+test('старые pending с готовыми ответами импортируются до восстановления ходов', async (t) => {
+  const { executor, runs } = controlledExecutor();
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-chat-legacy-'));
+  const at = Date.now();
+  const turnId = 'turn-legacy-1';
+  const runId = 'run-legacy-1';
+  const steps = [{
+    k: 'text',
+    text: 'Законченный шаг',
+    at,
+  }];
+  const unfinished = {
+    turnId,
+    runId,
+    chatKey: CHAT_ID,
+    state: 'running',
+    acceptedAt: at,
+  };
+  const reply = {
+    id: turnId,
+    turnId,
+    runId,
+    chatKey: CHAT_ID,
+    reply: 'Готовый ответ прежней версии',
+    steps,
+    sessionId: 'session-legacy',
+    actualModel: 'actual-legacy',
+    cost: 0.25,
+    at,
+  };
+
+  let current;
+
+  t.after(async () => {
+    await current?.close();
+    await fs.rm(root, {
+      recursive: true,
+      force: true,
+      maxRetries: 5,
+    });
+  });
+
+  const { app } = await chatAppFixture(t, {
+    root,
+    executor,
+    beforeChat: async (_app, { config }) => {
+      const doneId = 'turn-legacy-2';
+      const foreignId = 'turn-legacy-3';
+
+      await seedTape(config, CHAT_ID, [turnId, doneId, foreignId].map((id) => ({
+        role: 'user',
+        text: id === turnId ? 'Сохранённый вопрос' : 'Другой вопрос',
+        turnId: id,
+        sentAt: at,
+      })));
+      await seedLedger(config, unfinished);
+      await seedLedger(config, {
+        ...unfinished,
+        turnId: doneId,
+        runId: 'run-legacy-2',
+        state: 'done',
+        finishedAt: at,
+      });
+      await seedLedger(config, {
+        ...unfinished,
+        turnId: foreignId,
+        runId: 'run-other',
+      });
+
+      const pending = path.join(config.chatsDir, 'pending');
+
+      await fs.mkdir(pending);
+
+      for (const result of [
+        reply,
+        {
+          ...reply,
+          id: doneId,
+          turnId: doneId,
+          runId: '',
+          reply: 'Готовый ответ отмеченного хода',
+        },
+        {
+          ...reply,
+          id: foreignId,
+          turnId: foreignId,
+          reply: 'Чужой запуск',
+        },
+      ]) {
+        await fs.writeFile(path.join(pending, result.id + '.json'), JSON.stringify(result));
+      }
+    },
+  });
+
+  current = app;
+  await app.ready();
+
+  const tape = await readTape(app, CHAT_ID);
+  const [question, final] = tape.messages.filter((message) => message.turnId === turnId);
+
+  assert.equal(question.text, 'Сохранённый вопрос');
+  assert.equal(final.text, reply.reply);
+  assert.equal(final.at, at);
+  assert.equal(final.runId, runId);
+  assert.deepEqual(final.steps, steps);
+  assert.equal(final.sessionId, reply.sessionId);
+  assert.equal(final.actualModel, reply.actualModel);
+  assert.equal(final.usage.cost, reply.cost);
+  assert.equal(tape.messages.findLast((message) => message.turnId === 'turn-legacy-2').text,
+    'Готовый ответ отмеченного хода');
+  assert.equal(tape.messages.findLast((message) => message.turnId === 'turn-legacy-3').role, 'error');
+  assert.ok(!tape.messages.some((message) => message.text === 'Чужой запуск'));
+
+  await app.close();
+
+  const restarted = await chatAppFixture(t, { root, executor });
+
+  current = restarted.app;
+  await restarted.app.ready();
+
+  const after = await readTape(restarted.app, CHAT_ID);
+  const status = await restarted.app.inject(`/api/chat/turns?ids=${turnId}`);
+  const duplicate = await restarted.app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: turnBody(CHAT_ID, turnId, 'Сохранённый вопрос'),
+  });
+
+  assert.deepEqual(after.messages, tape.messages);
+  assert.equal(after.messages.filter((message) => message.turnId === turnId).length, 2);
+  assert.equal(status.json().turns[turnId].state, 'done');
+  assert.equal(status.json().turns[turnId].outcome, 'reply');
+  assert.equal(duplicate.json().duplicate, true);
+  assert.equal(runs.length, 0);
+});
+
+/**
+ * Готовый ответ, принятое уточнение и блок имеют разные журналы. Запись ответа
+ * дублируем после первого старта, как при сбое между записью и уборкой файла.
+ */
+async function seedLegacy(config, turnId, at) {
+  const runId = 'run-before-upgrade';
+  const chatKey = CHAT_ID;
+  const receipt = {
+    runId,
+    chatKey,
+    parentTurnId: turnId,
+    messageId: 'input-before-upgrade',
+    text: 'Уточнение',
+    sequence: 1,
+    revision: 1,
+    acceptedAt: at,
+    state: 'forwarded',
+  };
+  const block = {
+    runId,
+    chatKey,
+    assistantMessageId: 'progress-before-upgrade',
+    sequence: 2,
+    revision: 1,
+    text: 'Промежуточный ответ',
+    complete: true,
+    startedAt: at,
+    completedAt: at,
+  };
+  const pending = path.join(config.chatsDir, 'pending');
+  const inputs = path.join(config.chatsDir, 'in-turn', chatKey);
+  const blocks = path.join(config.chatsDir, 'in-turn-assistant', runId);
+  const response = {
+    id: turnId,
+    turnId,
+    chatKey,
+    runId,
+    reply: 'Итог',
+    sessionId: 'prior-session',
+    at,
+  };
+
+  for (const dir of [pending, inputs, blocks]) {
+    await fs.mkdir(dir, { recursive: true });
+  }
+
+  await fs.writeFile(path.join(pending, turnId + '.json'), JSON.stringify(response));
+  await fs.writeFile(path.join(inputs, receipt.messageId + '.json'), JSON.stringify(receipt));
+  await fs.writeFile(path.join(inputs, 'unknown-input.json'), JSON.stringify({
+    ...receipt,
+    messageId: 'unknown-input',
+    state: 'unknown',
+    text: 'Неподтверждённое',
+  }));
+  await fs.writeFile(path.join(blocks, block.assistantMessageId + '.json'), JSON.stringify(block));
+  await fs.writeFile(path.join(blocks, 'broken-block.json'), '{');
+  await fs.writeFile(path.join(blocks, 'foreign-block.json'), JSON.stringify({
+    ...block,
+    assistantMessageId: 'foreign-block',
+    chatKey: 'foreign-chat',
+    text: 'Чужой ответ',
+  }));
+
+  return response;
+}
+
+test('Восемь дней простоя и повтор импорта сохраняют порядок без пропусков и дублей', async (t) => {
+  const { executor, runs } = controlledExecutor();
+  const at = Date.now() - 8 * 86400000;
+  const turnId = 'turn-before-upgrade';
+  const question = {
+    role: 'user',
+    text: 'Вопрос',
+    turnId,
+    sentAt: at,
+  };
+  let result;
+
+  const { app, config, root } = await chatAppFixture(t, {
+    executor,
+    beforeChat: async (_, { config }) => {
+      await seedTape(config, CHAT_ID, [question]);
+      result = await seedLegacy(config, turnId, at);
+      await seedLedger(config, {
+        turnId,
+        chatKey: CHAT_ID,
+        runId: result.runId,
+        state: 'done',
+        acceptedAt: at,
+        finishedAt: at,
+      });
+    },
+  });
+  const pending = path.join(config.chatsDir, 'pending', turnId + '.json');
+
+  await app.ready();
+
+  const tape = await readTape(app, CHAT_ID);
+
+  assert.deepEqual(tape.messages.map((m) => m.text), ['Вопрос', 'Уточнение', 'Промежуточный ответ', 'Итог']);
+  assert.equal(tape.sessionId, 'prior-session');
+  await assert.rejects(fs.access(pending), { code: 'ENOENT' });
+  await app.close();
+  await fs.writeFile(pending, JSON.stringify(result));
+
+  const next = await chatAppFixture(t, { root, executor });
+
+  await next.app.ready();
+  assert.deepEqual((await readTape(next.app, CHAT_ID)).messages, tape.messages);
+  await assert.rejects(fs.access(pending), { code: 'ENOENT' });
+  assert.equal(runs.length, 0);
+  await next.app.close();
+});
+
+for (const state of ['missing', 'cleared', 'old-clear', 'deleted']) {
+  test('Восстановление не возвращает неоднозначную или очищенную историю / ' + state, async (t) => {
+    const { executor, runs } = controlledExecutor();
+    const turnId = 'turn-without-owner';
+    const at = Date.now();
+    const { app, config } = await chatAppFixture(t, {
+      executor,
+      beforeChat: async (_, { config }) => {
+        if (state !== 'deleted') {
+          const extra = state === 'old-clear' ? { mobileHistoryEpoch: 1 }
+            : state === 'cleared' ? { historyClearId: 'new-generation' } : {};
+
+          await seedTape(config, CHAT_ID, [], extra);
+        }
+
+        const result = await seedLegacy(config, turnId, at);
+
+        if (state !== 'missing') {
+          await seedLedger(config, {
+            turnId,
+            chatKey: CHAT_ID,
+            runId: result.runId,
+            state: 'running',
+            acceptedAt: at,
+            userText: 'Старый вопрос',
+          });
+        }
+      },
+    });
+
+    await app.ready();
+
+    if (state === 'deleted') {
+      const response = await app.inject('/api/chat/store/chat/' + CHAT_ID + '?window=1');
+
+      assert.equal(response.statusCode, 404);
+    } else {
+      assert.deepEqual((await readTape(app, CHAT_ID)).messages, []);
+    }
+    if (state === 'missing' || state === 'deleted') {
+      await fs.access(path.join(config.chatsDir, 'pending', turnId + '.json'));
+    }
+
+    assert.equal(runs.length, 0);
+  });
+}
+
+test('Версия серверной истории видна Qt до записи, устаревшие правки отклоняются', async (t) => {
+  const { executor, runs } = controlledExecutor();
+  const { app } = await chatAppFixture(t, { executor });
+  const list = await app.inject('/api/chat/store/list?page=1&archived=0&limit=1');
+  const url = '/api/chat/store/chat/' + CHAT_ID;
+  const patch = {
+    modelRef: TEST_MODEL_REF,
+    mode: 'default',
+    workdir: { kind: 'grigdesk' },
+  };
+  const write = (expectedRevision, fields) => app.inject({
+    method: 'PATCH',
+    url,
+    payload: { expectedRevision, patch: fields },
+  });
+
+  assert.equal(list.json().serverHistoryProtocol, 1);
+
+  const created = await write(0, patch);
+
+  assert.equal(created.statusCode, 200, created.body);
+
+  const page = (await app.inject(url + '?window=1')).json();
+
+  assert.equal(page.serverHistoryProtocol, 1);
+
+  const revision = page.chat.revision;
+
+  assert.ok(revision > 0);
+  assert.equal((await write(0, { title: 'Устаревший заголовок' })).statusCode, 409);
+  assert.equal((await write(revision, patch)).json().head.revision, revision);
+
+  const updated = await write(revision, { pinned: true });
+
+  assert.equal(updated.json().head.pinned, true);
+  assert.equal((await write(revision, { pinned: false })).statusCode, 409);
+  assert.equal(runs.length, 0);
+});

@@ -6,7 +6,7 @@ import test from 'node:test';
 import { createPermissionQueue } from '../../server/src/lib/chat/permissionQueue.ts';
 import { ChatProjectWorkspaces } from '../../server/src/lib/chat/projectWorkspaces.ts';
 import { createSshBroker } from '../../server/src/lib/ssh/broker.ts';
-import { chatAppFixture, TEST_MODEL_REF, waitFor } from './helpers/chat-turns.js';
+import { chatAppFixture, TEST_MODEL_REF, waitFor, seedChatFile } from './helpers/chat-turns.js';
 
 const PROJECT_WORKDIR = Object.freeze({
   kind: 'project',
@@ -159,20 +159,14 @@ async function fixture(t) {
  * Позднейшие смены проекта проходят отдельный протокол перехода с CAS.
  */
 async function saveChat(f, workdir, taskId = null) {
-  const response = await f.app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
+  const response = await seedChatFile(f.app, {
         id: 'scope-chat',
         modelRef: TEST_MODEL_REF,
         messages: [],
         taskId,
         workdir,
         createdAt: Date.now(),
-      },
-    },
-  });
+      });
 
   assert.equal(response.statusCode, 200, response.body);
 }

@@ -154,26 +154,9 @@ test('десять перекрывающихся ходов: метрики, с
   await within(tab.hello, 2000, 'hello общего потока');
 
   const chats = Array.from({ length: 10 }, (_, index) => `par-${index}`);
+
+  // Клиент ленту не пишет: десять чатов создаёт их же первые ходы (контракт §6).
   const sends = chats.map(async (chatKey, index) => {
-    const saved = await client.request('PUT', '/api/chat/store/chat', {
-      chat: {
-        id: chatKey,
-        title: `Параллельный ${index}`,
-        model: TEST_MODEL_REF.model,
-        modelRef: TEST_MODEL_REF,
-        messages: [{
-          role: 'user',
-          text: `вопрос ${index}`,
-          sentAt: Date.now(),
-        }],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-        revision: 0,
-      },
-    });
-
-    assert.equal(saved.status, 200);
-
     const body = turnBody(chatKey, `turn-par-${index}-000`, `вопрос ${index}`);
 
     return client.request('POST', '/api/chat', body);
@@ -229,18 +212,20 @@ test('десять перекрывающихся ходов: метрики, с
     run.release(`Ответ ${run.chatKey}`);
   }
 
-  const pending = await waitFor(async () => {
-    const response = await client.request('GET', '/api/chat/pending');
+  // Итоги — финальные записи лент; ждём, пока все десять чатов получат по одному.
+  const finals = await waitFor(async () => {
+    const perChat = await Promise.all(chats.map(async (chatKey) => {
+      const response = await client.request('GET', `/api/chat/store/chat/${chatKey}`);
 
-    return response.body.pending.length === 10 ? response.body.pending : null;
-  }, { what: 'десять итогов' });
+      return (response.body?.chat?.messages || [])
+        .filter((m) => m.role !== 'user' && m.kind !== 'assistant-block');
+    }));
 
-  assert.deepEqual(
-    pending.map((item) => item.chatKey).sort(),
-    [...chats].sort(),
-    'у каждого чата ровно один итог',
-  );
-  assert.equal(pending.find((item) => item.chatKey === 'par-0').stopped, true);
+    return perChat.every((list) => list.length >= 1) ? perChat : null;
+  }, { what: 'десять итогов в лентах' });
+
+  assert.equal(finals.length, 10, 'у каждого чата ровно один итог');
+  assert.equal(finals[0].filter((m) => m.stopped === true).length, 1, 'остановленный par-0 помечен');
   await waitFor(
     () => tab.events.filter((entry) => entry.event === 'chat-done').length === 10,
     { what: 'chat-done по всем ходам в общем потоке' },

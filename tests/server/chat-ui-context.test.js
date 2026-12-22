@@ -1,5 +1,6 @@
 // Проверяет нормализацию недоверенного UI-контекста и его безопасную передачу в чат.
 import assert from 'node:assert/strict';
+import { seedChatFile } from './helpers/chat-turns.js';
 import test from 'node:test';
 import { promises as fs } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -130,15 +131,18 @@ test('COMP-SCTX-06/07/08/10: живые chat routes используют context
   const calls = [];
   const app = Fastify({ logger: false });
   app.decorate('sse', { broadcast() {} });
+
+  const config = {
+    chatsDir: path.join(root, 'chats'),
+    chatStoreLegacyPath: path.join(root, 'legacy.json'),
+    chatBindingsDir: path.join(root, 'bindings'),
+    rootDir: root,
+    factoryHome: root,
+    port: 18140,
+  };
+
   await app.register(chatModule, {
-    config: {
-      chatsDir: path.join(root, 'chats'),
-      chatStoreLegacyPath: path.join(root, 'legacy.json'),
-      chatBindingsDir: path.join(root, 'bindings'),
-      rootDir: root,
-      factoryHome: root,
-      port: 18140,
-    },
+    config,
     factoryState: {
       async readEnv() {
         return {
@@ -188,14 +192,10 @@ test('COMP-SCTX-06/07/08/10: живые chat routes используют context
 
   // Свободный чат без workdir резолвится в home; сохраняем durable выбор корня
   // фикстуры, чтобы проверить, что страница /agents не подменяет cwd.
-  const stored = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
+  const stored = await seedChatFile(config, {
       id: 'free-chat', modelRef: payload.modelRef, messages: [], revision: 0,
       workdir: { kind: 'path', path: root },
-    } },
-  });
+    });
   assert.equal(stored.statusCode, 200, stored.body);
 
   const global = await app.inject({

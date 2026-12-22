@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { reconcileWith } from './helpers/chat-protocol.js';
 import { apiHarness, chatStoreFixture, sseOf } from './helpers/chat-store.js';
 import { materializeInTurnMessages } from '../../web/src/stores/chatInTurn.ts';
 
@@ -171,61 +170,6 @@ test('FLOW-11: late draft/receipt revisions do not roll back completed answer', 
   assert.equal(run.entries[1].complete, true);
 });
 
-test('FLOW-20: seen pid waits for every in-turn page and durable chat write', async () => {
-  const s = base();
-
-  s.messages.push({
-    role: 'assistant',
-    pid: 'pending-1',
-    text: 'Итог',
-  });
-
-  const chat = await chatStoreFixture({ sessions: [s] });
-  const deleted = [];
-  let failSecondPage = true;
-
-  apiHarness.get = async (url) => {
-    if (url === '/api/chat/pending') {
-      return {
-        pending: [{
-          id: 'pending-1',
-          chatKey: CHAT,
-          turnId: TURN,
-          runId: RUN,
-          reply: 'Итог',
-          role: 'assistant',
-          userText: 'Сделай два шага',
-        }],
-      };
-    }
-    if (url.includes('afterSequence=0')) {
-      return page([receipt(1, 'msg-12345678')], 1, 2);
-    }
-    if (url.includes('afterSequence=1')) {
-      if (failSecondPage) {
-        throw new Error('page unavailable');
-      }
-
-      return page([block(2, 'answer-12345678')], null, 2);
-    }
-
-    throw new Error(url);
-  };
-  apiHarness.post = reconcileWith(apiHarness.post, apiHarness.get);
-  apiHarness.del = async (url) => {
-    deleted.push(url);
-
-    return {};
-  };
-  chat._writeChat = async () => {};
-  await chat._collectPending();
-  assert.deepEqual(deleted, []);
-  failSecondPage = false;
-  await chat._collectPending();
-  assert.deepEqual(deleted, ['/api/chat/pending/pending-1']);
-  assert.equal(s.messages.filter((m) => m.assistantMessageId === 'answer-12345678').length, 1);
-});
-
 test('accepted POST and SSE receipt keep one identity; rejection keeps draft for caller', async () => {
   const chat = await chatStoreFixture({ sessions: [base()] });
   const sse = sseOf(chat);
@@ -258,45 +202,6 @@ test('accepted POST and SSE receipt keep one identity; rejection keeps draft for
   apiHarness.get = async () => ({ messages: {} });
   assert.equal(await chat.sendInTurn(CHAT, 'другой вопрос'), false);
   assert.match(chat.inTurnError, /Ход завершён/);
-});
-
-test('финал из pending дополняет видимый блок и сохраняет метаданные после сверки', async () => {
-  const chat = await chatStoreFixture({ sessions: [base()] });
-  const answer = block(1, 'answer-12345678');
-
-  chat._mergeInTurnSnapshot(CHAT, RUN, {
-    ...availability,
-    ...page([answer], null, 1),
-  }, TURN);
-
-  const session = chat.sessions[0];
-  const steps = [{
-    k: 'text',
-    id: answer.assistantMessageId,
-    text: answer.text,
-  }];
-
-  chat._applyPending(session, {
-    id: 'pending-final',
-    chatKey: CHAT,
-    turnId: TURN,
-    runId: RUN,
-    assistantMessageId: answer.assistantMessageId,
-    reply: answer.text,
-    userText: 'Сделай два шага',
-    cost: 0.1,
-    steps,
-  });
-  chat._materializeInTurn(chat.inTurnFor(CHAT));
-
-  const replies = session.messages.filter((message) => message.role === 'assistant');
-
-  assert.equal(replies.length, 1);
-  assert.equal(replies[0].text, answer.text);
-  assert.equal(replies[0].pid, 'pending-final');
-  assert.equal(replies[0].finalAssistantMessageId, answer.assistantMessageId);
-  assert.equal(replies[0].cost, 0.1);
-  assert.deepEqual(replies[0].steps, steps);
 });
 
 test('потерянный ответ POST восстанавливает ту же попытку по receipt', async () => {
@@ -357,39 +262,47 @@ test('повтор SSE и draft после блока не материализ�
 
   const completed = block(1, 'answer-12345678');
 
-  sse('chat-assistant-message', {
+  sse('assistant-block', {
     chatKey: CHAT,
     runId: RUN,
-    block: completed
+    assistantMessageId: completed.assistantMessageId,
+    text: completed.text,
+    complete: true,
   });
 
   const messages = chat.sessions[0].messages;
   const updatedAt = chat.sessions[0].updatedAt;
 
-  assert.equal(writes, 1);
-  sse('chat-assistant-message', {
+  // Повтор готового блока идемпотентен: новых сообщений и обращений к серверу нет.
+  sse('assistant-block', {
     chatKey: CHAT,
     runId: RUN,
-    block: {
-    ...completed
-  }
-  });
-  sse('chat-assistant-message', {
-    chatKey: CHAT,
-    runId: RUN,
-    block: block(2, 'answer-draft', false)
+    assistantMessageId: completed.assistantMessageId,
+    text: completed.text,
+    complete: true,
   });
   assert.equal(chat.sessions[0].messages === messages, true);
   assert.equal(chat.sessions[0].updatedAt, updatedAt);
-  assert.equal(writes, 1);
-  assert.equal(chat.inTurnFor(CHAT).entries.at(-1).text, 'ответ 2');
 
-  sse('chat-assistant-message', {
+  // Черновик следующего блока живёт в run-состоянии, пока не закрыт.
+  sse('assistant-block', {
     chatKey: CHAT,
     runId: RUN,
-    block: block(2, 'answer-draft', true, 2)
+    assistantMessageId: 'answer-draft',
+    text: 'ответ 2',
+    complete: false,
   });
-  assert.equal(writes, 2);
+  assert.equal(chat.inTurnFor(CHAT).entries.at(-1).text, 'ответ 2');
+
+  // Закрытие черновика материализует его в ленту окна; клиентскую запись не вызывает:
+  // ленту пишет серверный автор (контракт §9).
+  sse('assistant-block', {
+    chatKey: CHAT,
+    runId: RUN,
+    assistantMessageId: 'answer-draft',
+    text: 'ответ 2',
+    complete: true,
+  });
   assert.equal(chat.sessions[0].messages.length, 3);
 });
 
@@ -446,10 +359,12 @@ test('конец хода закрывает черновики, даже есл
     runId: RUN,
     turnId: TURN,
   });
-  sse('chat-assistant-message', {
+  sse('assistant-block', {
     chatKey: CHAT,
     runId: RUN,
-    block: block(1, 'answer-draft', false),
+    assistantMessageId: 'answer-draft',
+    text: 'draft text',
+    complete: false,
   });
   assert.equal(openDrafts(chat).length, 1, 'черновик идущего хода открыт');
 
@@ -470,10 +385,12 @@ test('chat-done своего runId закрывает черновики, даж
     throw new Error('сеть легла');
   };
   chat._ensureInTurn(CHAT, RUN, TURN);
-  sse('chat-assistant-message', {
+  sse('assistant-block', {
     chatKey: CHAT,
     runId: RUN,
-    block: block(1, 'answer-draft', false),
+    assistantMessageId: 'answer-draft',
+    text: 'draft text',
+    complete: false,
   });
   sse('chat-done', {
     chatKey: CHAT,
@@ -496,10 +413,12 @@ test('сторож: chat-done без runId не бросает черновик 
     runId: RUN,
     turnId: TURN,
   });
-  sse('chat-assistant-message', {
+  sse('assistant-block', {
     chatKey: CHAT,
     runId: RUN,
-    block: block(1, 'answer-draft', false),
+    assistantMessageId: 'answer-draft',
+    text: 'draft text',
+    complete: false,
   });
   sse('chat-done', {
     chatKey: CHAT,

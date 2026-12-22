@@ -163,6 +163,9 @@ async function mountChats(t, browser, { storedWidth, activeId = '', wide = true,
       },
       registerSurface(owner, initial) { surface.owner = owner; surface.value = { ...initial }; return surface; },
       markRead(id) { read.push(id); },
+      session() {
+        return null;
+      },
     },
   });
   const ChatsView = await compileChatsView();

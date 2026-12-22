@@ -183,6 +183,7 @@ export async function chatAppFixture(t, {
     ...configOverrides,
   };
 
+  app.chatConfig = config;
   await beforeChat?.(app, { root, config });
 
   await app.register(chatModule, {
@@ -252,33 +253,79 @@ export async function chatAppFixture(t, {
 }
 
 /**
- * Сохранить чат с моделью теста так же, как это делает окно перед отправкой: ход
- * принимается только у чата, который уже лежит в истории с modelRef.
+ * Посеять сохранённый чат с моделью теста: история пишется сервером, а клиентский
+ * PUT удалён, поэтому фикстура кладёт файл напрямую в каталог тестовой папки данных.
  */
 export async function saveChat(app, id, extra = {}) {
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
-        id,
-        title: extra.title || `Чат ${id}`,
-        modelRef: TEST_MODEL_REF,
-        model: TEST_MODEL_REF.model,
-        messages: extra.messages || [],
-        createdAt: Date.UTC(2026, 8, 1),
-        updatedAt: Date.UTC(2026, 8, 1),
-        revision: 0,
-        ...(extra.workdir ? { workdir: extra.workdir } : {}),
-      },
-    },
-  });
+  const config = app.chatConfig;
+  const createdAt = extra.createdAt || Date.UTC(2026, 8, 1);
+  const month = new Date(createdAt).toISOString().slice(0, 7);
+  const file = path.join(config.chatsDir, month, `${id}.json`);
 
-  if (saved.statusCode !== 200) {
-    throw new Error(`чат ${id} не сохранился: ${saved.statusCode} ${saved.body}`);
-  }
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, JSON.stringify({
+    id,
+    title: extra.title || `Чат ${id}`,
+    modelRef: TEST_MODEL_REF,
+    model: TEST_MODEL_REF.model,
+    messages: extra.messages || [],
+    createdAt,
+    updatedAt: extra.updatedAt || Date.UTC(2026, 8, 1),
+    revision: extra.revision ?? 0,
+    ...(extra.archived ? { archived: true } : {}),
+    ...(extra.workdir ? { workdir: extra.workdir } : {}),
+    ...(extra.purpose ? { purpose: extra.purpose } : {}),
+    ...(extra.taskId !== undefined ? { taskId: extra.taskId } : {}),
+    ...(extra.logicalIdentity ? { logicalIdentity: extra.logicalIdentity } : {}),
+    ...(extra.sessionId !== undefined ? { sessionId: extra.sessionId } : {}),
+    ...(extra.speed ? { speed: extra.speed } : {}),
+    ...(extra.effort !== undefined ? { effort: extra.effort } : {}),
+    ...(extra.mode !== undefined ? { mode: extra.mode } : {}),
+    ...(extra.workdirState ? { workdirState: extra.workdirState } : {}),
+    ...(extra.extra || {}),
+  }));
 
-  return saved.json();
+  return { id, file };
+}
+
+/**
+ * Посеять чат целиком (бывший seeding через PUT истории): пишет файл ленты напрямую,
+ * как это делал сервер при приёме записи. Окно-читатель такие чаты просто перечитывает.
+ */
+export async function seedChatFile(appOrConfig, chat) {
+  const config = appOrConfig?.chatConfig ?? appOrConfig;
+  const createdAt = chat.createdAt || Date.UTC(2026, 8, 1);
+  const month = new Date(createdAt).toISOString().slice(0, 7);
+  const file = path.join(config.chatsDir, month, `${chat.id}.json`);
+
+  await fs.mkdir(path.dirname(file), { recursive: true });
+
+  const record = {
+    schema: 2,
+    surface: 'chats',
+    modelRefState: { state: 'resolved' },
+    sessionBindingState: { state: 'none' },
+    revision: 1,
+    ...chat,
+    createdAt,
+  };
+
+  await fs.writeFile(file, JSON.stringify(record));
+
+  return {
+    statusCode: 200,
+    chat: record,
+    body: JSON.stringify({
+      ok: true,
+      written: true,
+      revision: chat.revision ?? 1,
+    }),
+    json: () => ({
+      ok: true,
+      written: true,
+      chat: record,
+    }),
+  };
 }
 
 /**

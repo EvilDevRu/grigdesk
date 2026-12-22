@@ -719,15 +719,22 @@ test(
       }
     });
 
-    network.api.post = async (url, body, options) => {
-      if (!held && url === '/api/chat/store/reconcile') {
+    const get = network.api.get;
+
+    // Удерживаем ответ отфильтрованного каталога. Загрузка общих шапок уже
+    // завершена, но отрисовка строк должна дождаться именно этой выборки.
+    network.api.get = async (url, options) => {
+      // Держим только немаркированный начальный каталог: фильтрованная страница
+      // должна успеть загрузиться, пока ensure ожидает.
+      if (!held && url.startsWith('/api/chat/store/list?') && url.includes('unread=1')) {
         held = true;
 
         await release.promise;
       }
 
-      return post(url, body, options);
+      return get(url, options);
     };
+    void post;
 
     chat = await chatStoreFixture({}, { api: network.api, unloaded: true });
 
@@ -735,15 +742,18 @@ test(
 
     ({ wrapper } = await fixture(t, {}, chat));
 
-    await waitFor(() => held && chat.search.filters.unread
-      && chat.pageFor('', false, { ...EMPTY_CHAT_FILTERS, unread: true }).loaded, {
-      what: 'сохранённый scope применён, пока начальный ensure ждёт recover',
+    await waitFor(() => held && chat.search.filters.unread, {
+      what: 'сохранённый scope применён, пока начальный ensure держится',
     });
 
     release.resolve();
 
     await chat.ensure();
+    await waitFor(() => wrapper.find('[data-chat-id="cold-unread"]').exists(), {
+      what: 'отфильтрованная порция получена и отрисована',
+    });
 
+    await drain();
     await drain();
 
     assert.equal(chat.search.filters.unread, true);
