@@ -103,7 +103,7 @@ async function resolveQwenTarget(
   // или ручной записи проверяется без сети. Сбой справочника оставляет отказ.
   if (images.length) {
     const marketplace = declaredQwenImageInput(model.entry) === undefined && snapshot.automatic
-      ? await readQwenMarketplace(snapshot, deps.marketplaceFetch) : undefined;
+      ? await readQwenMarketplace(snapshot, deps.marketplaceFetch, 'vision') : undefined;
     const accepted = resolveQwenImageInput(model.entry, {
       automatic: snapshot.automatic,
       published: marketplace?.get(String(model.entry.id)),

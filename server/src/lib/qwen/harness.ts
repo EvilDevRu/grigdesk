@@ -13,20 +13,14 @@ import { runDeepSeekWebTurn } from '../deepseek/webRuntime.ts';
 import { ExecutorRuntimeError } from '../executors/errors.ts';
 import type { ExecutorRunInput } from '../executors/index.ts';
 import { qwenTurnAttachments } from './attachments.ts';
-import {
-  declaredQwenImageInput, projectQwenModels, qwenReasoning, qwenTokenLimits, resolveQwenImageInput,
-} from './catalog.ts';
-import { resolveQwenSnapshot } from './discovery.ts';
+import { loadQwenCatalog, type QwenCatalogOptions } from './catalog.ts';
 import { startQwenHarness } from './harnessSandbox.ts';
-import { readQwenMarketplace } from './marketplace.ts';
 import { openQwenModelGateway, type QwenGatewayLog } from './modelGateway.ts';
-import { qwenModelProvider } from './modelProvider.ts';
 import { qwenConfig } from './settings.ts';
+import { qwenRequestBudget } from './tokenLimits.ts';
 import { resolveQwenWorkspace } from './workspace.ts';
 
 const KEY_NAME = 'GRIGDESK_QWEN_ROUTE_KEY';
-// Запасной бюджет одного обращения и отдельный потолок стоимости фабрики.
-const DEFAULT_MAX_OUTPUT_TOKENS = 8192;
 const APIS = new Map([
   ['openai', 'openai-completions'],
   ['anthropic', 'anthropic-messages'],
@@ -94,7 +88,7 @@ export function requireQwenHarnessRuntime(runtime: DeepSeekRuntimeDescriptor) {
 export async function runQwenHarness(input: ExecutorRunInput & {
   log?: QwenGatewayLog;
   factoryBrowser?: boolean;
-}) {
+}, discovery: Pick<QwenCatalogOptions, 'fetch' | 'marketplaceFetch'> = {}) {
   const config = qwenConfig(input.config);
   const runtime = await preparedDeepSeekRuntime(config, input.preparedRuntime);
 
@@ -106,32 +100,20 @@ export async function runQwenHarness(input: ExecutorRunInput & {
   }
 
   const workspace = await resolveQwenWorkspace(input.cwd, input.extraDirs);
-  const snapshot = await resolveQwenSnapshot(config, { signal: input.signal });
-  // Справочник нужен и для уровней усилия, и для зрения моделей с «голым» листингом.
-  // Его недоступность не блокирует ход: readQwenMarketplace возвращает пустую карту.
-  const marketplace = input.effort || snapshot.models.some((entry) =>
-    declaredQwenImageInput(entry.entry) === undefined)
-    ? await readQwenMarketplace(snapshot) : undefined;
+  const { snapshot, models } = await loadQwenCatalog(config, { ...discovery, signal: input.signal });
+  const selected = models.find(({ card }) => !card.nonChat && (!input.model || card.id === input.model));
+  const api = selected && APIS.get(selected.provider.protocol);
 
-  input.signal?.throwIfAborted();
-
-  const models = projectQwenModels(snapshot, marketplace).filter((entry) => !entry.nonChat);
-  const selected = models.find((entry) => entry.id === (input.model || models[0]?.id));
-  const model = selected && snapshot.models.find((entry) => entry.id === selected.id);
-  const provider = model && qwenModelProvider(model);
-  const api = provider && APIS.get(provider.protocol);
-
-  if (!model || !provider || !api || !process.env[provider.envKey]) {
+  if (!selected || !api || !process.env[selected.provider.envKey]) {
     throw new Error('Qwen: выбранная модель или ключ отсутствует в каталоге подключения.');
   }
 
+  const { card, model, provider, imageInput: imagesEnabled } = selected;
   const mode = input.permissionMode || 'default';
   const factory = input.factory === true;
   const qwenWorkflow = !factory && runtime.capabilities.qwenWorkflow === true;
   const id = String(model.entry.id);
-  const published = marketplace?.get(id);
-  const capability = qwenReasoning(model.entry, provider.protocol, provider.baseUrl, published);
-  const effort = selected.efforts.includes(input.effort || '') ? input.effort : undefined;
+  const effort = card.efforts.includes(input.effort || '') ? input.effort : undefined;
 
   if (input.effort && !effort) {
     throw new ExecutorRuntimeError('effort_unavailable', 'Qwen: выбранное усилие недоступно для модели.');
@@ -139,7 +121,7 @@ export async function runQwenHarness(input: ExecutorRunInput & {
 
   // При пустом выборе сохраняем прежний запрос без параметра: даже native `off`
   // в карте уровней может отправить `none`, если уровень явно не выбран.
-  const reasoning = effort ? capability : undefined;
+  const reasoning = effort ? selected.reasoning : undefined;
   const harnessEffort = reasoning && Object.keys(reasoning.efforts).find((level) =>
     reasoning.efforts[level] === effort);
   const stateOnly = input.factoryFilesystem === 'state-only';
@@ -149,10 +131,6 @@ export async function runQwenHarness(input: ExecutorRunInput & {
     throw new Error('Qwen: выбранный режим недоступен в DeepSeek Harness.');
   }
 
-  const imagesEnabled = resolveQwenImageInput(model.entry, {
-    automatic: snapshot.automatic,
-    published,
-  });
   const attachmentsDir = typeof input.attachmentsDir === 'string' ? input.attachmentsDir : undefined;
   const attachmentRoot = attachmentsDir && await realpath(attachmentsDir).catch(() => undefined);
   const extraDirs = workspace.extraDirs.filter((directory) => directory !== attachmentRoot);
@@ -166,17 +144,7 @@ export async function runQwenHarness(input: ExecutorRunInput & {
     root: attachmentsDir,
     signal: input.signal,
   });
-  const context = 'context' in selected ? selected.context : 32768;
-  const limits = qwenTokenLimits(id, provider.protocol, provider.baseUrl);
-  let maxOutputTokens = DEFAULT_MAX_OUTPUT_TOKENS;
-
-  // Паспортный бюджет применяется в чате с полным окном.
-  // При уменьшенном вручную окне резервный потолок оставляет место для входа.
-  if (!factory && limits && context >= limits.context) {
-    maxOutputTokens = (effort === 'none' ? limits.maxOutputTokensWithoutThinking : undefined)
-      ?? limits.maxOutputTokens;
-  }
-
+  const budget = qwenRequestBudget(selected.limits, { factory, effort });
   const mcpServers = (Array.isArray(input.mcpServers) ? input.mcpServers : []).filter(isRecord)
     .map((server) => ({
       name: String(server.name),
@@ -264,10 +232,9 @@ export async function runQwenHarness(input: ExecutorRunInput & {
           retryPolicy: DSH_TRANSIENT_RETRY_POLICY,
           models: [qwenHarnessModel({
             id,
-            name: String(model.entry.name || id),
+            name: card.name,
             imagesEnabled,
-            context,
-            maxTokens: maxOutputTokens,
+            ...budget,
             reasoning,
           })],
         },

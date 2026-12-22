@@ -29,7 +29,9 @@ import { chatHomeFor } from '../../server/src/lib/deepseek/env.ts';
 import { inspectSessionJournal } from '../../server/src/lib/deepseek/journal.ts';
 import { DSH_TRANSIENT_RETRY_POLICY } from '../../server/src/lib/deepseek/turnFailureRules.ts';
 import { buildGlmRoute } from '../../server/src/lib/glm/contract.ts';
-import { qwenHarnessModel, requireQwenHarnessRuntime } from '../../server/src/lib/qwen/harness.ts';
+import {
+  qwenHarnessModel, requireQwenHarnessRuntime, runQwenHarness,
+} from '../../server/src/lib/qwen/harness.ts';
 import { resolveQwenSnapshot } from '../../server/src/lib/qwen/discovery.ts';
 import { readQwenMarketplace } from '../../server/src/lib/qwen/marketplace.ts';
 import { readQwenSnapshot } from '../../server/src/lib/qwen/settings.ts';
@@ -539,23 +541,16 @@ testWithDeepSeekBinary('Qwen передаёт выбранный эффорт и
   assert.ok(requests.every((request) => !Object.hasOwn(request, 'thinking_budget')));
 });
 
-testWithDeepSeekBinary('Qwen3.8 Flash продолжает сессию с паспортным окном и бюджетом вывода', {
-  skip: process.platform !== 'linux', timeout: 120_000,
-}, async (t) => {
-  const settings = sourceSettings(MODEL_STUDIO_WORKSPACE_URL);
-  const [model] = settings.modelProviders.openai;
-
-  model.id = 'qwen3.8-flash';
-
-  const fixture = await qwenFixture(t, { settings });
-  const { config: binary } = await testDeepSeekBinarySelection();
-  const config = { ...fixture.config, ...binary };
-  const adapter = qwenAdapter();
+/**
+ * Настоящий Harness проходит через локальный шлюз. Внешний API имитирует
+ * один и тот же длинный ответ, обрывая его по фактически полученному max_tokens.
+ */
+function longCompletionEndpoint(t, baseUrl, content) {
   const fetchLocal = globalThis.fetch;
   const requests = [];
 
   t.mock.method(globalThis, 'fetch', async (url, options) => {
-    if (String(url) !== `${MODEL_STUDIO_WORKSPACE_URL}/chat/completions`) {
+    if (String(url) !== `${baseUrl}/chat/completions`) {
       assert.equal(new URL(url).hostname, '127.0.0.1');
 
       return fetchLocal(url, options);
@@ -568,7 +563,7 @@ testWithDeepSeekBinary('Qwen3.8 Flash продолжает сессию с па�
     requests.push([payload.model, payload.reasoning_effort, payload.max_tokens, finishReason]);
 
     const chunk = {
-      id: 'chatcmpl-flash',
+      id: 'chatcmpl-length',
       object: 'chat.completion.chunk',
       model: payload.model,
       usage: {
@@ -578,7 +573,7 @@ testWithDeepSeekBinary('Qwen3.8 Flash продолжает сессию с па�
       },
       choices: [{
         index: 0,
-        delta: { role: 'assistant', content: 'Ответ Qwen3.8 Flash' },
+        delta: { role: 'assistant', content },
         finish_reason: finishReason,
       }],
     };
@@ -588,6 +583,22 @@ testWithDeepSeekBinary('Qwen3.8 Flash продолжает сессию с па�
     });
   });
 
+  return requests;
+}
+
+testWithDeepSeekBinary('Qwen3.8 Flash продолжает сессию с паспортным окном и бюджетом вывода', {
+  skip: process.platform !== 'linux', timeout: 120_000,
+}, async (t) => {
+  const settings = sourceSettings(MODEL_STUDIO_WORKSPACE_URL);
+  const [model] = settings.modelProviders.openai;
+
+  model.id = 'qwen3.8-flash';
+
+  const fixture = await qwenFixture(t, { settings });
+  const { config: binary } = await testDeepSeekBinarySelection();
+  const config = { ...fixture.config, ...binary };
+  const adapter = qwenAdapter();
+  const requests = longCompletionEndpoint(t, MODEL_STUDIO_WORKSPACE_URL, 'Ответ Qwen3.8 Flash');
   const signal = AbortSignal.timeout(90_000);
   const preparedRuntime = await adapter.prepareRuntime(config, { signal });
   const input = {
@@ -632,6 +643,77 @@ testWithDeepSeekBinary('Qwen3.8 Flash продолжает сессию с па�
   assert.equal(resumed.sessionId, truncated.sessionId);
   assert.equal(resumed.contextWindow, 1_000_000);
   assert.equal(resumed.reply, 'Ответ Qwen3.8 Flash');
+});
+
+testWithDeepSeekBinary('Qwen подхватывает опубликованные лимиты GLM в действующей сессии', {
+  skip: process.platform !== 'linux',
+  timeout: 120_000,
+}, async (t) => {
+  const fixture = await qwenFixture(t, { settings: {} });
+
+  process.env.GRIGDESK_QWEN_SERVICE = 'qwencloud-token';
+
+  const { config: binary } = await testDeepSeekBinarySelection();
+  const config = { ...fixture.config, ...binary };
+  const signal = AbortSignal.timeout(90_000);
+  const requests = longCompletionEndpoint(t, TOKEN_PLAN_URL, 'Ответ GLM');
+  const id = 'glm-5.4';
+  const model = {
+    id,
+    api: { 'chat-completions': { base_url: TOKEN_PLAN_URL } },
+    capabilities: { reasoning: { supported: true, effort: ['low', 'high', 'max'] } },
+  };
+  const discovery = {
+    fetch: async () => Response.json({
+      data: [{ id, architecture: { input_modalities: ['text'] } }],
+    }),
+    marketplaceFetch: async () => Response.json({
+      id: 'alibaba-token-plan',
+      models: { [id]: model },
+    }),
+  };
+  const input = {
+    config,
+    preparedRuntime: await qwenAdapter().prepareRuntime(config, { signal }),
+    chatKey: 'qwen-market-limits',
+    model: `${id}(openai)`,
+    cwd: fixture.workspace,
+    permissionMode: 'auto',
+    effort: 'max',
+    message: 'Длинный ответ',
+    signal,
+  };
+  const truncated = await runQwenHarness(input, discovery);
+
+  assert.equal(truncated.turnFailure.code, 'MAX_OUTPUT_TOKENS');
+  assert.equal(truncated.contextWindow, 32_768);
+  assert.ok(truncated.sessionId);
+  model.limit = { context: 1_048_576, output: 131_072 };
+
+  const continuation = {
+    ...input,
+    message: 'Продолжай',
+    sessionId: truncated.sessionId,
+  };
+  const resumed = await runQwenHarness(continuation, discovery);
+  const noEffort = await runQwenHarness({ ...continuation, effort: '' }, discovery);
+
+  assert.deepEqual(requests, [
+    [id, 'max', 8_192, 'length'],
+    [id, 'max', 131_072, 'stop'],
+    [id, undefined, 131_072, 'stop'],
+  ]);
+  assert.deepEqual([truncated, resumed].map((turn) => contextFill({
+    tokens: turn.contextTokens,
+    window: turn.contextWindow,
+  }).pct), [100, 3]);
+
+  for (const turn of [resumed, noEffort]) {
+    assert.equal(turn.sessionId, truncated.sessionId);
+    assert.equal(turn.contextWindow, 1_048_576);
+    assert.equal(turn.stopReason, 'completed');
+    assert.equal(turn.reply, 'Ответ GLM');
+  }
 });
 
 testWithDeepSeekBinary('Qwen повторяет два пустых 502 внутри одного хода Harness', {

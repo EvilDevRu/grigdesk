@@ -1,4 +1,5 @@
 import { isolatedFetch } from '../isolatedFetch.ts';
+import { openAiModelTokenLimits } from '../modelTokenLimits.ts';
 import { isRecord } from '../../../../shared/lib/objects.ts';
 import { readQwenSnapshot, type QwenSnapshot } from './settings.ts';
 import { selectedQwenService } from './services.ts';
@@ -24,6 +25,20 @@ class CatalogError extends Error {
   constructor(message: string, temporary = false) {
     super(message);
     this.temporary = temporary;
+  }
+}
+
+function catalogKey(fingerprint: string, baseUrl: string) {
+  return JSON.stringify([fingerprint, baseUrl]);
+}
+
+/**
+ * Пока грузились списки сервиса и справочника, пользователь мог переключить
+ * регион или ключ. Старый снимок нельзя связывать с новыми реквизитами.
+ */
+export function requireCurrentQwenSnapshot(previous: QwenSnapshot, current: QwenSnapshot) {
+  if (previous.fingerprint !== current.fingerprint) {
+    throw new CatalogError('Qwen: настройки доступа изменились; повторите обновление каталога');
   }
 }
 
@@ -76,9 +91,13 @@ function automaticModels(body: unknown, baseUrl: string): Record<string, unknown
       envKey: 'DASHSCOPE_API_KEY',
     };
     const created = serviceCreatedAt(entry.created);
+    const limits = openAiModelTokenLimits(entry);
 
     if (created) {
       model.createdAt = created;
+    }
+    if (limits.context || limits.maxOutput) {
+      model.tokenLimits = limits;
     }
 
     const capabilities = isRecord(entry.capabilities) ? entry.capabilities : {};
@@ -192,7 +211,8 @@ export async function resolveQwenSnapshot(value: unknown, {
   }
 
   const service = selectedService || selectedQwenService();
-  const previous = discovered.get(source.fingerprint);
+  const identity = catalogKey(source.fingerprint, service.baseUrl);
+  const previous = discovered.get(identity);
   const cached = confirmedCatalog(previous);
 
   if (!refresh && cached && previous && Date.now() - previous.checkedAt < CACHE_MS) {
@@ -206,13 +226,11 @@ export async function resolveQwenSnapshot(value: unknown, {
 
     const snapshot = readQwenSnapshot(value, models);
 
-    if (snapshot.fingerprint !== source.fingerprint) {
-      throw new CatalogError('Qwen: настройки доступа изменились; повторите обновление каталога');
-    }
+    requireCurrentQwenSnapshot(source, snapshot);
 
     const now = Date.now();
 
-    discovered.set(source.fingerprint, { checkedAt: now, confirmed: { at: now, snapshot } });
+    discovered.set(identity, { checkedAt: now, confirmed: { at: now, snapshot } });
 
     return snapshot;
   } catch (error) {
@@ -220,13 +238,13 @@ export async function resolveQwenSnapshot(value: unknown, {
 
     const failure = error instanceof CatalogError ? error
       : new CatalogError('Qwen: не удалось прочитать настройки каталога моделей');
-    const last = discovered.get(source.fingerprint);
+    const last = discovered.get(identity);
     const retained = failure.temporary ? confirmedCatalog(last) : undefined;
     const confirmed = retained && readQwenSnapshot(value).fingerprint === source.fingerprint
       ? retained : undefined;
     const now = Date.now();
 
-    discovered.set(source.fingerprint, {
+    discovered.set(identity, {
       checkedAt: now,
       confirmed,
       error: failure.message,
@@ -259,7 +277,8 @@ export async function resolveQwenSnapshot(value: unknown, {
  */
 export function qwenDiscoveryStatus(value: unknown): { message: string; ready: boolean } | undefined {
   try {
-    const entry = discovered.get(readQwenSnapshot(value).fingerprint);
+    const { fingerprint } = readQwenSnapshot(value);
+    const entry = discovered.get(catalogKey(fingerprint, selectedQwenService().baseUrl));
 
     if (entry?.error) {
       const ready = Boolean(confirmedCatalog(entry));

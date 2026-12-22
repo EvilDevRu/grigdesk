@@ -51,6 +51,7 @@ const QWENCLOUD_API_REGIONS = [
 export const QWEN_SERVICES = [
   {
     value: 'qwencloud-token',
+    modelsDev: { provider: 'alibaba-token-plan' },
     label: 'QwenCloud Token Plan',
     hint: 'Individual Plan и Team Plan на qwencloud.com. Регион API — Сингапур.',
     baseUrl: 'https://token-plan.maas.qwencloudapi.com/compatible-mode/v1',
@@ -63,12 +64,14 @@ export const QWEN_SERVICES = [
   })),
   {
     value: 'dashscope-intl',
+    modelsDev: { provider: 'alibaba' },
     label: 'Сингапур (по умолчанию)',
     group: 'model-studio',
     baseUrl: 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1',
   },
   {
     value: 'dashscope-china',
+    modelsDev: { provider: 'alibaba-cn' },
     label: 'Китай',
     group: 'model-studio',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
@@ -81,6 +84,7 @@ export const QWEN_SERVICES = [
   },
   {
     value: 'coding-intl',
+    modelsDev: { provider: 'alibaba-coding-plan', limitsOnly: true },
     label: 'Международный',
     group: 'coding-plan',
     hint: 'Подписка Alibaba Cloud. Для Individual Plan на qwencloud.com выберите QwenCloud Token Plan.',
@@ -88,6 +92,7 @@ export const QWEN_SERVICES = [
   },
   {
     value: 'coding-china',
+    modelsDev: { provider: 'alibaba-coding-plan-cn', limitsOnly: true },
     label: 'Китай',
     group: 'coding-plan',
     hint: 'Подписка Alibaba Cloud. Для Individual Plan на qwencloud.com выберите QwenCloud Token Plan.',
@@ -95,6 +100,7 @@ export const QWEN_SERVICES = [
   },
   {
     value: 'openrouter',
+    modelsDev: { provider: 'openrouter', limitsOnly: true },
     label: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
   },

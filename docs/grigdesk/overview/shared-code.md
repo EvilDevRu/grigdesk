@@ -118,12 +118,17 @@
 одноразовый Node, отмена с завершением процесса, 15 секунд и предел 2 МиБ.
 Плагинам тот же транспорт доступен как `options.core.fetch`.
 
+[Бюджет Harness]: ../chat/qwen-integration-boundaries.md#окно-контекста-и-лимит-ответа
+
 | Модуль | Назначение |
 |---|---|
 | `web/src/ui.ts` → `UiActivityBadge` | [Точка или число, кольцо работы, пульсация и масштаб](../web/activity-badge.md) для чатов и верхней панели |
 | `web/src/shared/providerModelSelect.ts` | Допуск доступного исполнителя и непрозрачные значения селекта; `ProviderModelSelect.vue` объединяет представление моделей чата, арбитра и плагинов |
 | `web/src/features/providers/providerLocale.ts:providerAvailability`, `providerChatReadiness` | Статус подключения и отдельная готовность чата по установке, доступу и моделям; настройки и подвал выбора модели используют общую проекцию |
-| `server/src/lib/qwen/catalog.ts` | Декларации и паспортные уровни Qwen по модели и API, общий каталог для чата, настроек этапа и запуска через Harness |
+| `server/src/lib/modelTokenLimits.ts` | `resolveModelTokenLimits` независимо выбирает проверенные окно и потолок ответа по приоритету источников. `openAiModelTokenLimits` читает записи OpenAI-совместимого `/models` |
+| `server/src/lib/modelsDev.ts` | `readModelsDevCatalog` читает публичные данные провайдера по точному ID и адресу Chat Completions. Общий кэш объединяет запросы, при временном отказе сохраняет только лимиты |
+| `qwen/catalog.ts` | Паспорт модели и уровни усилия. Лимиты из `tokenLimits.ts` и `modelTokenLimits.ts` |
+| `qwen/tokenLimits.ts` | `qwenRequestBudget` задаёт [бюджет Harness] по лимитам модели, усилию и конвейеру |
 | `server/src/lib/chat/visionModel.ts` | Выбор vision-модели из живого каталога провайдера по `inputModalities`: первая чат-пригодная запись, без модели в UI |
 | `server/src/lib/chat/visionRoots.ts:chatVisionRoots` | Корни vision-инструмента: рабочая область разговора, вложения и только собственные артефакты запусков; общая папка артефактов прав чтения не даёт |
 | `server/src/lib/qwen/workspace.ts:resolveQwenWorkspace` | Общая для адаптера и runtime проверка физических рабочих корней Qwen, сортировка и удаление повторов, отказ корня внутри скрываемых `.env`/`.qwen` |

@@ -1,13 +1,15 @@
 import { isRecord, recordOrEmpty } from '../../../../shared/lib/objects.ts';
 
-import { resolveQwenSnapshot } from './discovery.ts';
+import { waitForDshOperation } from '../deepseek/abortableOperation.ts';
+import { requireCurrentQwenSnapshot, resolveQwenSnapshot } from './discovery.ts';
 import { readQwenMarketplace, type MarketModel, type MarketModels } from './marketplace.ts';
 import { classifyQwenModel } from './modelClassification.ts';
 import { qwenModelProvider } from './modelProvider.ts';
 import { QWEN_SERVICES } from './services.ts';
-import type { QwenSnapshot } from './settings.ts';
+import { readQwenSnapshot, type QwenSnapshot } from './settings.ts';
+import { qwenCatalogLimits, resolveQwenTokenLimits } from './tokenLimits.ts';
 
-const QWEN_REASONING_URLS = new Set<string>(QWEN_SERVICES
+const OFFICIAL_QWEN_URLS = new Set<string>(QWEN_SERVICES
   .filter((service) => service.value === 'qwencloud-token'
     || ('group' in service && ['qwencloud-api', 'model-studio'].includes(service.group)))
   .map((service) => service.baseUrl));
@@ -24,27 +26,10 @@ interface QwenReasoning {
   defaultEffort?: string;
 }
 
-type QwenCatalogOptions = NonNullable<Parameters<typeof resolveQwenSnapshot>[1]> & {
+export type QwenCatalogOptions = NonNullable<Parameters<typeof resolveQwenSnapshot>[1]> & {
   marketplaceFetch?: typeof fetch;
 };
 
-interface QwenTokenLimits {
-  context: number;
-  maxOutputTokens: number;
-  maxOutputTokensWithoutThinking?: number;
-}
-
-const QWEN_TOKEN_LIMITS = new Map<string, QwenTokenLimits>([
-  ['qwen4-max', {
-    context: 1_000_000,
-    maxOutputTokens: 262_144,
-    maxOutputTokensWithoutThinking: 131_072,
-  }],
-  ['qwen3.8-flash', {
-    context: 1_000_000,
-    maxOutputTokens: 131_072,
-  }],
-]);
 const EFFORT_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 const QWEN3_MAX_SNAPSHOT = /^qwen3\.8-max-(?:\d{4}(?:-\d{2}-\d{2})?|latest)$/u;
 const QWEN4_MAX_REASONING_EFFORTS = {
@@ -76,10 +61,10 @@ const QWEN_REASONING_MODELS = new Map<string, QwenReasoning>([
 ]);
 
 /**
- * Подтверждает API для управления рассуждением в OpenAI Chat Completions.
+ * Подтверждает API для локальных сведений о моделях OpenAI Chat Completions.
  * Рабочая область Model Studio должна использовать официальный региональный адрес.
  */
-function supportsQwenReasoning(protocol: string, baseUrl: string): boolean {
+function isOfficialQwenApi(protocol: string, baseUrl: string): boolean {
   if (protocol !== 'openai') {
     return false;
   }
@@ -93,7 +78,7 @@ function supportsQwenReasoning(protocol: string, baseUrl: string): boolean {
 
   const pathname = url.pathname.replace(/\/$/u, '');
 
-  if (QWEN_REASONING_URLS.has(`${url.origin}${pathname}`)) {
+  if (OFFICIAL_QWEN_URLS.has(`${url.origin}${pathname}`)) {
     return true;
   }
 
@@ -101,16 +86,6 @@ function supportsQwenReasoning(protocol: string, baseUrl: string): boolean {
 
   return pathname === '/compatible-mode/v1' && region !== undefined
     && MODEL_STUDIO_WORKSPACE_REGIONS.has(region);
-}
-
-/**
- * Окно и бюджет из спецификации модели действуют на подтверждённом API.
- * Одноимённая модель стороннего сервиса сохраняет собственные ограничения.
- */
-export function qwenTokenLimits(id: string, protocol: string, baseUrl: string): QwenTokenLimits | undefined {
-  const limits = QWEN_TOKEN_LIMITS.get(id);
-
-  return limits && supportsQwenReasoning(protocol, baseUrl) ? limits : undefined;
 }
 
 /**
@@ -180,7 +155,7 @@ export function qwenReasoning(
   const levels = advertised && reasoningOptions(
     advertised.effort.filter((level) => level !== 'none'), toggled ? 'qwen' : 'openai', none || toggled,
   );
-  const fallback = levels ?? (supportsQwenReasoning(protocol, baseUrl) ? preset : undefined);
+  const fallback = levels ?? (isOfficialQwenApi(protocol, baseUrl) ? preset : undefined);
   const declaration = recordOrEmpty(entry.capabilities).reasoning;
   const resolved = declaration === undefined ? fallback : declaredReasoning(declaration, fallback);
 
@@ -229,10 +204,10 @@ export function resolveQwenImageInput(entry: Record<string, unknown>, {
 }
 
 /**
- * Сохранённые id продолжают адресовать точные маршруты. Публичный каталог
- * дополняет метаданные маршрута подтверждёнными уровнями и паспортным окном модели.
+ * Карточка и маршрут Harness строятся из одной записи. Провайдер, переменная
+ * ключа и исходная конфигурация остаются у исполнителя и не входят в карточку.
  */
-export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketModels) {
+function resolveQwenModels(snapshot: QwenSnapshot, marketplace?: MarketModels) {
   return snapshot.models.flatMap((model) => {
     const provider = qwenModelProvider(model);
 
@@ -240,11 +215,11 @@ export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketMo
       return [];
     }
 
-    const generation = recordOrEmpty(model.entry.generationConfig);
-    const declaredContext = Number(generation.contextWindowSize);
     const classification = classifyQwenModel(model.entry.id);
     const nonChat = model.nonChat === true || classification !== null;
-    const published = marketplace?.get(String(model.entry.id));
+    const published = snapshot.automatic && provider.protocol === 'openai'
+      && provider.baseUrl === snapshot.models[0]?.entry.baseUrl
+      ? marketplace?.get(String(model.entry.id)) : undefined;
     const reasoning = nonChat ? undefined
       : qwenReasoning(model.entry, provider.protocol, provider.baseUrl, published);
     const reasoningOff = reasoning?.efforts.off;
@@ -253,15 +228,17 @@ export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketMo
       automatic: snapshot.automatic,
       published,
     });
-    const limits = nonChat ? undefined
-      : qwenTokenLimits(String(model.entry.id), provider.protocol, provider.baseUrl);
-    const context = Number.isSafeInteger(declaredContext) && declaredContext > 0
-      ? declaredContext : limits?.context ?? 0;
+    const limits = nonChat ? {} : resolveQwenTokenLimits(model.entry, {
+      automatic: snapshot.automatic,
+      official: isOfficialQwenApi(provider.protocol, provider.baseUrl),
+      published: published?.limits,
+    });
 
-    return [{
+    const card = {
       id: model.id,
       name: String(model.entry.name || model.entry.id),
-      ...(context > 0 ? { context } : { contextUnverified: true }),
+      // Бюджет запроса Harness рассчитывает из limits при запуске хода.
+      ...qwenCatalogLimits(limits),
       efforts: reasoning ? Object.values(reasoning.efforts) : [],
       // Явное выключение и сервисное умолчание едут рядом со ступенями: шапка
       // показывает тумблер отдельно от глубины, не угадывая смысл none/off.
@@ -276,26 +253,54 @@ export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketMo
         nonChat: true,
         nonChatReason: model.nonChatReason || classification || '',
       } : {}),
+    };
+
+    return [{
+      card,
+      model,
+      provider,
+      reasoning,
+      imageInput,
+      limits,
     }];
   });
 }
 
 /**
- * Модели читаются из API или сохранённой конфигурации. Для каталога
- * не требуется запуск процесса Harness с правами агента.
+ * Синхронная проекция снимка нужна в том числе для ручного каталога на старте.
+ * Снаружи видны только поля карточки, независимо от источника записи.
  */
-export async function qwenCatalog(
-  config: unknown,
-  discovery: QwenCatalogOptions = {},
-) {
+export function projectQwenModels(snapshot: QwenSnapshot, marketplace?: MarketModels) {
+  return resolveQwenModels(snapshot, marketplace).map(({ card }) => card);
+}
+
+/**
+ * Чат и обновление каталога дополняют один и тот же снимок подключения.
+ * Отмена ожидания одного клиента не прерывает общий запрос справочника.
+ */
+export async function loadQwenCatalog(config: unknown, discovery: QwenCatalogOptions = {}) {
   const { marketplaceFetch, ...options } = discovery;
-  const snapshot = await resolveQwenSnapshot(config, { ...options, refresh: true });
-  const marketplace = options.fetch && !marketplaceFetch
-    ? undefined : await readQwenMarketplace(snapshot, marketplaceFetch);
+  const snapshot = await resolveQwenSnapshot(config, options);
+  const marketplace = options.fetch && !marketplaceFetch ? undefined
+    : await waitForDshOperation(readQwenMarketplace(snapshot, marketplaceFetch), options.signal);
 
   options.signal?.throwIfAborted();
 
-  return projectQwenModels(snapshot, marketplace);
+  if (snapshot.automatic && marketplace) {
+    requireCurrentQwenSnapshot(snapshot, readQwenSnapshot(config));
+  }
+
+  return { snapshot, models: resolveQwenModels(snapshot, marketplace) };
+}
+
+/**
+ * Явное обновление запрашивает свежий список моделей без запуска Harness.
+ * Служебные сведения маршрута не передаются в реестр.
+ */
+export async function qwenCatalog(config: unknown, discovery: QwenCatalogOptions = {}) {
+  const { models } = await loadQwenCatalog(config, { ...discovery, refresh: true });
+
+  return models.map(({ card }) => card);
 }
 
 /**

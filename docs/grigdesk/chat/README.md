@@ -203,7 +203,8 @@
 - [Два формата квот Kimi: окна, календарный месяц, разбивка кода и кошелёк](kimi-quota-format.md)
 - [Gemini: отдельные точки подключения чата и Factory, offline-защита и внешние контракты](gemini-integration-boundaries.md)
 - [GigaCode временно отключён: сохранённые исходники и граница проверки](gigacode-cli-contract.md)
-- [Qwen на DeepSeek Harness: усилие, зрение, права, критики, память, шлюз и лимиты qwen4-max и qwen3.8-flash](qwen-integration-boundaries.md)
+- [Qwen на DeepSeek Harness](qwen-integration-boundaries.md) — усилие, зрение, права, критики, память,
+  шлюз, [паспортные лимиты и бюджет запроса](qwen-integration-boundaries.md#окно-контекста-и-лимит-ответа).
 - [Сбои моделей Qwen: повторы Harness, автопродолжение таймаута вложений и журнал шлюза](qwen-turn-failures.md)
 - [Песочница Qwen передаёт чату CLI установки и адрес сервера](qwen-sandbox-cli.md)
 - [Подключение QwenCloud Individual, действия со ссылкой входа и выбор ключа модели](qwencloud-browser-connection.md)

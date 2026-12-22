@@ -35,6 +35,8 @@ export const qwenAdapter = () => qwen;
 /**
  * Фикстура читает только собственные settings, workspace и каталог данных.
  * После сценария она восстанавливает переменные окружения процесса тестов.
+ * @param {import('node:test').TestContext} t
+ * @param {{ settings?: Record<string, unknown> }} [options]
  */
 export async function qwenFixture(t, { settings = sourceSettings() } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-qwen-'));

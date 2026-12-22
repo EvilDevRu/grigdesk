@@ -72,18 +72,29 @@ them for the connection. For a manual OpenAI-compatible route, declare levels in
 `modelProviders` using `capabilities.reasoning`.
 [Qwen Code configuration](https://github.com/QwenLM/qwen-code/blob/main/docs/users/configuration/model-providers.md#override-reasoning-capabilities)
 
-The standard context window for `qwen4-max` and `qwen3.8-flash` on these connections
-is 1,000,000 tokens. With the full window, each chat request to `qwen4-max` allows up to
-262,144 tokens for reasoning and the answer, or up to 131,072 with `none`.
-`qwen3.8-flash` allows up to 131,072 answer tokens at any effort level.
-A manually reduced window, other routes, and pipeline requests use a ceiling of
-8192 output tokens per request. If a response reaches the limit, the chat shows the
-reason and keeps the text received so far. Select **Continue turn** to resume the same session.
+GrigDesk determines the context window and output limit for each model, including
+third-party models on a Qwen connection. It checks the service's model list first.
+For QwenCloud Token Plan, Model Studio in Singapore and China, Alibaba Coding Plan,
+and OpenRouter, it fills in missing limits from `models.dev` when the provider,
+model ID, and API URL match. GrigDesk refreshes this reference every ten minutes.
+During a temporary outage it can reuse limits for up to 30 minutes after the last successful refresh.
+
+For manual `modelProviders` entries, set `generationConfig.contextWindowSize` for the
+window and `generationConfig.samplingParams.max_tokens` for the output limit. GrigDesk
+reads these settings without contacting external catalogs.
+
+The catalog lists the model's output limit when it is known. Harness calculates each
+request's budget based on the mode. At least half the window remains available for history and
+tools. If the window size is unknown, Harness uses 32,768 tokens. Pipeline requests and requests
+with an unknown window or output limit allow up to 8,192 output tokens. Any lower limit still applies.
+When the response reaches the limit, chat shows the reason and keeps the text received
+so far. Select **Continue turn** to resume the same session with the latest limits.
 
 Harness automatically condenses older history before a model request and keeps
-recent messages. With the full window, the threshold for `qwen4-max` is about 672,000
-input tokens with `xhigh` and 800,000 with `none`. For `qwen3.8-flash` it is about
-800,000 at any effort level. The GrigDesk context bar measures usage against 80% of
+recent messages. For example, with a window of 1,000,000 tokens and an output limit
+of 262,144, `qwen4-max` with `xhigh` starts condensing at about 672,000 input tokens.
+With `none`, the output limit is 131,072 and the threshold is about 800,000, as it is
+for `qwen3.8-flash` with the same window and output limit. The GrigDesk context bar measures usage against 80% of
 the window. [Chat memory and context](chat-context.md)
 
 **Ask** requests human approval. **Auto** applies Harness permissions.
