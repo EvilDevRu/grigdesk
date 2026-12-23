@@ -33,11 +33,11 @@ class SettingsFixture final {
     static QByteArray agents() {
         return R"({"providers":[
             {"id":"atlas","name":"Atlas","available":true,"installed":true,"color":"#9d8aff",
-            "authLabel":"Основной","version":"2.2.0","accessProfiles":{"supported":true},
+            "authLabel":"Основной","version":"2.2.0","accessProfiles":{"supported":true},"mcp":true,
             "models":[],"settings":[{"id":"local","kind":"toggle","label":"Локальный режим",
                 "value":false,"confirm":{"on":{"text":"Включить локальный режим?"}}}]},
             {"id":"north","name":"North","available":false,"installed":true,"models":[]},
-            {"id":"studio","name":"Studio","available":true,"installed":true,"models":[]}]})";
+            {"id":"studio","name":"Studio","available":true,"installed":true,"models":[],"mcp":true}]})";
     }
 
     /**
@@ -163,6 +163,12 @@ public:
                                   .object();
             if (path == "/api/providers") {
                 return agents();
+            }
+            if (path == "/api/providers/atlas/mcp") {
+                return QByteArray(R"({"servers":[{"name":"Local","scope":"user","state":"ready"}]})");
+            }
+            if (path == "/api/providers/studio/mcp") {
+                return QByteArray(R"({"servers":[]})");
             }
             if (path.startsWith("/api/providers/atlas/access-profiles")) {
                 return profiles(path, body);

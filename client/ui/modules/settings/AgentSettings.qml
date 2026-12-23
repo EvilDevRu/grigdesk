@@ -305,13 +305,15 @@ ColumnLayout {
         spacing: Skin.space.lg
 
         SettingsHint {
-            visible: !view.agent?.mcp || mcp.ready && !mcp.page.info.servers.length
+            objectName: "settingsMcpHint"
+            visible: !view.agent?.mcp || mcp.page.info?.servers?.length === 0
             text: !view.agent?.mcp ? view.labels.settingsNoMcp : view.labels.prefNoMcpItems
         }
         Repeater {
             model: mcp.page.info?.servers || []
             SettingsDetail {
                 required property var modelData
+                objectName: "settingsMcp-" + modelData.name
                 title: modelData.name
                 value: [modelData.scope, modelData.state].filter(Boolean).join("  ·  ")
             }

@@ -177,10 +177,29 @@ class ChatTest final : public WindowTest {
         return result;
     }
 
+    // У трёх исполнителей разные возможности MCP. Во время замены
+    // каталога старый ответ не должен появляться в новой карточке.
+    void checkMcp() {
+        click("section-agents");
+        settingsTab(6);
+        QTRY_VERIFY(item("settingsMcp-Local") && item("settingsMcp-Local")->isVisible());
+        click("settingsAgent-studio");
+        QTRY_VERIFY(item("settingsMcpHint")->isVisible());
+        QCOMPARE(item("settingsMcpHint")->property("text").toString(),
+                 QStringLiteral("Нет подключённых серверов MCP."));
+        QVERIFY(!item("settingsMcp-Local"));
+        click("settingsAgent-north");
+        QCOMPARE(item("settingsMcpHint")->property("text").toString(),
+                 QStringLiteral("Исполнитель не предоставляет список MCP."));
+        click("settingsAgent-atlas");
+        QTRY_VERIFY(item("settingsMcp-Local") && item("settingsMcp-Local")->isVisible());
+        QVERIFY(!item("settingsMcpHint")->isVisible());
+        snapshot("preferences-mcp", "settingsSurface");
+    }
+
     // Снимки делаются до ввода синтетического ключа. Ввод проверяется
     // настоящим событием клавиатуры, ответ завершает только эту попытку.
     void checkProfileWizard(SettingsFixture &fixture) {
-        click("section-agents");
         settingsTab(1);
         QTRY_VERIFY(item("settingsAddProfile") && item("settingsAddProfile")->isEnabled());
         snapshot("preferences-profiles", "settingsSurface");
@@ -3148,6 +3167,8 @@ private slots:
         window->resize(1440, 960);
         QTRY_VERIFY(item("card-0"));
         click("settings");
+        checkMcp();
+        QVERIFY(!QTest::currentTestFailed());
         checkProfileWizard(fixture);
         QVERIFY(!QTest::currentTestFailed());
         click("section-connection");

@@ -41,6 +41,8 @@ Demo mode does not connect accounts or install software.
 - Under Agents → Access, choose an agent and select Add profile. Follow the sign-in steps.
   Select Activate to use the new profile. On the Installation tab, read the command
   and warnings before approving.
+  On the MCP tab, wait for the selected agent's server list. A message tells you if
+  the agent does not provide a list.
 - Under Automation, configure pipeline start, context compaction and the arbiter.
   Under Speech and meetings, choose a dictation language and recognition models.
 - Under Integrations, connect GitHub and Telegram. For GitHub, enter the owner and
