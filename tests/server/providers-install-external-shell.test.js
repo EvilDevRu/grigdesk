@@ -295,7 +295,7 @@ test('прежнее защитное окружение действитель�
   assert.notEqual(launched.status, 0, 'внешняя оболочка нашла копию из папки данных');
 });
 
-test('установка другого провайдера сохраняет каталоги команд DSH в блоке Bash', async (t) => {
+test('после установки другого провайдера Bash запускает DSH из действующего npm-префикса', async (t) => {
   const stand = await offlineFixture(t);
   const dshPrefix = path.join(stand.base, 'dsh-prefix');
   const packageRoot = path.join(dshPrefix, 'lib/node_modules/@grigdesk/dsh');
@@ -323,10 +323,9 @@ test('установка другого провайдера сохраняет 
   assert.equal((await completed(stand.app)).recent.claude.status, 'succeeded');
 
   for (const mode of ['interactive', 'login']) {
-    const result = launch(stand, mode, 'printf %s "$PATH"');
+    const result = launch(stand, mode, 'command -v dsh && dsh --version');
 
     assert.equal(result.status, 0, result.stderr);
-    assert.ok(result.stdout.split(':').includes(prefixBin));
-    assert.ok(result.stdout.split(':').includes(localBin));
+    assert.deepEqual(result.stdout.trim().split('\n'), [path.join(prefixBin, 'dsh'), 'dsh']);
   }
 });
