@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { before } from 'node:test';
+
+import { relayBinary } from '../relay/helpers.js';
 import { issuePhone, phoneAdmin, phoneFixture } from './helpers/phoneAccess.js';
 import { configuredRelay, relayRequest } from './helpers/phoneRelay.js';
+
+// Холодная сборка Go может занять больше времени, чем сама привязка.
+// Все сценарии используют один бинарник, а лимит 15 секунд относится к сеансу.
+before(() => {
+  relayBinary();
+});
 
 test('PHONE-06: client relay при выключенном direct', { timeout: 15000 }, async (t) => {
   const f = await phoneFixture(t);
