@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import {
   assertLight,
+  chatPath,
   headsOf,
   jsonRequest,
   listFixture,
@@ -96,7 +97,8 @@ test('LIST-BENCHMARK: тысяча чатов, 34 тысячи реплик, о�
 
   const stepText = 's'.repeat(12000);
 
-  const chats = [];
+  let firstChat;
+  let datasetBytes = 0;
 
   let benchmarkApp = null;
 
@@ -138,8 +140,9 @@ test('LIST-BENCHMARK: тысяча чатов, 34 тысячи реплик, о�
       });
     }
 
-    chats.push(chat);
+    firstChat ??= chat;
     await writeChat({ config }, chat);
+    datasetBytes += (await fs.stat(chatPath({ config }, chat))).size;
   }
 
   const samples = [];
@@ -213,28 +216,30 @@ test('LIST-BENCHMARK: тысяча чатов, 34 тысячи реплик, о�
   readFile.mock.resetCalls();
   readFile.mock.restore();
 
-  const legacy = await measure(fixture.app, samples, 'GET', '/api/chat/store');
+  const removed = await fixture.app.inject({ method: 'GET', url: '/api/chat/store' });
+
+  assert.equal(removed.statusCode, 404, 'сервер не должен отдавать все истории одним запросом');
 
   readFile = t.mock.method(fs, 'readFile');
 
-  const readsAfterLegacy = chatReads();
+  const readsBeforeList = chatReads();
 
   const list = await measure(fixture.app, samples, 'GET', '/api/chat/store/list');
 
   const unchanged = await measure(fixture.app, samples, 'POST', '/api/chat/store/changes', { known });
 
-  assert.equal(chatReads() - readsAfterLegacy, 0,
+  assert.equal(chatReads() - readsBeforeList, 0,
     'после готовности list и пустая delta не читают JSON чатов');
-  assert.ok(legacy.bytes > 200_000_000, 'синтетическая нагрузка действительно сопоставима с исходной');
-  assert.ok(list.bytes < legacy.bytes / 10);
+  assert.ok(datasetBytes > 200_000_000, 'синтетическая нагрузка действительно сопоставима с исходной');
+  assert.ok(list.bytes < datasetBytes / 10);
   await writeChat(fixture, {
-    ...chats[0],
+    ...firstChat,
     title: 'Изменён ровно один чат',
   });
 
   const changed = await measure(fixture.app, samples, 'POST', '/api/chat/store/changes', { known });
 
-  assert.equal(chatReads() - readsAfterLegacy, 1, 'изменение одного чата разбирается один раз');
+  assert.equal(chatReads() - readsBeforeList, 1, 'изменение одного чата разбирается один раз');
 
   const searchUrl = '/api/chat/store/search?q=%D1%82%D1%82%D1%82&archived=0';
   const firstSearch = await jsonRequest(fixture.app, 'GET', searchUrl);
@@ -249,7 +254,7 @@ test('LIST-BENCHMARK: тысяча чатов, 34 тысячи реплик, о�
   const detail = await measure(fixture.app, samples, 'GET', '/api/chat/store/chat/bench-1');
 
   t.diagnostic(JSON.stringify({
-    legacy,
+    datasetBytes,
     list,
     unchanged,
     changed,

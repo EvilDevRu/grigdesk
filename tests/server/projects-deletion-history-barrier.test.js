@@ -5,7 +5,7 @@ import test from 'node:test';
 
 import { ChatHistoryStore } from '../../server/src/lib/chat/historyStore.ts';
 import {
-  pdFixture, pdHistoryApp, pdSeedHistory, pdAssertHistory, pdChat, pdDeferred,
+  pdFixture, pdHistoryApp, pdSeedHistory, pdAssertHistory, pdChat,
   pdHistoryBytes, PD_CHOICE, PD_PNG,
 } from './helpers/projects-deletion.js';
 
@@ -61,46 +61,30 @@ test('PD-H0: архив сохраняет содержимое разговор
   assert.deepEqual(h.runs, [{ cwd: f.main, extraDirs: [f.extra, h.config.artifactsDir] }]);
 });
 
-test('PD-H0-legacy-interleaving: архив между записями legacy сохраняет оба разговора', async (t) => {
+test('PD-H0: архив во время записи чата сохраняет оба разговора и не импортирует старый файл', async (t) => {
   const f = await pdFixture(t, { source: 'prefs' });
   const h = await pdHistoryApp(t, f);
   const chatsDir = h.config.chatsDir;
   const legacyPath = h.config.chatStoreLegacyPath;
-  const legacy = { sessions: [pdChat('first'), pdChat('second')], activeId: 'first' };
+  const legacy = JSON.stringify({ sessions: [pdChat('obsolete')], activeId: 'obsolete' });
 
-  await fs.writeFile(legacyPath, JSON.stringify(legacy));
+  await fs.writeFile(legacyPath, legacy);
   await fs.writeFile(path.join(f.main, 'image.png'), PD_PNG);
   await fs.writeFile(path.join(f.main, 'document.md'), '# Старый документ\n');
 
   const history = new ChatHistoryStore({ chatsDir, legacyPath });
-  const entered = pdDeferred();
-  const release = pdDeferred();
-  const saveOne = history.saveOne.bind(history);
-  let commits = 0;
 
-  history.saveOne = async (...args) => {
-    const result = await saveOne(...args);
+  assert.deepEqual((await history.read()).sessions, []);
+  await history.saveOne(pdChat('first'));
+  await history.saveOne(pdChat('second'));
 
-    commits += 1;
-
-    if (commits === 1) {
-      entered.resolve();
-      await release.promise;
-    }
-
-    return result;
-  };
-
-  const reading = history.read();
-
-  try {
-    await entered.promise;
+  // Архивируем проект после чтения записи под блокировкой чата.
+  // Оба разговора должны остаться доступными после публикации правки.
+  await history.patchExecution('second', async () => {
     await f.service.archive('demo', 1);
-  } finally {
-    release.resolve();
-  }
 
-  await reading;
+    return { title: 'Изменено во время архивации' };
+  });
 
   const reopened = await new ChatHistoryStore({ chatsDir, legacyPath }).read();
 
@@ -108,7 +92,8 @@ test('PD-H0-legacy-interleaving: архив между записями legacy �
   assert.deepEqual(reopened.sessions.map((chat) => chat.messages[0].text).sort(),
     ['first сообщение 0', 'second сообщение 0']);
   assert.equal(reopened.sessions.every((chat) => chat.workdir.projectId === PD_CHOICE.projectId), true);
-  assert.equal(await fs.stat(legacyPath).then(() => true, () => false), false);
+  assert.equal(reopened.sessions.find((chat) => chat.id === 'second').title, 'Изменено во время архивации');
+  assert.equal(await fs.readFile(legacyPath, 'utf8'), legacy);
 
   for (const id of ['first', 'second']) {
     const image = await h.app.inject(`/api/chat/${id}/image?path=image.png`);
@@ -118,5 +103,4 @@ test('PD-H0-legacy-interleaving: архив между записями legacy �
     assert.equal(image.rawPayload.equals(PD_PNG), true);
     assert.equal((await h.reader.read(resolved.ref)).content, '# Старый документ\n');
   }
-
 });
