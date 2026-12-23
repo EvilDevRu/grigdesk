@@ -131,10 +131,34 @@ test('MD-HEALTH: отменённое чтение доски не меняет 
   const signal = AbortSignal.abort();
   const status = () => fixture.runtime.catalog().drivers.find((entry) => entry.id === 'fixture-b').status;
   const initialStatus = status();
+  const calls = await trackerCalls(fixture.config, 'fixture-b');
 
-  await controlDriver(fixture, 'fixture-b', { dashboardError: 'Чтение отменено' });
-  await assert.rejects(tracker.getDashboard({ signal }), /Чтение отменено/u);
+  for (const background of [false, true]) {
+    await assert.rejects(tracker.getDashboard({ signal, background }), (error) => error === signal.reason);
+  }
 
+  assert.deepEqual(await trackerCalls(fixture.config, 'fixture-b'), calls);
+  assert.equal(status(), initialStatus);
+  assert.equal(fixture.events.length, events);
+
+  // Отмена уже принятого чтения тоже должна пройти через фасад
+  // без регистрации сбоя и события отключения доски.
+  const controller = new AbortController();
+  const request = await fixture.runtime.registry.call('fixture-b', async (driver) =>
+    t.mock.method(driver, 'getDashboard', async (options) => {
+      controller.abort();
+      options.signal.throwIfAborted();
+    }, { times: 1 }));
+
+  await assert.rejects(tracker.getDashboard({ signal: controller.signal }),
+    (error) => error === controller.signal.reason);
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(status(), initialStatus);
+  assert.equal(fixture.events.length, events);
+
+  const dashboard = await tracker.getDashboard({ background: true });
+
+  assert.equal(dashboard.tasks[0].title, 'fixture-b');
   assert.equal(status(), initialStatus);
   assert.equal(fixture.events.length, events);
 });
