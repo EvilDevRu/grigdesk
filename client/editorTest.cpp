@@ -894,6 +894,59 @@ private slots:
         QCOMPARE(after.line(1, 1, &before).value("length").toInt(), 0);
     }
 
+    void shiftTyping_data() {
+        QTest::addColumn<QString>("field");
+        QTest::newRow("document") << source;
+        QTest::newRow("commit") << QStringLiteral("editor-message");
+    }
+
+    /**
+     * Обе области ввода забирают события букв. Быстрый ввод заглавных
+     * не должен передавать фокус поиску, в отличие от двух отдельных Shift.
+     */
+    void shiftTyping() {
+        QFETCH(QString, field);
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        if (field != source) {
+            click("editor-panel-git");
+        }
+
+        QTRY_VERIFY(item(field) && item(field)->isVisible());
+        auto *input = item(field);
+        input->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
+        const auto initial = input->property("text").toString();
+        QTest::keyClick(window, 'A', Qt::ShiftModifier);
+        QTest::keyClick(window, 'B', Qt::ShiftModifier);
+        QTest::keyClick(window, 'c');
+        QCOMPARE(input->property("text").toString(), initial + "ABc");
+        if (field != source) {
+            QTRY_VERIFY(!findItem(item("editor-git-files"), "editor-commit"));
+        }
+        QVERIFY(input->hasActiveFocus());
+        QVERIFY(!window->property("dialogOpen").toBool());
+        snapshot(field == source ? "editor-shift-file" : "editor-shift-commit");
+
+        QTest::keyClick(window, Qt::Key_Shift);
+        QTest::keyClick(window, 'd');
+        QTest::keyClick(window, Qt::Key_Shift);
+        QVERIFY(input->hasActiveFocus());
+        QCOMPARE(input->property("text").toString(), initial + "ABcd");
+
+        QTest::keyPress(window, 'E', Qt::ShiftModifier);
+        QTest::keyRelease(window, Qt::Key_Shift);
+        QTest::keyRelease(window, 'E');
+        QTest::keyClick(window, 'f');
+        QCOMPARE(input->property("text").toString(), initial + "ABcdEf");
+        QVERIFY(input->hasActiveFocus());
+
+        QTest::keyClick(window, Qt::Key_Shift);
+        QTest::keyClick(window, Qt::Key_Shift);
+        QTRY_VERIFY(item("editor-picker-input") && item("editor-picker-input")->hasActiveFocus());
+    }
+
     /**
      * Без сервера языка переход ищет объявление в проекте. Открытая
      * по ссылке вкладка участвует в общем обходе и сохранении всех файлов.

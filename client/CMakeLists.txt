@@ -60,6 +60,7 @@ add_library(client_bridge STATIC
     video/recordings.cpp video/recordings.h
     ${terminal_sources}
     editor/sourceDocument.cpp editor/sourceDocument.h
+    editor/doubleShift.h
     editor/diffLines.cpp editor/diffLines.h
     editor/highlight.cpp editor/highlight.h
     editor/languageClient.h editor/languageProtocol.cpp editor/languageProcess.cpp)

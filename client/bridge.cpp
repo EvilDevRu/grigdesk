@@ -8,6 +8,7 @@
 #include "terminal/terminalView.h"
 #include "editor/sourceDocument.h"
 #include "editor/diffLines.h"
+#include "editor/doubleShift.h"
 #include "editor/languageClient.h"
 
 #include <QBuffer>
@@ -312,6 +313,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     Q_UNUSED(sourceType)
     static const auto diffType = qmlRegisterType<DiffLines>("GrigDesk.Editor", 1, 0, "DiffLines");
     Q_UNUSED(diffType)
+    static const auto shiftType = qmlRegisterType<DoubleShift>("GrigDesk.Editor", 1, 0, "DoubleShift");
+    Q_UNUSED(shiftType)
     static const auto languageType = qmlRegisterType<LanguageClient>("GrigDesk.Editor", 1, 0,
                                                                    "LanguageClient");
     Q_UNUSED(languageType)

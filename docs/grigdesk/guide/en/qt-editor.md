@@ -54,7 +54,7 @@ After a lost connection, check the result before retrying.
 
 | Keys | Action |
 |---|---|
-| Ctrl+P or Shift twice | Open a file by name or path |
+| Ctrl+P or press and release Shift twice on its own | Open a file by name or path |
 | Ctrl+Alt+N | Create a file |
 | Ctrl+S, Ctrl+Shift+S | Save the current tab or all modified tabs |
 | Ctrl+Tab, Ctrl+Shift+Tab | Next or previous tab |

@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import GrigDesk.Editor 1.0
 import "../../components"
 import "../../services"
 import "../../theme"
@@ -38,24 +39,9 @@ FocusScope {
     property string panel: "files"
     objectName: "editor-page"
 
-    Timer {
-        id: doubleShift
-        interval: Skin.hints.mouseDoubleClickInterval
-    }
-    Keys.onPressed: event => {
-        if (event.key !== Qt.Key_Shift) {
-            doubleShift.stop()
-        }
-    }
-    Keys.onReleased: event => {
-        if (event.key === Qt.Key_Shift && !event.isAutoRepeat && shortcuts) {
-            if (doubleShift.running) {
-                doubleShift.stop()
-                openPicker()
-            } else {
-                doubleShift.start()
-            }
-        }
+    DoubleShift {
+        target: screen.shortcuts && screen.activeFocus ? screen.Window.window : null
+        onTriggered: screen.openPicker()
     }
 
     function showChat() {
