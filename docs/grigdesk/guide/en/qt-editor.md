@@ -124,7 +124,8 @@ For conflicts you can compare the base, ours, theirs and working tree versions. 
 the result in the file itself.
 
 In a short window, scroll to the end of the changes to enter a commit message.
-When you make the window taller, the form stays below the list and keeps your text.
+When you make the window taller, the form stays below the list. If you resize the
+window while typing, you can continue at the same position without clicking the field again.
 
 A commit uses the index. Review the file list, message and amend option before confirming.
 Generating a message sends staged changes to the configured model after confirmation.

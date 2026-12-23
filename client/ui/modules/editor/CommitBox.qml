@@ -11,6 +11,22 @@ ColumnLayout {
     spacing: Skin.space.sm
     enabled: !session.writing && !!git.snapshot
 
+    /**
+     * При переходе через границу ListView фокус переходит самому списку.
+     * Возвращаем его только если человек уже вводил сообщение в этой форме.
+     */
+    function moveTo(slot) {
+        if (!slot || parent === slot) {
+            return false
+        }
+        const typing = message.activeFocus
+        parent = slot
+        if (typing) {
+            message.forceActiveFocus()
+        }
+        return typing
+    }
+
     FieldSurface {
         Layout.fillWidth: true
         Layout.preferredHeight: Skin.sizes.heading + Skin.space.lg

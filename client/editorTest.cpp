@@ -738,14 +738,19 @@ private slots:
         auto *changes = item("editor-git-files");
 
         message->setProperty("text", "Проверка формы");
+        message->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End, Qt::ControlModifier);
         window->resize(320, 340);
         QTRY_VERIFY(findItem(changes, "editor-commit"));
-        QVERIFY(QMetaObject::invokeMethod(changes, "positionViewAtEnd"));
+        QVERIFY(message->hasActiveFocus());
+        QTest::keyClick(window, '1');
         QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds("editor-commit")));
         window->resize(390, 844);
         QTRY_VERIFY(!findItem(changes, "editor-commit"));
         QCOMPARE(item("editor-message"), message);
-        QCOMPARE(message->property("text").toString(), "Проверка формы");
+        QVERIFY(message->hasActiveFocus());
+        QTest::keyClick(window, '2');
+        QCOMPARE(message->property("text").toString(), "Проверка формы12");
     }
 
     /**

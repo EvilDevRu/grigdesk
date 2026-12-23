@@ -326,10 +326,15 @@ ColumnLayout {
         id: formSlot
         Layout.fillWidth: true
         implicitHeight: form.implicitHeight + 2 * Skin.space.md
-        visible: panel.git.tab === "changes" && !panel.inlineForm
+        visible: panel.git.tab === "changes" && form.parent === formSlot
         CommitBox {
             id: form
-            parent: panel.inlineForm && list.footerItem ? list.footerItem : formSlot
+            readonly property Item slot: panel.inlineForm && list.footerItem ? list.footerItem : formSlot
+            onSlotChanged: {
+                if (moveTo(slot) && panel.inlineForm) {
+                    Qt.callLater(list.positionViewAtEnd)
+                }
+            }
             anchors.fill: parent
             anchors.margins: Skin.space.md
             session: panel.session
