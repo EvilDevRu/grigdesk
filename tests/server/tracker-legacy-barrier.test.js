@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 
 import { legacyQueueAdapter } from './helpers/trackerQueue.js';
 import { TrackerError } from '../../server/src/lib/trackers/contract.ts';
@@ -211,22 +212,16 @@ test('LEGACY-QUEUE-01: detail, dashboard и mutation сериализованы,
      * Удерживает первый вызов и считает одновременный допуск в клиент.
      * Освобождение счётчика гарантировано и при запланированном отказе.
      */
-    const operation = async (name, held = false, fails = false) => {
+    const operation = async (name) => {
       active += 1;
       maximum = Math.max(maximum, active);
       order.push(name);
 
       try {
-        if (held) {
+        if (name === 'detail') {
           entered.resolve();
           await release.promise;
         }
-
-        if (fails) {
-          throw new Error('Ожидаемый отказ');
-        }
-
-        return name;
       } finally {
         active -= 1;
       }
@@ -239,24 +234,35 @@ test('LEGACY-QUEUE-01: detail, dashboard и mutation сериализованы,
     }
 
     const detail = adapter.taskDetail('42');
-    const rejected = assert.rejects(detail, /Ожидаемый отказ/u);
+    const rejected = assert.rejects(detail, { code: 'tracker_rest_error', status: 502 });
 
-    await entered.promise;
+    await Promise.race([
+      entered.promise,
+      rejected.then(() => assert.fail('Карточка не дошла до транспорта')),
+    ]);
 
     const dashboard = adapter.getDashboard();
     const mutation = adapter.completeTask('42');
 
     try {
+      await setImmediate();
       assert.deepEqual(order, ['detail']);
     } finally {
       release.resolve();
     }
 
     await rejected;
-    assert.deepEqual(await Promise.all([dashboard, mutation]), ['dashboard', 'complete']);
+
+    const [board, completed] = await Promise.all([dashboard, mutation]);
+
+    assert.equal(board.trackerId, 'grigdesk-b24');
+    assert.equal(board.userId, '7');
+    assert.deepEqual(board.tasks, []);
+    assert.deepEqual(completed, { ok: true });
     assert.equal(maximum, 1);
     assert.deepEqual(order, ['detail', 'dashboard', 'complete']);
-    assert.equal(await adapter.completeTask('42'), 'complete');
+    assert.deepEqual(await adapter.completeTask('42'), { ok: true });
+    assert.deepEqual(order, ['detail', 'dashboard', 'complete', 'complete']);
   });
 
 

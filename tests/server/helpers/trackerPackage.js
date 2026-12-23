@@ -87,14 +87,6 @@ export function customClientModule(t) {
 }
 
 /**
- * Очередь проверяется на настоящей точке входа драйвера с переданным host.
- * Импорт не подменяет модуль фабрики или сериализатор тестовым двойником.
- */
-export function customDriverModule(t) {
-  return packageModule('grigdesk-b24-discript', 'driver.ts', t);
-}
-
-/**
  * Runtime сканирует копию настоящего пакета только во временном dataDir фикстуры.
  * Git-метаданные репозитория не нужны для импорта и не попадают в тестовую установку.
  */
