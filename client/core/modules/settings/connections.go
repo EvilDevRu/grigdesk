@@ -51,7 +51,7 @@ func trackers(ctx context.Context, port int, q Query) Reply {
 		values[key] = slices.Contains(data.Enabled, entry.ID)
 		allowed[key] = boolean
 	}
-	page := Reply{Items: rows, Values: values}
+	page := Reply{Items: rows, Values: values, Info: fields{"enabledIds": data.Enabled}}
 	if q.Kind == "read" {
 		return page
 	}
@@ -84,6 +84,10 @@ func trackers(ctx context.Context, port int, q Query) Reply {
 			return failure("settingsChooseDriver")
 		}
 		selected = id
+	} else if len(drivers) > 0 {
+		// При пустом выборе сервер сам назначил бы первую доску. Требуем
+		// явного выбора до POST, иначе подтверждение разойдётся с черновиком.
+		return failure("settingsChooseDriver")
 	}
 	raw, reason = exchange(ctx, port, "POST", "/api/trackers/settings", fields{
 		"expectedRevision": *data.Revision,
@@ -102,7 +106,7 @@ func trackers(ctx context.Context, port int, q Query) Reply {
 		ack.Drivers == nil || !slices.Equal(ack.Drivers, drivers) || ack.Default != next["default"] {
 		return mutationError("invalid")
 	}
-	return Reply{Values: next, Items: rows}
+	return Reply{Values: next, Items: rows, Info: fields{"enabledIds": ack.Drivers}}
 }
 
 type network struct {

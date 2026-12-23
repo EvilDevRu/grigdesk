@@ -47,9 +47,12 @@ Demo mode does not connect accounts or install software.
   Under Speech and meetings, choose a dictation language and recognition models.
 - Under Integrations, connect GitHub and Telegram. For GitHub, enter the owner and
   repository. Each name starts with an ASCII letter or digit and can contain ASCII
-  letters, digits, hyphens, periods and underscores. In Trackers, select Configure next to
-  the driver, test the connection and save the credentials. Use the main Apply button
-  to enable a board and choose the default board.
+  letters, digits, hyphens, periods and underscores.
+- Under Integrations → Trackers, you can enable an available board with no setup form
+  right away. If the driver needs credentials, select Configure, test the connection,
+  save the credentials and enable the board in the same window. The first enabled board
+  becomes the default. If you enable several, choose the default. Select Apply to save your changes.
+  Disabling the last board clears the selection.
 - Under Plugins, pick a module to change its settings. To install a package, choose a
   catalog entry or Install from Git. Check the source and version, then select Prepare.
   Review the commit, the version being replaced and any warnings. Install only from

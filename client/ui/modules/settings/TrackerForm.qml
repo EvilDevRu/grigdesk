@@ -90,6 +90,8 @@ SettingsDialog {
                 close()
                 if (reply.unknown) {
                     pane.message = labels.settingsUnknown
+                } else if (!session.savedTrackers.includes(query.id)) {
+                    session.savedTrackers = session.savedTrackers.concat([query.id])
                 }
                 session.load("trackers", "", true)
             } else if (!reply.error) {

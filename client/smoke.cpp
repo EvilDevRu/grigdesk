@@ -233,6 +233,16 @@ class ChatTest final : public WindowTest {
     void checkChannelForms(SettingsFixture &fixture) {
         click("section-integrations");
         QTRY_VERIFY(item("setupTracker-atlas") && item("setupTracker-atlas")->isVisible());
+        QVERIFY(!item("pref-driver/atlas")->isEnabled());
+        QVERIFY(!item("pref-driver/broken")->isEnabled());
+        QVERIFY(item("pref-driver/plain")->isEnabled());
+        click("pref-driver/plain");
+        QTRY_VERIFY(item("pref-driver/plain")->property("checked").toBool());
+        QTRY_COMPARE(item("pref-default")->property("value").toString(), "plain");
+        snapshot("preferences-first-board", "settingsSurface");
+        click("pref-driver/plain");
+        QTRY_COMPARE(item("pref-default")->property("value").toString(), "");
+        QCOMPARE(item("pref-default")->property("displayText").toString(), QStringLiteral("Не выбрано"));
         click("setupTracker-atlas");
         QTRY_VERIFY(item("trackerField-secret") && item("trackerField-secret")->isVisible());
         QVERIFY(item("trackerField-secret")->property("echoMode").toInt() != 0);
@@ -246,6 +256,8 @@ class ChatTest final : public WindowTest {
         click("settingsDialogProceed");
         QTRY_COMPARE(fixture.configured, 1);
         QTRY_VERIFY(!item("trackerField-secret"));
+        QTRY_VERIFY(item("pref-driver/atlas") && item("pref-driver/atlas")->isEnabled());
+        QVERIFY(!item("pref-driver/broken")->isEnabled());
         settingsTab(1);
         QTRY_VERIFY(item("channelConnect") && item("channelConnect")->isEnabled());
         click("channelConnect");

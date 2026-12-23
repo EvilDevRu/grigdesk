@@ -2132,7 +2132,6 @@
   "prefSilence": "Предупредить после паузы, секунд",
   "prefSilenceHint": "Если на этапе конвейера нет новых событий. 0 отключает предупреждения.",
   "prefDefaultBoard": "Доска по умолчанию",
-  "prefOwnBoard": "Встроенные задачи",
   "prefDictationLang": "Язык диктовки",
   "prefDictationQuality": "Качество диктовки",
   "prefDictionary": "Словарь диктовки",

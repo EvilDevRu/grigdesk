@@ -12,6 +12,9 @@ QtObject {
     property var failures: ({})
     property string error: ""
     property string refreshedPackage: ""
+    // До первой загрузки пакета каталог ещё не знает isConfigured().
+    // Запоминаем только идентификаторы подтверждённых форм этого окна.
+    property var savedTrackers: []
     property bool saving: false
     property bool restart: false
     property bool opened: false
@@ -50,6 +53,7 @@ QtObject {
         failures = {}
         error = ""
         refreshedPackage = ""
+        savedTrackers = []
         restart = false
     }
 
@@ -134,6 +138,16 @@ QtObject {
         return edits.find(item => item.resource === resource && item.key === key)
     }
 
+    // Сохраняем порядок включения досок. Новые доски Go добавляет
+    // в конец списка в порядке каталога независимо от порядка нажатий.
+    function enabledBoards() {
+        const catalog = page("trackers")
+        const saved = catalog.info?.enabledIds || []
+        const order = id => saved.includes(id) ? saved.indexOf(id) : saved.length
+        return (catalog.items || []).filter(row => value("trackers", "driver/" + row.id))
+            .sort((a, b) => order(a.id) - order(b.id))
+    }
+
     // Данные профиля видны в предпросмотре. Серверное поле использует
     // ввод человека, пока изменение не подтверждено и не отменено.
     function value(resource, key) {
@@ -141,7 +155,24 @@ QtObject {
             return draft[key]
         }
         const change = edit(resource, key)
-        return change ? change.value : page(resource).values?.[key]
+        const current = change ? change.value : page(resource).values?.[key]
+        if (resource === "trackers" && key === "default" && current !== undefined) {
+            const boards = enabledBoards()
+            return boards.some(row => row.id === current) ? current : boards[0]?.id || ""
+        }
+        return current
+    }
+
+    // При отмене включения или явном выключении доски убираем только
+    // её ручное назначение. Автоматический выбор не создаёт вторую правку.
+    function discardDisabledBoard(item) {
+        if (item.resource !== "trackers" || !item.key.startsWith("driver/")) {
+            return
+        }
+        const selected = edit("trackers", "default")
+        if (selected && item.key === "driver/" + selected.value && !value("trackers", item.key)) {
+            edits = edits.filter(other => !matches(other, selected))
+        }
     }
 
     /**
@@ -171,6 +202,7 @@ QtObject {
             }))
         }
         edits = remaining
+        discardDisabledBoard(field)
         if (local) {
             draft = Object.assign({}, draft, {[key]: value})
         }
@@ -186,6 +218,7 @@ QtObject {
         const model = item.resource === "prefs" && item.key === "arbiterModel"
         edits = edits.filter(other => !matches(other, item)
             && !(model && other.resource === "prefs" && other.key === "arbiterEffort"))
+        discardDisabledBoard(item)
         if (item.resource === "device") {
             draft = Object.assign({}, draft, {[item.key]: profile.prefs[item.key]})
         }
@@ -309,6 +342,14 @@ QtObject {
         for (const item of entries) {
             patch[item.key] = item.value
             before[item.key] = item.before
+        }
+        if (first.resource === "trackers") {
+            const current = page("trackers").values.default
+            const target = value("trackers", "default")
+            if (current !== target && patch.default === undefined) {
+                before.default = current
+                patch.default = target
+            }
         }
         sending = {
             module: "settings",

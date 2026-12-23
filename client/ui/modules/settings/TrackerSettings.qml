@@ -23,6 +23,12 @@ ColumnLayout {
             id: board
             required property var modelData
             readonly property string key: "driver/" + modelData.id
+            // Доступную доску без формы можно включить сразу. Для остальных
+            // ждём подтверждения от драйвера или сохранения формы на сервере.
+            readonly property bool ready: !modelData.setup || modelData.configured
+                || page.pane.session.savedTrackers.includes(modelData.id)
+            readonly property bool selectable: modelData.status === "active"
+                || modelData.status === "available" && ready
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             spacing: Skin.space.md
@@ -34,9 +40,9 @@ ColumnLayout {
                     tab: 0,
                     key: board.key,
                     title: board.modelData.name || board.modelData.id,
-                    hint: board.modelData.configured ? page.labels.prefBoardEnabled
+                    hint: board.selectable ? page.labels.prefBoardEnabled
                         : page.labels.prefNetworkFailed,
-                    disabled: !board.modelData.configured && !page.dataPage.values?.[board.key],
+                    disabled: !board.selectable && !page.dataPage.values?.[board.key],
                     type: "toggle"
                 })
             }

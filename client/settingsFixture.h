@@ -181,7 +181,9 @@ public:
             }
             if (path == "/api/trackers") {
                 return QByteArray(R"({"revision":1,"enabledIds":[],"default":null,
-                    "drivers":[{"id":"atlas","name":"Atlas","configured":false,"schema":{
+                    "drivers":[{"id":"plain","name":"Plain","status":"available","configured":false},
+                        {"id":"broken","name":"Broken","status":"unavailable","configured":false},
+                        {"id":"atlas","name":"Atlas","configured":false,"status":"available","schema":{
                         "portal":{"type":"string","label":{"key":"core.trackerPortal"},"required":true},
                         "secret":{"type":"string","label":{"key":"core.trackerAccessToken"},
                             "secret":true,"required":true}}}]})");

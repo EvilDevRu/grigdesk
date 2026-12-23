@@ -63,6 +63,14 @@ TestCase {
         }
     }
 
+    Component {
+        id: boardToggle
+        SettingsUI.SettingRow {
+            width: 720
+            pane: suite.pluginPane
+        }
+    }
+
     SignalSpy {
         id: saved
         target: form
@@ -93,6 +101,71 @@ TestCase {
         form.load(name)
         compare(form.reading.name, name)
         reads.received({values})
+    }
+
+    function board(id) {
+        const field = {resource: "trackers", type: "toggle", key: "driver/" + id, title: id}
+        return createTemporaryObject(boardToggle, suite, {field})
+    }
+
+    // Отмена первого включения не должна оставлять в черновике
+    // выбор уже выключенной доски или посылать лишнюю запись.
+    function test_firstBoard() {
+        form.load("trackers")
+        reads.received({
+            items: [{id: "a"}],
+            info: {enabledIds: []},
+            values: {default: "", "driver/a": false}
+        })
+        const toggle = board("a")
+        toggle.put(true)
+        compare(form.value("trackers", "default"), "a")
+        form.undo(form.edit("trackers", "driver/a"))
+        compare(form.value("trackers", "default"), "")
+        verify(!form.dirty)
+
+        toggle.put(true)
+        form.apply()
+        compare(writes.calls[0].patch, {default: "a", "driver/a": true})
+        writes.received({values: {default: "a", "driver/a": true}, info: {enabledIds: ["a"]}})
+        compare(saved.count, 1)
+        verify(!form.dirty)
+    }
+
+    // Порядок включения может отличаться от каталога. Смена основной
+    // доски не выключает другие, откат возвращает прежнюю основную.
+    function test_defaultBoard() {
+        form.load("trackers")
+        reads.received({
+            items: [{id: "a"}, {id: "b"}, {id: "c"}],
+            info: {enabledIds: ["c", "a", "b"]},
+            values: {default: "b", "driver/a": true, "driver/b": true, "driver/c": true}
+        })
+        const toggle = board("b")
+        toggle.put(false)
+        compare(form.value("trackers", "default"), "c")
+        form.undo(form.edit("trackers", "driver/b"))
+        compare(form.value("trackers", "default"), "b")
+        verify(!form.dirty)
+
+        form.put(book.field("default", "trackers"), "c")
+        compare(form.value("trackers", "default"), "c")
+        const other = board("c")
+        other.put(false)
+        compare(form.value("trackers", "default"), "b")
+        other.put(true)
+        verify(!form.dirty)
+
+        toggle.put(false)
+        form.apply()
+        compare(writes.calls[0].patch, {default: "c", "driver/b": false})
+        compare(writes.calls[0].before, {default: "b", "driver/b": true})
+    }
+
+    function test_savedTrackerScope() {
+        form.savedTrackers = ["a"]
+        form.start()
+        compare(form.savedTrackers, [])
     }
 
     // Дубликат запроса от другой вкладки должен использовать общий ответ.

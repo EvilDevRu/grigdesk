@@ -2132,7 +2132,6 @@
   "prefSilence": "Warn after inactivity, seconds",
   "prefSilenceHint": "When a pipeline stage has no new events. Enter 0 to disable warnings.",
   "prefDefaultBoard": "Default board",
-  "prefOwnBoard": "Built-in tasks",
   "prefDictationLang": "Dictation language",
   "prefDictationQuality": "Dictation quality",
   "prefDictionary": "Dictation vocabulary",

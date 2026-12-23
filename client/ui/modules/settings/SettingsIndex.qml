@@ -418,10 +418,11 @@ QtObject {
         case "host":
             return [{id: "", label: l.prefChooseNetwork}].concat((session.page("direct").items || [])
                 .map(row => ({id: row.host, label: row.name + " · " + row.host})))
-        case "default":
-            return [{id: "", label: l.prefOwnBoard}].concat((session.page("trackers").items || [])
-                .filter(row => session.value("trackers", "driver/" + row.id))
-                .map(row => ({id: row.id, label: row.name})))
+        case "default": {
+            const boards = session.enabledBoards()
+            return boards.length ? boards.map(row => ({id: row.id, label: row.name || row.id}))
+                : [{id: "", label: l.boardNone}]
+        }
         case "level":
             return options(["inherit", "off", "errors", "decisions", "verbose"],
                 [l.defaults, l.prefOff, l.prefErrors, l.prefDecisions, l.prefVerbose])

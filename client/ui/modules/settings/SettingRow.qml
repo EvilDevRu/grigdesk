@@ -101,10 +101,6 @@ Item {
             pane.actions.ask(field.title, prompt, labels.prefConfirm, () => session.put(item, next))
             return
         }
-        if (resource === "trackers" && key.startsWith("driver/") && !next
-                && session.value("trackers", "default") === key.slice(7)) {
-            session.put(pane.book.field("default", "trackers"), "")
-        }
         if (resource === "direct" && key === "enabled" && !next) {
             for (const name of ["host", "port"]) {
                 const input = session.edit(resource, name)

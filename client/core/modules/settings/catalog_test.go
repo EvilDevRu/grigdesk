@@ -100,6 +100,45 @@ func TestTrackers(t *testing.T) {
 	expect(t, run(t, q, get(path, list), send("POST", path+"/settings", body, ack)), "")
 }
 
+// Первая доска без настроек ещё не загружена на сервере. Выбор основной
+// доски уходит вместе с включением, снятие последней отправляет пустой список и null.
+func TestFirstBoard(t *testing.T) {
+	const path = "/api/trackers"
+	const before = `{"drivers":[{"id":"plain","status":"available","configured":false,"schema":{}}],
+		"enabledIds":[],"default":null,"revision":1}`
+	const after = `{"drivers":[{"id":"plain","status":"active","configured":true}],
+		"enabledIds":["plain"],"default":"plain","revision":2}`
+	q := Query{Kind: "read", Resource: "trackers"}
+	page := run(t, q, get(path, before))
+	expect(t, page, "")
+	if rows := page.Items.([]driver); len(rows) != 1 || rows[0].Setup || rows[0].Status != "available" {
+		t.Fatal(page.Items)
+	}
+
+	q.Kind = "write"
+	q.Before = page.Values
+	q.Patch = fields{"driver/plain": true}
+	expect(t, run(t, q, get(path, before)), "settingsChooseDriver")
+	q.Patch["default"] = "plain"
+	const enable = `{"expectedRevision":1,"drivers":["plain"],"default":"plain"}`
+	const on = `{"revision":2,"drivers":["plain"],"default":"plain"}`
+	active := run(t, q, get(path, before), send("POST", path+"/settings", enable, on))
+	expect(t, active, "")
+	if ids := active.Info.(fields)["enabledIds"].([]string); len(ids) != 1 || ids[0] != "plain" {
+		t.Fatal(active.Info)
+	}
+
+	q.Before = active.Values
+	q.Patch = fields{"driver/plain": false, "default": ""}
+	const disable = `{"expectedRevision":2,"drivers":[],"default":null}`
+	const off = `{"revision":3,"drivers":[],"default":null}`
+	empty := run(t, q, get(path, after), send("POST", path+"/settings", disable, off))
+	expect(t, empty, "")
+	if empty.Values["default"] != "" || len(empty.Info.(fields)["enabledIds"].([]string)) != 0 {
+		t.Fatal(empty)
+	}
+}
+
 // Включение порта допустимо только на сети из последнего снимка.
 // Настроенные вручную адреса не теряются при отправке одиночного адреса.
 func TestDirectAccess(t *testing.T) {
