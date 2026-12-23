@@ -94,61 +94,29 @@ QtObject {
     }
 
     /**
-     * Имя папки в реестре стендов может отличаться от ключа репозитория.
-     * Сначала проверяем точный путь в каталоге проекта, сохраняя прежние вкладки.
+     * Паспорт и стенд указывают конкретную копию. Стенд уже проверил путь
+     * по свежему каталогу. Повторно читать его после смены раздела не нужно.
      */
-    function openWorkspace(id, path) {
-        if (writing) {
-            fail("editorWriting")
-            return
-        }
-        if (!id || !path) {
-            fail("editorNoRepo")
-            return
-        }
-        initialized = true
-        turn.reset()
-        registry.reset()
-        request(registry, "repos", {
-            project: id,
-            repo: "",
-            root: ""
-        }, data => {
-            const matches = data.filter(r => r.trees.some(t => t.path === path))
-            if (matches.length !== 1) {
-                fail("editorNoRepo")
-                return
-            }
-            const key = matches[0].key
-            if (project === id && repo === key && root === path) {
-                repos = data
-                surface.showPanel("files")
-                return
-            }
-            change(() => {
-                files.sample = false
-                project = id
-                repos = data
-                selectRepo(key, path)
-                surface.showPanel("files")
-            })
-        })
-    }
-
-    /**
-     * Переход из паспорта указывает конкретную копию. Сохраняем открытые вкладки
-     * при совпадении пути, а перед сменой области проверяем несохранённые файлы.
-     */
-    function openRepository(id, key, path, changes) {
+    function openRepository(id, key, path, changes, catalog = null) {
         const panel = changes ? "git" : "files"
         if (project === id && repo === key && root === path && ready) {
+            if (catalog) {
+                repos = catalog
+            }
             surface.showPanel(panel)
             return
         }
         change(() => {
             initialized = true
             surface.showPanel(panel)
-            selectProject(id, key, path)
+            if (catalog) {
+                files.sample = false
+                project = id
+                repos = catalog
+                selectRepo(key, path)
+            } else {
+                selectProject(id, key, path)
+            }
         })
     }
 

@@ -235,6 +235,8 @@
   "sandboxOpenError": "Не удалось открыть ссылку. Скопируйте адрес.",
   "sandboxFolders": "Код и рабочие папки",
   "sandboxEditor": "В редактор",
+  "sandboxEditorUnavailable": "Папки нет в проекте. Скопируйте путь и добавьте папку в «Проектах».",
+  "sandboxEditorAmbiguous": "У папки несколько репозиториев. Выберите нужный в редакторе.",
   "sandboxActions": "Действия профиля",
   "sandboxUp": "Подъём",
   "sandboxDown": "Удаление",

@@ -121,6 +121,13 @@ async function gateway(key, service, streams) {
   app.get('/api/plugins', async () => ({ plugins: [] }));
   app.get('/api/providers', async () => ({ providers: [] }));
   app.get('/api/projects', async () => ({ projects: [] }));
+  app.get('/api/code/test/repos', async () => ({
+    repos: [{
+      key: 'web',
+      dir: '/demo/web',
+      trees: [{ path: '/demo/web', main: true }],
+    }],
+  }));
   app.get('/api/tasks', async () => ({ tasks: [] }));
   app.get('/api/chat/store/list', async () => ({
     sessions: [],

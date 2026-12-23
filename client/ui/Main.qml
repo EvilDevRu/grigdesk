@@ -338,10 +338,10 @@ ApplicationWindow {
             navigator.choose(navigator.allLeft.find(item => item.id === "editor"))
             Qt.callLater(() => app.editor?.session.showTurn(source))
         }
-        onEditorWorkspace: (project, path) => {
+        onEditorWorkspace: (project, repo, path, repos) => {
             navigator.closeTool()
             navigator.choose(navigator.allLeft.find(item => item.id === "editor"))
-            app.editor?.session.openWorkspace(project, path)
+            app.editor?.session.openRepository(project, repo, path, false, repos)
         }
         onProjectEditor: (project, repo, root, changes) => {
             Qt.callLater(app.openProjectRepository, project, repo, root, changes)

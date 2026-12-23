@@ -36,7 +36,13 @@ Demo mode, including Android, changes only the sample data in app memory.
    the address. In demo mode you can only copy links. “Site responding” refers to the site.
    An age marked “≈” is estimated from the last registry update.
 4. Under Code and worktrees, select the editor icon next to a worktree.
-   The [editor](qt-editor.md) checks the project path and warns about unsaved files.
+   The client checks the path against the project's worktrees. If exactly one repository
+   matches, the [editor](qt-editor.md) opens and warns about unsaved files before switching.
+   If several repositories match, choose the right one in the editor.
+   For an independent clone outside the list, copy the path from the sandbox card.
+   To grant access to this folder, open the same project in [Projects](projects.md).
+   Select Working copies → Add, paste the path and check it. Add the folder, select Save
+   and try opening it from the sandbox again. The folder stays registered in the project.
    For a pipeline environment, Open task opens the task card in the web app.
 5. Select a profile action, enter its parameters and review the confirmation.
    Expand Job log to see the output. If the sandbox never appeared or has been removed,

@@ -235,6 +235,8 @@
   "sandboxOpenError": "Could not open the link. Copy the address.",
   "sandboxFolders": "Code and worktrees",
   "sandboxEditor": "Open in editor",
+  "sandboxEditorUnavailable": "Folder outside the project. Copy the path and add the folder in Projects.",
+  "sandboxEditorAmbiguous": "More than one repository lists this folder. Select a repository in the editor.",
   "sandboxActions": "Profile actions",
   "sandboxUp": "Start",
   "sandboxDown": "Removal",

@@ -49,6 +49,7 @@ Item {
     }
     Channel { id: sandboxOverview }
     Channel { id: sandboxPipeline }
+    Channel { id: sandboxRepos }
     Channel { id: sandboxWatch }
     Channel { id: sandboxWrite }
     Sandboxes.SandboxSession {
@@ -100,6 +101,7 @@ Item {
                 boardGroups: groups,
                 sandboxOverview: sandboxOverview,
                 sandboxPipeline: sandboxPipeline,
+                sandboxRepos: sandboxRepos,
                 sandboxWatch: sandboxWatch,
                 sandboxWrite: sandboxWrite
             })
@@ -145,6 +147,7 @@ Item {
             detail.reset()
             write.reset()
             sandboxWrite.reset()
+            sandboxRepos.reset()
         }
 
         /**

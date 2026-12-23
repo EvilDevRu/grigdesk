@@ -344,6 +344,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "registry", "usage", "writer", "monitor",
                              "dictation", "navigation", "resources", "section", "dock", "browser",
                              "sandboxOverview", "sandboxPipeline", "sandboxWatch", "sandboxWrite",
+                             "sandboxRepos",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite", "boardTimers",
                              "pipeCard", "pipeDoc", "pipeDiff", "pipeLog", "pipeDiscussion",
                              "pipeWatch", "pipeWrite",

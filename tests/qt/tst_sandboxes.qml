@@ -32,7 +32,36 @@ TestCase {
     Queue { id: pipeline }
     Queue { id: watcher }
     Queue { id: writer }
+    Queue { id: repositories }
     State.Operations { id: operations }
+    State.AppEvents { id: events }
+    SignalSpy {
+        id: transitions
+        target: events
+        signalName: "editorWorkspace"
+    }
+
+    QtObject {
+        id: shell
+        readonly property alias events: events
+        signal leaving()
+    }
+
+    QtObject {
+        id: sandbox
+        readonly property var desk: navigation.desk
+        readonly property var host: shell
+        readonly property var labels: navigation.labels
+        readonly property alias session: session
+        property bool mounted: true
+    }
+    Component {
+        id: folders
+        Sandboxes.StandFolders {
+            width: 800
+            pane: sandbox
+        }
+    }
 
     QtObject {
         id: navigation
@@ -48,6 +77,12 @@ TestCase {
             sandboxRun: "Run",
             sandboxDays: "{n}d",
             sandboxHours: "{n}h",
+            sandboxFolders: "Folders",
+            sandboxEditor: "Open",
+            sandboxEditorUnavailable: "Missing",
+            sandboxEditorAmbiguous: "Ambiguous",
+            close: "Close",
+            copy: "Copy",
             sandboxMin: "{n}m",
             sandboxSec: "{n}s",
             sandboxUnchecked: "Unchecked",
@@ -60,6 +95,7 @@ TestCase {
             readers: {
                 sandboxOverview: overview,
                 sandboxPipeline: pipeline,
+                sandboxRepos: repositories,
                 sandboxWatch: watcher,
                 sandboxWrite: writer
             }
@@ -100,6 +136,8 @@ TestCase {
         session.attach(false)
         session.clear()
         writer.reset()
+        repositories.reset()
+        transitions.clear()
         view.reset()
         view.recent = false
         view.selected = ""
@@ -129,6 +167,47 @@ TestCase {
                 branch: "feature/refactor"
             }]
         }
+    }
+
+    /**
+     * У названия папки нет полномочий выбирать репозиторий. Ответ другой
+     * карточки и неоднозначный путь не должны менять текущий раздел.
+     */
+    function test_editorLookup() {
+        const row = {profile: "atlas", key: "atlas/21", entry: stand("21")}
+        const panel = createTemporaryObject(folders, test, {row})
+        const path = "/demo/tree"
+        const repo = {key: "backend", trees: [{path}]}
+        panel.openWorkspace(path)
+        compare(repositories.sent[0], {module: "editor", kind: "repos", project: "atlas"})
+        panel.row = {profile: "atlas", key: "atlas/22", entry: stand("22")}
+        repositories.received({data: [repo]})
+        compare(transitions.count, 0)
+
+        panel.openWorkspace(path)
+        repositories.received({data: [repo, {key: "other", trees: [{path}]}]})
+        compare(panel.lookupError, "sandboxEditorAmbiguous")
+        compare(transitions.count, 0)
+        panel.openWorkspace(path)
+        repositories.received({data: [{key: "api", trees: [{path: path + "-other"}]}]})
+        compare(panel.lookupError, "sandboxEditorUnavailable")
+        compare(transitions.count, 0)
+
+        panel.row = row
+        compare(panel.lookupError, "")
+        panel.openWorkspace(path)
+        repositories.received({error: "offline"})
+        compare(panel.lookupError, "offline")
+        compare(transitions.count, 0)
+        panel.openWorkspace(path)
+        repositories.received({data: [repo]})
+        compare(panel.lookupError, "")
+        compare(transitions.count, 1)
+        compare(Array.from(transitions.signalArguments[0]), ["atlas", "backend", path, [repo]])
+        panel.openWorkspace(path)
+        shell.leaving()
+        repositories.received({data: [repo]})
+        compare(transitions.count, 1)
     }
 
     /**

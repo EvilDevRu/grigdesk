@@ -34,6 +34,14 @@ class ChatTest final : public WindowTest {
                                  10000);
         click("sandbox-copy-api");
         QCOMPARE(QGuiApplication::clipboard()->text(), "http://sandbox.example:8092");
+        click("sandbox-editor");
+        QTRY_VERIFY(item("sandbox-editor-notice") && item("sandbox-editor-notice")->isVisible());
+        QVERIFY(item("sandbox-editor-notice")->property("message").toString()
+            .contains(QStringLiteral("Скопируйте путь и добавьте папку в «Проектах»")));
+        QVERIFY(!item("editor-page"));
+        snapshot("sandbox-independent-clone");
+        click("sandbox-copy-path-0");
+        QCOMPARE(QGuiApplication::clipboard()->text(), "/demo/web-t900");
         click("sandbox-action-check");
         QTRY_VERIFY(item("sandbox-argument-n"));
         item("sandbox-argument-n")->setProperty("text", "77");
