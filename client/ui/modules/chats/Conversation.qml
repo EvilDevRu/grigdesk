@@ -108,10 +108,10 @@ Item {
         visible: !conversation.desk.chatId
         anchors.centerIn: parent
         spacing: Skin.space.xl
-        Image {
+        GrigDeskMark {
             anchors.horizontalCenter: parent.horizontalCenter
-            source: "qrc:/icon.png"
-            sourceSize: Qt.size(66, 66)
+            width: 66
+            height: width
         }
         Caption {
             anchors.horizontalCenter: parent.horizontalCenter

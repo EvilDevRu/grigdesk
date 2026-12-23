@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "components"
+import "services"
 import "shell"
 import "state"
 import "theme"
@@ -10,8 +11,9 @@ import "theme"
 QtObject {
     id: startup
     required property var options
-    required property var welcomeLabels
     required property var reader
+    readonly property Profile profile: DeviceProfile
+    readonly property var welcomeLabels: options.catalogs[profile.prefs.language]
     property var workspace: null
 
     /**
@@ -81,9 +83,8 @@ QtObject {
                     anchors.left: parent.left
                     anchors.leftMargin: Skin.space.xl
                     spacing: Skin.space.lg
-                    Image {
-                        source: "qrc:/icon.png"
-                        sourceSize: Qt.size(76, 76)
+                    GrigDeskMark {
+                        objectName: "startupMark"
                         Layout.preferredWidth: Skin.sizes.iconAction
                         Layout.preferredHeight: Skin.sizes.iconAction
                     }
@@ -146,6 +147,10 @@ QtObject {
     }
 
     Component.onCompleted: {
+        // До входа используем тот же профиль, который затем получит рабочее окно.
+        // После входа за предпросмотр и отмену оформления отвечает Main.qml.
+        profile.restore(options.initialLanguage, options.forceLanguage)
+        Skin.appearance = profile.prefs
         landing.show()
         machines.start()
     }

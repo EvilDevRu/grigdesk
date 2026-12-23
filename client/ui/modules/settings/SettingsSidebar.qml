@@ -75,9 +75,7 @@ ColumnLayout {
         Layout.rightMargin: Skin.space.lg
         Layout.preferredHeight: side.pane.titleHeight
         spacing: Skin.space.lg
-        Image {
-            source: "qrc:/icon.png"
-            sourceSize: Qt.size(76, 76)
+        GrigDeskMark {
             Layout.preferredWidth: Skin.sizes.machineIcon
             Layout.preferredHeight: Skin.sizes.machineIcon
         }

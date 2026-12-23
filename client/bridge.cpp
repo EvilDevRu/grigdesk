@@ -18,7 +18,6 @@
 #include <QImageReader>
 #include <QFile>
 #include <QUrl>
-#include <QSettings>
 #include <QStandardPaths>
 #include <QGuiApplication>
 #include <QThreadPool>
@@ -403,12 +402,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
 
     auto dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8();
     GrigdeskConfigure(dir.data(), port, deviceVault);
-    auto stored = QSettings().value("client/preferences").toByteArray();
-    const auto saved = QJsonDocument::fromJson(stored).object().value("language").toString();
-    const bool useSaved = !forceLanguage && catalogs.contains(saved);
     engine.setInitialProperties({
         {"options", options},
-        {"welcomeLabels", catalogs.value(useSaved ? saved : language)},
         {"reader", QVariant::fromValue(new PageReader(0, &engine))}
     });
     engine.load(QUrl("qrc:/ui/Startup.qml"));

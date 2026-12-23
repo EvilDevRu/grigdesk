@@ -3,7 +3,7 @@ import QtTest
 import QtCore
 import "../../client/ui/state" as State
 import "../../client/ui/modules/chats" as Chats
-import "../../client/ui/modules/settings" as SettingsUI
+import "../../client/ui/services" as Services
 
 TestCase {
     id: test
@@ -116,7 +116,7 @@ TestCase {
         recent: []
     }
 
-    SettingsUI.Profile {
+    Services.Profile {
         id: profile
         storage.location: "file://" + StandardPaths.writableLocation(StandardPaths.AppConfigLocation)
             + "/model-history-test.ini"

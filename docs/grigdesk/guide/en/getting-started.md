@@ -36,7 +36,8 @@ On a wide screen, section icons are on the left. Unselected icons share a muted 
 the numbers below them show each section's state. Menus use flat rows: hover and keyboard focus
 highlight a row, dangerous actions stay red, and a thin border surrounds the whole panel.
 
-In GrigDesk Qt, the upper-left corner shows the logo on a purple gradient without the app name.
+In GrigDesk Qt, the upper-left corner shows the logo without the app name.
+The edge of the logo and the glow behind it follow the accent color you choose in [Settings](settings.md).
 When space is tight, the logo and gradient disappear to make room for the controls.
 Search for tasks, projects and chats just below the list heading.
 In a narrow window, open Sections and Tools at the bottom. In a wide window, expand

@@ -100,13 +100,10 @@ Rectangle {
         anchors.leftMargin: bar.nav.phone || bar.crowded ? Skin.space.md : 0
         anchors.rightMargin: bar.frameInset + (bar.small ? Skin.space.xs : Skin.space.md)
         spacing: bar.small ? Skin.space.micro : Skin.space.tool
-        Image {
+        GrigDeskMark {
             id: mark
             objectName: "windowMark"
             visible: !bar.crowded
-            source: "qrc:/icon.png"
-            sourceSize: Qt.size(76, 76)
-            fillMode: Image.PreserveAspectFit
             Layout.preferredWidth: bar.nav.phone ? 23 : bar.navigationWidth
             Layout.preferredHeight: bar.nav.phone ? 23 : 26
             Layout.rightMargin: bar.nav.phone ? 0 : Skin.space.tiny

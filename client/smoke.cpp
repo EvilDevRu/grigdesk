@@ -349,9 +349,17 @@ private slots:
         if (!ConnectionFixture::isolated()) {
             QSKIP("Нужен изолированный HOME из CTest");
         }
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QStringLiteral(R"({"tint":1,"language":"en"})"));
+        prefs.sync();
         QQmlApplicationEngine engine;
         startup(engine);
         QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
+        QVERIFY(item("startupMark") && item("startupMark")->isVisible());
+        const auto *profile = engine.rootObjects().first()->property("profile").value<QObject *>();
+        QVERIFY(profile);
+        QCOMPARE(profile->property("prefs").toMap().value("tint").toInt(), 1);
+        QCOMPARE(profile->property("prefs").toMap().value("language").toString(), "ru");
         QVERIFY(!item("list"));
         snapshot("client-only");
         QGuiApplication::clipboard()->setText("invalid");
@@ -415,6 +423,9 @@ private slots:
         QTRY_VERIFY(root->property("workspace").value<QObject *>());
         window = root->property("workspace").value<QQuickWindow *>();
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        auto *profile = root->property("profile").value<QObject *>();
+        QVERIFY(profile);
+        QCOMPARE(window->property("profile").value<QObject *>(), profile);
         QCOMPARE(window->property("port").toInt(), fixture.port);
         QTRY_VERIFY(item("card-0"));
         QCOMPARE(fixture.launches(), 0);

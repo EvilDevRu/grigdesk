@@ -139,9 +139,7 @@ ColumnLayout {
         RowLayout {
             Layout.fillWidth: true
             spacing: Skin.space.lg
-            Image {
-                source: "qrc:/icon.png"
-                sourceSize: Qt.size(128, 128)
+            GrigDeskMark {
                 Layout.preferredWidth: Skin.sizes.shortRow
                 Layout.preferredHeight: Skin.sizes.shortRow
             }

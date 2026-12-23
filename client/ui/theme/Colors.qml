@@ -15,7 +15,6 @@ QtObject {
     readonly property color base: light ? "#ffffff" : oled ? "#000000" : "#111419"
     readonly property color side: light ? "#f5f6fa" : oled ? "#08080a" : "#171a21"
     readonly property color rail: light ? "#eef0f6" : oled ? "#000000" : "#0e1116"
-    readonly property color windowGlow: Qt.alpha("#9a7df5", light ? 0.26 : oled ? 0.31 : 0.49)
     readonly property color panel: light ? "#f9faff" : oled ? "#101013" : "#1b1f27"
     readonly property color hover: light ? "#e6eaf2" : oled ? "#202026" : "#252a34"
     readonly property color line: light ? "#dce1ec" : oled ? "#29292d" : "#292f3b"
@@ -27,6 +26,7 @@ QtObject {
     readonly property var avatars: ["#ef91b2", "#80b9fc", "#f5b477", "#71d0c0", "#afa6ff"]
     readonly property color picked: customAccent || accents[tint] || accents[0]
     readonly property color accent: customAccent ? readable(picked) : picked
+    readonly property color windowGlow: Qt.alpha(accent, light ? 0.26 : oled ? 0.31 : 0.49)
     readonly property color active: Qt.alpha(accent, light ? 0.1 : 0.13)
     readonly property color bubble: Qt.alpha(accent, light ? 0.11 : 0.16)
     readonly property color accentInk: light ? "#ffffff" : "#111323"

@@ -1,7 +1,6 @@
 import QtQuick
 import QtCore
-import "../../theme"
-import "../../services"
+import "../theme"
 
 QtObject {
     id: profile

@@ -1,12 +1,12 @@
 pragma ComponentBehavior: Bound
 import QtCore
 import QtTest
-import "../../client/ui/modules/settings" as SettingsUI
+import "../../client/ui/services" as Services
 
 TestCase {
     name: "Profile"
 
-    SettingsUI.Profile {
+    Services.Profile {
         id: profile
         storage.location: "file://" + StandardPaths.writableLocation(StandardPaths.AppConfigLocation)
             + "/profile-test.ini"

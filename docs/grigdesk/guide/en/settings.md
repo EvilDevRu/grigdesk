@@ -18,7 +18,9 @@ conversation. It stays open or closed as you switch tabs within the section. In 
 window, the preview starts collapsed.
 
 **Device.** Under Appearance, preview a theme, accent, density and scale throughout the
-window. The language changes when you apply your preferences. Under Chats, pick a model
+window. The edge of the logo and the glow behind it follow the accent color.
+Cancel restores the previous color. The system app icon keeps its original colors.
+The language changes when you apply your preferences. Under Chats, pick a model
 and its options for new conversations. Existing conversations keep their own settings.
 Modes that require explicit selection are never inherited. Under Editor, set
 wrapping and indentation. Enable saving on focus loss and trimming trailing whitespace

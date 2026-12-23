@@ -43,13 +43,13 @@ ApplicationWindow {
     readonly property alias dockerWriter: containerWriter
     readonly property alias channelWriter: channelWriter
     readonly property alias pipelineWriter: runWriter
-    readonly property alias profile: userProfile
+    readonly property Profile profile: DeviceProfile
     readonly property alias catalog: directory
     readonly property alias database: database
     readonly property alias ssh: remoteShell
     readonly property alias video: meetingState
-    readonly property alias prefs: userProfile.prefs
-    readonly property alias widths: userProfile.widths
+    readonly property var prefs: profile.prefs
+    readonly property var widths: profile.widths
     readonly property alias browserSession: browserState
     readonly property alias showcase: films
     readonly property alias selected: chatArea.selected
@@ -110,9 +110,6 @@ ApplicationWindow {
     font.weight: Skin.text.regular
     visible: Skin.touch
 
-    Profile {
-        id: userProfile
-    }
     State.Catalog {
         id: directory
         reader: app.readers.registry
@@ -415,7 +412,7 @@ ApplicationWindow {
     // заголовки диалогов и данные соединений. Важен только вид события.
     function notifyEvent(allowed, event) {
         if (allowed && prefs.notifications && Application.state !== Qt.ApplicationActive
-                && !userProfile.quietAt(prefs, new Date().getHours())) {
+                && !profile.quietAt(prefs, new Date().getHours())) {
             readers.settingsAction.notify(event, language, prefs.notifySound)
         }
     }
@@ -484,9 +481,12 @@ ApplicationWindow {
     // На компьютере сначала применяем сохранённое оформление. Тогда первое
     // появление окна не сопровождается сменой рамки и потерей фокуса.
     Component.onCompleted: {
-        userProfile.restore(initialLanguage, forceLanguage)
+        // Демонстрационное окно открывается напрямую, минуя Startup.qml.
+        if (!machines) {
+            profile.restore(initialLanguage, forceLanguage)
+        }
         visible = true
-        navigator.restore = app.prefs.restoreSection ? userProfile.lastSection : ""
+        navigator.restore = app.prefs.restoreSection ? profile.lastSection : ""
         navigator.refresh(true)
         directory.refresh()
     }
@@ -596,7 +596,7 @@ ApplicationWindow {
         sections: app.sections
         onSectionChanged: {
             if (app.prefs.restoreSection) {
-                userProfile.lastSection = section
+                app.profile.lastSection = section
             }
         }
     }
@@ -688,9 +688,9 @@ ApplicationWindow {
                 rightSide: true
                 label: app.labels.dockResize
                 startWidth: app.agentWidth
-                onResizeTo: value => userProfile.resizePane("agent", app.agentPaneWidth(value), false)
-                onFinished: userProfile.resizePane("agent", app.agentWidth, true)
-                onRestore: userProfile.resizePane("agent", 0, true)
+                onResizeTo: value => app.profile.resizePane("agent", app.agentPaneWidth(value), false)
+                onFinished: app.profile.resizePane("agent", app.agentWidth, true)
+                onRestore: app.profile.resizePane("agent", 0, true)
             }
             ChatPage {
                 id: chatArea
@@ -713,7 +713,7 @@ ApplicationWindow {
                 events: bus
                 operations: jobs
                 microphone: app.microphone
-                profile: userProfile
+                profile: app.profile
                 appearance: app.appearance
                 labels: app.labels
                 foreground: app.active && visible
@@ -744,10 +744,10 @@ ApplicationWindow {
                 label: app.labels.dockResize
                 rightSide: true
                 startWidth: app.dockWidth
-                onResizeTo: value => userProfile.resizePane(key,
+                onResizeTo: value => app.profile.resizePane(key,
                     Math.min(app.innerWidth - 540, Math.max(280, value)), false)
-                onFinished: userProfile.resizePane(key, app.dockWidth, true)
-                onRestore: userProfile.resizePane(key, 0, true)
+                onFinished: app.profile.resizePane(key, app.dockWidth, true)
+                onRestore: app.profile.resizePane(key, 0, true)
             }
             Item {
                 id: dockSlot
