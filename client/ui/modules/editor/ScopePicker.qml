@@ -96,7 +96,7 @@ Sheet {
         DeskButton {
             objectName: "editor-scope-done"
             Layout.alignment: Qt.AlignRight
-            text: dialog.labels.done
+            text: dialog.labels.prefDone
             primary: true
             onClicked: dialog.close()
         }

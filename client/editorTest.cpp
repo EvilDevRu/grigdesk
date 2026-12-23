@@ -660,6 +660,8 @@ private slots:
         QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
         click("editor-scope");
         QTRY_VERIFY(item("editor-repo"));
+        QCOMPARE(item("editor-scope-done")->property("text").toString(), QStringLiteral("Готово"));
+        snapshot("editor-scope-done");
         QCOMPARE(item("editor-repo")->property("value").toString(), "mobile");
         choose("editor-repo", Qt::Key_End);
         QTRY_VERIFY(item("editor-cancel") && item("editor-cancel")->isVisible());

@@ -12,8 +12,9 @@ the top of the window. The editor uses the selected chat’s working directory o
 open when available. The Code plugin must be enabled on the server to work with real files.
 Files open read-only if the server does not yet support saving from the editor.
 
-Click the project icon or name to see the full path and refresh the list of working trees. The
-branch name opens a list of other working trees. In the main checkout, you can also view
+Click the project icon or name to see the full path and refresh the list of working trees.
+Select Done to close the picker. Click the branch name to list other working trees.
+In the main checkout, you can also view
 the latest commits of other branches if the server supports it. Viewing a commit leaves
 your checkout unchanged. To switch branches and start a test environment from a branch,
 open [Code and Git](code.md) in the main app. On Linux, you can start a manual sandbox
