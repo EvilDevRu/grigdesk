@@ -1,4 +1,5 @@
 import QtQuick
+import "../../services"
 
 QtObject {
     id: clock
@@ -58,12 +59,7 @@ QtObject {
         follow = true
     }
 
-    // Для встреч длиннее часа сохраняем часы. Минуты и секунды всегда
-    // двузначные, в том числе у начального кадра и короткой записи.
     function time(seconds) {
-        const value = Math.max(0, Math.floor(seconds || 0))
-        const h = Math.floor(value / 3600)
-        const m = Math.floor(value / 60) % 60
-        return (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(value % 60).padStart(2, "0")
+        return Format.mediaTime(seconds)
     }
 }

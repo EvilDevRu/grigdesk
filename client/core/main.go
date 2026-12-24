@@ -188,4 +188,21 @@ func GrigdeskFilm(id C.ulonglong, port C.int, project, artifact, kind *C.char, f
 	return C.CString(reason)
 }
 
+// GrigdeskChatMediaPath оставляет в документе только адреса записей,
+// которые может разобрать тот же модуль при нажатии на ссылку.
+//
+//export GrigdeskChatMediaPath
+func GrigdeskChatMediaPath(source *C.char) *C.char {
+	return C.CString(application.ChatMediaPath(C.GoString(source)))
+}
+
+// GrigdeskChatMedia передаёт проверенный поток в файл, открытый окном.
+// У проигрывателя нет прямого доступа к серверной сессии.
+//
+//export GrigdeskChatMedia
+func GrigdeskChatMedia(id C.ulonglong, port C.int, chatID, name *C.char, fd C.int) *C.char {
+	reason := application.ChatMedia(uint64(id), int(port), C.GoString(chatID), C.GoString(name), int(fd))
+	return C.CString(reason)
+}
+
 func main() {}

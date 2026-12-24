@@ -63,6 +63,7 @@ PageReader::PageReader(int port, QObject *parent) : QObject(parent), port(port) 
         // до следующего открытия панели. Это касается и отменённых чтений.
         const auto page = job.future().takeResult();
         request = 0;
+        mediaCancelled.reset();
         running = false;
         if (!pending.isEmpty()) {
             fetch(std::exchange(pending, {}));
@@ -269,6 +270,13 @@ PageReader::~PageReader() {
 
 void PageReader::reset() {
     emit invalidated();
+    if (mediaCancelled) {
+        *mediaCancelled = true;
+    }
+    if (!chatPreview.path.isEmpty()) {
+        chatPreview = {};
+        preview.reset();
+    }
     if (request) {
         GrigdeskCancel(std::exchange(request, 0));
     }
@@ -385,7 +393,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // У каждого источника собственная очередь. Смена подключения переключает
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
-    for (const auto *name : {"list", "history", "chatStatus", "chatReceipt",
+    for (const auto *name : {"list", "history", "chatStatus", "chatReceipt", "chatPreview", "chatMedia",
                              "registry", "usage", "writer", "monitor",
                              "dictation", "navigation", "resources", "section", "dock", "browser",
                              "sandboxOverview", "sandboxPipeline", "sandboxWatch", "sandboxWrite",

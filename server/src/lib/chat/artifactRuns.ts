@@ -224,6 +224,61 @@ export class ChatArtifactRuns {
   }
 
   /**
+   * Для одного файла достаточно записи нужного запуска в индексе чата.
+   * Удерживаем проверенный корень и открываем каждый следующий компонент без ссылок.
+   */
+  async openFile(chatKey: string, requested: string) {
+    const parts = requested.split('/');
+    const id = parts.findLast((part) => RUN_ID.test(part));
+
+    if (!id || !path.isAbsolute(requested) || path.resolve(requested) !== requested
+      || parts.some((part) => part === '.state' || part === '.git')) {
+      return null;
+    }
+
+    const entry = await this.readEntry(path.join(this.index, sha256(chatKey), id + '.json'), id);
+
+    if (!entry) {
+      return null;
+    }
+
+    const root = path.join(entry.record.base, id);
+
+    if (!requested.startsWith(root + '/')) {
+      return null;
+    }
+
+    const names = requested.slice(root.length + 1).split('/');
+    const name = names.pop();
+
+    if (!name || names.length > 64) {
+      return null;
+    }
+
+    let parent = await fs.open(root, DIRECTORY_FLAGS);
+
+    try {
+      if (!hasIdentity(await parent.stat(), entry.record.identity)
+        || await fs.realpath(`/proc/self/fd/${parent.fd}`) !== root) {
+        return null;
+      }
+
+      for (const part of names) {
+        const next = await fs.open(`/proc/self/fd/${parent.fd}/${part}`, DIRECTORY_FLAGS);
+
+        await parent.close();
+        parent = next;
+      }
+
+      const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+
+      return await fs.open(`/proc/self/fd/${parent.fd}/${name}`, flags);
+    } finally {
+      await parent.close();
+    }
+  }
+
+  /**
    * Только завершённые записи индекса допускаются к ротации. Без отметки
    * о завершении исход неизвестен, поэтому даже после рестарта каталог остаётся.
    */

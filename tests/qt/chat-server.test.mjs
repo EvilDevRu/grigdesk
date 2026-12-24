@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
+import { ChatArtifactRuns } from '../../server/src/lib/chat/artifactRuns.ts';
+import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
 import { chatAppFixture, controlledExecutor, saveChat, waitFor } from '../server/helpers/chat-turns.js';
 
 const binary = process.env.GRIGDESK_QT_TEST_CHAT;
@@ -15,6 +18,14 @@ const capability = {
   text: true,
   confirmation: 'forwarded',
 };
+
+function deviceProfile(name) {
+  return {
+    name,
+    key: randomBytes(32).toString('base64url'),
+    cookie: 'grigdesk_sid=' + randomBytes(24).toString('base64url'),
+  };
+}
 
 /**
  * Окна входят через собственные ключи. Ключ, cookie, профили и каталог чатов
@@ -118,7 +129,8 @@ async function openWindow(dir, port, device, scenario) {
   await mkdir(path.dirname(keyFile), { recursive: true, mode: 0o700 });
   await writeFile(keyFile, device.key, { mode: 0o600 });
 
-  const result = await execute(binary, ['sharedConversation'], {
+  const check = ['audio', 'video'].includes(scenario) ? 'mediaServer' : 'sharedConversation';
+  const result = await execute(binary, [check], {
     env: {
       ...process.env,
       HOME: home,
@@ -140,7 +152,7 @@ async function openWindow(dir, port, device, scenario) {
     timeout: 35000,
   });
 
-  assert.match(result.stdout, /PASS\s+: HistoryTest::sharedConversation/);
+  assert.match(result.stdout, new RegExp('PASS\\s+: HistoryTest::' + check));
 }
 
 /**
@@ -149,11 +161,7 @@ async function openWindow(dir, port, device, scenario) {
  */
 async function sharedConversation(t, scenario) {
   const queued = scenario === 'parallel' || scenario === 'queue';
-  const devices = ['phone', 'computer'].map(name => ({
-    name,
-    key: randomBytes(32).toString('base64url'),
-    cookie: 'grigdesk_sid=' + randomBytes(24).toString('base64url'),
-  }));
+  const devices = ['phone', 'computer'].map(deviceProfile);
   const control = controlledExecutor();
   const notes = [];
   const requests = [];
@@ -255,6 +263,93 @@ async function sharedConversation(t, scenario) {
     'Вопрос с компьютера', 'Уточнение с телефона', 'Общий итог', 'Второй вопрос с телефона', 'Второй итог',
   ]);
 }
+
+/**
+ * Файл запуска и вложение содержат одинаковую тестовую запись под разными именами.
+ * После просмотра сохранение должно обойтись без третьего запроса к серверу.
+ */
+async function checkChatMedia(t, scenario, bytes) {
+  const video = scenario === 'video';
+  const chatId = 'qt-' + scenario;
+  const title = video ? 'Смотреть' : 'Прослушать';
+  const attachment = video ? 'Оригинал видео.mp4' : 'Оригинал звук.wav';
+  const device = deviceProfile('phone');
+  const requests = [];
+  const { root, app } = await chatAppFixture(t, {
+    executor: controlledExecutor().executor,
+    withSsePlugin: true,
+    beforeChat: (server, { root, config }) => {
+      config.dataStateDir = path.join(root, 'state');
+      registerWindow(server, [device], requests, scenario);
+    },
+  });
+  const { dataStateDir, chatsDir, artifactsDir } = app.chatConfig;
+  const runs = new ChatArtifactRuns(path.join(dataStateDir, 'chat-artifact-runs'), artifactsDir);
+  const run = await runs.begin(chatId, 'run-' + randomUUID(), 'sample');
+  const file = path.join(run.directory, video ? 'Ролик (2).mp4' : 'Запись (2).wav');
+
+  await writeFile(file, bytes);
+  await run.finish();
+  await mkdir(path.join(root, device.name, 'Downloads'), { recursive: true });
+
+  const stored = await storeChatAttachment(
+    path.join(chatsDir, 'attachments'), video ? 'clip.mp4' : 'original.wav', Readable.from([bytes]),
+  );
+
+  await saveChat(app, chatId, {
+    workdir: { kind: 'grigdesk' },
+    messages: [{
+      role: 'assistant',
+      text: '[' + title + '](<' + file + '>) · [Скачать](<' + file + '>)',
+      attachments: [{ file: stored.file, name: attachment }],
+    }],
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  await openWindow(root, app.server.address().port, device, scenario);
+
+  const saved = await readFile(path.join(root, device.name, 'Downloads', attachment));
+  const downloads = requests.filter(r => r.route.endsWith('/media') || r.route.includes('/attachment/'));
+
+  assert.ok(saved.equals(bytes));
+  assert.deepEqual(downloads.map(r => [r.method, r.route]), [
+    ['POST', '/api/chat/' + chatId + '/media'],
+    ['GET', '/api/chat/attachment/' + stored.file],
+  ]);
+}
+
+const mediaOptions = {
+  timeout: 50000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+};
+
+test('Qt получает запись запуска и аудиовложение своего чата', mediaOptions, async t => {
+  const pcm = Buffer.alloc(128000);
+  const header = Buffer.from(
+    '5249464624f4010057415645666d74201000000001000100401f0000803e0000020010006461746100f40100', 'hex',
+  );
+
+  await checkChatMedia(t, 'audio', Buffer.concat([header, pcm]));
+});
+
+test('Qt показывает видео запуска и сохраняет видеовложение со старого маршрута', mediaOptions, async t => {
+  try {
+    const { stdout } = await execute('ffmpeg', [
+      '-loglevel', 'error', '-nostdin', '-f', 'lavfi', '-i', 'testsrc2=size=480x270:rate=12',
+      '-t', '4', '-an', '-c:v', 'mpeg4', '-threads', '1', '-q:v', '6',
+      '-f', 'mp4', '-movflags', 'frag_keyframe+empty_moov', 'pipe:1',
+    ], { encoding: 'buffer', timeout: 10000 });
+
+    await checkChatMedia(t, 'video', stdout);
+  } catch (error) {
+    if (error.code === 'ENOENT' && error.path === 'ffmpeg') {
+      t.skip('Для создания тестового видео нужен ffmpeg');
+
+      return;
+    }
+
+    throw error;
+  }
+});
 
 for (const [scenario, title] of [
   ['ordinary', 'Два окна Qt, один сервер и одна сессия при смене отправителя'],

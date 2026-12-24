@@ -11,6 +11,7 @@ Item {
     required property Pages pages
     required property var desk
     readonly property alias field: composer
+    readonly property alias media: player
     readonly property var labels: desk.labels
     readonly property var chat: desk.selected || ({})
     readonly property bool compact: desk.compact
@@ -325,6 +326,19 @@ Item {
                 text: conversation.labels.browserWatch
                 onClicked: conversation.desk.events.viewBrowser()
             }
+        }
+        ChatMedia {
+            id: player
+            Layout.fillWidth: true
+            Layout.maximumWidth: conversation.measure
+            Layout.alignment: Qt.AlignHCenter
+            Layout.bottomMargin: Skin.space.sm
+            maxVideoHeight: conversation.height * 0.34
+            reader: conversation.desk.readers.chatMedia
+            port: conversation.visible && conversation.desk.connected ? conversation.desk.port : 0
+            chatId: conversation.desk.chatId
+            labels: conversation.labels
+            multimedia: conversation.desk.multimedia
         }
         Composer {
             id: composer

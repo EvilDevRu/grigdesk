@@ -52,6 +52,7 @@ type Window struct {
 
 type Page struct {
 	Image         []byte     `json:"image,omitempty"`
+	PreviewURL    string     `json:"previewUrl,omitempty"`
 	CompactWindow int64      `json:"compactWindow"`
 	TurnReady     bool       `json:"turnReady"`
 	InTurnReady   bool       `json:"inTurnReady"`
@@ -248,6 +249,8 @@ func Handle(ctx context.Context, port int, q Query) Page {
 	switch q.Kind {
 	case "image":
 		return fetchImage(ctx, port, q)
+	case "visualization":
+		return fetchVisualization(ctx, port, q)
 	case "transcribe":
 		return transcribe(ctx, port, q.PCM)
 	case "active", "clarify", "receipt":

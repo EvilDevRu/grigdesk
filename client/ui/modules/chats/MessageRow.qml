@@ -145,6 +145,7 @@ Item {
             MessageFiles {
                 width: user.width
                 visible: !!row.files.count
+                desk: row.desk
                 files: row.files
             }
         }
@@ -180,6 +181,7 @@ Item {
                 Layout.leftMargin: row.inset
                 Layout.fillWidth: true
                 visible: !!row.files.count
+                desk: row.desk
                 files: row.files
             }
             Caption {

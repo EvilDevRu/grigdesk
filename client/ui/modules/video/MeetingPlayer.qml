@@ -145,7 +145,7 @@ Rectangle {
             id: surface
             anchors.fill: parent
             active: !view.session.demo && view.session.multimedia && view.ready
-            source: "MediaSurface.qml"
+            source: "../../components/MediaSurface.qml"
             onLoaded: view.prepare()
         }
         Binding {

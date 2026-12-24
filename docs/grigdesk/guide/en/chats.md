@@ -115,6 +115,32 @@ scroll horizontally. Select an image in a reply to enlarge it. The first four im
 load automatically. Select **Load** beside a caption to view another image. If the file
 is unavailable or the image points to an external site, the caption remains visible.
 
+In GrigDesk Qt, select **Watch**, **Listen** or the linked file name in any agent’s reply.
+Once the file loads, a player opens above the message box. You can pause, seek and
+select **Download** to save the recording. To save it without playing it, select
+**Download** in the message and choose a folder. Uploaded attachments have both
+buttons next to the file name.
+
+Select **Full screen** to expand a video. Press Space to pause or resume and the left or
+right arrow key to skip back or forward 10 seconds. To return to the chat at the same
+playback position, select **Exit full screen** or press Esc. The close button stops
+playback or cancels a download in progress.
+
+The client supports video files up to 1 GiB, including MP4, MOV, MKV, AVI and WebM, and audio
+files up to 256 MiB, including MP3, WAV, FLAC, OGG, Opus, AAC, M4A and AIFF. If the built-in
+player cannot decode a recording, open it in your system player or download it.
+Files in a working folder or run folder require a server with chat media support.
+If you see only a plain text label, check your Markdown setting and ask the agent to
+link to a file saved on the selected machine. For a `.ts` video, ask the agent to label
+the link **Watch**. Web links open in your browser.
+
+If the agent shared an interactive HTML preview, select **Open preview** beside its file name.
+This button appears in the agent’s reply when Markdown is enabled. Qt fetches the file from
+the selected machine and opens it in your device’s browser, including over a relay.
+To view it again, select the button in the chat again. The preview must be a self-contained
+HTML file of up to 1 MiB from this conversation’s run folder. Images and scripts from other
+sites do not load. If the file has been deleted, ask the agent to recreate it.
+
 The Task picker in the header shows each task’s number, title, and board logo. When multiple
 boards are enabled, the All and board buttons appear below the search field, just like in the
 model picker. Search covers all boards. A single board uses a flat list. Choosing a task changes

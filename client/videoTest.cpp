@@ -1,10 +1,10 @@
 #include "connection_fixture.h"
 #include "windowTest.h"
+#include "testVideo.h"
 #include "video/recordings.h"
 
 #include <QClipboard>
 #include <QFile>
-#include <QProcess>
 #include <QStandardPaths>
 
 class VideoTest final : public WindowTest {
@@ -24,23 +24,6 @@ class VideoTest final : public WindowTest {
         click("entry-video");
         QTRY_VERIFY(item("videoPage"));
         QTRY_VERIFY(item("videoStart") && item("videoStart")->isEnabled());
-    }
-
-    /**
-     * Короткая синтетическая запись с движением. Ограничиваем число потоков,
-     * не читаем файлы, микрофон и камеру пользователя.
-     */
-    static bool sample(const QString &path) {
-        const auto ffmpeg = QStandardPaths::findExecutable("ffmpeg");
-        if (ffmpeg.isEmpty()) {
-            return false;
-        }
-        const QStringList args = {
-            "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=480x270:rate=12",
-            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=mono",
-            "-t", "4", "-c:v", "mpeg4", "-threads", "1", "-q:v", "6", "-c:a", "aac", path
-        };
-        return QProcess::execute(ffmpeg, args) == 0;
     }
 
     /**
@@ -82,7 +65,7 @@ private slots:
         QVERIFY(tmp.isValid());
         const auto first = tmp.filePath("Алтай 01.mp4");
         const auto second = tmp.filePath("Алтай 02.mp4");
-        QVERIFY(sample(first));
+        QVERIFY(sampleVideo(first));
         QVERIFY(QFile::copy(first, second));
 
         int uploads = 0;

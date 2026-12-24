@@ -20,6 +20,12 @@ public:
         return &sink;
     }
 
+    // У потока без доступного декодера размер картинки уже известен из заголовка.
+    // Наличие кадра проверяем одинаково для программного вывода и VideoOutput.
+    Q_INVOKABLE bool hasFrame(QVideoSink *output) const {
+        return output && output->videoFrame().isValid();
+    }
+
     void paint(QPainter *painter) override {
         sink.videoFrame().paint(painter, boundingRect(), {});
     }

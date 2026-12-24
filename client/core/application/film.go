@@ -2,17 +2,39 @@ package application
 
 import (
 	"context"
+	"io"
 	"os"
 	"syscall"
 	"time"
 
+	"grigdesk.local/tools/client/core/modules/chats"
 	"grigdesk.local/tools/client/core/modules/showcase"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
 // Film пишет в дубликат уже открытого Qt дескриптора. Путь пользователя,
 // системная ссылка Android и ключи подключения не пересекают границу C ABI.
-func Film(id uint64, port int, project, artifact, kind string, fd int) (reason string) {
+func Film(id uint64, port int, project, artifact, kind string, fd int) string {
+	return download(id, port, fd, func(ctx context.Context, out io.Writer) string {
+		return showcase.Download(ctx, port, project, artifact, kind, out)
+	})
+}
+
+func ChatMediaPath(source string) string {
+	return chats.MediaPath(source)
+}
+
+// ChatMedia подчиняется той же отмене, что запись ролика. Имя из Markdown
+// остаётся параметром модуля чата и не выбирает файл на устройстве.
+func ChatMedia(id uint64, port int, chatID, name string, fd int) string {
+	return download(id, port, fd, func(ctx context.Context, out io.Writer) string {
+		return chats.DownloadMedia(ctx, port, chatID, name, out)
+	})
+}
+
+// Дескриптор Qt остаётся у владельца до решения о фиксации файла.
+// Даже при отмене или панике закрывается только дубликат ядра Go.
+func download(id uint64, port, fd int, write func(context.Context, io.Writer) string) (reason string) {
 	value, ok := requests.Load(id)
 	if !ok {
 		return "expired"
@@ -31,9 +53,9 @@ func Film(id uint64, port int, project, artifact, kind string, fd int) (reason s
 		return "incompleteDownload"
 	}
 	syscall.CloseOnExec(duplicate)
-	out := os.NewFile(uintptr(duplicate), "film")
+	out := os.NewFile(uintptr(duplicate), "download")
 	defer out.Close()
 	ctx, cancel := context.WithTimeout(value.(request).ctx, 10*time.Minute)
 	defer cancel()
-	return showcase.Download(ctx, port, project, artifact, kind, out)
+	return write(ctx, out)
 }

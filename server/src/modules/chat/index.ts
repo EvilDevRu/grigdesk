@@ -14,6 +14,8 @@ import { projectWebChatHead } from '../../../../shared/chat/chatListProjection.t
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
 import { ChatProjectWorkspaces } from '../../lib/chat/projectWorkspaces.ts';
 import { ChatArtifactRuns } from '../../lib/chat/artifactRuns.ts';
+import { openChatMedia } from '../../lib/chat/media.ts';
+import { readVisualization } from '../../lib/chat/visualizations.ts';
 import { StorageBudgetError } from '../../lib/storageBudget.ts';
 import { isProjectDeleted, readProjectsMeta, readProjectRecord, projectRepos } from '../../lib/projects.ts';
 import type { ProjectsService } from '../projects/service.ts';
@@ -5581,6 +5583,59 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     } catch {
       return reply.code(404).send({ error: 'not_found' });
     }
+  });
+
+  // В Qt 0.3.14 был только маршрут звука. Для него сохраняем прежние
+  // ограничения и не выдаём видеоролик даже при двойном назначении WebM.
+  for (const endpoint of ['/api/chat/:id/media', '/api/chat/:id/audio']) {
+    const audioOnly = endpoint.endsWith('/audio');
+
+    fastify.post<{ Params: { id: string }; Body: { path?: unknown } }>(endpoint, {
+      bodyLimit: 32 * 1024,
+      onRequest: async (_request, reply) => {
+        reply.header('Cache-Control', 'private, no-store');
+        reply.header('X-Content-Type-Options', 'nosniff');
+        reply.header('Cross-Origin-Resource-Policy', 'same-origin');
+      },
+    }, async (request, reply) => {
+      const id = request.params.id;
+      const record = await history.readOne(id);
+      const media = record && await openChatMedia({
+        chatId: id,
+        runs: artifactRuns,
+        config,
+        workspace: () => workspaceOf(record),
+      }, request.body?.path, audioOnly);
+
+      if (!media) {
+        return reply.code(404).send({ error: audioOnly ? 'audio_unavailable' : 'media_unavailable' });
+      }
+
+      return reply.type(media.type)
+        .header('Content-Length', media.size)
+        .header('Content-Disposition', 'attachment')
+        .send(media.stream);
+    });
+  }
+
+  // Макет передаём только как данные. HTML не исполняется с правами панели,
+  // а абсолютный путь из сообщения не попадает в URL и журнал запросов.
+  fastify.post<{ Params: { id: string }; Body: { path?: unknown } }>('/api/chat/:id/visualization', {
+    bodyLimit: 32 * 1024,
+    onRequest: async (_request, reply) => {
+      reply.header('Cache-Control', 'private, no-store');
+      reply.header('X-Content-Type-Options', 'nosniff');
+    },
+  }, async (request, reply) => {
+    const id = request.params.id;
+    const content = artifactRuns && await history.readOne(id)
+      ? await readVisualization(artifactRuns, id, request.body?.path) : null;
+
+    if (!content) {
+      return reply.code(404).send({ error: 'visualization_unavailable' });
+    }
+
+    return { content };
   });
 
   // Рабочая область берётся из durable чата, а query задаёт только запрошенный файл.

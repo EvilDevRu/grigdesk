@@ -6,6 +6,7 @@
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QVariantMap>
+#include <atomic>
 #include <memory>
 
 #ifndef Q_OS_ANDROID
@@ -49,6 +50,8 @@ public:
     Q_INVOKABLE bool fetchFilm(const QString &project, const QString &artifact,
                                const QString &kind, const QUrl &destination);
     Q_INVOKABLE bool playFilm();
+    Q_INVOKABLE bool fetchChatMedia(const QString &chatId, const QString &name, const QUrl &destination);
+    Q_INVOKABLE bool playChatMedia();
     Q_INVOKABLE void previewPairing();
     Q_INVOKABLE void notify(NotificationEvent event, const QString &language, bool sound);
     Q_INVOKABLE void requestNotifications();
@@ -67,10 +70,21 @@ signals:
     void notificationTested(bool accepted);
 
 private:
+    enum class Media { Film, ChatMedia };
+    struct ChatPreview {
+        QString chat;
+        QString name;
+        QString path;
+    };
+
+    bool fetchMedia(Media media, const QString &owner, const QString &file,
+                    const QString &kind, const QUrl &destination);
     void postNotification(const QString &message, bool sound, bool test);
     bool submitSecret(const QVariantMap &query, const QString &password, const QUrl &file);
     QFutureWatcher<QVariantMap> job;
     std::shared_ptr<QTemporaryDir> preview;
+    ChatPreview chatPreview;
+    std::shared_ptr<std::atomic_bool> mediaCancelled;
     QVariantMap pending;
     quint64 request = 0;
     int port;

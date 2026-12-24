@@ -193,7 +193,10 @@ QtObject {
      */
     function project(group, opened) {
         const answer = group.answer
-        const files = Array.from(answer.files, name => ({fileName: name}))
+        const files = Array.from(answer.files, (name, index) => ({
+            fileName: name,
+            mediaFile: answer.mediaFiles?.[index] || ""
+        }))
 
         return Object.assign({
             position: group.position,

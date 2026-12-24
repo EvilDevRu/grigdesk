@@ -28,6 +28,15 @@ QtObject {
         return Qt.formatDateTime(new Date(stamp), "hh:mm")
     }
 
+    // У короткой записи показываем только минуты и секунды.
+    // Для длинных встреч и аудиокниг часы не сбрасываются на границе суток.
+    function mediaTime(seconds) {
+        const value = Math.max(0, Math.floor(seconds || 0))
+        const h = Math.floor(value / 3600)
+        const m = Math.floor(value / 60) % 60
+        return (h ? h + ":" : "") + String(m).padStart(2, "0") + ":" + String(value % 60).padStart(2, "0")
+    }
+
     // У обращения и переписки один формат ссылки. Кнопка с названием
     // канала открывает только известный адрес сообщения или задачи GitHub.
     function incomingLink(item) {

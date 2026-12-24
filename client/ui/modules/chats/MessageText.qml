@@ -16,7 +16,12 @@ TextEdit {
     selectionColor: Skin.colors.accent
     selectedTextColor: Skin.colors.accentInk
     onLinkActivated: link => {
-        if (desk.localMode && !desk.readers.history.openWebLink(link)) {
+        if (!desk.localMode) {
+            return
+        }
+        if (link.startsWith("grigdesk-media:")) {
+            desk.media.open(link)
+        } else if (!desk.readers.history.openWebLink(link)) {
             desk.events.problem("invalid", false)
         }
     }

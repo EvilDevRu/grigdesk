@@ -694,6 +694,7 @@ ApplicationWindow {
             }
             ChatPage {
                 id: chatArea
+                multimedia: app.multimedia
                 onAnswered: app.notifyEvent(app.prefs.notifyAnswer, NotificationEvent.Answer)
                 sshAvailable: remoteShell.available
                 visible: navigator.inChat || app.editorChat

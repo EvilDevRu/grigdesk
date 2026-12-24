@@ -14,6 +14,7 @@ FocusScope {
     required property var appearance
     required property var labels
     required property var microphone
+    required property bool multimedia
     property bool sshAvailable: false
     required property Catalog catalog
     required property AppEvents events
@@ -44,12 +45,14 @@ FocusScope {
     readonly property alias selected: chatSession.selected
     readonly property alias ready: chatSession.ready
     readonly property alias chatId: chatSession.chatId
-    readonly property var editorDialog: treePicker.visible ? treePicker
-        : controlPanel.visible ? controlPanel : editor
+    readonly property alias media: room.media
+    readonly property var editorDialog: media.dialog.visible ? media.dialog
+        : treePicker.visible ? treePicker : controlPanel.visible ? controlPanel : editor
     readonly property alias trees: treePicker
     readonly property alias controls: controlPanel
     readonly property alias modelHistory: favorites
     readonly property alias words: chatLabels
+    readonly property alias preview: chatPreview
     readonly property bool unreadOnly: browser.filter === "unread"
     readonly property int unread: chats.summary.unread || 0
     readonly property bool writing: chatSession.busy
@@ -72,6 +75,13 @@ FocusScope {
     DraftStore {
         id: draftStore
         port: area.port
+    }
+    ChatPreview {
+        id: chatPreview
+        reader: area.readers.chatPreview
+        chatId: area.chatId
+        port: area.foreground && area.connected ? area.port : 0
+        onProblem: reason => area.events.problem(reason, false)
     }
     Dictation {
         id: dictation

@@ -1,13 +1,17 @@
 #include "../bridge.h"
+#include "libgrigdesk_core.h"
 
 #include <QDesktopServices>
 #include <QFontMetricsF>
 #include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QTextBlock>
 #include <QTextCursor>
 #include <QTextList>
 #include <QTextTable>
+#include <QUuid>
 
 namespace {
 
@@ -29,6 +33,35 @@ struct Style {
     QString code;
 };
 
+struct Markers {
+    QHash<QString, QString> languages;
+    QHash<QString, QString> visualizations;
+};
+
+/**
+ * Вставка занимает отдельную строку ответа. Разбираем JSON до Markdown,
+ * чтобы пробелы, скобки и подчёркивания в пути сохранились буквально.
+ */
+QString visualization(const QString &line) {
+    static const QString prefix = QStringLiteral("\uE200visualize\uE202");
+    const auto text = line.trimmed();
+    if (!text.startsWith(prefix) || !text.endsWith(QChar(0xE201)) || text.size() > 32768) {
+        return {};
+    }
+
+    const auto json = text.mid(prefix.size(), text.size() - prefix.size() - 1);
+    const auto object = QJsonDocument::fromJson(json.toUtf8()).object();
+    const auto path = object.value("path").toString();
+    static const QRegularExpression unsafe(R"([\\\p{Cc}\p{Cf}]|//|/(?:\.{1,2}|\.git|\.state)/)");
+    if (!path.startsWith('/') || path.size() > 4096 || unsafe.match(path).hasMatch()) {
+        return {};
+    }
+    if (!path.endsWith(".html", Qt::CaseInsensitive) && !path.endsWith(".htm", Qt::CaseInsensitive)) {
+        return {};
+    }
+    return path;
+}
+
 /**
  * Одинаковое правило действует при отрисовке и при клике. В частности,
  * разметка не даёт ссылке права открыть локальный файл или свою схему.
@@ -40,10 +73,54 @@ bool webAddress(const QString &source) {
 }
 
 /**
+ * Внутреннюю ссылку создаём только из проверенного пути. Схема от автора
+ * сообщения не пройдёт повторно как адрес записи.
+ */
+QString mediaPath(const QString &source) {
+    if (source.isEmpty() || source.size() > 8192 || source.contains(QChar::Null)) {
+        return {};
+    }
+    char *raw = GrigdeskChatMediaPath(source.toUtf8().data());
+    const auto name = QString::fromUtf8(raw);
+    free(raw);
+    return name;
+}
+
+/**
+ * Слова в подписи управляют только выбором между плеером и диалогом.
+ * У прочих медиассылок обе команды доступны на панели прослушивания.
+ */
+QString chatLink(const QString &source, const QString &label) {
+    if (webAddress(source)) {
+        return source;
+    }
+    const auto name = mediaPath(source);
+    if (name.isEmpty()) {
+        return {};
+    }
+    static const QRegularExpression save(
+        QStringLiteral(R"(^[^\p{L}\p{N}]*(скачать|сохранить|download|save)(?![\p{L}\p{N}]))"),
+        QRegularExpression::CaseInsensitiveOption);
+    const bool download = save.match(label).hasMatch();
+
+    // В ответах о коде .ts обычно обозначает TypeScript. Ссылку на MPEG-TS
+    // включаем только при явной подписи просмотра или скачивания.
+    static const QRegularExpression video(
+        QStringLiteral(R"(\b((по)?смотреть|видео|воспроизвести|watch|video|play|mpeg[ -]?ts)(?=$|[\s:]))"),
+        QRegularExpression::CaseInsensitiveOption | QRegularExpression::UseUnicodePropertiesOption);
+    if (name.endsWith(".ts", Qt::CaseInsensitive) && !download && !video.match(label).hasMatch()) {
+        return {};
+    }
+
+    const auto action = download ? "save:" : "play:";
+    return QStringLiteral("grigdesk-media:") + action + QUrl::toPercentEncoding(name);
+}
+
+/**
  * Qt сливает соседние ограждения с одним языком и теряет часть после пробела.
  * Даём верхним блокам разные метки до разбора. Не правим строки внутри кода.
  */
-QString prepare(QString source, QHash<QString, QString> &languages) {
+QString prepare(QString source, Markers &markers) {
     static const QRegularExpression fence(R"(^ {0,3}(\x60{3,}|~{3,})(.*)$)");
     static const QRegularExpression divider(R"(^[ |:\t-]+$)");
     auto lines = source.replace("\r\n", "\n").replace('\r', '\n').split('\n');
@@ -68,11 +145,27 @@ QString prepare(QString source, QHash<QString, QString> &languages) {
         const bool valid = match.captured(1).startsWith('~') || !match.captured(2).contains(QChar(0x60));
         if (match.hasMatch() && valid) {
             open = match.captured(1);
-            const auto key = QString("grigdesk-code-%1").arg(languages.size());
-            languages.insert(key, match.captured(2).trimmed());
+            const auto key = QString("grigdesk-code-%1").arg(markers.languages.size());
+            markers.languages.insert(key, match.captured(2).trimmed());
             line = line.left(match.capturedEnd(1)) + key;
-        } else if (!line.isEmpty() && !line.startsWith("    ") && !line.startsWith('\t')
-                   && !line.endsWith('\\') && !line.endsWith("  ")) {
+            continue;
+        }
+        if (line.isEmpty() || line.startsWith("    ") || line.startsWith('\t')) {
+            continue;
+        }
+        if (line.contains(QChar(0xE200))) {
+            const auto path = visualization(line);
+            if (!path.isEmpty()) {
+                if (markers.visualizations.size() >= maxParts) {
+                    return {};
+                }
+                const auto key = QUuid::createUuid().toString(QUuid::Id128);
+                markers.visualizations.insert(key, path);
+                line = "\n" + key + "\n";
+                continue;
+            }
+        }
+        if (!line.endsWith('\\') && !line.endsWith("  ")) {
             line += "  ";
         }
     }
@@ -86,14 +179,40 @@ QString prepare(QString source, QHash<QString, QString> &languages) {
  */
 QString inlineText(const QTextBlock &block, const Style &style, bool header = false) {
     QString out;
+    QString target;
+    QString label;
+    QString content;
+    auto flush = [&]() {
+        const auto href = chatLink(target, label);
+        if (!href.isEmpty()) {
+            out += "<a href=\"" + href.toHtmlEscaped() + "\"><span style=\"color:"
+                + style.link + ";text-decoration:underline\">" + content + "</span></a>";
+        } else {
+            out += content;
+        }
+        content.clear();
+        label.clear();
+    };
+
     for (auto it = block.begin(); !it.atEnd(); ++it) {
         const auto fragment = it.fragment();
         const auto format = fragment.charFormat();
-        auto text = fragment.text().toHtmlEscaped();
+        auto source = format.isAnchor() ? format.anchorHref() : QString();
+        auto plain = fragment.text();
         if (format.isImageFormat()) {
             const auto alt = format.stringProperty(QTextFormat::ImageAltText);
-            text = alt.isEmpty() ? "[…]" : alt.toHtmlEscaped();
+            plain = alt.isEmpty() ? "[…]" : alt;
+            const auto image = format.toImageFormat().name();
+            if (source.isEmpty() && !mediaPath(image).isEmpty()) {
+                source = image;
+            }
         }
+        if (source != target) {
+            flush();
+            target = source;
+        }
+
+        auto text = plain.toHtmlEscaped();
         const auto families = format.property(QTextFormat::FontFamilies).toStringList();
         if (format.fontFixedPitch() || families.contains("monospace")) {
             text = "<span style=\"font-family:monospace;background-color:" + style.code
@@ -108,12 +227,10 @@ QString inlineText(const QTextBlock &block, const Style &style, bool header = fa
         if (format.fontStrikeOut()) {
             text = "<s>" + text + "</s>";
         }
-        if (format.isAnchor() && webAddress(format.anchorHref())) {
-            text = "<a href=\"" + format.anchorHref().toHtmlEscaped() + "\"><span style=\"color:"
-                + style.link + ";text-decoration:underline\">" + text + "</span></a>";
-        }
-        out += text;
+        content += text;
+        label += plain;
     }
+    flush();
 
     return out;
 }
@@ -216,7 +333,7 @@ QVariantMap imageBlock(const QTextBlock &block) {
         return {};
     }
     const auto format = block.begin().fragment().charFormat();
-    if (!format.isImageFormat()) {
+    if (!format.isImageFormat() || !mediaPath(format.toImageFormat().name()).isEmpty()) {
         return {};
     }
     return {
@@ -230,7 +347,7 @@ QVariantMap imageBlock(const QTextBlock &block) {
  * Идём по верхнему уровню документа, без повторного обхода ячеек. У блоков кода
  * отдельный исходник для копирования. Цитата отделена от соседних обычных абзацев.
  */
-QVariantList blocks(QTextFrame *root, const Style &style, const QHash<QString, QString> &languages) {
+QVariantList blocks(QTextFrame *root, const Style &style, const Markers &markers) {
     QVariantList result;
     int pictures = 0;
     QString previous;
@@ -244,7 +361,7 @@ QVariantList blocks(QTextFrame *root, const Style &style, const QHash<QString, Q
             const auto key = previous.mid(5);
             result.append(QVariantMap{
                 {"kind", "code"},
-                {"language", languages.value(key, key)},
+                {"language", markers.languages.value(key, key)},
                 {"source", content}
             });
         } else {
@@ -290,6 +407,16 @@ QVariantList blocks(QTextFrame *root, const Style &style, const QHash<QString, Q
             result.append(QVariantMap{{"kind", "rule"}});
         }
         if (block.text().isEmpty()) {
+            continue;
+        }
+        const auto path = markers.visualizations.value(block.text());
+        if (!path.isEmpty()) {
+            flush();
+            result.append(QVariantMap{
+                {"kind", "visualization"},
+                {"name", path.section('/', -1)},
+                {"path", path}
+            });
             continue;
         }
         auto image = imageBlock(block);
@@ -342,10 +469,10 @@ QVariantList PageReader::markdown(const QString &source, const QVariantMap &opti
         options.value("link").value<QColor>().name(),
         options.value("code").value<QColor>().name()
     };
-    QHash<QString, QString> languages;
+    Markers markers;
     OfflineDocument document;
     const QTextDocument::MarkdownFeatures github(QTextDocument::MarkdownDialectGitHub);
-    const auto prepared = prepare(source, languages);
+    const auto prepared = prepare(source, markers);
     if (prepared.isEmpty()) {
         return {};
     }
@@ -353,7 +480,7 @@ QVariantList PageReader::markdown(const QString &source, const QVariantMap &opti
     if (document.blockCount() > 4096) {
         return {};
     }
-    return blocks(document.rootFrame(), style, languages);
+    return blocks(document.rootFrame(), style, markers);
 }
 
 /**

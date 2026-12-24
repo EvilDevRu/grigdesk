@@ -36,12 +36,11 @@ func imagePath(id, source string) string {
 	}
 
 	if strings.HasPrefix(name, "/api/") {
-		const prefix = "/api/chat/attachment/"
-		token, ok := strings.CutPrefix(name, prefix)
+		token, ok := strings.CutPrefix(name, chat.AttachmentPrefix)
 		if !ok || strings.Contains(token, "/") || u.Scheme != "" {
 			return ""
 		}
-		return prefix + url.PathEscape(token)
+		return chat.AttachmentPrefix + url.PathEscape(token)
 	}
 	return "/api/chat/" + id + "/image?path=" + url.QueryEscape(name)
 }

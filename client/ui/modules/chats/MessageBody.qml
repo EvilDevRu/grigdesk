@@ -41,6 +41,8 @@ Column {
                     return code
                 case "image":
                     return picture
+                case "visualization":
+                    return visualization
                 case "quote":
                     return quote
                 case "rule":
@@ -82,6 +84,20 @@ Column {
                 MessageImage {
                     desk: body.desk
                     part: block.modelData
+                }
+            }
+            Component {
+                id: visualization
+                Row {
+                    DeskButton {
+                        objectName: "chatOpenVisualization"
+                        width: Math.min(implicitWidth, block.width)
+                        symbol: "external"
+                        text: body.desk.labels.chatOpenVisualization + " · " + block.modelData.name
+                        description: text + "\n" + body.desk.labels.chatVisualizationHint
+                        enabled: body.desk.preview.available
+                        onClicked: body.desk.preview.open(block.modelData.path)
+                    }
                 }
             }
             Component {

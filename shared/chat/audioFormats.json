@@ -1,0 +1,20 @@
+{
+  "wav": "audio/wav",
+  "wave": "audio/wav",
+  "mp3": "audio/mpeg",
+  "flac": "audio/flac",
+  "ogg": "audio/ogg",
+  "oga": "audio/ogg",
+  "opus": "audio/ogg",
+  "aac": "audio/aac",
+  "m4a": "audio/mp4",
+  "m4b": "audio/mp4",
+  "aif": "audio/aiff",
+  "aiff": "audio/aiff",
+  "aifc": "audio/aiff",
+  "amr": "audio/amr",
+  "caf": "audio/x-caf",
+  "wma": "audio/x-ms-wma",
+  "weba": "audio/webm",
+  "webm": "audio/webm"
+}

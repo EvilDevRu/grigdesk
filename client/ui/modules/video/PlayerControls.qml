@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
 import "../../theme"
@@ -73,43 +72,17 @@ RowLayout {
         description: bar.clock.muted ? bar.labels.videoUnmute : bar.labels.videoMute
         onClicked: bar.clock.muted = !bar.clock.muted
     }
-    Slider {
-        id: volume
+    MediaSlider {
         objectName: "videoVolume"
         Layout.preferredWidth: Skin.sizes.videoVolume
         visible: !bar.compact && bar.width > Skin.limits.header && !bar.player.session.demo
         enabled: bar.player.playable
         Accessible.name: bar.labels.videoVolume
+        muted: bar.clock.muted
         value: bar.clock.volume
         onMoved: {
             bar.clock.muted = false
             bar.clock.volume = value
-        }
-        background: Item {
-            x: volume.leftPadding
-            y: (volume.height - height) / 2
-            width: volume.availableWidth
-            height: Skin.sizes.mark
-
-            Rectangle {
-                anchors.fill: parent
-                radius: height / 2
-                color: Skin.colors.line
-            }
-            Rectangle {
-                width: parent.width * volume.visualPosition
-                height: parent.height
-                radius: height / 2
-                color: bar.clock.muted ? Skin.colors.muted : Skin.colors.accent
-            }
-        }
-        handle: Rectangle {
-            x: volume.leftPadding + volume.visualPosition * (volume.availableWidth - width)
-            y: (volume.height - height) / 2
-            implicitWidth: volume.pressed || volume.visualFocus ? Skin.sizes.iconArrow : Skin.sizes.dot
-            implicitHeight: implicitWidth
-            radius: width / 2
-            color: bar.clock.muted ? Skin.colors.muted : Skin.colors.ink
         }
     }
     DeskButton {
