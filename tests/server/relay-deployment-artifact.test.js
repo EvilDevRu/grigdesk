@@ -3,15 +3,96 @@ import { chmod, readFile } from 'node:fs/promises';
 import test from 'node:test';
 
 import { verifyReleaseEnvelope } from '../../shared/node/releaseTrust.ts';
+import { decodeDeploymentSnapshot } from '../../shared/mobile/relayDeploymentContracts.ts';
 import { extractReleaseArtifact } from '../../shared/node/releaseArchive.ts';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import {
   deploymentFixture, deploymentRequest, fileSnapshot, prepareDeployment, setupInput,
-  startDeployment, waitDeployment,
+  readDeployment, startDeployment, waitDeployment,
 } from './helpers/relayDeployment.js';
 import { relayRelease } from './helpers/relayDeploymentRelease.js';
 import { executedOsCommands, relayDeploymentSsh } from './helpers/relayDeploymentSsh.js';
+
+test('Прогресс скачивания виден при повторном входе и не меняет квитанцию', async (t) => {
+  const release = relayRelease();
+  const ssh = await relayDeploymentSsh(t);
+  const split = Math.floor(release.archive.length / 2);
+  const waiting = Promise.withResolvers();
+  const f = await deploymentFixture(t, {
+    transport: ssh.transport,
+    deployment: {
+      release: {
+        ...release.release,
+        fetch: async (url, options) => {
+          if (String(url) !== release.artifact.url) {
+            return release.release.fetch(url, options);
+          }
+
+          return new Response(new ReadableStream({
+            start(controller) {
+              controller.enqueue(release.archive.subarray(0, split));
+              waiting.resolve(controller);
+            },
+          }));
+        },
+      },
+    },
+  });
+  const preparation = prepareDeployment(f, setupInput(f, {
+    ssh: {
+      host: '127.0.0.1',
+      port: ssh.port,
+      user: 'root',
+    },
+  }), { password: ssh.password });
+  const stream = await Promise.race([waiting.promise, preparation.then(() => null)]);
+
+  assert.ok(stream);
+
+  let download;
+
+  try {
+    const deadline = Date.now() + 2000;
+
+    do {
+      const response = await deploymentRequest(f, 'GET');
+      const [job] = response.json().jobs;
+
+      download = decodeDeploymentSnapshot(job);
+
+      if (download.progress?.bytes === split) {
+        break;
+      }
+
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    } while (Date.now() < deadline);
+
+    assert.deepEqual(download.progress, {
+      stage: 'download',
+      bytes: split,
+      total: release.archive.length,
+    });
+
+    const again = await readDeployment(f, download.id);
+
+    assert.equal(again.revision, download.revision);
+    assert.deepEqual(again.progress, download.progress);
+
+    const journal = await readFile(path.join(f.directory, 'relay-deployments.json'), 'utf8');
+
+    assert.doesNotMatch(journal, /"progress"/u);
+  } finally {
+    stream.enqueue(release.archive.subarray(split));
+    stream.close();
+  }
+
+  const preview = await preparation;
+
+  assert.equal(preview.state, 'awaiting_confirmation');
+  assert.equal(preview.revision, download.revision + 1);
+  assert.equal(preview.progress, undefined);
+});
 
 test('RD-BIN-01: подписанный server archive выбирает только relay с точным digest', async (t) => {
   const release = relayRelease();
@@ -42,7 +123,9 @@ test('RD-BIN-01: подписанный server archive выбирает толь
   await startDeployment(f, job);
 });
 
-for (const failure of ['badSignature', 'badHash', 'badSize', 'extraEntry', 'missingRelay', 'timeout']) {
+const broken = ['badSignature', 'badHash', 'badSize', 'extraEntry', 'missingRelay', 'legacy', 'timeout'];
+
+for (const failure of broken) {
   test(`RD-BIN-02: ${failure} не допускает installation или unsigned fallback`, async (t) => {
     const release = relayRelease({ [failure]: true });
     const ssh = await relayDeploymentSsh(t);
@@ -59,6 +142,12 @@ for (const failure of ['badSignature', 'badHash', 'badSize', 'extraEntry', 'miss
 
     assert.equal(job.state, 'failed');
     assert.equal(ssh.writes.length, 0);
+
+    if (failure === 'legacy') {
+      assert.equal(job.error.code, 'relay_artifact_incompatible');
+      assert.equal(release.requests.length, 1, 'Для старого выпуска достаточно подписанной описи');
+    }
+
     assert.equal((await executedOsCommands(ssh)).some(({ command, args }) => command === 'useradd'
       || command === 'systemctl' && args.some((arg) => ['start', 'enable'].includes(arg))), false);
     assert.ok(release.requests.length > 0, 'Должна быть проверена реальная граница источника');

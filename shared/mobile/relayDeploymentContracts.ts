@@ -20,6 +20,12 @@ export interface DeploymentInput {
   candidateHost: string;
 }
 
+export interface DeploymentProgress {
+  stage: 'download' | 'unpack' | 'upload' | 'activate';
+  bytes?: number;
+  total?: number;
+}
+
 export interface DeploymentJob extends DeploymentInput {
   id: string;
   revision: number;
@@ -37,6 +43,7 @@ export interface DeploymentJob extends DeploymentInput {
     artifact: { version: string; digest: string };
   };
   steps: { name: string; state: 'completed' | 'failed' | 'running' }[];
+  progress?: DeploymentProgress;
   error?: { code: string };
   routeUpdateRequired?: boolean;
   service?: { state: 'pending' | 'running' | 'unknown' };
@@ -84,6 +91,11 @@ const snapshotDecoder = response.objectOf({
   steps: response.listOf(response.objectOf({
     name: response.text,
     state: response.oneOf('completed', 'failed', 'running'),
+  })),
+  progress: optional(response.objectOf({
+    stage: response.oneOf('download', 'unpack', 'upload', 'activate'),
+    bytes: optional(response.wholeNumber),
+    total: optional(response.wholeNumber),
   })),
   error: optional(response.objectOf({ code: response.text })),
   routeUpdateRequired: optional(response.boolean),

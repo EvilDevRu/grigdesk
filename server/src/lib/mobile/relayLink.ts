@@ -234,6 +234,21 @@ export class RelayLink {
   }
 
   /**
+   * После проверки новой службы на прежнем адресе не ждём старый backoff.
+   * Не дублируем начатый вход, не рвём пары и снова проходим обычную проверку VPN.
+   */
+  retryNow() {
+    if (this.stopped || !this.retry || (this.state !== 'error' && this.state !== 'waiting_vpn')) {
+      return;
+    }
+
+    clearTimeout(this.retry);
+    this.retry = undefined;
+    this.attempt = 0;
+    void this.connect();
+  }
+
+  /**
    * Открывает отдельный brain-data после проверки адреса для каждого incoming.
    * Локальный connect ограничен временем; pipe не создаёт очереди копий трафика.
    */

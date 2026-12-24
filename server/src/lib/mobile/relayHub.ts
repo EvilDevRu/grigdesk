@@ -21,13 +21,15 @@ export class RelayHub {
    * Согласует подключения с проверенным снимком настроек.
    * Удаление или смена адреса сначала закрывает старое поколение и все его пары.
    */
-  sync(relays: Relay[]) {
+  sync(relays: Relay[], verifiedId?: string) {
     for (const [id, link] of this.links) {
       const current = relays.find((relay) => relay.id === id && relay.enabled);
 
       if (!current || JSON.stringify(current) !== JSON.stringify(link.relay)) {
         link.stop();
         this.links.delete(id);
+      } else if (id === verifiedId) {
+        link.retryNow();
       }
     }
 

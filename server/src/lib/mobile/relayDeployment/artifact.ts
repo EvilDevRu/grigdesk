@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import type { ReleaseEnvelope } from '../../../../../shared/runtime/installedUpdateContracts.ts';
+import type { DeploymentProgress } from '../../../../../shared/mobile/relayDeploymentContracts.ts';
 import { ReleaseChannelService } from '../../../../../shared/node/releaseChannel.ts';
 import { verifyReleaseEnvelope } from '../../../../../shared/node/releaseTrust.ts';
 import {
@@ -45,6 +46,7 @@ export interface ArtifactOptions {
 export async function resolveRelayArtifact(
   directory: string,
   options: ArtifactOptions,
+  report?: (progress: DeploymentProgress) => void,
 ): Promise<RelayArtifact> {
   if (options.resolveArtifact) {
     return options.resolveArtifact();
@@ -69,8 +71,10 @@ export async function resolveRelayArtifact(
     throw new Error('relay_artifact_missing');
   }
 
-  if (envelope.payload.platform.os !== 'linux' || envelope.payload.platform.arch !== 'x64'
-    || ![0o555, 0o755].includes(entry.mode)) {
+  // В старой описи под тем же именем поставлялся Node SEA без протокола Go.
+  // Отклоняем его до загрузки архива и до первой записи на удалённой машине.
+  if (envelope.format !== 3 || envelope.payload.platform.os !== 'linux'
+    || envelope.payload.platform.arch !== 'x64' || ![0o555, 0o755].includes(entry.mode)) {
     throw new Error('relay_artifact_incompatible');
   }
 
@@ -85,12 +89,20 @@ export async function resolveRelayArtifact(
   let file: string;
 
   try {
+    const progress = async (bytes: number) => report?.({
+      stage: 'download',
+      bytes,
+      total: artifact.size,
+    });
+
+    await progress(0);
     await downloadReleaseArtifact({
       artifact,
       destination: archive,
       fetcher,
-      progress: async () => {},
+      progress,
     });
+    report?.({ stage: 'unpack' });
     await extractReleaseArtifact(archive, unpacked, artifact);
 
     file = path.join(unpacked, entry.path);

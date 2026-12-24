@@ -37,6 +37,14 @@ declare module 'ssh2' {
   }
 
   export interface SFTPWrapper extends EventEmitter {
+    open(
+      path: string, flags: string, mode: number, callback: (error: Error | undefined, handle: Buffer) => void,
+    ): void;
+    write(
+      handle: Buffer, buffer: Buffer, offset: number, length: number, position: number,
+      callback: (error: Error | undefined, written: number) => void,
+    ): void;
+    close(handle: Buffer, callback: (error?: Error | null) => void): void;
     readdir: (
       path: string,
       callback: (error: Error | undefined, list: FileEntry[]) => void,

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFile, readdir, stat, symlink, writeFile, mkdir } from 'node:fs/promises';
+import { chmod, readFile, readdir, stat, symlink, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
 import {
   deploymentFixture, deploymentRequest, fileSnapshot, prepareDeployment, readDeployment,
-  setupInput, startDeployment, waitDeployment,
+  retrySetup, setupInput, startDeployment, waitDeployment,
 } from './helpers/relayDeployment.js';
 import { relayRelease } from './helpers/relayDeploymentRelease.js';
 import { executedOsCommands, relayDeploymentSsh } from './helpers/relayDeploymentSsh.js';
@@ -88,11 +88,15 @@ test('RD-INSTALL-01: preview не пишет; start создаёт ELF/env0600/n
   const files = await installed(f, ssh, job.id);
   const env = await readFile(files.env, 'utf8');
   const unit = await readFile(files.unit, 'utf8');
+  const binaries = path.dirname(path.dirname(files.binary));
 
   assert.deepEqual(await readFile(files.binary), release.relay);
   assert.equal((await stat(files.env)).mode & 0o777, 0o600);
   assert.equal((await stat(path.dirname(files.env))).mode & 0o777, 0o700);
   assert.equal((await stat(files.binary)).mode & 0o777, 0o755);
+  assert.equal((await stat(binaries)).mode & 0o777, 0o711, 'Службе нужен проход через родителя');
+  assert.equal((await stat(path.dirname(files.binary))).mode & 0o777, 0o755);
+  assert.equal((await stat(path.dirname(path.dirname(files.env)))).mode & 0o777, 0o700);
   assert.match(env, /^RELAY_PORT=443$/mu, 'SSH-порт не становится портом relay');
   assert.match(unit, /^User=grigdesk-relay-/mu);
   assert.doesNotMatch(unit, /^User=root$/mu);
@@ -112,6 +116,45 @@ test('RD-INSTALL-01: preview не пишет; start создаёт ELF/env0600/n
   assert.deepEqual(Object.values(state.units), [{ active: true, enabled: true }]);
   assert.equal((await executedOsCommands(ssh)).some(({ command }) =>
     ['apt', 'apt-get', 'npm', 'docker', 'ufw', 'iptables'].includes(command)), false);
+});
+
+test('Восстановление открывает службе проход только к собственной проверенной установке', {
+  timeout: 35000,
+}, async (t) => {
+  const { f, ssh, job } = await preview(t);
+  const parent = path.join(ssh.root, 'opt/grigdesk-relay');
+
+  await ssh.setPlatform({ failCommand: 'start' });
+  await startDeployment(f, job);
+
+  const stopped = await waitDeployment(f, job.id, ['recovery_required'], 15000);
+  const writes = ssh.writes.length;
+
+  await chmod(parent, 0o700);
+  await ssh.setPlatform({ failCommand: null });
+
+  const resumed = await retrySetup(f, stopped, ssh.password);
+
+  await startDeployment(f, resumed, 'start-after-permission-failure');
+
+  const ready = await waitDeployment(f, job.id, ['ready'], 15000);
+
+  assert.equal(ready.relayId, stopped.relayId);
+  assert.equal((await stat(parent)).mode & 0o777, 0o711);
+  assert.equal(ssh.writes.length, writes);
+});
+
+test('Новая установка не раскрывает чужой закрытый каталог в /opt', async (t) => {
+  const { f, ssh, job } = await preview(t);
+  const parent = path.join(ssh.root, 'opt/grigdesk-relay');
+
+  await mkdir(parent, { mode: 0o700 });
+  await writeFile(path.join(parent, 'other'), 'external');
+  await startDeployment(f, job);
+  await waitDeployment(f, job.id, ['failed'], 15000);
+  assert.equal((await stat(parent)).mode & 0o777, 0o700);
+  assert.deepEqual(await readdir(parent), ['other']);
+  assert.equal(ssh.writes.length, 0);
 });
 
 test('RD-INSTALL-02: replay потерянного start ACK создаёт одну службу и identity', async (t) => {

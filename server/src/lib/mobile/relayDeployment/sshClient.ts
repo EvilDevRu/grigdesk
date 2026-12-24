@@ -117,6 +117,60 @@ export async function command(
 }
 
 /**
+ * Небольшое окно запросов не заставляет каждый блок ждать полного сетевого обмена.
+ * Считаем только подтверждённые записи, даже если ответы пришли в другом порядке.
+ */
+async function writeBlocks(
+  sftp: SFTPWrapper,
+  target: string,
+  bytes: Buffer,
+  report: (sent: number) => void,
+  active: () => boolean,
+) {
+  const handle = await new Promise<Buffer>((resolve, reject) => {
+    sftp.open(target, 'wx', 0o600, (error, file) => error ? reject(error) : resolve(file));
+  });
+  const block = 32 * 1024;
+  let next = 0;
+  let sent = 0;
+
+  /**
+   * Смещение резервируется синхронно до отправки. Отказ любого запроса
+   * завершает канал, запоздалый ответ уже не меняет видимый объём.
+   */
+  const write = async () => {
+    while (active() && next < bytes.length) {
+      const position = next;
+      const chunk = bytes.subarray(position, position + block);
+
+      next += chunk.length;
+      await new Promise<void>((resolve, reject) => {
+        sftp.write(handle, chunk, 0, chunk.length, position, (error, written) => {
+          if (error || written !== chunk.length) {
+            reject(new Error('ssh_upload_failed'));
+          } else {
+            resolve();
+          }
+        });
+      });
+
+      if (active()) {
+        sent += chunk.length;
+        report(sent);
+      }
+    }
+  };
+
+  await Promise.all(Array.from({ length: 12 }, write));
+
+  if (active()) {
+    await new Promise<void>((resolve, reject) => {
+      sftp.close(handle, (error) => error ? reject(error) : resolve());
+    });
+  }
+}
+
+/**
  * Ждёт подтверждения записи и закрытия файла SFTP без локального дочернего процесса.
  * Файл создаётся исключительно внутри приватного staging с правами 0600.
  */
@@ -125,16 +179,30 @@ export async function upload(
   target: string,
   bytes: Buffer,
   timeoutMs = 60_000,
+  report?: (sent: number) => void,
 ): Promise<void> {
+  let active = true;
+
   return channelOperation<SFTPWrapper, void>(session, {
     open: () => session.sftp(),
-    close: (sftp) => sftp.end?.(),
+    close: (sftp) => {
+      active = false;
+      sftp.end?.();
+    },
     timeoutMs,
     timeoutCode: 'ssh_upload_timeout',
     failureCode: 'ssh_upload_failed',
     run: (sftp, finish) => {
       sftp.once('close', () => finish(new Error('ssh_upload_failed')));
       sftp.once('error', () => finish(new Error('ssh_upload_failed')));
+
+      if (report) {
+        void writeBlocks(sftp, target, bytes, report, () => active)
+          .then(() => finish(null), () => finish(new Error('ssh_upload_failed')));
+
+        return;
+      }
+
       sftp.writeFile(target, bytes, { mode: 0o600, flag: 'wx' }, (error) => {
         finish(error ? new Error('ssh_upload_failed') : null);
       });

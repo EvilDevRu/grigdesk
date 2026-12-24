@@ -4,6 +4,7 @@ import test from 'node:test';
 import tls from 'node:tls';
 
 import { nextDelay, normalizeRelayIp, RelayLink } from '../../server/src/lib/mobile/relayLink.ts';
+import { RelayHub } from '../../server/src/lib/mobile/relayHub.ts';
 import { dialRelay } from '../../server/src/lib/mobile/transport.ts';
 import { connect, hello, makeCert, relayFixture, temporary } from '../relay/helpers.js';
 
@@ -38,6 +39,37 @@ test('MB-15/MB-16: backoff и точная классификация IPv4, IPv6
   assert.equal(normalizeRelayIp('203.0.113.1').private, false);
   assert.throws(() => normalizeRelayIp('fe80::1%eth0'));
   assert.throws(() => normalizeRelayIp('224.0.0.1'));
+});
+
+test('Подтверждённая служба на том же адресе пробуждает только свой маршрут с проверкой VPN', async (t) => {
+  const checks = [];
+  const hub = new RelayHub({
+    vpnGate: async (ip) => {
+      checks.push(ip);
+
+      return false;
+    },
+  });
+  const relays = ['203.0.113.1', '203.0.113.2'].map((host, index) => ({
+    id: 'r1234567' + index,
+    host,
+    port: 443,
+    enabled: true,
+    fp: 'a'.repeat(64),
+    brainToken: 'test',
+  }));
+
+  t.after(() => hub.close());
+  hub.sync(relays);
+  await waitFor(() => hub.status().every((link) => link.state === 'waiting_vpn'));
+  checks.length = 0;
+  hub.sync(relays);
+  assert.deepEqual(checks, []);
+  hub.sync(relays, relays[0].id);
+  hub.sync(relays, relays[0].id);
+  assert.equal(hub.status()[0].state, 'connecting');
+  await waitFor(() => hub.status()[0].state === 'waiting_vpn');
+  assert.deepEqual(checks, [relays[0].host]);
 });
 
 test('MB-14/MB-16: отказ VPN исключает connect, несовпадающий пин исключает hello', async (t) => {

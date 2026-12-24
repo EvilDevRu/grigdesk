@@ -7,7 +7,7 @@ import {
   decodeDeploymentInput,
 } from '../../../../../shared/mobile/relayDeploymentContracts.ts';
 import type {
-  DeploymentJob, DeploymentState,
+  DeploymentJob, DeploymentProgress, DeploymentState,
 } from '../../../../../shared/mobile/relayDeploymentContracts.ts';
 import type { SshTransport, SshTransportSession } from '../../ssh/transport.ts';
 import type { HostKey, HostKeyStore } from '../../ssh/hostKeys.ts';
@@ -54,6 +54,7 @@ const terminal: DeploymentState[] = ['ready', 'failed', 'interrupted', 'recovery
 export class RelayDeploymentService {
   private store: DeploymentStateStore;
   private workers = new Map<string, Worker>();
+  private transfers = new Map<string, { state: DeploymentState; progress?: DeploymentProgress }>();
   private sessions = new Set<SshTransportSession>();
   private generation = 0;
   private stopped = false;
@@ -66,7 +67,7 @@ export class RelayDeploymentService {
     vpnGate: CandidateOptions['vpnGate'];
     clientTarget: () => Promise<number>;
     changed: () => void;
-    sync: () => Promise<void>;
+    sync: (verifiedId?: string) => Promise<void>;
   };
 
   constructor(
@@ -78,7 +79,7 @@ export class RelayDeploymentService {
       vpnGate: CandidateOptions['vpnGate'];
       clientTarget: () => Promise<number>;
       changed: () => void;
-      sync: () => Promise<void>;
+      sync: (verifiedId?: string) => Promise<void>;
     },
   ) {
     this.directory = directory;
@@ -121,9 +122,39 @@ export class RelayDeploymentService {
     });
   }
 
+  /**
+   * Текущие счётчики видны и после повторного открытия мастера. Не записываем
+   * каждый пакет в журнал, не меняем ревизию подтверждения и сохранённые квитанции.
+   */
   async list(requestId?: string): Promise<DeploymentJob[]> {
-    return (await this.store.read()).map((record) => record.job)
-      .filter((job) => !requestId || job.requestId === requestId);
+    const records = await this.store.read();
+
+    return records.map(({ job }) => {
+      const active = this.transfers.get(job.id);
+
+      return active?.state === job.state && active.progress ? { ...job, progress: active.progress } : job;
+    }).filter((job) => !requestId || job.requestId === requestId);
+  }
+
+  /**
+   * Счётчик принадлежит одной попытке. Запоздалое завершение старого канала
+   * не обновляет и не снимает индикатор повторного запуска того же задания.
+   */
+  private track(job: DeploymentJob) {
+    const active: { state: DeploymentState; progress?: DeploymentProgress } = { state: job.state };
+
+    this.transfers.set(job.id, active);
+
+    return {
+      report(progress: DeploymentProgress) {
+        active.progress = progress;
+      },
+      finish: () => {
+        if (this.transfers.get(job.id) === active) {
+          this.transfers.delete(job.id);
+        }
+      },
+    };
   }
 
   async get(id: string): Promise<DeploymentJob> {
@@ -352,6 +383,7 @@ export class RelayDeploymentService {
    */
   private async prepare(job: DeploymentJob, secret: Credentials): Promise<void> {
     const generation = this.generation;
+    const transfer = this.track(job);
     let session: SshTransportSession | undefined;
     let authenticated = false;
     let disconnected = false;
@@ -380,7 +412,7 @@ export class RelayDeploymentService {
       const records = await this.store.read();
       const pin = this.record(records, job.id).updateRecovery;
       const artifact = pin ? await readRelayPin(this.directory, job.id, pin.binding, this.options)
-        : await resolveRelayArtifact(this.directory, this.options);
+        : await resolveRelayArtifact(this.directory, this.options, transfer.report);
 
       try {
         if (job.relayId && artifact.binding) {
@@ -445,12 +477,14 @@ export class RelayDeploymentService {
         this.sessions.delete(session);
       }
 
-      const safeCode = cause instanceof Error
-        && ['unsupported_platform', 'relay_port_busy', 'relay_release_floor'].includes(cause.message)
+      const codes = ['unsupported_platform', 'relay_port_busy', 'relay_release_floor',
+        'relay_artifact_incompatible', 'relay_artifact_missing', 'relay_artifact_unavailable'];
+      const safeCode = cause instanceof Error && codes.includes(cause.message)
         ? cause.message : authenticated ? 'preflight_failed' : 'ssh_auth_failed';
 
       await this.fail(job.id, safeCode, generation);
     } finally {
+      transfer.finish();
       delete secret.password;
       delete secret.privateKey;
       delete secret.passphrase;
@@ -555,6 +589,8 @@ export class RelayDeploymentService {
       return;
     }
 
+    const transfer = this.track(job);
+
     try {
       if (!job.relayId) {
         job = await this.update(job.id, (current) => {
@@ -567,6 +603,7 @@ export class RelayDeploymentService {
       pin = await this.pin(job, worker, relay, generation);
       await installRelay(
         worker.session, job, worker.artifact, pin, await this.mobile.relayEnv(relay.id), relay.fp,
+        transfer.report,
       );
 
       if (generation !== this.generation) {
@@ -587,6 +624,7 @@ export class RelayDeploymentService {
     } catch (error) {
       await this.installationFailed(job.id, error, generation, !!pin);
     } finally {
+      transfer.finish();
       this.release(job.id);
     }
   }
@@ -771,7 +809,7 @@ export class RelayDeploymentService {
     const after = await this.mobile.relays.compareRoute(before, { ...job.public, enabled: true });
 
     try {
-      await this.runtime.sync();
+      await this.runtime.sync(relay.id);
 
       if (!this.options.verifyCandidate) {
         const deadline = Date.now() + 6000;

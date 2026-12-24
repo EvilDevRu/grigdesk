@@ -85,7 +85,7 @@ export class MobileService {
               return this.clientTarget();
             },
             changed: () => this.options.changed?.(),
-            sync: async () => this.hub!.sync(await this.relays.list()),
+            sync: async (verifiedId) => this.hub!.sync(await this.relays.list(), verifiedId),
           });
 
         await this.deployments.recover().catch(() => {

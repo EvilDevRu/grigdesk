@@ -2,7 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
 import { shellQuote } from '../../../../../shared/lib/shellQuote.ts';
-import type { DeploymentJob } from '../../../../../shared/mobile/relayDeploymentContracts.ts';
+import type {
+  DeploymentJob, DeploymentProgress,
+} from '../../../../../shared/mobile/relayDeploymentContracts.ts';
 import type { HostKey } from '../../ssh/hostKeys.ts';
 import type { SshTransportSession } from '../../ssh/transport.ts';
 
@@ -143,7 +145,8 @@ function renderFiles(
  * без повторного SFTP; частично записанные состояния проходят те же проверки и fence.
  */
 export async function installRelay(session: SshTransportSession, job: DeploymentJob,
-  artifact: RelayArtifact, pin: UpdateRecovery, env: string, certFingerprint: string): Promise<void> {
+  artifact: RelayArtifact, pin: UpdateRecovery, env: string, certFingerprint: string,
+  report?: (progress: DeploymentProgress) => void): Promise<void> {
   const root = await preflight(session, job);
   const files = renderFiles(job, pin, env, certFingerprint);
   const disk = await inspectRemote(session, job, root);
@@ -158,6 +161,7 @@ export async function installRelay(session: SshTransportSession, job: Deployment
   if (disk.intent === intentHash && disk.gate === digest(files.approved) && disk.proof === digest(files.proof)
     && disk.binary === files.expected.binary && disk.env === files.expected.env
     && disk.unit === files.expected.unit) {
+    report?.({ stage: 'activate' });
     await remoteCommand(session, root, activation(job, pin, files, false));
 
     return;
@@ -175,7 +179,15 @@ export async function installRelay(session: SshTransportSession, job: Deployment
       throw new Error('relay_artifact_corrupt');
     }
 
-    await upload(session, `${stage}/binary`, bytes);
+    const progress = (sent: number) => report?.({
+      stage: 'upload',
+      bytes: sent,
+      total: bytes.length,
+    });
+
+    progress(0);
+    await upload(session, `${stage}/binary`, bytes, 300_000, progress);
+    report?.({ stage: 'activate' });
 
     if (!pin.preserveSettings) {
       await upload(session, `${stage}/relay.env`, Buffer.from(files.env));
@@ -233,7 +245,8 @@ if [ "$intent_hash" != ${shellQuote(digest(files.intent))} ]; then
     write_text "$intent" 600 ${shellQuote(files.intent)}
   fi
 fi
-mkdir -p /opt/grigdesk-relay /etc/grigdesk-relay
+if [ ! -d /opt/grigdesk-relay ]; then mkdir -m 711 /opt/grigdesk-relay; fi
+mkdir -p /etc/grigdesk-relay
 if [ ! -d "$base" ]; then install -d -m 755 "$base"; fi
 if [ ! -d "$conf" ]; then install -d -m 700 "$conf"; fi
 if ! getent passwd "$name" >/dev/null; then
@@ -322,6 +335,7 @@ ${prepare}
 ${reload ? '' : verifyUnit}
 test "$(checked_hash "$base/gate.json" 644)" = ${shellQuote(approvedHash)}
 test "$(checked_hash "$floor" 600)" = ${shellQuote(digest(release))}
+${ensureServiceAccess}
 systemctl start "$unit_name"
 systemctl is-active "$unit_name" >/dev/null
 tries=0
@@ -332,6 +346,14 @@ until RELAY_PORT=${pin.endpoint.port} "$binary" --healthcheck; do
 done
 write_text "$published" 600 ${shellQuote(digest(files.intent))}`;
 }
+
+// Старый установщик создавал родителя с umask 077. Службе нужен проход
+// к бинарнику без чтения списка каталогов. Чужой каталог не переоформляем.
+const ensureServiceAccess = `if [ "$(stat -c '%u:%a' /opt/grigdesk-relay)" = 0:700 ]; then
+  test -f "$state/owner"
+  test "$(ls -A -- /opt/grigdesk-relay)" = "\${base##*/}"
+  chmod 711 /opt/grigdesk-relay
+fi`;
 
 const verifyUnit = `test "$(systemctl show --property=FragmentPath --value "$unit_name")" = "$unit"
 test "$(systemctl show --property=User --value "$unit_name")" = "$name"

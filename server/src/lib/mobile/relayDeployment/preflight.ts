@@ -81,6 +81,10 @@ done
 if [ -f "$state/owner" ]; then
   test "$(cat "$state/owner")" = '${job.expectedServerFp}:${id}'
 else
+  # Незнакомый закрытый каталог не должен стать доступным при новой установке.
+  if [ -e /opt/grigdesk-relay ]; then
+    test "$(stat -c '%u:%a' /opt/grigdesk-relay)" != 0:700
+  fi
   test ! -e "$base"
   test ! -e "$conf"
   test ! -e "$state"

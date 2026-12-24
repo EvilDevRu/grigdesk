@@ -2,6 +2,7 @@ import { createHash, sign } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 
 import { canonicalJson } from '../../../shared/lib/canonicalJson.ts';
+import { releaseSignedBytes } from '../../../shared/node/releaseTrust.ts';
 import { signedIndex } from '../../helpers/releaseV2Fixture.mjs';
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
@@ -56,8 +57,27 @@ esac
 
   signer.envelope.payload.artifacts.server = artifact;
 
-  const signed = Buffer.from(`GrigDesk release v2\n${canonicalJson(signer.envelope.payload)}\n`);
+  if (!options.legacy) {
+    const control = signer.envelope.payload.artifacts.desktop;
+    const files = [{
+      ...control.files[0],
+      path: 'bin/grigdesk-ctl',
+      mode: 0o555,
+    }];
 
+    signer.index.format = 3;
+    signer.envelope.format = 3;
+    signer.envelope.payload.artifacts.control = {
+      ...control,
+      url: control.url.replace('desktop.tar.gz', 'control.tar.gz'),
+      files,
+      filesDigest: digest(canonicalJson(files)),
+    };
+  }
+
+  const signed = releaseSignedBytes(signer.envelope);
+
+  signer.manifestDigest = digest(signed);
   signer.envelope.signature = sign(null, signed, signer.privateKey).toString('base64');
 
   if (options.badSignature) {
