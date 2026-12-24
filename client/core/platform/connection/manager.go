@@ -12,7 +12,10 @@ import (
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
-const here = 1
+const (
+	here          = 1
+	directTimeout = 12 * time.Second
+)
 
 type Query struct {
 	Kind   string
@@ -21,9 +24,10 @@ type Query struct {
 }
 
 type computer struct {
-	ID      int    `json:"id"`
-	Name    string `json:"name"`
-	Address string `json:"address"`
+	ID        int    `json:"id"`
+	Name      string `json:"name"`
+	Address   string `json:"address"`
+	RelayOnly bool   `json:"relayOnly,omitempty"`
 }
 
 type Reply struct {
@@ -32,6 +36,9 @@ type Reply struct {
 	Port      int        `json:"port,omitempty"`
 	Waiting   bool       `json:"waiting,omitempty"`
 	Preview   string     `json:"preview,omitempty"`
+	Direct    []string   `json:"direct,omitempty"`
+	Relay     string     `json:"relay,omitempty"`
+	Computer  string     `json:"computer,omitempty"`
 	Error     string     `json:"error,omitempty"`
 }
 
@@ -66,6 +73,24 @@ var localStartTimeout = 30 * time.Second
 var shared struct {
 	sync.Mutex
 	client *manager
+}
+
+// Timeout оставляет время на HTTP и установление маршрута через VPS.
+// Привязка открывает два канала, для Pair и подтверждающего Check.
+func Timeout(q Query) time.Duration {
+	switch q.Kind {
+	case "ping", "wait":
+		return 5 * time.Second
+	case "connect", "recover":
+		if q.Target == here {
+			return directTimeout
+		}
+		return directTimeout + transport.RoutedDialTimeout
+	case "pair":
+		return directTimeout + 2*transport.RoutedDialTimeout
+	default:
+		return directTimeout
+	}
 }
 
 // Configure привязывает приложение к путям и хранилищу самой ОС.
@@ -111,7 +136,7 @@ func (m *manager) request(ctx context.Context, q Query) Reply {
 			return m.openLocal(ctx, q.Kind == "connect")
 		}
 		if q.Target < 0 && q.Target >= -len(m.saved.Remotes) {
-			return m.openRemote(ctx, m.saved.Remotes[-q.Target-1].Server, "")
+			return m.openRemote(ctx, m.saved.Remotes[-q.Target-1], pairing{})
 		}
 	case "wait":
 		if !m.deadline.IsZero() {
@@ -126,17 +151,29 @@ func (m *manager) request(ctx context.Context, q Query) Reply {
 			return Reply{Error: failure}
 		}
 		m.expires = time.Now().Add(10 * time.Minute)
-		return Reply{Preview: pending.server.Address()}
+		if !pending.expires.IsZero() && pending.expires.Before(m.expires) {
+			m.expires = pending.expires
+		}
+		reply := Reply{Preview: pending.server.Address(), Computer: pending.name}
+		if routes := pending.routes; routes != nil {
+			if routes.Relay != nil {
+				reply.Relay = routes.Relay.String()
+			}
+			for _, addr := range routes.Direct {
+				reply.Direct = append(reply.Direct, addr.String())
+			}
+		}
+		return reply
 	case "cancel":
 		m.pending = pairing{}
 		return Reply{}
 	case "pair":
 		pending := m.pending
 		m.pending = pairing{}
-		if pending.code == "" || time.Now().After(m.expires) {
+		if pending.code == "" || !time.Now().Before(m.expires) {
 			return Reply{Error: "pairExpired"}
 		}
-		return m.openRemote(ctx, pending.server, pending.code)
+		return m.openRemote(ctx, profile{Server: pending.server}, pending)
 	}
 	return Reply{Error: "invalid"}
 }
@@ -186,10 +223,12 @@ func (m *manager) snapshot(target, port int) Reply {
 		reply.Computers = append(reply.Computers, computer{ID: here, Address: address})
 	}
 	for i, entry := range m.saved.Remotes {
+		id := -i - 1
 		reply.Computers = append(reply.Computers, computer{
-			ID:      -i - 1,
-			Name:    entry.Name,
-			Address: entry.Address(),
+			ID:        id,
+			Name:      entry.Name,
+			Address:   entry.Address(),
+			RelayOnly: id == port && transport.Host(id) == "",
 		})
 	}
 	return reply
@@ -283,18 +322,41 @@ func reason(failure string) string {
 
 // Для нового компьютера сначала расходуем подтверждённый код, затем
 // проверяем доступ нового TLS-соединения. На отказе прежний профиль остаётся активным.
-func (m *manager) openRemote(ctx context.Context, server transport.Server, code string) Reply {
-	cert, failure := m.identity(code != "")
+func (m *manager) openRemote(ctx context.Context, next profile, pending pairing) Reply {
+	cert, failure := m.identity(pending.code != "")
 	if failure != "" {
 		return Reply{Error: failure}
 	}
-	_, id := m.saved.find(server.Pin)
-	remote := transport.NewRemote(id, server, cert)
+	routes := pending.routes
+	if next.Routes != "" {
+		var err error
+		routes, err = next.routes(cert)
+		if err != nil {
+			return Reply{Error: "profilesUnavailable"}
+		}
+	} else if routes != nil {
+		if err := next.seal(cert, routes); err != nil {
+			return Reply{Error: "keyringUnavailable"}
+		}
+	}
+	if routes == nil || routes.Relay == nil {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, directTimeout)
+		defer cancel()
+	}
+
+	_, id := m.saved.find(next.Pin)
+	remote := transport.NewRoutedRemote(id, next.Server, cert, routes)
 	if remote == nil {
 		return Reply{Error: "invalidPairing"}
 	}
-	if code != "" {
-		if failure := remote.Pair(ctx, code); failure != "" {
+	if pending.code != "" {
+		// Разблокировка хранилища ОС может потребовать времени.
+		// Просроченный за это время код нельзя отправлять в сеть.
+		if !time.Now().Before(m.expires) {
+			return Reply{Error: "pairExpired"}
+		}
+		if failure := remote.Pair(ctx, pending.code); failure != "" {
 			return Reply{Error: failure}
 		}
 	}
@@ -302,7 +364,8 @@ func (m *manager) openRemote(ctx context.Context, server transport.Server, code 
 	if failure != "" {
 		return Reply{Error: failure}
 	}
-	return m.commit(id, profile{Server: server, Name: name}, remote)
+	next.Name = name
+	return m.commit(id, next, remote)
 }
 
 // Обновляем профиль и указатель выбора одной записью. Явный --local действует

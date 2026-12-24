@@ -13,12 +13,16 @@ QtObject {
     property string choice: ""
     property var options: []
     property var selection: ({})
+    property string preferredRelay: ""
+    property bool viaRelay: false
     property bool connected: false
     property bool progressError: false
 
     readonly property bool active: !!mode
     readonly property bool phone: mode === "phone"
     readonly property bool busy: !!pending
+
+    signal setupNeeded()
 
     readonly property PairingCode code: PairingCode {
         reader: flow.reader
@@ -37,13 +41,15 @@ QtObject {
         choice = ""
         options = []
         selection = {}
+        preferredRelay = ""
+        viaRelay = false
         connected = false
         progressError = false
     }
 
     // Открытие общего меню никогда не выпускает код. Только нажатие
     // «Телефон» запрашивает QR, «Компьютер» сначала читает доступные адреса.
-    function start(kind) {
+    function start(kind, relayId = "") {
         if (!port || busy || (active && !error)) {
             return
         }
@@ -51,6 +57,11 @@ QtObject {
         clear()
         mode = kind
         if (phone) {
+            if (relayId) {
+                preferredRelay = relayId
+                viaRelay = true
+                selection = {relay: relayId}
+            }
             issuePhone()
         } else {
             send("listener", {
@@ -108,7 +119,12 @@ QtObject {
         const step = pending
         pending = ""
 
-        if (reply.error) {
+        if (step === "phone" && reply.error === "inviteUnavailable" && !reply.unknown
+                && !preferredRelay && !selection.network && !selection.relay) {
+            // На чистой машине сразу предлагаем ввод VPS. Само открытие
+            // формы не начинает ни проверку SSH, ни установку.
+            setupNeeded()
+        } else if (reply.error) {
             error = reply.unknown ? "inviteUnknown"
                 : ["expired", "rejected"].includes(reply.error) ? "inviteRejected" : reply.error
         } else if (step === "listener") {
@@ -120,7 +136,10 @@ QtObject {
         } else if (reply.info.select) {
             choice = reply.info.select
             options = reply.items
+        } else if (preferredRelay && reply.info.includedRelayId !== preferredRelay) {
+            error = "inviteUnavailable"
         } else {
+            viaRelay = !!reply.info.includedRelayId
             code.show(reply.info)
         }
     }

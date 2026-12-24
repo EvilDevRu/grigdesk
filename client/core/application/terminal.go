@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"grigdesk.local/tools/client/core/modules/docker"
+	"grigdesk.local/tools/client/core/modules/relay"
 	"grigdesk.local/tools/client/core/modules/ssh"
 	"grigdesk.local/tools/client/core/modules/telegram"
 	"grigdesk.local/tools/client/core/platform/terminal"
@@ -16,17 +17,31 @@ import (
 type Channel = terminal.Channel
 
 // Отдельный вход для реквизитов не позволяет сохранять секрет в отложенном
-// JSON. Только два известных модуля могут принимать секрет через этот вход.
-func Login(port int, metadata, password []byte) []byte {
+// JSON. Только перечисленные модули могут принимать секрет через этот вход.
+func Login(id uint64, port int, metadata, password []byte) []byte {
 	defer clear(password)
+	value, ok := requests.Load(id)
+	if !ok {
+		return []byte(`{"error":"expired"}`)
+	}
+	defer Cancel(id)
+
 	var header struct{ Module string }
 	if !transport.Valid(port) || json.Unmarshal(metadata, &header) != nil {
 		return []byte(`{"error":"invalid"}`)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	if header.Module != "relay" && len(password) > 16<<10 {
+		return []byte(`{"error":"sshPasswordRequired"}`)
+	}
+	ctx, cancel := context.WithTimeout(value.(request).ctx, 45*time.Second)
 	defer cancel()
 	var result any
 	switch header.Module {
+	case "relay":
+		var q relay.Query
+		if json.Unmarshal(metadata, &q) == nil {
+			result = relay.Credentials(ctx, port, q, password)
+		}
 	case "ssh":
 		var q ssh.Query
 		if json.Unmarshal(metadata, &q) == nil {

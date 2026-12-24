@@ -165,6 +165,14 @@ func TestPhoneRouteSelection(t *testing.T) {
 	expect(t, run(t, issue, get(access, routes), send("POST", phonePath, payload, phoneFixture())), "")
 	issue.Input["relay"] = "no"
 	expect(t, run(t, issue, get(access, routes)), "inviteUnavailable")
+	issue.Input = map[string]string{"relay": "two"}
+	onlyRelay := `{"direct":[],"relayId":"two"}`
+	issued := strings.Replace(phoneFixture(), "{", `{"includedRelayId":"two",`, 1)
+	reply := run(t, issue, get(access, routes), send("POST", phonePath, onlyRelay, issued))
+	expect(t, reply, "")
+	if reply.Info.(fields)["includedRelayId"] != "two" {
+		t.Fatal("Потерян выбранный маршрут, когда у сервера несколько сетей")
+	}
 	issue.Input = map[string]string{"network": "192.0.2.5:8145"}
 	expect(t, run(t, issue, get(access, routes)), "inviteUnavailable")
 

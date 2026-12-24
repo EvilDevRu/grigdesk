@@ -5,7 +5,6 @@ package application
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"grigdesk.local/tools/client/core/catalog"
 	"grigdesk.local/tools/client/core/internal/navigation"
@@ -18,6 +17,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/inbox"
 	"grigdesk.local/tools/client/core/modules/pipeline"
 	"grigdesk.local/tools/client/core/modules/projects"
+	"grigdesk.local/tools/client/core/modules/relay"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
 	"grigdesk.local/tools/client/core/modules/settings"
 	"grigdesk.local/tools/client/core/modules/showcase"
@@ -96,17 +96,13 @@ func demoGit(ctx context.Context, id, key, root string) any {
 func register(sections []section) registry {
 	ids := make([]string, 0, len(sections))
 	handlers := map[string]api.Handler{
-		"connection": api.BindTimed(connection.Handle, func(q connection.Query) time.Duration {
-			if q.Kind == "ping" || q.Kind == "wait" {
-				return 5 * time.Second
-			}
-			return 12 * time.Second
-		}),
-		"settings":  api.BindTimed(settings.Handle, settings.Timeout),
-		"catalog":   api.List(catalog.Load),
-		"usage":     api.BindTimed(catalog.Usage, catalog.UsageTimeout),
-		"panel":     api.Bind(workspace.Panel),
-		"resources": api.Bind(workspace.Resources),
+		"connection": api.BindTimed(connection.Handle, connection.Timeout),
+		"relay":      api.BindTimed(relay.Handle, relay.Timeout),
+		"settings":   api.BindTimed(settings.Handle, settings.Timeout),
+		"catalog":    api.List(catalog.Load),
+		"usage":      api.BindTimed(catalog.Usage, catalog.UsageTimeout),
+		"panel":      api.Bind(workspace.Panel),
+		"resources":  api.Bind(workspace.Resources),
 		"navigation": api.List(func(ctx context.Context, port int) api.Page[[]navigation.Item] {
 			return workspace.Navigation(ctx, port, ids)
 		}),

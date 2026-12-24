@@ -143,6 +143,10 @@ else()
         add_client(qt_smoke smoke.cpp)
         target_sources(qt_smoke PRIVATE windowTest.h)
         target_link_libraries(qt_smoke PRIVATE Qt6::Test Qt6::Network)
+        add_client(qt_relay_test relayTest.cpp)
+        target_sources(qt_relay_test PRIVATE windowTest.h relayFixture.h)
+        target_link_libraries(qt_relay_test PRIVATE Qt6::Test Qt6::Network)
+        add_test(NAME relay COMMAND qt_relay_test)
         add_client(qt_chat_test chatTest.cpp)
         target_sources(qt_chat_test PRIVATE windowTest.h)
         target_link_libraries(qt_chat_test PRIVATE Qt6::Test Qt6::Network)
@@ -168,16 +172,16 @@ else()
         add_test(NAME editor COMMAND qt_editor_test)
         add_test(NAME video COMMAND qt_video_test)
         add_test(NAME showcase COMMAND qt_showcase_test)
-        set_tests_properties(chats chat_history docker projects video showcase
+        set_tests_properties(chats chat_history docker projects video showcase relay
             PROPERTIES RESOURCE_LOCK test_home)
         add_test(NAME state COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/../tests/qt")
-        set_tests_properties(chats chat_history editor docker projects video showcase state PROPERTIES
+        set_tests_properties(chats chat_history editor docker projects video showcase relay state PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
         # Даже при ошибке стенда клиент не должен обнаружить установку пользователя.
         set(fixture "${CMAKE_CURRENT_BINARY_DIR}/test-home")
         file(MAKE_DIRECTORY "${fixture}/runtime")
         file(CHMOD "${fixture}/runtime" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-        set_property(TEST chats chat_history docker projects video showcase APPEND PROPERTY ENVIRONMENT
+        set_property(TEST chats chat_history docker projects video showcase relay APPEND PROPERTY ENVIRONMENT
             "HOME=${fixture}" "XDG_DATA_HOME=${fixture}/data" "XDG_CONFIG_HOME=${fixture}/config"
             "GRIGDESK_QT_TEST_ROOT=${fixture}" "XDG_RUNTIME_DIR=${fixture}/runtime"
             "GRIGDESK_WINDOW_KEY_PATH=${fixture}/runtime/key" "GRIGDESK_PORT=" "GRIGDESK_ENV_FILE=")

@@ -53,11 +53,29 @@ ColumnLayout {
         objectName: "pairAddress"
         Layout.fillWidth: true
         visible: pane.confirming
-        text: pane.machines.preview
+        text: pane.machines.pairingName || pane.machines.preview
         font.pixelSize: Skin.text.brand
         font.weight: Skin.text.strong
         wrapMode: Text.WrapAnywhere
         color: Skin.colors.ok
+    }
+    Caption {
+        objectName: "pairDirect"
+        Layout.fillWidth: true
+        visible: pane.confirming && pane.machines.directAddresses.length > 0
+        elide: Text.ElideNone
+        wrapMode: Text.Wrap
+        lineHeight: Skin.text.reading
+        text: pane.machines.directAddresses.map(address =>
+            pane.labels.relayDirect.replace("{address}", address)).join("\n")
+    }
+    Caption {
+        objectName: "pairRelay"
+        Layout.fillWidth: true
+        visible: pane.confirming && !!pane.machines.relayAddress
+        elide: Text.ElideNone
+        wrapMode: Text.Wrap
+        text: pane.labels.relayVia.replace("{address}", pane.machines.relayAddress)
     }
     Caption {
         Layout.fillWidth: true

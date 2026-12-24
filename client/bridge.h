@@ -42,6 +42,7 @@ public:
     ~PageReader() override;
     Q_INVOKABLE void fetch(const QVariantMap &query);
     Q_INVOKABLE bool login(const QVariantMap &query, const QString &password);
+    Q_INVOKABLE bool loginRelayKey(const QVariantMap &query, const QUrl &file, const QString &passphrase);
     Q_INVOKABLE void reset();
     Q_INVOKABLE void usePort(int number);
     Q_INVOKABLE bool openWebLink(const QString &source);
@@ -67,6 +68,7 @@ signals:
 
 private:
     void postNotification(const QString &message, bool sound, bool test);
+    bool submitSecret(const QVariantMap &query, const QString &password, const QUrl &file);
     QFutureWatcher<QVariantMap> job;
     std::shared_ptr<QTemporaryDir> preview;
     QVariantMap pending;

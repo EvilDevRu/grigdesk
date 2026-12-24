@@ -61,40 +61,64 @@ func Host(port int) string {
 // NewRemote проверяет полный сертификат по пину до передачи кода или данных.
 // Самоподписанный сертификат GrigDesk опознаётся по DER, без системных центров доверия.
 func NewRemote(id int, s Server, cert tls.Certificate) *Remote {
-	if !s.Valid() || id >= 0 || cert.PrivateKey == nil {
-		return nil
-	}
+	return NewRoutedRemote(id, s, cert, nil)
+}
 
-	settings := &tls.Config{
+// Внешняя сессия знает только пин ретранслятора. Сертификат устройства
+// добавляется исключительно к конфигурации внутреннего соединения.
+func pinnedTLS(pin string) *tls.Config {
+	return &tls.Config{
 		MinVersion:         tls.VersionTLS13,
-		Certificates:       []tls.Certificate{cert},
 		InsecureSkipVerify: true, // Вместо цепочки доверия обязательна проверка VerifyConnection.
 		VerifyConnection: func(state tls.ConnectionState) error {
 			if len(state.PeerCertificates) == 0 {
 				return errFingerprint
 			}
 			sum := sha256.Sum256(state.PeerCertificates[0].Raw)
-			if hex.EncodeToString(sum[:]) != s.Pin {
+			if hex.EncodeToString(sum[:]) != pin {
 				return errFingerprint
 			}
 			return nil
 		},
 	}
+}
+
+// NewRoutedRemote закрепляет набор адресов за профилем. Смена транспорта
+// применяется до отправки HTTP, уже начатая операция заново не исполняется.
+func NewRoutedRemote(id int, s Server, cert tls.Certificate, routes *Routes) *Remote {
+	if !s.Valid() || id >= 0 || cert.PrivateKey == nil ||
+		routes != nil && (!routes.Valid() || routes.Primary(s.Pin) != s) {
+		return nil
+	}
+
+	settings := pinnedTLS(s.Pin)
+	settings.Certificates = []tls.Certificate{cert}
+	network := &http.Transport{
+		TLSClientConfig:     settings,
+		IdleConnTimeout:     30 * time.Second,
+		TLSHandshakeTimeout: 5 * time.Second,
+	}
+	host := s.Host
+	if routes != nil {
+		network.DialTLSContext = routes.dialer(settings)
+		// Внешняя ссылка на стенд не умеет устанавливать туннель.
+		// При отсутствии прямого адреса не подставляем туда имя VPS.
+		if len(routes.Direct) == 0 {
+			host = ""
+		}
+	}
 	client := &http.Client{
-		Transport: &http.Transport{
-			TLSClientConfig:     settings,
-			IdleConnTimeout:     30 * time.Second,
-			TLSHandshakeTimeout: 5 * time.Second,
-		},
+		Transport:     network,
 		CheckRedirect: noRedirect,
 	}
 	return &Remote{
 		id:   id,
-		host: s.Host,
+		host: host,
 		pin:  s.Pin,
 		endpoint: endpoint{
 			client: client,
 			secure: settings,
+			dial:   network.DialTLSContext,
 			origin: "https://" + s.Address(),
 		},
 	}

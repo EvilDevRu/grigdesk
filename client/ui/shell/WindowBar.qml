@@ -224,7 +224,9 @@ Rectangle {
                 sourceComponent: ConnectionMenu {
                     machines: bar.machines
                     labels: bar.labels
+                    language: bar.desk.language
                     reader: bar.desk.readers.devicePairing
+                    relayReader: bar.desk.readers.relay
                     trigger: computer
                     onDevicesRequested: bar.desk.settings("devices")
                 }

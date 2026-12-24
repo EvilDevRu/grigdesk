@@ -9,19 +9,40 @@ import (
 	"encoding/hex"
 	"net"
 	"strings"
+	"time"
 
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
 type pairing struct {
-	server transport.Server
-	code   string
+	server  transport.Server
+	code    string
+	routes  *transport.Routes
+	expires time.Time
+	name    string
 }
 
-// Декодируем прямую привязку компьютера по контракту shared/client/pairingPayload.ts.
-// Повторное кодирование проверяет остаточные биты и запрещает переносы внутри строки.
+// Префикс выбирает между прямой привязкой и приглашением с маршрутами.
+// У каждой версии свои границы длины, случайный URL не принимается.
 func decodePairing(text string) (pairing, string) {
 	const invalid = "invalidPairing"
+	if strings.HasPrefix(text, transport.InvitationPrefix) {
+		invite, ok := transport.DecodeInvitation(text)
+		if !ok {
+			return pairing{}, invalid
+		}
+		expires := time.UnixMilli(invite.Pair.Exp)
+		if !expires.After(time.Now()) {
+			return pairing{}, "pairExpired"
+		}
+		return pairing{
+			server:  invite.Primary(invite.Server.Fp),
+			code:    invite.Pair.Code,
+			routes:  &invite.Routes,
+			expires: expires,
+			name:    invite.Server.Name,
+		}, ""
+	}
 	if len(text) > 1024 {
 		return pairing{}, invalid
 	}

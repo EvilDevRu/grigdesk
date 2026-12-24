@@ -11,13 +11,18 @@ Popup {
 
     required property Computers machines
     required property var labels
+    required property string language
     required property var reader
+    required property var relayReader
     required property Item trigger
 
-    readonly property string address: machines.computer(machines.current)?.address || ""
+    readonly property var currentMachine: machines.computer(machines.current)
+    readonly property string address: currentMachine?.address || ""
+    readonly property bool relayOnly: !!currentMachine?.relayOnly
     readonly property string machine: machines.title(machines.current, labels)
     readonly property bool canClose: !machines.busy || machines.waiting
-    readonly property bool listing: !machines.pairing && !invite.active
+    readonly property bool listing: !machines.pairing && !invite.active && !relay.active
+    readonly property var singleRelay: relay.relays.length === 1 ? relay.relays[0] : null
     readonly property real heightLimit: (parent.height - y) / scale - Skin.space.sm
     property bool details: false
 
@@ -52,8 +57,12 @@ Popup {
     onAboutToShow: {
         scroller.contentY = 0
         position()
+        relay.refresh()
     }
-    onAboutToHide: invite.clear()
+    onAboutToHide: {
+        invite.clear()
+        relay.clear()
+    }
     onClosed: {
         details = false
         machines.cancel()
@@ -80,6 +89,21 @@ Popup {
         id: invite
         reader: popup.reader
         port: popup.machines.online && !popup.machines.switching ? popup.machines.port : 0
+        onSetupNeeded: {
+            clear()
+            relay.open()
+        }
+    }
+
+    RelaySetup {
+        id: relay
+        reader: popup.relayReader
+        port: invite.port
+        onPhaseChanged: scroller.contentY = 0
+        onInviteRequested: relayId => {
+            clear()
+            invite.start("phone", relayId)
+        }
     }
 
     component MachineEntry: DeskButton {
@@ -188,24 +212,28 @@ Popup {
 
             RowLayout {
                 Layout.fillWidth: true
-                Layout.leftMargin: invite.active ? 0 : Skin.space.md
+                Layout.leftMargin: popup.listing ? Skin.space.md : 0
                 Layout.bottomMargin: Skin.space.xs
                 visible: !popup.machines.pairing
                 spacing: Skin.space.sm
 
                 DeskButton {
                     objectName: "inviteBack"
-                    visible: invite.active
+                    visible: invite.active || relay.active
                     symbol: "back"
                     flatStyle: true
                     description: popup.labels.connection
-                    onClicked: invite.clear()
+                    onClicked: {
+                        invite.clear()
+                        relay.refresh()
+                    }
                 }
                 Caption {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: !invite.active ? popup.labels.connection : invite.phone
-                        ? popup.labels.invitePhoneTitle : popup.labels.inviteComputerTitle
+                    text: relay.active ? popup.labels.relayTitle : !invite.active ? popup.labels.connection
+                        : invite.viaRelay ? popup.labels.relayDevice
+                        : invite.phone ? popup.labels.invitePhoneTitle : popup.labels.inviteComputerTitle
                     font.pixelSize: Skin.text.compactTitle
                     font.weight: Skin.text.strong
                     wrapMode: Text.Wrap
@@ -242,6 +270,17 @@ Popup {
                 compact: true
             }
 
+            RelayPane {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.margins: Skin.space.sm
+                visible: relay.active
+                flow: relay
+                labels: popup.labels
+                language: popup.language
+                machine: popup.machine
+            }
+
             InvitationPane {
                 availableWidth: Math.max(0, popup.availableWidth - 2 * Skin.space.sm)
                 heightLimit: Math.max(0, popup.heightLimit - 2 * popup.padding)
@@ -252,8 +291,18 @@ Popup {
                 flow: invite
                 machine: popup.machine
                 address: popup.address
+                relayOnly: popup.relayOnly
+                relayAvailable: !!popup.singleRelay?.available
                 remote: popup.machines.current < 0
                 onDone: popup.close()
+                onRelayRequested: {
+                    invite.clear()
+                    if (popup.singleRelay?.available) {
+                        invite.start("phone", popup.singleRelay.id)
+                    } else {
+                        relay.open()
+                    }
+                }
                 onDevicesRequested: {
                     popup.close()
                     popup.devicesRequested()
@@ -312,6 +361,47 @@ Popup {
                     Layout.fillWidth: true
                     Layout.margins: Skin.space.sm
                 }
+                InviteButton {
+                    objectName: "remoteAccess"
+                    symbol: "browser"
+                    flatStyle: true
+                    text: popup.labels.relayTitle
+                    method: {
+                        const link = popup.singleRelay
+                        if (!link) {
+                            return relay.relays.length ? popup.labels.relayTab : popup.labels.relayInstall
+                        }
+                        const state = !link.enabled ? popup.labels.relayResume
+                            : link.available ? popup.labels.relayVps
+                            : link.link.state === "waiting_vpn" ? popup.labels.relayWaitingVpn
+                            : popup.labels.relayOffline
+                        return state + " · " + link.host
+                    }
+                    onClicked: relay.open()
+                }
+                DeskButton {
+                    objectName: "relayDisconnect"
+                    visible: !!popup.singleRelay?.enabled
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: popup.labels.relayDisconnect
+                    ink: Skin.colors.accent
+                    enabled: !!relay.port
+                    onClicked: relay.askDisconnect(popup.singleRelay)
+                }
+                Caption {
+                    objectName: "relayDisconnected"
+                    visible: relay.disconnected
+                    Layout.fillWidth: true
+                    Layout.margins: Skin.space.sm
+                    text: popup.labels.relayDisconnected
+                    color: Skin.colors.ok
+                    wrapMode: Text.Wrap
+                }
+                Separator {
+                    Layout.fillWidth: true
+                    Layout.margins: Skin.space.sm
+                }
                 DeskButton {
                     objectName: "reconnect"
                     Layout.fillWidth: true
@@ -337,7 +427,8 @@ Popup {
                     Layout.fillWidth: true
                     Layout.leftMargin: Skin.space.md
                     visible: popup.details
-                    text: popup.address
+                    text: popup.relayOnly ? popup.labels.relayVia.replace("{address}", popup.address)
+                        : popup.address
                     wrapMode: Text.WrapAnywhere
                     color: Skin.colors.soft
                 }

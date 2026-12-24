@@ -93,6 +93,31 @@ void PageReader::fetch(const QVariantMap &query) {
  * байтов до возврата из Go и не попадает в JSON или сообщения об ошибке.
  */
 bool PageReader::login(const QVariantMap &query, const QString &password) {
+    return submitSecret(query, password, {});
+}
+
+/**
+ * Файл выбирает человек в системном диалоге. Ключ остаётся в мосте,
+ * в обычную очередь запросов не попадают ни его содержимое, ни путь.
+ */
+bool PageReader::loginRelayKey(const QVariantMap &query, const QUrl &file, const QString &passphrase) {
+    bool local = file.isLocalFile() && file.host().isEmpty() && QFileInfo(file.toLocalFile()).isAbsolute();
+#ifdef Q_OS_ANDROID
+    local = local || file.scheme() == "content";
+#endif
+    if (!local || !file.isValid() || query.value("module") != "relay"
+        || query.value("kind") != "credentials" || !query.value("useKey").toBool()) {
+        return false;
+    }
+
+    return submitSecret(query, passphrase, file);
+}
+
+/**
+ * Файл читается в рабочем потоке только при отправке. Для входа по ключу
+ * первый нулевой байт отделяет PEM от необязательного пароля ключа.
+ */
+bool PageReader::submitSecret(const QVariantMap &query, const QString &password, const QUrl &file) {
     if (running) {
         return false;
     }
@@ -101,8 +126,29 @@ bool PageReader::login(const QVariantMap &query, const QString &password) {
     running = true;
     auto metadata = QJsonDocument::fromVariant(query).toJson(QJsonDocument::Compact);
     auto bytes = std::make_unique<QByteArray>(password.toUtf8());
-    job.setFuture(QtConcurrent::run([number = port, metadata, secret = std::move(bytes)]() mutable {
-        char *data = GrigdeskLogin(number, metadata.data(), secret->data(), secret->size());
+    request = GrigdeskBegin();
+    job.setFuture(QtConcurrent::run([ticket = request, number = port, metadata, file,
+                                     secret = std::move(bytes)]() mutable {
+        if (!file.isEmpty()) {
+            QFile key(file.isLocalFile() ? file.toLocalFile() : file.toString());
+            QByteArray pem;
+            if ((!file.isLocalFile() || QFileInfo(key).isFile()) && key.open(QFile::ReadOnly)) {
+                pem = key.read(65536);
+            }
+            if (pem.isEmpty() || pem.contains('\0') || pem.size() + secret->size() >= 65536
+                || key.error() != QFileDevice::NoError || !key.atEnd()) {
+                secret->fill(0);
+                pem.fill(0);
+                GrigdeskCancel(ticket);
+                return QVariantMap{{"error", "relayKeyFile"}};
+            }
+
+            pem.append('\0').append(*secret);
+            secret->fill(0);
+            secret->swap(pem);
+        }
+
+        char *data = GrigdeskLogin(ticket, number, metadata.data(), secret->data(), secret->size());
         secret->fill(0);
         const auto page = QJsonDocument::fromJson(data).object().toVariantMap();
         free(data);
@@ -123,7 +169,7 @@ void PageReader::usePort(int number) {
  */
 void PageReader::previewPairing() {
     const auto text = QGuiApplication::clipboard()->text();
-    fetch({{"module", "connection"}, {"kind", "preview"}, {"text", text.left(1025)}});
+    fetch({{"module", "connection"}, {"kind", "preview"}, {"text", text.left(4097)}});
 }
 
 void PageReader::copy(const QString &source) {
@@ -357,7 +403,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "videoFrame", "videoClip", "videoTarget", "videoWrite",
                              "filmList", "filmVoices", "filmEdit", "filmWatch",
                              "filmFrame", "filmFile",
-                             "settingsRead", "settingsWrite", "settingsAction", "devicePairing",
+                             "settingsRead", "settingsWrite", "settingsAction", "devicePairing", "relay",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit",
                              "editorDiff", "editorTrees", "worktreeRefs", "worktreeAdd", "chatTrees",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",

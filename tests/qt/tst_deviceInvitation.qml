@@ -122,6 +122,24 @@ TestCase {
         compare(flow.selection, {})
     }
 
+    // Мастер запрашивает QR для конкретного VPS. Даже при истечении
+    // кода не переключаемся незаметно на другой канал или прямой вход.
+    function test_selected_relay() {
+        flow.start("phone", "selected")
+        compare(queue.sent[0].input, {relay: "selected"})
+        queue.received(phone)
+        compare(flow.error, "inviteUnavailable")
+        verify(!flow.code.available)
+        flow.start("phone", flow.preferredRelay)
+        compare(queue.sent[0].input, {relay: "selected"})
+        queue.received({info: Object.assign({}, phone.info, {includedRelayId: "selected"})})
+        verify(flow.code.available)
+        verify(flow.viaRelay)
+        flow.clear()
+        compare(flow.preferredRelay, "")
+        verify(!flow.viaRelay)
+    }
+
     // Ответ на проверку содержит только статус своей попытки. Временная
     // ошибка не подменяет подтверждение и не приводит к новому POST.
     function test_progress() {

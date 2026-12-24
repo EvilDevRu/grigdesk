@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -28,6 +29,7 @@ type endpoint struct {
 	client *http.Client
 	cookie *http.Cookie
 	secure *tls.Config
+	dial   func(context.Context, string, string) (net.Conn, error)
 }
 
 func noRedirect(*http.Request, []*http.Request) error {
@@ -103,6 +105,12 @@ func (e endpoint) sendReader(ctx context.Context, method, path string,
 	}
 
 	res, err := e.client.Do(req)
+	if errors.Is(err, errRelayIdentity) {
+		return nil, "relayIdentity"
+	}
+	if errors.Is(err, errRelayRefused) {
+		return nil, "relayRefused"
+	}
 	if errors.Is(err, errFingerprint) {
 		return nil, "identityMismatch"
 	}
@@ -298,6 +306,9 @@ func OpenSocket(ctx context.Context, port int, path string) *websocket.Conn {
 	cfg, err := websocket.NewConfig(url, e.origin)
 	if err != nil {
 		return nil
+	}
+	if e.dial != nil {
+		return e.routedSocket(ctx, cfg)
 	}
 	if e.secure != nil {
 		cfg.TlsConfig = e.secure.Clone()

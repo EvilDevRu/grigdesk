@@ -21,6 +21,7 @@ var phoneAttempt = regexp.MustCompile(`^[a-f0-9]{32}$`)
 var phoneEnvelope = regexp.MustCompile(`^GRIGDESK:PHONE:2:[a-zA-Z0-9_-]+$`)
 
 type phoneCode struct {
+	RelayID string `json:"includedRelayId"`
 	Text    string `json:"text"`
 	Attempt string `json:"attemptId"`
 	Expires int    `json:"expiresInMs"`
@@ -107,10 +108,11 @@ func readPhoneCode(raw []byte) Reply {
 	}
 	return Reply{
 		Info: fields{
-			"text":        code.Text,
-			"attemptId":   code.Attempt,
-			"expiresInMs": code.Expires,
-			"image":       picture,
+			"text":            code.Text,
+			"attemptId":       code.Attempt,
+			"expiresInMs":     code.Expires,
+			"includedRelayId": code.RelayID,
+			"image":           picture,
 		},
 	}
 }
@@ -265,6 +267,11 @@ func phoneSelection(ctx context.Context, port int, input map[string]string) (fie
 				return nil, "inviteUnavailable"
 			}
 			body["relayId"] = id
+			// В мастере VPS не выбираем случайную сеть при нескольких
+			// интерфейсах. Единственный прямой маршрут сервер добавит сам.
+			if input["network"] == "" && len(routes.networks) > 1 {
+				body["direct"] = []address{}
+			}
 		}
 	}
 

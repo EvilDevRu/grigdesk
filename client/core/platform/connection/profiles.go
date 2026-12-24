@@ -13,10 +13,12 @@ import (
 
 const localID = "local"
 const profileFile = "computers.json"
+const profileLimit = 1 << 20
 
 type profile struct {
 	transport.Server
-	Name string `json:"name"`
+	Name   string `json:"name"`
+	Routes string `json:"routes,omitempty"`
 }
 
 type profiles struct {
@@ -35,7 +37,7 @@ func (p profiles) find(id string) (profile, int) {
 	return profile{}, -len(p.Remotes) - 1
 }
 
-// Профили содержат только имя, адрес и публичный пин. Повреждение файла
+// Помимо публичных полей допустим зашифрованный маршрут. Повреждение файла
 // не даёт молча открыть локальную машину вместо выбранного ранее сервера.
 func readProfiles(dir string) (profiles, error) {
 	file, err := os.OpenFile(filepath.Join(dir, profileFile), os.O_RDONLY|syscall.O_NOFOLLOW|
@@ -48,14 +50,14 @@ func readProfiles(dir string) (profiles, error) {
 	}
 	defer file.Close()
 
-	const limit = 1 << 20
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > limit {
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > profileLimit {
 		return profiles{}, os.ErrInvalid
 	}
 	var saved profiles
-	data, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil || len(data) > limit || json.Unmarshal(data, &saved) != nil || len(saved.Remotes) > 256 {
+	data, err := io.ReadAll(io.LimitReader(file, profileLimit+1))
+	if err != nil || len(data) > profileLimit || json.Unmarshal(data, &saved) != nil ||
+		len(saved.Remotes) > 256 {
 		return profiles{}, os.ErrInvalid
 	}
 
@@ -81,13 +83,17 @@ func saveProfiles(dir string, next profiles) error {
 	if len(next.Remotes) > 256 {
 		return os.ErrInvalid
 	}
+	data, err := json.Marshal(next)
+	if err != nil || len(data) > profileLimit {
+		return os.ErrInvalid
+	}
 	file, err := os.CreateTemp(dir, ".computers-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
 
-	err = json.NewEncoder(file).Encode(next)
+	_, err = file.Write(data)
 	if err == nil {
 		err = file.Sync()
 	}

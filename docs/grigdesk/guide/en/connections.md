@@ -38,8 +38,8 @@ a client connected to a remote machine. The new device gets access only to that 
 
 - **Phone.** Choose Phone. If the server offers several networks or relays, pick one the phone
   can reach. In the full GrigDesk app on Android, select Add machine and scan the QR code
-  or paste the pairing string. Keep the menu open until it says “Phone connected”.
-  This means the server has confirmed that this phone signed in.
+  or paste the pairing string. Keep the menu open until the server confirms the device
+  has signed in. If no route is available, Qt offers to set up a relay.
 - **Computer or GrigDesk Qt on Android.** Choose Computer, name the new device
   and check that it can reach the server address. Select Create pairing string,
   then Copy pairing string. This method requires direct access. Check the connection
@@ -50,16 +50,49 @@ Closing the menu, switching machines or losing the connection hides the code.
 It does not revoke the code on the server or clear the clipboard. Request a new code
 if it expires. To revoke access for a paired device, open Settings → Connections → Devices.
 
+### Set up remote access through a VPS in Qt
+
+Leave your home machine on. For a public VPS, it needs a VPN route to the VPS address.
+If the relay is waiting for VPN, reconnect the home machine to the VPN and check
+the connection again or refresh the relay list. A local relay can use your local network.
+
+Use a VPS running Ubuntu or Debian x86-64 with systemd and glibc 2.28 or later.
+Check SSH access and allow incoming connections on a free TCP port for the relay,
+usually 443.
+
+1. Select the machine name in the top bar → Remote access. If a list opens, select
+   Install on a VPS. For an existing online relay, choose Show QR and pairing string.
+2. Enter the IP address or `user@host` and a password, or select an SSH key file.
+   The default user is root. Other users need passwordless sudo. Under Advanced, you
+   can change the SSH port (22), relay port (443) and public address. Select Check VPS.
+3. Compare a new SSH fingerprint with the one in the hosting panel or VPS console.
+   Select Keys match only if they match. The selected GrigDesk server receives the
+   credentials for this installation. Review the changes and select Install and show QR.
+   During the release download and the upload to the VPS, the bar shows the amount and
+   percentage transferred for that step. During extraction, service startup and connection
+   checks, the label identifies the current step. You can close the menu and choose
+   Remote access → Continue to return to the job. If the release has no compatible relay
+   yet, wait for an update and continue the same job.
+4. Once the relay is online, scan the QR code in the full Android app or paste the string
+   in another Qt client. For a paired phone, go to Connection parameters → Change address
+   → Update route by QR or string. Before leaving, turn off Wi-Fi on the phone and
+   check the connection over mobile data.
+
+Only the invitation expires after ten minutes. The relay can stay in use for as long
+as both machines are online. To end access through this relay on all devices, select
+Disconnect relay on the home machine and confirm. Devices stay paired. The service
+continues running on the VPS. Delete the VPS with your provider to end the rental.
+
 ### Add a machine to this client
 
 Select Add machine. If only the client is installed, pairing opens automatically on first launch.
 
-1. Copy the computer pairing string from the machine menu in Qt. You can also get it
-   in the main app under Server access → Connect computer.
-2. In GrigDesk Qt, click Paste pairing string or press Ctrl+V. Verify the address
-   with the server owner and click Connect. Use the same direct pairing option in Qt
-   on Android. Pasting leaves the string in the clipboard.
-   This build does not support QR scanning or relay connections.
+1. Copy the computer pairing string or the string shown with the QR code in Qt.
+   For direct access, the main app also offers Server access → Connect computer.
+2. In GrigDesk Qt, click Paste pairing string or press Ctrl+V. Verify the machine and
+   relay addresses with the server owner and click Connect. Qt on Linux and Android
+   accepts both kinds of pairing strings. Qt does not yet scan QR codes.
+   Pasting leaves the string in the clipboard.
 3. Check the machine name in the top bar. Click it to switch computers or view the address
    in Connection details. Computers with the same name appear by address.
    If an operation is in progress, wait for it to finish first.

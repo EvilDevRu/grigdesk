@@ -13,6 +13,9 @@ QtObject {
     property bool waiting: false
     property bool pairing: false
     property string preview: ""
+    property string pairingName: ""
+    property var directAddresses: []
+    property string relayAddress: ""
     property string problem: ""
     property string outage: ""
 
@@ -131,6 +134,9 @@ QtObject {
         problem = ""
         if (preview) {
             preview = ""
+            pairingName = ""
+            directAddresses = []
+            relayAddress = ""
             request("cancel")
         }
         pairing = !current && !target
@@ -173,6 +179,9 @@ QtObject {
         }
         if (command === "preview" || command === "pair") {
             preview = page.preview || ""
+            pairingName = page.computer || ""
+            directAddresses = page.direct || []
+            relayAddress = page.relay || ""
             problem = failure
             if (command !== "pair" || failure) {
                 return

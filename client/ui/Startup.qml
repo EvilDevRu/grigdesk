@@ -100,6 +100,7 @@ QtObject {
             }
             Flickable {
                 id: body
+                objectName: "startupBody"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true

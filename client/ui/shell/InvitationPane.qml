@@ -13,6 +13,8 @@ ColumnLayout {
     required property string machine
     required property string address
     required property bool remote
+    required property bool relayOnly
+    required property bool relayAvailable
     required property real availableWidth
     required property real heightLimit
 
@@ -22,11 +24,14 @@ ColumnLayout {
     readonly property bool noRoute: flow.error === "inviteUnavailable" || flow.error === "inviteDirectOff"
     readonly property bool summary: flow.connected || (!!flow.error && !formVisible)
     readonly property string problem: labels[flow.error] || labels.invalid
-    readonly property string title: flow.connected ? labels.inviteConnected
+    readonly property string title: flow.connected ? (flow.viaRelay ? labels.relayConnected
+        : labels.inviteConnected)
+        : noRoute && relayAvailable ? labels.relayTitle
         : expired ? labels.inviteExpiredTitle : noRoute ? labels.inviteNoRoute : labels.inviteFailure
 
     signal done()
     signal devicesRequested()
+    signal relayRequested()
 
     spacing: Skin.space.lg
 
@@ -105,7 +110,10 @@ ColumnLayout {
         Connections {
             target: pane.flow
             function onListenerChanged() {
-                form.start(pane.flow.listener, pane.flow.listener && pane.remote ? pane.address : "")
+                // Адрес VPS годится только для протокола ретранслятора.
+                // Для прямой строки подставляем адрес самой машины.
+                const direct = pane.flow.listener && pane.remote && !pane.relayOnly
+                form.start(pane.flow.listener, direct ? pane.address : "")
                 if (pane.flow.listener) {
                     form.focusName()
                 }
@@ -126,6 +134,16 @@ ColumnLayout {
         text: pane.labels.prefDeviceAccess
         color: Skin.colors.muted
         font.pixelSize: Skin.text.caption
+        wrapMode: Text.Wrap
+    }
+
+    Caption {
+        objectName: "inviteRelay"
+        Layout.fillWidth: true
+        visible: !!pane.code.value?.includedRelayId
+        text: pane.labels.relayVerified
+        color: Skin.colors.ok
+        horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
     }
 
@@ -168,7 +186,8 @@ ColumnLayout {
     Caption {
         Layout.fillWidth: true
         visible: pane.code.available
-        text: pane.flow.phone ? pane.labels.inviteScan : pane.labels.prefPairSecret
+        text: pane.code.value?.includedRelayId ? pane.labels.relayScan
+            : pane.flow.phone ? pane.labels.inviteScan : pane.labels.prefPairSecret
         horizontalAlignment: Text.AlignHCenter
         wrapMode: Text.Wrap
         color: Skin.colors.soft
@@ -198,7 +217,8 @@ ColumnLayout {
         Caption {
             objectName: "inviteWaiting"
             Layout.maximumWidth: Math.max(0, pane.availableWidth - Skin.space.section)
-            text: pane.flow.progressError ? pane.labels.inviteNoStatus : pane.labels.inviteWaiting
+            text: pane.flow.progressError ? pane.labels.inviteNoStatus
+                : pane.flow.viaRelay ? pane.labels.relayWaiting : pane.labels.inviteWaiting
             color: Skin.colors.soft
             font.pixelSize: Skin.text.caption
             wrapMode: Text.Wrap
@@ -244,13 +264,22 @@ ColumnLayout {
         onClicked: pane.flow.issueComputer(form.input)
     }
     DeskButton {
+        objectName: "inviteRelaySetup"
+        Layout.fillWidth: true
+        visible: pane.noRoute
+        primary: true
+        symbol: "browser"
+        text: pane.relayAvailable ? pane.labels.relayUse : pane.labels.relayTitle
+        onClicked: pane.relayRequested()
+    }
+    DeskButton {
         objectName: "inviteRetry"
         Layout.fillWidth: true
         visible: !!pane.flow.error && !pane.formVisible
-        primary: true
+        primary: !pane.noRoute
         symbol: "refresh"
         text: pane.expired ? pane.labels.inviteRenew : pane.labels.retry
-        onClicked: pane.flow.start(pane.flow.mode)
+        onClicked: pane.flow.start(pane.flow.mode, pane.flow.preferredRelay)
     }
     DeskButton {
         objectName: "inviteDone"

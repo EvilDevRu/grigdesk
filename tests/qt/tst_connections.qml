@@ -124,12 +124,29 @@ TestCase {
         compare(queue.last.kind, "discover")
         machines.paste()
         compare(queue.last.kind, "preview")
-        queue.received({preview: "192.0.2.1:8443"})
+        queue.received({
+            preview: "relay.example.org:443",
+            computer: "Домашняя машина",
+            direct: ["192.0.2.10:8145"],
+            relay: "relay.example.org:443"
+        })
+        compare(machines.preview, "relay.example.org:443")
+        compare(machines.pairingName, "Домашняя машина")
+        compare(machines.directAddresses.length, 1)
+        compare(machines.relayAddress, "relay.example.org:443")
         compare(activePort, 0)
         machines.cancel()
+        compare(machines.preview, "")
+        compare(machines.pairingName, "")
+        compare(machines.directAddresses.length, 0)
+        compare(machines.relayAddress, "")
         compare(queue.last.kind, "cancel")
         queue.received({})
         verify(machines.pairing && !machines.preview)
+        machines.paste()
+        queue.received({error: "pairExpired"})
+        compare(machines.problem, "pairExpired")
+        compare(machines.preview, "")
         machines.paste()
         queue.received({preview: "192.0.2.1:8443"})
         machines.confirm()

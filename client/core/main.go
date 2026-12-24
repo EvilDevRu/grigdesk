@@ -82,12 +82,13 @@ func GrigdeskSections() *C.char {
 // только в пределах одного вызова, включая ошибки до отправки запроса.
 //
 //export GrigdeskLogin
-func GrigdeskLogin(port C.int, request, password *C.char, length C.int) *C.char {
-	if length < 0 || length > 16<<10 {
+func GrigdeskLogin(id C.ulonglong, port C.int, request, password *C.char, length C.int) *C.char {
+	if length < 0 || length > 64<<10 {
+		application.Cancel(uint64(id))
 		return C.CString(`{"error":"sshPasswordRequired"}`)
 	}
 	secret := C.GoBytes(unsafe.Pointer(password), length)
-	reply := application.Login(int(port), []byte(C.GoString(request)), secret)
+	reply := application.Login(uint64(id), int(port), []byte(C.GoString(request)), secret)
 	return C.CString(string(reply))
 }
 

@@ -131,6 +131,9 @@ class ConnectionFixture final {
         if (path == "/api/system") {
             return R"({"cpu":{"percent":42},"mem":{"ramPercent":61}})";
         }
+        if (path == "/api/mobile/status") {
+            return R"({"server":{"fp":")" + QByteArray(64, 'a') + R"("},"relays":[]})";
+        }
         if (path == "/api/trackers/timers") {
             return R"({"timers":[{"driver":"demo","name":"Demo","id":"73","generation":1,
                 "source":"demo@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -200,8 +203,8 @@ public:
     // Сценарий добавляет только известные ему документы. Вход и проверка
     // cookie остаются общими с остальными тестами подключения.
     void respond(const QByteArray &path, const QByteArray &body,
-                 const QByteArray &mime = "application/json") {
-        responses.insert(path, {body, mime});
+                 const QByteArray &mime = "application/json", const QByteArray &status = "200 OK") {
+        responses.insert(path, {body, mime, status});
     }
 
     void notFound(const QByteArray &path) {
