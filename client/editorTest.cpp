@@ -3,6 +3,7 @@
 #include "editor/languageClient.h"
 #include "editor/sourceDocument.h"
 
+#include <QPointer>
 #include <QSignalSpy>
 
 class EditorTest final : public WindowTest {
@@ -24,6 +25,23 @@ class EditorTest final : public WindowTest {
         QTRY_VERIFY(item(source) && item(source)->isVisible());
         QTRY_VERIFY(item("editor-node-" + file));
         QTest::qWait(60);
+    }
+
+    /**
+     * Сверяем подписи в самом заголовке, в том числе у свёрнутой группы.
+     * Оба числа должны помещаться в строку независимо от видимых файлов.
+     */
+    void verifyLineTotals(const QString &group, int added, int removed) {
+        const auto header = "editor-group-" + group;
+        const auto plus = header + "-add";
+        const auto minus = header + "-del";
+
+        QTRY_VERIFY(item(plus) && item(minus));
+        QCOMPARE(item(plus)->property("text").toString(), QString("+%1").arg(added));
+        QCOMPARE(item(minus)->property("text").toString(), QString("−%1").arg(removed));
+        QVERIFY(itemBounds(header).contains(itemBounds(plus)));
+        QVERIFY(itemBounds(header).contains(itemBounds(minus)));
+        QVERIFY(itemBounds(plus).right() < itemBounds(minus).left());
     }
 
     /**
@@ -379,6 +397,67 @@ private slots:
     }
 
     /**
+     * Прокрутка не должна пересоздавать кнопки всех строк при каждом шаге.
+     * Проверяем их привязку к тексту в середине файла и у нижней границы.
+     */
+    void gutterScroll() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+
+        auto *pane = item("editor-pane-" + file);
+        auto *view = item("editor-viewport-" + file);
+        auto *input = item(source);
+        QVERIFY(pane && view && input);
+
+        auto *tools = pane->property("tools").value<SourceDocument *>();
+        auto *gutter = pane->property("gutter").value<QQuickItem *>();
+        QVERIFY(tools && gutter);
+
+        const QString fold = "editor-fold-" + file + "-";
+        const auto text = QString("if (ready) {\n    run();\n}\n").repeated(75);
+        const QVariantMap data{
+            {"content", text},
+            {"version", "demo"}
+        };
+
+        QVERIFY(QMetaObject::invokeMethod(pane, "load", Q_ARG(QVariant, data)));
+        input->setProperty("cursorPosition", 0);
+
+        // Даём отложенному ensureVisible завершить переход к началу до прокрутки.
+        QCoreApplication::processEvents();
+        QTRY_COMPARE(view->property("contentY").toReal(), 0);
+        QTRY_VERIFY(item(fold + "1"));
+
+        QPointer<QQuickItem> button = item(fold + "1");
+        QSignalSpy updates(gutter, SIGNAL(rowsChanged()));
+        QVERIFY(updates.isValid());
+
+        view->setProperty("contentY", 1);
+        QCOMPARE(updates.count(), 0);
+
+        QRectF area;
+        QVERIFY(QMetaObject::invokeMethod(input, "positionToRectangle", Q_RETURN_ARG(QRectF, area),
+                                          Q_ARG(int, tools->offset(103))));
+
+        view->setProperty("contentY", area.top() - area.height() * 2);
+        QTRY_VERIFY(item(fold + "103") && item(fold + "103")->isVisible());
+        QVERIFY(qAbs(itemBounds(fold + "103").top() - input->mapToScene(area.topLeft()).y()) < 1);
+        QVERIFY(!item(fold + "1"));
+        QCOMPARE(input->property("cursorPosition").toInt(), 0);
+
+        view->setProperty("contentY", input->height() - view->height());
+        QTRY_VERIFY(item(fold + "223") && item(fold + "223")->isVisible());
+        QVERIFY(!item(fold + "103"));
+        QVERIFY(button && button->parentItem());
+
+        click(fold + "223");
+        QTRY_VERIFY(tools->folded());
+        QCOMPARE(pane->property("line").toInt(), 223);
+        QCOMPARE(tools->source(), text);
+    }
+
+    /**
      * Сворачивание изменяет только геометрию, предпросмотр светлой темы
      * сохраняет текст и стек отмены. Привязка цветов проходит через общий профиль.
      */
@@ -489,10 +568,14 @@ private slots:
         click("editor-partial");
         QTRY_VERIFY(item("editor-change-staged-" + file));
         QTRY_VERIFY(!item("editor-change-work-" + file));
+        verifyLineTotals("work", 0, 0);
+        verifyLineTotals("staged", 18, 1);
         click("editor-change-staged-" + file);
         QTRY_VERIFY(item("editor-partial")->isEnabled());
         click("editor-partial");
         QTRY_VERIFY(item("editor-change-work-" + file));
+        verifyLineTotals("work", 1, 1);
+        verifyLineTotals("staged", 17, 0);
         click("editor-log");
         click("editor-commit-b23af85");
         QTRY_VERIFY(item("editor-change-commits-" + file));
@@ -546,6 +629,8 @@ private slots:
         click("editor-group-work");
         QTRY_VERIFY(!item(folder));
         QVERIFY(item(staged));
+        verifyLineTotals("work", 1, 1);
+        verifyLineTotals("staged", 17, 0);
         click("editor-group-work");
         QTRY_VERIFY(item(folder));
         QVERIFY(!item(change));
@@ -616,12 +701,15 @@ private slots:
         }));
         QTRY_COMPARE(list->property("count").toInt(), 155);
         QTRY_VERIFY(item("editor-folder-work-src"));
+        verifyLineTotals("work", 147 * 12, 147 * 5);
         QCOMPARE(item("editor-folder-work-src")->property("mark").toString(), "145");
         click("editor-folder-work-app");
         QTRY_COMPARE(list->property("count").toInt(), 153);
+        verifyLineTotals("work", 147 * 12, 147 * 5);
         QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtEnd"));
         const auto staged = "editor-folder-staged-app";
         QTRY_VERIFY(itemBounds("editor-git-files").contains(itemBounds(staged)));
+        verifyLineTotals("staged", 12, 5);
         QVERIFY(item("editor-change-staged-" + file));
         QVERIFY(item("editor-change-work-README.md"));
         click(staged);

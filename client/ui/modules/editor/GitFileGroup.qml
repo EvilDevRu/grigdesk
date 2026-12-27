@@ -8,8 +8,28 @@ QtObject {
     required property bool tree
 
     property var folded: new Set()
+    readonly property var totals: group === "commits" ? null : countLines(files)
     readonly property var root: tree ? buildTree(files) : directory(files)
     readonly property var rows: visibleRows()
+
+    /**
+     * Считаем по полному снимку группы, чтобы сворачивание папок не меняло итог.
+     * У одного пути в индексе и рабочей копии могут быть разные изменения.
+     */
+    function countLines(changes) {
+        let added = 0
+        let removed = 0
+
+        for (const file of changes) {
+            added += file.add || 0
+            removed += file.del || 0
+        }
+
+        return {
+            added,
+            removed
+        }
+    }
 
     function directory(entries = []) {
         return {

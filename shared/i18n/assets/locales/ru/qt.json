@@ -489,6 +489,7 @@
   "editorBlame": "Авторы строк",
   "editorWork": "Рабочая копия",
   "editorStaged": "В индексе",
+  "editorLineTotals": "Добавлено строк — {added}, удалено — {removed}",
   "editorStage": "Добавить в индекс",
   "editorUnstage": "Убрать из индекса",
   "editorStageBlock": "Добавить блок в индекс",

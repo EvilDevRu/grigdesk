@@ -489,6 +489,7 @@
   "editorBlame": "Annotate",
   "editorWork": "Working tree",
   "editorStaged": "Staged",
+  "editorLineTotals": "Lines added — {added}, lines deleted — {removed}",
   "editorStage": "Stage",
   "editorUnstage": "Unstage",
   "editorStageBlock": "Stage hunk",

@@ -1,8 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import "../../components"
-import "../../services"
 import "../../theme"
 
 Item {
@@ -15,37 +13,52 @@ Item {
     readonly property real rowHeight: Math.max(Skin.text.body, input.cursorRectangle.height)
     readonly property int names: pane.annotations.length && widthRoom ? Skin.sizes.narrowField : 0
     readonly property bool widthRoom: pane.width > Skin.limits.form
-    readonly property var rows: refresh(tools.revision, rowHeight, viewport.contentY,
-        viewport.height, input.contentHeight)
+
+    readonly property int capacity: pane.loaded && visible
+        ? Math.min(tools.lineCount, Math.ceil(viewport.height / rowHeight) + 3) : 0
+    readonly property int offset: positionAtTop(tools.revision, input.width, input.contentHeight, rowHeight)
+    readonly property var rows: refresh(tools.revision, input.width, input.contentHeight, rowHeight)
+
     implicitWidth: (pane.compact ? Skin.sizes.shortRow : Skin.sizes.editorGutter)
         + Math.max(0, digits - 3) * Skin.space.md + names
     clip: true
 
     /**
-     * Начало видимой области вычисляется по раскладке самого TextEdit.
-     * Небольшой запас строк перекрывает частично видимые края при прокрутке.
+     * Пока верх окна внутри одной строки, меняется только сдвиг поля номеров.
+     * После правки или переноса строк заново спрашиваем позицию у TextEdit.
      */
-    function refresh(revision, lineHeight, top, height, size) {
-        if (!pane.loaded || !visible) {
-            return []
-        }
-        const offset = Math.max(0, input.positionAt(input.leftPadding, top))
-        return tools.visibleRows(offset, Math.ceil(height / lineHeight) + 3)
+    function positionAtTop(revision, textWidth, textHeight, lineHeight) {
+        return capacity ? Math.max(0, input.positionAt(input.leftPadding, viewport.contentY)) : 0
     }
 
+    /**
+     * Даже при прежней первой позиции раскладка может изменить координаты
+     * остальных строк, а сворачивание блока меняет их номера.
+     */
+    function refresh(revision, textWidth, textHeight, lineHeight) {
+        return capacity ? tools.visibleRows(offset, capacity) : []
+    }
+
+    // У конца файла скрываем лишние строки. Размер модели не зависит от прокрутки,
+    // поэтому Repeater сохраняет кнопки и подписи при смене видимого диапазона.
     Repeater {
-        model: strip.rows
+        model: strip.capacity
         Item {
             id: row
-            required property var modelData
-            readonly property int number: modelData.line
+            required property int index
+
+            readonly property var entry: strip.rows[index]
+            readonly property int number: entry?.line || 0
+            readonly property real documentY: entry ? strip.input.positionToRectangle(entry.pos).y : 0
             readonly property var author: strip.pane.annotations[number - 1]
             readonly property string mark: strip.pane.marks[number] || ""
             readonly property var support: strip.pane.session.support
             readonly property int issue: strip.pane.active
                 ? support.problems.findIndex(problem => problem.line === number) : -1
+
+            visible: !!entry
             width: parent.width
-            y: strip.input.positionToRectangle(modelData.pos).y - strip.viewport.contentY
+            y: documentY - strip.viewport.contentY
             height: strip.rowHeight
 
             DeskButton {
@@ -86,16 +99,16 @@ Item {
             DeskButton {
                 id: fold
                 objectName: "editor-fold-" + strip.pane.path + "-" + row.number
-                visible: row.modelData.foldable
+                visible: !!row.entry?.foldable
                 anchors.right: parent.right
                 width: Skin.sizes.icon
                 height: parent.height
-                symbol: row.modelData.folded ? "right" : "arrow"
+                symbol: row.entry?.folded ? "right" : "arrow"
                 iconSize: Skin.sizes.iconArrow
                 description: strip.pane.labels.editorFold
                 flatStyle: true
                 onClicked: {
-                    strip.pane.input.cursorPosition = row.modelData.pos
+                    strip.pane.input.cursorPosition = row.entry.pos
                     strip.tools.fold(row.number)
                 }
             }

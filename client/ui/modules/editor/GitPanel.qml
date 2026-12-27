@@ -245,17 +245,46 @@ ColumnLayout {
             Component {
                 id: heading
                 DeskButton {
+                    id: groupHeader
                     readonly property bool work: row.modelData.section.group === "work"
+                    readonly property var totals: row.modelData.section.totals
+
                     objectName: "editor-group-" + row.modelData.section.group
                     height: Skin.sizes.panelGroup
+                    rightPadding: stats.implicitWidth + Skin.space.lg
                     text: (work ? panel.labels.editorWork : panel.labels.editorStaged)
                         + "  " + row.modelData.count
+                    description: text + "\n" + panel.labels.editorLineTotals
+                        .replace("{added}", totals.added).replace("{removed}", totals.removed)
                     symbol: row.modelData.open ? "arrow" : "right"
                     iconSize: Skin.sizes.iconArrow
                     flatStyle: true
                     alignLeft: true
                     ink: Skin.colors.ink
                     onClicked: panel.toggle(row.modelData)
+
+                    Row {
+                        id: stats
+                        anchors.right: parent.right
+                        anchors.rightMargin: Skin.space.md
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Skin.space.md
+
+                        Caption {
+                            objectName: groupHeader.objectName + "-add"
+                            text: "+" + groupHeader.totals.added
+                            color: groupHeader.totals.added ? Skin.colors.ok : Skin.colors.muted
+                            font.pixelSize: Skin.text.caption
+                            font.weight: Skin.text.strong
+                        }
+                        Caption {
+                            objectName: groupHeader.objectName + "-del"
+                            text: "−" + groupHeader.totals.removed
+                            color: groupHeader.totals.removed ? Skin.colors.warn : Skin.colors.muted
+                            font.pixelSize: Skin.text.caption
+                            font.weight: Skin.text.strong
+                        }
+                    }
                 }
             }
             Component {

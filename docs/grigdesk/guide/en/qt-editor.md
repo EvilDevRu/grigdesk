@@ -75,6 +75,8 @@ After a lost connection, check the result before retrying.
 If Ctrl+Space switches the input method on Linux, open the … menu above the code
 and select Complete identifier.
 
+Scroll through the code with the mouse wheel or trackpad. Line numbers and Git change markers
+move with the text while the caret stays at its original position in the file.
 Arrows by the line numbers fold indented blocks. Esc dismisses completions or search,
 clears additional cursors, or returns from a comparison or chat overlay. With focus in
 the chat, Ctrl+F searches the conversation.
@@ -111,7 +113,12 @@ working trees requires fresh approval.
 
 ## Git and chat
 
-In Git → Changes, select **Show files as a tree** to the left of the refresh button.
+Open **Git → Changes**. The number beside each group name counts files. The totals on
+the right show lines added (`+`) and deleted (`−`) across the group. **Working tree** shows
+unstaged edits. **Staged** shows changes ready for the next commit. If you stage only part
+of a file, each group counts its own changes. The totals stay visible when you collapse a group.
+
+Select **Show files as a tree** to the left of the refresh button.
 Click a folder to collapse or expand it. The number on the right counts all changed files
 in the folder and its subfolders. You can collapse folders independently in Working tree
 and Staged. Select **Show files as a list** in the same spot to switch back. Switching views
