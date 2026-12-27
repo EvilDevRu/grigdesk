@@ -168,7 +168,13 @@ func signIn(ctx context.Context, port int, origin string) (*http.Cookie, string)
 // Первую проверку выполняем без секрета. Только явный отказ TCP разрешает
 // запросить старт службы. Занятый порт и тайм-аут не равнозначны остановке.
 func investigate(ctx context.Context, origin string, cookie *http.Cookie) string {
-	bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+	timeout := 2 * time.Second
+	// Для уже установленной сессии используем весь бюджет фоновой проверки.
+	// Первый запрос к неизвестному порту сохраняет короткий срок без ключа.
+	if cookie != nil {
+		timeout = 5 * time.Second
+	}
+	bounded, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(bounded, "GET", origin+"/api/auth/state", nil)
 	if err != nil {
@@ -192,6 +198,9 @@ func investigate(ctx context.Context, origin string, cookie *http.Cookie) string
 		Authenticated *bool
 	}
 	body, failure := readBody(res, 64<<10)
+	if failure == "offline" {
+		return failure
+	}
 	if res.StatusCode != http.StatusOK || failure != "" || json.Unmarshal(body, &state) != nil ||
 		state.Method != "window-key" || state.Configured == nil || state.Authenticated == nil {
 		return "portConflict"

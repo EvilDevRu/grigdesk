@@ -202,6 +202,7 @@ Rectangle {
         BarAction {
             id: computer
             objectName: "connectionStatus"
+            hoverEnabled: true
             readonly property string title: bar.machines
                 ? bar.machines.title(bar.machines.current, bar.labels) : bar.labels.demo
             Layout.maximumWidth: bar.small ? Skin.sizes.button

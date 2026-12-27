@@ -3,6 +3,7 @@
 package transport
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"grigdesk.local/tools/client/core/internal/testserver"
 )
@@ -100,5 +102,42 @@ func TestLostSessionRenewsWithoutRetryingWrite(t *testing.T) {
 	}
 	if writes.Load() != 1 {
 		t.Fatal(writes.Load())
+	}
+}
+
+// Краткая занятость сервера дольше двух секунд раньше прерывала активную
+// сессию, хотя до конца фоновой проверки оставалось ещё несколько секунд.
+func TestLocalAuthenticatedProbeWaitsForBusyServer(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(2200 * time.Millisecond):
+			w.Header().Set("X-GrigDesk-Api", "0.1")
+			testserver.AuthState(w, r)
+		}
+	}))
+	defer server.Close()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cookie := &http.Cookie{Name: "grigdesk_sid", Value: "test"}
+	if reason := investigate(ctx, server.URL, cookie); reason != "" {
+		t.Fatalf("Задержка доступного сервера прервала связь: %s", reason)
+	}
+}
+
+// Сервер уже подтвердил HTTP-статус, но клиент не дождался тела.
+// Временная ошибка должна оставить возможность автоматической проверки.
+func TestLocalProbeInterruptedBodyIsOffline(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "200")
+		w.Header().Set("X-GrigDesk-Api", "0.1")
+		fmt.Fprint(w, "{")
+	}))
+	defer server.Close()
+
+	if reason := investigate(t.Context(), server.URL, nil); reason != "offline" {
+		t.Fatalf("Обрыв ответа определён как %q", reason)
 	}
 }
