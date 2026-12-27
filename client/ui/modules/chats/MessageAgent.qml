@@ -11,7 +11,7 @@ RowLayout {
     readonly property var labels: message.desk.labels
     readonly property var catalog: message.desk.catalog
     readonly property bool system: message.role !== "assistant" && message.role !== "error"
-    readonly property bool failed: message.role === "error"
+    readonly property bool failed: message.failed
     readonly property string modelId: message.modelName || message.actualModel
     readonly property var model: catalog.chatModel(message.provider, modelId)
     readonly property string provider: message.provider || model?.provider || ""

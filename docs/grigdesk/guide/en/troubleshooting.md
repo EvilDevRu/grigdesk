@@ -33,6 +33,9 @@ Any available steps stay with that turn. In an idle chat, use â€œContinue turnâ€
 interrupted turn to resume work. The card has no separate help button: the reason and the
 continue action stay in the feed, and this article opens from the general help section.
 
+In Qt, use [Resume where you left off](chats.md) in an idle chat if server shutdown
+interrupted the last turn.
+
 For source builds, E0 `factory_source_lock_invalid` can concern temporary test HOME permissions.
 The corrected builder creates it privately regardless of terminal settings.
 Update source and retry `bin/utilities/ctl build server`; do not delete data or locks.

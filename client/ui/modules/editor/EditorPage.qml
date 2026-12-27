@@ -249,8 +249,8 @@ FocusScope {
             Layout.fillWidth: true
             Layout.fillHeight: true
             labels: screen.labels
-            failure: screen.desk.catalog.error
-            busy: screen.desk.catalog.fetching || session.registry.busy
+            failure: screen.desk.catalog.workspaceError
+            busy: screen.desk.catalog.workspaceFetching || session.registry.busy
             emptyText: labels.editorNoRepo
         }
         DiagnosticsBar {

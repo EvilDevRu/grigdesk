@@ -89,6 +89,7 @@ test('DOC-04: HTTP-модуль отдаёт документ без кэшир�
     payload: { path: file },
   });
   assert.deepEqual(resolved.json().ref, { source: 'test', path: 'note.txt' });
+  assert.equal(resolved.json().size, Buffer.byteLength('заметка'));
 
   const denied = await app.inject({
     method: 'GET',
@@ -340,4 +341,5 @@ test('DOC-14: HTTP resolve передаёт область поставщику'
   assert.equal(scoped.statusCode, 200);
   assert.deepEqual(scoped.json().ref, { source: 'chat:a1:0', path: 'hero.md' });
   assert.deepEqual(scoped.json().source, { id: 'chat:a1:0', label: 'game' });
+  assert.equal(scoped.json().size, Buffer.byteLength('# Герой\n'));
 });

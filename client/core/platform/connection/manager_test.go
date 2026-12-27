@@ -69,6 +69,32 @@ func TestPairingVectors(t *testing.T) {
 	}
 }
 
+// Настройки машины должны пережить перестановку профилей и смену адреса.
+// У двух серверов с одинаковыми именами и адресами разные черновики.
+func TestComputerStorageKey(t *testing.T) {
+	m := testManager(t)
+	a := profile{Server: transport.Server{
+		Host: "example.org",
+		Port: 8140,
+		Pin:  strings.Repeat("a", 64),
+	}}
+	b := a
+	b.Pin = strings.Repeat("b", 64)
+	m.saved.Remotes = []profile{a, b}
+
+	first := m.snapshot(-1, -1).Computers
+	key := first[0].StorageKey
+	if key == "" || key == a.Pin || key == first[1].StorageKey {
+		t.Fatal("Профили не получили отдельные ключи хранения")
+	}
+
+	a.Host = "other.example.org"
+	m.saved.Remotes = []profile{b, a}
+	if m.snapshot(-2, -2).Computers[1].StorageKey != key {
+		t.Fatal("Ключ хранения изменился вместе с номером или адресом")
+	}
+}
+
 // Нулевая конфигурация клиента остаётся на экране привязки. Занятый порт
 // и ошибка доступа не трактуются как остановленная локальная служба.
 func TestLocalDiscovery(t *testing.T) {

@@ -7,7 +7,6 @@ Rectangle {
     required property string title
     property string icon: ""
     property int size: Skin.sizes.avatar
-    property bool selected: false
 
     readonly property bool hasImage: picture.status === Image.Ready
     readonly property color tone: project
@@ -16,14 +15,11 @@ Rectangle {
     implicitHeight: size
     implicitWidth: size
     color: hasImage ? "transparent" : Qt.alpha(tone, 0.13)
-    border.width: selected ? Skin.sizes.emphasis : 0
-    border.color: Skin.colors.accent
     radius: Skin.radius.avatar(size)
 
     Image {
         id: picture
         anchors.fill: parent
-        anchors.margins: tile.border.width
         source: tile.project && tile.icon.startsWith("data:image/png;base64,") ? tile.icon : ""
         fillMode: Image.PreserveAspectFit
         mipmap: true

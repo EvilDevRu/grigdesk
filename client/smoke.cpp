@@ -8,6 +8,27 @@
 #include <QClipboard>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QFile>
+#include <QFont>
+#include <QQmlExpression>
+#include <QScreen>
+#include <QtMath>
+#include <QtTest/qtestwheel.h>
+
+#include <algorithm>
+
+static QQuickItem *findItemByProperty(QQuickItem *root, const QString &prefix,
+                                      const char *name, const QVariant &value) {
+    if (root->objectName().startsWith(prefix) && root->property(name) == value) {
+        return root;
+    }
+    for (auto *child : root->childItems()) {
+        if (auto *found = findItemByProperty(child, prefix, name, value)) {
+            return found;
+        }
+    }
+    return nullptr;
+}
 
 class ChatTest final : public WindowTest {
     Q_OBJECT
@@ -125,6 +146,9 @@ class ChatTest final : public WindowTest {
     }
 
     QString settingsTabName(int tab) {
+        if (item("agentTab-0") && item("agentTab-0")->isVisible()) {
+            return QString("agentTab-%1").arg(tab);
+        }
         if (item("customize-left")) {
             return tab ? "customize-right" : "customize-left";
         }
@@ -133,8 +157,8 @@ class ChatTest final : public WindowTest {
     }
 
     /**
-     * Меню вкладок заменяет строку кнопок в узком или низком окне.
-     * Переход проверяется тем же вводом, что используется с клавиатуры.
+     * В тесном окне раздел исполнителей сохраняет отдельные кнопки.
+     * В остальных разделах выбираем пункт меню с клавиатуры.
      */
     void settingsTab(int tab) {
         QTest::qWait(45);
@@ -205,10 +229,11 @@ class ChatTest final : public WindowTest {
         QTRY_VERIFY(item("settingsAddProfile") && item("settingsAddProfile")->isEnabled());
         snapshot("preferences-profiles", "settingsSurface");
         window->resize(390, 844);
-        QTRY_VERIFY(item("settingsAgentChoice") && item("settingsAgentChoice")->isVisible());
+        QTRY_VERIFY(itemBounds("settingsScroll").contains(itemBounds("settingsAgent-studio")));
+        QVERIFY(!item("settingsAgentChoice"));
         snapshot("preferences-profiles-phone");
         window->resize(1440, 960);
-        QTRY_VERIFY(!item("settingsAgentChoice")->isVisible());
+        QTRY_VERIFY(item("settingsAgent-atlas")->property("selected").toBool());
         click("settingsAddProfile");
         QTRY_VERIFY(item("settingsProfileName") && item("settingsProfileName")->isVisible());
         item("settingsProfileName")->setProperty("text", "Atlas");
@@ -357,6 +382,8 @@ private slots:
         startup(engine);
         QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
         QVERIFY(item("startupMark") && item("startupMark")->isVisible());
+        QVERIFY(item("windowControls")->isVisible());
+        QVERIFY(item("windowDrag")->isVisible());
         const auto *profile = engine.rootObjects().first()->property("profile").value<QObject *>();
         QVERIFY(profile);
         QCOMPARE(profile->property("prefs").toMap().value("tint").toInt(), 1);
@@ -394,6 +421,7 @@ private slots:
         QQmlApplicationEngine engine;
         startup(engine);
         QTRY_VERIFY(item("retryConnection") && item("retryConnection")->isVisible());
+        QVERIFY(item("windowControls")->isVisible());
         QVERIFY(!item("pastePairing")->isVisible());
         snapshot("launch-error");
         click("retryConnection");
@@ -406,8 +434,98 @@ private slots:
     }
 
     /**
+     * Ищет видимый объект с заданным текстом вне дерева кнопки: подсказка
+     * создаётся всплывающим окном, поэтому обход элементов шапки её не видит.
+     */
+    bool hasVisibleText(QObject *root, const QString &fragment)
+    {
+        for (auto *child : root->children()) {
+            if (child->property("visible").toBool()
+                && child->property("text").toString().contains(fragment)) {
+                return true;
+            }
+            if (hasVisibleText(child, fragment)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Проверяет шапку после смены ширины, операций
+     * или масштаба. available остаётся конечным, кнопка подключения занимает
+     * ширину содержимого в пределах прежнего ограничения, в узкой шапке её
+     * подпись скрыта, а видимые элементы не пересекаются и идут по порядку.
+     */
+    void checkWindowBar(const QString &context, const QString &title)
+    {
+        auto *bar = item("mainBar");
+        QVERIFY2(bar && bar->isVisible(), qPrintable(context));
+        QTRY_VERIFY2(qIsFinite(bar->property("available").toDouble()), qPrintable(context));
+        auto *connection = item("connectionStatus");
+        QVERIFY2(connection && connection->isVisible(), qPrintable(context));
+        const auto connectionBounds = itemBounds("connectionStatus");
+        QVERIFY2(!connectionBounds.isEmpty(), qPrintable(context));
+
+        const bool small = bar->property("small").toBool();
+        const double width = connection->width();
+        const double implicit = connection->property("implicitWidth").toReal();
+        if (small) {
+            QVERIFY2(connection->property("text").toString().isEmpty(), qPrintable(context));
+        } else {
+            QVERIFY2(connection->property("text").toString() == title,
+                qPrintable(context + " " + connection->property("text").toString()));
+        }
+        QVERIFY2(width <= implicit + 1.0,
+            qPrintable(context + " " + QString::number(width) + " / " + QString::number(implicit)));
+        if (!small) {
+            const double limit = qMax(100.0, bar->property("available").toDouble() * 0.32);
+            QVERIFY2(width <= limit + 1.0,
+                qPrintable(context + " " + QString::number(width) + " / "
+                    + QString::number(limit)));
+            if (bar->width() >= 900 && limit >= implicit - 1.0
+                && bar->property("extra").toInt() == 0) {
+                QVERIFY2(qAbs(width - implicit) <= 1.0,
+                    qPrintable(context + " " + QString::number(width) + " / "
+                        + QString::number(implicit)));
+            }
+        }
+
+        const QStringList order = {
+            "windowMark", "collapseList", "focusMode", "providerLimits", "retryMenu",
+            "operation-chat", "operation-shield", "operation-code",
+            "resources", "connectionStatus", "notifications", "settings", "windowControls"
+        };
+        QRectF previous;
+        QString previousName;
+
+        for (const QString &name : order) {
+            auto *node = item(name);
+            if (!node || !node->isVisible()) {
+                continue;
+            }
+            const auto bounds = itemBounds(name);
+            QVERIFY2(!bounds.isEmpty(), qPrintable(context + " " + name));
+            QVERIFY2(bounds.left() >= -0.5 && bounds.right() <= window->width() + 0.5,
+                qPrintable(context + " " + name + " " + QString::number(bounds.left())
+                    + ".." + QString::number(bounds.right()) + " / "
+                    + QString::number(window->width())));
+            if (!previous.isEmpty()) {
+                QVERIFY2(previous.right() <= bounds.left() + 1.0,
+                    qPrintable(context + " " + previousName + " / " + name));
+            }
+            previous = bounds;
+            previousName = name;
+        }
+        QVERIFY2(itemBounds("resources").right() <= connectionBounds.left() + 1.0,
+            qPrintable(context + " resources"));
+    }
+
+    /**
      * У работающего сервера уже есть слушатель. Успешный вход использует
-     * ровно его, не создавая ребёнка и не показывая ручной выбор.
+     * ровно его, не создавая ребёнка и не показывая ручной выбор. Шапка
+     * проверяется на всех ширинах с операциями,
+     * таймерами, масштабом, темами и обеими локалями.
      */
     void runningInstallation() {
         if (!ConnectionFixture::isolated()) {
@@ -415,44 +533,285 @@ private slots:
         }
         QTest::failOnWarning(QRegularExpression(".*"));
         ConnectionFixture fixture;
+        // Пока исполнитель запускается, быстрый запрос получает пустой список.
+        // Готовая модель должна попасть в шапку без открытия формы нового чата.
+        int providerReads = 0;
+        fixture.keepEvents = true;
+        bool updateAvailable = false;
+        fixture.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
+            if (path == "/api/providers") {
+                ++providerReads;
+                if (request.startsWith("GET /api/providers?wait=1 ")) {
+                    return QByteArray(R"({"providers":[{"id":"atlas","name":"Atlas","available":true,
+                        "updateAvailable":)") + (updateAvailable ? "true" : "false")
+                        + R"(,"models":[{"id":"one"}]}]})";
+                }
+            }
+            return {};
+        };
         fixture.install();
         fixture.listen();
-        QQmlApplicationEngine engine;
-        loadClient(engine, 0, "en", true);
-        QCOMPARE(engine.rootObjects().size(), 1);
-        auto *root = engine.rootObjects().first();
-        QTRY_VERIFY(root->property("workspace").value<QObject *>());
-        window = root->property("workspace").value<QQuickWindow *>();
-        QVERIFY(window && QTest::qWaitForWindowExposed(window));
-        auto *profile = root->property("profile").value<QObject *>();
-        QVERIFY(profile);
-        QCOMPARE(window->property("profile").value<QObject *>(), profile);
-        QCOMPARE(window->property("port").toInt(), fixture.port);
-        QTRY_VERIFY(item("card-0"));
-        QCOMPARE(fixture.launches(), 0);
-        QTRY_VERIFY(item("resourceCpu") && item("resourceCpu")->property("text").toString() == "42%");
-        QTRY_COMPARE(item("taskTimers")->property("reference").toString(), "#73");
-        auto *connection = item("connectionStatus");
-        QVERIFY(connection && connection->isVisible());
-        for (const int width : {1320, 1600}) {
-            window->resize(width, 700);
-            QTRY_COMPARE(item("mainBar")->width(), width);
-            QCOMPARE(connection->property("text").toString(), "This computer");
-            QTRY_VERIFY(qAbs(connection->width() - connection->implicitWidth()) <= 1);
+
+        {
+            QQmlApplicationEngine engine;
+            loadClient(engine, 0, "en", true);
+            QCOMPARE(engine.rootObjects().size(), 1);
+            auto *root = engine.rootObjects().first();
+            QTRY_VERIFY(root->property("workspace").value<QObject *>());
+            window = root->property("workspace").value<QQuickWindow *>();
+            QVERIFY(window && QTest::qWaitForWindowExposed(window));
+            auto *profile = root->property("profile").value<QObject *>();
+            QVERIFY(profile);
+            QCOMPARE(window->property("profile").value<QObject *>(), profile);
+            QCOMPARE(window->property("port").toInt(), fixture.port);
+            QTRY_VERIFY(item("card-0"));
+            QCOMPARE(fixture.launches(), 0);
+            QTRY_VERIFY(item("resourceCpu")
+                && item("resourceCpu")->property("text").toString() == "42%");
+            QTRY_COMPARE(item("taskTimers")->property("reference").toString(), "#73");
+            auto *connection = item("connectionStatus");
+            QVERIFY(connection && connection->isVisible());
+            for (const int width : {1320, 1600}) {
+                window->resize(width, 700);
+                QTRY_COMPARE(item("mainBar")->width(), width);
+                QTRY_VERIFY(item("providerLimits") && item("providerLimits")->isVisible());
+                QVERIFY(item("providerLimits")->property("description").toString().contains("Atlas"));
+                QCOMPARE(providerReads, 1);
+                QCOMPARE(connection->property("text").toString(), "This computer");
+                QTRY_VERIFY(qAbs(connection->width() - connection->implicitWidth()) <= 1);
+            }
+            snapshot("provider-startup", "mainBar");
+
+            // События проверки и установки лишь инвалидируют каталог.
+            // Панель квот при смене обеих версий остаётся закрытой.
+            QTRY_VERIFY(fixture.events);
+            QVERIFY(item("providerUpdate-atlas") && !item("providerUpdate-atlas")->isVisible());
+            updateAvailable = true;
+            fixture.events->write("event: providers-update\ndata: {\"updates\":[]}\n\n");
+            QTRY_VERIFY(item("providerUpdate-atlas") && item("providerUpdate-atlas")->isVisible());
+            QVERIFY(item("providerLimits")->property("description").toString().contains("Update available"));
+            snapshot("provider-update", "providerLimits");
+            updateAvailable = false;
+            fixture.events->write("event: providers-update\ndata: {\"installation\":\"atlas\"}\n\n");
+            QTRY_VERIFY(item("providerUpdate-atlas") && !item("providerUpdate-atlas")->isVisible());
+            QCOMPARE(providerReads, 3);
+
+            for (const int width : {1920, 1600, 1440, 1320, 900, 630, 390, 320}) {
+                window->resize(width, 700);
+                QTRY_COMPARE(item("mainBar")->width(), width);
+                checkWindowBar(QStringLiteral("en width %1").arg(width), "This computer");
+                if (width <= 390) {
+                    QVERIFY(item("mainBar")->property("small").toBool());
+                }
+                if (width == 1440) {
+                    snapshot("bar-en", "mainBar");
+                }
+            }
+
+            // Длинное имя машины сокращается пределом кнопки, полное имя
+            // остаётся в подсказке, а меню открывается под её правым краем.
+            auto *machines = window->property("machines").value<QObject *>();
+            QVERIFY(machines);
+            const auto originalComputers = machines->property("computers");
+            const int originalCurrent = machines->property("current").toInt();
+            const QString longName = QString::fromUtf8(
+                "Длинное имя рабочей станции с уточнением подразделения и города");
+            QVariantList list = originalComputers.toList();
+            list.append(QVariantMap{{"id", 2}, {"name", longName},
+                {"address", "192.0.2.1:8443"}});
+            QVERIFY(machines->setProperty("computers", list));
+            QVERIFY(machines->setProperty("current", 2));
+            window->resize(900, 700);
+            QTRY_COMPARE(item("mainBar")->width(), 900);
+            checkWindowBar("en long name", longName);
+            QVERIFY(connection->width() < connection->implicitWidth());
+            const QString description = connection->property("description").toString();
+            QVERIFY(description.contains(longName));
+            activate(window);
+            const auto center = itemBounds("connectionStatus").center().toPoint();
+            QTest::mouseMove(window, QPoint(center.x(), center.y() + 80));
+            QTest::mouseMove(window, center);
+            QTRY_VERIFY_WITH_TIMEOUT(hasVisibleText(window, description), 3000);
+            snapshot("connection-long-name");
+            click("connectionStatus");
+            QTRY_VERIFY(item("computer-1") && item("computer-1")->isVisible());
+            const auto link = itemBounds("connectionStatus");
+            const auto menu = itemBounds("connectionSurface");
+            QVERIFY(!menu.isEmpty());
+            QVERIFY(qAbs(menu.right() - link.right()) <= 2.0);
+            QVERIFY(menu.top() >= item("mainBar")->height() - 1.0);
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+            QVERIFY(machines->setProperty("current", originalCurrent));
+            QVERIFY(machines->setProperty("computers", originalComputers));
+
+            window->resize(390, 700);
+            QTRY_VERIFY(item("connectionStatus") && item("connectionStatus")->isVisible());
+            click("connectionStatus");
+            QTRY_VERIFY(item("computer-1") && item("computer-1")->isVisible());
+            QCOMPARE(item("computer-1")->property("text").toString(), "This computer");
+            const auto bounds = item("computer-1")->mapRectToScene(item("computer-1")->boundingRect());
+            QVERIFY(bounds.left() >= 0 && bounds.right() <= window->width());
+            snapshot("connection-narrow");
+            click("addComputer");
+            QTRY_VERIFY(item("pastePairing")->isVisible());
+            snapshot("add-computer");
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+            // Фоновые операции и таймер не ломают
+            // порядок элементов и не растягивают кнопку подключения.
+            window->resize(1440, 700);
+            QTRY_COMPARE(item("mainBar")->width(), 1440);
+            auto *jobs = window->property("operations").value<QObject *>();
+            auto *nav = item("mainBar")->property("nav").value<QObject *>();
+            QVERIFY(jobs && nav);
+            QVERIFY(item("taskTimers") && item("taskTimers")->isVisible());
+            QVariantList active;
+            for (const auto *name : {"chat", "shield", "code"}) {
+                active.append(QVariantMap{
+                    {"symbol", name},
+                    {"label", "Фоновая операция"},
+                    {"description", "Фоновая операция"}
+                });
+            }
+            QVERIFY(nav->setProperty("error", "offline"));
+            QVERIFY(jobs->setProperty("active", active));
+            for (const int width : {1920, 1440, 900, 630}) {
+                window->resize(width, 700);
+                QTRY_COMPARE(item("mainBar")->width(), width);
+                checkWindowBar(QStringLiteral("en operations width %1").arg(width),
+                    "This computer");
+                if (width == 1440) {
+                    snapshot("bar-en-operations", "mainBar");
+                }
+            }
+            QCOMPARE(item("taskTimers")->property("reference").toString(), "#73");
+            QVERIFY(jobs->setProperty("active", QVariantList{}));
+            QVERIFY(nav->setProperty("error", ""));
+
+            // Светлая тема в английской локали.
+            window->resize(1200, 800);
+            QTRY_COMPARE(item("mainBar")->width(), 1200);
+            click("settings");
+            settingsTab(0);
+            click("theme-1");
+            click("applySettings");
+            QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
+            for (const int width : {1440, 390}) {
+                window->resize(width, 700);
+                QTRY_COMPARE(item("mainBar")->width(), width);
+                checkWindowBar(QStringLiteral("en light width %1").arg(width), "This computer");
+                if (width == 1440) {
+                    snapshot("bar-en-light", "mainBar");
+                }
+            }
         }
-        window->resize(390, 700);
-        QTRY_VERIFY(item("connectionStatus") && item("connectionStatus")->isVisible());
-        click("connectionStatus");
-        QTRY_VERIFY(item("computer-1") && item("computer-1")->isVisible());
-        QCOMPARE(item("computer-1")->property("text").toString(), "This computer");
-        const auto bounds = item("computer-1")->mapRectToScene(item("computer-1")->boundingRect());
-        QVERIFY(bounds.left() >= 0 && bounds.right() <= window->width());
-        snapshot("connection-narrow");
-        click("addComputer");
-        QTRY_VERIFY(item("pastePairing")->isVisible());
-        snapshot("add-computer");
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        {
+            QQmlApplicationEngine engine;
+            loadClient(engine, 0, "ru", false);
+            QCOMPARE(engine.rootObjects().size(), 1);
+            auto *root = engine.rootObjects().first();
+            QTRY_VERIFY(root->property("workspace").value<QObject *>());
+            window = root->property("workspace").value<QQuickWindow *>();
+            QVERIFY(window && QTest::qWaitForWindowExposed(window));
+            QCOMPARE(window->property("port").toInt(), fixture.port);
+            QCOMPARE(fixture.launches(), 0);
+            QTRY_VERIFY(item("card-0"));
+            QTRY_COMPARE(item("taskTimers")->property("reference").toString(), "#73");
+
+            window->resize(1200, 800);
+            QTRY_COMPARE(item("mainBar")->width(), 1200);
+            click("settings");
+            settingsTab(0);
+            click("theme-0");
+            click("applySettings");
+            QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 0);
+
+            for (const int width : {1920, 1600, 1440, 1320, 900, 630, 390, 320}) {
+                window->resize(width, 700);
+                QTRY_COMPARE(item("mainBar")->width(), width);
+                checkWindowBar(QStringLiteral("ru dark width %1").arg(width), "Этот компьютер");
+                if (width <= 390) {
+                    QVERIFY(item("mainBar")->property("small").toBool());
+                }
+                if (width == 1440) {
+                    snapshot("bar-ru-dark", "mainBar");
+                }
+            }
+
+            // Панели открываются под своими кнопками и не сдвигают шапку.
+            window->resize(1440, 700);
+            QTRY_COMPARE(item("mainBar")->width(), 1440);
+            click("resources");
+            QTRY_VERIFY(window->property("dialogOpen").toBool());
+            const auto resourcesPopup = itemBounds("resourcePopup");
+            QVERIFY(!resourcesPopup.isEmpty());
+            QVERIFY(resourcesPopup.top() >= item("mainBar")->height());
+            QVERIFY(qAbs(resourcesPopup.center().x() - itemBounds("resources").center().x())
+                <= 2.0);
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+            click("connectionStatus");
+            QTRY_VERIFY(item("computer-1") && item("computer-1")->isVisible());
+            const auto connectionPopup = itemBounds("connectionSurface");
+            QVERIFY(!connectionPopup.isEmpty());
+            QVERIFY(connectionPopup.top() >= item("mainBar")->height());
+            QVERIFY(qAbs(connectionPopup.right() - itemBounds("connectionStatus").right())
+                <= 2.0);
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+            // Свободное место шапки по-прежнему начинает перемещение окна.
+            auto *drag = item("windowDrag");
+            QVERIFY(drag && drag->isVisible());
+            QCOMPARE(drag->width(), window->width());
+            QVERIFY(qAbs(drag->height() - item("mainBar")->height()) <= 1);
+            const QPoint grab(240, 20);
+            QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, grab);
+            QTest::mouseMove(window, grab + QPoint(24, 0));
+            QTRY_VERIFY(drag->property("moving").toBool());
+            QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, grab + QPoint(24, 0));
+
+            window->resize(1200, 800);
+            click("settings");
+            settingsTab(0);
+            click("theme-1");
+            click("applySettings");
+            QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
+            for (const int width : {1920, 1600, 1440, 1320, 900, 630, 390, 320}) {
+                window->resize(width, 700);
+                QTRY_COMPARE(item("mainBar")->width(), width);
+                checkWindowBar(QStringLiteral("ru light width %1").arg(width), "Этот компьютер");
+                if (width == 1440) {
+                    snapshot("bar-ru-light", "mainBar");
+                }
+            }
+
+            // Масштаб 150 % меняет логическую ширину шапки. На узких окнах
+            // приложение ограничивает масштаб по минимальному размеру.
+            window->resize(1200, 800);
+            click("settings");
+            settingsTab(1);
+            choose("pref-scale", Qt::Key_End);
+            click("applySettings");
+            QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
+            for (const int width : {1920, 1600, 1440, 1320, 900, 630, 390, 320}) {
+                window->resize(width, 700);
+                const double limit = qMax(1.0, qMin(width / 320.0, 700.0 / 340.0));
+                const double expected = qMin(1.5, limit);
+                QTRY_COMPARE_WITH_TIMEOUT(window->property("zoom").toDouble(), expected, 3000);
+                QTRY_COMPARE_WITH_TIMEOUT(item("mainBar")->width(),
+                    qFloor(width / expected), 3000);
+                checkWindowBar(QStringLiteral("ru light scale width %1").arg(width),
+                    "Этот компьютер");
+                if (width == 1440) {
+                    snapshot("bar-ru-scaled", "mainBar");
+                }
+            }
+        }
     }
 
     /**
@@ -471,7 +830,15 @@ private slots:
         auto *splash = window;
         QTRY_COMPARE(fixture.launches(), 1);
         QTRY_VERIFY(item("splash")->isVisible());
+        QVERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
+        QVERIFY(!item("windowControls")->isVisible());
+        QVERIFY(!item("windowDrag")->isVisible());
         QVERIFY(!item("pastePairing")->isVisible());
+
+        const auto screen = window->screen()->geometry();
+        const auto offset = window->geometry().center() - screen.center();
+
+        QVERIFY(qAbs(offset.x()) <= 1 && qAbs(offset.y()) <= 1);
         QTest::qWait(840);
         snapshot("local-launch");
         fixture.listen();
@@ -991,6 +1358,110 @@ private slots:
     }
 
     /**
+     * Бейдж исполнителя закрашивается цветом строки: полупрозрачная поверхность
+     * выбора или наведения ложится на фон боковой панели. Повторяем композицию Qt.tint.
+     */
+    static QColor rowTone(QQuickItem *card, const QColor &side) {
+        const auto *surface = card->property("background").value<QObject *>();
+        const auto color = surface->property("color").value<QColor>();
+        const auto alpha = color.alphaF();
+        return QColor::fromRgbF(side.redF() * (1 - alpha) + color.redF() * alpha,
+            side.greenF() * (1 - alpha) + color.greenF() * alpha,
+            side.blueF() * (1 - alpha) + color.blueF() * alpha);
+    }
+
+    /**
+     * Считаем по кругу пробы, близкие к заданному цвету. Дуга занимает три четверти
+     * оборота, поэтому при любом угле вращения освещена большая часть проб, но не все.
+     */
+    int ringCoverage(const QRectF &ring, const QColor &tone) {
+        const auto frame = window->grabWindow();
+        const auto scale = frame.devicePixelRatio();
+        const auto center = ring.center();
+        const auto radius = (ring.width() - 1.6) / 2;
+        int lit = 0;
+        for (int angle = 0; angle < 360; angle += 5) {
+            const auto radians = qDegreesToRadians(angle);
+            const auto x = qFloor(center.x() + radius * qCos(radians));
+            const auto y = qFloor(center.y() + radius * qSin(radians));
+            const auto pixel = frame.pixelColor(int(x * scale), int(y * scale));
+            const auto distance = qAbs(pixel.redF() - tone.redF())
+                + qAbs(pixel.greenF() - tone.greenF()) + qAbs(pixel.blueF() - tone.blueF());
+            lit += distance < 0.25;
+        }
+        return lit;
+    }
+
+    /**
+     * Подставляем в сеанс список работающих чатов так, как его заполняют
+     * наблюдатели ходов. Строка списка должна показать кольцо по ключу чата.
+     */
+    void setRunningChats(QQmlApplicationEngine &engine, const QString &script) {
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QVERIFY(desk);
+        auto *session = desk->property("session").value<QObject *>();
+        QVERIFY(session);
+        QQmlExpression turns(engine.rootContext(), session, "turns = " + script);
+        turns.evaluate();
+        QVERIFY2(!turns.hasError(), qPrintable(turns.error().toString()));
+    }
+
+    /**
+     * Ключ чата строки списка — тот, по которому сеанс узнаёт работающие чаты.
+     */
+    QString chatKey(QQmlApplicationEngine &engine, int row) {
+        auto *pages = item("sidebar")->property("pages").value<QObject *>();
+        if (!pages) {
+            return "";
+        }
+        QQmlExpression key(engine.rootContext(), pages, QString("get(%1).id").arg(row));
+        const auto value = key.evaluate();
+        if (key.hasError()) {
+            qWarning() << key.error().toString();
+            return "";
+        }
+        return value.toString();
+    }
+
+    /**
+     * Знак строки: аватар проекта с бейджем в углу и кольцом внутри строки.
+     * Бейдж и кольцо не заходят на заголовок, строка не меняет высоту при ходе.
+     * В обеих темах при работе без запросов дуга использует текущий акцент.
+     */
+    void verifyChatTile(QQmlApplicationEngine &engine, int row) {
+        const auto suffix = QString::number(row);
+        const auto before = itemBounds("card-" + suffix);
+        QVERIFY(item("chatRing-" + suffix) && !item("chatRing-" + suffix)->isVisible());
+        const auto key = chatKey(engine, row);
+        QVERIFY2(!key.isEmpty(), qPrintable("нет ключа чата для строки " + suffix));
+        setRunningChats(engine, "[{chatId: '" + key + "'}]");
+        QTRY_VERIFY(item("chatRing-" + suffix)->isVisible());
+        const auto card = itemBounds("card-" + suffix);
+        const auto avatar = itemBounds("chatAvatar-" + suffix);
+        const auto badge = itemBounds("chatBadge-" + suffix);
+        const auto ring = itemBounds("chatRing-" + suffix);
+        QCOMPARE(card, before);
+        QVERIFY(avatar.width() >= 28 && avatar.width() <= 30);
+        QVERIFY(badge.width() >= 16 && badge.width() <= 18);
+        QVERIFY(ring.width() > badge.width() && ring.width() <= badge.width() + 6);
+        QVERIFY(badge.right() > avatar.right() && badge.bottom() > avatar.bottom());
+        QVERIFY(badge.right() <= avatar.right() + 6);
+        QVERIFY(card.contains(avatar) && card.contains(badge) && card.contains(ring));
+        QVERIFY(ring.right() <= itemBounds("chatTitle-" + suffix).left());
+        auto *tile = item("chatTile-" + suffix);
+        QVERIFY(tile);
+
+        QQmlExpression accent(qmlContext(tile), tile, "Skin.colors.accent");
+        const auto tone = accent.evaluate().value<QColor>();
+
+        QVERIFY2(tone.isValid(), qPrintable(accent.error().toString()));
+        const auto lit = ringCoverage(ring, tone);
+        QVERIFY2(lit >= 36 && lit <= 66, qPrintable(QString::number(lit)));
+        setRunningChats(engine, "[]");
+        QTRY_VERIFY(!item("chatRing-" + suffix)->isVisible());
+    }
+
+    /**
      * Каталог может обновиться уже после появления строк чата. Подставляем
      * встроенный знак только первому проекту и проверяем возврат к букве.
      */
@@ -1005,9 +1476,16 @@ private slots:
             return tile && tile->isVisible() && tile->property("hasImage").toBool() == withImage;
         };
         QTRY_VERIFY(avatarVisible("railAvatar-atlas", false));
+        QTRY_VERIFY(avatarVisible("chatAvatar-0", false));
         QTRY_VERIFY(item("chatProvider-0"));
-        QTRY_VERIFY(item("chatProject-0"));
-        QTRY_COMPARE(item("chatProject-0")->property("text").toString(), "Atlas");
+        QTRY_VERIFY(!itemBounds("chatPreview-0").isEmpty());
+        QTRY_COMPARE(itemBounds("chatPreview-0").left(), itemBounds("chatTitle-0").left());
+        const auto preview = item("chatPreview-0")->property("text").toString();
+        QVERIFY(!preview.isEmpty() && !preview.startsWith("·") && !preview.startsWith("Atlas"));
+        QCOMPARE(item("chatProvider-0")->property("provider").toString(), "Codex");
+        QCOMPARE(item("chatAvatar-0")->property("project").toString(), "atlas");
+        QCOMPARE(item("chatAvatar-0")->property("title").toString(), "Atlas");
+        verifyChatTile(engine, 0);
 
         auto *catalog = window->property("catalog").value<QObject *>();
         QVERIFY(catalog);
@@ -1025,8 +1503,13 @@ private slots:
         QVERIFY(catalog->setProperty("projects", projects));
 
         QTRY_VERIFY(avatarVisible("railAvatar-atlas", true));
-        QTRY_COMPARE(item("chatProject-0")->property("text").toString(), "Atlas Mobile");
+        QTRY_VERIFY(avatarVisible("chatAvatar-0", true));
+        QTRY_COMPARE(item("chatAvatar-0")->property("title").toString(), "Atlas Mobile");
+        QCOMPARE(item("chatPreview-0")->property("text").toString(), preview);
         QCOMPARE(item("chatProvider-0")->property("provider").toString(), "Codex");
+        // У второй строки другой проект: знак каталога не переходит к соседям.
+        QTRY_VERIFY(avatarVisible("chatAvatar-1", false));
+        QVERIFY(!item("chatAvatar-1")->property("project").toString().isEmpty());
         snapshot("project-icons");
         click("rail-editor");
         QTRY_VERIFY(avatarVisible("editor-project-icon", true));
@@ -1035,7 +1518,7 @@ private slots:
         click("project-chats-0");
         QTRY_VERIFY(avatarVisible("railAvatar-atlas", true));
         QTRY_VERIFY(item("railAvatar-atlas")->property("selected").toBool());
-        QTRY_VERIFY(item("chatProject-0") && !item("chatProject-0")->isVisible());
+        QTRY_VERIFY(!itemBounds("chatProjectTitle").isEmpty());
         QTRY_VERIFY(item("chatProvider-0") && item("chatProvider-0")->isVisible());
         QVERIFY(item("chatPreview-0"));
         QVERIFY(!item("chatPreview-0")->property("text").toString().startsWith("·"));
@@ -1043,14 +1526,18 @@ private slots:
 
         QVERIFY(catalog->setProperty("projects", initial));
         QTRY_VERIFY(avatarVisible("railAvatar-atlas", false));
+        QTRY_VERIFY(avatarVisible("chatAvatar-0", false));
         click("railAvatar-atlas");
-        QTRY_VERIFY(item("chatProject-0") && item("chatProject-0")->isVisible());
-        QTRY_COMPARE(item("chatProject-0")->property("text").toString(), "Atlas");
+        QTRY_VERIFY(itemBounds("chatProjectTitle").isEmpty());
+        QTRY_VERIFY(!itemBounds("chatPreview-0").isEmpty());
+        QTRY_COMPARE(itemBounds("chatPreview-0").left(), itemBounds("chatTitle-0").left());
     }
 
     /**
      * Первый чат в демо открыт и прочитан, второй ждёт чтения. У них разные
      * исполнители. Отключение превью сохраняет знак и выделение времени.
+     * Знак строки — аватар проекта с бейджем исполнителя: кольцо работы появляется
+     * по ключу чата, в том числе в невыбранных строках, и не меняет высоту строки.
      */
     void chatRows() {
         QTest::failOnWarning(QRegularExpression(".*"));
@@ -1065,12 +1552,63 @@ private slots:
         QVERIFY(item("chatStamp-0") && item("chatStamp-1"));
         QCOMPARE(item("chatStamp-0")->property("color").value<QColor>().alpha(), 0);
         QCOMPARE(item("chatStamp-1")->property("color").value<QColor>().alpha(), 255);
+        const auto tall = itemBounds("card-1").height();
+        // Подложка бейджа повторяет цвет строки: у открытого чата — акцент поверх
+        // фона панели, у остальных — сам фон. Полупрозрачной пленки над аватаром нет.
+        const auto side = item("sidebar")->property("color").value<QColor>();
+        QCOMPARE(item("chatBadge-1")->property("color").value<QColor>(), side);
+        QCOMPARE(item("chatBadge-0")->property("color").value<QColor>(), rowTone(item("card-0"), side));
+        QCOMPARE(item("chatBadge-0")->property("color").value<QColor>().alpha(), 255);
+        verifyChatTile(engine, 1);
+        verifyChatTile(engine, 0);
+        // Два хода в невыбранных чатах видны одновременно, строки стоят на месте.
+        const auto resources = itemBounds("resources");
+        const auto north = itemBounds("card-1");
+        const auto motion = itemBounds("card-2");
+        setRunningChats(engine, "[{chatId: 'north'}, {chatId: 'motion'}]");
+        QTRY_VERIFY(item("chatRing-1")->isVisible() && item("chatRing-2")->isVisible());
+        QVERIFY(!item("chatRing-0")->isVisible());
+        QCOMPARE(itemBounds("card-1"), north);
+        QCOMPARE(itemBounds("card-2"), motion);
+        QCOMPARE(itemBounds("resources"), resources);
+        QVERIFY(!item("runningChatsButton"));
+        snapshot("chat-running", "sidebar");
+
+        // Запрос одного фонового чата не меняет цвет кольца в соседней строке.
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QQmlExpression waiting(engine.rootContext(), desk, R"(
+            requests.queue.sync([{
+                key: "q/1",
+                kind: "question",
+                chatKey: "north"
+            }])
+            requests.queue.dismissAll()
+        )");
+
+        waiting.evaluate();
+
+        QVERIFY2(!waiting.hasError(), qPrintable(waiting.error().toString()));
+        QTRY_VERIFY(item("chatTile-1")->property("waiting").toBool());
+        QVERIFY(!item("chatTile-2")->property("waiting").toBool());
+
+        snapshot("chat-waiting", "sidebar");
+
+        QQmlExpression answered(engine.rootContext(), desk, "requests.queue.sync([])");
+
+        answered.evaluate();
+
+        QVERIFY2(!answered.hasError(), qPrintable(answered.error().toString()));
+        QTRY_VERIFY(!item("chatTile-1")->property("waiting").toBool());
+        QVERIFY(item("chatRing-1")->isVisible());
+
+        setRunningChats(engine, "[]");
+        QTRY_VERIFY(!item("chatRing-1")->isVisible() && !item("chatRing-2")->isVisible());
         QVERIFY(item("chatTitle-0") && item("chatTitle-1"));
         const auto read = item("chatTitle-0")->property("font").value<QFont>();
         const auto unread = item("chatTitle-1")->property("font").value<QFont>();
         QVERIFY(unread.weight() > read.weight());
-        QVERIFY(item("chatProject-1") && item("chatProject-1")->isVisible());
-        QCOMPARE(item("chatProject-1")->property("text").toString(), "North");
+        QVERIFY(!itemBounds("chatPreview-1").isEmpty());
+        QCOMPARE(itemBounds("chatPreview-1").left(), itemBounds("chatTitle-1").left());
         const auto initial = item("chatStamp-1")->property("color").value<QColor>();
         click("settings");
         click("tint-1");
@@ -1103,10 +1641,12 @@ private slots:
         auto projects = initialProjects.value<QJSValue>().toVariant().toList();
         QVERIFY(!projects.isEmpty());
         auto project = projects.first().toMap();
+        const auto previewBounds = itemBounds("chatPreview-0");
         project["title"] = "Проект с длинным названием для проверки ширины строки";
         projects[0] = project;
         QVERIFY(catalog->setProperty("projects", projects));
-        QTRY_VERIFY(item("chatProject-0")->property("truncated").toBool());
+        QTRY_COMPARE(item("chatAvatar-0")->property("title").toString(), project["title"].toString());
+        QCOMPARE(itemBounds("chatPreview-0"), previewBounds);
         QVERIFY(item("chatPreview-0")->width() > 0);
         QVERIFY(item("chatModel-0")->isVisible());
         QVERIFY(catalog->setProperty("projects", initialProjects));
@@ -1116,11 +1656,46 @@ private slots:
         settingsTab(2);
         click("pref-preview");
         click("applySettings");
-        QTRY_VERIFY(!item("chatProject-1")->isVisible());
+        QTRY_VERIFY(!item("chatPreview-1")->isVisible());
         QVERIFY(!item("chatModel-1")->isVisible());
         QVERIFY(item("chatProvider-1")->isVisible());
         QCOMPARE(item("chatStamp-1")->property("color").value<QColor>().alpha(), 255);
+        // Компактная строка ниже обычной, знак с кольцом остаётся внутри неё.
+        QTRY_COMPARE(itemBounds("card-1").height(), 46.0);
+        QVERIFY(itemBounds("card-1").height() < tall);
+        verifyChatTile(engine, 1);
         snapshot("chat-compact");
+
+        click("settings");
+        click("theme-1");
+        click("applySettings");
+        QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
+        const auto lightSide = item("sidebar")->property("color").value<QColor>();
+        QVERIFY(lightSide != side);
+        QCOMPARE(item("chatBadge-1")->property("color").value<QColor>(), lightSide);
+        verifyChatTile(engine, 1);
+        snapshot("chat-compact-light");
+
+        // Непрочитанный чат отмечается после открытия в активном окне: акцент времени
+        // и жирность названия снимаются, меню предлагает ручную отметку. Ручная отметка
+        // в открытом чате сохраняется до следующего ответа или повторного открытия.
+        activate(window);
+        click("card-1");
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("chatStamp-1") && !item("chatStamp-1")->property("color").value<QColor>().alpha());
+        QCOMPARE(item("chatTitle-1")->property("font").value<QFont>().weight(), read.weight());
+        click("actions");
+        QCOMPARE(item("menu-unread")->property("text").toString(), "Отметить непрочитанным");
+        QTest::keyClick(window, Qt::Key_Escape);
+        // Закрытие Popup может освободить его содержимое, а не только скрыть.
+        QTRY_VERIFY(!item("menu-unread") || !item("menu-unread")->isVisible());
+        click("actions");
+        click("menu-unread");
+        QTRY_VERIFY(item("chatStamp-1") && item("chatStamp-1")->property("color").value<QColor>().alpha());
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTest::qWait(400);
+        QVERIFY(item("chatStamp-1")->property("color").value<QColor>().alpha());
+        snapshot("chat-read-mark");
     }
 
     /**
@@ -1145,7 +1720,16 @@ private slots:
         QVERIFY(item("usage-Codex") && item("usage-Claude"));
         QVERIFY(item("usage-Qwen")->property("missing").toBool());
         const auto original = item("usage-Codex")->property("status");
-        snapshot("usage-wide");
+        QTRY_VERIFY(item("resetToggle") && item("resetToggle")->isVisible());
+        QTRY_VERIFY(item("resetStock")->property("text").toString().contains("2 банки"));
+        QTRY_VERIFY(item("resetCountdown") && item("resetCountdown")->isVisible());
+        QCOMPARE(item("resetScore")->property("text").toString(), QStringLiteral("93%"));
+        snapshot("usage-wide", "usagePanel");
+        click("resetToggle");
+        QTRY_VERIFY(item("resetSummary")->property("expanded").toBool());
+        snapshot("usage-forecast", "usagePanel");
+        click("resetToggle");
+        QTRY_VERIFY(!item("resetSummary")->property("expanded").toBool());
 
         click("usageRefresh-Qwen");
         QTRY_VERIFY(!item("usage-Qwen")->property("missing").toBool());
@@ -1185,10 +1769,30 @@ private slots:
         const auto rect = panel->mapRectToScene(panel->boundingRect());
         QVERIFY(rect.left() >= 0 && rect.right() <= window->width());
         QVERIFY(rect.top() > 0 && rect.bottom() <= window->height());
-        snapshot("usage-light");
+        QTRY_VERIFY(item("resetToggle") && item("resetToggle")->isVisible());
+        click("resetToggle");
+        QTRY_VERIFY(item("resetSummary")->property("expanded").toBool());
+        snapshot("usage-light", "usagePanel");
+        click("resetToggle");
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(24, 120));
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
         QCOMPARE(window->property("chatId"), chat);
+
+        // Профиль общий на процесс: возвращаем язык, тему и масштаб, чтобы
+        // следующие сценарии считали раскладку при базовых единицах.
+        click("settings");
+        settingsTab(2);
+        choose("pref-language", Qt::Key_Up);
+        settingsTab(0);
+        click("theme-0");
+        settingsTab(1);
+        // Шкала: 80, 90, 100… — базовые 100 % стоят третьими.
+        choose("pref-scale", Qt::Key_Home);
+        choose("pref-scale", Qt::Key_Down);
+        choose("pref-scale", Qt::Key_Down);
+        click("applySettings");
+        QTRY_COMPARE(window->property("language").toString(), "ru");
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.0);
     }
 
     /**
@@ -1254,84 +1858,227 @@ private slots:
     }
 
     /**
+     * Чтение строки раздела: путь, значение или полоса по индексу приоритетного
+     * списка. Отсутствующая строка возвращает пустой текст.
+     */
+    QString diskText(int index, const char *name) {
+        auto *row = item("resourceDisk-" + QString::number(index));
+        auto *child = row ? findItem(row, name) : nullptr;
+        return child ? child->property("text").toString() : QString();
+    }
+
+    int diskCount() {
+        int count = 0;
+        while (item("resourceDisk-" + QString::number(count))) {
+            ++count;
+        }
+        return count;
+    }
+
+    /**
      * Нажатие по самой шкале и по компактному значку должно открывать одну панель.
-     * Закрытие не уводит из разговора и возвращает фокус в заголовок.
+     * Разделы идут в порядке приоритета, раскрываются внутри панели и сворачиваются
+     * обратно. Закрытие не уводит из разговора и возвращает фокус в заголовок.
      */
     void resources() {
         QTest::failOnWarning(QRegularExpression(".*"));
-        QQmlApplicationEngine engine;
-        loadClient(engine, 0, "ru", false, true);
-        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
-        QVERIFY(window && QTest::qWaitForWindowExposed(window));
-        QTRY_VERIFY(window->property("ready").toBool());
-        auto *button = item("resources");
-        QVERIFY(button && item("resourceCpu") && item("resourceRam"));
-        QTRY_COMPARE(item("resourceCpu")->property("text").toString(), "24%");
-        QTRY_COMPARE(item("resourceRam")->property("text").toString(), "61%");
-        QVERIFY(!button->property("compact").toBool());
-        snapshot("resources", "mainBar");
+        {
+            QQmlApplicationEngine engine;
+            loadClient(engine, 0, "ru", false, true);
+            window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            QVERIFY(window && QTest::qWaitForWindowExposed(window));
+            QTRY_VERIFY(window->property("ready").toBool());
+            // Размер окна сохраняется в профиле предыдущих сценариев, а раскладка
+            // блока разделов проверяется при базовом размере приложения.
+            window->resize(1360, 860);
+            QTRY_COMPARE(item("mainBar")->width(), 1360);
+            auto *button = item("resources");
+            QVERIFY(button && item("resourceCpu") && item("resourceRam"));
+            QTRY_COMPARE(item("resourceCpu")->property("text").toString(), "24%");
+            QTRY_COMPARE(item("resourceRam")->property("text").toString(), "61%");
+            QVERIFY(!button->property("compact").toBool());
+            snapshot("resources", "mainBar");
 
-        const auto chat = window->property("chatId");
-        click("resources");
-        QTRY_VERIFY(window->property("dialogOpen").toBool());
-        QTRY_VERIFY(item("detailMemory") && item("detailMemory")->isVisible());
-        QCOMPARE(item("detailProcessor")->property("text").toString(), QStringLiteral("16 потоков · 54 °C"));
-        QCOMPARE(item("detailMemory")->property("text").toString(), QStringLiteral("19,5 из 32 ГБ"));
-        QCOMPARE(item("resourceAvailable")->property("reading").toString(), QStringLiteral("12,5 ГБ"));
-        QCOMPARE(item("resourceSwap")->property("reading").toString(), QStringLiteral("0,6 из 8 ГБ"));
-        snapshot("resources-open", "resourceContent");
+            const auto chat = window->property("chatId");
+            click("resources");
+            QTRY_VERIFY(window->property("dialogOpen").toBool());
+            QTRY_VERIFY(item("detailMemory") && item("detailMemory")->isVisible());
+            QCOMPARE(item("detailProcessor")->property("text").toString(),
+                QStringLiteral("16 потоков · 54 °C"));
+            QCOMPARE(item("detailMemory")->property("text").toString(), QStringLiteral("19,5 из 32 ГБ"));
+            QCOMPARE(item("resourceAvailable")->property("reading").toString(), QStringLiteral("12,5 ГБ"));
+            QCOMPARE(item("resourceSwap")->property("reading").toString(), QStringLiteral("0,6 из 8 ГБ"));
+            QVERIFY(!item("resourceDisk"));
+            snapshot("resources-open", "resourceContent");
 
-        for (const int width : {900, 630, 390, 320}) {
-            window->resize(width, 340);
-            QTRY_COMPARE(item("mainBar")->width(), width);
-            auto *panel = item("resourceContent");
-            QVERIFY(panel && panel->isVisible());
-            const auto rect = panel->mapRectToScene(panel->boundingRect());
-            QVERIFY(rect.left() >= 0 && rect.right() <= width);
-            QVERIFY(rect.top() > item("mainBar")->height() && rect.bottom() <= window->height());
-            const auto right = button->mapToScene({button->width(), 0}).x();
-            QVERIFY(right <= item("connectionStatus")->mapToScene({}).x());
-            QTRY_VERIFY(!item("detailProcessor")->property("truncated").toBool());
-            QTRY_VERIFY(!item("detailMemory")->property("truncated").toBool());
+            // Компактный блок показывает три приоритетных раздела: диск данных,
+            // корневой и самый маленький из остальных. Одиночной строки диска нет.
+            QTRY_COMPARE(diskCount(), 3);
+            QCOMPARE(diskText(0, "resourceDiskPath"), QStringLiteral("/home"));
+            QCOMPARE(diskText(1, "resourceDiskPath"), QStringLiteral("/"));
+            QCOMPARE(diskText(2, "resourceDiskPath"), QStringLiteral("/var/lib/docker"));
+            QCOMPARE(diskText(0, "resourceDiskFree"), QStringLiteral("15,2 ГБ"));
+            QCOMPARE(diskText(1, "resourceDiskFree"), QStringLiteral("27,3 ГБ"));
+            QCOMPARE(diskText(2, "resourceDiskFree"), QStringLiteral("8,4 ГБ"));
+            QCOMPARE(findItem(item("resourceDisk-0"), "resourceDiskData")->property("text").toString(),
+                     QStringLiteral("· GrigDesk"));
+            QVERIFY(!findItem(item("resourceDisk-1"), "resourceDiskData")->isVisible());
+            QCOMPARE(item("resourceDisksToggle")->property("text").toString(), QStringLiteral("Ещё 2 диска"));
+            QVERIFY(!item("resourceDisksAlarm")->isVisible());
+            QCOMPARE(findItem(item("resourceDisksHead"), "resourceDisksTitle")->property("text").toString(),
+                     QStringLiteral("Диски"));
+            auto *heading = findItem(item("resourceDisksHead"), "resourceFreeSpace");
+            QCOMPARE(heading->property("text").toString(), QStringLiteral("Свободно"));
+
+            // Значения выровнены по правому краю столбца, полосы занимают всю ширину,
+            // путь не наезжает на значение. Цвет растёт критичнее: жёлтый, жёлтый, красный.
+            // Раскладка колонки догоняет окно после смены размера не в первом кадре:
+            // правый край заголовка берём уже по устоявшейся раскладке.
+            QTRY_COMPARE(item("resourceDisks")->width(), item("resourceContent")->width());
+            const auto right = heading->mapToScene({heading->width(), 0}).x();
+            QColor fills[3];
+            for (int i = 0; i < 3; ++i) {
+                auto *row = item("resourceDisk-" + QString::number(i));
+                auto *value = findItem(row, "resourceDiskFree");
+                auto *path = findItem(row, "resourceDiskPath");
+                auto *bar = findItem(row, "resourceDiskBar");
+                QVERIFY(value && path && bar);
+                QVERIFY(qAbs(value->mapToScene({value->width(), 0}).x() - right) < 1.0);
+                QVERIFY(path->mapToScene({path->width(), 0}).x() <= value->mapToScene({0, 0}).x());
+                QVERIFY(qAbs(bar->width() - item("resourceContent")->width()) < 1.0);
+                QVERIFY(bar->height() >= 3 && bar->height() <= 4);
+                fills[i] = bar->property("fill").value<QColor>();
+                QCOMPARE(value->property("color").value<QColor>(), fills[i]);
+            }
+            QCOMPARE(fills[0], fills[1]);
+            QVERIFY(fills[2] != fills[0]);
+
+            // Раскрытие показывает все разделы и меняет кнопку на «Свернуть».
+            click("resourceDisksToggle");
+            QTRY_COMPARE(diskCount(), 5);
+            QCOMPARE(item("resourceDisksToggle")->property("text").toString(), QStringLiteral("Свернуть"));
+            QCOMPARE(item("resourceDisksArrow")->property("rotation").toReal(), 180.0);
+            QCOMPARE(diskText(3, "resourceDiskPath"), QStringLiteral("/data"));
+            QCOMPARE(diskText(4, "resourceDiskPath"), QStringLiteral("/srv/backup"));
+            QCOMPARE(diskText(3, "resourceDiskFree"), QStringLiteral("412,7 ГБ"));
+            QCOMPARE(diskText(4, "resourceDiskFree"), QStringLiteral("780,5 ГБ"));
+            QVERIFY(findItem(item("resourceDisk-3"), "resourceDiskBar")->property("fill").value<QColor>()
+                != fills[0]);
+            snapshot("resources-expanded", "resourceContent");
+
+            for (const int width : {900, 630, 390, 320}) {
+                window->resize(width, 340);
+                QTRY_COMPARE(item("mainBar")->width(), width);
+                auto *panel = item("resourceContent");
+                QVERIFY(panel && panel->isVisible());
+                const auto rect = panel->mapRectToScene(panel->boundingRect());
+                QVERIFY(rect.left() >= 0 && rect.right() <= width);
+                QVERIFY(rect.top() > item("mainBar")->height() && rect.bottom() <= window->height());
+                const auto edge = button->mapToScene({button->width(), 0}).x();
+                QVERIFY(edge <= item("connectionStatus")->mapToScene({}).x());
+                QTRY_VERIFY(!item("detailProcessor")->property("truncated").toBool());
+                QTRY_VERIFY(!item("detailMemory")->property("truncated").toBool());
+
+                // Нехватка высоты включает прокрутку под закреплённой шапкой.
+                // Кнопка сворачивания и последний раздел остаются доступными.
+                auto *view = item("resourceScroll");
+                auto *toggle = item("resourceDisksToggle");
+                auto *last = item("resourceDisk-4");
+                QVERIFY(view && toggle && last);
+                QTRY_VERIFY(view->property("contentHeight").toReal() > view->height());
+                const auto frame = view->mapRectToScene(view->boundingRect());
+                const auto top = item("closeResources")
+                    ->mapToScene({0, item("closeResources")->height()}).y();
+                QVERIFY(top <= frame.top());
+                view->setProperty("contentY", 0.0);
+                QTRY_COMPARE(view->property("contentY").toReal(), 0.0);
+                QVERIFY(toggle->mapToScene({0, 0}).y() >= frame.bottom());
+                view->setProperty("contentY", view->property("contentHeight").toReal() - view->height());
+                QTRY_VERIFY(view->property("contentY").toReal() > 0);
+                QVERIFY(toggle->mapRectToScene(toggle->boundingRect()).bottom() <= frame.bottom() + 1);
+                QVERIFY(toggle->mapToScene({0, 0}).y() >= frame.top());
+                QVERIFY(last->mapRectToScene(last->boundingRect()).bottom() <= frame.bottom() + 1);
+                const auto closeTop = top - item("closeResources")->height();
+                QVERIFY(qAbs(item("closeResources")->mapToScene({0, 0}).y() - closeTop) < 1.0);
+                for (int i = 0; i < 5; ++i) {
+                    auto *row = item("resourceDisk-" + QString::number(i));
+                    auto *value = findItem(row, "resourceDiskFree");
+                    auto *path = findItem(row, "resourceDiskPath");
+                    QVERIFY(path->mapToScene({path->width(), 0}).x() <= value->mapToScene({0, 0}).x());
+                    QVERIFY(qAbs(findItem(row, "resourceDiskBar")->width() - panel->width()) < 1.0);
+                }
+            }
+            snapshot("resources-small", "resourceContent");
+            QTest::keyClick(window, Qt::Key_Escape);
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+            QTRY_VERIFY(button->hasActiveFocus());
+            QVERIFY(item("resourcePulse")->isVisible());
+            QVERIFY(!item("resourceCpu")->isVisible());
+
+            // Повторное открытие начинается с трёх строк, закрытие сбрасывает раскрытие.
+            window->resize(900, 700);
+            QTRY_COMPARE(item("mainBar")->width(), 900);
+            click("resources");
+            QTRY_VERIFY(window->property("dialogOpen").toBool());
+            QTRY_COMPARE(diskCount(), 3);
+            QCOMPARE(item("resourceDisksToggle")->property("text").toString(), QStringLiteral("Ещё 2 диска"));
+            click("resourceDisksToggle");
+            QTRY_COMPARE(diskCount(), 5);
+            click("closeResources");
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+            click("resources");
+            QTRY_VERIFY(window->property("dialogOpen").toBool());
+            QTRY_COMPARE(diskCount(), 3);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(2, 200));
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+            QCOMPARE(window->property("chatId"), chat);
+
+            // При одновременной работе агента, БД и редактора панель не должна
+            // забирать клики у настроек, сворачивания и закрытия окна.
+            auto *jobs = window->property("operations").value<QObject *>();
+            auto *nav = item("mainBar")->property("nav").value<QObject *>();
+            QVariantList active;
+            for (const auto *name : {"chat", "shield", "code"}) {
+                active.append(QVariantMap{
+                    {"symbol", name},
+                    {"label", "Фоновая операция"},
+                    {"description", "Фоновая операция"}
+                });
+            }
+            QVERIFY(nav && nav->setProperty("error", "offline"));
+            QVERIFY(jobs && jobs->setProperty("active", active));
+            QTRY_VERIFY(item("operation-code") && item("operation-code")->isVisible());
+            for (const int width : {320, 390, 630, 860, 1100}) {
+                window->resize(width, 420);
+                QTRY_COMPARE(item("mainBar")->width(), width);
+                auto *settings = item("settings");
+                auto *controls = item("windowControls");
+                QTRY_VERIFY(settings->mapToScene({settings->width(), 0}).x() <= controls->mapToScene({}).x());
+                QVERIFY(button->width() >= 24);
+            }
         }
-        snapshot("resources-small");
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
-        QTRY_VERIFY(button->hasActiveFocus());
-        QVERIFY(item("resourcePulse")->isVisible());
-        QVERIFY(!item("resourceCpu")->isVisible());
-        click("resources");
-        QTRY_VERIFY(window->property("dialogOpen").toBool());
-        click("closeResources");
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
-        click("resources");
-        QTRY_VERIFY(window->property("dialogOpen").toBool());
-        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, QPoint(2, 200));
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
-        QCOMPARE(window->property("chatId"), chat);
 
-        // При одновременной работе агента, БД и редактора панель не должна
-        // забирать клики у настроек, сворачивания и закрытия окна.
-        auto *jobs = window->property("operations").value<QObject *>();
-        auto *nav = item("mainBar")->property("nav").value<QObject *>();
-        QVariantList active;
-        for (const auto *name : {"chat", "shield", "code"}) {
-            active.append(QVariantMap{
-                {"symbol", name},
-                {"label", "Фоновая операция"},
-                {"description", "Фоновая операция"}
-            });
-        }
-        QVERIFY(nav && nav->setProperty("error", "offline"));
-        QVERIFY(jobs && jobs->setProperty("active", active));
-        QTRY_VERIFY(item("operation-code") && item("operation-code")->isVisible());
-        for (const int width : {320, 390, 630, 860, 1100}) {
-            window->resize(width, 420);
-            QTRY_COMPARE(item("mainBar")->width(), width);
-            auto *settings = item("settings");
-            auto *controls = item("windowControls");
-            QTRY_VERIFY(settings->mapToScene({settings->width(), 0}).x() <= controls->mapToScene({}).x());
-            QVERIFY(button->width() >= 24);
+        // Английская локаль меняет заголовок столбца, формы числа и кнопку сворачивания.
+        {
+            QQmlApplicationEngine engine;
+            loadClient(engine, 0, "en", false, true);
+            window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            QVERIFY(window && QTest::qWaitForWindowExposed(window));
+            QTRY_VERIFY(window->property("ready").toBool());
+            click("resources");
+            QTRY_VERIFY(window->property("dialogOpen").toBool());
+            QTRY_COMPARE(diskCount(), 3);
+            QCOMPARE(item("resourceDisksToggle")->property("text").toString(),
+                QStringLiteral("2 more disks"));
+            QCOMPARE(findItem(item("resourceDisksHead"), "resourceDisksTitle")->property("text").toString(),
+                     QStringLiteral("Disks"));
+            QCOMPARE(findItem(item("resourceDisksHead"), "resourceFreeSpace")->property("text").toString(),
+                     QStringLiteral("Free"));
+            QCOMPARE(diskText(0, "resourceDiskFree"), QStringLiteral("15.2 GB"));
+            click("resourceDisksToggle");
+            QTRY_COMPARE(diskCount(), 5);
+            QCOMPARE(item("resourceDisksToggle")->property("text").toString(), QStringLiteral("Show less"));
+            snapshot("resources-en", "resourceContent");
         }
     }
 
@@ -1572,6 +2319,256 @@ private slots:
         QTRY_VERIFY(item("pipeline-action-stop") && item("pipeline-action-stop")->isEnabled());
         QTRY_VERIFY(item("pipeline-step-implement")->property("active").toBool());
         QVERIFY(!item("pipeline-tab-arbiter"));
+    }
+
+    /**
+     * Запрос до открытия окна, вопрос по событию и решение в другом окне
+     * проходят через реальную подписку, очередь и клики по кнопкам Qt.
+     */
+    void chatNotifications() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.keepEvents = true;
+
+        const auto version = QByteArray(64, 'b');
+        const QByteArray command = R"({
+            "pid": "p1",
+            "version": "VERSION",
+            "chatKey": "release",
+            "chatTitle": "Подготовка релиза",
+            "tool": "Bash",
+            "input": {
+                "command": "go test ./...",
+                "cwd": "/work/app",
+                "description": "Проверить сборку перед выпуском"
+            }
+        })";
+        const QByteArray question = R"({
+            "pid": "p2",
+            "version": "VERSION",
+            "chatKey": "release",
+            "chatTitle": "Сборка приложения",
+            "structured": true,
+            "actions": ["accept", "cancel"],
+            "source": "Codex",
+            "questions": [{
+                "key": "build",
+                "question": "Какую сборку подготовить?",
+                "required": true,
+                "inputType": "choice-or-text",
+                "options": [
+                    {"value":"debug", "label":"Отладочную"},
+                    {"value":"release", "label":"Для выпуска"}
+                ]
+            }]
+        })";
+
+        const QByteArray survey = R"({
+            "pid": "p3",
+            "version": "VERSION",
+            "chatKey": "release",
+            "chatTitle": "Подготовка релиза",
+            "structured": true,
+            "actions": ["accept", "cancel"],
+            "source": "Codex",
+            "questions": [{
+                "key": "platform",
+                "question": "Для какой системы собрать приложение?",
+                "required": true,
+                "inputType": "choice-or-text",
+                "options": [{"label":"Linux"}, {"label":"Windows"}]
+            }, {
+                "key": "tests",
+                "question": "Что проверить перед выпуском?",
+                "required": true,
+                "inputType": "multi-choice",
+                "options": [
+                    {"value":"install", "label":"Установку"},
+                    {"value":"update", "label":"Обновление"}
+                ]
+            }, {
+                "key": "name",
+                "question": "Как назвать сборку?",
+                "required": true,
+                "inputType": "text"
+            }]
+        })";
+
+        QByteArrayList pending{command};
+        QList<QJsonObject> decisions;
+        fixture.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
+            if (path == "/api/chat/waiting") {
+                return R"({"waiting":[)" + pending.join(',').replace("VERSION", version) + "]}";
+            }
+            if (path.startsWith("/api/chat/permission/") && request.startsWith("POST ")) {
+                const auto payload = request.mid(request.indexOf("\r\n\r\n") + 4);
+
+                decisions.append(QJsonDocument::fromJson(payload).object());
+                pending.removeAll(path.endsWith("p3") ? survey : path.endsWith("p2") ? question : command);
+
+                return R"({"ok":true})";
+            }
+
+            return {};
+        };
+        fixture.listen();
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, fixture.port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(fixture.events && !itemBounds("toast-p1").isEmpty());
+        // Очередь запросов доступна и без серверного фильтра работающих чатов.
+        QTRY_VERIFY(!itemBounds("chatRing-0").isEmpty());
+        QCOMPARE(item("toast-p1")->property("message").toString(),
+            "go test ./...\n/work/app\nПроверить сборку перед выпуском");
+        QTRY_COMPARE(item("notificationCount")->property("text").toString(), "1");
+        pending.append(question);
+        fixture.events->write("event: chat-question\ndata: {}\n\n");
+        QTRY_VERIFY(!itemBounds("toast-p2").isEmpty());
+        snapshot("chat-requests", "toast-p1");
+
+        click("toast-p1");
+        QTRY_VERIFY(itemBounds("toast-p1").isEmpty());
+        QCOMPARE(item("notificationCount")->property("text").toString(), "2");
+        QVERIFY(decisions.isEmpty());
+        click("notifications");
+        QTRY_VERIFY(!itemBounds("notice-allow-p1").isEmpty());
+        snapshot("chat-alerts", "notificationsPanel");
+        click("notice-allow-p1");
+        QTRY_COMPARE(decisions.size(), 1);
+        QCOMPARE(decisions.first().value("allow"), QJsonValue(true));
+        QCOMPARE(decisions.first().value("expectedVersion").toString().toLatin1(), version);
+        QTRY_VERIFY(itemBounds("notice-p1").isEmpty());
+        QVERIFY(!itemBounds("chatRing-0").isEmpty());
+
+        click("notice-inspect-p2");
+        QTRY_VERIFY(item("requestSubmit") && !item("requestSubmit")->isEnabled());
+        click("requestOption-0-1");
+        snapshot("chat-question", "notificationsPanel");
+        click("requestSubmit");
+        QTRY_COMPARE(decisions.size(), 2);
+        QCOMPARE(decisions.last().value("action").toString(), "accept");
+
+        const auto answer = decisions.last().value("answers").toArray().first().toObject();
+
+        QCOMPARE(answer.value("key").toString(), "build");
+        QCOMPARE(answer.value("value").toString(), "release");
+        QTRY_VERIFY(!itemBounds("notificationsStatus").isEmpty());
+        click("notificationsClose");
+        QTRY_VERIFY(itemBounds("chatRing-0").isEmpty());
+
+        window->resize(390, 650);
+        pending.append(command);
+        fixture.events->write("event: chat-permission\ndata: {}\n\n");
+        QTRY_VERIFY(!itemBounds("toast-deny-p1").isEmpty());
+        snapshot("chat-request-phone");
+        click("toast-inspect-p1");
+        QTRY_VERIFY(!itemBounds("requestBody").isEmpty());
+        QCOMPARE(item("requestBody")->property("text").toString(), "go test ./...");
+        click("requestChat");
+        QTRY_COMPARE(window->property("chatId").toString(), "release");
+        QTRY_VERIFY(!itemBounds("inline-deny-p1").isEmpty());
+        QCOMPARE(item("inline-requestBody")->property("text").toString(), "go test ./...");
+        snapshot("chat-permission-inline-phone", "chatRequestPanel");
+        QCOMPARE(decisions.size(), 2);
+        pending.clear();
+        fixture.events->write("event: chat-permission-done\ndata: {}\n\n");
+        QTRY_VERIFY(itemBounds("notificationCount").isEmpty());
+        QTRY_VERIFY(itemBounds("chatRequestPanel").isEmpty());
+        pending.append(command);
+        fixture.events->write("event: chat-permission\ndata: {}\n\n");
+        QTRY_VERIFY(!itemBounds("inline-deny-p1").isEmpty());
+        QVERIFY(itemBounds("toast-p1").isEmpty());
+        click("inline-deny-p1");
+        QTRY_COMPARE(decisions.size(), 3);
+        QCOMPARE(decisions.last().value("allow"), QJsonValue(false));
+        QTRY_VERIFY(itemBounds("chatRequestPanel").isEmpty());
+
+        // Скрытый тост оставляет вопрос в чате. Выбор из анкеты не затрагивает
+        // отдельный черновик обычного сообщения в том же разговоре.
+        click("back");
+        QTRY_VERIFY(!itemBounds("card-0").isEmpty());
+        pending.append(question);
+        fixture.events->write("event: chat-question\ndata: {}\n\n");
+        QTRY_VERIFY(!itemBounds("toast-p2").isEmpty());
+        click("toast-p2");
+        QTRY_VERIFY(itemBounds("toast-p2").isEmpty());
+        click("card-0");
+        QTRY_VERIFY(!itemBounds("inline-requestOption-0-1").isEmpty());
+        QTRY_VERIFY(itemBounds("chatRequestPanel").contains(itemBounds("inline-requestSubmit")));
+        QVERIFY(itemBounds("requestScroll").bottom() <= itemBounds("inline-requestSubmit").top());
+        snapshot("chat-question-inline-phone", "chatRequestPanel");
+        window->resize(1100, 780);
+        QTRY_VERIFY(!itemBounds("input").isEmpty());
+        item("input")->setProperty("text", "Черновик");
+        click("inline-requestOption-0-1");
+        snapshot("chat-question-inline", "chatRequestPanel");
+        QCOMPARE(decisions.size(), 3);
+        click("inline-requestSubmit");
+        QTRY_COMPARE(decisions.size(), 4);
+        QCOMPARE(decisions.last().value("answers").toArray().first().toObject(), answer);
+        QCOMPARE(decisions.last().value("expectedVersion").toString().toLatin1(), version);
+        QTRY_VERIFY(itemBounds("chatRequestPanel").isEmpty());
+        QCOMPARE(item("input")->property("text").toString(), "Черновик");
+
+        // Два запроса в одном чате и три вопроса в первой анкете. Отметки
+        // считаем по вопросам, собственный текст заменяет выбранный вариант.
+        window->resize(1280, 1100);
+        pending.append(survey);
+        pending.append(command);
+        fixture.events->write("event: chat-question\ndata: {}\n\n");
+        QTRY_VERIFY(!itemBounds("inline-requestOption-1-1").isEmpty());
+        QCOMPARE(item("requestPosition")->property("text").toString(), "Запрос 1 из 2");
+        click("inline-requestOption-0-0");
+        click("inline-requestOption-1-0");
+        click("inline-requestOption-1-1");
+        QCOMPARE(item("inline-requestProgress")->property("text").toString(), "Заполнено 2 из 3");
+        QVERIFY(!item("inline-requestSubmit")->isEnabled());
+        snapshot("chat-survey", "chatRequestPanel");
+        click("inline-requestOther-0");
+        QTRY_VERIFY(item("inline-requestText-0")->hasActiveFocus());
+        for (const char key : QByteArray("macOS")) {
+            QTest::keyClick(window, key);
+        }
+        window->resize(390, 650);
+        QTRY_VERIFY(itemBounds("chatRequestPanel").width() < 390);
+        QTRY_VERIFY(itemBounds("requestScroll").contains(itemBounds("inline-requestText-0")));
+        snapshot("chat-survey-other", "chatRequestPanel");
+
+        // После прокрутки к последнему полю кнопка остаётся в том же месте,
+        // а исходное сообщение и ответы на остальные вопросы не меняются.
+        const auto submit = itemBounds("inline-requestSubmit");
+        auto *scroll = item("requestScroll");
+        const auto end = scroll->property("contentHeight").toReal() - scroll->height();
+
+        QVERIFY(end > 0);
+        QVERIFY(scroll->setProperty("contentY", end));
+        QTRY_VERIFY(itemBounds("requestScroll").contains(itemBounds("inline-requestText-2")));
+        item("inline-requestText-2")->setProperty("text", "Тестовая сборка");
+        QTRY_COMPARE(item("inline-requestProgress")->property("text").toString(), "Заполнено 3 из 3");
+        QCOMPARE(itemBounds("inline-requestSubmit"), submit);
+        snapshot("chat-survey-end", "chatRequestPanel");
+        click("inline-requestSubmit");
+        QTRY_COMPARE(decisions.size(), 5);
+
+        const auto results = decisions.last().value("answers").toArray();
+        const auto checks = QJsonArray{"install", "update"};
+
+        QCOMPARE(results.size(), 3);
+        QCOMPARE(results[0].toObject().value("value").toString(), "macOS");
+        QCOMPARE(results[1].toObject().value("value").toArray(), checks);
+        QCOMPARE(results[2].toObject().value("value").toString(), "Тестовая сборка");
+        QTRY_VERIFY(!itemBounds("inline-deny-p1").isEmpty());
+        QCOMPARE(item("input")->property("text").toString(), "Черновик");
     }
 
     /**
@@ -1916,6 +2913,7 @@ private slots:
     /**
      * Сервер до появления сводки отдаёт таймер только в снимке доски.
      * Шапка должна работать до первого открытия доски и после выгрузки страницы.
+     * Внутри доски проверяем совместный показ таймера и состояния конвейера.
      */
     void boardTimersWithoutSummary() {
         if (!ConnectionFixture::isolated()) {
@@ -1928,11 +2926,31 @@ private slots:
         fixture.respond("/api/trackers", R"({"drivers":[{"id":"atlas","name":"Atlas","generation":0,
             "capabilities":{"timer":true}}],"enabledIds":["atlas"],"activeIds":["atlas"]})");
         const auto started = QByteArray::number(QDateTime::currentSecsSinceEpoch() - 120);
-        QByteArray dashboard = R"({"trackerId":"atlas","generation":0,
-            "source":"atlas@aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "capabilities":{"timer":true},"tasks":[{"id":"77","title":"Проверить сборку",
-            "timerRunning":true,"timerStartedAt":START}]})";
-        fixture.respond("/api/tracker/atlas/dashboard", dashboard.replace("START", started));
+        const auto owner = "atlas@" + QByteArray(64, 'a');
+        QByteArray context = R"({"generation":0,"source":"OWNER","capabilities":{"timer":true}})";
+        QByteArray task = R"({"id":"77","title":"Проверить сборку","group":"Мобильное приложение",
+            "statusKind":"running","statusText":"В работе","timerRunning":true,"timerStartedAt":START})";
+        QByteArray dashboard = R"({"trackerId":"atlas","generation":0,"source":"OWNER",
+            "capabilities":{"timer":true},"tasks":[FIRST,
+            {"id":"78","title":"Добавить поиск по артикулу","group":"Витрина",
+             "statusKind":"my_review","statusText":"На проверке"},
+            {"id":"79","title":"Обновить сроки доставки в корзине","group":"Витрина",
+             "statusKind":"todo","statusText":"К выполнению"},
+            {"id":"80","title":"Исправить выгрузку отчёта","group":"Аналитика",
+             "statusKind":"running","statusText":"В работе"}]})";
+        QByteArray attempts = R"({"sourcesVersion":1,"tasks":[
+            {"task":77,"source":"OWNER","daemonAlive":true,
+             "stages":["TESTS"],"stageMap":{"TESTS":{"status":"run"}}},
+            {"task":78,"source":"OWNER","stages":["GATE_ACCEPT"],
+             "stageMap":{"GATE_ACCEPT":{"status":"wait"}}},
+            {"task":79,"daemonAlive":true},
+            {"task":80,"source":"OWNER","stall":{"stage":"BUILD"}}]})";
+
+        fixture.respond("/api/tasks", attempts.replace("OWNER", owner));
+        fixture.respond("/api/tracker/atlas/context", context.replace("OWNER", owner));
+        fixture.respond("/api/tracker/atlas/task/77", task.replace("START", started));
+        fixture.respond("/api/tracker/atlas/dashboard",
+            dashboard.replace("FIRST", task).replace("OWNER", owner));
         fixture.respond("/api/tracker/atlas/task-seen", "{}");
         fixture.respond("/api/tracker/atlas/task-favorites", "{}");
         fixture.respond("/api/tracker/atlas/task-shelf", "{}");
@@ -1959,7 +2977,37 @@ private slots:
         QTRY_VERIFY(item("section-row-0"));
         QTRY_VERIFY(toggle->isEnabled());
         QCOMPARE(strip->property("reference").toString(), "#77");
+        QTRY_VERIFY(item("board-run-atlas-77") && item("board-run-atlas-77")->isVisible());
+        QTRY_VERIFY(item("board-elapsed-atlas-77") && item("board-elapsed-atlas-77")->isVisible());
+        QTRY_VERIFY(item("board-run-atlas-78") && item("board-run-atlas-80"));
+        QVERIFY(item("board-run-atlas-77")->property("text").toString().contains("Проверки"));
+        QVERIFY(item("board-run-atlas-78")->property("text").toString().contains("Ждёт вас"));
+        QVERIFY(!item("board-run-atlas-79"));
+        QVERIFY(item("board-run-atlas-80")->property("text").toString().contains("Остановлен"));
         snapshot("timer-legacy-board", "mainBar");
+
+        click("section-row-0");
+        QTRY_VERIFY(item("board-timer") && item("board-timer")->isEnabled());
+        QTRY_VERIFY(item("board-field-pipeline") && item("board-field-pipeline")->isVisible());
+        QCOMPARE(item("board-field-pipeline")->property("text").toString(), "В работе · Проверки");
+        snapshot("board-activity-detail");
+        click("board-detail-close");
+        window->resize(390, 740);
+        QTRY_VERIFY(item("section-row-0") && item("section-row-0")->property("compact").toBool());
+        QVERIFY(item("board-elapsed-atlas-77"));
+        QVERIFY(!item("board-elapsed-atlas-77")->property("truncated").toBool());
+        snapshot("board-activity-phone");
+
+        window->resize(1200, 760);
+        click("board-kanban");
+        QTRY_VERIFY(item("board-card-atlas-77"));
+
+        auto *card = item("board-card-atlas-77");
+
+        QTRY_VERIFY(findItem(card, "board-elapsed-atlas-77"));
+        QVERIFY(findItem(card, "board-elapsed-atlas-77")->isVisible());
+        QVERIFY(findItem(card, "board-run-atlas-77") && findItem(card, "board-run-atlas-77")->isVisible());
+        snapshot("board-activity-kanban");
 
         click("rail-projects");
         QTRY_VERIFY(item("projects-page") && !item("boardPage"));
@@ -2597,12 +3645,34 @@ private slots:
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(window->property("ready").toBool());
         click("rail-ssh");
+        QTRY_VERIFY(item("dock-search"));
+        item("dock-search")->setProperty("text", "api.atlas.test");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
         click("ssh-profile-api");
-        click("ssh-connect");
         auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
         QVERIFY(screen);
         QTRY_COMPARE(screen->phase(), "online");
+        QTRY_VERIFY(screen->findNext("deploy@api"));
+        QVERIFY(!item("ssh-connect"));
+        click("ssh-back");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 7);
+        QVERIFY(item("dock-search")->property("text").toString().isEmpty());
+        click("ssh-new-session-api");
+        click("ssh-connect");
+        QTRY_COMPARE(screen->phase(), "online");
         QTRY_VERIFY(item("ssh-title")->property("text").toString().contains("#2"));
+        const auto second = item("ssh-title")->property("text");
+        click("ssh-back");
+        click("ssh-profile-api");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+        QTRY_VERIFY(item("ssh-all-servers")->isVisible());
+        snapshot("ssh-multiple", "toolPanel");
+        click("ssh-all-servers");
+        click("ssh-profile-api");
+        QTRY_VERIFY(findItemByProperty(window->contentItem(), "ssh-session-", "title", second));
+        click(findItemByProperty(window->contentItem(), "ssh-session-", "title", second)->objectName());
+        QTRY_COMPARE(screen->phase(), "online");
+        QCOMPARE(item("ssh-title")->property("text"), second);
         click("dock-detach");
         auto *main = window;
         QTRY_VERIFY(screen->window() != main);
@@ -2739,6 +3809,7 @@ private slots:
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
         loadClient(engine, 0, "ru", false, true);
+        QCOMPARE(engine.rootObjects().size(), 1);
         window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         window->resize(1440, 900);
@@ -2746,9 +3817,26 @@ private slots:
         QTRY_VERIFY(!itemBounds("searchChats").isEmpty());
 
         const auto chats = itemBounds("searchChats");
+        const auto reload = itemBounds("refreshList");
+        const auto create = itemBounds("newChat");
+
+        QVERIFY(!reload.isEmpty() && !create.isEmpty());
+        QVERIFY(itemBounds("chatProjectTitle").isEmpty());
+        QVERIFY(qAbs(chats.center().y() - itemBounds("rail-board").center().y()) <= 1);
+        QVERIFY(qAbs(chats.center().y() - itemBounds("allProjects").center().y()) <= 1);
+        QVERIFY(qAbs(chats.center().y() - reload.center().y()) <= 1);
+        QVERIFY(qAbs(chats.center().y() - create.center().y()) <= 1);
+        QVERIFY(chats.right() <= reload.left() && reload.right() <= create.left());
+        QVERIFY(chats.bottom() <= itemBounds("active").top());
+
+        QCOMPARE(itemBounds("projectRailLine").topRight(), itemBounds("chatSearchLine").topLeft());
+        QTRY_COMPARE(itemBounds("railAvatar-atlas").center().y(), itemBounds("active").center().y());
+        QTRY_COMPARE(itemBounds("chatTile-0").left(), chats.left());
+        snapshot("search-header", "sidebar");
 
         click("rail-sandboxes");
-        QTRY_COMPARE(itemBounds("section-search").top(), chats.top());
+        QTRY_COMPARE(itemBounds("section-search").height(), chats.height());
+        QVERIFY(itemBounds("section-search").top() > chats.top());
         QTRY_VERIFY(!itemBounds("section-close").isEmpty());
 
         const auto search = itemBounds("section-search");
@@ -2784,7 +3872,7 @@ private slots:
 
         click("rail-chats");
 
-        for (const auto &name : {"shelf", "db", "docker", "ssh", "terminal", "performance-audit",
+        for (const auto &name : {"shelf", "db", "docker", "ssh", "performance-audit",
                                 "s2-emulator", "studio3d", "browser"}) {
             click(QString("rail-") + name);
             QTRY_COMPARE(item("toolPanel")->property("page").toString(), name);
@@ -2860,16 +3948,15 @@ private slots:
         click("section-row-0");
         QTRY_VERIFY(item("pipeline-detail") && item("pipeline-detail")->isVisible());
         QVERIFY(!window->property("dialogOpen").toBool());
-        click("pipeline-chat");
-        QTRY_VERIFY(window->property("dialogOpen").toBool());
-        QCOMPARE(item("formTask")->property("value").toString(), "12");
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
         click("rail-projects");
         QTRY_VERIFY(item("project-copy-mobile"));
         snapshot("projects");
         click("project-chats-0");
         QTRY_COMPARE(item("sidebar")->property("project").toString(), "atlas");
+        QTRY_VERIFY(!itemBounds("chatProjectTitle").isEmpty());
+        QVERIFY(itemBounds("searchChats").bottom() <= itemBounds("chatProjectTitle").top());
+        QVERIFY(itemBounds("chatProjectTitle").bottom() <= itemBounds("active").top());
+        snapshot("search-project", "sidebar");
         QTRY_VERIFY(item("conversation")->isVisible());
         click("rail-tools");
         QTRY_VERIFY(item("entry-telegram"));
@@ -3053,6 +4140,54 @@ private slots:
         click("db-confirm");
         QTRY_VERIFY(item("dock-list"));
         QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+    }
+
+    /**
+     * Поиск по адресу видит сессии даже без адреса в их собственном снимке.
+     * Проверяем возврат через профиль, отдельный вход и выбор из двух сессий.
+     */
+    void databaseSessions() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-db");
+        QTRY_VERIFY(item("db-entry-1"));
+        item("dock-search")->setProperty("text", "localhost");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        click("db-entry-0");
+        click("db-submit");
+        QTRY_VERIFY(item("db-table-0"));
+        click("db-active");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+        click("db-entry-1");
+        QTRY_VERIFY(item("db-table-0"));
+        QVERIFY(!item("db-submit"));
+        click("db-active");
+        click("db-new-session-events");
+        click("db-submit");
+        QTRY_VERIFY(item("db-table-0"));
+        click("db-active");
+        click("db-entry-2");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 2);
+        QTRY_VERIFY(item("db-all-profiles")->isVisible());
+        snapshot("db-multiple", "toolPanel");
+        click("db-all-profiles");
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 3);
+        click("db-entry-2");
+        click("db-entry-0");
+        QTRY_VERIFY(item("db-table-0"));
+        click("db-disconnect");
+        click("db-confirm");
+        QTRY_VERIFY(item("db-entry-1"));
+        click("db-entry-1");
+        QTRY_VERIFY(item("db-table-0"));
+        click("db-disconnect");
+        click("db-confirm");
+        QTRY_VERIFY(item("dock-list"));
+        QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
     }
 
     /**
@@ -3639,14 +4774,17 @@ private slots:
         window->resize(900, 700);
         QTRY_VERIFY(item("section-agents")->isVisible());
         click("section-agents");
-        QTRY_COMPARE(itemBounds("settingsAgentChoice").right(), itemBounds("applySettings").right());
+        QTRY_COMPARE(itemBounds("settingsAgentOverview").right(), itemBounds("applySettings").right());
+        QVERIFY(!item("settingsAgentChoice"));
+        settingsTab(1);
 
-        const auto position = itemBounds("settingsAgentChoice");
+        const auto position = itemBounds("settingsAgentPicker");
+        QVERIFY(!position.isEmpty());
         const auto navigation = settingsNavigation();
 
         settingsTab(2);
         QTRY_VERIFY(item("pref-showAllModels") && item("pref-showAllModels")->isVisible());
-        QTRY_COMPARE(itemBounds("settingsAgentChoice"), position);
+        QTRY_COMPARE(itemBounds("settingsAgentPicker"), position);
         QCOMPARE(settingsNavigation(), navigation);
     }
 
@@ -3767,8 +4905,13 @@ private slots:
         QTRY_VERIFY(window->property("ready").toBool());
         QTRY_VERIFY(item("rail-shelf"));
         const auto original = window->color();
-        QTRY_COMPARE(item("thread")->width(), 780);
-        QCOMPARE(item("composer")->width(), item("thread")->width());
+        // Область прокрутки занимает всю ширину переписки, а колонка реплик
+        // остаётся 780 px по центру и совпадает с полем ввода.
+        QTRY_COMPARE(item("thread")->width(), item("conversation")->width());
+        QTRY_COMPARE(item("conversation")->property("measure").toInt(), 780);
+        QCOMPARE(item("composer")->width(), 780);
+        QCOMPARE(item("message-0")->width(), item("composer")->width());
+        QCOMPARE(itemBounds("message-0").center().x(), itemBounds("composer").center().x());
         click("settings");
         click("theme-3");
         QTRY_COMPARE(window->color(), QColor(Qt::black));
@@ -3797,7 +4940,9 @@ private slots:
         QTRY_COMPARE(window->color(), original);
         QTRY_COMPARE(window->property("zoom").toDouble(), 1.0);
         QTRY_VERIFY(item("rail-board") && item("rail-shelf"));
-        QTRY_COMPARE(item("thread")->width(), 780);
+        QTRY_COMPARE(item("conversation")->property("measure").toInt(), 780);
+        QCOMPARE(item("composer")->width(), 780);
+        QCOMPARE(item("thread")->width(), item("conversation")->width());
         click("settings");
         click("theme-3");
         click("tint-2");
@@ -3878,6 +5023,366 @@ private slots:
         QCOMPARE(window->property("chatId").toString(), initialChat);
         QTest::keyClick(window, Qt::Key_Back);
         QTRY_VERIFY(item("sidebar")->isVisible());
+    }
+
+    /**
+     * Текстовая область лежит внутри ScrollView: прокрутка и вьюпорт принадлежат
+     * контейнеру, а не самому полю, поэтому ищем его по типу предка.
+     */
+    QQuickItem *scrollOf(QQuickItem *field) {
+        auto *node = field ? field->parentItem() : nullptr;
+
+        while (node && !node->inherits("QQuickScrollView")) {
+            node = node->parentItem();
+        }
+        return node;
+    }
+
+    /**
+     * Прокрутку внутри ScrollView ведёт его Flickable. Находим его по свойству
+     * contentY среди прямых детей контейнера, не полагаясь на внутренние имена.
+     */
+    QQuickItem *viewportOf(QQuickItem *area) {
+        if (!area) {
+            return nullptr;
+        }
+
+        for (auto *child : area->childItems()) {
+            if (child->property("contentY").isValid()) {
+                return child;
+            }
+        }
+        return nullptr;
+    }
+
+    /**
+     * Высота поля следует содержимому через раскладку, которая применяется
+     * при следующем polish. Геометрия готова, когда высота совпала с собственной
+     * предпочтительной, а текстовая область получила ровно запрошенные строки.
+     */
+    bool composerSettled() {
+        auto *composer = item("composer");
+        auto *area = scrollOf(item("input"));
+
+        if (!composer || !area || !qFuzzyCompare(composer->height(), composer->implicitHeight())) {
+            return false;
+        }
+
+        return composer->property("expanded").toBool()
+            || qFuzzyCompare(area->height(), composer->property("textHeight").toReal());
+    }
+
+    /**
+     * Три запуска с одним профилем проверяют оба положения кнопки.
+     * В узком окне кнопка скрыта, поэтому высота временно становится автоматической.
+     */
+    void composerReopen() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        for (int step = 0; step < 3; ++step) {
+            QQmlApplicationEngine engine;
+            loadClient(engine, 0, "ru", true, true);
+            window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+            QVERIFY(window && QTest::qWaitForWindowExposed(window));
+            window->resize(1440, 900);
+            QTRY_VERIFY(window->property("ready").toBool());
+            QTRY_VERIFY(item("expandInput") && item("expandInput")->isVisible());
+
+            auto *composer = item("composer");
+            QCOMPARE(composer->property("expanded").toBool(), step == 1);
+            if (step == 1) {
+                window->resize(390, 844);
+                QTRY_VERIFY(composer->property("small").toBool());
+                QVERIFY(!composer->property("expanded").toBool());
+                window->resize(1440, 900);
+                QTRY_VERIFY(item("expandInput")->isVisible());
+                QVERIFY(composer->property("expanded").toBool());
+            }
+
+            if (step < 2) {
+                click("expandInput");
+                QTRY_COMPARE(composer->property("expanded").toBool(), step == 0);
+            }
+            QVERIFY(window->close());
+        }
+    }
+
+    /**
+     * Поле ввода растёт по числу строк от одной до трёх, дальше текст прокручивается.
+     * Проверяем геометрию на пяти размерах окна и при масштабе 150 % с крупным шрифтом,
+     * прокрутку за курсором, разворачивание, смену разговора, вложения и неподвижность
+     * панели кнопок и читаемой ленты.
+     */
+    void composerAutoHeight() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("expandInput") && item("expandInput")->isVisible());
+
+        const auto settle = [this] {
+            const bool ok = QTest::qWaitFor([this] {
+                return composerSettled();
+            }, 3000);
+            if (!ok) {
+                auto *c = item("composer");
+                auto *a = scrollOf(item("input"));
+                qInfo("не разложено: поле %f implicit %f область %f текст %f expanded %d",
+                    c ? c->height() : -1.0, c ? c->property("implicitHeight").toReal() : -1.0,
+                    a ? a->height() : -1.0,
+                    c ? c->property("textHeight").toReal() : -1.0,
+                    c ? int(c->property("expanded").toBool()) : -1);
+            }
+            return ok;
+        };
+        const auto height = [this] {
+            return item("composer")->height();
+        };
+        const auto lines = [this] {
+            return item("input")->property("lineCount").toInt();
+        };
+        // Число строк ждём явно: так отсечяем устаревшую геометрию до раскладки.
+        const auto type = [this, &lines, &settle](const QString &value, int expected) {
+            item("input")->setProperty("text", value);
+            QTRY_COMPARE(lines(), expected);
+            QVERIFY(settle());
+        };
+        const auto sendBottom = [this] {
+            return itemBounds("send").bottom();
+        };
+
+        QString ten;
+        QString hundred;
+
+        for (int i = 1; i <= 100; ++i) {
+            const auto row = QStringLiteral("Строка %1").arg(i);
+            if (i <= 10) {
+                ten += row + (i < 10 ? "\n" : "");
+            }
+            hundred += row + (i < 100 ? "\n" : "");
+        }
+
+        // 1–5. Пустое поле равно одной строке, две и три растут, четыре и сто — нет.
+        type("", 1);
+        const qreal empty = height();
+        const qreal bottom = sendBottom();
+        snapshot("composer-empty");
+        type("Одна строка текста", 1);
+        const qreal one = height();
+        QCOMPARE(one, empty);
+        QVERIFY(item("input")->height() <= scrollOf(item("input"))->height() + 0.5);
+        snapshot("composer-one");
+        type("Первая строка\nВторая строка", 2);
+        const qreal two = height();
+        QVERIFY(two > one);
+        snapshot("composer-two");
+        type("Первая строка\nВторая строка\nТретья строка", 3);
+        const qreal three = height();
+        QVERIFY(three > two);
+        QVERIFY(qAbs((three - two) - (two - one)) < 1);
+        QVERIFY(item("input")->height() <= scrollOf(item("input"))->height() + 0.5);
+        snapshot("composer-three");
+        type("Первая строка\nВторая строка\nТретья строка\nЧетвёртая строка", 4);
+        QCOMPARE(height(), three);
+        type(hundred, 100);
+        QCOMPARE(height(), three);
+        QCOMPARE(sendBottom(), bottom);
+        type(ten, 10);
+        QCOMPARE(height(), three);
+        const qreal tenHeight = height();
+        qInfo("1440x900: одна %lld, две %lld, три %lld, десять %lld",
+            qRound64(one), qRound64(two), qRound64(three), qRound64(tenHeight));
+        snapshot("composer-ten");
+
+        // 6. При переполнении текст прокручивается за курсором, после очистки — к началу.
+        auto *area = scrollOf(item("input"));
+        auto *view = viewportOf(area);
+        QVERIFY(area && view);
+        QVERIFY(item("input")->height() > area->height());
+        type(hundred, 100);
+        QCOMPARE(view->property("contentY").toReal(), 0.);
+        item("input")->setProperty("cursorPosition", item("input")->property("length"));
+        QTRY_VERIFY(view->property("contentY").toReal() > 0);
+        // Колесо и стрелки прокручивают текст внутри поля.
+        type("", 1);
+        type(hundred, 100);
+        QCOMPARE(view->property("contentY").toReal(), 0.);
+        const auto fieldPoint = area->mapToScene(QPointF(area->width() / 2,
+            area->height() / 2)).toPoint();
+        QTest::wheelEvent(window, QPointF(fieldPoint), QPoint(0, -120), QPoint(), Qt::NoModifier);
+        QTRY_VERIFY(view->property("contentY").toReal() > 0);
+        type("", 1);
+        type(hundred, 100);
+        activate(window);
+        item("input")->forceActiveFocus();
+        QTRY_VERIFY(item("input")->hasActiveFocus());
+        item("input")->setProperty("cursorPosition", item("input")->property("length"));
+        QTRY_VERIFY(view->property("contentY").toReal() > 0);
+        const qreal endY = view->property("contentY").toReal();
+        for (int i = 0; i < 6; ++i) {
+            QTest::keyClick(window, Qt::Key_Up);
+        }
+        QTRY_VERIFY(view->property("contentY").toReal() < endY);
+        const qreal upY = view->property("contentY").toReal();
+        for (int i = 0; i < 6; ++i) {
+            QTest::keyClick(window, Qt::Key_Down);
+        }
+        QTRY_VERIFY(view->property("contentY").toReal() > upY);
+        // 7. Удаление текста сразу возвращает исходную высоту.
+        type("", 1);
+        QCOMPARE(height(), empty);
+        QTRY_COMPARE(view->property("contentY").toReal(), 0.);
+        snapshot("composer-cleared");
+
+        // 8–9. Длинная строка без ручных переносов переносится по ширине окна.
+        QStringList words;
+        for (int i = 0; i < 25; ++i) {
+            words << "слово";
+        }
+        const auto plain = words.join(' ');
+        type(plain, 2);
+        QCOMPARE(height(), two);
+        // В узком окне поле компактнее (меньше отступы), поэтому три строки
+        // сравниваем с высотой, измеренной в этом же режиме.
+        window->resize(900, 650);
+        QTRY_VERIFY(lines() >= 3);
+        QVERIFY(settle());
+        const qreal narrowFull = height();
+        type("Первая строка\nВторая строка\nТретья строка", 3);
+        QCOMPARE(height(), narrowFull);
+        window->resize(1440, 900);
+        type(plain, 2);
+        QCOMPARE(height(), two);
+
+        // 10. Развёрнутое поле отдаёт тексту лишнюю высоту, сворачивание возвращает строки.
+        click("expandInput");
+        QTRY_VERIFY(item("composer")->property("expanded").toBool());
+        QVERIFY(settle());
+        QVERIFY(height() > three);
+        QVERIFY(area->height() > item("composer")->property("textHeight").toReal());
+        QCOMPARE(sendBottom(), bottom);
+        snapshot("composer-expanded");
+        click("expandInput");
+        QTRY_VERIFY(!item("composer")->property("expanded").toBool());
+        QVERIFY(settle());
+        QCOMPARE(height(), two);
+
+        // 11. Черновик другого разговора восстанавливает свою высоту.
+        type("Первая строка\nВторая строка\nТретья строка", 3);
+        const auto firstChat = window->property("chatId");
+        click("card-1");
+        QTRY_VERIFY(window->property("chatId") != firstChat);
+        QTRY_COMPARE(lines(), 1);
+        QVERIFY(settle());
+        QCOMPARE(height(), empty);
+        click("card-0");
+        QTRY_COMPARE(window->property("chatId"), firstChat);
+        QTRY_COMPARE(lines(), 3);
+        QVERIFY(settle());
+        QCOMPARE(height(), three);
+
+        // 12. Вложение добавляет свою строку, не отнимая три строки текста.
+        QTemporaryDir folder;
+        QVERIFY(folder.isValid());
+        const auto document = folder.filePath("notes.txt");
+        const auto attached = [this] {
+            return item("composer")->property("draft").toMap().value("files").toList().size();
+        };
+        QFile note(document);
+        QVERIFY(note.open(QIODevice::WriteOnly));
+        note.write("draft");
+        note.close();
+        auto *desk = item("composer")->property("desk").value<QObject *>();
+        QVERIFY(desk);
+        auto *drafts = desk->property("drafts").value<QObject *>();
+        QVERIFY(drafts);
+        const auto chatId = desk->property("chatId").toString();
+        QVERIFY(QMetaObject::invokeMethod(drafts, "attach", Q_ARG(QVariant, chatId),
+            Q_ARG(QVariant, QVariantList{QUrl::fromLocalFile(document).toString()})));
+        QTRY_COMPARE(attached(), 1);
+        QTRY_VERIFY(height() > three);
+        QVERIFY(settle());
+        QCOMPARE(area->height(), item("composer")->property("textHeight").toReal());
+        QCOMPARE(lines(), 3);
+        snapshot("composer-attachment");
+        QVERIFY(QMetaObject::invokeMethod(drafts, "detach", Q_ARG(QVariant, chatId), Q_ARG(QVariant, 0)));
+        QTRY_COMPARE(attached(), 0);
+        QTRY_COMPARE(height(), three);
+        QVERIFY(settle());
+        QCOMPARE(height(), three);
+
+        // 14. Читаемая лента не прыгает в конец, пока поле меняет высоту; в конце — держит конец.
+        auto *thread = item("thread");
+        QVERIFY(thread && thread->property("count").toInt() > 0);
+        type("", 1);
+        thread->setProperty("follow", false);
+        thread->setProperty("contentY", thread->property("originY"));
+        QTest::qWait(60);
+        const qreal reading = thread->property("contentY").toReal();
+        type(ten, 10);
+        QCOMPARE(height(), three);
+        QCOMPARE(thread->property("contentY").toReal(), reading);
+        thread->setProperty("follow", true);
+        type("", 1);
+        QTRY_VERIFY(thread->property("atYEnd").toBool());
+        type(ten, 10);
+        QTRY_VERIFY(thread->property("atYEnd").toBool());
+
+        // 13. На каждом размере окна лестница высот та же, панель кнопок внутри окна.
+        const QList<QSize> sizes = {QSize(1440, 900), QSize(900, 650), QSize(630, 600),
+            QSize(390, 844), QSize(320, 568)};
+        for (const auto &size : sizes) {
+            window->resize(size);
+            QTRY_COMPARE(window->width(), size.width());
+            type("", 1);
+            const qreal base = height();
+            QVERIFY(sendBottom() <= size.height());
+            type("Первая строка\nВторая строка", 2);
+            QVERIFY(height() > base);
+            type("Первая строка\nВторая строка\nТретья строка", 3);
+            const qreal full = height();
+            QVERIFY(full > base);
+            type("Первая строка\nВторая строка\nТретья строка\nЧетвёртая строка", 4);
+            QCOMPARE(height(), full);
+            type(hundred, 100);
+            QCOMPARE(height(), full);
+            QVERIFY(sendBottom() <= size.height());
+            if (size.width() == 390) {
+                type("Первая строка\nВторая строка\nТретья строка", 3);
+                snapshot("composer-phone");
+            }
+            qInfo("%dx%d: одна %lld, три %lld", size.width(), size.height(),
+                qRound64(base), qRound64(full));
+        }
+
+        // Масштаб 150 % и крупный шрифт переписки: строки выше, правило то же.
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences",
+            QStringLiteral(R"({"theme":1,"scale":150,"density":2,"size":18})"));
+        prefs.sync();
+        QQmlApplicationEngine scaled;
+        loadClient(scaled, 0, "en", true, true);
+        window = qobject_cast<QQuickWindow *>(scaled.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1560, 1020);
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_COMPARE(item("input")->property("font").value<QFont>().pixelSize(), 18);
+        type("", 1);
+        const qreal scaledOne = height();
+        type("Первая строка\nВторая строка", 2);
+        const qreal scaledTwo = height();
+        QVERIFY(scaledTwo > scaledOne);
+        QVERIFY((scaledTwo - scaledOne) > (two - one));
+        type("Первая строка\nВторая строка\nТретья строка", 3);
+        const qreal scaledThree = height();
+        QVERIFY(scaledThree > scaledTwo);
+        type("Первая строка\nВторая строка\nТретья строка\nЧетвёртая строка", 4);
+        QCOMPARE(height(), scaledThree);
+        qInfo("150%%, шрифт 18: одна %lld, три %lld", qRound64(scaledOne), qRound64(scaledThree));
+        snapshot("composer-scaled");
     }
 
     /**
@@ -4145,16 +5650,7 @@ private slots:
         QCOMPARE(selected("model"), "GPT-5.3");
 
         window->resize(1360, 860);
-        click("newChat");
-        item("chatTitle")->setProperty("text", "Тест");
-        click("model");
-        click("modelGroup-provider:Qwen");
-        click("pickModel-Qwen/Qwen Max");
-        QTRY_VERIFY(item("model")->property("text").toString().contains("Qwen Max"));
-        QCOMPARE(item("chatTitle")->property("text").toString(), "Тест");
-        QCOMPARE(selected("model"), "GPT-5.3");
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!opened());
+        QTest::qWait(80);
 
         click("tuning");
         click("speed-fast");
@@ -4217,9 +5713,50 @@ private slots:
         QTRY_COMPARE(list->property("count").toInt(), 8);
         QTRY_COMPARE(thread->property("count").toInt(), 5);
         snapshot("desktop");
-        click("unread");
-        QTRY_COMPARE(list->property("count").toInt(), 2);
-        click("unread");
+        // Непрочитанные строки — жирный заголовок, как в chatRows. Число берём из
+        // текущего демо-состояния: автопрочтение открытого чата в предыдущих
+        // сценариях снимает отметки, а хранилище демо живёт до конца процесса.
+        // Базовый вес заголовка задаёт тема, поэтому сравниваем строки между собой:
+        // непрочитанный заголовок тяжелее самого лёгкого в текущем списке.
+        const auto titleWeights = [&]() {
+            QList<int> weights;
+            for (int i = 0; i < list->property("count").toInt(); ++i) {
+                auto *title = item("chatTitle-" + QString::number(i));
+                if (title) {
+                    weights << title->property("font").value<QFont>().weight();
+                }
+            }
+            return weights;
+        };
+        const auto lightestTitle = [&]() {
+            const QList<int> weights = titleWeights();
+            return *std::min_element(weights.cbegin(), weights.cend());
+        };
+        const auto heaviestTitle = [&]() {
+            const QList<int> weights = titleWeights();
+            return *std::max_element(weights.cbegin(), weights.cend());
+        };
+        const int lightest = lightestTitle();
+        const int heavy = heaviestTitle();
+        const auto unreadTitles = [&]() {
+            const QList<int> weights = titleWeights();
+            return int(std::count_if(weights.cbegin(), weights.cend(), [&](int weight) {
+                return weight == heavy;
+            }));
+        };
+        const int unread = unreadTitles();
+        QVERIFY2(unread > 0 && unread < 8 && lightest != heavy,
+            qPrintable(QStringLiteral("непрочитанных: %1").arg(unread)));
+        click("notifications");
+        QTRY_VERIFY(!itemBounds("notificationsStatus").isEmpty());
+        click("notificationsClose");
+        click("filter");
+        choose("chatStatusFilter", Qt::Key_Down);
+        QTRY_COMPARE(list->property("count").toInt(), unread);
+        // Старые делегаты исчезают не сразу после сменки модели: ждём новые.
+        QTRY_COMPARE(unreadTitles(), unread);
+        choose("chatStatusFilter", Qt::Key_Up);
+        click("filter");
         QTRY_COMPARE(list->property("count").toInt(), 8);
         window->resize(1920, 1080);
         snapshot("wide");
@@ -4256,12 +5793,24 @@ private slots:
         QTRY_COMPARE(thread->property("count").toInt(), 5);
         QTRY_COMPARE(window->property("selected").toMap().value("model").toString(), "Sonnet 4.6");
         QTRY_VERIFY(item("chatProvider-0") && item("chatProvider-0")->property("provider") == "Claude");
-        click("context");
-        snapshot("context");
-        click("saveOptions");
+        QTRY_VERIFY(!itemBounds("context").isEmpty());
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, itemBounds("context").center().toPoint());
+        QTRY_VERIFY(!itemBounds("contextDetails").isEmpty());
+        snapshot("context", "contextDetails");
+        click("contextClose");
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
         item("input")->setProperty("text", "Проверка черновика");
-        click("card-1");
+        // Порядок демо-списка зависит от чатов, созданных более ранними
+        // сценариями (новый чат без формы): строку «Индекс для каталога» ищем по заголовку.
+        int indexed = -1;
+        for (int i = 0; i < list->property("count").toInt(); ++i) {
+            auto *title = item("chatTitle-" + QString::number(i));
+            if (title && title->property("text").toString() == "Индекс для каталога") {
+                indexed = i;
+            }
+        }
+        QVERIFY2(indexed >= 0, "демо-чат «Индекс для каталога» не найден в списке");
+        click("card-" + QString::number(indexed));
         QTRY_COMPARE(thread->property("count").toInt(), 2);
         QCOMPARE(item("input")->property("text").toString(), "");
         click("card-0");
@@ -4280,12 +5829,21 @@ private slots:
         QTRY_COMPARE(list->property("count").toInt(), 8);
         QVERIFY(QMetaObject::invokeMethod(list, "forceLayout"));
         QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtEnd"));
+        // Вторая страница демо-каталога добавляет остаток списка: его размер зависит
+        // от чатов, созданных более ранними сценариями, поэтому ждём роста, а не числа.
+        const int firstPage = list->property("count").toInt();
         click("more");
-        QTRY_COMPARE(list->property("count").toInt(), 9);
+        QTRY_VERIFY(list->property("count").toInt() > firstPage);
         QVERIFY(QMetaObject::invokeMethod(list, "positionViewAtBeginning"));
         thread->setProperty("contentY", thread->property("originY"));
         QTest::qWait(50);
-        click("older");
+        // Ранние строки читаются колесом вверх у начала ленты, без кнопки.
+        QVERIFY(!item("older"));
+        const auto center = itemBounds("thread").center();
+        for (int step = 0; step < 6; ++step) {
+            QTest::wheelEvent(window, center, QPoint(0, 120), QPoint(), Qt::NoModifier);
+            QTest::qWait(20);
+        }
         QTRY_COMPARE(thread->property("count").toInt(), 8);
 
         window->resize(390, 844);
@@ -4295,6 +5853,15 @@ private slots:
         QTRY_VERIFY(item("sidebar")->isVisible());
         QCOMPARE(thread->property("count").toInt(), 0);
         snapshot("phone-list");
+        auto *phoneSearch = item("searchChats");
+        QVERIFY(phoneSearch);
+        const auto initialText = phoneSearch->property("text").toString();
+        phoneSearch->setProperty("text", QString(120, QChar('X')));
+        QTRY_VERIFY(item("refreshList")->isEnabled());
+        QVERIFY(itemBounds("searchChats").right() <= itemBounds("refreshList").left());
+        snapshot("search-390-ru", "sidebar");
+        phoneSearch->setProperty("text", initialText);
+        QTRY_COMPARE(list->property("count").toInt(), 8);
         click("card-0");
         QTRY_COMPARE(thread->property("count").toInt(), 5);
         snapshot("phone-chat");
@@ -4318,6 +5885,9 @@ private slots:
         filter->setProperty("text", "план");
         filter->setProperty("text", "планшете");
         QTRY_COMPARE(list->property("count").toInt(), 1);
+        QTRY_VERIFY(item("chatTitle-0"));
+        QTRY_VERIFY(item("chatTitle-0")->property("marked").toString().contains("<b>планшете</b>"));
+        snapshot("search-list", "sidebar");
         click("card-0");
         QTRY_COMPARE(thread->property("count").toInt(), 2);
 
@@ -4335,17 +5905,24 @@ private slots:
         snapshot("compact-en");
         click("back");
         QCOMPARE(filter->property("text").toString(), "планшете");
+        QTRY_VERIFY(!itemBounds("searchChats").isEmpty());
+        const auto savedQuery = filter->property("text").toString();
+        filter->setProperty("text", QString(120, QChar('W')));
+        QTRY_VERIFY(item("refreshList")->isEnabled());
+        QVERIFY(itemBounds("searchChats").right() <= itemBounds("refreshList").left());
+        snapshot("search-320-en", "sidebar");
+        filter->setProperty("text", savedQuery);
+        QTRY_COMPARE(list->property("count").toInt(), 1);
 
         window->resize(1360, 860);
         QTest::qWait(80);
+        const auto opened = window->property("chatId");
         click("newChat");
-        snapshot("create");
-        item("chatTitle")->setProperty("text", "Test");
-        click("saveOptions");
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
-        QTRY_COMPARE(list->property("count").toInt(), 8);
+        QTRY_VERIFY(window->property("chatId") != opened);
         QTRY_VERIFY(window->property("ready").toBool());
-        QCOMPARE(thread->property("count").toInt(), 0);
+        QTRY_COMPARE(list->property("count").toInt(), 8);
+        QTRY_COMPARE(thread->property("count").toInt(), 0);
         auto *input = item("input");
         input->setProperty("text", "Hello");
         click("send");
@@ -4390,7 +5967,11 @@ private slots:
         click("send");
         QTRY_COMPARE(thread->property("count").toInt(), 3);
         click("rail-terminal");
+        click("machine-commands");
+        QTRY_VERIFY(item("dock-list"));
         QTRY_COMPARE(item("dock-list")->property("count").toInt(), 1);
+        click("machine-commands");
+        QTRY_VERIFY(item("machine-screen")->isVisible());
         click("rail-browser");
         QTRY_VERIFY(item("browserPanel") && item("browserLinks"));
         QTRY_COMPARE(item("browserLinks")->property("count").toInt(), 1);
@@ -4400,6 +5981,483 @@ private slots:
         snapshot("browser-dock");
         click("dock-close");
         QTRY_COMPARE(thread->property("count").toInt(), 3);
+    }
+
+    /**
+     * Новый чат создаётся одним нажатием, без формы. Выбранный слева проект
+     * задаёт папку, без него повторяется проект последнего созданного чата.
+     * Фильтр списка сбрасывается, созданный чат открывается пустым. Из конвейера
+     * чат создаётся с задачей запуска. Без единой доступной модели чат не создаётся,
+     * показывается причина.
+     */
+    void newChatProject() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto project = [this] {
+            return window->property("selected").toMap().value("workdir").toMap()
+                .value("projectId").toString();
+        };
+        const auto create = [this] {
+            const auto before = window->property("chatId");
+            click("newChat");
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+            QTRY_VERIFY(window->property("chatId") != before);
+            QTRY_VERIFY(window->property("ready").toBool());
+            QTRY_COMPARE(item("thread")->property("count").toInt(), 0);
+        };
+
+        click("railAvatar-atlas");
+        QTRY_VERIFY(item("railAvatar-atlas")->property("selected").toBool());
+        snapshot("new-chat-project");
+        create();
+        QCOMPARE(project(), "atlas");
+        QTRY_VERIFY(!item("railAvatar-atlas")->property("selected").toBool());
+        snapshot("new-chat-created");
+
+        create();
+        QCOMPARE(project(), "atlas");
+
+        click("railAvatar-north");
+        QTRY_VERIFY(item("railAvatar-north")->property("selected").toBool());
+        create();
+        QCOMPARE(project(), "north");
+
+        create();
+        QCOMPARE(project(), "north");
+
+        click("rail-pipeline");
+        QTRY_VERIFY(item("section-list")->property("count").toInt() > 0);
+        click("section-row-0");
+        QTRY_VERIFY(item("pipeline-detail") && item("pipeline-detail")->isVisible());
+        const auto before = window->property("chatId");
+        click("pipeline-chat");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(window->property("chatId") != before);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QCOMPARE(window->property("selected").toMap().value("taskId").toString(), "12");
+
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto initial = catalog->property("models");
+        QVERIFY(catalog->setProperty("models", QVariantList{}));
+        const auto kept = window->property("chatId");
+        click("newChat");
+        QTRY_VERIFY(!window->property("failure").toString().isEmpty());
+        QTest::qWait(100);
+        QCOMPARE(window->property("chatId"), kept);
+        QVERIFY(catalog->setProperty("models", initial));
+    }
+
+    /**
+     * Модель нового чата подбирается без формы: предпочитаемая из профиля,
+     * иначе первая доступная. Если у модели нет режима «Только чтение», берётся
+     * первый её режим: сервер принимает ход только с допустимой парой.
+     */
+    void newChatModel() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QStringLiteral(R"({"preferred":"Claude/Sonnet 4.6"})"));
+        prefs.sync();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto initial = catalog->property("models").value<QJSValue>().toVariant().toList();
+        QVERIFY(!initial.isEmpty());
+        auto base = initial.first().toMap();
+        base["efforts"] = QStringList{};
+        base["chatSpeedModes"] = QStringList{"standard"};
+        const auto add = [&](QVariantList &models, const char *provider, const char *id,
+                             const QVariantList &modes) {
+            auto entry = base;
+            entry["provider"] = provider;
+            entry["id"] = id;
+            entry["name"] = id;
+            entry["modes"] = modes;
+            models.append(entry);
+        };
+        const QVariantMap read{{"id", "read"}};
+        const QVariantMap autoMode{{"id", "auto"}};
+        QVariantList both;
+        // Демо сверяет пару с собственным каталогом, поэтому берём его модели.
+        add(both, "Codex", "GPT-5.3", {autoMode});
+        add(both, "Claude", "Sonnet 4.6", {read, autoMode});
+        QVariantList onlyAuto;
+        add(onlyAuto, "Codex", "GPT-5.3", {autoMode});
+        const auto model = [this](const char *field) {
+            return window->property("selected").toMap().value(field).toString();
+        };
+        const auto create = [this] {
+            const auto before = window->property("chatId");
+            click("newChat");
+            QTRY_VERIFY(!window->property("dialogOpen").toBool());
+            QTRY_VERIFY(window->property("chatId") != before);
+            QTRY_VERIFY(window->property("ready").toBool());
+            QVERIFY(window->property("failure").toString().isEmpty());
+        };
+
+        QVERIFY(catalog->setProperty("models", both));
+        create();
+        QCOMPARE(model("model"), "Sonnet 4.6");
+        QCOMPARE(model("mode"), "read");
+
+        QVERIFY(catalog->setProperty("models", onlyAuto));
+        create();
+        QCOMPARE(model("model"), "GPT-5.3");
+        QCOMPARE(model("mode"), "auto");
+
+        QVERIFY(catalog->setProperty("models", initial));
+        prefs.remove("client/preferences");
+        prefs.sync();
+    }
+
+    /**
+     * Выбор рабочей области из шапки: два клика для простой смены, одно
+     * подтверждение для задачи и ворктри, ноль записей при просмотре и отмене.
+     * Проверяем ширину, компактную строку, длинные подписи и доступность.
+     */
+    void workspacePicker() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("card-0");
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto workdir = [this] {
+            return window->property("selected").toMap().value("workdir").toMap();
+        };
+        const auto revision = [this] {
+            return window->property("selected").toMap().value("revision").toLongLong();
+        };
+        const auto picker = [this] { return item("workspace-content"); };
+        const auto pickerVisible = [this, &picker] {
+            return picker() && picker()->isVisible();
+        };
+        QTRY_VERIFY(item("chat-project") && item("chat-project")->isVisible());
+        QVERIFY(item("chat-worktree") && item("chat-worktree")->isVisible());
+        QVERIFY(item("chat-task") && item("chat-task")->isVisible());
+        QTRY_COMPARE(item("chat-project")->property("text").toString(), "Atlas");
+
+        // Два клика от шапки: проект и другой проект сразу меняют разговор.
+        click("chat-project");
+        QTRY_VERIFY(pickerVisible());
+        QCOMPARE(picker()->property("pickerMode").toString(), "project");
+        QTRY_VERIFY(item("workspace-project-atlas")
+            && item("workspace-project-atlas")->property("rowCurrent").toBool());
+        QVERIFY(item("workspace-noProject") && item("workspace-noProject")->isVisible());
+        QVERIFY(item("workspace-noProject")->property("rowSubtitle").toString().contains("Домашняя папка"));
+        snapshot("workspace-project");
+        click("workspace-project-north");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_COMPARE(workdir().value("projectId").toString(), "north");
+        QVERIFY(workdir().value("worktreePath").toString().isEmpty());
+
+        // Привязка задачи: список, выбор строки, одно подтверждение и запись.
+        const auto beforeTask = revision();
+        click("chat-task");
+        QTRY_VERIFY(pickerVisible());
+        QCOMPARE(picker()->property("pickerMode").toString(), "task");
+        QTRY_VERIFY(item("workspace-task-12"));
+        QVERIFY(!item("workspace-unlink") || !item("workspace-unlink")->isVisible());
+        snapshot("workspace-task");
+        click("workspace-task-12");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QVERIFY(item("workspace-confirm")->property("text").toString().contains("Привязать #12"));
+        QVERIFY(picker()->property("pickerNoteText").toString().contains("приоритет"));
+        snapshot("workspace-task-confirm");
+        click("workspace-confirm");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_COMPARE(window->property("selected").toMap().value("taskId").toString(), "12");
+        QVERIFY(revision() > beforeTask);
+        QTRY_COMPARE(item("chat-task")->property("text").toString(), "#12");
+        QVERIFY(item("chat-worktree")->property("text").toString().contains("После отвязки"));
+
+        // При активной задаче сохранённый проект меняется только явным
+        // действием «после отвязки», а задача остаётся привязанной.
+        click("chat-project");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-task-priority") && item("workspace-task-priority")->isVisible());
+        QTRY_VERIFY(item("workspace-project-atlas"));
+        click("workspace-project-atlas");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QCOMPARE(item("workspace-confirm")->property("text").toString(), "Сохранить после отвязки");
+        QVERIFY(picker()->property("pickerNoteText").toString().contains("приоритет"));
+        click("workspace-confirm");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_COMPARE(workdir().value("projectId").toString(), "atlas");
+        QCOMPARE(window->property("selected").toMap().value("taskId").toString(), "12");
+
+        // Создание ворктри при активной задаче недоступно.
+        click("chat-worktree");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-create"));
+        QVERIFY(!item("workspace-create")->isEnabled());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!pickerVisible());
+
+        // Снятие задачи возвращает сохранённую папку и не трогает её данные.
+        click("chat-task");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-unlink") && item("workspace-unlink")->isVisible());
+        click("workspace-unlink");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QCOMPARE(item("workspace-confirm")->property("text").toString(), "Отвязать");
+        QVERIFY(picker()->property("pickerNoteText").toString().contains("После отвязки"));
+        QVERIFY(picker()->property("pickerNoteText").toString().contains("Atlas"));
+        click("workspace-confirm");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_VERIFY(window->property("selected").toMap().value("taskId").toString().isEmpty());
+        QCOMPARE(workdir().value("projectId").toString(), "atlas");
+        QVERIFY(!item("chat-worktree")->property("text").toString().contains("После отвязки"));
+
+        // Просмотр папок другого проекта не отправляет команду, а возврат к
+        // проектам сохраняет набранный поиск.
+        click("chat-project");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-search") && item("workspace-search")->isVisible());
+        item("workspace-search")->setProperty("text", "North");
+        QTRY_VERIFY(item("workspace-project-north"));
+        QTRY_VERIFY(!item("workspace-project-atlas"));
+        const auto beforeView = revision();
+        snapshot("workspace-project-filter");
+        click("workspace-project-folder-north");
+        QTRY_COMPARE(picker()->property("pickerMode").toString(), "folder");
+        QTRY_VERIFY(item("workspace-project-title")
+            && item("workspace-project-title")->property("text").toString() == "North");
+        QTRY_VERIFY(item("workspace-repo-catalog"));
+        QVERIFY(item("workspace-back-projects")->isVisible());
+        QCOMPARE(revision(), beforeView);
+        snapshot("workspace-folder-other");
+        click("workspace-back-projects");
+        QTRY_COMPARE(picker()->property("pickerMode").toString(), "project");
+        QCOMPARE(item("workspace-search")->property("text").toString(), "North");
+        QCOMPARE(revision(), beforeView);
+        item("workspace-search")->setProperty("text", "");
+        QTRY_VERIFY(item("workspace-project-atlas"));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!pickerVisible());
+
+        // Простая смена проекта и возврат применяются сразу двумя кликами шапки.
+        click("chat-project");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-project-north"));
+        click("workspace-project-north");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_COMPARE(workdir().value("projectId").toString(), "north");
+        click("chat-project");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-project-atlas"));
+        click("workspace-project-atlas");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_COMPARE(workdir().value("projectId").toString(), "atlas");
+
+        // Создаём ворктри через штатный диалог и подтверждаем переход один раз.
+        click("chat-worktree");
+        QTRY_VERIFY(pickerVisible());
+        QCOMPARE(picker()->property("pickerMode").toString(), "folder");
+        QTRY_VERIFY(item("workspace-repo-mobile") && item("workspace-create"));
+        QVERIFY(item("workspace-create-repo-mobile") && item("workspace-create-repo-api"));
+        click("workspace-create");
+        QTRY_VERIFY(item("worktree-name") && item("worktree-name")->isVisible());
+        item("worktree-name")->setProperty("text", "test/chat-tree");
+        click("worktree-submit");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QVERIFY(item("workspace-confirm")->property("text").toString().contains("test/chat-tree"));
+        QVERIFY(pickerVisible());
+        snapshot("workspace-created");
+        click("workspace-confirm");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_VERIFY(!workdir().value("worktreePath").toString().isEmpty());
+        QCOMPARE(workdir().value("projectId").toString(), "atlas");
+        QTRY_VERIFY(item("chat-worktree")->property("text").toString().contains("test/chat-tree"));
+
+        // Выход из ворктри в репозиторий: подтверждение предупреждает о возврате
+        // всех репозиториев проекта и применяется только третьим кликом.
+        const auto beforeExit = revision();
+        click("chat-worktree");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-repo-mobile"));
+        click("workspace-repo-mobile");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QVERIFY(item("workspace-confirm")->property("text").toString().contains("mobile"));
+        QVERIFY(picker()->property("pickerNoteText").toString().contains("репозитории проекта"));
+        click("workspace-confirm");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_VERIFY(workdir().value("worktreePath").toString().isEmpty());
+        QVERIFY(revision() > beforeExit);
+        QVERIFY(item("chat-task") && item("chat-task")->isVisible());
+
+        // Повторный вход в ворктри: ветка в списке отмечается один раз, а выбор
+        // текущей строки лишь закрывает окно без записи.
+        click("chat-worktree");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-tree-mobile-/demo/atlas/mobile-test-chat-tree"));
+        const auto treeRow = item("workspace-tree-mobile-/demo/atlas/mobile-test-chat-tree");
+        QVERIFY(!treeRow->property("rowCurrent").toBool());
+        click("workspace-tree-mobile-/demo/atlas/mobile-test-chat-tree");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        snapshot("workspace-tree-confirm");
+        click("workspace-confirm");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_COMPARE(workdir().value("worktreePath").toString(),
+            "/demo/atlas/mobile-test-chat-tree");
+        const auto currentRevision = revision();
+        click("chat-worktree");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-tree-mobile-/demo/atlas/mobile-test-chat-tree"));
+        QVERIFY(item("workspace-tree-mobile-/demo/atlas/mobile-test-chat-tree")
+            ->property("rowCurrent").toBool());
+        click("workspace-tree-mobile-/demo/atlas/mobile-test-chat-tree");
+        QTRY_VERIFY(!pickerVisible());
+        QCOMPARE(revision(), currentRevision);
+
+        // Отмена по Escape и клику вне меню не меняет выбранную копию.
+        click("chat-worktree");
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY(item("workspace-repo-api"));
+        click("workspace-repo-api");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!pickerVisible());
+        QCOMPARE(revision(), currentRevision);
+        QCOMPARE(workdir().value("worktreePath").toString(), "/demo/atlas/mobile-test-chat-tree");
+        click("chat-worktree");
+        QTRY_VERIFY(pickerVisible());
+        click("workspace-repo-api");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
+            QPoint(window->width() - 24, window->height() - 24));
+        QTRY_VERIFY(!pickerVisible());
+        QCOMPARE(revision(), currentRevision);
+
+        // Узкие и низкие окна: шапка сохраняет точку входа, всплывающее окно
+        // остаётся в доступной области, а список прокручивается отдельно.
+        window->resize(900, 700);
+        QTRY_COMPARE(window->width(), 900);
+        QTest::qWait(80);
+        QTRY_VERIFY(item("chat-root-compact") && item("chat-root-compact")->isVisible());
+        QVERIFY(!item("chat-project")->isVisible());
+        click("chat-root-compact");
+        QTRY_VERIFY(pickerVisible());
+        QCOMPARE(picker()->property("pickerMode").toString(), "folder");
+        snapshot("workspace-900x700");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!pickerVisible());
+
+        window->resize(390, 844);
+        QTRY_COMPARE(window->width(), 390);
+        QTRY_VERIFY(item("chat-root-compact") && item("chat-root-compact")->isVisible());
+        click("chat-root-compact");
+        QTRY_VERIFY(pickerVisible());
+        QCOMPARE(picker()->property("pickerMode").toString(), "folder");
+        snapshot("workspace-390x844");
+        window->resize(320, 640);
+        QTRY_COMPARE(window->width(), 320);
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(picker()->mapRectToScene(
+            QRectF(QPointF(), picker()->size())).left() >= 0, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(picker()->mapRectToScene(
+            QRectF(QPointF(), picker()->size())).right() <= window->width(), 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(picker()->mapRectToScene(
+            QRectF(QPointF(), picker()->size())).top() >= 0, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(picker()->mapRectToScene(
+            QRectF(QPointF(), picker()->size())).bottom() <= window->height(), 2000);
+        snapshot("workspace-320x640");
+        window->resize(900, 340);
+        QTRY_COMPARE(window->height(), 340);
+        QTRY_VERIFY(pickerVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(picker()->mapRectToScene(
+            QRectF(QPointF(), picker()->size())).top() >= 0, 2000);
+        QTRY_VERIFY_WITH_TIMEOUT(picker()->mapRectToScene(
+            QRectF(QPointF(), picker()->size())).bottom() <= window->height(), 2000);
+        snapshot("workspace-900x340");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!pickerVisible());
+
+        // Длинное имя проекта не дублирует ключ в соседней кнопке и обрезается.
+        window->resize(1440, 900);
+        QTRY_COMPARE(window->width(), 1440);
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto initial = catalog->property("projects");
+        auto projects = initial.value<QJSValue>().toVariant().toList();
+        auto longProject = projects.first().toMap();
+        longProject["title"] = "Очень длинное название проекта для проверки шапки и списка";
+        projects[0] = longProject;
+        QVERIFY(catalog->setProperty("projects", projects));
+        QTRY_COMPARE(item("chat-project")->property("text").toString(),
+            "Очень длинное название проекта для проверки шапки и списка");
+        click("chat-project");
+        QTRY_VERIFY(pickerVisible());
+        snapshot("workspace-long-name");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!pickerVisible());
+        QVERIFY(catalog->setProperty("projects", initial));
+
+        // Копия другого проекта выбирается одним переходом: просмотр папок
+        // North не пишет, создание и переход по копии дают одну запись.
+        click("chat-project");
+        QTRY_VERIFY(pickerVisible());
+        click("workspace-project-folder-north");
+        QTRY_COMPARE(picker()->property("pickerMode").toString(), "folder");
+        QCOMPARE(picker()->property("pickerViewProject").toString(), "north");
+        QTRY_VERIFY(item("workspace-create") && item("workspace-create")->isEnabled());
+        click("workspace-create");
+        QTRY_VERIFY(item("worktree-name") && item("worktree-name")->isVisible());
+        item("worktree-name")->setProperty("text", "other/tree");
+        click("worktree-submit");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QVERIFY(item("workspace-confirm")->property("text").toString().contains("other/tree"));
+        const auto beforeCross = revision();
+        click("workspace-confirm");
+        QTRY_VERIFY(!pickerVisible());
+        QTRY_COMPARE(workdir().value("projectId").toString(), "north");
+        QTRY_VERIFY(workdir().value("worktreePath").toString().endsWith("/catalog-other-tree"));
+        QCOMPARE(revision(), beforeCross + 1);
+
+        // Английская светлая тема и масштаб 150 %: подписи и доступность
+        // подтверждения остаются целыми, окно не выходит за границы экрана.
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences",
+            QStringLiteral(R"({"theme":1,"scale":150,"language":"en"})"));
+        prefs.sync();
+        QQmlApplicationEngine scaled;
+        loadClient(scaled, 0, "en", true, true);
+        window = qobject_cast<QQuickWindow *>(scaled.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1920, 1200);
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.5);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("card-0");
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("chat-task"));
+        click("chat-task");
+        QTRY_VERIFY(item("workspace-content") && item("workspace-content")->isVisible());
+        QTRY_VERIFY(item("workspace-task-12"));
+        click("workspace-task-12");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QVERIFY(item("workspace-confirm")->property("text").toString().contains("Link #12"));
+        const auto framed = item("workspace-content")->mapRectToScene(
+            QRectF(QPointF(), item("workspace-content")->size()));
+        QVERIFY(framed.left() >= 0 && framed.right() <= window->width());
+        QVERIFY(framed.top() >= 0 && framed.bottom() <= window->height());
+        snapshot("workspace-en-light-150");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!item("workspace-content") || !item("workspace-content")->isVisible());
+        prefs.remove("client/preferences");
+        prefs.sync();
     }
 
     /**

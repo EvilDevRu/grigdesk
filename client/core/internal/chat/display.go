@@ -38,20 +38,24 @@ func changedFiles(steps []Step) string {
 // HistoryRow отделяет модель ленты от записи хранилища. Даже новые поля
 // ответа сервера не станут доступны в QML без явного выбора здесь.
 type HistoryRow struct {
-	Role         string   `json:"role"`
-	Text         string   `json:"text"`
-	SentAt       int64    `json:"sentAt"`
-	StartedAt    int64    `json:"startedAt"`
-	RunID        string   `json:"runId"`
-	BlockID      string   `json:"blockId"`
-	Intermediate bool     `json:"intermediate"`
-	Stopped      bool     `json:"stopped"`
-	Provider     string   `json:"provider"`
-	Model        string   `json:"modelName"`
-	ActualModel  string   `json:"actualModel"`
-	Changed      string   `json:"changed"`
-	Files        []string `json:"files"`
-	Actions      []Action `json:"actions"`
+	Interrupted  bool         `json:"interrupted"`
+	Role         string       `json:"role"`
+	Text         string       `json:"text"`
+	SentAt       int64        `json:"sentAt"`
+	StartedAt    int64        `json:"startedAt"`
+	RunID        string       `json:"runId"`
+	BlockID      string       `json:"blockId"`
+	MessageID    string       `json:"messageId,omitempty"`
+	InTurn       bool         `json:"inTurn,omitempty"`
+	Intermediate bool         `json:"intermediate"`
+	Stopped      bool         `json:"stopped"`
+	Provider     string       `json:"provider"`
+	Model        string       `json:"modelName"`
+	ActualModel  string       `json:"actualModel"`
+	Changed      string       `json:"changed"`
+	Files        []string     `json:"files"`
+	Actions      []Action     `json:"actions"`
+	Results      []ResultLink `json:"results"`
 
 	MediaFiles map[int]string `json:"mediaFiles,omitempty"`
 }
@@ -81,6 +85,11 @@ func (m Message) Public() HistoryRow {
 		}
 	}
 	if m.Role != "assistant" && m.Role != "error" {
+		if m.Kind == "in-turn" && m.RunID != "" {
+			row.RunID = m.RunID
+			row.MessageID = m.MessageID
+			row.InTurn = true
+		}
 		return row
 	}
 
@@ -88,6 +97,7 @@ func (m Message) Public() HistoryRow {
 	row.BlockID = m.BlockID
 	row.StartedAt = m.StartedAt
 	row.Stopped = m.Stopped
+	row.Interrupted = m.InterruptedBy == "server_shutdown"
 	row.Model = m.Model
 	row.ActualModel = m.ActualModel
 	if m.ModelRef != nil {
@@ -97,9 +107,10 @@ func (m Message) Public() HistoryRow {
 		}
 	}
 	row.fillStart(m.Steps)
-	row.Actions = actions(m.Steps)
+	row.Actions = actions(m.Steps, false)
 	if m.Role == "assistant" {
 		row.Changed = changedFiles(m.Steps)
+		row.Results = extractResults(m.Text)
 		row.Intermediate = m.Kind == "assistant-block" && m.FinalID == "" && m.Steps == nil &&
 			!m.Stopped && len(m.Attachments) == 0
 	}

@@ -8,6 +8,7 @@ import "../../theme"
 Rectangle {
     id: grid
     required property var desk
+    property string searchTerm: ""
     required property var part
     readonly property int size: desk.appearance.size
     readonly property int columns: part.widths.length
@@ -19,6 +20,7 @@ Rectangle {
     readonly property int pageSize: compact ? 8 : 24
     property int shown: pageSize
     signal interacted()
+    signal resultRequested(string path)
 
     objectName: "messageTable"
     implicitHeight: viewport.implicitHeight + (more.visible ? more.implicitHeight : 0) + inset * 2
@@ -45,8 +47,21 @@ Rectangle {
         })
     }
 
+    /**
+     * Высота таблицы нужна ленте уже при создании строки.
+     * Сначала измеряем ячейки показанных рядов, затем саму колонку.
+     */
+    function prepareLayout() {
+        for (let i = 0; i < rows.count; ++i) {
+            rows.itemAt(i)?.prepareLayout()
+        }
+
+        dataRows.forceLayout()
+    }
+
     Flickable {
         id: viewport
+        objectName: "messageTableViewport"
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.right: parent.right
@@ -68,6 +83,7 @@ Rectangle {
             id: dataRows
             width: viewport.contentWidth
             Repeater {
+                id: rows
                 model: Math.min(grid.part.rows.length, grid.shown + 1)
                 delegate: Rectangle {
                     id: row
@@ -79,6 +95,11 @@ Rectangle {
                     color: header ? Skin.colors.panel : "transparent"
                     topLeftRadius: header ? grid.radius : 0
                     topRightRadius: topLeftRadius
+
+                    function prepareLayout() {
+                        content.forceLayout()
+                    }
+
                     Separator {
                         visible: row.index > (grid.compact ? 1 : 0)
                         width: parent.width
@@ -98,25 +119,29 @@ Rectangle {
                                 width: grid.compact ? row.width : grid.widths[index]
                                 height: Math.max(valueText.implicitHeight,
                                     grid.compact ? label.implicitHeight : 0)
-                                Caption {
+                                MessageText {
                                     id: label
+                                    desk: grid.desk
+                                    selectByMouse: false
+                                    searchTerm: grid.searchTerm
                                     width: Math.max(0, cell.labelWidth - grid.pad)
                                     x: grid.pad
                                     visible: grid.compact
                                     anchors.verticalCenter: parent.verticalCenter
-                                    textFormat: Text.RichText
+                                    textFormat: TextEdit.RichText
                                     text: visible ? grid.part.rows[0][cell.index].html : ""
                                     font.pixelSize: Skin.text.caption
                                     color: Skin.colors.muted
-                                    elide: Text.ElideNone
-                                    wrapMode: Text.Wrap
                                 }
                                 MessageText {
                                     id: valueText
+                                    objectName: "messageTableCell"
                                     x: grid.pad + cell.labelWidth
                                     width: Math.max(0, parent.width - x - grid.pad)
                                     anchors.verticalCenter: parent.verticalCenter
                                     desk: grid.desk
+                                    selectByMouse: false
+                                    searchTerm: grid.searchTerm
                                     textFormat: TextEdit.RichText
                                     text: cell.value.html
                                     font.pixelSize: row.header ? grid.size - 1 : grid.size
@@ -125,6 +150,7 @@ Rectangle {
                                     horizontalAlignment: grid.compact ? TextEdit.AlignLeft
                                         : (row.header ? grid.part.rows[1]?.[cell.index]?.alignment : 0)
                                             || cell.value.alignment || TextEdit.AlignLeft
+                                    onResultRequested: path => grid.resultRequested(path)
                                 }
                             }
                         }

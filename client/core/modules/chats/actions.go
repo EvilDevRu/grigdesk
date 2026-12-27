@@ -24,7 +24,7 @@ func randomID() string {
 
 // Транспорт получает маршрут только из обработчиков Go. Заголовок сессии формируется
 // внутри request, а серверные диагностические объекты не возвращаются наружу.
-func write(ctx context.Context, port int, method, path string, body object, out any) string {
+func write(ctx context.Context, port int, method, path string, body any, out any) string {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return "invalid"
@@ -87,7 +87,14 @@ func action(ctx context.Context, port int, q Query) Page {
 
 	var result struct{ Head chat.Head }
 	path := "/api/chat/store/chat/" + q.ChatID
-	if err := write(ctx, port, "PATCH", path, object{"patch": patch}, &result); err != "" {
+	body := object{"patch": patch}
+	// Прочтение относится к показанной ревизии. Ответ, записанный между показом
+	// и записью, меняет ревизию: сервер отвечает 409, и окно сначала перечитает ленту.
+	// Ручная отметка «не прочитано» ревизией не связана.
+	if q.Kind == "unread" && !q.Value && q.Revision > 0 {
+		body["expectedRevision"] = q.Revision
+	}
+	if err := write(ctx, port, "PATCH", path, body, &result); err != "" {
 		return Page{Error: err}
 	}
 	if result.Head.ID != q.ChatID {

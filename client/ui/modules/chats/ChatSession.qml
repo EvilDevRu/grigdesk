@@ -18,26 +18,40 @@ QtObject {
     property var selected: null
     property var action: null
     property var queuedTuning: null
-    property var turn: null
-    property var awaitingAck: null
-    property string activity: ""
-    property string runningProvider: ""
+    property var turns: []
+    property var notes: []
+    property string sendingProvider: ""
+
     readonly property string chatId: selected?.id || ""
     readonly property bool ready: !!selected && !history.failure && !history.loading
-    readonly property bool busy: !!action || !!clarification.pending
-    readonly property bool running: !!turn && turn.chatId === chatId
+    readonly property var clarification: notes.find(note => note.pending?.chatId === chatId)
+    readonly property bool checkingNote: !!clarification
+    readonly property bool busy: !!action || checkingNote
+    readonly property var runningChats: Array.from(new Set(turns.map(item => item.chatId)))
+    readonly property var turn: turns.find(item => item.chatId === chatId)
+    readonly property bool running: !!turn
+    readonly property bool awaitingAck: !!turn?.pending
     readonly property var activeRun: live?.chatId === chatId && live.busy ? live : null
     readonly property bool working: running || !!activeRun
+    // Свой запрос виден сразу, в том числе до события старта. При переключении
+    // разговоров запрос и серверное состояние относятся только к исходному чату.
+    readonly property bool compacting: !!activeRun?.compact
+        || (action?.kind === "compact" && action.chatId === chatId)
+    // Индикатор показывает запуск сервера, когда его turnId известен: за своим
+    // ходом следит опрос, за чужим — состояние запуска. Без сведений о запуске
+    // остаётся новейший свой ход, а сообщение в очереди не выдаётся за работу.
+    readonly property var progress: activeRun
+        ? turns.find(item => item.chatId === chatId && item.turnId === activeRun.turnId) || activeRun
+        : turn
     readonly property bool canStop: running && !awaitingAck && !activeRun?.queued
         && (activeRun ? activeRun.turnId === turn.turnId : !inTurnReady && turn.state !== "queued")
-    readonly property bool checkingNote: clarification.pending?.chatId === chatId
     readonly property bool writable: connected && ready && !busy && !selected.archived
     readonly property bool editable: writable && !working
     readonly property bool posting: ["send", "clarify"].includes(action?.kind) && action.chatId === chatId
     readonly property bool tuning: action?.kind === "tuning" && action.chatId === chatId
     readonly property var response: tuning ? queuedTuning || action.options : selected
     readonly property bool canPost: writable && canSend && !awaitingAck && !activeRun?.compact
-        && (!turn || (running && !!activeRun))
+        && (!running || !!activeRun)
     readonly property var modelInfo: catalog.modelByKey(catalog.key(selected?.modelRef))
     // У старой беседы может быть лишь имя модели. Такое совпадение годится
     // для подписи и значка, настройки по-прежнему требуют явной пары.
@@ -53,6 +67,8 @@ QtObject {
     }
     readonly property real usage: threshold ? Math.min(1, (selected?.contextTokens || 0) / threshold) : 0
 
+    readonly property string contextPercent: threshold
+        ? (selected?.contextIsEstimate ? "≈" : "") + Math.round(usage * 100) + "%" : "—"
     readonly property bool nearLimit: usage >= 0.8
 
     signal started()
@@ -72,6 +88,7 @@ QtObject {
         selected = {
             id: row.id,
             title: row.title,
+            taskId: row.taskId || null,
             model: row.modelName || row.model || "",
             archived: inArchive
         }
@@ -103,6 +120,9 @@ QtObject {
         if (!connected || busy || (kind === "send" && !canPost)) {
             return
         }
+        if (fields?.resume && !editable) {
+            return
+        }
         if (kind === "send" && canClarify(fields.files || [])) {
             kind = "clarify"
             fields = Object.assign({}, fields, {runId: activeRun.runId})
@@ -128,7 +148,7 @@ QtObject {
         }
         delete query.editorText
         if (query.kind === "send") {
-            runningProvider = selected?.modelRef?.provider || displayModel?.provider || ""
+            sendingProvider = selected?.modelRef?.provider || displayModel?.provider || ""
         }
         writer.fetch(query)
     }
@@ -217,24 +237,15 @@ QtObject {
             return
         }
         if (job.kind === "clarify") {
-            clarification.accept(job, page)
+            const note = noteFactory.createObject(session)
+            notes = notes.concat([note])
+            note.accept(job, page)
             return
         }
         if (job.kind === "send") {
-            awaitingAck = page.state === "checking" ? job : null
-            if (!awaitingAck) {
-                drafts.acknowledge(job)
-            }
+            track(job, page)
         }
         committed(job.kind)
-        if (job.kind === "send" && page.turnId) {
-            activity = ""
-            turn = {
-                chatId: job.chatId,
-                turnId: page.turnId,
-                state: page.state
-            }
-        }
         if (job.kind === "new") {
             if (job.editorText && page.chat?.id) {
                 drafts.appendBlock(page.chat.id, job.editorText)
@@ -261,11 +272,68 @@ QtObject {
     }
 
     /**
-     * Опрос и остановка адресованы одному ходу. При остановке не ставим
-     * очередной опрос в очередь до получения ответа от сервера.
+     * Свой опрос уже читает шаги запуска из потока событий; отдельное чтение
+     * состояния нужно только для хода, который окно не отправляло.
      */
+    function tracked(turnId) {
+        return !!turnId && turns.some(item => item.chatId === chatId && item.turnId === turnId)
+    }
+
+    /**
+     * Квитанция и очередь опроса принадлежат конкретной отправке. Новейший ход
+     * чата определяет доступность ввода, предыдущие дожидаются своего завершения.
+     * Время отправки остаётся запасным началом таймера, пока сервер не сообщит старт.
+     */
+    function track(job, page) {
+        const pending = page.state === "checking" ? job : null
+        if (!pending) {
+            drafts.acknowledge(job)
+        }
+        if (!page.turnId) {
+            return
+        }
+
+        const watcher = turnFactory.createObject(session, {
+            chatId: job.chatId,
+            turnId: page.turnId,
+            state: page.state,
+            provider: sendingProvider,
+            startedAt: Date.now(),
+            pending: pending
+        })
+        turns = [watcher].concat(turns)
+    }
+
+    /**
+     * Ответ может прийти уже после смены чата. Подтверждаем только исходный
+     * черновик, а при неизвестном ходе оставляем его для ручной проверки.
+     */
+    function updateTurn(watcher, page) {
+        if (page.error) {
+            failed(page.error, false)
+        }
+        if (watcher.pending && !page.error && ["running", "queued", "done"].includes(page.state)) {
+            drafts.acknowledge(watcher.pending)
+            watcher.pending = null
+        }
+        if (page.state) {
+            watcher.state = page.state
+        }
+        if (page.turn) {
+            watcher.turn = page.turn
+        }
+        if (page.state === "done" || page.error === "unknownTurn") {
+            turns = turns.filter(item => item !== watcher)
+            if (page.state === "done" && !page.error) {
+                answered()
+            }
+            refresh(watcher.chatId)
+            watcher.destroy()
+        }
+    }
+
     function follow(kind) {
-        progress.send(kind)
+        turn?.send(kind)
     }
 
     property Connections transcript: Connections {
@@ -284,42 +352,43 @@ QtObject {
             session.complete(page)
         }
     }
-    property ChatReceipt clarification: ChatReceipt {
-        reader: session.receiptReader
-        connected: session.connected
-        onSettled: (job, error) => {
-            if (error) {
-                session.failed(error, false)
-            } else {
-                session.drafts.acknowledge(job)
-                session.committed(job.kind)
+    property Component noteFactory: Component {
+        ChatReceipt {
+            id: note
+            reader: session.receiptReader.independent(note)
+            connected: session.connected
+            onSettled: (job, error) => {
+                session.notes = session.notes.filter(item => item !== note)
+                if (error) {
+                    session.failed(error, false)
+                } else {
+                    session.drafts.acknowledge(job)
+                    session.committed(job.kind)
+                }
+                session.refresh(job.chatId)
+                note.destroy()
             }
-            session.refresh(job.chatId)
         }
     }
-    property OperationMonitor progress: OperationMonitor {
-        reader: session.monitor
-        request: session.connected && session.turn ? Object.assign({module: "chats"}, session.turn) : null
-        onReceived: page => {
-            if (page.error) {
-                session.failed(page.error, false)
-            }
-            // Не стираем текст после обрыва, пока сервер не подтвердил сам ход.
-            // Проверка сверяет и состав черновика, набранного за это время.
-            if (session.awaitingAck && !page.error && ["running", "queued", "done"].includes(page.state)) {
-                session.drafts.acknowledge(session.awaitingAck)
-                session.awaitingAck = null
-            }
-            session.activity = page.details || ""
-            if (page.state === "done" || page.error === "unknownTurn") {
-                const id = session.turn.chatId
-                if (page.state === "done" && !page.error) {
-                    session.answered()
-                }
-                session.awaitingAck = null
-                session.turn = null
-                session.refresh(id)
-            }
+    property Component turnFactory: Component {
+        OperationMonitor {
+            id: watcher
+            required property string chatId
+            required property string turnId
+            required property string state
+            required property string provider
+            required property var pending
+            // Публичный снимок шагов запуска приходит с каждым опросом.
+            property var turn: null
+            property double startedAt: 0
+
+            reader: session.monitor.independent(watcher)
+            request: session.connected ? {
+                module: "chats",
+                chatId: watcher.chatId,
+                turnId: watcher.turnId
+            } : null
+            onReceived: page => session.updateTurn(watcher, page)
         }
     }
 }

@@ -1,15 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import test from 'node:test';
 import { promisify } from 'node:util';
 
 import { ChatArtifactRuns } from '../../server/src/lib/chat/artifactRuns.ts';
+import { DocumentReader } from '../../server/src/lib/documents/reader.ts';
 import { storeChatAttachment } from '../../server/src/lib/chat/attachments.ts';
-import { chatAppFixture, controlledExecutor, saveChat, waitFor } from '../server/helpers/chat-turns.js';
+import documentsModule from '../../server/src/modules/documents/index.ts';
+import {
+  chatAppFixture, controlledExecutor, saveChat, turnBody, waitFor,
+} from '../server/helpers/chat-turns.js';
 
 const binary = process.env.GRIGDESK_QT_TEST_CHAT;
 const execute = promisify(execFile);
@@ -30,6 +36,8 @@ function deviceProfile(name) {
 /**
  * Окна входят через собственные ключи. Ключ, cookie, профили и каталог чатов
  * принадлежат только этому тесту. На порту работают настоящие маршруты чата и SSE.
+ * Возвращает доступ к текущему потоку событий проверяемого окна: сценарий
+ * runningChats обрывает его, чтобы проверить сверку после восстановления связи.
  */
 function registerWindow(app, devices, requests, scenario) {
   let started = false;
@@ -72,7 +80,7 @@ function registerWindow(app, devices, requests, scenario) {
       route,
     });
 
-    if (device.name === 'phone' && route === '/api/events') {
+    if (route === '/api/events' && (device.name === 'phone' || scenario === 'running')) {
       stream = reply.raw;
     }
     if (request.method !== 'POST' || route !== '/api/chat') {
@@ -116,20 +124,25 @@ function registerWindow(app, devices, requests, scenario) {
   app.get('/api/projects', async () => ({ projects: [] }));
   app.get('/api/tasks', async () => ({ tasks: [] }));
   app.get('/api/trackers/timers', async () => ({ timers: [], unavailable: [] }));
+
+  return {
+    get stream() {
+      return stream;
+    },
+  };
 }
 
 /**
  * Приложение выполняет один сценарий с настоящими кнопками. Отдельная папка
  * для каждого процесса исключает обмен локальными данными между устройствами.
  */
-async function openWindow(dir, port, device, scenario) {
+async function openWindow(dir, port, device, scenario, check = 'sharedConversation') {
   const home = path.join(dir, device.name);
   const keyFile = path.join(home, 'runtime', 'key');
 
   await mkdir(path.dirname(keyFile), { recursive: true, mode: 0o700 });
   await writeFile(keyFile, device.key, { mode: 0o600 });
 
-  const check = ['audio', 'video'].includes(scenario) ? 'mediaServer' : 'sharedConversation';
   const result = await execute(binary, [check], {
     env: {
       ...process.env,
@@ -305,7 +318,7 @@ async function checkChatMedia(t, scenario, bytes) {
     }],
   });
   await app.listen({ host: '127.0.0.1', port: 0 });
-  await openWindow(root, app.server.address().port, device, scenario);
+  await openWindow(root, app.server.address().port, device, scenario, 'mediaServer');
 
   const saved = await readFile(path.join(root, device.name, 'Downloads', attachment));
   const downloads = requests.filter(r => r.route.endsWith('/media') || r.route.includes('/attachment/'));
@@ -351,6 +364,346 @@ test('Qt показывает видео запуска и сохраняет в
   }
 });
 
+test('Одно окно Qt отправляет вопросы в два чата и останавливает только первый ход', {
+  timeout: 50000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+}, async t => {
+  const device = deviceProfile('computer');
+  const requests = [];
+  const control = controlledExecutor();
+  const { app, root } = await chatAppFixture(t, {
+    executor: control.executor,
+    withSsePlugin: true,
+    beforeChat: server => registerWindow(server, [device], requests, 'independent'),
+  });
+
+  await saveChat(app, 'qt-first', { workdir: { kind: 'grigdesk' } });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+
+  const client = openWindow(root, app.server.address().port, device, 'independent', 'independentChats');
+
+  try {
+    await Promise.race([client, control.waitForRuns(2, 15000)]);
+
+    const [first, second] = control.runs;
+
+    assert.equal(first.chatKey, 'qt-first');
+    assert.notEqual(second.chatKey, first.chatKey);
+    await waitFor(() => first.options.signal.aborted, { what: 'остановка первого хода' });
+    assert.equal(second.options.signal.aborted, false);
+    // Держим второй ход активным до перехода к его карточке в списке.
+    const selected = path.join(root, device.name, 'selected-second');
+
+    await waitFor(() => existsSync(selected), { timeoutMs: 20000, what: 'выбор второго чата окном' });
+    second.release('Второй итог');
+    await client;
+  } finally {
+    for (const run of control.runs) {
+      run.release();
+    }
+
+    await client.catch(() => {});
+  }
+});
+
+/**
+ * Три хода запускаются другими клиентами до открытия Qt, ещё два из самого окна.
+ * Проверяем кольца у соответствующих карточек, завершение внешнего хода
+ * и сверку списка после обрыва SSE.
+ */
+test('Qt показывает пять работающих чатов подключения, включая запущенные другими клиентами', {
+  timeout: 60000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+}, async t => {
+  const device = deviceProfile('computer');
+  const requests = [];
+  const control = controlledExecutor();
+  let hooks;
+  const { app, root } = await chatAppFixture(t, {
+    executor: control.executor,
+    withSsePlugin: true,
+    beforeChat: server => {
+      hooks = registerWindow(server, [device], requests, 'running');
+    },
+  });
+  const titles = {
+    'qt-first': 'Первый чат',
+    'qt-ext-1': 'Внешний чат 1',
+    'qt-ext-2': 'Внешний чат 2',
+    'qt-ext-3': 'Внешний чат 3',
+    'qt-ext-4': 'Внешний чат 4',
+  };
+
+  for (const [id, title] of Object.entries(titles)) {
+    await saveChat(app, id, { workdir: { kind: 'grigdesk' }, title });
+  }
+
+  await app.listen({ host: '127.0.0.1', port: 0 });
+
+  const port = app.server.address().port;
+  const other = {
+    cookie: device.cookie,
+    host: '127.0.0.1:' + port,
+    origin: 'http://127.0.0.1:' + port,
+  };
+  const startExternal = (chat, turn, text) => app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    headers: other,
+    payload: turnBody(chat, turn, text),
+  });
+  const working = async () => {
+    const response = await app.inject({
+      url: '/api/chat/store/list?page=1&working=1&archived=0&limit=40',
+      headers: { cookie: device.cookie },
+    });
+
+    return response.json().sessions.map(session => session.id).sort();
+  };
+  const opened = chat => requests.some(r => r.route === '/api/chat/store/chat/' + chat);
+
+  for (const n of [1, 2, 3]) {
+    const response = await startExternal('qt-ext-' + n, 'ext-turn-' + n, 'Внешний вопрос ' + n);
+
+    assert.ok(response.statusCode < 300, response.body);
+  }
+
+  await control.waitForRuns(3, 10000);
+  assert.deepEqual(await working(), ['qt-ext-1', 'qt-ext-2', 'qt-ext-3']);
+
+  let clientError = null;
+  const client = openWindow(root, port, device, 'running', 'runningChats').catch(error => {
+    clientError = error;
+
+    throw error;
+  });
+
+  try {
+    await Promise.race([client, control.waitForRuns(5, 25000)]);
+    assert.deepEqual(await working(), ['qt-ext-1', 'qt-ext-2', 'qt-ext-3', 'qt-first',
+      control.runs[4].chatKey].sort());
+
+    // Окно открыло чужой чат: завершаем один внешний ход и ждём, пока окно
+    // увидит исчезновение кольца и откроет другой чужой чат.
+    await waitFor(() => clientError || opened('qt-ext-2'), {
+      timeoutMs: 20000,
+      what: 'окно открыло чужой чат',
+    });
+
+    if (clientError) {
+      throw clientError;
+    }
+
+    control.runs.find(run => run.chatKey === 'qt-ext-1').release('Внешний итог 1');
+    await waitFor(() => clientError || opened('qt-ext-3'), {
+      timeoutMs: 20000,
+      what: 'окно увидело завершение хода',
+    });
+
+    if (clientError) {
+      throw clientError;
+    }
+
+    assert.deepEqual(await working(), ['qt-ext-2', 'qt-ext-3', 'qt-first', control.runs[4].chatKey].sort());
+
+    // Обрыв SSE и новый чужой ход без событий: после переподписки окно сверяет список.
+    await waitFor(() => requests.filter(r => r.route === '/api/events').length >= 1,
+        { what: 'подписка окна' });
+    hooks.stream?.destroy();
+
+    const response = await startExternal('qt-ext-4', 'ext-turn-4', 'Внешний вопрос 4');
+
+    assert.ok(response.statusCode < 300, response.body);
+    await control.waitForRuns(6, 10000);
+    await client;
+    assert.deepEqual(await working(), ['qt-ext-2', 'qt-ext-3', 'qt-ext-4', 'qt-first',
+      control.runs[4].chatKey].sort());
+  } finally {
+    for (const run of control.runs) {
+      run.release();
+    }
+
+    await client.catch(() => {});
+  }
+});
+
+/**
+ * Ход с известными шагами. Окно показывает текущее действие и таймер, раскрывает
+ * хронологию посреди хода и оставляет свёрнутую строку над итогом. Исполнитель
+ * ждёт метки окна после снимка активного состояния, затем отвечает.
+ */
+test('Qt называет текущее действие хода, держит таймер и сворачивает хронологию после итога', {
+  timeout: 50000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+}, async t => {
+  const device = deviceProfile('computer');
+  const requests = [];
+  const steps = [
+    {
+      k: 'text',
+      id: 'intro',
+      text: 'Изучу структуру проекта и проверю реализацию.',
+    },
+    {
+      k: 'tool',
+      id: 'read',
+      name: 'Read',
+      title: 'Conversation.qml',
+      sub: '/repo/client/Conversation.qml',
+    },
+    {
+      k: 'res',
+      id: 'read',
+      ok: true,
+    },
+    {
+      k: 'tool',
+      id: 'bash',
+      name: 'Bash',
+      title: 'npm test',
+      command: 'npm test',
+    },
+    {
+      k: 'res',
+      id: 'bash',
+      ok: true,
+      exitCode: 0,
+    },
+  ];
+  let proceed;
+  const held = new Promise(resolve => {
+    proceed = resolve;
+  });
+  const executor = {
+    id: 'test-provider',
+    inTurnInput: capability,
+    /**
+     * Публикует известные шаги и удерживает последний до подтверждения окна.
+     * Итог сохраняет те же шаги с отметками времени.
+     */
+    async run(options) {
+      await options.onSessionCreated('qt-test-session');
+      options.onInTurnReady?.({
+        async deliver() {
+          return { ok: true, state: 'forwarded' };
+        },
+        close() {},
+      });
+
+      // Время шага ставит исполнитель при публикации: сохранённые шаги несут его,
+      // как у настоящих CLI, поэтому итог хода знает свою продолжительность.
+      const published = [];
+      const emit = step => {
+        const next = { ...step, at: Date.now() };
+
+        published.push(next);
+        options.onStep?.(next);
+      };
+
+      for (const step of steps.slice(0, 4)) {
+        emit(step);
+      }
+
+      await held;
+      emit(steps[4]);
+
+      return {
+        reply: 'Структура изучена, реализация проверена.',
+        sessionId: 'qt-test-session',
+        steps: published,
+        cost: 0,
+      };
+    },
+  };
+  const { app, root, events } = await chatAppFixture(t, {
+    executor,
+    withSsePlugin: true,
+    beforeChat: server => registerWindow(server, [device], requests, 'progress'),
+  });
+
+  await saveChat(app, 'qt-progress', { workdir: { kind: 'grigdesk' }, mode: 'default' });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+
+  const marker = path.join(root, device.name, 'turn-active');
+  const client = openWindow(root, app.server.address().port, device, 'progress', 'turnProgress')
+    .catch(error => {
+    throw error;
+  });
+
+  try {
+    await Promise.race([client, waitFor(() => existsSync(marker), {
+      timeoutMs: 20000,
+      what: 'окно показало активный ход',
+    })]);
+    proceed();
+    await client;
+  } finally {
+    proceed();
+    await client.catch(() => {});
+  }
+
+  assert.ok(events.some(e => e.event === 'chat-step' && e.data?.step?.id === 'bash'));
+  assert.equal(requests.filter(r => r.route === '/api/chat/active').length > 0, true);
+});
+
+test('Qt открывает и скачивает подготовленный файл через защищённые маршруты чата', {
+  timeout: 50000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+}, async t => {
+  const device = deviceProfile('computer');
+  const requests = [];
+  const control = controlledExecutor();
+  const root = await mkdtemp(path.join(os.tmpdir(), 'qt-results-'));
+  const state = path.join(root, 'state');
+  const artifacts = path.join(root, 'artifacts');
+  const runs = new ChatArtifactRuns(path.join(state, 'chat-artifact-runs'), artifacts);
+
+  t.after(() => rm(root, { recursive: true, force: true }));
+
+  const reader = new DocumentReader();
+  const { app } = await chatAppFixture(t, {
+    root,
+    executor: control.executor,
+    withSsePlugin: true,
+    configOverrides: { dataStateDir: state, artifactsDir: artifacts },
+    syntheticPorts: { artifactRuns: runs, documentReader: reader },
+    beforeChat: async server => {
+      await server.register(documentsModule, { reader });
+      registerWindow(server, [device], requests, 'results');
+    },
+  });
+  const run = await runs.begin('qt-results', 'run-' + randomUUID(), null);
+  const document = path.join(run.directory, 'Промпт (1).md');
+  const pdf = path.join(run.directory, 'отчёт.pdf');
+  const gone = path.join(run.directory, 'gone.md');
+  const content = '# Тест\n\nПривет из документа.\n';
+  const bytes = '%PDF-1.7\nbody\n';
+
+  await writeFile(document, content);
+  await writeFile(pdf, bytes);
+  await run.finish();
+  await saveChat(app, 'qt-results', {
+    workdir: { kind: 'grigdesk' },
+    mode: 'default',
+    messages: [{
+      role: 'assistant',
+      text: `Готово.\n\n[prompt-qt-chat.md](<${document}>)\n\n` +
+        `[PDF](<${pdf}>)\n\n[Удалённый](<${gone}>)`,
+    }],
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+
+  await openWindow(root, app.server.address().port, device, 'results', 'chatResults');
+
+  const routes = requests.filter(item => item.device === 'computer')
+    .map(item => item.method + ' ' + item.route);
+
+  assert.ok(routes.includes('POST /api/documents/resolve'));
+  assert.ok(routes.includes('GET /api/documents/file'));
+  assert.ok(routes.includes('POST /api/chat/qt-results/results/meta'));
+  assert.ok(routes.includes('POST /api/chat/qt-results/results/file'));
+});
+
 for (const [scenario, title] of [
   ['ordinary', 'Два окна Qt, один сервер и одна сессия при смене отправителя'],
   ['reconnect', 'Qt наверстывает пропущенное событие и проверяет утраченную квитанцию'],
@@ -362,3 +715,151 @@ for (const [scenario, title] of [
     skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
   }, t => sharedConversation(t, scenario));
 }
+
+/**
+ * Открытый непрочитанный чат Qt отмечает одним PATCH с ревизией показанной истории,
+ * затем отправляет сообщение без отказа устаревшей ревизии. Ответ, пришедший пока
+ * окно в другом разделе, остаётся непрочитанным до возвращения: вторая запись идёт
+ * уже с новой ревизией. Событие прочтения получают и остальные подключения.
+ */
+test('Qt читает открытый чат по ревизии ленты и держит ответ в другом разделе непрочитанным', {
+  timeout: 60000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+}, async t => {
+  const device = deviceProfile('computer');
+  const requests = [];
+  const patches = [];
+  const control = controlledExecutor();
+  const { app, root, events } = await chatAppFixture(t, {
+    executor: control.executor,
+    withSsePlugin: true,
+    beforeChat: server => {
+      registerWindow(server, [device], requests, 'readMark');
+      server.addHook('preHandler', async request => {
+        if (request.method === 'PATCH' && request.url.startsWith('/api/chat/store/chat/')) {
+          patches.push(request.body);
+        }
+      });
+    },
+  });
+
+  await saveChat(app, 'qt-read', {
+    revision: 3,
+    extra: { unread: true },
+    messages: [
+      { role: 'user', text: 'Вопрос' },
+      {
+        role: 'assistant',
+        text: 'Ответ',
+        runId: 'run-1',
+      },
+    ],
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+
+  const port = app.server.address().port;
+  const marker = path.join(root, device.name, 'left-chats');
+  const client = openWindow(root, port, device, 'readMark', 'readMark');
+
+  try {
+    await Promise.race([client, control.waitForRuns(1, 20000)]);
+    await waitFor(() => existsSync(marker), { timeoutMs: 15000, what: 'окно ушло из раздела чатов' });
+    control.runs[0].release('Итог после прочтения');
+    await client;
+  } finally {
+    for (const run of control.runs) {
+      run.release();
+    }
+
+    await client.catch(() => {});
+  }
+
+  const response = await app.inject({
+    url: '/api/chat/store/chat/qt-read?window=1',
+    headers: { cookie: device.cookie },
+  });
+  const chat = response.json().chat;
+
+  assert.deepEqual(chat.messages.map(m => m.text), [
+    'Вопрос', 'Ответ', 'Сразу после прочтения', 'Итог после прочтения',
+  ]);
+  assert.equal(chat.unread, false);
+  assert.equal(control.runs.length, 1);
+  // Сервер дописывает подсказку к prompt исполнителя; в истории остаётся исходный текст.
+  assert.ok(control.runs[0].message.startsWith(
+    'Сразу после прочтения\n\n[Подсказка GrigDesk: картинки в ответе]'));
+  assert.deepEqual(patches.map(patch => patch.patch), [{ unread: false }, { unread: false }]);
+  assert.equal(patches[0].expectedRevision, 3);
+  assert.ok(patches[1].expectedRevision > 3, 'вторая запись относится к ревизии после ответа');
+
+  const order = requests.map(r => r.method + ' ' + r.route);
+  const first = order.indexOf('PATCH /api/chat/store/chat/qt-read');
+  const send = order.indexOf('POST /api/chat');
+  const second = order.lastIndexOf('PATCH /api/chat/store/chat/qt-read');
+
+  assert.ok(first !== -1 && first < send, 'сначала прочтение, затем отправка');
+  assert.ok(send < second, 'после ответа в другом разделе второе прочтение');
+  assert.ok(events.some(e => e.event === 'chat-store' && e.data.id === 'qt-read'));
+});
+
+test('Qt продолжает прерванный сервером ход с прежней сессией и сохраняет черновик', {
+  timeout: 50000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+}, async t => {
+  const device = deviceProfile('computer');
+  const requests = [];
+  const sessions = [];
+  const executor = {
+    id: 'test-provider',
+    async run(options) {
+      sessions.push(options.sessionId);
+
+      return {
+        reply: 'Работа завершена',
+        sessionId: 'qt-test-session',
+        steps: [],
+        cost: 0,
+      };
+    },
+  };
+  const { app, root } = await chatAppFixture(t, {
+    executor,
+    withSsePlugin: true,
+    beforeChat: server => registerWindow(server, [device], requests, 'resume'),
+  });
+
+  await saveChat(app, 'qt-resume', {
+    workdir: { kind: 'grigdesk' },
+    mode: 'default',
+    sessionId: 'qt-test-session',
+    workdirState: {
+      sessionWorkspace: {
+        provider: 'test-provider',
+        cwd: await realpath(os.homedir()),
+        extraDirs: [],
+      },
+    },
+    messages: [
+      { role: 'user', text: 'Проверь поиск по артикулу' },
+      {
+        role: 'assistant',
+        text: 'Прервано',
+        stopped: true,
+        interruptedBy: 'server_shutdown',
+      },
+    ],
+  });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  await openWindow(root, app.server.address().port, device, 'resume', 'resumeServer');
+
+  const response = await app.inject({
+    url: '/api/chat/store/chat/qt-resume?window=1',
+    headers: { cookie: device.cookie },
+  });
+  const messages = response.json().chat.messages;
+
+  assert.deepEqual(sessions, ['qt-test-session']);
+  assert.equal(messages.length, 4);
+  assert.match(messages[2].text, /продолжи работу с места остановки/);
+  assert.equal(messages[3].text, 'Работа завершена');
+});

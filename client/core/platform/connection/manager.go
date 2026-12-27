@@ -2,7 +2,9 @@ package connection
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
+	"fmt"
 	"net"
 	"path/filepath"
 	"strconv"
@@ -24,10 +26,11 @@ type Query struct {
 }
 
 type computer struct {
-	ID        int    `json:"id"`
-	Name      string `json:"name"`
-	Address   string `json:"address"`
-	RelayOnly bool   `json:"relayOnly,omitempty"`
+	ID         int    `json:"id"`
+	Name       string `json:"name"`
+	Address    string `json:"address"`
+	RelayOnly  bool   `json:"relayOnly,omitempty"`
+	StorageKey string `json:"storageKey,omitempty"`
 }
 
 type Reply struct {
@@ -224,11 +227,14 @@ func (m *manager) snapshot(target, port int) Reply {
 	}
 	for i, entry := range m.saved.Remotes {
 		id := -i - 1
+		// Номер профиля действует в процессе. Для локальных черновиков нужен
+		// стабильный ключ машины без передачи самого отпечатка в окно.
 		reply.Computers = append(reply.Computers, computer{
-			ID:        id,
-			Name:      entry.Name,
-			Address:   entry.Address(),
-			RelayOnly: id == port && transport.Host(id) == "",
+			ID:         id,
+			Name:       entry.Name,
+			Address:    entry.Address(),
+			RelayOnly:  id == port && transport.Host(id) == "",
+			StorageKey: fmt.Sprintf("%x", sha256.Sum256([]byte(entry.Pin))),
 		})
 	}
 	return reply

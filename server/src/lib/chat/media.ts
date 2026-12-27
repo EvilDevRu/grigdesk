@@ -12,6 +12,20 @@ export const CHAT_AUDIO_LIMIT = 256 * 1024 * 1024;
 export const CHAT_VIDEO_LIMIT = 1024 * 1024 * 1024;
 const audioTypes = new Map(Object.entries(audioFormats));
 const videoTypes = new Map(Object.entries(videoFormats));
+
+/**
+ * Типы медиа по расширению имени: для Webm возможны обе дорожки одновременно,
+ * поэтому результат — пара необязательных MIME, а не один тип.
+ */
+export function chatMediaMIMEs(filePath: string) {
+  const ext = path.extname(filePath).slice(1).toLowerCase();
+
+  return {
+    audio: audioTypes.get(ext),
+    video: videoTypes.get(ext),
+  };
+}
+
 const asf = Buffer.from('3026b2758e66cf11a6d900aa0062ce6c', 'hex');
 const asfAudio = Buffer.from('409e69f84d5bcf11a8fd00805f5c442b', 'hex');
 const asfVideo = Buffer.from('c0ef19bc4d5bcf11a8fd00805f5c442b', 'hex');
@@ -45,7 +59,7 @@ function transportStream(header: Buffer, stride: number): boolean {
  * Расширение само по себе не даёт права получить содержимое файла.
  * В WebM отдельно распознаём звук без картинки и ролик с видеодорожкой.
  */
-function matchesMedia(type: string, header: Buffer): boolean {
+export function matchesMedia(type: string, header: Buffer): boolean {
   const data = header.toString('latin1');
 
   switch (type) {

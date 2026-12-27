@@ -278,14 +278,32 @@ func TestLocalActions(t *testing.T) {
 		t.Fatal("Нет запущенного хода")
 	}
 	defer progress(port, q, true)
-	for range 100 {
-		if progress(port, q, false) == "fetch" {
-			break
+	// Первый опрос только подписывает на события; снимок хода приходит со следующего.
+	current := func(query Query) *chat.Turn {
+		for range 100 {
+			if turn := progress(port, query, false); turn != nil && turn.Current != nil {
+				return turn
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		time.Sleep(10 * time.Millisecond)
+		return nil
 	}
-	if progress(port, q, false) != "fetch" {
+	turn := current(q)
+	if turn == nil || turn.Current.Name != "fetch" || len(turn.Rows) != 0 || len(turn.Actions) != 1 ||
+		turn.Actions[0].Title != "fetch" || turn.Actions[0].Status != "" {
 		t.Fatal("Потерян шаг или подмешано чужое событие")
+	}
+	// Другая карточка должна сохранить собственную подписку, даже если
+	// её ход успел закончиться между двумя опросами первого разговора.
+	other := Query{
+		Kind:   "poll",
+		ChatID: "other",
+		TurnID: "another",
+	}
+	progress(port, other, false)
+	progress(port, other, true)
+	if progress(port, q, false) == nil {
+		t.Fatal("Опрос другого чата сбросил шаг текущего хода")
 	}
 	q.Kind = "stop"
 	if p := send(q); p.Error != "" {
@@ -299,7 +317,9 @@ func TestLocalActions(t *testing.T) {
 		t.Fatal(p)
 	}
 	if send(Query{Kind: "pin", ChatID: "../other"}).Error != "invalid" ||
-		send(Query{Kind: "send", ChatID: id, Text: strings.Repeat(" ", 15)}).Error != "invalid" {
+		send(Query{Kind: "send", ChatID: id, Text: strings.Repeat(" ", 15)}).Error != "invalid" ||
+		send(Query{Kind: "results", ChatID: id}).Error != "invalid" ||
+		send(Query{Kind: "resultText", ChatID: id, Path: "../secret.md"}).Error != "invalid" {
 		t.Fatal("Не отклонены недопустимые параметры")
 	}
 	f.Lock()
@@ -448,5 +468,79 @@ func TestNewWorktreeChat(t *testing.T) {
 	})
 	if result.Error != "" || result.Chat == nil || result.Chat.Workdir != dir || result.Chat.Revision != 1 {
 		t.Fatal(result)
+	}
+}
+
+// Автоматическое прочтение привязано к показанной ревизии: между показом и
+// записью сервер мог принять новый ответ. Отметка «не прочитано» и прочтение
+// без известной ревизии идут прежним patch. Конфликт 409 и удалённый чат
+// возвращаются как expired, чтобы окно перечитало ленту и заново решило.
+func TestReadMarkRevision(t *testing.T) {
+	var patches int
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			ExpectedRevision any
+			Patch            map[string]any
+		}
+		if r.Method != "PATCH" || json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("Ожидался PATCH карточки", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		patches++
+		id := strings.TrimPrefix(r.URL.Path, "/api/chat/store/chat/")
+		switch id {
+		case "mark":
+			if body.ExpectedRevision != float64(7) || body.Patch["unread"] != false || len(body.Patch) != 1 {
+				t.Error("Прочтение не связано с показанной ревизией", body)
+			}
+			io.WriteString(w, `{"head":{"id":"mark","revision":8,"unread":false}}`)
+		case "flag":
+			if body.ExpectedRevision != nil || body.Patch["unread"] != true {
+				t.Error("Отметка «не прочитано» не должна требовать ревизию", body)
+			}
+			io.WriteString(w, `{"head":{"id":"flag","revision":9,"unread":true}}`)
+		case "fresh":
+			if body.ExpectedRevision != nil {
+				t.Error("Без ревизии запрос остаётся обычным patch", body)
+			}
+			io.WriteString(w, `{"head":{"id":"fresh","revision":1,"unread":false}}`)
+		case "stale":
+			if body.ExpectedRevision != float64(3) {
+				t.Error(body)
+			}
+			w.WriteHeader(http.StatusConflict)
+			io.WriteString(w, `{"error":"chat_changed"}`)
+		case "gone":
+			w.WriteHeader(http.StatusNotFound)
+			io.WriteString(w, `{"error":"no_chat"}`)
+		default:
+			t.Error("Неизвестный разговор", id)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+	send := func(q Query) Page {
+		return Handle(t.Context(), port, q)
+	}
+
+	read := send(Query{Kind: "unread", ChatID: "mark", Value: false, Revision: 7})
+	if read.Error != "" || read.Chat == nil || read.Chat.Unread || read.Chat.Revision != 8 {
+		t.Fatal(read)
+	}
+	flag := send(Query{Kind: "unread", ChatID: "flag", Value: true, Revision: 9})
+	if flag.Error != "" || flag.Chat == nil || !flag.Chat.Unread || flag.Chat.Revision != 9 {
+		t.Fatal(flag)
+	}
+	fresh := send(Query{Kind: "unread", ChatID: "fresh", Value: false})
+	if fresh.Error != "" || fresh.Chat == nil || fresh.Chat.Revision != 1 {
+		t.Fatal(fresh)
+	}
+	for _, id := range []string{"stale", "gone"} {
+		if page := send(Query{Kind: "unread", ChatID: id, Value: false, Revision: 3}); page.Error != "expired" {
+			t.Fatalf("%s: получено %+v, ожидался expired", id, page)
+		}
+	}
+	if patches != 5 {
+		t.Fatal("Лишние запросы", patches)
 	}
 }

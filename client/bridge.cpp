@@ -14,9 +14,13 @@
 #include <QBuffer>
 #include <QClipboard>
 #include <QDeadlineTimer>
+#include <QDir>
 #include <QFileInfo>
 #include <QImageReader>
 #include <QFile>
+#include <QPointer>
+#include <QSaveFile>
+#include <QSettings>
 #include <QUrl>
 #include <QStandardPaths>
 #include <QGuiApplication>
@@ -28,6 +32,29 @@
 #include <utility>
 
 #include "libgrigdesk_core.h"
+
+/**
+ * Настройки оформления могут быть доступны другим пользователям системы.
+ * Для текста заранее создаём отдельный файл профиля с правами только владельца.
+ * При отказе оставляем черновики в памяти окна.
+ */
+static QUrl draftLocation() {
+    const QFileInfo target(QSettings().fileName() + ".drafts");
+    const auto access = QFile::ReadOwner | QFile::WriteOwner;
+
+    if (!target.exists()) {
+        QFile file(target.filePath());
+        if (!target.dir().mkpath(".") || !file.open(QFile::WriteOnly | QFile::NewOnly, access)) {
+            return {};
+        }
+    } else if (target.isSymLink() || !target.isFile() || !target.isWritable()
+               || (target.permissions() & (QFile::ReadGroup | QFile::ReadOther
+                                          | QFile::WriteGroup | QFile::WriteOther))) {
+        return {};
+    }
+
+    return QUrl::fromLocalFile(target.filePath());
+}
 
 /**
  * Страница считывается целиком в рабочем потоке. Go возвращает UTF-8 в буфере
@@ -71,6 +98,22 @@ PageReader::PageReader(int port, QObject *parent) : QObject(parent), port(port) 
             emit received(page);
         }
     });
+}
+
+/**
+ * Наблюдатели владеют отдельными очередями, но следуют за портом источника.
+ * При его сбросе отзываем и чтения, начатые на прежнем подключении.
+ */
+PageReader *PageReader::independent(QObject *owner) {
+    auto *reader = new PageReader(port, owner);
+    connect(this, &PageReader::invalidated, reader, [this, reader]() {
+        if (reader->port != port) {
+            reader->usePort(port);
+        } else {
+            reader->reset();
+        }
+    });
+    return reader;
 }
 
 /**
@@ -159,9 +202,9 @@ bool PageReader::submitSecret(const QVariantMap &query, const QString &password,
 }
 
 void PageReader::usePort(int number) {
-    reset();
-    preview.reset();
     port = number;
+    preview.reset();
+    reset();
 }
 
 /**
@@ -178,6 +221,99 @@ void PageReader::previewText(const QString &text) {
 
 void PageReader::copy(const QString &source) {
     QGuiApplication::clipboard()->setText(source);
+}
+
+struct PastedImage {
+    QUrl file;
+    QString error;
+};
+
+/**
+ * Кодируем PNG в рабочем потоке. Сначала проверяем размеры кадра и число
+ * байт PNG, затем публикуем целый файл для обычной загрузки вложения.
+ */
+static PastedImage savePastedImage(const QImage &image, const QTemporaryDir &dir, const QString &name) {
+    if (image.width() > 8192 || image.height() > 8192
+        || qint64(image.width()) * image.height() > 16000000) {
+        return {{}, QStringLiteral("pasteImageLimit")};
+    }
+
+    QBuffer png;
+    if (!dir.isValid() || !png.open(QIODevice::WriteOnly) || !image.save(&png, "PNG")) {
+        return {{}, QStringLiteral("pasteImageFailed")};
+    }
+    if (png.size() > 10'000'000) {
+        return {{}, QStringLiteral("pasteImageLimit")};
+    }
+
+    const auto path = dir.filePath(name);
+    QSaveFile file(path);
+    if (!file.open(QIODevice::WriteOnly) || file.write(png.data()) != png.size() || !file.commit()) {
+        return {{}, QStringLiteral("pasteImageFailed")};
+    }
+
+    return {QUrl::fromLocalFile(path), {}};
+}
+
+/**
+ * Буфер обмена читаем в потоке интерфейса. В нём остаётся и текстовая
+ * вставка, а PNG возвращаем тому полю ввода, которое запросило вложение.
+ */
+bool PageReader::pasteImage(QObject *owner) {
+    const auto image = QGuiApplication::clipboard()->image();
+    if (!owner || image.isNull()) {
+        return false;
+    }
+
+    if (!pasted) {
+        pasted = std::make_shared<QTemporaryDir>();
+    }
+
+    const auto name = QStringLiteral("clipboard-%1.png").arg(++pasteIndex);
+    auto *encoding = new QFutureWatcher<PastedImage>(this);
+    connect(encoding, &QFutureWatcher<PastedImage>::finished, this,
+            [this, target = QPointer(owner), encoding]() {
+        const auto result = encoding->result();
+        encoding->deleteLater();
+
+        if (!result.file.isEmpty()) {
+            const auto path = result.file.toLocalFile();
+            if (!target) {
+                QFile::remove(path);
+                return;
+            }
+            pastedFiles.insert(path);
+        }
+        if (target) {
+            emit imagePasted(target, result.file, result.error);
+        }
+    });
+    encoding->setFuture(QtConcurrent::run([image, dir = pasted, name]() {
+        return savePastedImage(image, *dir, name);
+    }));
+    return true;
+}
+
+void PageReader::releasePastedImage(const QUrl &file) {
+    const auto path = file.toLocalFile();
+    if (pastedFiles.remove(path)) {
+        QFile::remove(path);
+    }
+}
+
+/**
+ * QtCore.Settings даёт чтение и запись, а удаление ключа выполняет QSettings.
+ * Используем ту же закрытую папку настроек и ту же группу черновиков.
+ */
+void PageReader::removeDraftText(const QString &name) {
+    const auto location = draftLocation();
+    if (location.isEmpty() || name.isEmpty()) {
+        return;
+    }
+
+    QSettings settings(location.toLocalFile(), QSettings::IniFormat);
+    settings.beginGroup(QStringLiteral("chatDrafts"));
+    settings.remove(name);
 }
 
 qint64 PageReader::monotonicMs() const {
@@ -272,7 +408,6 @@ PageReader::~PageReader() {
 }
 
 void PageReader::reset() {
-    emit invalidated();
     if (mediaCancelled) {
         *mediaCancelled = true;
     }
@@ -285,6 +420,7 @@ void PageReader::reset() {
     }
     pending.clear();
     obsolete = true;
+    emit invalidated();
 }
 
 #ifndef Q_OS_ANDROID
@@ -396,7 +532,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // У каждого источника собственная очередь. Смена подключения переключает
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
-    for (const auto *name : {"list", "history", "chatStatus", "chatReceipt", "chatPreview", "chatMedia",
+    for (const auto *name : {"list", "history", "chatStatus", "runningChats", "chatReceipt", "chatRequests",
+            "chatPreview", "chatMedia", "chatResults", "chatResultFile",
                              "registry", "workspace", "usage", "usageCheck", "resetForecast",
                              "writer", "monitor",
                              "dictation", "navigation", "resources", "section", "dock", "browser",
@@ -460,6 +597,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
         return;
     }
 
+    options.insert("draftLocation", draftLocation());
     auto dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8();
     GrigdeskConfigure(dir.data(), port, deviceVault);
     engine.setInitialProperties({

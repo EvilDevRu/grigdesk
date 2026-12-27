@@ -6,6 +6,9 @@ QtObject {
     required property string chatId
     required property int port
     property var live: null
+    // Чужой запуск не опрашивается своим ходом: его шаги читаем из состояния
+    // запуска, пока окно открыто и сервер выполняет ход.
+    property bool following: false
     property bool reading: false
     property bool pending: false
     property bool mounted: false
@@ -52,6 +55,11 @@ QtObject {
 
     property Timer delay: Timer {
         onTriggered: presence.read()
+    }
+    property Timer foreign: Timer {
+        interval: 3000
+        running: presence.following && !!presence.target
+        onTriggered: presence.refresh()
     }
     property Connections listener: Connections {
         target: presence.reader

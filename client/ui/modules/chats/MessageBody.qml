@@ -8,6 +8,7 @@ import "../../theme"
 Column {
     id: body
     required property var desk
+    property string searchTerm: ""
     required property string source
     required property bool rich
     property string commandKey: ""
@@ -23,10 +24,28 @@ Column {
     }) : []
 
     signal interacted()
+    signal resultRequested(string path)
 
     spacing: Skin.space.message + Skin.space.sm
 
+    /**
+     * Измеряем готовые блоки ответа до раскладки общей колонки.
+     * При первом переходе вниз лента уже учтёт их высоту.
+     */
+    function prepareLayout() {
+        for (let i = 0; i < blocks.count; ++i) {
+            const block = (blocks.itemAt(i) as Loader)?.item
+
+            if (block && typeof block.prepareLayout === "function") {
+                block.prepareLayout()
+            }
+        }
+
+        body.forceLayout()
+    }
+
     Repeater {
+        id: blocks
         model: body.parts.length ? body.parts : [{kind: "plain"}]
 
         delegate: Loader {
@@ -56,8 +75,10 @@ Column {
                 id: prose
                 MessageText {
                     desk: body.desk
+                    searchTerm: body.searchTerm
                     textFormat: block.modelData.kind === "plain" ? TextEdit.PlainText : TextEdit.RichText
                     text: block.modelData.kind === "plain" ? body.source : block.modelData.html
+                    onResultRequested: path => body.resultRequested(path)
                 }
             }
             Component {
@@ -68,13 +89,16 @@ Column {
                 id: quote
                 MessageQuote {
                     desk: body.desk
+                    searchTerm: body.searchTerm
                     part: block.modelData
+                    onResultRequested: path => body.resultRequested(path)
                 }
             }
             Component {
                 id: code
                 MessageCode {
                     desk: body.desk
+                    searchTerm: body.searchTerm
                     part: block.modelData
                     onInteracted: body.interacted()
                 }
@@ -104,8 +128,10 @@ Column {
                 id: grid
                 MessageTable {
                     desk: body.desk
+                    searchTerm: body.searchTerm
                     part: block.modelData
                     onInteracted: body.interacted()
+                    onResultRequested: path => body.resultRequested(path)
                 }
             }
         }

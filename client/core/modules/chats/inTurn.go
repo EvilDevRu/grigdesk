@@ -12,14 +12,18 @@ import (
 
 var inTurnID = regexp.MustCompile(`^[A-Za-z0-9_-]{8,80}$`)
 
+// Activity описывает запуск выбранного чата. Turn — публичный снимок его шагов
+// для индикатора: окно, открытое посреди хода, сразу видит текущее действие
+// и хронологию, не дожидаясь событий потока.
 type Activity struct {
-	ChatID  string `json:"chatId"`
-	TurnID  string `json:"turnId,omitempty"`
-	RunID   string `json:"runId,omitempty"`
-	Busy    bool   `json:"busy"`
-	Compact bool   `json:"compact"`
-	Ready   bool   `json:"ready"`
-	Queued  bool   `json:"queued"`
+	ChatID  string     `json:"chatId"`
+	TurnID  string     `json:"turnId,omitempty"`
+	RunID   string     `json:"runId,omitempty"`
+	Busy    bool       `json:"busy"`
+	Compact bool       `json:"compact"`
+	Ready   bool       `json:"ready"`
+	Queued  bool       `json:"queued"`
+	Turn    *chat.Turn `json:"turn,omitempty"`
 }
 
 type receipt struct {
@@ -30,52 +34,85 @@ type receipt struct {
 	State     string
 }
 
-// В Qt отдаём только состояние выбранного чата. Снимки, содержимое сообщений
-// и действия остальных запусков не пересекают границу ядра.
-func loadActivity(ctx context.Context, port int, id string) (*Activity, string) {
+// runRecord — поля одного запуска из /api/chat/active до проекции в окно.
+type runRecord struct {
+	ChatKey   string
+	TurnID    string
+	RunID     string
+	Compact   bool
+	ElapsedMs int64
+	Steps     []chat.Step
+	InTurn    struct {
+		RunID     string
+		Available bool
+	}
+}
+
+// readRuns читает общий список запусков и выбирает запись одного чата.
+// Сырые шаги остаются внутри ядра: наружу выходит только проекция chat.Window.
+func readRuns(ctx context.Context, port int, id string) (protocol int, run *runRecord,
+	queued bool, failure string) {
 	data, failure := transport.Get(ctx, port, "/api/chat/active")
 	if failure != "" {
-		return nil, failure
+		return 0, nil, false, failure
 	}
 	var response struct {
 		Protocol int
-		Active   []struct {
-			ChatKey string
-			TurnID  string
-			RunID   string
-			Compact bool
-			InTurn  struct {
-				RunID     string
-				Available bool
-			}
-		}
-		Queued []struct{ ChatKey string }
+		Active   []runRecord
+		Queued   []struct{ ChatKey string }
 	}
 	if json.Unmarshal(data, &response) != nil || response.Active == nil {
-		return nil, "invalid"
+		return 0, nil, false, "invalid"
 	}
-
-	status := &Activity{ChatID: id}
-	for _, queued := range response.Queued {
-		if queued.ChatKey == id {
-			status.Queued = true
-			status.Busy = true
+	for _, waiting := range response.Queued {
+		if waiting.ChatKey == id {
+			queued = true
 			break
 		}
 	}
-	for _, run := range response.Active {
-		if run.ChatKey != id {
-			continue
+	for i := range response.Active {
+		if response.Active[i].ChatKey == id {
+			return response.Protocol, &response.Active[i], queued, ""
 		}
-		status.Busy = true
-		status.Compact = run.Compact
-		status.TurnID = run.TurnID
-		status.RunID = run.RunID
-		status.Ready = response.Protocol == 1 && !run.Compact && inTurnID.MatchString(run.RunID) &&
-			run.InTurn.Available && run.InTurn.RunID == run.RunID
-		break
+	}
+	return response.Protocol, nil, queued, ""
+}
+
+// В Qt отдаём только состояние выбранного чата. Снимки, содержимое сообщений
+// и действия остальных запусков не пересекают границу ядра. Начало хода берём
+// от серверной длительности: разница часов машин не превращает таймер в выдуманное число.
+func loadActivity(ctx context.Context, port int, id string) (*Activity, string) {
+	protocol, run, queued, failure := readRuns(ctx, port, id)
+	if failure != "" {
+		return nil, failure
+	}
+
+	status := &Activity{ChatID: id, Queued: queued, Busy: queued}
+	if run == nil {
+		return status, ""
+	}
+	status.Busy = true
+	status.Compact = run.Compact
+	status.TurnID = run.TurnID
+	status.RunID = run.RunID
+	status.Ready = protocol == 1 && !run.Compact && inTurnID.MatchString(run.RunID) &&
+		run.InTurn.Available && run.InTurn.RunID == run.RunID
+	if run.RunID != "" {
+		started := time.Now().UnixMilli() - max(0, run.ElapsedMs)
+		status.Turn = activeTurn(run.RunID, started, run.Steps)
 	}
 	return status, ""
+}
+
+// activeTurn пропускает серверное окно шагов через ту же границу, что и поток
+// событий. Вывод команд, рассуждения и служебные шаги не показываются.
+func activeTurn(runID string, started int64, steps []chat.Step) *chat.Turn {
+	var window chat.Window
+	for _, step := range steps {
+		window.Add(step)
+	}
+	turn := window.Snapshot(runID, started)
+	return &turn
 }
 
 // Уточнение адресовано одному запуску. При пропаже подтверждения разрешено

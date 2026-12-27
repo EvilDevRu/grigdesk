@@ -1,13 +1,25 @@
 # Conversation memory and context
 
-The context bar shows the last reliable measurement of model working memory.
+The context indicator shows the last reliable measurement of model working memory.
 Current-turn output and account balance are separate indicators.
 
 ## Before you begin
 
 The executor supplies usage and window size. A missing fresh measurement does not mean zero usage.
 
-## What to do
+## In GrigDesk Qt
+
+- Click Context in the message field or choose Compact context in the chat menu.
+  Review the quota warning and confirm. The dialog closes immediately.
+  With animations enabled, the ring spins until compaction finishes.
+- Right-click or press and hold the indicator for details. The percentage shows the
+  share of the working threshold in use. Below it you can see the threshold, model
+  window, and total input and output. “≈” marks an estimate.
+- For a full reset, select Reset memory in the details and confirm. Messages remain
+  visible. Both operations require an active session and an idle agent.
+- Wait for a new measurement after compaction. Summaries can lose details.
+
+## What to do in the web interface
 
 1. Open the session-context tooltip and check the source and freshness.
 2. Near the working threshold, click the indicator and confirm compaction.

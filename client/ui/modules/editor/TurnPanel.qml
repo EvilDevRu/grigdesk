@@ -11,28 +11,28 @@ ColumnLayout {
     readonly property var labels: session.labels
     readonly property var git: session.git
     readonly property var groups: git.turn?.groups || []
-    readonly property var rows: sections(git.turnPaths, git.work, git.staged)
+    readonly property var rows: sections(groups)
+    readonly property var working: new Map(groups.length ? git.work.map(file => [file.path, file]) : [])
+    readonly property var indexed: new Map(groups.length ? git.staged.map(file => [file.path, file]) : [])
     spacing: Skin.space.sm
 
     /**
-     * Возможны две правки одного пути, одна уже в индексе. Остальные
-     * указанные инструментом файлы остаются доступны через обычное открытие.
+     * Путь входит в список один раз независимо от состояния индекса.
+     * Порядок копий и файлов задаёт ответ, статус Git относится только к активной копии.
      */
-    function sections(paths, work, staged) {
-        const working = new Map(work.map(file => [file.path, file]))
-        const indexed = new Map(staged.map(file => [file.path, file]))
+    function sections(groups) {
         const result = []
-        for (const path of paths) {
-            if (working.has(path)) {
-                result.push({path, group: "work", file: working.get(path)})
-            }
-            if (indexed.has(path)) {
-                result.push({path, group: "staged", file: indexed.get(path)})
-            }
-            if (!working.has(path) && !indexed.has(path)) {
-                result.push({path, group: ""})
+
+        for (const tree of groups) {
+            for (const path of tree.paths) {
+                result.push({
+                    tree,
+                    path,
+                    first: path === tree.paths[0]
+                })
             }
         }
+
         return result
     }
 
@@ -43,7 +43,7 @@ ColumnLayout {
         spacing: Skin.space.sm
         Caption {
             Layout.fillWidth: true
-            text: panel.labels.editorTurnCount.replace("{count}", panel.git.turnPaths.length)
+            text: panel.labels.editorTurnCount.replace("{count}", panel.rows.length)
             font.weight: Skin.text.strong
         }
         DeskButton {
@@ -56,24 +56,12 @@ ColumnLayout {
             }
         }
     }
-    Choice {
-        Layout.fillWidth: true
-        Layout.leftMargin: Skin.space.md
-        Layout.rightMargin: Skin.space.md
-        visible: panel.groups.length > 1
-        label: panel.labels.editorWorkspace
-        items: panel.groups.map(group => ({id: group.root, label: group.repo + " · " + group.branch}))
-        value: panel.session.root
-        onPicked: id => {
-            currentIndex = Qt.binding(() => items.findIndex(entry => entry.id === value))
-            panel.session.useGroup(panel.git.turn, panel.groups.find(group => group.root === id))
-        }
-    }
     Caption {
         Layout.fillWidth: true
         Layout.leftMargin: Skin.space.lg
         Layout.rightMargin: Skin.space.lg
-        text: panel.labels.editorTurnHint
+        text: panel.labels.editorTurnHint + (panel.git.turn?.unmapped
+            ? " " + panel.labels.editorTurnMissing : "")
         font.pixelSize: Skin.text.caption
         color: Skin.colors.muted
         wrapMode: Text.Wrap
@@ -86,37 +74,91 @@ ColumnLayout {
         Layout.margins: Skin.space.sm
         clip: true
         model: panel.rows
+        readonly property string selectedPath: panel.git.review?.path
+            || panel.session.files.current?.path || ""
+        currentIndex: panel.rows.findIndex(row => row.tree.root === panel.session.root
+            && row.path === selectedPath)
+        highlightMoveDuration: 0
         ScrollBar.vertical: ScrollBar {}
         delegate: ColumnLayout {
             id: row
             required property var modelData
+            readonly property var tree: modelData.tree
+            readonly property string path: modelData.path
+            readonly property bool active: tree.root === panel.session.root
+            readonly property var changes: active ? [
+                {
+                    group: "work",
+                    file: panel.working.get(path),
+                    label: panel.labels.editorWork
+                },
+                {
+                    group: "staged",
+                    file: panel.indexed.get(path),
+                    label: panel.labels.editorStaged
+                }
+            ].filter(entry => entry.file) : []
             width: list.width
             spacing: Skin.space.micro
-            DeskButton {
-                objectName: "editor-open-turn-" + row.modelData.path
+
+            Caption {
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                symbol: "file"
-                text: row.modelData.path
-                description: panel.labels.editorOpen
-                flatStyle: true
-                alignLeft: true
-                onClicked: panel.session.files.open(row.modelData.path)
+                Layout.leftMargin: Skin.space.compact
+                Layout.topMargin: Skin.space.sm
+                visible: row.modelData.first
+                text: row.tree.repo + " · " + (row.tree.branch || row.tree.root)
+                    + " · " + row.tree.paths.length
+                font.weight: Skin.text.strong
+                elide: Text.ElideMiddle
+                color: row.active ? Skin.colors.accent : Skin.colors.soft
             }
-            DeskButton {
-                objectName: "editor-turn-diff-" + row.modelData.path
+            RowLayout {
                 Layout.fillWidth: true
-                visible: !!row.modelData.group
-                symbol: "split"
-                text: (row.modelData.group === "staged" ? panel.labels.editorStaged : panel.labels.editorWork)
-                    + "    +" + (row.modelData.file?.add || 0) + "   −" + (row.modelData.file?.del || 0)
-                flatStyle: true
-                ink: Skin.colors.accent
-                alignLeft: true
-                onClicked: panel.git.viewer.show({
-                    path: row.modelData.path,
-                    group: row.modelData.group
-                })
+                spacing: Skin.space.xs
+                DeskButton {
+                    objectName: "editor-open-turn-" + row.path
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    symbol: "file"
+                    text: row.path
+                    description: row.tree.root + "/" + row.path
+                    flatStyle: true
+                    alignLeft: true
+                    selected: row.active && list.selectedPath === row.path
+                    onClicked: {
+                        if (row.active) {
+                            panel.session.files.open(row.path)
+                        } else {
+                            panel.session.useGroup(panel.git.turn, row.tree, row.path, false)
+                        }
+                    }
+                }
+                DeskButton {
+                    objectName: "editor-turn-preview-" + row.path
+                    visible: !row.active
+                    symbol: "split"
+                    flatStyle: true
+                    description: panel.labels.editorTurnPreview
+                    onClicked: panel.session.useGroup(panel.git.turn, row.tree, row.path, true)
+                }
+            }
+            Repeater {
+                model: row.changes
+                delegate: DeskButton {
+                    required property var modelData
+                    objectName: "editor-turn-diff-" + row.path
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    symbol: "split"
+                    text: modelData.label + "    +" + modelData.file.add + "   −" + modelData.file.del
+                    flatStyle: true
+                    ink: Skin.colors.accent
+                    alignLeft: true
+                    onClicked: panel.git.viewer.show({
+                        path: row.path,
+                        group: modelData.group
+                    })
+                }
             }
             Separator { Layout.fillWidth: true }
         }

@@ -24,6 +24,9 @@ func TestChatChanges(t *testing.T) {
 		{"chat-store", `{"id":"../a"}`, change{}},
 		{"chat-store", `{"id":true}`, change{}},
 		{"chat-store-meta", `{"id":"a"}`, change{}},
+		{"chat-question", `{"questions":[{"question":"private"}]}`, change{Requests: true}},
+		{"chat-permission", `{"input":{"command":"private"}}`, change{Requests: true}},
+		{"chat-permission-done", `{"pid":"p1"}`, change{Requests: true}},
 		{"chat-turn-start", `{"chatKey":"a"}`, change{ID: "a", Activity: true}},
 		{"chat-queued", `{"chatKey":"a"}`, change{ID: "a", Activity: true}},
 		{"chat-in-turn", `{"chatKey":"a","kind":"ready"}`, change{ID: "a", Activity: true}},
@@ -47,6 +50,10 @@ func TestChatFeed(t *testing.T) {
 	feed := &Feed{ctx: ctx, cancel: cancel, stream: stream, ready: ready}
 	close(ready)
 	if packet := string(feed.Next()); packet != `{"sync":true}` {
+		t.Fatal(packet)
+	}
+	stream <- events.Event{Name: "chat-permission-done", Data: []byte(`{"pid":"p1"}`)}
+	if packet := string(feed.Next()); packet != `{"requests":true}` {
 		t.Fatal(packet)
 	}
 	for _, id := range []string{"a", "b"} {

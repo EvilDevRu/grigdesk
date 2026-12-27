@@ -257,11 +257,12 @@ private slots:
         QTRY_VERIFY(item("conversation")->isVisible());
         snapshot("editor-chat");
         click("editor-hideAgent");
+        const auto previous = window->property("chatId");
         click("editor-newChat");
-        QTRY_VERIFY(window->property("dialogOpen").toBool());
-        QCOMPARE(item("formRepo")->property("value").toString(), "mobile");
-        QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(window->property("chatId") != previous);
+        QTRY_COMPARE(window->property("selected").toMap().value("workdir").toMap()
+            .value("repoKey").toString(), "mobile");
         click("editor-hideAgent");
         click("editor-panel-git");
         QTRY_VERIFY(item("editor-change-work-" + path));
@@ -769,8 +770,12 @@ private slots:
         click("editor-create-confirm");
         QTRY_VERIFY(item("editor-input-new.py"));
         QTRY_VERIFY(item("editor-node-new.py"));
+        const auto previous = window->property("chatId");
         click("editor-newChat");
-        QTRY_COMPARE(item("formRepo")->property("value").toString(), "api");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(window->property("chatId") != previous);
+        QTRY_COMPARE(window->property("selected").toMap().value("workdir").toMap()
+            .value("repoKey").toString(), "api");
     }
 
     /**
@@ -856,19 +861,107 @@ private slots:
         QTRY_VERIFY(window->property("ready").toBool());
         window->resize(1500, 900);
         QTRY_VERIFY(item("thread")->property("atYEnd").toBool());
+        QTRY_VERIFY(item("editor-turn-4") && item("editor-turn-4")->isVisible());
+        QCOMPARE(item("editor-turn-4")->property("text").toString(), "Открыть в редакторе · 2 файла");
+        snapshot("chat-agent-files", "message-4");
         click("editor-turn-4");
         QTRY_VERIFY(window->property("editing").toBool());
         QTRY_VERIFY(item("editor-page") && item("editor-page")->isVisible());
         QTRY_VERIFY(item("editor-turn-files") && item("editor-turn-files")->isVisible());
         QVERIFY(!item("editor-git-view")->isVisible());
         QTRY_COMPARE(item("editor-turn-files")->property("count").toInt(), 2);
-        click("editor-turn-diff-" + file);
         QTRY_VERIFY(item("editor-diff")->isVisible());
         snapshot("editor-turn");
         click("editor-open-turn-" + file);
         QTRY_VERIFY(item(source) && item(source)->isVisible());
+        click("editor-turn-diff-" + file);
+        QTRY_VERIFY(item("editor-diff")->isVisible());
         click("editor-turn-all");
         QTRY_VERIFY(item("editor-commit")->isVisible());
+    }
+
+    /**
+     * Первый путь принадлежит другой копии, хотя чат открыт для mobile.
+     * Обе группы остаются в списке при переходе из кода в сравнение и обратно.
+     */
+    void turnWorkspaces() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        window->resize(1580, 1050);
+        QTRY_VERIFY(item("editor-turn-4") && item("editor-turn-4")->isVisible());
+
+        auto *message = item("message-4");
+
+        QVERIFY(message);
+        QVERIFY(message->setProperty("changed", "README.md"));
+        QCOMPARE(item("editor-turn-4")->property("text").toString(), "Открыть в редакторе · 1 файл");
+
+        const QString paths = "/demo/atlas/api/README.md\n/demo/atlas/api/app/Models/Cart.php\n"
+            "/demo/atlas/api/resources/js/price.ts\n/demo/atlas/api/scripts/run.sh\n"
+            "/demo/atlas/api/composer.json\n/demo/atlas/mobile/" + file;
+
+        QVERIFY(message->setProperty("changed", paths));
+        QCOMPARE(item("editor-turn-4")->property("text").toString(), "Открыть в редакторе · 6 файлов");
+        click("editor-turn-4");
+        QTRY_VERIFY(item("editor-input-README.md") && item("editor-input-README.md")->isVisible());
+        QTRY_COMPARE(item("editor-turn-files")->property("count").toInt(), 6);
+        QTRY_COMPARE(item("editor-turn-files")->property("currentIndex").toInt(), 0);
+
+        auto *session = item("editor-page")->property("session").value<QObject *>();
+
+        QVERIFY(session);
+        QCOMPARE(session->property("repo").toString(), "api");
+        click("editor-turn-preview-" + file);
+        QTRY_VERIFY(item("editor-diff")->isVisible());
+        QCOMPARE(session->property("repo").toString(), "mobile");
+        QCOMPARE(item("editor-turn-files")->property("count").toInt(), 6);
+        QTRY_COMPARE(item("editor-turn-files")->property("currentIndex").toInt(), 5);
+        snapshot("editor-turn-groups");
+
+        click("editor-open-turn-" + file);
+        QTRY_VERIFY(item(source) && item(source)->isVisible());
+        item(source)->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_A);
+        QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
+        click("editor-open-turn-README.md");
+        click("editor-cancel");
+        QCOMPARE(session->property("repo").toString(), "mobile");
+        QVERIFY(item("editor-page")->property("dirty").toBool());
+        click("editor-open-turn-README.md");
+        click("editor-confirm");
+        QTRY_VERIFY(item("editor-input-README.md") && item("editor-input-README.md")->isVisible());
+        QCOMPARE(session->property("repo").toString(), "api");
+    }
+
+    /**
+     * Единственный путь с изменением в индексе сразу открывает сравнение.
+     * На узком экране возврат из него должен показать список файлов ответа.
+     */
+    void singleTurnFile() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "en", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        window->resize(390, 844);
+        QTRY_VERIFY(item("editor-turn-4") && item("editor-turn-4")->isVisible());
+
+        const QString path = "tests/Unit/DiscountTest.php";
+
+        QVERIFY(item("message-4")->setProperty("changed", path));
+        QCOMPARE(item("editor-turn-4")->property("text").toString(), "Open in editor · 1 file");
+        click("editor-turn-4");
+        QTRY_VERIFY(item("editor-diff") && item("editor-diff")->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(item("editor-turn-files")->isVisible());
+        QCOMPARE(item("editor-turn-files")->property("count").toInt(), 1);
+        click("editor-open-turn-" + path);
+        QTRY_VERIFY(item("editor-input-" + path) && item("editor-input-" + path)->isVisible());
     }
 
     /**
@@ -1097,8 +1190,8 @@ private slots:
     }
 
     /**
-     * Для другой папки выбранный код дожидается создания нового чата.
-     * Публикация сообщения не происходит, папку можно проверить ещё в форме.
+     * Для другой папки выбранный код сразу попадает в черновик нового чата.
+     * Публикации сообщения не происходит, исходный черновик остаётся в своём чате.
      */
     void otherChat() {
         QTest::failOnWarning(QRegularExpression(".*"));
@@ -1115,13 +1208,8 @@ private slots:
         QTRY_VERIFY(item("editor-input-README.md"));
         click("editor-menu-README.md");
         click("editor-action-editorTest");
-        QTRY_VERIFY(item("formRepo") && item("formRepo")->isVisible());
-        QCOMPARE(item("formRepo")->property("value").toString(), "api");
-        QCOMPARE(message->property("text").toString(), "Первый черновик");
-        QCOMPARE(window->property("chatId"), previous);
-        click("saveOptions");
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
         QTRY_VERIFY(window->property("chatId") != previous);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
         QTRY_VERIFY(item("input")->property("text").toString().contains("README.md:1"));
         QVERIFY(!item("input")->property("text").toString().contains("Первый черновик"));
     }
@@ -1218,17 +1306,24 @@ private slots:
         QTRY_VERIFY(item("chat-root-compact") && item("chat-root-compact")->isEnabled());
         QCOMPARE(window->property("chatId"), chat);
         click("chat-root-compact");
-        QTRY_VERIFY(item("chat-root-2"));
-        item("trees-filter")->setProperty("text", "chat-search");
-        QTRY_VERIFY(!item("chat-root-1"));
-        click("chat-root-0");
-        click("chat-root-close");
+        QTRY_VERIFY(item("workspace-content") && item("workspace-content")->isVisible());
+        QTRY_VERIFY(item("workspace-tree-mobile-/demo/atlas/mobile-feat-chat-search"));
+        QTRY_VERIFY(item("workspace-tree-mobile-/demo/atlas/mobile-fix-qt-scale"));
+        item("workspace-search")->setProperty("text", "chat-search");
+        QTRY_VERIFY(item("workspace-tree-mobile-/demo/atlas/mobile-feat-chat-search"));
+        QTRY_VERIFY(!item("workspace-tree-mobile-/demo/atlas/mobile-fix-qt-scale"));
+        click("workspace-tree-mobile-/demo/atlas/mobile-feat-chat-search");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!item("workspace-content") || !item("workspace-content")->isVisible());
         QCOMPARE(item("chat-root-compact")->property("currentBranch"), branch);
         click("chat-root-compact");
-        QTRY_VERIFY(item("chat-root-2"));
-        click("chat-root-1");
+        QTRY_VERIFY(item("workspace-content") && item("workspace-content")->isVisible());
+        item("workspace-search")->setProperty("text", "");
+        QTRY_VERIFY(item("workspace-tree-mobile-/demo/atlas/mobile-feat-chat-search"));
+        click("workspace-tree-mobile-/demo/atlas/mobile-feat-chat-search");
         snapshot("worktree-chat");
-        click("chat-root-accept");
+        click("workspace-confirm");
         QTRY_COMPARE(item("chat-root-compact")->property("currentBranch").toString(), "feat/chat-search");
         QCOMPARE(window->property("chatId"), chat);
         QCOMPARE(item("editor-branch")->property("text").toString(), "fix/qt-scale");
@@ -1241,15 +1336,17 @@ private slots:
         click("trees-more-2");
         QTRY_VERIFY(item("trees-remove") && !item("trees-remove")->isEnabled());
         click("trees-chat");
-        QTRY_VERIFY(item("form-worktree") && item("form-worktree")->isVisible());
-        QVERIFY(item("form-worktree")->property("description").toString().endsWith("-fix-qt-scale"));
-        QCOMPARE(window->property("chatId"), chat);
-        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(window->property("chatId") != chat);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_COMPARE(item("chat-root-compact")->property("currentBranch").toString(), "fix/qt-scale");
 
         click("chat-root-compact");
-        QTRY_VERIFY(item("chat-root-2"));
-        click("chat-root-0");
-        click("chat-root-accept");
+        QTRY_VERIFY(item("workspace-content") && item("workspace-content")->isVisible());
+        QTRY_VERIFY(item("workspace-repo-mobile"));
+        click("workspace-repo-mobile");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        click("workspace-confirm");
         QTRY_COMPARE(item("chat-root-compact")->property("currentBranch"), branch);
         click("trees-more-0");
         click("trees-git");
@@ -1263,63 +1360,46 @@ private slots:
         QTRY_COMPARE(item("editor-branch")->property("text").toString(), "fix/qt-scale");
     }
     /**
-     * Форма нового разговора может создать свою ветку до записи чата.
-     * В существующем чате новая папка требует отдельного подтверждения.
+     * Новый чат из редактора создаётся сразу в открытой папке. Отдельную ветку
+     * для него выбирают в шапке чата: создание папки и смена области разделены
+     * подтверждением, как у существующего разговора.
      */
     void worktreeChat() {
         QTest::failOnWarning(QRegularExpression(".*"));
         QQmlApplicationEngine engine;
         start(engine, "en");
         const auto initial = window->property("chatId");
-        const auto branch = item("editor-branch")->property("text");
         click("editor-newChat");
-        click("form-worktree-create");
-        QTRY_VERIFY(item("worktree-name") && item("worktree-name")->isVisible());
-        auto *name = item("worktree-name");
-        QVERIFY(name->property("text").toString().startsWith("chat/"));
-        name->setProperty("text", "invalid/../name");
-        QVERIFY(!item("worktree-submit")->isEnabled());
-        name->setProperty("text", "feat/quick-open");
-        click("worktree-submit");
-        QTRY_VERIFY(item("form-worktree")->property("description").toString().endsWith("-feat-quick-open"));
-        QCOMPARE(window->property("chatId"), initial);
-        click("form-worktree");
-        click("chat-root-0");
-        click("chat-root-accept");
-        QTRY_COMPARE(item("form-worktree")->property("text"), branch);
-        click("form-worktree");
-        item("trees-filter")->setProperty("text", "quick-open");
-        QTRY_VERIFY(item("chat-root-0") && !item("chat-root-1"));
-        click("chat-root-0");
-        click("chat-root-accept");
-        click("saveOptions");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
         QTRY_VERIFY(window->property("chatId") != initial);
-        QTRY_COMPARE(item("chat-root-compact")->property("currentBranch").toString(), "feat/quick-open");
-        QCOMPARE(item("editor-branch")->property("text"), branch);
+        QTRY_VERIFY(window->property("ready").toBool());
         click("rail-chats");
-        QTRY_VERIFY(item("chat-worktree")->isVisible());
+        QTRY_VERIFY(item("chat-worktree") && item("chat-worktree")->isVisible());
         click("chat-worktree");
-        click("chat-root-create");
+        QTRY_VERIFY(item("workspace-content") && item("workspace-content")->isVisible());
+        click("workspace-create");
         QTRY_VERIFY(item("worktree-name") && item("worktree-name")->isVisible());
-        QCOMPARE(item("worktree-ref")->property("value").toString(), "refs/heads/feat/quick-open");
+        QVERIFY(item("worktree-ref")->property("value").toString().startsWith("refs/heads/"));
         item("worktree-name")->setProperty("text", "test/chat-tree");
         click("worktree-submit");
-        QTRY_VERIFY(item("chat-root-accept") && item("chat-root-accept")->isVisible());
-        QCOMPARE(item("chat-worktree")->property("text").toString(), "feat/quick-open");
-        click("chat-root-accept");
-        QTRY_COMPARE(item("chat-worktree")->property("text").toString(), "test/chat-tree");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        click("workspace-confirm");
+        QTRY_VERIFY(item("chat-worktree")->property("text").toString().contains("test/chat-tree"));
         snapshot("worktree-thread");
         window->resize(320, 568);
+        QTest::qWait(60);
         click("chat-root-compact");
-        QTRY_VERIFY(item("chat-root-0"));
-        click("chat-root-0");
-        QTRY_VERIFY(item("chat-root-accept")->isVisible());
+        QTRY_VERIFY(item("workspace-content") && item("workspace-content")->isVisible());
+        QTRY_VERIFY(item("workspace-repo-api"));
+        click("workspace-repo-api");
+        QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
         // Кнопка появляется до перерасчёта размеров всплывающего окна. Проверяем
         // всю её область после раскладки независимо от включения снимков.
         const QRectF screen(QPointF(), window->size());
-        QTRY_VERIFY(screen.contains(itemBounds("chat-root-accept")));
+        QTRY_VERIFY(screen.contains(itemBounds("workspace-confirm")));
         snapshot("worktree-mobile");
-        click("chat-root-close");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!item("workspace-content") || !item("workspace-content")->isVisible());
         QCOMPARE(item("chat-root-compact")->property("currentBranch").toString(), "test/chat-tree");
     }
 };

@@ -15,6 +15,7 @@ import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts'
 import { ChatProjectWorkspaces } from '../../lib/chat/projectWorkspaces.ts';
 import { ChatArtifactRuns } from '../../lib/chat/artifactRuns.ts';
 import { openChatMedia } from '../../lib/chat/media.ts';
+import { inspectResults, openResultFile, RESULT_PAGE_LIMIT } from '../../lib/chat/results.ts';
 import { readVisualization } from '../../lib/chat/visualizations.ts';
 import { StorageBudgetError } from '../../lib/storageBudget.ts';
 import { isProjectDeleted, readProjectsMeta, readProjectRecord, projectRepos } from '../../lib/projects.ts';
@@ -5632,6 +5633,59 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         .send(media.stream);
     });
   }
+
+  // Подготовленные результаты: метаданные для карточек и поток файла.
+  // Доступ даёт только реестр запусков этого чата; путь из ссылки не печатается
+  // в query и не открывает рабочие копии или общие каталоги.
+  fastify.post<{ Params: { id: string }; Body: { paths?: unknown } }>('/api/chat/:id/results/meta', {
+    bodyLimit: 64 * 1024,
+    onRequest: async (_request, reply) => {
+      reply.header('Cache-Control', 'private, no-store');
+      reply.header('X-Content-Type-Options', 'nosniff');
+      reply.header('Cross-Origin-Resource-Policy', 'same-origin');
+    },
+  }, async (request, reply) => {
+    const id = request.params.id;
+    const record = await history.readOne(id);
+
+    if (!record || !artifactRuns) {
+      return reply.code(404).send({ error: 'result_unavailable' });
+    }
+
+    const paths = request.body?.paths;
+
+    if (!Array.isArray(paths) || paths.length > RESULT_PAGE_LIMIT) {
+      return reply.code(400).send({ error: 'invalid_result_request' });
+    }
+
+    return { files: await inspectResults(artifactRuns, id, paths) };
+  });
+
+  fastify.post<{ Params: { id: string }; Body: { path?: unknown } }>('/api/chat/:id/results/file', {
+    bodyLimit: 32 * 1024,
+    onRequest: async (_request, reply) => {
+      reply.header('Cache-Control', 'private, no-store');
+      reply.header('X-Content-Type-Options', 'nosniff');
+      reply.header('Cross-Origin-Resource-Policy', 'same-origin');
+    },
+  }, async (request, reply) => {
+    const id = request.params.id;
+    const record = await history.readOne(id);
+    const opened = record && artifactRuns
+      ? await openResultFile(artifactRuns, id, request.body?.path) : null;
+
+    if (!opened || 'error' in opened) {
+      const tooLarge = !!opened && 'error' in opened && opened.error === 'too_large';
+      const payload = { error: tooLarge ? 'result_too_large' : 'result_unavailable' };
+
+      return reply.code(tooLarge ? 413 : 404).send(payload);
+    }
+
+    return reply.type(opened.info.mime)
+      .header('Content-Length', opened.info.size)
+      .header('Content-Disposition', 'attachment')
+      .send(opened.stream);
+  });
 
   // Макет передаём только как данные. HTML не исполняется с правами панели,
   // а абсолютный путь из сообщения не попадает в URL и журнал запросов.

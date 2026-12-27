@@ -8,6 +8,7 @@ Flow {
     id: chips
     required property var files
     required property var desk
+    property string searchTerm: ""
     spacing: Skin.space.sm
 
     Repeater {
@@ -48,14 +49,15 @@ Flow {
                         : chips.desk.labels.chatMediaPlay) + " · " + file.fileName
                     onClicked: chips.desk.media.play(file.mediaFile, file.fileName)
                 }
-                Caption {
+                MessageText {
+                    desk: chips.desk
+                    selectByMouse: false
+                    searchTerm: chips.searchTerm
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: file.fileName
                     color: Skin.colors.soft
                     font.pixelSize: Skin.text.caption
-                    elide: Text.ElideNone
-                    wrapMode: Text.Wrap
                 }
                 DeskButton {
                     objectName: "chatAttachmentSave"

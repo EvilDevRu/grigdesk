@@ -117,6 +117,23 @@ QString chatLink(const QString &source, const QString &label) {
 }
 
 /**
+ * Ссылка на подготовленный файл остаётся кликабельной, но не открывает путь
+ * средствами ОС. Разбор и проверка расширения принадлежат Go-модулю чата.
+ */
+QString resultLink(const QString &source, const QString &label) {
+    if (source.isEmpty() || source.size() > 8192 || source.contains(QChar::Null)) {
+        return {};
+    }
+    char *raw = GrigdeskChatResultPath(source.toUtf8().data(), label.toUtf8().data());
+    const auto name = QString::fromUtf8(raw);
+    free(raw);
+    if (name.isEmpty()) {
+        return {};
+    }
+    return QStringLiteral("grigdesk-result:") + QString::fromLatin1(QUrl::toPercentEncoding(name));
+}
+
+/**
  * Qt сливает соседние ограждения с одним языком и теряет часть после пробела.
  * Даём верхним блокам разные метки до разбора. Не правим строки внутри кода.
  */
@@ -183,7 +200,10 @@ QString inlineText(const QTextBlock &block, const Style &style, bool header = fa
     QString label;
     QString content;
     auto flush = [&]() {
-        const auto href = chatLink(target, label);
+        auto href = chatLink(target, label);
+        if (href.isEmpty()) {
+            href = resultLink(target, label);
+        }
         if (!href.isEmpty()) {
             out += "<a href=\"" + href.toHtmlEscaped() + "\"><span style=\"color:"
                 + style.link + ";text-decoration:underline\">" + content + "</span></a>";
@@ -349,10 +369,10 @@ QVariantMap imageBlock(const QTextBlock &block) {
  */
 QVariantList blocks(QTextFrame *root, const Style &style, const Markers &markers) {
     QVariantList result;
-    int pictures = 0;
     QString previous;
     QString tone;
     QString content;
+    int pictures = 0;
     auto flush = [&]() {
         if (previous.isEmpty()) {
             return;
@@ -421,9 +441,8 @@ QVariantList blocks(QTextFrame *root, const Style &style, const Markers &markers
         }
         auto image = imageBlock(block);
         if (!image.isEmpty()) {
-            ++pictures;
-            image.insert("deferred", pictures > autoImages);
             flush();
+            image.insert("deferred", ++pictures > autoImages);
             result.append(image);
             continue;
         }

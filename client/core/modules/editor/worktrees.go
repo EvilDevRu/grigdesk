@@ -8,31 +8,33 @@ import (
 )
 
 var worktreeFailures = map[string]string{
-	"worktree_invalid":     "treeInvalid",
-	"worktree_occupied":    "treeOccupied",
-	"worktree_folder":      "treeFolderError",
-	"worktree_stale":       "treeStale",
-	"worktree_unchecked":   "treeChangesUnknown",
-	"worktree_unavailable": "treeUnavailable",
-	"worktree_main":        "treeMainProtected",
-	"worktree_registered":  "treeRegistered",
-	"worktree_stand":       "treeStandProtected",
-	"worktree_registry":    "treeStandUnknown",
-	"worktree_dirty":       "treeDirty",
-	"worktree_ignored":     "treeIgnored",
-	"worktree_busy":        "treePending",
-	"worktree_masked":      "treeMasked",
-	"worktree_locked":      "treeLocked",
-	"worktree_detached":    "treeDetached",
-	"worktree_agent":       "treeAgent",
-	"worktree_chat":        "treeLinked",
-	"git_busy":             "editorBusy",
-	"git_failed":           "editorGitFailed",
-	"bad_root":             "treeStale",
-	"no_repo":              "editorNoRepo",
-	"no_git":               "treeUnavailable",
-	"plugin_disabled":      "treeUnsupported",
-	"session_required":     "editorDenied",
+	"worktree_invalid":              "treeInvalid",
+	"worktree_occupied":             "treeOccupied",
+	"worktree_folder":               "treeFolderError",
+	"worktree_stale":                "treeStale",
+	"worktree_unchecked":            "treeChangesUnknown",
+	"worktree_unavailable":          "treeUnavailable",
+	"worktree_main":                 "treeMainProtected",
+	"worktree_registered":           "treeRegistered",
+	"worktree_stand":                "treeStandProtected",
+	"worktree_registry":             "treeStandUnknown",
+	"worktree_dirty":                "treeDirty",
+	"worktree_ignored":              "treeIgnored",
+	"worktree_busy":                 "treePending",
+	"worktree_masked":               "treeMasked",
+	"worktree_locked":               "treeLocked",
+	"worktree_detached":             "treeDetached",
+	"worktree_agent":                "treeAgent",
+	"worktree_chat":                 "treeLinked",
+	"git_busy":                      "editorBusy",
+	"git_failed":                    "editorGitFailed",
+	"bad_root":                      "treeStale",
+	"workdir_worktrees_unavailable": "treeUnavailable",
+	"workdir_unknown_project":       "treeStale",
+	"no_repo":                       "editorNoRepo",
+	"no_git":                        "treeUnavailable",
+	"plugin_disabled":               "treeUnsupported",
+	"session_required":              "editorDenied",
 }
 
 type treeInfo struct {
@@ -50,6 +52,31 @@ type treeList struct {
 	Branches []branch   `json:"branches"`
 }
 
+// Общий каталог проекта для чата содержит только безопасные поля копии.
+// Ключ репозитория сверяется с паспортом, а имя вычисляется из пути.
+type projectTree struct {
+	RepoKey string `json:"repoKey"`
+	Path    string `json:"path"`
+	Branch  string `json:"branch"`
+	Name    string `json:"name"`
+}
+
+const maxProjectRepos = 128
+
+// Список репозиториев проекта приходит из каталога QML и не может быть
+// произвольным: принимаем только короткие ключи и ограниченное их число.
+func validProjectRepos(keys []string) bool {
+	if len(keys) == 0 || len(keys) > maxProjectRepos {
+		return false
+	}
+	for _, key := range keys {
+		if !repoKey.MatchString(key) {
+			return false
+		}
+	}
+	return true
+}
+
 func validRoot(root string) bool {
 	return path.IsAbs(root) && root != "/" && len(root) <= 4096 &&
 		path.Clean(root) == root && strings.IndexFunc(root, unicode.IsControl) < 0
@@ -58,6 +85,9 @@ func validRoot(root string) bool {
 // Для чата каталог доступен отдельно от плагина «Код». В редакторе считаем
 // изменения только для видимой части списка вместо обхода каждого индекса.
 func (q Query) treeList(r request) (request, bool) {
+	if q.Kind == "chat-project-worktrees" {
+		return r, validProjectRepos(q.Repos)
+	}
 	if q.Repo == "" || strings.ContainsRune(q.Repo, 0) || len(q.Paths) > 6 {
 		return r, false
 	}
@@ -171,11 +201,61 @@ func chatTrees(q Query, raw []byte) Reply {
 	return Reply{Data: result}
 }
 
+// Каталог чата отдаёт копии всех репозиториев проекта одним чтением.
+// Посторонние ключи, служебные поля и недопустимые пути не попадают в QML.
+func chatProjectTrees(q Query, raw []byte) Reply {
+	if !validProjectRepos(q.Repos) {
+		return invalid()
+	}
+	var data struct {
+		Worktrees []struct {
+			RepoKey string
+			Branch  string
+			Path    string
+		}
+	}
+	if json.Unmarshal(raw, &data) != nil || data.Worktrees == nil {
+		return invalid()
+	}
+
+	allowed := map[string]bool{}
+	for _, key := range q.Repos {
+		allowed[key] = true
+	}
+	result := []projectTree{}
+	seen := map[string]bool{}
+	for _, row := range data.Worktrees {
+		if !allowed[row.RepoKey] || !validRoot(row.Path) {
+			continue
+		}
+		key := row.RepoKey + "\x00" + row.Path
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		branch := row.Branch
+		if len(branch) > 1024 || strings.IndexFunc(branch, unicode.IsControl) >= 0 {
+			branch = ""
+		}
+		result = append(result, projectTree{
+			RepoKey: row.RepoKey,
+			Path:    row.Path,
+			Branch:  branch,
+			Name:    path.Base(row.Path),
+		})
+	}
+
+	return Reply{Data: result}
+}
+
 // Удаление никогда не становится доступным из-за неполного или нового ответа.
 // Незнакомая причина запрета закрывает действие до следующего чтения списка.
 func decodeWorktrees(q Query, raw []byte) Reply {
 	if q.Kind == "chat-worktrees" {
 		return chatTrees(q, raw)
+	}
+	if q.Kind == "chat-project-worktrees" {
+		return chatProjectTrees(q, raw)
 	}
 	if q.Kind == "worktree-add" {
 		var result struct {

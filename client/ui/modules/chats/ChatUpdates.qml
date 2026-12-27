@@ -12,9 +12,14 @@ QtObject {
     readonly property int connection: initialized && active ? port : 0
     property bool initialized: false
     property int backoff: 1500
+    property double pendingRevision: 0
 
     signal removed(string id)
     signal activityChangedForChat()
+    signal requestsInvalidated()
+    // Общая активность подключения: старт, очередь, завершение любого хода
+    // и удаление карточки. Нужна индикатору работающих чатов до отбора по чату.
+    signal activityChanged()
 
     /**
      * Подписка привязана к выбранной машине. На другом порту может быть
@@ -46,10 +51,30 @@ QtObject {
         }
     }
 
+    /**
+     * Пакет событий требует не менее самой свежей ревизии в нём.
+     * После переподключения или события без номера сверка обязательна.
+     */
+    function scheduleHistory(revision = 0) {
+        if (!messages.running || !revision) {
+            pendingRevision = revision
+        } else if (pendingRevision) {
+            pendingRevision = Math.max(pendingRevision, revision)
+        }
+        schedule(messages)
+    }
+
+    /**
+     * Сверка после подключения обновляет запросы и активность всех чатов,
+     * а историю и состояние ввода запрашиваем только для видимой переписки.
+     */
     function reconcile() {
         schedule(cards)
+        requestsInvalidated()
+        activityChanged()
+
         if (chatId && historyVisible) {
-            schedule(messages)
+            scheduleHistory()
             activityChangedForChat()
         }
     }
@@ -74,34 +99,45 @@ QtObject {
             return
         }
 
+        if (event.requests) {
+            requestsInvalidated()
+
+            if (list.query.filter === "waiting") {
+                schedule(cards)
+            }
+
+            return
+        }
         if (event.history || event.gone || event.activity) {
             schedule(cards)
         }
-        if (!chatId || event.id !== chatId) {
+        // События других разговоров доходят до общего индикатора до отбора по чату.
+        if (event.activity || event.gone) {
+            activityChanged()
+        }
+        // Удаление снимает и локальный черновик, даже если на экране другой чат.
+        if (event.gone && event.id) {
+            removed(event.id)
             return
         }
-        if (event.gone) {
-            removed(chatId)
-            return
-        }
-        if (!historyVisible) {
+        if (!chatId || event.id !== chatId || !historyVisible) {
             return
         }
         if (event.activity) {
             activityChangedForChat()
         }
         if (event.history && (!event.revision || event.revision > (history.chat?.revision || 0))) {
-            schedule(messages)
+            scheduleHistory(event.revision || 0)
         }
     }
 
     onConnectionChanged: restart()
     onChatIdChanged: messages.stop()
-    // Счётчик нужен и в соседних разделах. Скрытая переписка получает
+    // Список обновляется и в соседних разделах. Скрытая переписка получает
     // только одну сверку при возврате, сколько бы событий ни пришло.
     onHistoryVisibleChanged: {
         if (historyVisible && chatId) {
-            schedule(messages)
+            scheduleHistory()
         } else {
             messages.stop()
         }
@@ -139,7 +175,12 @@ QtObject {
     }
     property Timer messages: Timer {
         interval: 180
-        onTriggered: updates.history.refresh()
+        onTriggered: {
+            // За время таймера могло прийти подтверждение собственного прочтения.
+            if (!updates.pendingRevision || updates.pendingRevision > (updates.history.chat?.revision || 0)) {
+                updates.history.refresh()
+            }
+        }
     }
     property Timer repair: Timer {
         interval: 4000

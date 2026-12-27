@@ -1,0 +1,101 @@
+package chat
+
+import (
+	"encoding/base64"
+	"strings"
+
+	shared "grigdesk.local/tools/shared/chat"
+)
+
+// encodedImage узнаёт также обрезанные данные старых шагов, чтобы они
+// не попали в подпись действия или подсказку текущего вызова.
+func encodedImage(value string) bool {
+	return strings.EqualFold(value[:min(len(value), 11)], "data:image/") ||
+		strings.HasPrefix(value, "iVBORw0KGgo") || strings.HasPrefix(value, "/9j/") ||
+		strings.HasPrefix(value, "R0lGOD") || strings.HasPrefix(value, "UklGR")
+}
+
+// Для значка достаточно первых 12 байт. Полное декодирование выполняет
+// провайдер изображений Qt только при раскрытии шага, вне потока интерфейса.
+func inlineImage(value string) string {
+	value = strings.TrimSpace(value)
+	if !encodedImage(value) || len(value) > base64.StdEncoding.EncodedLen(10_000_000)+64 {
+		return ""
+	}
+	header, payload, found := strings.Cut(value, ",")
+	if !found {
+		payload = value
+	}
+	if len(payload) < 16 || strings.HasSuffix(payload, "…") {
+		return ""
+	}
+	data, err := base64.StdEncoding.DecodeString(payload[:16])
+	if err != nil || len(data) != 12 {
+		return ""
+	}
+
+	head := string(data)
+	var kind string
+	switch {
+	case strings.HasPrefix(head, "\x89PNG\r\n\x1a\n"):
+		kind = "png"
+	case strings.HasPrefix(head, "\xff\xd8\xff"):
+		kind = "jpeg"
+	case strings.HasPrefix(head, "GIF87a"), strings.HasPrefix(head, "GIF89a"):
+		kind = "gif"
+	case head[:4] == "RIFF" && head[8:] == "WEBP":
+		kind = "webp"
+	default:
+		return ""
+	}
+	prefix := "data:image/" + kind + ";base64"
+	if found && header == prefix {
+		return value
+	}
+	if found && !strings.EqualFold(header, prefix) &&
+		!(kind == "jpeg" && strings.EqualFold(header, "data:image/jpg;base64")) {
+		return ""
+	}
+	return prefix + "," + payload
+}
+
+// У рабочего инструмента картинка объявлена отдельно. Путь из sub или
+// заголовка читаем только у действий с изображениями и чтения файлов.
+func actionImage(step Step) string {
+	source := strings.TrimSpace(step.ImagePath)
+	if source == "" && imageTool(step.Name) {
+		source = strings.TrimSpace(step.Sub)
+		if source == "" && step.Name == "Read" {
+			source = strings.TrimSpace(step.Title)
+		}
+	}
+	if encodedImage(source) {
+		return inlineImage(source)
+	}
+	if source == "" {
+		return ""
+	}
+
+	if scheme, _, ok := splitScheme(source); ok && scheme != "file" {
+		return ""
+	}
+	file := markdownTarget(source)
+	if token, ok := strings.CutPrefix(source, AttachmentPrefix); ok {
+		file = markdownTarget(token)
+		if strings.Contains(file, "/") {
+			return ""
+		}
+	}
+	if shared.ResultKind(file) != "image" {
+		return ""
+	}
+	return source
+}
+
+func imageTool(name string) bool {
+	switch name {
+	case "Read", "GenerateImage", "imageGeneration", "image_generation", "read_image", "view_image":
+		return true
+	}
+	return false
+}

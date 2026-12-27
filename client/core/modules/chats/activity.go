@@ -10,94 +10,184 @@ import (
 	"grigdesk.local/tools/client/core/platform/events"
 )
 
-type liveTurn struct {
+type turnKey struct {
 	port   int
 	chatID string
 	turnID string
-	cancel context.CancelFunc
-	text   string
-	retry  time.Time
+}
+
+type liveTurn struct {
+	turnKey
+	cancel     context.CancelFunc
+	generation int
+	dead       bool
+	runID      string
+	startedAt  int64
+	window     chat.Window
 }
 
 var activity struct {
 	sync.Mutex
-	current *liveTurn
+	turns map[turnKey]*liveTurn
 }
 
 // Подписка существует, пока окно отслеживает ход. Окончательный статус
-// подтверждает опрос, краткие уведомления нужны только для строки прогресса.
-func progress(port int, q Query, finished bool) string {
+// подтверждает опрос, события потока нужны только для живой строки и хронологии.
+// Первый опрос только открывает подписку: снимок появляется со следующего чтения.
+func progress(port int, q Query, finished bool) *chat.Turn {
 	activity.Lock()
 	defer activity.Unlock()
-	live := activity.current
-	same := live != nil && live.port == port && live.turnID == q.TurnID && live.chatID == q.ChatID
+	key := turnKey{port: port, chatID: q.ChatID, turnID: q.TurnID}
+	live := activity.turns[key]
 	if finished {
-		if same {
-			live.cancel()
-			activity.current = nil
+		if live != nil {
+			if live.cancel != nil {
+				live.cancel()
+			}
+			delete(activity.turns, key)
 		}
-		return ""
+		return nil
 	}
 
-	if same && (live.retry.IsZero() || time.Now().Before(live.retry)) {
-		return live.text
-	}
 	if live != nil {
-		live.cancel()
+		if live.dead {
+			// Обрыв потока не стирает уже показанные шаги. Следующий опрос
+			// открывает новую подписку на том же окне и сверяется со снимком.
+			live.generation++
+			live.dead = false
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+			live.cancel = cancel
+			go live.listen(ctx, q, live.generation, cancel)
+		}
+		return live.snapshotLocked()
+	}
+	if activity.turns == nil {
+		activity.turns = make(map[turnKey]*liveTurn)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	live = &liveTurn{port: port, chatID: q.ChatID, turnID: q.TurnID, cancel: cancel}
-	activity.current = live
-	go live.listen(ctx, q)
-	return ""
+	live = &liveTurn{turnKey: key, cancel: cancel, generation: 1}
+	activity.turns[key] = live
+	go live.listen(ctx, q, live.generation, cancel)
+	return nil
 }
 
-// Сервер пишет события в raw-ответ без заголовков обычного JSON API.
-// Проверяем тип потока и привязываемся к runId через подтверждённую пару chatKey/turnId.
-func (live *liveTurn) listen(ctx context.Context, q Query) {
+// listen держит окно шагов одного хода. Подписка открывается до чтения снимка,
+// чтобы шаги, пришедшие во время снимка, не потерялись. runId всегда читается
+// из живого состояния: первый снимок мог быть получен до старта хода.
+func (live *liveTurn) listen(ctx context.Context, q Query, generation int, cancel context.CancelFunc) {
 	defer func() {
-		live.cancel()
+		cancel()
 		activity.Lock()
-		live.retry = time.Now().Add(5 * time.Second)
+		if activity.turns[live.turnKey] == live && live.generation == generation {
+			live.dead = true
+			time.AfterFunc(5*time.Second, func() { live.expire(generation) })
+		}
 		activity.Unlock()
 	}()
-	stream := events.Shared.Subscribe(ctx, live.port, "chat-")
-	bounded, cancel := context.WithTimeout(ctx, 5*time.Second)
-	runID := activeRun(bounded, live.port, q)
-	cancel()
+	stream, ready := events.Shared.SubscribeReady(ctx, live.port, "chat-")
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		return
+	case <-time.After(5 * time.Second):
+		// Подключение ещё не подтверждено: снимок ниже всё равно даст актуальное
+		// состояние, а следующие события придут после готовности потока.
+	}
+	// Имя не должно затенять cancel подписки: отложенный вызов в defer отменяет
+	// именно контекст потока, а не уже отработавший срок чтения снимка.
+	bounded, stopSnapshot := context.WithTimeout(ctx, 5*time.Second)
+	_, run, _, failure := readRuns(bounded, live.port, live.chatID)
+	stopSnapshot()
+	if failure == "" && run != nil && run.TurnID == live.turnID {
+		started := time.Now().UnixMilli() - max(0, run.ElapsedMs)
+		activity.Lock()
+		live.runID = run.RunID
+		if live.startedAt == 0 {
+			live.startedAt = started
+		}
+		for _, step := range run.Steps {
+			live.window.Add(step)
+		}
+		activity.Unlock()
+	}
 	for event := range stream {
 		var payload struct {
-			ChatKey string
-			TurnID  string
-			RunID   string
-			Step    chat.Step
+			ChatKey   string
+			TurnID    string
+			RunID     string
+			At        int64
+			ElapsedMs int64
+			Steps     []chat.Step
+			Step      chat.Step
 		}
 		if json.Unmarshal(event.Data, &payload) != nil || payload.ChatKey != live.chatID {
 			continue
 		}
 		switch event.Name {
 		case "chat-turn-start":
-			if payload.TurnID == live.turnID {
-				runID = payload.RunID
+			if payload.TurnID != live.turnID {
+				continue
 			}
+			activity.Lock()
+			if payload.RunID != "" {
+				live.runID = payload.RunID
+			}
+			if live.startedAt == 0 {
+				if payload.ElapsedMs > 0 {
+					live.startedAt = time.Now().UnixMilli() - payload.ElapsedMs
+				} else {
+					live.startedAt = time.Now().UnixMilli()
+				}
+			}
+			for _, step := range payload.Steps {
+				live.window.Add(step)
+			}
+			activity.Unlock()
 		case "chat-done":
 			if payload.TurnID == live.turnID {
 				return
 			}
 		case "chat-step":
-			if runID != "" && payload.RunID == runID {
+			if live.accepts(payload.RunID) {
 				live.update(payload.Step)
 			}
 		}
 	}
 }
 
-// В короткой строке над редактором виден только публичный текст или имя инструмента.
-// Содержимое команд, служебные данные и внутренние шаги не проецируются.
-func (live *liveTurn) update(step chat.Step) {
-	if text, ok := step.Activity(); ok {
-		activity.Lock()
-		live.text = text
-		activity.Unlock()
+// accepts сверяет событие с актуальным runId хода под одной блокировкой.
+// Пустой идентификатор до chat-turn-start не открывает приём чужих шагов.
+func (live *liveTurn) accepts(runID string) bool {
+	if runID == "" {
+		return false
 	}
+	activity.Lock()
+	defer activity.Unlock()
+	return live.runID != "" && live.runID == runID
+}
+
+// Если обрыв не перекрыт следующей подпиской, освобождаем окно через паузу.
+// Новая подписка увеличивает generation и не даёт старому таймеру удалить её.
+func (live *liveTurn) expire(generation int) {
+	activity.Lock()
+	defer activity.Unlock()
+	if activity.turns[live.turnKey] == live && live.generation == generation && live.dead {
+		delete(activity.turns, live.turnKey)
+	}
+}
+
+// В окне хронологии остаются те же публичные шаги, что попадут в историю:
+// вызовы, их итоги и пояснения. Вывод команд, служебные данные и внутренние
+// шаги не проецируются.
+func (live *liveTurn) update(step chat.Step) {
+	activity.Lock()
+	defer activity.Unlock()
+	live.window.Add(step)
+}
+
+// snapshotLocked читает окно под уже удерживаемой блокировкой: слушатель
+// пишет в него из своей горутины, пока опрос собирает ответ окну.
+func (live *liveTurn) snapshotLocked() *chat.Turn {
+	turn := live.window.Snapshot(live.runID, live.startedAt)
+	return &turn
 }

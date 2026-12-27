@@ -16,7 +16,8 @@ type Feed struct {
 }
 
 type change struct {
-	ID       string `json:"id"`
+	ID       string `json:"id,omitempty"`
+	Requests bool   `json:"requests,omitempty"`
 	Revision int64  `json:"revision,omitempty"`
 	History  bool   `json:"history,omitempty"`
 	Activity bool   `json:"activity,omitempty"`
@@ -35,6 +36,10 @@ func Subscribe(port int) *Feed {
 // текст, поля исполнителя и чужие шаги в обход публичной проекции истории.
 func changed(event events.Event) change {
 	switch event.Name {
+	case "chat-permission", "chat-question", "chat-permission-done":
+		// Завершение содержит только pid. Полный состав очереди и версию
+		// каждого запроса читаем с сервера, в том числе для соседних чатов.
+		return change{Requests: true}
 	case "chat-store":
 		var data struct {
 			ID   string
@@ -80,7 +85,7 @@ func (f *Feed) Next() []byte {
 				f.Stop()
 				return []byte(`{"error":"offline"}`)
 			}
-			if c := changed(event); c.ID != "" {
+			if c := changed(event); c != (change{}) {
 				data, _ := json.Marshal(c)
 				return data
 			}

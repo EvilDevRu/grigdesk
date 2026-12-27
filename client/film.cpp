@@ -100,6 +100,21 @@ bool PageReader::fetchChatMedia(const QString &chatId, const QString &name, cons
 }
 
 /**
+ * Подготовленный файл сохраняет своё расширение и имя из карточки. Путь на
+ * сервере остаётся параметром Go-модуля и не становится именем на устройстве.
+ */
+bool PageReader::fetchChatResult(const QString &chatId, const QString &path,
+                                 const QString &name, const QUrl &destination) {
+    static const QRegularExpression suffix("^[a-z0-9]{1,12}$");
+    const auto kind = QFileInfo(name).suffix().toLower();
+    if (chatId.contains(QChar::Null) || path.contains(QChar::Null) ||
+        name.contains(QChar::Null) || !suffix.match(kind).hasMatch() || destination.isEmpty()) {
+        return false;
+    }
+    return fetchMedia(Media::ChatResult, chatId, path, kind, destination);
+}
+
+/**
  * Чат и презентации используют одинаковую атомарную запись и диалог Android.
  * Временный файл сохраняет только очередь просмотра до закрытия или смены устройства.
  */
@@ -111,6 +126,10 @@ bool PageReader::fetchMedia(Media media, const QString &owner, const QString &fi
 
     const bool play = destination.isEmpty();
     const bool chat = media == Media::ChatMedia;
+    const bool resultFile = media == Media::ChatResult;
+    if (resultFile && play) {
+        return false;
+    }
     bool document = false;
 #ifdef Q_OS_ANDROID
     document = destination.scheme() == "content";
@@ -150,6 +169,10 @@ bool PageReader::fetchMedia(Media media, const QString &owner, const QString &fi
             error = transfer(token, path, *cancelled, [&](int fd) {
                 if (chat) {
                     return GrigdeskChatMedia(token, number, owner.toUtf8().data(), file.toUtf8().data(), fd);
+                }
+                if (resultFile) {
+                    return GrigdeskChatResult(token, number, owner.toUtf8().data(),
+                                              file.toUtf8().data(), fd);
                 }
                 return GrigdeskFilm(token, number, owner.toUtf8().data(), file.toUtf8().data(),
                                     kind.toUtf8().data(), fd);

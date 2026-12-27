@@ -1,41 +1,74 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Layouts
 import "../../components"
 import "../../theme"
 
-Rectangle {
+Column {
     id: picture
     required property var desk
     required property var part
     readonly property var labels: desk.labels
-    property url resource
+    readonly property string sourcePath: part.path
+    // Позднее уточнение пути может обновить раскрытый шаг. При смене чата
+    // адрес прежнего делегата не должен уйти в запрос нового разговора.
+    property string ownerChat: ""
     property bool deferred: !!part.deferred
+    readonly property url resource: ownerChat && ownerChat === desk.chatId
+        ? desk.readers.history.chatImage(picture, ownerChat, sourcePath) : ""
     readonly property bool pending: deferred && !!resource.toString()
     readonly property bool ready: preview.status === Image.Ready
         && (preview.sourceSize.width > 1 || preview.sourceSize.height > 1)
     readonly property string title: part.alt
         || (ready || pending ? labels.chatImage : labels.chatImageMissing)
+    readonly property bool viewing: desk.imageViewer.frame === preview
 
     objectName: "messageImage"
-    implicitHeight: frame.height + footer.implicitHeight + 2 * Skin.space.sm
-    radius: Skin.radius.card
-    border.color: Skin.colors.line
-    color: Skin.colors.side
+    spacing: Skin.space.sm
+    // Пока размеры неизвестны, оставляем место под превью. Поздний рост нескольких
+    // картинок подряд вытеснял последнюю реплику и заново запускал их загрузку.
+    topPadding: preview.status === Image.Loading ? Skin.sizes.chatImage + (part.alt ? spacing : 0) : 0
 
-    Component.onCompleted: {
-        resource = desk.readers.history.chatImage(picture, desk.chatId, part.path)
+    /**
+     * Тело ответа может запросить размеры до завершения создания самой картинки.
+     * Оба пути закрепляют исходный чат и измеряют колонку с учётом загрузки.
+     */
+    function prepareLayout() {
+        if (!ownerChat) {
+            ownerChat = desk.chatId
+        }
+
+        picture.forceLayout()
+    }
+
+    Component.onCompleted: prepareLayout()
+    onResourceChanged: {
+        if (viewing) {
+            desk.imageViewer.close()
+        }
     }
 
     Item {
         id: frame
         width: parent.width
-        height: picture.ready ? Math.min(Skin.sizes.chatImage,
-            preview.sourceSize.height * Math.min(1, width / preview.sourceSize.width)) : 0
+        readonly property real fittedHeight: picture.ready
+            ? preview.sourceSize.height * Math.min(1, width / preview.sourceSize.width) : 0
+        height: Math.max(Skin.sizes.row, Math.min(Skin.sizes.chatImage, fittedHeight))
+        visible: picture.ready
+        objectName: "chatOpenImage"
+        activeFocusOnTab: picture.ready
+        Accessible.role: Accessible.Button
+        Accessible.name: picture.labels.chatImageOpen + " · " + picture.title
+        Accessible.onPressAction: picture.desk.imageViewer.frame = preview
+        Keys.onReturnPressed: picture.desk.imageViewer.frame = preview
+        Keys.onSpacePressed: picture.desk.imageViewer.frame = preview
+
         Image {
             id: preview
-            parent: viewer.visible ? canvas : frame
-            anchors.fill: parent
+            objectName: "chatImageFrame"
+            parent: picture.viewing ? picture.desk.imageViewer.surface : frame
+            anchors.centerIn: parent
+            width: picture.viewing ? parent.width : Math.min(parent.width, sourceSize.width)
+            height: picture.viewing ? parent.height : Math.min(parent.height, sourceSize.height)
             visible: picture.ready
             source: picture.deferred ? "" : picture.resource
             asynchronous: true
@@ -47,78 +80,26 @@ Rectangle {
             cursorShape: Qt.PointingHandCursor
         }
         TapHandler {
-            onTapped: viewer.open()
+            onTapped: picture.desk.imageViewer.frame = preview
         }
     }
-
-    RowLayout {
-        id: footer
-        anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.leftMargin: Skin.space.lg
-        anchors.rightMargin: Skin.space.md
-        anchors.top: frame.bottom
-        anchors.topMargin: Skin.space.sm
-        spacing: Skin.space.md
-        Glyph {
-            name: "image"
-            ink: Skin.colors.muted
-            size: Skin.sizes.iconSmall
-        }
-        Caption {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            text: preview.status === Image.Loading ? picture.labels.loading : picture.title
-            color: Skin.colors.soft
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-        }
-        DeskButton {
-            objectName: picture.pending ? "chatLoadImage" : ""
-            visible: picture.pending
-            flatStyle: true
-            text: picture.labels.chatImageLoad
-            symbol: "download"
-            onClicked: picture.deferred = false
-        }
-        DeskButton {
-            objectName: "chatOpenImage"
-            visible: picture.ready
-            flatStyle: true
-            description: picture.labels.chatImageOpen
-            symbol: "expand"
-            onClicked: viewer.open()
-        }
+    DeskButton {
+        objectName: picture.pending ? "chatLoadImage" : ""
+        visible: picture.pending
+        anchors.horizontalCenter: parent.horizontalCenter
+        flatStyle: true
+        text: picture.labels.chatImageLoad
+        symbol: "download"
+        onClicked: picture.deferred = false
     }
-
-    Sheet {
-        id: viewer
-        targetWidth: Math.max(0, availableWidthUnits - Skin.space.gutter)
-        targetHeight: Math.max(0, availableHeightUnits - Skin.space.gutter)
-        contentItem: ColumnLayout {
-            spacing: Skin.space.md
-            RowLayout {
-                Layout.fillWidth: true
-                Caption {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: picture.title
-                    font.weight: Skin.text.strong
-                    font.pixelSize: Skin.text.brand
-                }
-                DeskButton {
-                    objectName: "chatCloseImage"
-                    flatStyle: true
-                    description: picture.labels.close
-                    symbol: "close"
-                    onClicked: viewer.close()
-                }
-            }
-            Item {
-                id: canvas
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-            }
-        }
+    Caption {
+        visible: !!picture.part.alt || !picture.ready && preview.status !== Image.Loading
+        width: parent.width
+        text: picture.title
+        color: Skin.colors.muted
+        font.pixelSize: Skin.text.caption
+        horizontalAlignment: Text.AlignHCenter
+        wrapMode: Text.Wrap
+        elide: Text.ElideNone
     }
 }

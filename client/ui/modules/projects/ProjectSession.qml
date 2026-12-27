@@ -423,7 +423,7 @@ QtObject {
 
         reset(entry, false, !fresh && !moved)
         publish()
-        desk.catalog.refresh()
+        desk.catalog.refreshWorkspace()
         if (!entry) {
             opened = false
             if (mounted && split && scoped.length) {
@@ -448,7 +448,7 @@ QtObject {
                 configured()
 
                 if ("PROFILE_TRIAGE_REPOS" in edit.to) {
-                    desk.catalog.refresh()
+                    desk.catalog.refreshWorkspace()
                     if (mounted) {
                         load()
                     }

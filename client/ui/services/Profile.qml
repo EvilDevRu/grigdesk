@@ -34,6 +34,7 @@ QtObject {
         editorBlur: false,
         notifications: false,
         notifyAnswer: true,
+        notifyRequest: true,
         notifyDecision: true,
         notifySound: false,
         quiet: false,
@@ -52,6 +53,7 @@ QtObject {
     property alias lastSection: store.lastSection
     property alias gitTree: store.gitTree
     property alias resetDetails: store.resetDetails
+    property alias composerExpanded: store.composerExpanded
 
     property Settings storage: Settings {
         id: store
@@ -61,6 +63,7 @@ QtObject {
         property string lastSection: ""
         property bool gitTree: false
         property bool resetDetails: false
+        property bool composerExpanded: false
     }
 
     /**

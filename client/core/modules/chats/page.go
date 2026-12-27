@@ -14,6 +14,7 @@ import (
 )
 
 type Query struct {
+	Resume    bool
 	PCM       []byte
 	Kind      string
 	ChatID    string
@@ -33,6 +34,10 @@ type Query struct {
 	TurnID    string
 	RunID     string
 	MessageID string
+	RequestID string
+	Reply     *RequestReply
+	Path      string
+	Paths     []string
 }
 
 type Summary struct {
@@ -51,22 +56,27 @@ type Window struct {
 }
 
 type Page struct {
-	Image         []byte     `json:"image,omitempty"`
-	PreviewURL    string     `json:"previewUrl,omitempty"`
-	CompactWindow int64      `json:"compactWindow"`
-	TurnReady     bool       `json:"turnReady"`
-	InTurnReady   bool       `json:"inTurnReady"`
-	Summary       *Summary   `json:"summary,omitempty"`
-	Chat          *chat.Head `json:"chat,omitempty"`
-	Window        *Window    `json:"window,omitempty"`
-	TurnID        string     `json:"turnId,omitempty"`
-	MessageID     string     `json:"messageId,omitempty"`
-	Live          *Activity  `json:"live,omitempty"`
-	State         string     `json:"state,omitempty"`
-	Details       string     `json:"details,omitempty"`
-	Rows          any        `json:"rows"`
-	Cursor        string     `json:"cursor"`
-	Error         string     `json:"error,omitempty"`
+	Image           []byte         `json:"image,omitempty"`
+	PreviewURL      string         `json:"previewUrl,omitempty"`
+	CompactWindow   int64          `json:"compactWindow"`
+	TurnReady       bool           `json:"turnReady"`
+	InTurnReady     bool           `json:"inTurnReady"`
+	FiltersProtocol bool           `json:"filtersProtocol,omitempty"` // сервер подтвердил фильтры списка
+	Summary         *Summary       `json:"summary,omitempty"`
+	Chat            *chat.Head     `json:"chat,omitempty"`
+	Window          *Window        `json:"window,omitempty"`
+	TurnID          string         `json:"turnId,omitempty"`
+	MessageID       string         `json:"messageId,omitempty"`
+	Live            *Activity      `json:"live,omitempty"`
+	Turn            *chat.Turn     `json:"turn,omitempty"`
+	ChatID          string         `json:"chatId,omitempty"`
+	Results         []ResultInfo   `json:"results,omitempty"`
+	Result          *ResultContent `json:"result,omitempty"`
+	State           string         `json:"state,omitempty"`
+	Details         string         `json:"details,omitempty"`
+	Rows            any            `json:"rows"`
+	Cursor          string         `json:"cursor"`
+	Error           string         `json:"error,omitempty"`
 }
 
 // Путь выбирает ядро. Даже при ошибке экрана произвольный URL, параметры авторизации
@@ -134,6 +144,7 @@ func decodeList(data []byte, q Query) Page {
 		CompactWindow         int64
 		ListProtocol          int
 		HistoryWindowProtocol int
+		FiltersProtocol       int
 		Sessions              []chat.Head
 		Archived              []chat.Head
 		Page                  *struct {
@@ -171,7 +182,9 @@ func decodeList(data []byte, q Query) Page {
 		Summary:       result.Summary,
 		CompactWindow: result.CompactWindow,
 		InTurnReady:   result.InTurnProtocol == 1 && result.ServerHistoryProtocol == 1,
-		TurnReady:     result.ServerHistoryProtocol == 1 && result.TurnProtocol == 1 && result.WorkdirProtocol == 1,
+		TurnReady: result.ServerHistoryProtocol == 1 && result.TurnProtocol == 1 &&
+			result.WorkdirProtocol == 1,
+		FiltersProtocol: result.FiltersProtocol == 1,
 	}
 }
 
@@ -210,6 +223,12 @@ func decodeHistory(data []byte, q Query) Page {
 	}
 	head := result.Chat.Head
 	head.HasSession = result.Chat.SessionID != ""
+	head.Interrupted = false
+	if len(rows) > 0 && w.End == w.Total {
+		last := rows[len(rows)-1]
+		head.Interrupted = last.InterruptedBy == "server_shutdown" &&
+			(last.Role == "assistant" || last.Role == "error")
+	}
 	head.Project = head.Workdir.ProjectID
 	page := historyPage(head, rows, w.Before)
 	page.Window = &Window{Offset: w.Offset, End: w.End, Epoch: w.HistoryEpoch}
@@ -247,6 +266,10 @@ func Timeout(q Query) time.Duration {
 // не переключает пользователя на вымышленные чаты.
 func Handle(ctx context.Context, port int, q Query) Page {
 	switch q.Kind {
+	case "waiting":
+		return waitingRequests(ctx, port)
+	case "reply":
+		return replyToRequest(ctx, port, q.RequestID, q.Reply)
 	case "image":
 		return fetchImage(ctx, port, q)
 	case "visualization":
@@ -255,6 +278,10 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		return transcribe(ctx, port, q.PCM)
 	case "active", "clarify", "receipt":
 		return inTurn(ctx, port, q)
+	case "results":
+		return resultMeta(ctx, port, q)
+	case "resultText":
+		return resultText(ctx, port, q)
 	case "compact", "forget", "new", "pin", "archive", "workspace", "rename",
 		"unread", "options", "send", "poll", "stop":
 		return action(ctx, port, q)

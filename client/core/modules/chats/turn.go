@@ -51,15 +51,15 @@ func follow(ctx context.Context, port int, q Query) Page {
 			return Page{Error: err}
 		}
 	}
-	return Page{State: t.State, TurnID: q.TurnID, Details: progress(port, q, false)}
+	return Page{State: t.State, TurnID: q.TurnID, Turn: progress(port, q, false)}
 }
 
 // /turns сообщает состояние, но не runId. Связываем его с запуском только
 // по полной паре идентификаторов, даже когда в том же чате уже другой ход.
 func activeRun(ctx context.Context, port int, q Query) string {
-	live, err := loadActivity(ctx, port, q.ChatID)
-	if err != "" || live.TurnID != q.TurnID || (q.Kind == "stop" && live.Queued) {
+	_, run, queued, failure := readRuns(ctx, port, q.ChatID)
+	if failure != "" || run == nil || run.TurnID != q.TurnID || (q.Kind == "stop" && queued) {
 		return ""
 	}
-	return live.RunID
+	return run.RunID
 }

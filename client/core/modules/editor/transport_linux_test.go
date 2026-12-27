@@ -127,3 +127,39 @@ func TestWorktreeCatalogHTTP(t *testing.T) {
 		t.Fatal(reply)
 	}
 }
+
+// Общий каталог проекта читается одним HTTP-запросом независимо от числа
+// репозиториев. При отказе Git клиент получает понятную причину для повтора.
+func TestWorktreeProjectCatalogHTTP(t *testing.T) {
+	var reads atomic.Int32
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		switch path {
+		case "/api/chat/workdir/atlas/worktrees":
+			reads.Add(1)
+			fmt.Fprint(w, `{"worktrees":[
+				{"repoKey":"api","branch":"fix","path":"/demo/api-fix"},
+				{"repoKey":"mobile","branch":"dev","path":"/demo/mobile-dev"}
+			]}`)
+		default:
+			t.Error("Неверный запрос", path)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+
+	q := sampleQuery("chat-project-worktrees")
+	q.Repos = []string{"mobile", "api"}
+	result := Handle(t.Context(), port, q)
+	rows, ok := result.Data.([]projectTree)
+	if result.Error != "" || !ok || len(rows) != 2 || reads.Load() != 1 ||
+		rows[0].RepoKey != "api" || rows[1].Path != "/demo/mobile-dev" {
+		t.Fatal(result, reads.Load())
+	}
+
+	failed := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		fmt.Fprint(w, `{"error":"workdir_worktrees_unavailable","message":"internal"}`)
+	})
+	if reply := Handle(t.Context(), failed, q); reply.Error != "treeUnavailable" {
+		t.Fatal(reply)
+	}
+}

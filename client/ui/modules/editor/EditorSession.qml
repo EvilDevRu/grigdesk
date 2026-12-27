@@ -196,7 +196,7 @@ QtObject {
         } else if (project) {
             selectProject(project, repo, root)
         } else {
-            desk.catalog.refresh()
+            desk.catalog.refreshWorkspace()
         }
     }
 
@@ -217,14 +217,16 @@ QtObject {
             }
             fail(reason)
         }
+
         request(turn, "turn-files", source, result => {
             if (!result.groups.length) {
                 resume("editorTurnEmpty")
                 return
             }
-            const same = result.groups.find(group => group.root === root)
-            const target = same || result.groups[0]
-            useGroup(Object.assign({project: source.project}, result), target)
+
+            const first = result.groups[0]
+
+            useGroup(Object.assign({project: source.project}, result), first, first.paths[0], true)
         }, resume)
     }
 
@@ -232,16 +234,27 @@ QtObject {
      * Переход между группами одного ответа может менять рабочую копию.
      * Показываем пути только после проверки несохранённых вкладок.
      */
-    function useGroup(result, target) {
+    function useGroup(result, target, path, preview) {
+        /**
+         * Отзываем чтение предыдущего документа перед показом нового.
+         * Прямой выбор имени открывает код даже при наличии изменений.
+         */
         const present = () => {
+            opening.reset()
+            git.endReview()
             git.turn = result
             git.tab = "turn"
             surface.showPanel("git")
             surface.chatVisible = desk.logicalWidth >= surface.chatLimit
-            if (result.unmapped) {
-                fail("editorTurnMissing")
+
+            if (preview) {
+                git.turnPreview = path
+                git.previewWhenReady()
+            } else {
+                files.open(path)
             }
         }
+
         if (result.project === project && target.repo === repo && target.root === root) {
             reload()
             present()
@@ -291,8 +304,8 @@ QtObject {
     }
 
     /**
-     * Контекст попадает в черновик. Для другой копии чат сначала
-     * показывает выбор модели и прав, пользователь отправляет текст сам.
+     * Контекст попадает в черновик нового разговора. Для другой копии чат
+     * создаётся сразу, текст отправляет сам пользователь.
      */
     function compose(draft = "") {
         if (!ready || surface.host.context.writing) {

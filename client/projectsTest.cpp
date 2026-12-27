@@ -97,10 +97,10 @@ class ProjectsTest final : public WindowTest {
         QCOMPARE(fields.value("project").toString(), "atlas");
         QCOMPARE(fields.value("repo").toString(), "api");
         QVERIFY(!fields.contains("worktree"));
-        QTRY_VERIFY(item("formRepo"));
-        QCOMPARE(item("formRepo")->property("value").toString(), "api");
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        // Формы создания больше нет: без доступной модели разговор не создаётся,
+        // но выбор проекта и репозитория уже передан в штатный сценарий.
+        QVERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(session()->property("selected").toString(), "atlas");
 
         click("project-copy-api");
         click("project-action-changes");
@@ -211,11 +211,18 @@ private slots:
         QTRY_COMPARE(item("project-copies")->property("count").toInt(), 2);
         click("project-changed");
         click("project-copy-api");
+        const auto previousChat = window->property("chatId");
         click("project-action-chat");
-        QTRY_VERIFY(item("formRepo"));
-        QCOMPARE(item("formRepo")->property("value").toString(), "api");
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(window->property("chatId") != previousChat);
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto created = window->property("selected").toMap()
+            .value("workdir").toMap();
+        QCOMPARE(created.value("projectId").toString(), "atlas");
+        QCOMPARE(created.value("repoKey").toString(), "api");
+        QVERIFY(!created.contains("worktreePath"));
+        QVERIFY(!window->property("dialogOpen").toBool());
+        click("rail-projects");
+        QTRY_VERIFY(session()->property("ready").toBool());
         click("project-copy-api");
         click("project-action-changes");
         QTRY_VERIFY(item("editor-page") && item("editor-page")->isVisible());
@@ -527,11 +534,18 @@ private slots:
         click("project-action-primary");
         click("project-save");
         QTRY_VERIFY(!session()->property("dirty").toBool());
+        const auto earlierChat = window->property("chatId");
         click("project-chat");
-        QTRY_VERIFY(item("formRepo"));
-        QCOMPARE(item("formRepo")->property("value").toString(), "web-2");
-        QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(window->property("chatId") != earlierChat);
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto chatWorkdir = window->property("selected").toMap()
+            .value("workdir").toMap();
+        QCOMPARE(chatWorkdir.value("projectId").toString(), "klient-2026");
+        QCOMPARE(chatWorkdir.value("repoKey").toString(), "web-2");
+        QVERIFY(!window->property("dialogOpen").toBool());
+        click("rail-projects");
+        QTRY_COMPARE(session()->property("selected").toString(), "klient-2026");
+        QTRY_VERIFY(session()->property("ready").toBool());
         for (int step = 0; step < 2; ++step) {
             click("project-tab-2");
             QTRY_VERIFY(item("project-lifecycle") && item("project-lifecycle")->isEnabled());

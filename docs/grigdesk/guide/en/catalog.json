@@ -294,6 +294,7 @@
       "git",
       "worktree",
       "lsp",
+      "files from agent actions",
       "turn files"
     ]
   },

@@ -27,6 +27,21 @@ func send(ctx context.Context, port int, q Query) Page {
 	if err != "" {
 		return Page{Error: err}
 	}
+	// Продолжение действует только на последнюю прерванную реплику.
+	// При чужом запуске не превращаем нажатие в уточнение или очередь.
+	if q.Resume {
+		if !head.Interrupted || len(q.Files) > 0 {
+			return Page{Error: "expired"}
+		}
+		status, failure := loadActivity(ctx, port, q.ChatID)
+		if failure != "" {
+			return Page{Error: failure}
+		}
+		if status.Busy {
+			return Page{Error: "expired"}
+		}
+	}
+
 	target := submission{port: port, record: record, head: head}
 	result := submit.Send(ctx, target, submit.Request{
 		Head:     head,

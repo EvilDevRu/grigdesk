@@ -15,6 +15,8 @@ Button {
     property bool tabStyle: false
     property bool alignLeft: false
     property string symbol: ""
+    // Необязательная миниатюра вместо значка: чипы вложений показывают кадр.
+    property url thumbnail: ""
     property int iconSize: Skin.sizes.iconButton
     property int labelWeight: tabStyle ? Skin.text.tab : Skin.text.regular
     property string description: text
@@ -56,8 +58,24 @@ Button {
             x: button.alignLeft ? 0 : (parent.width - width) / 2
             width: Math.min(implicitWidth, parent.width)
             spacing: Skin.space.sm
+            Item {
+                id: thumb
+                visible: !!button.thumbnail.toString() && thumbPicture.status === Image.Ready
+                implicitWidth: button.iconSize
+                implicitHeight: button.iconSize
+                Image {
+                    id: thumbPicture
+                    objectName: button.thumbnail.toString() ? "deskButtonThumb" : ""
+                    anchors.fill: parent
+                    source: button.thumbnail
+                    sourceSize: Qt.size(button.iconSize * 2, button.iconSize * 2)
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    smooth: true
+                }
+            }
             Glyph {
-                visible: !!button.symbol
+                visible: !!button.symbol && !thumb.visible
                 name: button.symbol
                 size: button.iconSize
                 ink: button.ink

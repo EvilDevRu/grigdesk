@@ -11,35 +11,58 @@ Rectangle {
     id: composer
     required property var desk
     required property var labels
-    property bool expanded: false
     readonly property var chat: desk.selected || ({})
     readonly property bool small: width < Skin.limits.conversation
+    readonly property bool expanded: !small && desk.profile.composerExpanded
     readonly property bool voiceShown: voice.visible
     readonly property bool slim: width < (voice.visible ? Skin.limits.voiceTools : Skin.limits.textTools)
     readonly property bool editable: desk.session.editable
     readonly property alias modelButton: modelButton
     readonly property bool immediate: desk.session.canClarify(draft.files)
+    // Подсказка уточнения или очереди видна в описании кнопки отправки: строка
+    // над кнопками меняет высоту поля, а ход и его таймер показывает лента.
     readonly property string actionText: immediate ? labels.chatNoteSend
         : desk.session.working ? labels.chatQueueSend : labels.send
     readonly property string notice: !desk.connected ? labels.disconnectHint
         : !desk.session.canSend ? labels.oldServer
         : desk.voice.recording ? labels.recording
         : desk.voice.transcribing ? labels.transcribing
-        : desk.session.checkingNote ? labels.chatNoteChecking
-        : desk.session.working && canSend ? actionText
-        : desk.session.working || desk.session.turn ? labels.running : ""
+        : desk.session.checkingNote ? labels.chatNoteChecking : ""
     readonly property string chatId: desk.chatId
     readonly property var draft: desk.drafts.get(chatId)
+    readonly property var draftImages: draft.files.filter(path => /\.(png|jpe?g|gif|webp)$/i.test(path))
+    property int previewIndex: -1
+    property var pasteTarget: null
     readonly property bool posting: desk.session.posting
     readonly property bool canSend: desk.session.canPost && !desk.voice.busy
+        && pasteTarget?.key !== desk.drafts.key(chatId)
         && (!!input.text.trim() || draft.files.length > 0)
 
     radius: small ? Skin.radius.message : Skin.radius.composer
     color: Skin.colors.panel
     border.color: input.activeFocus ? Skin.colors.editorFocus : Skin.colors.editorLine
-    implicitHeight: (expanded ? Skin.sizes.expandedComposer
-        : small ? Skin.sizes.compactComposer : Skin.sizes.composer)
-        + (draft.files.length ? Skin.sizes.attachments : 0) + (notice ? Skin.sizes.noticeLine : 0)
+    // В обычном режиме высота следует содержимому: текст занимает от одной до трёх
+    // строк, вложения, уведомление и панель кнопок — свою высоту. Поле растёт вверх,
+    // потому что в Conversation его нижний край закреплён. Развёрнутое поле сохраняет
+    // прежнюю фиксированную высоту и отдаёт лишнее место тексту через fillHeight.
+    readonly property int inset: small ? Skin.space.compact : Skin.space.itemInset
+    // Кнопка разворачивания стоит поверх правого верхнего угла поля: полосу
+    // прокрутки сдвигаем левее неё, чтобы элементы не перекрывались.
+    readonly property bool expandShown: !small && !draft.files.length
+    readonly property real scrollShift: expandShown
+        ? expand.width + Skin.space.md + Skin.space.micro - inset : 0
+    /**
+     * Высота строки берётся из фактической раскладки документа: Qt округляет её до
+     * целых пикселей, поэтому FontMetrics давал бы заметную ошибку. lineCount считает
+     * визуальные строки, то есть учитывает и автоматический перенос по ширине.
+     */
+    readonly property real lineHeight: input.contentHeight / Math.max(1, input.lineCount)
+    readonly property real textHeight: Math.min(input.implicitHeight,
+        Math.ceil(lineHeight * 3) + input.topPadding + input.bottomPadding)
+    implicitHeight: expanded
+        ? Skin.sizes.expandedComposer + (draft.files.length ? Skin.sizes.attachments : 0)
+            + (notice ? Skin.sizes.noticeLine : 0)
+        : column.implicitHeight + inset * 2
 
     /**
      * Черновик привязан к идентификатору, а не к позиции строки. Смена беседы
@@ -89,7 +112,69 @@ Rectangle {
         }
     }
 
-    onDraftChanged: sync()
+    /**
+     * Запоминаем черновик до фонового кодирования PNG. Без изображения
+     * вставка остаётся обычным текстом на месте курсора.
+     */
+    function pasteClipboard() {
+        if (pasteTarget) {
+            return
+        }
+        if (chatId && desk.readers.history.pasteImage(composer)) {
+            pasteTarget = {id: chatId, key: desk.drafts.key(chatId)}
+        } else {
+            input.paste()
+        }
+    }
+
+    Connections {
+        target: composer.desk.readers.history
+
+        /**
+         * При смене машины освобождаем готовый файл, иначе добавляем его
+         * в исходный черновик, даже если пользователь уже выбрал другой чат.
+         */
+        function onImagePasted(owner, file, error) {
+            if (owner !== composer) {
+                return
+            }
+
+            const paste = composer.pasteTarget
+            const drafts = composer.desk.drafts
+            composer.pasteTarget = null
+
+            if (!paste || paste.key !== drafts.key(paste.id)) {
+                target.releasePastedImage(file)
+            } else if (error) {
+                composer.desk.events.problem(error, false)
+            } else if (!drafts.attachPasted(paste.id, file, target)) {
+                target.releasePastedImage(file)
+                composer.desk.events.problem("fileLimit", false)
+            }
+        }
+    }
+
+    /**
+     * Неотправленное изображение открывается галереей над полем ввода, а не
+     * удаляется. Удаление остаётся у отдельного крестика рядом с именем.
+     * Стрелки галереи перебирают только картинки текущего черновика.
+     */
+    function openPreview(path) {
+        previewIndex = draftImages.indexOf(path)
+    }
+
+    function closePreview() {
+        previewIndex = -1
+        input.forceActiveFocus()
+    }
+
+    onDraftChanged: {
+        sync()
+
+        if (previewIndex >= draftImages.length) {
+            previewIndex = -1
+        }
+    }
     FileDialog {
         id: picker
         title: composer.labels.addFile
@@ -102,8 +187,9 @@ Rectangle {
     }
 
     ColumnLayout {
+        id: column
         anchors.fill: parent
-        anchors.margins: composer.small ? Skin.space.compact : Skin.space.itemInset
+        anchors.margins: composer.inset
         spacing: Skin.space.tool
         ListView {
             Layout.fillWidth: true
@@ -113,30 +199,71 @@ Rectangle {
             orientation: ListView.Horizontal
             model: composer.draft.files
             spacing: Skin.space.sm
-            delegate: DeskButton {
+            delegate: RowLayout {
+                id: chip
                 required property string modelData
                 required property int index
+                readonly property bool picture: /\.(png|jpe?g|gif|webp)$/i.test(modelData)
                 width: Math.min(implicitWidth, ListView.view.width)
-                text: composer.filename(modelData)
-                description: composer.labels.removeFile + " · " + text
-                symbol: "close"
-                selected: true
-                enabled: !composer.posting
-                onClicked: composer.desk.drafts.detach(composer.chatId, index)
+                spacing: Skin.space.xs
+                DeskButton {
+                    objectName: chip.picture ? "attachmentPreview" : "attachmentFile"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: composer.filename(chip.modelData)
+                    description: chip.picture
+                        ? composer.labels.chatImageOpen + " · " + text
+                        : composer.labels.removeFile + " · " + text
+                    symbol: chip.picture ? "image" : "close"
+                    thumbnail: chip.picture ? chip.modelData : ""
+                    iconSize: chip.picture ? Skin.sizes.attachmentThumb : Skin.sizes.iconButton
+                    selected: true
+                    enabled: !composer.posting
+                    onClicked: {
+                        if (chip.picture) {
+                            composer.openPreview(chip.modelData)
+                        } else {
+                            composer.desk.drafts.detach(composer.chatId, chip.index)
+                        }
+                    }
+                }
+                DeskButton {
+                    objectName: "attachmentRemove"
+                    visible: chip.picture
+                    flatStyle: true
+                    symbol: "close"
+                    description: composer.labels.removeFile
+                    enabled: !composer.posting
+                    onClicked: composer.desk.drafts.detach(composer.chatId, chip.index)
+                }
             }
         }
         ScrollView {
             id: area
+            // Текстовая область не тянет поле на прежнюю фиксированную высоту:
+            // предпочтительная высота — от одной до трёх строк, а fillHeight нужен
+            // только для развёрнутого поля, где лишнее место отдаётся тексту.
+            // Прокрутку за курсором ведёт сам ScrollView по изменению курсора и
+            // размера текста, поэтому поле не прокручивается принудительно в конец.
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: 25
+            Layout.preferredHeight: composer.textHeight
+            Layout.minimumHeight: Math.ceil(composer.lineHeight)
+                + input.topPadding + input.bottomPadding
             contentWidth: availableWidth
             clip: true
+            ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+            // В стиле Basic полоса сама не загорается при отключённой горизонтальной:
+            // показываем вертикальную только при переполнении, поверх правого поля.
+            ScrollBar.vertical.active: area.contentHeight > area.height
+            ScrollBar.vertical.x: area.width - ScrollBar.vertical.width - composer.scrollShift
+
             TextArea {
                 id: input
                 objectName: "input"
                 placeholderText: composer.labels.write
-                rightPadding: !composer.small ? Skin.space.gutter : Skin.space.sm
+                rightPadding: composer.expandShown ? Skin.space.gutter + Skin.space.xs
+                    : composer.small ? Skin.space.sm : Skin.space.gutter
                 leftPadding: Skin.space.sm
                 topPadding: Skin.space.xs
                 placeholderTextColor: Skin.colors.muted
@@ -144,7 +271,10 @@ Rectangle {
                 selectedTextColor: Skin.colors.accentInk
                 selectionColor: Skin.colors.accent
                 wrapMode: TextEdit.Wrap
-                selectByMouse: true
+                // На сенсорных платформах редактор не держит мышиный захват: иначе
+                // Flickable не забирает касание с перетаскиванием. На компьютере
+                // выделение текста мышью остаётся доступным.
+                selectByMouse: !Skin.touch
                 textFormat: TextEdit.PlainText
                 font.pixelSize: composer.desk.appearance.size
                 readOnly: composer.posting
@@ -156,6 +286,14 @@ Rectangle {
                 }
                 Keys.onReturnPressed: event => composer.submitKey(event)
                 Keys.onEnterPressed: event => composer.submitKey(event)
+                // Поле само принимает ShortcutOverride стандартных клавиш, поэтому
+                // вставка разбирается здесь: изображение уходит в черновик, текст — в поле.
+                Keys.onPressed: event => {
+                    if (event.matches(StandardKey.Paste) && !composer.posting) {
+                        event.accepted = true
+                        composer.pasteClipboard()
+                    }
+                }
             }
         }
         Caption {
@@ -249,16 +387,17 @@ Rectangle {
         }
     }
     DeskButton {
+        id: expand
         objectName: "expandInput"
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.margins: Skin.space.md
-        visible: !composer.small && !composer.draft.files.length
+        visible: composer.expandShown
         symbol: composer.expanded ? "minus" : "maximize"
         iconSize: Skin.sizes.iconDetail
         implicitHeight: 27
         description: composer.expanded ? composer.labels.collapse : composer.labels.expand
         flatStyle: true
-        onClicked: composer.expanded = !composer.expanded
+        onClicked: composer.desk.profile.composerExpanded = !composer.expanded
     }
 }

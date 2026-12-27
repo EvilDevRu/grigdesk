@@ -13,6 +13,9 @@ void PageReader::notify(NotificationEvent event, const QString &language, bool s
     case Decision:
         key = QStringLiteral("prefNotifyDecision");
         break;
+    case ChatRequest:
+        key = QStringLiteral("prefNotifyRequest");
+        break;
     case TestNotification:
         key = QStringLiteral("prefTestText");
         break;

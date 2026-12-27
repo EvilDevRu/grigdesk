@@ -41,6 +41,15 @@ QtObject {
 
     property Connections listener: Connections {
         target: watcher.reader
+        ignoreUnknownSignals: true
+
+        function onInvalidated() {
+            watcher.waiting = false
+            if (watcher.request) {
+                watcher.delay.restart()
+            }
+        }
+
         function onReceived(page) {
             if (watcher.request && watcher.waiting) {
                 watcher.waiting = false

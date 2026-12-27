@@ -74,6 +74,7 @@ func (m *memory) respond(q Query) Reply {
 	defer m.Unlock()
 	repos := []repository{}
 	var selected []tree
+	projectTrees := []projectTree{}
 	for _, project := range catalog.Sample().Projects {
 		for _, repo := range project.Repos {
 			id := repo.DemoDir
@@ -95,6 +96,14 @@ func (m *memory) respond(q Query) Reply {
 				Registered: true,
 			}
 			rows := append([]tree{root}, m.copies[id]...)
+			for _, row := range rows[1:] {
+				projectTrees = append(projectTrees, projectTree{
+					RepoKey: repo.Key,
+					Path:    row.Path,
+					Branch:  row.Branch,
+					Name:    row.Name,
+				})
+			}
 			repos = append(repos, repository{Key: repo.Key, Dir: id, Trees: rows})
 			if repo.Key == q.Repo {
 				selected = rows
@@ -106,6 +115,9 @@ func (m *memory) respond(q Query) Reply {
 	}
 	if q.Kind == "repos" {
 		return demoReply(q, object{"repos": repos})
+	}
+	if q.Kind == "chat-project-worktrees" {
+		return demoReply(q, object{"worktrees": projectTrees})
 	}
 	if len(selected) == 0 {
 		return invalid()

@@ -1,5 +1,6 @@
 import QtQuick
 import QtTest
+import "../../client/ui/state" as State
 import "../../client/ui/modules/chats" as Chats
 
 TestCase {
@@ -21,9 +22,63 @@ TestCase {
         }
     }
 
+    // Независимая очередь, как у PageReader.independent: смена порта отзывает чтение.
+    component Channel: QtObject {
+        property int calls: 0
+        property var last: null
+        signal received(var page)
+        signal invalidated()
+
+        function fetch(request) {
+            last = request
+            calls++
+        }
+
+        function reset() {
+            last = null
+            invalidated()
+        }
+
+        function usePort(number) {
+            reset()
+        }
+    }
+
+    // Общий канал записи сессии умеет создавать независимые очереди.
+    QtObject {
+        id: pen
+        signal received(var page)
+        property int calls: 0
+        property var last: null
+        property Component factory: Component {
+            Channel {}
+        }
+
+        function fetch(request) {
+            last = request
+            calls++
+        }
+
+        function reset() {
+            last = null
+        }
+
+        function independent(owner) {
+            return factory.createObject(owner)
+        }
+    }
+
     Reader { id: stream }
     Reader { id: listReader }
     Reader { id: historyReader }
+    Reader { id: registry }
+    QtObject {
+        id: monitors
+        property Component factory: Component { Reader {} }
+        function independent(owner) {
+            return factory.createObject(owner)
+        }
+    }
 
     Chats.Pages {
         id: list
@@ -43,8 +98,52 @@ TestCase {
         port: 8140
         list: list
         history: history
-        onRemoved: history.reset({})
+        onRemoved: id => {
+            drafts.put(id, "", [])
+            if (id === chatId) {
+                history.reset({})
+            }
+        }
     }
+
+    Chats.DraftStore {
+        id: drafts
+        port: 8140
+    }
+
+    State.Catalog {
+        id: directory
+        reader: registry
+        workspaceReader: Reader {}
+    }
+
+    Chats.ChatSession {
+        id: session
+        history: history
+        writer: pen
+        monitor: monitors
+        receiptReader: monitors
+        inTurnReady: true
+        live: null
+        drafts: drafts
+        catalog: directory
+        canSend: true
+        compactWindow: 1000
+    }
+
+    Chats.ChatReadMark {
+        id: mark
+        reader: pen
+        session: session
+        pages: history
+        port: 8140
+        connected: true
+        foreground: true
+        visible: true
+        atEnd: true
+    }
+
+    readonly property var own: mark.own
 
     function head(id) {
         return {
@@ -55,7 +154,7 @@ TestCase {
 
     function message(text, role = "user") {
         return {
-            role, text, files: [], actions: [], changed: "", runId: "",
+            role, text, files: [], actions: [], results: [], changed: "", runId: "",
             provider: "", modelName: "", actualModel: "", sentAt: 1, stopped: false
         }
     }
@@ -64,9 +163,9 @@ TestCase {
      * Курсор снабжён границей до группировки, как в выдаче Go.
      * Порции намеренно маленькие, чтобы проверить стык нескольких запросов.
      */
-    function deliver(revision, rows, offset = 0, hash = "", epoch = 0) {
+    function deliver(revision, rows, offset = 0, hash = "", epoch = 0, unread = false) {
         historyReader.received({
-            chat: {id: "a", revision},
+            chat: {id: "a", revision, unread},
             rows,
             cursor: offset ? "before" + offset : "",
             window: {offset, end: offset + rows.length, baseHash: hash, historyEpoch: epoch}
@@ -79,17 +178,29 @@ TestCase {
         sync.historyVisible = true
         sync.active = true
         history.keepPosition = false
+        mark.pending = null
+        mark.attempts = 0
+        mark.held = ""
+        mark.heldReply = ""
+        mark.handled = ""
+        mark.foreground = true
+        mark.visible = true
+        mark.atEnd = true
         list.reset({kind: "list", filter: "unread", project: "x", search: "пример"})
         listReader.received({rows: [head("a"), head("b")], cursor: ""})
         history.reset({kind: "history", chatId: "a"})
         deliver(1, [message("первое")], 0, "one")
         listReader.calls = 0
         historyReader.calls = 0
+        own.calls = 0
+        own.last = null
+        pen.calls = 0
+        pen.last = null
     }
 
     function cleanup() {
         sync.active = false
-        history.reset({})
+        session.clear()
         list.reset({})
     }
 
@@ -226,6 +337,31 @@ TestCase {
     }
 
     /**
+     * Удаление другой карточки должно дойти до владельца черновиков.
+     * Выбранная переписка и набранный в ней текст остаются на месте.
+     */
+    function test_removeBackgroundDraft() {
+        drafts.put("a", "текущий", [])
+        drafts.put("b", "фоновый", [])
+        stream.received({
+            id: "b",
+            gone: true
+        })
+
+        compare(sync.chatId, "a")
+        compare(drafts.get("b").text, "")
+        compare(drafts.get("a").text, "текущий")
+
+        stream.received({
+            id: "a",
+            gone: true
+        })
+
+        compare(drafts.get("a").text, "")
+        compare(sync.chatId, "")
+    }
+
+    /**
      * После разрыва сначала сверяем обе выборки. Переход на другую
      * машину снимает отложенный повтор и подписывается заново.
      */
@@ -257,6 +393,7 @@ TestCase {
      */
     function test_switchChat() {
         stream.received({id: "a", history: true})
+        verify(sync.messages.running)
         history.reset({kind: "history", chatId: "b"})
         compare(historyReader.last.chatId, "b")
         deliver(5, [message("опоздавшее сообщение")])
@@ -264,9 +401,163 @@ TestCase {
         compare(history.chat, null)
         compare(history.count, 0)
         historyReader.received({chat: {id: "b"}, rows: [message("другой чат")]})
-        wait(250)
+        verify(!sync.messages.running)
         compare(historyReader.calls, 1)
         compare(history.chat.id, "b")
         compare(history.get(0).text, "другой чат")
     }
+
+    /**
+     * Сервер рассылает изменение и отвечает на PATCH независимо друг от друга.
+     * Обе очередности обходятся без повторной загрузки уже показанного ответа.
+     */
+    function test_readMarkEcho() {
+        session.open({id: "a"}, false)
+        deliver(4, [message("ответ", "assistant")], 0, "one", 0, true)
+        compare(own.last.revision, 4)
+        stream.received({id: "a", history: true, revision: 5})
+        own.received({chat: {id: "a", revision: 5, unread: false}})
+        tryCompare(sync.messages, "running", false)
+        compare(historyReader.calls, 1)
+        compare(history.chat.revision, 5)
+        compare(history.chat.unread, false)
+
+        stream.received({id: "a", history: true, revision: 5})
+        verify(!sync.messages.running)
+        compare(historyReader.calls, 1)
+        stream.received({id: "a", history: true, revision: 6})
+        tryCompare(historyReader, "calls", 2)
+        deliver(6, [message("новый ответ", "assistant")], 0, "two", 0, true)
+        compare(own.last.revision, 6)
+
+        stream.received({id: "a", history: true, revision: 7})
+        stream.received({id: "a", history: true, revision: 8})
+        own.received({chat: {id: "a", revision: 7, unread: false}})
+        tryCompare(historyReader, "calls", 3)
+        deliver(8, [message("третий ответ", "assistant")], 0, "three")
+        compare(history.get(0).text, "третий ответ")
+    }
+
+    /**
+     * Пока сервер готовил шапку для ответа на PATCH, появилась новая реплика.
+     * Её метку сохраняем до загрузки и показа самой реплики.
+     */
+    function test_readMarkNewReply() {
+        session.open({id: "a"}, false)
+        deliver(4, [message("ответ", "assistant")], 0, "one", 0, true)
+        stream.received({id: "a", history: true, revision: 6})
+        own.received({chat: {id: "a", revision: 6, unread: true}})
+        compare(session.selected.unread, true)
+        compare(history.chat.revision, 4)
+        compare(own.calls, 1)
+        tryCompare(historyReader, "calls", 2)
+        deliver(6, [message("новый ответ", "assistant")], 0, "two", 0, true)
+        compare(own.last.revision, 6)
+    }
+
+    /**
+     * Принудительная сверка закрывает возможный пропуск событий. Подтверждение
+     * прочтения и позднее событие с той же ревизией не должны её отменять.
+     */
+    function test_readMarkResync() {
+        session.open({id: "a"}, false)
+        deliver(4, [message("ответ", "assistant")], 0, "one", 0, true)
+        stream.received({id: "a", history: true, revision: 5})
+        stream.received({sync: true})
+        stream.received({id: "a", history: true, revision: 5})
+        own.received({chat: {id: "a", revision: 5, unread: false}})
+        tryCompare(historyReader, "calls", 2)
+        deliver(5, [message("ответ", "assistant")], 0, "one")
+        compare(own.calls, 1)
+    }
+
+    /**
+     * Серия событий о новом ответе в открытом чате ведёт к одной сверке ленты
+     * и одной записи прочтения. Сверка во время записи и после неё, а также
+     * повторная подписка не дублируют запрос.
+     */
+    function test_readMarkBurst() {
+        session.open({id: "a"}, false)
+        compare(historyReader.last.chatId, "a")
+        deliver(1, [message("первое"), message("ответ", "assistant")], 0, "one", 0, true)
+        compare(own.calls, 1)
+        compare(own.last.revision, 1)
+        compare(historyReader.calls, 1)
+        own.received({chat: {id: "a", revision: 2, unread: false}})
+        compare(session.selected.unread, false)
+
+        for (let i = 2; i < 20; ++i) {
+            stream.received({id: "a", history: true, revision: i})
+        }
+        tryCompare(historyReader, "calls", 2)
+        deliver(19, [message("первое"), message("ответ", "assistant"), message("новый", "assistant")],
+            0, "two", 0, true)
+        tryCompare(own, "calls", 2)
+        compare(own.last.revision, 19)
+
+        stream.received({id: "a", history: true, revision: 20})
+        tryCompare(historyReader, "calls", 3)
+        deliver(20, [message("первое"), message("ответ", "assistant"), message("новый", "assistant")],
+            0, "two", 0, true)
+        compare(own.calls, 2)
+        own.received({chat: {id: "a", revision: 21, unread: false}})
+        compare(session.selected.unread, false)
+
+        stream.received({sync: true})
+        tryCompare(historyReader, "calls", 4)
+        deliver(21, [message("первое"), message("ответ", "assistant"), message("новый", "assistant")],
+            0, "two", 0, false)
+        verify(!history.refreshing && !sync.messages.running)
+        compare(own.calls, 2)
+        compare(session.selected.revision, 21)
+        compare(pen.calls, 0)
+    }
+    /**
+     * Фоновая сверка сохраняет уточнение внутри хода, раскрытие и карточки
+     * выданных файлов. Строка не возвращается к отдельному пользовательскому краю.
+     */
+    function test_clarificationRefresh() {
+        history.reset({kind: "history", chatId: "a"})
+        history.keepPosition = false
+        const answer = message("ответ", "assistant")
+        answer.runId = "run"
+        answer.sentAt = 40
+        answer.startedAt = 1
+        answer.actions = [
+            {title: "Read", key: "r1", detail: "A.qml", status: "done", at: 10},
+            {anchor: "p", at: 20},
+            {title: "Edit", key: "e1", detail: "B.qml", status: "done", at: 30}
+        ]
+        answer.results = [{path: "/run/a.md", label: "a.md", name: "a.md", kind: "markdown"}]
+        const explanation = message("пояснение", "assistant")
+        explanation.runId = "run"
+        explanation.blockId = "p"
+        explanation.intermediate = true
+        explanation.sentAt = 20
+        const clarification = message("уточнение")
+        clarification.runId = "run"
+        clarification.inTurn = true
+        clarification.messageId = "m1"
+        clarification.sentAt = 25
+        const rows = [explanation, clarification, answer]
+        deliver(1, rows)
+        compare(history.count, 1)
+        compare(history.get(0).progress.count, 4)
+        compare(history.get(0).progress.get(2).user, true)
+        compare(history.get(0).results.get(0).path, "/run/a.md")
+        history.setProperty(0, "opened", true)
+        historyReader.calls = 0
+        sync.receive({history: true, id: "a", revision: 2})
+        tryCompare(historyReader, "calls", 1)
+        deliver(2, rows)
+        compare(history.get(0).opened, true)
+        compare(history.get(0).progress.count, 4)
+        compare(history.get(0).progress.get(1).title, "пояснение")
+        compare(history.get(0).progress.get(2).title, "уточнение")
+        compare(history.get(0).progress.get(2).user, true)
+        compare(history.get(0).progress.get(3).detail, "B.qml")
+        compare(history.get(0).results.count, 1)
+        compare(history.get(0).results.get(0).name, "a.md")
+    }
+
 }

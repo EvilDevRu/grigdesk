@@ -147,3 +147,29 @@ func TestActionResults(t *testing.T) {
 		t.Fatal(rows)
 	}
 }
+
+// Уточнение человека остаётся в пределах своего запуска и сохраняет messageId,
+// а подготовленные ссылки извлекаются только из ответа агента без дублей.
+func TestHistoryInTurnAndResults(t *testing.T) {
+	clarification := Message{
+		Role: "user", Kind: "in-turn", Text: "уточнение", RunID: "run",
+		MessageID: "note-1", ParentTurn: "host", SentAt: 25,
+	}
+	row := clarification.Public()
+	if !row.InTurn || row.RunID != "run" || row.MessageID != "note-1" ||
+		row.SentAt != 25 || len(row.Results) != 0 {
+		t.Fatal(row)
+	}
+	answer := Message{
+		Role: "assistant",
+		Text: "[a](/run/a.md) [a](/run/a.md) [outside](https://example.test/a.md) " +
+			"[bad](/api/chat/attachment/a.wav) [video.ts](src/video.ts) [clip](clip.mp4)",
+		SentAt: 40,
+	}
+	results := answer.Public().Results
+	if len(results) != 2 || results[0].Path != "/run/a.md" ||
+		results[0].Kind != "markdown" || results[1].Path != "clip.mp4" ||
+		results[1].Kind != "video" {
+		t.Fatalf("Результаты: %+v", results)
+	}
+}

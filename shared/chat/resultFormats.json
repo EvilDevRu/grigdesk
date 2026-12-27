@@ -1,0 +1,16 @@
+{
+  "md": "markdown",
+  "markdown": "markdown",
+  "txt": "text",
+  "pdf": "pdf",
+  "docx": "docx",
+  "xlsx": "xlsx",
+  "csv": "csv",
+  "json": "json",
+  "zip": "zip",
+  "png": "image",
+  "jpg": "image",
+  "jpeg": "image",
+  "gif": "image",
+  "webp": "image"
+}

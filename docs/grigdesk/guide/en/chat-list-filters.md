@@ -6,6 +6,9 @@ In the two-row desktop and tablet layout, search and the new chat button line up
 with the conversation title. The switch and filter icon line up with the model selector.
 Both headers stay in place as you scroll the list or the conversation.
 The filters panel opens below the switch and filter icon.
+In GrigDesk Qt the list search field takes the first row instead of the “Chats” title,
+next to the refresh and new chat buttons. The selected project name appears
+in its own row between the separator and the tabs; without a project that row is absent.
 
 The chat list shows active conversations; the archive is switched by the compact
 "Active / Archive" segment next to the search field. In the full list, the number
@@ -19,8 +22,10 @@ hidden by search or filters. Questions and approval requests still await your re
 
 ## Project
 
-Choose a project in the rail on the left. A coloured background highlights its icon,
-and its name appears in the tooltip. On Android phones, tap the project icon to the left
+Choose a project in the rail on the left. GrigDesk Qt marks the selected project
+with a short coloured bar to the left of its icon. The web app highlights the icon's
+background. The tooltip shows the project name.
+On Android phones, tap the project icon to the left
 of search and the new chat button to see project icons and names. Other compact layouts
 show the project name in the "Chat project" selector above search.
 Use the top list icon or "All chats" in the selector to return

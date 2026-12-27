@@ -9,6 +9,10 @@ ScrollView {
     required property string fieldName
     property alias text: field.text
 
+    function focusEditor() {
+        field.forceActiveFocus()
+    }
+
     implicitHeight: Skin.sizes.taskEditor
     clip: true
     ScrollBar.horizontal.policy: ScrollBar.AlwaysOff

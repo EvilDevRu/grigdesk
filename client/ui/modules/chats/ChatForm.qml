@@ -3,7 +3,6 @@ import "../../state"
 
 QtObject {
     required property Catalog catalog
-    required property bool localMode
     required property var chat
 
     property string section: ""
@@ -28,6 +27,16 @@ QtObject {
         ? selectableModes.some(m => m.id === mode) : !mode))
 
     /**
+     * При создании чата с сервером и в демо действует одна проверка Options.SupportedBy.
+     * Если модель предлагает режимы, нужен один из них. Предпочитаем чтение
+     * и исключаем из автоматического выбора права, требующие подтверждения.
+     */
+    function defaultMode() {
+        const reading = selectableModes.find(m => /^read(-only)?$/.test(m.id))
+        return reading?.id || selectableModes[0]?.id || ""
+    }
+
+    /**
      * Существующий чат сохраняет поддерживаемое усилие, а скорость переносится
      * в пределах одного исполнителя. Для нового чата заполняются исходные значения.
      */
@@ -40,14 +49,14 @@ QtObject {
             speed = speeds.includes("standard") ? "standard" : ""
         }
         effort = !creating && agent?.efforts?.includes(effort) ? effort : ""
-        mode = creating && !localMode && selectableModes.some(m => m.id === "read") ? "read" : ""
+        mode = creating ? defaultMode() : ""
     }
 
     /**
      * Сохранённые права относятся только к точно совпавшей модели.
      * Режимы с обязательным явным выбором не наследуются ни при каких условиях.
      */
-    function useDefaults(preferences) {
+    function applyPreferences(preferences) {
         if (selectableModes.some(m => m.id === preferences.preferredMode)) {
             mode = preferences.preferredMode
         }
@@ -60,22 +69,41 @@ QtObject {
     }
 
     /**
-     * Для нового чата учитывается текущий фильтр. Выбор папки существующего чата
-     * живёт отдельно от прав, чтобы не выполнять два перехода одним нажатием.
+     * Предпочитаемая модель берётся первой. Если её нет в каталоге или для неё
+     * нет допустимых прав, перебираем каталог до первой модели, с которой сервер
+     * примет ход. Так новый чат создаётся одним нажатием на любом наборе
+     * исполнителей, а не только с «удобной» первой моделью списка.
      */
-    function prepare(kind, source, projectFilter, preferredKey, preferences = {}) {
+    function chooseDefault(preferredKey, preferences) {
+        const order = catalog.choices.map(option => option.id)
+        const preferred = order.includes(preferredKey) ? preferredKey : ""
+        const candidates = (preferred ? [preferred] : []).concat(order.filter(id => id !== preferred))
+        for (const id of candidates) {
+            choose(id)
+            if (id === preferred) {
+                applyPreferences(preferences)
+            }
+            if (valid) {
+                return
+            }
+        }
+        choose(preferred || order[0] || "")
+    }
+
+    /**
+     * Для нового чата проект задаёт источник: выбранный слева, последний созданный
+     * или явную команду редактора. Папка существующего чата живёт отдельно от прав,
+     * чтобы не выполнять два перехода одним нажатием.
+     */
+    function prepare(kind, source, preferredKey, preferences = {}) {
         section = kind
-        project = creating ? (source?.project ?? projectFilter) : chat.workdir?.projectId || ""
+        project = creating ? (source?.project || "") : chat.workdir?.projectId || ""
         repo = creating ? (source?.repo || "") : chat.workdir?.repoKey || ""
         worktree = creating ? source?.worktree || "" : chat.workdir?.worktreePath || ""
         editorText = creating ? source?.draft || "" : ""
         task = creating ? (source?.task || "") : String(chat.taskId || "")
         if (creating) {
-            const visible = catalog.choices.find(option => option.id === preferredKey)
-            choose(visible?.id || catalog.choices[0]?.id || "")
-            if (visible) {
-                useDefaults(preferences)
-            }
+            chooseDefault(preferredKey, preferences)
         } else {
             modelKey = catalog.key(chat.modelRef)
             speed = chat.speed || ""
@@ -114,21 +142,25 @@ QtObject {
     }
 
     /**
-     * Формируем параметры только для выбранной операции. При сохранении
-     * рабочего каталога без смены проекта сохраняем исходный вид пути.
+     * Формируем параметры только для выбранной операции. Неизменённый выбор
+     * сохраняем целиком, а сравнение ведём по полному назначению: вид пути,
+     * явный ключ репозитория и копия отличают «Без проекта» от сохранённого path.
      */
     function options() {
         const options = {}
         if (showWorkspace) {
             options.taskId = task || null
             const saved = chat.workdir
-            const same = !creating && project === (saved?.projectId || "")
-                && repo === (saved?.repoKey || "") && worktree === (saved?.worktreePath || "")
-            options.workdir = same && saved?.kind ? saved : project ? {
+            const target = project ? {
                 kind: "project",
                 projectId: project,
                 repoKey: repo
-            } : {kind:"grigdesk"}
+            } : {kind: "grigdesk"}
+            const same = !creating && saved?.kind === target.kind
+                && (!project || (project === (saved?.projectId || "")
+                    && repo === (saved?.repoKey || "")
+                    && worktree === (saved?.worktreePath || "")))
+            options.workdir = same && saved?.kind ? saved : target
             if (!same && worktree && project && repo) {
                 options.workdir.worktreePath = worktree
             }

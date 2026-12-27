@@ -217,15 +217,32 @@ Open the client normally. On Linux with a local GrigDesk server installed, wait 
 the startup window to close. On first launch the client connects to this computer
 and starts its server if necessary. Later launches return to your chosen machine.
 
-If you installed only the client, including GrigDesk Qt on Android, use
-[direct computer pairing](connections.md) on first launch. In Qt on a connected device,
-select the machine name in the top bar, then Computer. Name the new device,
+If the Linux Qt window started its own local server as a child process, closing the window
+stops that server even after switching to a different machine. Services, separately started
+servers and remote computers keep running.
+
+Review active chats, background agents, queued messages and pipelines in the exit dialog.
+Choose **Cancel** or press Esc to keep working. **Stop and exit** stops pipelines, then the
+server saves history and shuts down. Wait for the window to close. If verification fails,
+retry the check. If you exit without confirmation, check the tasks after restarting.
+Pipelines already stopped remain paused. [Resume a conversation](chats.md).
+
+If you installed only the client, [pair a machine](connections.md) on first launch.
+In Qt on a connected computer, select the machine name in the top bar, then Phone.
+On your Android phone or tablet, tap Scan QR code, allow camera access and scan the code.
+Check the address and select Connect. For direct pairing by string, choose Computer. Name the new device,
 check the server address and create a pairing string.
 See [how to grant or revoke access](settings.md). On Linux, pairing requires
 a Secret Service keyring and libsecret.
 
 Click + to choose a model and workspace. You can write, pin, archive and restore chats.
-Each chat on each computer keeps its own draft until you close the window.
+When you reopen the same chat on the same connection, Qt restores your
+[draft text](chats.md) on this device. Attach any files again.
+
+After you connect, icons for available providers appear automatically in the top bar.
+While the server checks models, you can open New chat and enter a title.
+The model list fills in automatically when loading finishes. If it stays empty,
+select Refresh in the model picker.
 
 Select the group of provider icons next to the connection in the top bar to see
 [provider limits](usage-forecast.md#limits-in-grigdesk-qt). The “+N” count shows how many
@@ -326,8 +343,12 @@ The chat list groups pinned chats first, followed by date groups. Click the conv
 title to rename it. Click its folder to pick the project, repository and task.
 Search above the list looks at titles and messages. The magnifying glass in a chat searches
 loaded messages. Open the ⋯ menu for chat actions. The paperclip attaches up to eight files
-of 16 MiB each. On Linux the microphone uses the system `parec` utility and transcription
-on the server. Click again to stop recording and review the draft before sending.
+of 16 MiB each. A copied image pastes into the composer with the usual shortcut and joins
+the same attachment list. Each image chip carries a small thumbnail so several pictures
+stay distinguishable before opening. Select an image chip to open the preview panel above
+the composer: arrows browse the draft images, Esc or the panel cross closes it. A small picture keeps its
+original size, a large one fits the panel. The cross beside the name removes the attachment.
+On Linux the microphone uses the system `parec` utility and transcription on the server. Click again to stop recording and review the draft before sending.
 
 Open settings with the gear or the ⋯ menu in a chat. Under Appearance, choose a theme,
 density, corner radius, font and font weight. You can speed up animations or turn them off.
@@ -364,10 +385,13 @@ The context button
 shows usage and the working threshold. If a session is available, compaction and memory
 reset each require confirmation. Both keep your chat history.
 
-The window tracks one of its own turns at a time. If delivery fails, refresh the history
-before resending. General agent permission requests and memory transfer when changing
-workspaces are unavailable in this version. Use [Qt settings](settings.md) to manage
-access profiles, server preferences and plugins.
+The window tracks agent activity across multiple chats. Select the bell next to Settings
+to see [questions and permission requests from agents](chats.md).
+If delivery fails, refresh the history before resending.
+
+If you need to transfer memory when [changing folders](chat-workdir.md), complete the
+switch in the main app. Use [Qt settings](settings.md) to manage access profiles,
+server preferences and plugins.
 
 ## Related articles
 

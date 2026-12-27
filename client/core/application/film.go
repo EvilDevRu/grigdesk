@@ -24,11 +24,23 @@ func ChatMediaPath(source string) string {
 	return chats.MediaPath(source)
 }
 
+func ChatResultPath(source, label string) string {
+	return chats.ResultPath(source, label)
+}
+
 // ChatMedia подчиняется той же отмене, что запись ролика. Имя из Markdown
 // остаётся параметром модуля чата и не выбирает файл на устройстве.
 func ChatMedia(id uint64, port int, chatID, name string, fd int) string {
 	return download(id, port, fd, func(ctx context.Context, out io.Writer) string {
 		return chats.DownloadMedia(ctx, port, chatID, name, out)
+	})
+}
+
+// ChatResult передаёт подготовленный файл результата в открытый окном дескриптор.
+// Текстовый документ читается API документов, остальные — потоком маршрута чата.
+func ChatResult(id uint64, port int, chatID, name string, fd int) string {
+	return download(id, port, fd, func(ctx context.Context, out io.Writer) string {
+		return chats.DownloadResult(ctx, port, chatID, name, out)
 	})
 }
 

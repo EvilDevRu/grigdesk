@@ -149,6 +149,18 @@ its upstream.
 Select code and open the context menu or the … button above the file. Add the selection
 to chat, ask for an explanation, request a refactoring suggestion or ask for tests.
 Without a selection, the current line is used. Check the directory and draft before sending.
-The client offers to create a chat for a different working tree. Turn files appears under
-a reply when tool steps provided file paths. It filters current Git changes by those paths.
-The files can include later edits and changes made by others.
+The client offers to create a chat for a different working tree.
+
+In a project chat, select **Open in editor** below a reply. The number on the button
+counts distinct paths reported by the agent’s tools. The Git panel groups files by
+working tree in a single list. The editor shows the first available file’s working
+tree or staged changes. If there are no changes, it opens the file itself.
+
+Select a file name to open its contents. To view a diff, select the changes below the
+name or the compare icon next to a file in another working tree. If you have unsaved
+edits, you can cancel the switch and save them first. A warning appears if some paths
+could not be matched to a working tree.
+
+The diff shows current changes,
+including later edits and changes by others. A file can remain on the list even when
+it no longer has any Git changes.

@@ -27,6 +27,7 @@ type Options struct {
 }
 
 type Head struct {
+	Interrupted   bool   `json:"interrupted"`
 	HasSession    bool   `json:"hasSession"`
 	ContextMetric string `json:"contextMetric"`
 	Estimate      bool   `json:"contextIsEstimate"`
@@ -55,35 +56,48 @@ type Attachment struct {
 }
 
 type Step struct {
-	Kind      string          `json:"k"`
-	ID        string          `json:"id"`
-	Name      string          `json:"name"`
-	Model     json.RawMessage `json:"model,omitempty"`
-	Text      string          `json:"text"`
-	Files     json.RawMessage `json:"files,omitempty"`
-	At        int64           `json:"at"`
-	OK        *bool           `json:"ok"`
-	ExitCode  *int            `json:"exitCode"`
-	Truncated bool            `json:"truncated"`
-	Dropped   int             `json:"dropped"`
+	Kind           string          `json:"k"`
+	Label          string          `json:"label"`
+	ReasonCode     string          `json:"reasonCode"`
+	ID             string          `json:"id"`
+	Name           string          `json:"name"`
+	Title          string          `json:"title"`
+	Command        string          `json:"command,omitempty"`
+	Lang           string          `json:"lang,omitempty"`
+	Sub            string          `json:"sub"`
+	ImagePath      string          `json:"imagePath,omitempty"`
+	Model          json.RawMessage `json:"model,omitempty"`
+	Text           string          `json:"text"`
+	Files          json.RawMessage `json:"files,omitempty"`
+	Changes        json.RawMessage `json:"changes,omitempty"`
+	Diff           json.RawMessage `json:"diff,omitempty"`
+	At             int64           `json:"at"`
+	OK             *bool           `json:"ok"`
+	ExitCode       *int            `json:"exitCode"`
+	Truncated      bool            `json:"truncated"`
+	Dropped        int             `json:"dropped"`
+	OmittedChanges int             `json:"omittedChanges"`
 }
 
 type Message struct {
-	Steps       []Step       `json:"steps,omitempty"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	TurnID      string       `json:"turnId,omitempty"`
-	Delivery    string       `json:"delivery,omitempty"`
-	Role        string       `json:"role"`
-	Text        string       `json:"text"`
-	SentAt      int64        `json:"sentAt"`
-	At          int64        `json:"at"`
-	StartedAt   int64        `json:"startedAt"`
-	Kind        string       `json:"kind"`
-	RunID       string       `json:"runId"`
-	BlockID     string       `json:"assistantMessageId"`
-	FinalID     string       `json:"finalAssistantMessageId"`
-	Model       string       `json:"model"`
-	ModelRef    *ModelRef    `json:"modelRef"`
-	ActualModel string       `json:"actualModel"`
-	Stopped     bool         `json:"stopped"`
+	InterruptedBy string       `json:"interruptedBy,omitempty"`
+	Steps         []Step       `json:"steps,omitempty"`
+	Attachments   []Attachment `json:"attachments,omitempty"`
+	TurnID        string       `json:"turnId,omitempty"`
+	Delivery      string       `json:"delivery,omitempty"`
+	Role          string       `json:"role"`
+	Text          string       `json:"text"`
+	SentAt        int64        `json:"sentAt"`
+	At            int64        `json:"at"`
+	StartedAt     int64        `json:"startedAt"`
+	Kind          string       `json:"kind"`
+	RunID         string       `json:"runId"`
+	MessageID     string       `json:"messageId"`
+	ParentTurn    string       `json:"parentTurnId"`
+	BlockID       string       `json:"assistantMessageId"`
+	FinalID       string       `json:"finalAssistantMessageId"`
+	Model         string       `json:"model"`
+	ModelRef      *ModelRef    `json:"modelRef"`
+	ActualModel   string       `json:"actualModel"`
+	Stopped       bool         `json:"stopped"`
 }

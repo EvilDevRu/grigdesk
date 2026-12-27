@@ -107,14 +107,22 @@ QtObject {
     readonly property int compactWindowButton: 34
     readonly property int windowButton: 43
     readonly property int composer: 114 + step * 8
+    readonly property int contextRing: 96
     readonly property int compactComposer: 104 + step * 8
     readonly property int expandedComposer: 232 + step * 8
     readonly property int sendButton: touch ? 44 : 36
     readonly property int attachments: 42
     readonly property int chatFiles: 310
     readonly property int chatImage: 360
+    // Предел кадра просмотрщика неотправленного вложения, как у картинок ленты.
+    readonly property int imagePreview: 2048
+    readonly property int imageGallery: 320
+    readonly property int attachmentThumb: 24
     readonly property int chatNode: 96
     readonly property int noticeLine: 22
+    readonly property int notificationBadge: 15
+    readonly property int notificationWidth: 450
+    readonly property int toastWidth: 384
     readonly property int modelPickerWidth: 628
     readonly property int modelPickerHeight: 434 + step * 20
     readonly property int modelGroupWidth: 188
@@ -126,6 +134,15 @@ QtObject {
     readonly property int replyWidth: 532
     readonly property int accessWidth: 502
     readonly property int optionHeader: 58 + step * 4
+    // Компактный выбор рабочей области: ширина на компьютере и предел списка
+    // на 6–8 видимых строк. Высота строки зависит от второй строки подписи.
+    readonly property int workspacePickerWidth: 404
+    readonly property int workspaceList: 356
+    readonly property int workspaceEmpty: 112
+    readonly property int workspaceHeader: 28
+    readonly property int workspaceRow: 46 + step * 4
+    readonly property int workspaceProjectRow: 54 + step * 6
+    readonly property int workspaceTreeRow: 58 + step * 6
 
     readonly property int taskRow: 70 + step * 6
     readonly property int taskPhone: 102 + step * 8
@@ -184,4 +201,8 @@ QtObject {
     readonly property int avatarRow: 29
     readonly property int avatarSmall: 25
     readonly property int avatarGroup: 21
+    // Бейдж исполнителя на аватаре проекта в строке списка чатов и кольцо работы вокруг него.
+    readonly property int agentBadge: 16
+    readonly property int agentBadgeIcon: 12
+    readonly property int agentBadgeRing: 20
 }

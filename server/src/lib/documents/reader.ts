@@ -438,11 +438,24 @@ export class DocumentReader {
     if (!source) {
       fail('document_outside_roots', 'Документ находится вне разрешённых корней', 403);
     }
+
+    const stat = await fs.stat(canonical).catch((error) => {
+      throw publicReadError(error);
+    });
+
+    if (!stat.isFile() || stat.nlink !== 1) {
+      fail('document_not_file', 'Путь не является обычным файлом', 415);
+    }
+    if (stat.size > this.maxBytes) {
+      fail('document_too_large', `Документ больше ${this.maxBytes} байт`, 413);
+    }
     const relativePath = path.relative(source.path, canonical);
+
     return {
       ref: { source: source.id, path: relativePath },
       name: path.basename(canonical),
       format,
+      size: stat.size,
       source: { id: source.id, label: source.label },
     };
   }

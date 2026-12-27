@@ -14,13 +14,48 @@ Item {
     required property bool searching
     readonly property bool small: width < Skin.limits.header
     readonly property bool editable: desk.session.editable
-    readonly property string project: desk.projectTitle(chat.workdir?.projectId)
-        + (chat.workdir?.repoKey ? " / " + chat.workdir.repoKey : "")
     readonly property var folder: chat.workdir
-    readonly property string repo: folder?.repoKey || desk.catalog.primaryRepo(folder?.projectId)
-    readonly property string branch: folder?.kind === "project" && repo && !chat.taskId
-        ? desk.trees.titleFor(folder.projectId, repo, folder.worktreePath || "") : ""
+    readonly property string taskId: chat.taskId == null || chat.taskId === ""
+        ? "" : String(chat.taskId)
+    readonly property bool hasTask: !!taskId
+    readonly property string projectId: folder?.kind === "project" ? folder.projectId || "" : ""
+    readonly property string effectiveRepo: projectId
+        ? (folder?.repoKey || desk.catalog.primaryRepo(projectId)) : ""
+    readonly property string knownBranch: projectId && effectiveRepo
+        ? desk.knownBranch(projectId, effectiveRepo, folder?.worktreePath || "") : ""
+    readonly property bool hasFolder: !!projectId && !!effectiveRepo
+        && (!!folder?.repoKey || !!folder?.worktreePath
+            || (desk.catalog.project(projectId)?.repos?.length || 0) > 0)
+    readonly property string projectTitle: projectId
+        ? (desk.catalog.project(projectId)?.title || projectId)
+        : folder?.kind === "path" ? labels.workspacePath : labels.noProject
+    readonly property string folderLabel: hasFolder
+        ? workspaceModel.folderLabel(folder, desk.catalog, knownBranch, labels) : ""
+    readonly property string folderText: hasTask
+        ? labels.workspaceAfterUnlinkShort.replace("{folder}", folderLabel) : folderLabel
+    readonly property string branchTitle: knownBranch
+        || (folder?.worktreePath ? workspaceModel.baseName(folder.worktreePath) : "")
+    readonly property string taskText: hasTask ? "#" + taskId : labels.workspaceAddTask
+    readonly property string projectDescription: hasTask
+        ? labels.workspaceAfterUnlinkShort.replace("{folder}", projectTitle)
+        : labels.workspace + " · " + projectTitle
+    readonly property string folderDescription: hasTask
+        ? labels.workspaceAfterUnlinkShort.replace("{folder}", folderLabel)
+        : labels.treeChatPicker + " · " + (folder?.worktreePath || folderLabel)
+    readonly property string locationText: hasTask ? "#" + taskId
+        : projectId && hasFolder ? folderLabel
+        : projectId ? projectTitle
+        : folder?.kind === "path" ? folder.path : labels.noProject
+    readonly property string locationName: hasTask
+        ? labels.task + " #" + taskId
+        : projectId ? labels.workspace + " · " + locationText
+        : folder?.kind === "path" ? labels.workspacePath + " · " + folder.path
+        : labels.workspace + " · " + labels.noProject
     signal find()
+
+    WorkspaceModel {
+        id: workspaceModel
+    }
 
     /**
      * Имена действий общие для меню и формы, флаги переписки
@@ -32,6 +67,10 @@ Item {
             pages.fetch(false)
         } else if (action === "settings") {
             desk.events.settings("appearance")
+        } else if (action === "compact") {
+            desk.contextDialog.request("compact")
+        } else if (action === "workspace") {
+            desk.openWorkspace(actionsButton, "smart")
         } else if (["pin", "unread", "archive"].includes(action)) {
             const field = { pin: "pinned", unread: "unread", archive: "archived" }[action]
             desk.session.perform(action, {value: !chat[field]})
@@ -54,13 +93,15 @@ Item {
         ColumnLayout {
             Layout.fillWidth: header.small
             Layout.minimumWidth: 0
-            Layout.maximumWidth: header.small ? header.width : header.width * (header.branch ? 0.34 : 0.48)
+            Layout.maximumWidth: header.small ? header.width
+                : Math.max(90, header.width * (header.hasFolder ? 0.28 : 0.42))
             spacing: Skin.space.hairline
             AbstractButton {
                 id: title
                 objectName: "rename"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+                clip: true
                 Accessible.name: header.labels.rename
                 ToolTip.visible: hovered
                 ToolTip.text: header.labels.rename
@@ -68,7 +109,7 @@ Item {
                 enabled: header.desk.connected && header.desk.ready && !header.desk.session.busy
                 onClicked: header.desk.options("rename")
                 contentItem: Caption {
-                    text: header.chat.title || header.labels.unnamed
+                    text: header.desk.catalog.chatLabel(header.chat, header.labels.newChat)
                     color: title.hovered || title.visualFocus ? Skin.colors.accent : Skin.colors.ink
                     font.pixelSize: header.small ? Skin.text.compactTitle : Skin.text.title
                     font.weight: Skin.text.strong
@@ -77,32 +118,33 @@ Item {
             AbstractButton {
                 id: location
                 objectName: "chat-root-compact"
-                readonly property string currentBranch: header.branch
+                readonly property string currentBranch: header.hasTask ? "" : header.branchTitle
                 visible: header.small
                 Layout.fillWidth: true
                 Layout.preferredHeight: 20
                 enabled: header.editable
-                Accessible.name: header.branch ? header.labels.treeChatPicker + " · " + header.branch
-                    : header.labels.workspace + " · " + header.project
-                onClicked: header.branch ? header.desk.trees.show(location) : header.desk.options("workspace")
+                Accessible.name: header.locationName
+                onClicked: header.desk.openWorkspace(location, "smart")
                 contentItem: RowLayout {
                     spacing: Skin.space.tool
                     Glyph {
-                        name: header.branch ? "branch" : "folder"
+                        name: header.hasTask ? "task"
+                            : header.branchTitle ? "branch" : "folder"
                         size: Skin.sizes.iconDetail
                         ink: Skin.colors.muted
                     }
                     Caption {
                         Layout.minimumWidth: 0
                         color: location.hovered || location.visualFocus
-                            ? Skin.colors.accent : header.branch ? Skin.colors.ok : Skin.colors.muted
-                        text: header.branch || header.project
-                            + (header.chat.taskId ? "  ·  #" + header.chat.taskId : "")
+                            ? Skin.colors.accent
+                            : header.hasTask ? Skin.colors.accent
+                            : header.branchTitle ? Skin.colors.ok : Skin.colors.muted
+                        text: header.locationText
                         font.pixelSize: Skin.text.meta
                         elide: Text.ElideMiddle
                     }
                     Glyph {
-                        visible: !!header.branch
+                        visible: !header.hasTask && (header.hasFolder || !!header.branchTitle)
                         name: "arrow"
                         ink: Skin.colors.muted
                         size: Skin.sizes.iconArrow
@@ -118,48 +160,57 @@ Item {
             Layout.rightMargin: Skin.space.tool
         }
         DeskButton {
+            id: projectButton
+            objectName: "chat-project"
             visible: !header.small
-            Layout.maximumWidth: Math.min(290, header.width * (header.branch ? 0.24 : 0.33))
+            Layout.maximumWidth: Math.min(210, header.width * 0.21)
             Layout.minimumWidth: Skin.sizes.button
-            text: header.project
+            clip: true
+            text: header.projectTitle
             symbol: "folder"
-            description: header.labels.workspace + " · " + text
-            enabled: header.editable
+            description: header.projectDescription
             flatStyle: true
             dropdown: true
-            onClicked: header.desk.options("workspace")
+            enabled: header.editable
+            ink: header.hasTask ? Skin.colors.muted : Skin.colors.soft
+            onClicked: header.desk.openWorkspace(projectButton, "project")
         }
         DeskButton {
-            id: tree
+            id: folderButton
             objectName: "chat-worktree"
-            visible: !header.small && !!header.branch
-            Layout.maximumWidth: Math.min(Skin.sizes.choiceWidth, header.width * 0.25)
+            visible: !header.small && header.hasFolder
+            Layout.maximumWidth: Math.min(Skin.sizes.choiceWidth, header.width * 0.22)
             Layout.minimumWidth: Skin.sizes.button
-            symbol: "branch"
-            text: header.branch
+            clip: true
+            symbol: header.branchTitle ? "branch" : "folder"
+            text: header.folderText
             flatStyle: true
-            ink: Skin.colors.ok
+            ink: header.hasTask ? Skin.colors.muted : header.branchTitle ? Skin.colors.ok
+                : Skin.colors.soft
             dropdown: true
-            description: header.labels.treeChatPicker + " · "
-                + (header.folder?.worktreePath || header.project)
-            selected: header.desk.trees.visible
+            description: header.folderDescription
             enabled: header.editable
-            onClicked: header.desk.trees.show(tree)
+            onClicked: header.desk.openWorkspace(folderButton, "folder")
         }
         Item {
             visible: !header.small
             Layout.fillWidth: true
         }
         DeskButton {
-            visible: !header.small && (!header.branch || header.width >= Skin.limits.split)
-            Layout.maximumWidth: 145
-            text: header.chat.taskId ? "#" + header.chat.taskId : header.labels.noTask
-            description: header.labels.task
+            id: taskButton
+            objectName: "chat-task"
+            visible: !header.small
+            Layout.maximumWidth: 132
+            Layout.minimumWidth: Skin.sizes.button
+            text: header.taskText
+            description: header.hasTask ? header.labels.task + " #" + header.taskId
+                : header.labels.task
             symbol: "task"
             font.pixelSize: Skin.text.caption
             flatStyle: true
             enabled: header.editable
-            onClicked: header.desk.options("workspace")
+            selected: header.hasTask
+            onClicked: header.desk.openWorkspace(taskButton, "task")
         }
         DeskButton {
             objectName: "find"
@@ -170,6 +221,7 @@ Item {
             onClicked: header.find()
         }
         DeskButton {
+            id: actionsButton
             objectName: "actions"
             description: header.labels.actions
             symbol: "more"
@@ -199,7 +251,7 @@ Item {
                         width: parent.width
                         spacing: Skin.space.micro
                         Repeater {
-                            model: ["rename", "options", "workspace", "context", "pin", "unread",
+                            model: ["rename", "options", "workspace", "compact", "pin", "unread",
                                 "archive", "reload", "settings"]
                             DeskButton {
                                 required property string modelData
@@ -209,13 +261,14 @@ Item {
                                 flatStyle: true
                                 alignLeft: true
                                 enabled: ["workspace","options"].includes(modelData) ? header.editable
+                                    : modelData === "compact" ? header.desk.contextDialog.canChange
                                     : modelData === "settings" ? true
                                     : modelData === "reload" ? !header.pages.loading
                                     : header.desk.connected && header.desk.ready && !header.desk.session.busy
                                         && !(modelData === "archive" && header.desk.session.running)
                                 symbol: ["edit","options","folder","context","pin","unread","archive",
                                     "refresh","settings"][index]
-                                text: header.labels[["rename","options","workspace","context",
+                                text: header.labels[["rename","options","workspace","compact",
                                     header.chat.pinned ? "unpin" : "pin",
                                     header.chat.unread ? "markRead" : "markUnread",
                                     header.chat.archived ? "restore" : "toArchive",

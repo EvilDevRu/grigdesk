@@ -8,13 +8,15 @@ import "../../theme"
 Rectangle {
     id: code
     required property var desk
+    property string searchTerm: ""
     required property var part
     readonly property string source: part.source
     readonly property string tag: part.language.split(/\s+/)[0]
     readonly property string caption: part.language.slice(tag.length).trim()
     readonly property bool diff: /^(diff|patch)$/i.test(tag)
     readonly property var diagram: tag.toLowerCase() === "mermaid" ? parseChain(source) : null
-    readonly property bool graph: !!diagram && !showSource
+    readonly property bool matching: !!searchTerm && source.toLowerCase().includes(searchTerm.toLowerCase())
+    readonly property bool graph: !!diagram && !showSource && !matching
     property bool showSource: false
     readonly property var lines: source.split("\n")
     readonly property bool longBlock: lines.length > 24
@@ -74,6 +76,17 @@ Rectangle {
 
     function highlight() {
         language = desk.readers.history.highlightCode(snippet.textDocument, tag, light)
+        if (matching) {
+            snippet.updateMatches()
+        }
+    }
+
+    /**
+     * Доводим раскладку внутренней колонки до первого позиционирования строки:
+     * без этого высота блока кода оставалась нулевой до следующего кадра.
+     */
+    function prepareLayout() {
+        contents.forceLayout()
     }
 
     Component.onCompleted: highlight()
@@ -175,7 +188,7 @@ Rectangle {
             width: parent.width
             readonly property bool overflow: contentWidth > width
             readonly property real lineSize: snippet.implicitHeight / Math.max(1, code.lines.length)
-            readonly property real shown: code.longBlock && !code.expanded
+            readonly property real shown: code.longBlock && !code.expanded && !code.matching
                 ? Math.floor(lineSize * 16) : snippet.implicitHeight
             height: shown + code.pad * 2
             contentHeight: height
@@ -222,6 +235,7 @@ Rectangle {
                     objectName: "codeSource"
                     x: code.diff ? code.pad : numbers.x + numbers.implicitWidth + Skin.space.xl
                     desk: code.desk
+                    searchTerm: code.searchTerm
                     font.family: Skin.text.mono
                     font.pixelSize: code.size
                     wrapMode: TextEdit.NoWrap
@@ -231,7 +245,7 @@ Rectangle {
         }
         DeskButton {
             objectName: "expandCode"
-            visible: code.longBlock && !code.graph
+            visible: code.longBlock && !code.graph && !code.matching
             anchors.horizontalCenter: parent.horizontalCenter
             flatStyle: true
             symbol: code.expanded ? "up" : "down"

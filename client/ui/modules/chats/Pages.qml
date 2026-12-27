@@ -3,7 +3,9 @@ import QtQuick
 ListModel {
     id: pages
     required property var reader
-    property HistoryProjection projection: HistoryProjection {}
+    property HistoryProjection projection: HistoryProjection {
+        remembered: pages.openedRuns
+    }
     property var query: ({})
     property var chat: null
     property int compactWindow: 0
@@ -20,15 +22,23 @@ ListModel {
     property var window: null
     property var staging: null
     property bool refreshPending: false
+    property var openedRuns: ({})
+    // Раскрытые диффы действий того же запуска: живая строка и сохранённый
+    // ответ — разные экземпляры MessageProgress, поэтому состояние живёт здесь.
+    property var diffRuns: ({})
     readonly property bool refreshing: !!staging
 
-    signal loaded(bool continuation)
+    signal loaded(bool continuation, bool rowsChanged)
     signal missing(string id)
     signal refreshFailed()
+    // Уходит до изменения модели: prepend — порция ранних строк, replace —
+    // фоновый снимок, reset — пустая лента. Слушник успевает запомнить позицию.
+    signal beforeChange(string change)
 
     /**
      * Сохраняем отдельные совпадения исходных реплик и действий даже после
      * сворачивания в общий ответ. Индексы действуют до следующей загрузки.
+     * Имя файла и команда из строки действия ищутся наравне с именем инструмента.
      */
     function matches(needle, labels) {
         const found = []
@@ -37,11 +47,13 @@ ListModel {
             const row = get(i)
             for (let j = 0; j < row.progress.count; ++j) {
                 const step = row.progress.get(j)
-                if (contains(step.title) || labels && !step.explanation
-                    && contains(projection.tool(step.title, labels).label)) {
+                const label = labels && !step.explanation && !step.user
+                    ? projection.action(step.title, step.detail, labels, step.changeKind) : step.detail
+                if (contains(step.title) || contains(label || "")) {
                     found.push({
                         index: i,
-                        step: j
+                        step: j,
+                        stepKey: step.searchKey
                     })
                 }
             }
@@ -53,7 +65,8 @@ ListModel {
             if (matched) {
                 found.push({
                     index: i,
-                    step: -1
+                    step: -1,
+                    stepKey: ""
                 })
             }
         }
@@ -65,9 +78,12 @@ ListModel {
      * Пустой запрос оставляет ленту закрытой, не читая историю в фоне.
      */
     function reset(params) {
+        beforeChange("reset")
         reader.reset()
         staging = null
         refreshPending = false
+        openedRuns = ({})
+        diffRuns = ({})
         projection.first = null
         window = null
         firstOffset = 0
@@ -83,11 +99,44 @@ ListModel {
     }
 
     /**
+     * Раскрытие хода переживает обновление ленты и переход из живой строки
+     * в сохранённый ответ. Карта живёт в пределах открытого разговора.
+     */
+    function rememberOpened(runId, value) {
+        if (!runId) {
+            return
+        }
+        const next = Object.assign({}, openedRuns)
+        next[runId] = !!value
+        openedRuns = next
+    }
+
+    /**
+     * Раскрытие диффа одного действия переживает завершение хода и переход
+     * живой строки в сохранённый ответ. Ключ вызова внутри запуска устойчив.
+     */
+    function rememberDiff(runId, key, value) {
+        if (!runId || !key) {
+            return
+        }
+        const runs = Object.assign({}, diffRuns)
+        const diffs = Object.assign({}, runs[runId])
+        diffs[key] = !!value
+        runs[runId] = diffs
+        diffRuns = runs
+    }
+
+    function retry() {
+        fetch(failure !== "expired" && extending)
+    }
+
+    /**
      * Курсор обновляется только после успешного чтения. Повтор продолжения
-     * использует прежнее значение и сохраняет уже показанные строки.
+     * использует прежнее значение и сохраняет уже показанные строки. Без курсора
+     * продолжения нет: пустой запрос повторил бы последнее окно.
      */
     function fetch(continuation) {
-        if (loading || !query.kind) {
+        if (loading || !query.kind || continuation && !cursor) {
             return
         }
         if (refreshing) {
@@ -136,10 +185,12 @@ ListModel {
         return {
             id: head.id,
             title: head.title,
+            taskId: String(head.taskId ?? ""),
             provider: head.modelRef?.provider || "",
             modelName: head.modelRef?.model || head.model || "",
             project: head.catalogProjectId || "",
             preview: head.previewSource,
+            interrupted: !!head.interrupted,
             updated: head.updatedAt,
             pinned: head.pinned,
             unread: head.unread,
@@ -173,6 +224,17 @@ ListModel {
     }
 
     /**
+     * Фоновая сверка не подтверждает успешную догрузку. Пока у того же
+     * поколения остаётся курсор, сохраняем ошибку для явного повтора.
+     */
+    function finishRefresh(rowsChanged, sameEpoch) {
+        if (!sameEpoch || !extending || !cursor || !count) {
+            failure = ""
+        }
+        loaded(false, rowsChanged)
+    }
+
+    /**
      * Пока человек читает прошлые сообщения, достраиваем снимок до прежней
      * верхней границы. Курсор сервера защищает предыдущие страницы от подмены.
      */
@@ -188,8 +250,7 @@ ListModel {
             if (history && window?.baseHash && window.baseHash === page.window?.baseHash
                     && window.historyEpoch === page.window.historyEpoch) {
                 chat = page.chat
-                failure = ""
-                loaded(false)
+                finishRefresh(false, true)
                 return true
             }
         } else if (history && (page.window?.end !== batch.nextEnd
@@ -216,9 +277,11 @@ ListModel {
             return false
         }
 
+        const sameEpoch = history && window?.historyEpoch === batch.first.window?.historyEpoch
         if (history) {
             const first = batch.first
-            if (window && window.historyEpoch !== first.window?.historyEpoch) {
+            beforeChange(sameEpoch ? "replace" : "reset")
+            if (!sameEpoch) {
                 clear()
             }
             window = first.window || null
@@ -230,8 +293,7 @@ ListModel {
             replaceList(batch.rows)
         }
         cursor = page.cursor || ""
-        failure = ""
-        loaded(false)
+        finishRefresh(true, sameEpoch)
         return true
     }
 
@@ -253,6 +315,12 @@ ListModel {
      * берём только с последнего окна, старые страницы относятся к его префиксу.
      */
     function display(page) {
+        if (extending && window && page.window && page.window.historyEpoch !== window.historyEpoch) {
+            // Курсор устарел после очистки истории: страницы разных поколений не склеиваем.
+            failure = "expired"
+            return
+        }
+        beforeChange(extending ? "prepend" : "reset")
         if (!extending) {
             chat = page.chat || null
             window = page.window || null
@@ -270,7 +338,7 @@ ListModel {
         }
 
         cursor = page.cursor || ""
-        loaded(extending)
+        loaded(extending, true)
     }
 
     property Connections listener: Connections {

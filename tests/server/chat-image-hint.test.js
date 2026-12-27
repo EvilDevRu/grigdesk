@@ -49,7 +49,7 @@ test('CHAT-HINT-03: обычный ход получает одну подска
   const control = controlledExecutor();
   const { app, root } = await chatAppFixture(t, { executor: control.executor });
 
-  await saveChat(app, 'hint-chat');
+  await saveChat(app, 'hint-chat', { extra: { title: '' } });
 
   const accepted = await app.inject({
     method: 'POST',

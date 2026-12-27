@@ -301,7 +301,7 @@ func comparison(q Query, raw []byte) Reply {
 // Для сохранения и Git-операций требуется положительная квитанция.
 func decode(q Query, raw []byte) Reply {
 	switch q.Kind {
-	case "worktrees", "chat-worktrees", "worktree-add":
+	case "worktrees", "chat-worktrees", "chat-project-worktrees", "worktree-add":
 		return decodeWorktrees(q, raw)
 	case "repos", "ls", "file", "search", "quick-open":
 		return browse(q, raw)

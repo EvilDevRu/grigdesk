@@ -6,11 +6,48 @@
 #include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLibrary>
 #include <QMutex>
 #include <QQuickImageProvider>
 #include <QThreadPool>
 #include <QUuid>
 #include <QtConcurrentRun>
+
+static bool fitsChatImage(const QSize &size) {
+    return !size.isEmpty() && size.width() <= 8192 && size.height() <= 8192
+        && qint64(size.width()) * size.height() <= 16'000'000;
+}
+
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+/**
+ * В базовой поставке Qt для Linux плагина WebP может не быть. Системная
+ * библиотека декодирует статичный кадр в буфер Qt после проверки размеров.
+ */
+static QImage decodeSystemWebP(const QByteArray &data) {
+    using Info = int (*)(const unsigned char *, size_t, int *, int *);
+    using Decode = unsigned char *(*)(const unsigned char *, size_t, unsigned char *, size_t, int);
+    static const auto info = reinterpret_cast<Info>(QLibrary::resolve("libwebp.so.7", "WebPGetInfo"));
+    static const auto decode = reinterpret_cast<Decode>(
+        QLibrary::resolve("libwebp.so.7", "WebPDecodeRGBAInto"));
+    const auto *bytes = reinterpret_cast<const unsigned char *>(data.constData());
+    int width = 0;
+    int height = 0;
+    if (!info || !decode || !info(bytes, data.size(), &width, &height)
+        || !fitsChatImage({width, height})) {
+        return {};
+    }
+
+    QImage frame(width, height, QImage::Format_RGBA8888);
+    if (frame.isNull() || !decode(bytes, data.size(), frame.bits(), frame.sizeInBytes(),
+                                  int(frame.bytesPerLine()))) {
+        return {};
+    }
+    if (width > 2048 || height > 2048) {
+        return frame.scaled(2048, 2048, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    return frame;
+}
+#endif
 
 /**
  * Проверяем размер до декодирования. Формат и подпись уже сверены транспортом.
@@ -24,12 +61,16 @@ QImage decodeChatImage(const QByteArray &data) {
     }
     QImageReader reader(&buffer);
     const auto format = reader.format();
+#if defined(Q_OS_LINUX) && !defined(Q_OS_ANDROID)
+    if (format.isEmpty() && data.startsWith("RIFF") && data.mid(8, 4) == "WEBP") {
+        return decodeSystemWebP(data);
+    }
+#endif
     if (format != "png" && format != "jpeg" && format != "gif" && format != "webp") {
         return {};
     }
     const auto size = reader.size();
-    if (size.isEmpty() || size.width() > 8192 || size.height() > 8192
-        || qint64(size.width()) * size.height() > 16000000) {
+    if (!fitsChatImage(size)) {
         return {};
     }
 
@@ -45,6 +86,7 @@ namespace {
 struct Source {
     int port = 0;
     QByteArray query;
+    QByteArray encoded;
 };
 
 /**
@@ -52,19 +94,23 @@ struct Source {
  * На отказе возвращаем прозрачный пиксель, чтобы Qt не печатал адрес в журнале.
  */
 QImage readImage(quint64 request, Source source) {
+    auto encoded = source.encoded;
     if (source.port) {
         auto *data = GrigdeskRead(request, source.port, source.query.data());
         const auto page = QJsonDocument::fromJson(data).object();
         free(data);
-        const auto bytes = QByteArray::fromBase64(page.value("image").toString().toLatin1());
-        if (!bytes.isEmpty()) {
-            auto result = decodeChatImage(bytes);
-            if (!result.isNull()) {
-                return result;
-            }
-        }
+        encoded = page.value("image").toString().toLatin1();
     } else {
         GrigdeskCancel(request);
+        encoded.replace("\r", "").replace("\n", "");
+    }
+    const auto bytes = QByteArray::fromBase64(encoded, QByteArray::AbortOnBase64DecodingErrors);
+    if (!bytes.isEmpty() && bytes.size() <= 10'000'000) {
+        auto result = decodeChatImage(bytes);
+        if (!result.isNull()) {
+            // Размер 1×1 зарезервирован для отказа. У одноцветного кадра сохраняем цвет.
+            return result.size() == QSize(1, 1) ? result.scaled(2, 2) : result;
+        }
     }
     QImage empty(1, 1, QImage::Format_ARGB32_Premultiplied);
     empty.fill(Qt::transparent);
@@ -136,16 +182,28 @@ void installChatImages(QQmlApplicationEngine &engine, PageReader *history) {
 }
 
 /**
- * Передаём только путь и номер чата. Разрешённый метод и конечный маршрут
- * выбирает модуль Go. Демо и пустые ссылки не создают операции.
+ * Файл запрашивает модуль Go. Встроенный растр шага проходит тот же декодер
+ * без сетевого запроса. В обоих случаях Qt видит только случайный ключ кадра.
  */
 QUrl PageReader::chatImage(QObject *owner, const QString &chat, const QString &source) const {
     auto engine = owner ? qmlEngine(owner) : nullptr;
-    if (!port || !engine || chat.isEmpty() || source.isEmpty() || source.size() > 8192) {
+    if (!port || !engine || chat.isEmpty() || source.isEmpty()) {
         return {};
     }
     auto images = dynamic_cast<ChatImages *>(engine->imageProvider("chat"));
     if (!images) {
+        return {};
+    }
+    if (source.startsWith("data:image/")) {
+        constexpr auto maxEncoded = 4 * ((10'000'000 + 2) / 3);
+        const auto marker = QStringLiteral(";base64,");
+        const auto pos = source.left(64).indexOf(marker);
+        if (pos < 0 || source.size() > maxEncoded + 64) {
+            return {};
+        }
+        return images->add(owner, {0, {}, source.mid(pos + marker.size()).toLatin1()});
+    }
+    if (source.size() > 8192) {
         return {};
     }
     const QJsonObject query{
@@ -154,5 +212,5 @@ QUrl PageReader::chatImage(QObject *owner, const QString &chat, const QString &s
         {"chatId", chat},
         {"text", source}
     };
-    return images->add(owner, {port, QJsonDocument(query).toJson(QJsonDocument::Compact)});
+    return images->add(owner, {port, QJsonDocument(query).toJson(QJsonDocument::Compact), {}});
 }

@@ -14,13 +14,19 @@ var audioCatalog []byte
 //go:embed videoFormats.json
 var videoCatalog []byte
 
-var audioFormats, videoFormats map[string]string
+//go:embed resultFormats.json
+var resultCatalog []byte
+
+var audioFormats, videoFormats, resultFormats map[string]string
 
 func init() {
 	if err := json.Unmarshal(audioCatalog, &audioFormats); err != nil {
 		panic(err)
 	}
 	if err := json.Unmarshal(videoCatalog, &videoFormats); err != nil {
+		panic(err)
+	}
+	if err := json.Unmarshal(resultCatalog, &resultFormats); err != nil {
 		panic(err)
 	}
 }
@@ -43,4 +49,20 @@ func AudioMIME(name string) string {
 
 func VideoMIME(name string) string {
 	return videoFormats[extension(name)]
+}
+
+// ResultKind называет вид подготовленного файла по расширению. После общего
+// каталога сначала проверяем видео, как на сервере: это задаёт и лимит WebM.
+func ResultKind(name string) string {
+	ext := extension(name)
+	if kind := resultFormats[ext]; kind != "" {
+		return kind
+	}
+	if videoFormats[ext] != "" {
+		return "video"
+	}
+	if audioFormats[ext] != "" {
+		return "audio"
+	}
+	return ""
 }

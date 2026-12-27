@@ -20,6 +20,7 @@ import (
 const maxFile = 1500000
 
 var projectID = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,40}$")
+var repoKey = regexp.MustCompile("^[a-z0-9][a-z0-9_-]{0,63}$")
 var digest = regexp.MustCompile("^[a-f0-9]{64}$")
 var commitID = regexp.MustCompile("^[a-f0-9]{4,64}$")
 
@@ -63,6 +64,7 @@ type Query struct {
 	Ref       string
 	Folder    string
 	Refs      bool
+	Repos     []string
 }
 
 type object = map[string]any
@@ -103,7 +105,7 @@ func (q Query) prepare() (request, bool) {
 	if q.Kind == "repos" {
 		return r, true
 	}
-	if q.Kind == "worktrees" || q.Kind == "chat-worktrees" {
+	if q.Kind == "worktrees" || q.Kind == "chat-worktrees" || q.Kind == "chat-project-worktrees" {
 		return q.treeList(r)
 	}
 	if !q.scope() || q.Path != "" && !validPath(q.Path) {
@@ -226,7 +228,7 @@ func Timeout(q Query) time.Duration {
 // Идентификатор проекта уже проверен при выборе команды. Имя файла
 // остаётся параметром запроса даже при наличии решётки или вопросительного знака.
 func (r request) url(project string) string {
-	if r.endpoint == "chat-worktrees" {
+	if r.endpoint == "chat-worktrees" || r.endpoint == "chat-project-worktrees" {
 		return "/api/chat/workdir/" + project + "/worktrees"
 	}
 	target := "/api/code/" + project + "/" + r.endpoint
@@ -277,13 +279,18 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 		mime = "application/json"
 	}
 	codes := failures
-	if q.Kind == "chat-worktrees" || strings.HasPrefix(q.Kind, "worktree") {
+	if q.Kind == "chat-worktrees" || q.Kind == "chat-project-worktrees" ||
+		strings.HasPrefix(q.Kind, "worktree") {
 		codes = worktreeFailures
 	}
-	raw, reason := transport.Exchange(ctx, port, r.method, r.url(q.Project), body, transport.Options{
+	options := transport.Options{
 		MIME:       mime,
 		ErrorCodes: codes,
-	})
+	}
+	if q.Kind == "chat-project-worktrees" {
+		options.MapServerErrors = true
+	}
+	raw, reason := transport.Exchange(ctx, port, r.method, r.url(q.Project), body, options)
 	if reason != "" {
 		if reason == "expired" && q.Kind == "worktrees" {
 			reason = "treeUnsupported"

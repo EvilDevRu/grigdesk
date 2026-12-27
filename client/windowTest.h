@@ -38,11 +38,30 @@ protected:
     }
 
     /**
+     * Popup — QObject, а не QQuickItem, поэтому обход дерева элементов его
+     * не видит. Возвращаем сам объект панели по имени и её видимую поверхность.
+     */
+    QObject *popupObject(const QString &name) {
+        return window ? window->findChild<QObject *>(name) : nullptr;
+    }
+
+    QQuickItem *popupSurface(const QString &name) {
+        auto *object = popupObject(name);
+        auto *content = object ? object->property("contentItem").value<QQuickItem *>() : nullptr;
+
+        return content ? content->parentItem() : content;
+    }
+
+    /**
      * У поля ввода boundingRect описывает отрисованный текст. Для сравнения
      * строк интерфейса нужны полные границы элемента в координатах окна.
      */
     QRectF itemBounds(const QString &name) {
         auto *node = item(name);
+
+        if (!node) {
+            node = popupSurface(name);
+        }
 
         return node && node->isVisible() ? node->mapRectToScene(QRectF(QPointF(), node->size())) : QRectF();
     }
@@ -84,7 +103,13 @@ protected:
         const auto frame = window->grabWindow();
         QVERIFY(frame.save(QDir(path).filePath(name + ".png")));
 
-        if (auto *panel = panelName.isEmpty() ? nullptr : item(panelName)) {
+        auto *panel = panelName.isEmpty() ? nullptr : item(panelName);
+
+        if (!panel && !panelName.isEmpty()) {
+            panel = popupSurface(panelName);
+        }
+
+        if (panel) {
             const auto rect = panel->mapRectToScene(panel->boundingRect());
             const auto scale = frame.devicePixelRatio();
             const auto crop = QRectF(rect.topLeft() * scale, rect.size() * scale).toAlignedRect();

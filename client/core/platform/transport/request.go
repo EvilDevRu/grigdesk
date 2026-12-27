@@ -237,7 +237,11 @@ func ExchangeReader(
 	if opts.raster {
 		return readRaster(res)
 	}
-	return readBody(res, 8<<20)
+	limit := int64(8 << 20)
+	if opts.Limit > 0 {
+		limit = opts.Limit
+	}
+	return readBody(res, limit)
 }
 
 // Проверяем объявленный тип до чтения и сверяем с началом тела. SVG, текст

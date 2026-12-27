@@ -24,7 +24,7 @@ QtObject {
     property bool amend: false
     property string tab: "changes"
     property var turn: null
-    readonly property var turnPaths: turn?.groups.find(g => g.root === session.root)?.paths || []
+    property string turnPreview: ""
     property string historyPath: ""
     property string query: ""
     property var entries: []
@@ -32,6 +32,8 @@ QtObject {
     property var detail: null
     property var marks: []
     property string markGroup: ""
+
+    onTabChanged: turnPreview = ""
 
     function mark(path) {
         return changes.get(path) || ""
@@ -45,14 +47,43 @@ QtObject {
         if (!session.ready) {
             return
         }
+
         session.request(session.status, "git", {}, result => {
             snapshot = result
             failure = ""
             annotate()
+            previewWhenReady()
         }, reason => {
             failure = reason
             snapshot = null
+            previewWhenReady()
         })
+    }
+
+    /**
+     * После получения статуса открываем первый путь один раз. Если пользователь
+     * уже выбрал другой документ или сравнение, сохраняем его выбор.
+     */
+    function previewWhenReady() {
+        if (!turnPreview || session.status.busy) {
+            return
+        }
+
+        const path = turnPreview
+
+        turnPreview = ""
+
+        if (surface.panel !== "git" || session.opening.busy || session.diff.busy || review) {
+            return
+        }
+
+        const group = groupOf(path)
+
+        if (group) {
+            viewer.show({path, group})
+        } else {
+            files.open(path)
+        }
     }
 
     /**
@@ -80,6 +111,7 @@ QtObject {
     }
 
     function endReview() {
+        turnPreview = ""
         viewer.close()
     }
 
@@ -312,7 +344,7 @@ QtObject {
             git.entries = []
             git.detail = null
             git.commit = null
-            git.viewer.close()
+            git.endReview()
         }
     }
     readonly property Connections documents: Connections {

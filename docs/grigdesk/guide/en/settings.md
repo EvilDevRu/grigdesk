@@ -28,8 +28,10 @@ wrapping and indentation. Enable saving on focus loss and trimming trailing whit
 independently. Use Shortcuts to change the key combination for opening settings.
 
 Under Notifications, select events and send a test notification. When the window is
-inactive, the running client can report completion of the turn it is tracking or a
-database access request. Notifications omit message text. Quiet hours use device time.
+inactive, the running client can report a completed turn, a question or permission request
+in a chat, or a database access request. Use **A chat needs your input** for questions
+and permissions. System notifications omit message text and commands. [Cards under the bell](chats.md)
+remain available with system notifications turned off. Quiet hours use device time.
 Matching start and end hours mute notifications all day.
 
 **Server.** Check the computer name in the header. Changes affect its connected devices.

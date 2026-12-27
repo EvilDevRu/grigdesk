@@ -9,19 +9,22 @@ import "../state"
 Rectangle {
     id: bar
     required property Navigation nav
-    required property AppEvents events
-    required property bool unreadOnly
+    required property int notificationCount
+    required property bool notificationsOpen
     required property Operations operations
-    required property int unread
     required property int navigationWidth
     required property int frameInset
 
-    // Учитываем кнопки повторной загрузки и текущих операций до выбора подписей.
-    // Размеры не зависят от текста, который может исчезнуть при сужении окна.
+    signal showNotifications()
+
+    // Резервируем место для повторной загрузки и операций до выбора подписей.
+    // Расчёт не зависит от текста, который исчезает при сужении окна.
     readonly property int extra: operations.visible.length + (nav.error ? 1 : 0)
-    readonly property real available: width - frameInset - extra * (Skin.sizes.button + Skin.space.tool)
+    readonly property real available: width - frameInset
+        - extra * (Skin.sizes.button + Skin.space.tool)
     readonly property bool small: available < Skin.limits.narrowBar
     readonly property bool crowded: available < Skin.limits.barLogo + providers.timerSlot
+        + (nav.phone && providers.timerSlot ? Skin.sizes.button : 0)
     readonly property int minimumAction: Skin.touch ? Skin.sizes.button - Skin.space.xs : Skin.space.section
     readonly property var desk: nav.desk
     readonly property var labels: nav.labels
@@ -135,16 +138,18 @@ Rectangle {
             Layout.fillHeight: true
             // Сначала сворачиваем шкалы в значок. В тесной шапке с активными
             // операциями их кнопки сохраняют приоритет перед лимитами.
-            Layout.minimumWidth: total && !bar.extra
-                ? compactWidth : bar.small ? Skin.space.tiny : Skin.space.md
+            Layout.minimumWidth: !bar.extra && (total || timers.present)
+                ? foldedWidth + clockSlot : bar.small ? Skin.space.tiny : Skin.space.md
             Layout.preferredWidth: (total ? compactWidth : Skin.space.gutter) + timerSlot
             desk: bar.desk
             phone: bar.nav.phone
             draggable: bar.frameInset > 0
             readonly property int gap: bar.nav.phone ? Skin.space.xs : Skin.space.md
-            // Резерв под часы и паузу зависит от наличия таймеров. Фактическая
-            // ширина полосы уже зависит от раскладки и не должна влиять на неё.
-            readonly property int timerSlot: timers.present ? 2 * Skin.sizes.button + gap : 0
+            // Минимум сохраняет кнопку часов даже рядом с колокольчиком.
+            // Место для отдельной паузы просим только в желаемой ширине.
+            readonly property int foldedWidth: total ? compactWidth : padding
+            readonly property int clockSlot: timers.present ? Skin.sizes.button + gap : 0
+            readonly property int timerSlot: timers.present ? clockSlot + Skin.sizes.button : 0
             rightInset: timers.width ? timers.width + gap : 0
             TimerStrip {
                 id: timers
@@ -152,8 +157,7 @@ Rectangle {
                 anchors.right: parent.right
                 labels: bar.labels
                 timers: bar.desk.boardTimers
-                room: providers.width - providers.gap
-                    - (providers.total ? providers.compactWidth : providers.padding)
+                room: providers.width - providers.gap - providers.foldedWidth
             }
         }
         BarAction {
@@ -237,23 +241,31 @@ Rectangle {
             vertical: true
             visible: !bar.nav.phone
         }
-        DeskButton {
-            objectName: "unread"
-            visible: !bar.desk.compact && !bar.desk.focusMode
+        BarAction {
+            objectName: "notifications"
             flatStyle: true
-            symbol: "unread"
-            selected: bar.unreadOnly
-            description: bar.labels.unread + " · " + bar.unread
-            onClicked: {
-                bar.nav.home()
-                bar.desk.collapsed = false
-                bar.events.toggleUnread()
-            }
-            Dot {
-                visible: bar.unread > 0
-                x: parent.width - Skin.space.itemInset
-                y: Skin.space.sm
-                width: Skin.space.sm
+            symbol: "bell"
+            selected: bar.notificationsOpen
+            description: bar.labels.notificationsTitle + " · " + bar.notificationCount
+            onClicked: bar.showNotifications()
+
+            Rectangle {
+                anchors.top: parent.top
+                anchors.right: parent.right
+                visible: bar.notificationCount > 0
+                width: Math.max(height, number.implicitWidth + Skin.space.sm)
+                height: Skin.sizes.notificationBadge
+                radius: height / 2
+                color: Skin.colors.accent
+                Caption {
+                    id: number
+                    objectName: "notificationCount"
+                    anchors.centerIn: parent
+                    text: bar.notificationCount > 99 ? "99+" : String(bar.notificationCount)
+                    font.pixelSize: Skin.text.overline
+                    font.weight: Skin.text.bold
+                    color: Skin.colors.accentInk
+                }
             }
         }
         BarAction {

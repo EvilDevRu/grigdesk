@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
+import QtCore
 import "../../components"
 import "../../state"
 import "../../services"
@@ -20,6 +21,7 @@ FocusScope {
     required property AppEvents events
     required property Operations operations
     required property int port
+    required property url draftLocation
     required property bool connected
     required property bool foreground
     required property bool dialogOpen
@@ -46,18 +48,32 @@ FocusScope {
     readonly property alias ready: chatSession.ready
     readonly property alias chatId: chatSession.chatId
     readonly property alias media: room.media
+    readonly property alias imageViewer: room.imageViewer
+    readonly property ChatStepImages stepImages: ChatStepImages {
+        desk: area
+        pages: transcript
+    }
     readonly property var editorDialog: media.dialog.visible ? media.dialog
-        : treePicker.visible ? treePicker : controlPanel.visible ? controlPanel : editor
-    readonly property alias trees: treePicker
+        : workspacePicker.visible ? workspacePicker
+        : memory.prompt.visible ? memory.prompt
+        : memory.visible ? memory
+        : controlPanel.visible ? controlPanel : editor
+    readonly property alias contextDialog: memory
+    readonly property alias workspace: workspacePicker
     readonly property alias controls: controlPanel
     readonly property alias modelHistory: favorites
     readonly property alias words: chatLabels
     readonly property alias preview: chatPreview
-    readonly property bool unreadOnly: browser.filter === "unread"
+    readonly property alias runningIds: runningChats.ids
+    readonly property alias requests: chatRequests
     readonly property int unread: chats.summary.unread || 0
     readonly property bool writing: chatSession.busy
+    // На Android окно остаётся активным и в фоне, поэтому сверяем состояние приложения.
+    readonly property bool inForeground: foreground
+        && (Qt.platform.os !== "android" || Application.state === Qt.ApplicationActive)
     property date today: new Date()
     property bool firstLoad: true
+    property var pendingChat: null
     signal showThread()
     signal answered()
     signal hideAgent()
@@ -75,6 +91,31 @@ FocusScope {
     DraftStore {
         id: draftStore
         port: area.port
+        storage: area.draftLocation.toString() ? draftStorage : null
+    }
+    Settings {
+        id: draftStorage
+        location: area.draftLocation
+        category: "chatDrafts"
+    }
+    onInForegroundChanged: {
+        if (!inForeground) {
+            draftStore.flush()
+        }
+    }
+    // Проект последнего созданного чата хранится на устройстве отдельно для каждого
+    // подключения: у разных машин идентификаторы проектов не совпадают.
+    property Settings projectStore: Settings {
+        id: projectStore
+        category: "chatProjects"
+        property string last: ""
+    }
+    // Невизуальная форма готовит модель, права и папку чата, который создаётся
+    // одним нажатием. Поле чата пусто: параметры берутся из предпочтений профиля.
+    ChatForm {
+        id: starter
+        catalog: area.catalog
+        chat: ({})
     }
     ChatPreview {
         id: chatPreview
@@ -110,12 +151,17 @@ FocusScope {
             if (selected?.modelRef?.provider && selected?.modelRef?.model) {
                 favorites.remember(area.catalog.key(selected.modelRef))
             }
+            area.rememberProject(selected?.workdir?.projectId)
         }
         onStarted: area.events.problem("", false)
         onAnswered: area.answered()
-        onFailed: (reason, saved) => area.events.problem(reason, saved)
+        onFailed: (reason, saved) => {
+            workspacePicker.failed(reason, saved)
+            area.events.problem(reason, saved)
+        }
         onCommitted: kind => {
-            if (editor.section === kind || editor.confirmation === kind) {
+            workspacePicker.committed(kind)
+            if (editor.section === kind) {
                 editor.close()
             }
         }
@@ -130,18 +176,21 @@ FocusScope {
 
     Operation {
         registry: area.operations
-        running: chatSession.busy || dictation.busy
+        running: !!chatSession.action || chatSession.notes.length > 0 || dictation.busy
+            || area.pendingChat !== null || chatSession.runningChats.length > 0 || !!chatRequests.sending
     }
-    Operation {
-        registry: area.operations
-        running: !!chatSession.turn
-        label: area.labels.running
-        description: area.labels.runningElsewhere
-        onActivate: {
-            if (chatSession.turn) {
-                area.openChat({id: chatSession.turn.chatId, title: area.labels.running})
-            }
-        }
+    ChatRequests {
+        id: chatRequests
+        reader: area.readers.chatRequests
+        port: area.port
+        active: updates.active
+        onFailed: reason => area.events.problem(reason, false)
+    }
+    RunningChats {
+        id: runningChats
+        reader: area.readers.runningChats
+        port: updates.connection
+        local: chatSession.runningChats
     }
 
     Pages {
@@ -171,7 +220,10 @@ FocusScope {
         list: chats
         history: transcript
         onActivityChangedForChat: presence.refresh()
+        onActivityChanged: runningChats.refresh()
+        onRequestsInvalidated: chatRequests.refresh()
         onRemoved: id => {
+            draftStore.put(id, "", [])
             if (area.chatId === id) {
                 if (editor.section !== "new") {
                     editor.close()
@@ -180,11 +232,25 @@ FocusScope {
             }
         }
     }
+    ChatReadMark {
+        id: readMark
+        reader: area.readers.writer
+        session: chatSession
+        pages: transcript
+        port: area.port
+        connected: area.connected
+        foreground: area.inForeground
+        visible: room.visible
+        atEnd: room.atEnd
+        onRefreshList: chats.refresh()
+    }
     ChatPresence {
         id: presence
         reader: area.readers.chatStatus
         port: area.visible && chats.inTurnReady ? updates.connection : 0
         chatId: area.chatId
+        following: !!presence.live?.runId && !presence.live.queued
+            && !chatSession.tracked(presence.live.turnId)
     }
 
     Timer {
@@ -216,7 +282,7 @@ FocusScope {
         for (let i = transcript.count - 1; i >= 0; --i) {
             const message = transcript.get(i)
             const texts = [message.text]
-            for (let j = message.progress.count - 1; j >= 0; --j) {
+            for (let j = (message.progress?.count || 0) - 1; j >= 0; --j) {
                 const step = message.progress.get(j)
                 if (step.explanation) {
                     texts.push(step.title)
@@ -243,30 +309,111 @@ FocusScope {
         updates.reconcile()
     }
 
-    function toggleUnread() {
-        browser.filter = unreadOnly ? "" : "unread"
-        browser.reload()
-    }
-
     function projectTitle(id) {
         return catalog.project(id)?.title || id || labels.noProject
     }
 
-    function options(section) {
-        if (section === "options") {
+    function options(section, trigger) {
+        if (section === "new") {
+            newChat()
+        } else if (section === "options") {
             controlPanel.show(room.field.modelButton, "model", room.field)
+        } else if (section === "workspace") {
+            openWorkspace(trigger || null, "smart")
         } else {
             editor.show(section)
         }
     }
 
-    function openChat(row) {
+    /**
+     * Единый выбор проекта, папки и задачи открывается из конкретной кнопки
+     * шапки или меню и получает фокус обратно к своему инициатору.
+     */
+    function openWorkspace(trigger, mode) {
+        workspacePicker.show(trigger || null, mode || "smart")
+    }
+
+    /**
+     * Ветка известна из открытого редактора или уже прочитанного каталога чата.
+     * Без неё шапка показывает каталог копии либо ключ репозитория, а не выдумку.
+     */
+    function knownBranch(projectId, repoKey, path) {
+        if (!projectId || !repoKey) {
+            return ""
+        }
+        return workspacePicker.titleFor(projectId, repoKey, path || "")
+    }
+
+    /**
+     * Новый чат создаётся одним нажатием, без формы. Явный источник задаёт
+     * проект, копию и черновик редактора. Без него берётся выбранный слева
+     * проект, а если он не выбран — проект последнего открытого чата. Модель —
+     * из предпочтений или последняя использованная, иначе первая доступная.
+     * Пока каталог исполнителей грузится, создание ждёт его: сервер не принимает
+     * ход без модели. Без доступной модели чат не создаётся, показываем причину.
+     */
+    function newChat(source) {
+        if (!connected || chatSession.busy) {
+            return
+        }
+        const origin = source || {project: browser.project || lastProject()}
+        starter.prepare("new", origin, prefs.preferred || favorites.recent[0] || "", prefs)
+        if (!starter.valid) {
+            pendingChat = catalog.fetching ? origin : null
+            if (!catalog.fetching) {
+                events.problem("noModel", false)
+            }
+            return
+        }
+        pendingChat = null
+        chatSession.perform("new", {
+            editorText: starter.editorText,
+            options: starter.options()
+        })
+    }
+
+    /**
+     * Отложенный чат ждёт только готовности каталога. Повторный вызов после
+     * ответа создаёт его или показывает причину, если модели не подошли.
+     */
+    function resumePending() {
+        if (pendingChat && !catalog.fetching) {
+            newChat(pendingChat)
+        }
+    }
+
+    /**
+     * Последний проект действует, пока он есть в каталоге текущего подключения.
+     * После удаления проекта или смене машины новый чат создаётся без проекта.
+     */
+    function lastProject() {
+        const id = profile.decode(projectStore.last)[String(port)] || ""
+        return catalog.project(id) ? id : ""
+    }
+
+    /**
+     * Запоминаем проект открытого или созданного чата: разговор без проекта
+     * не стирает прежний выбор. Шапка с папкой приходит с сервера после открытия.
+     */
+    function rememberProject(id) {
+        const records = profile.decode(projectStore.last)
+        if (!id || records[String(port)] === id) {
+            return
+        }
+        records[String(port)] = id
+        projectStore.last = JSON.stringify(records)
+        projectStore.sync()
+    }
+
+    function openChat(row, requestKey = "") {
         showThread()
         chatSession.open(row, browser.archived)
+        room.requestPanel.show(requestKey)
         InputMethod.hide()
     }
 
     function backToList() {
+        workspacePicker.reset()
         chatSession.clear()
         InputMethod.hide()
     }
@@ -283,12 +430,8 @@ FocusScope {
                 area.showThread()
                 return
             }
-            editor.show("new", source)
+            area.newChat(source)
         }
-        function onToggleUnread() {
-            area.toggleUnread()
-        }
-
         function onProjectChats(id) {
             if (area.compact) {
                 area.backToList()
@@ -297,11 +440,12 @@ FocusScope {
         }
 
         function onCompose(source) {
-            editor.show("new", source)
+            area.newChat(source)
         }
 
         function onConnectionChanged() {
-            treePicker.reset()
+            workspacePicker.reset()
+            area.pendingChat = null
             area.backToList()
             chats.summary = {}
             chats.turnReady = false
@@ -311,13 +455,39 @@ FocusScope {
         }
     }
 
+    ContextDialog {
+        id: memory
+        desk: area
+    }
     ChatOptions {
         id: editor
         desk: area
-        projectFilter: browser.project
     }
-    ChatWorktrees {
-        id: treePicker
+    // Отложенный новый чат создаётся, как только каталог исполнителей готов.
+    Connections {
+        target: area.catalog
+        function onFetchingChanged() {
+            area.resumePending()
+        }
+        function onModelsChanged() {
+            if (area.catalog.models.length) {
+                area.resumePending()
+            }
+        }
+    }
+    // Каталог может готовиться, пока окно занято другим действием: отложенный
+    // чат не теряется, а создаётся первым свободным моментом. Иначе ожидание
+    // держало бы индикатор операции и запрет смены подключения до переподключения.
+    Connections {
+        target: chatSession
+        function onBusyChanged() {
+            if (!chatSession.busy) {
+                area.resumePending()
+            }
+        }
+    }
+    WorkspacePicker {
+        id: workspacePicker
         desk: area
     }
     ChatControls {

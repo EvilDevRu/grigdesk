@@ -27,6 +27,7 @@ ApplicationWindow {
     required property string initialLanguage
     required property bool forceLanguage
     required property int port
+    property url draftLocation
     property State.Computers machines: null
     required property var microphone
     required property var readers
@@ -71,9 +72,10 @@ ApplicationWindow {
 
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
-    readonly property bool dialogOpen: projectPrompt.visible || preferences.visible || worktreeDialog.visible
+    readonly property bool dialogOpen: projectPrompt.visible || preferences.visible
+        || worktreeDialog.visible || installDialog.visible
         || chatArea.editorDialog.visible || filmSetup.visible || sectionMenu.visible
-        || mainBar.usagePanel.visible || mainBar.resourcePopup.visible
+        || mainBar.usagePanel.visible || mainBar.resourcePopup.visible || alerts.panel.visible
         || !!sectionHost.dialog || !!dockHost.dialog || !!editor?.dialogOpen
         || !!mainBar.machineMenu?.visible
     readonly property var appearance: preferences.visible ? preferences.draft : prefs
@@ -323,7 +325,7 @@ ApplicationWindow {
         available: navigator.plugins.some(p => p.system && p.group === "dock" && p.id === "ssh")
         visible: navigator.tool === "ssh" && !app.focusMode
         chatId: navigator.section === "chats" ? app.chatId : ""
-        chatTitle: chatId ? app.selected?.title || chatId : ""
+        chatTitle: chatId ? chatArea.catalog.chatLabel(app.selected, app.labels.newChat) : ""
         canQuote: !!chatId && chatArea.session.editable && !chatArea.voice.busy
         undoable: canQuote && chatArea.drafts.canUndoQuote(chatId)
     }
@@ -486,6 +488,13 @@ ApplicationWindow {
     }
 
     Connections {
+        target: chatArea.requests.queue
+        function onArrived() {
+            app.notifyEvent(app.prefs.notifyRequest, NotificationEvent.ChatRequest)
+        }
+    }
+
+    Connections {
         target: database
         property var pending: []
         function onWaitingChanged() {
@@ -574,7 +583,9 @@ ApplicationWindow {
      * сохраняются при переходах в разделы или раскрытии инструмента.
      */
     function goBack() {
-        if (focusMode) {
+        if (chatArea.imageViewer.visible) {
+            chatArea.imageViewer.close()
+        } else if (focusMode) {
             focusMode = false
         } else if (navigator.tool) {
             if (!dockHost.goBack()) {
@@ -601,9 +612,14 @@ ApplicationWindow {
             focusMode = false
         }
     }
-    readonly property bool canGoBack: focusMode || inWorkspace || (compact && !!selected && !swiped)
+    readonly property bool canGoBack: chatArea.imageViewer.visible || focusMode || inWorkspace
+        || (compact && !!selected && !swiped)
     onClosing: function(event) {
-        if (worktreeDialog.writing) {
+        chatArea.drafts.flush()
+        if (installDialog.visible) {
+            event.accepted = false
+            installDialog.close()
+        } else if (worktreeDialog.writing) {
             event.accepted = false
         } else if (preferences.visible && Qt.platform.os === "android") {
             event.accepted = false
@@ -615,7 +631,7 @@ ApplicationWindow {
             if (dialogOpen) {
                 const front = [
                     worktreeDialog, projectPrompt, preferences, chatArea.editorDialog, filmSetup, sectionMenu,
-                    mainBar.usagePanel, mainBar.resourcePopup, dockHost.dialog,
+                    mainBar.usagePanel, mainBar.resourcePopup, alerts.panel, dockHost.dialog,
                     sectionHost.dialog, mainBar.machineMenu
                 ].find(p => p?.visible)
                 if (front && front === mainBar.machineMenu && !front.canClose) {
@@ -640,7 +656,8 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: Commands.cancelKey
-        enabled: (app.focusMode || app.inWorkspace) && !app.dialogOpen && !errorBar.visible
+        enabled: (chatArea.imageViewer.visible || app.focusMode || app.inWorkspace)
+            && !app.dialogOpen && !errorBar.visible
         onActivated: app.goBack()
     }
     Shortcut {
@@ -718,10 +735,10 @@ ApplicationWindow {
             Layout.fillWidth: true
             visible: app.windowBarVisible
             nav: navigator
-            events: bus
-            unreadOnly: chatArea.unreadOnly
             operations: jobs
-            unread: chatArea.unread
+            notificationCount: chatArea.requests.queue.items.length
+            notificationsOpen: alerts.panel.visible
+            onShowNotifications: alerts.show()
         }
         Separator {
             visible: app.windowBarVisible
@@ -799,6 +816,9 @@ ApplicationWindow {
                         readers: app.readers
                         browserSession: browserState
                         port: app.port
+                        drafts.remoteKey: app.machines?.computer(app.port)?.storageKey || ""
+                        drafts.removeStoredText: name => app.readers.history.removeDraftText(name)
+                        draftLocation: app.draftLocation
                         connected: app.connected
                         catalog: directory
                         events: bus
@@ -933,7 +953,7 @@ ApplicationWindow {
     DragHandler {
         target: null
         enabled: navigator.phone && navigator.inChat && !!app.chatId && !app.dialogOpen
-            && !InputMethod.visible
+            && !InputMethod.visible && !chatArea.imageViewer.visible
         acceptedDevices: PointerDevice.TouchScreen | PointerDevice.TouchPad
         xAxis.enabled: true
         yAxis.enabled: false
@@ -953,6 +973,23 @@ ApplicationWindow {
                     app.swiped = false
                 }
             }
+        }
+    }
+
+    ChatNotifications {
+        id: alerts
+        width: app.logicalWidth
+        height: parent.height / app.zoom
+        scale: app.zoom
+        transformOrigin: Item.TopLeft
+        barHeight: app.windowBarVisible ? mainBar.height : 0
+        showToasts: !app.dialogOpen && !errorBar.visible
+        requests: chatArea.requests
+        labels: app.labels
+        catalog: directory
+        onOpenChat: (row, requestKey) => {
+            navigator.home()
+            chatArea.openChat(row, requestKey)
         }
     }
 

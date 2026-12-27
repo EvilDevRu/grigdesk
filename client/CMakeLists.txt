@@ -33,7 +33,8 @@ endif()
 # Имя в DT_NEEDED не должно включать путь машины сборки.
 file(GLOB_RECURSE go_sources CONFIGURE_DEPENDS core/*.go core/*.json)
 list(APPEND go_sources
-    ../shared/chat/media.go ../shared/chat/audioFormats.json ../shared/chat/videoFormats.json)
+    ../shared/chat/media.go ../shared/chat/audioFormats.json ../shared/chat/videoFormats.json
+    ../shared/chat/resultFormats.json)
 if(NOT ANDROID)
     file(GLOB_RECURSE server_control CONFIGURE_DEPENDS
         ../utilities/ctl/desktop/*.go ../utilities/ctl/internal/*.go ../utilities/internal/*.go)

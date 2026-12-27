@@ -1,7 +1,8 @@
 # Conversation working folder
 
 The folder button in the header shows where the agent starts.
-Its tooltip and menu show the full path and additional repositories.
+Its tooltip and menu show the full path and additional repositories. In GrigDesk Qt one compact
+list with three modes chooses the project, folder, and task.
 
 ## Before you begin
 
@@ -24,21 +25,52 @@ Projects and task working copies can supply their own roots.
    during the move. A new turn waits for completion.
 5. Check the header and migration notice afterwards. If the response was lost, use the offered retry of that operation.
 
-## Choosing a worktree in GrigDesk Qt
+## Choosing a project, folder, and task in GrigDesk Qt
 
-In a project chat without a task, click the branch or **Project folder** in the header.
-On narrow screens the button is below the conversation title. Search by branch or path,
-select a row, then click **Change chat folder**. The editor keeps its current tabs and folder.
-If the agent needs a memory transfer, complete the move in the main app.
+Click the project name, the folder button with the repository key and branch, or **+ Task**
+(**#123** when a task is linked) in the conversation header. Each one opens its own list right
+away. On a narrow screen the line below the title opens the folder of a free project with a
+repository, the task when one is linked, and the project otherwise; **… → Workspace** opens the
+same list. The top of the list switches between Project, Folder, and Task. Switching modes and
+filtering send nothing.
 
-Click **New** to [create a worktree](qt-editor.md#worktrees). Check the suggested branch name
-and path, then confirm the folder change in the chat. When starting a conversation, choose
-**Separate worktree** or click the plus button next to the branch. If you cancel the chat
-after creating the worktree, the folder remains on disk.
+The project list has **No project** and active projects with their avatar and main repository.
+Clicking another project immediately selects its main repository. A project with folders has a
+**Choose a folder in this project** arrow: it opens that project's folders without changing the
+chat, and going back keeps the search. A saved arbitrary path is shown as a separate row; Qt
+has no manual path editor.
+
+The folder list shows registered repositories and existing worktrees. Search matches the key,
+branch, and path. The default repository row shows its actual key and **Default**: choosing the
+row follows the project setting, while the pin action next to it explicitly pins the main
+repository or returns to the automatic choice. Entering a worktree, switching between worktrees,
+and returning to a repository each need one confirmation at the bottom of the list; with several
+repositories it warns that only the chosen copy or all project repositories are available.
+Clicking the current row again only closes the list. Editor tabs keep their current copy.
+
+**+ Create worktree…** at the bottom of folder mode opens [worktree creation](qt-editor.md#worktrees).
+With one repository the dialog opens right away; with several, the target repository is visible
+and selectable in the list. Check the branch name and path. After creation the client re-reads
+the chat catalog, verifies the copy, and offers the move once; cancelling keeps the created
+folder, chat, and editor. A new conversation started from the editor is created right away in
+the open copy; pick a separate branch for it in the header of the new conversation.
 
 A linked worktree gives the chat a single working root. Returning to the project folder
 restores the other project repositories. Creation requires an updated server with the Code
 plugin enabled. You can choose existing worktrees even when the plugin is disabled.
+
+The task list shows the number, title, and a check for the current task; search accepts the
+number with or without `#`, the title, and the profile. With a linked task, **Unlink #123** is
+the first row and the task work copies determine the working folder. The bottom shows this
+priority and the **Link #…**, **Switch to #…**, or **Unlink** action; unlinking shows which saved
+folder returns. While a task is linked, worktrees cannot be selected or created, but the saved
+project or repository can be changed explicitly as **Save for after unlinking** without removing
+the task.
+
+Escape, clicking outside the list, and Android Back cancel the choice before sending. While
+writing, the row shows progress, repeat is blocked, and the error stays in the same list with
+the search preserved. If the executor requires a memory transfer, complete the move in the main
+app.
 
 ## Result
 
@@ -63,11 +95,13 @@ If the original session no longer matches the executor settings, the dialog expl
 The current folder and memory are preserved. You can cancel or explicitly choose “Switch without a summary”.
 An invalid explicit path does not silently switch the conversation.
 Old chats for a deleted project registration keep their roots, but that registration cannot be selected again.
-If the worktree was removed or its path now contains a different repository,
-choose another folder before starting a new turn.
-If Git cannot read an individual worktree or repository, the menu shows the other verified worktrees.
-Reopen the menu to refresh the list.
-If Git is temporarily unavailable, the selected folder stays in place. Try again when Git is available.
+If the worktree was removed or its path now contains a different repository, the list shows
+the saved copy as unavailable and does not change the folder silently. Choose another folder
+before starting a new turn.
+If Git cannot read an individual worktree or repository, the list keeps the registered
+repositories and shows a worktree error with **Retry**. Reopening the list refreshes the catalog
+as well. If Git is temporarily unavailable, the selected folder stays in place. Try again when
+Git is available.
 
 ## Related articles
 

@@ -98,6 +98,7 @@ QtObject {
         group("alerts", 0, "device", [
             ["notifications", "prefNotice", "toggle", "prefNoticeHint"],
             ["notifyAnswer", "prefNotifyAnswer"],
+            ["notifyRequest", "prefNotifyRequest"],
             ["notifyDecision", "prefNotifyDecision"],
             ["notifySound", "prefNotifySound"]
         ]),

@@ -15,6 +15,21 @@ func TestWorktreeRequests(t *testing.T) {
 		t.Fatal(r)
 	}
 
+	q.Kind = "chat-project-worktrees"
+	q.Repos = []string{"mobile", "api"}
+	r, ok = q.prepare()
+	if !ok || r.method != "GET" || r.url(q.Project) != "/api/chat/workdir/atlas/worktrees" ||
+		len(r.args) != 0 {
+		t.Fatal(r)
+	}
+	for _, keys := range [][]string{nil, {"../bad"}, {"UPPER"}, make([]string, maxProjectRepos+1)} {
+		bad := q
+		bad.Repos = keys
+		if _, ok := bad.prepare(); ok {
+			t.Fatal("Недопустимый список репозиториев", len(keys))
+		}
+	}
+
 	q.Kind = "worktrees"
 	q.Refs = true
 	q.Paths = []string{q.Root, "/demo/папка +#?"}
@@ -137,6 +152,72 @@ func TestWorktreeRegistration(t *testing.T) {
 	repos, ok := reply.Data.([]repository)
 	if !ok || repos[0].Trees[0].Registered || !repos[0].Trees[1].Registered || !repos[1].Trees[0].Registered {
 		t.Fatal(reply)
+	}
+}
+
+// Общий каталог проекта отдаёт копии всех репозиториев и не пропускает
+// служебные поля, чужие ключи и недопустимые пути. Повтор строки остаётся один.
+func TestWorktreeProjectCatalog(t *testing.T) {
+	q := sampleQuery("chat-project-worktrees")
+	q.Repos = []string{"mobile", "api"}
+	raw := []byte(`{"worktrees":[
+		{"repoKey":"api","path":"/repo/api-fix","branch":"fix","token":"private","extra":1},
+		{"repoKey":"mobile","path":"/repo/../bad","branch":"wrong"},
+		{"repoKey":"other","path":"/repo/other","branch":"hidden"},
+		{"repoKey":"api","path":"/repo/api-fix","branch":"fix"},
+		{"repoKey":"api","path":"/repo/api-release","branch":"bad\nline"}
+	]}`)
+	reply := decode(q, raw)
+	body, _ := json.Marshal(reply)
+	rows, ok := reply.Data.([]projectTree)
+	if reply.Error != "" || !ok || len(rows) != 2 || strings.Contains(string(body), "private") ||
+		strings.Contains(string(body), "hidden") || rows[0].RepoKey != "api" ||
+		rows[0].Name != "api-fix" || rows[1].Path != "/repo/api-release" || rows[1].Branch != "" {
+		t.Fatal(string(body))
+	}
+
+	q.Repos = []string{"../bad"}
+	if decode(q, raw).Error == "" {
+		t.Fatal("Разрешён недопустимый ключ")
+	}
+	q.Repos = nil
+	if decode(q, raw).Error == "" {
+		t.Fatal("Разрешён пустой список репозиториев")
+	}
+}
+
+// Демо отдаёт общий список копий проекта с ключами репозиториев. Сначала
+// создаём копию в одном из репозиториев, затем читаем каталог проекта.
+func TestDemoProjectCatalog(t *testing.T) {
+	store := memory{}
+	q := sampleQuery("chat-project-worktrees")
+	q.Repos = []string{"mobile", "api"}
+	q.Repo = ""
+	if rows := store.respond(q).Data.([]projectTree); len(rows) != 0 {
+		t.Fatal(rows)
+	}
+
+	list := sampleQuery("worktrees")
+	list.Repo = "api"
+	list.Root = "/demo/atlas/api"
+	list.Refs = true
+	tip := store.respond(list).Data.(treeList).Branches[0]
+	add := sampleQuery("worktree-add")
+	add.Repo = "api"
+	add.Root = "/demo/atlas/api"
+	add.Branch = "feat/demo-catalog"
+	add.Folder = add.Root + "-demo-catalog"
+	add.Ref = tip.Ref
+	add.Version = tip.Commit
+	add.Confirmed = true
+	if reply := store.respond(add); reply.Error != "" {
+		t.Fatal(reply)
+	}
+
+	rows := store.respond(q).Data.([]projectTree)
+	if len(rows) != 1 || rows[0].RepoKey != "api" || rows[0].Path != add.Folder ||
+		rows[0].Branch != "feat/demo-catalog" {
+		t.Fatal(rows)
 	}
 }
 

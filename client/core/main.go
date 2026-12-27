@@ -196,12 +196,28 @@ func GrigdeskChatMediaPath(source *C.char) *C.char {
 	return C.CString(application.ChatMediaPath(C.GoString(source)))
 }
 
+// GrigdeskChatResultPath оставляет в документе адрес подготовленного файла.
+//
+//export GrigdeskChatResultPath
+func GrigdeskChatResultPath(source, label *C.char) *C.char {
+	return C.CString(application.ChatResultPath(C.GoString(source), C.GoString(label)))
+}
+
 // GrigdeskChatMedia передаёт проверенный поток в файл, открытый окном.
 // У проигрывателя нет прямого доступа к серверной сессии.
 //
 //export GrigdeskChatMedia
 func GrigdeskChatMedia(id C.ulonglong, port C.int, chatID, name *C.char, fd C.int) *C.char {
 	reason := application.ChatMedia(uint64(id), int(port), C.GoString(chatID), C.GoString(name), int(fd))
+	return C.CString(reason)
+}
+
+// GrigdeskChatResult передаёт подготовленный файл в открытый окном дескриптор.
+// Путь на сервере и место сохранения на устройстве не пересекают C ABI.
+//
+//export GrigdeskChatResult
+func GrigdeskChatResult(id C.ulonglong, port C.int, chatID, name *C.char, fd C.int) *C.char {
+	reason := application.ChatResult(uint64(id), int(port), C.GoString(chatID), C.GoString(name), int(fd))
 	return C.CString(reason)
 }
 

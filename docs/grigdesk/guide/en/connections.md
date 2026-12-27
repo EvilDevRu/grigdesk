@@ -124,6 +124,10 @@ you can select another machine or click Another computer during the background c
 If the local server times out, the message stays visible during background checks.
 Click Retry to request another start.
 
+On Linux, after sign-in, Qt waits up to five seconds for each local server health check.
+If the server is busy and misses the deadline, the window checks again automatically.
+An offline indicator alone does not mean the server has stopped.
+
 When a connection drops, the open chat and draft stay in place.
 Wait for recovery or click Reconnect in the machine menu. Check the
 history before sending again. If the server no longer recognizes the device,
@@ -134,7 +138,7 @@ Reconnect is disabled while dictation is recording. You can close the menu while
 for the server. If Qt started the Linux server itself, Restart in the server settings starts
 a new server process while the window is open. Startup output goes to
 `state/grigdesk-server.log` in the data folder or to the path set in `GRIGDESK_LOG`.
-You can close the startup window from the splash screen.
+Window controls appear if the pairing form or a startup error is shown.
 
 ## Remote access and replacing a VPS
 

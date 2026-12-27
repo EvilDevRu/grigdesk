@@ -21,8 +21,13 @@ TestCase {
     }
 
     Reader { id: writerStub }
-    Reader { id: monitorStub }
-    Reader { id: receiptStub }
+    QtObject {
+        id: readers
+        property Component factory: Component { Reader {} }
+        function independent(owner) {
+            return factory.createObject(owner)
+        }
+    }
     Reader { id: registry }
     Reader { id: recognition }
     Reader { id: listReader }
@@ -71,8 +76,8 @@ TestCase {
         id: session
         history: transcript
         writer: writerStub
-        monitor: monitorStub
-        receiptReader: receiptStub
+        monitor: readers
+        receiptReader: readers
         inTurnReady: true
         live: null
         drafts: draftStore
@@ -100,8 +105,11 @@ TestCase {
     Chats.ChatForm {
         id: form
         catalog: directory
-        localMode: true
         chat: session.selected || ({})
+    }
+
+    Chats.WorkspaceModel {
+        id: workspace
     }
 
     Chats.ModelPickerState {
@@ -145,17 +153,32 @@ TestCase {
         session.open({id: "a"}, false)
         problems.clear()
         writerStub.last = null
-        monitorStub.last = null
-        receiptStub.last = null
         transcript.requested = ""
         directory.models = []
+        directory.tasks = []
         directory.showAllModels = false
-        form.localMode = true
         library.port = 8140
         library.storage.index = ""
         picker.favorites = []
         picker.recent = []
         picker.reset()
+    }
+
+    /**
+     * Карточка и начальная шапка используют один номер до загрузки каталога.
+     * Ручная подпись сильнее обновления задачи и пустой заглушки.
+     */
+    function test_chatLabel() {
+        const row = chats.card({id: "a", taskId: 1234, title: ""})
+        session.open(row, false)
+        compare(directory.chatLabel(row, "New chat"), "#1234")
+        directory.tasks = [{id: "1234", title: "Импорт данных"}]
+        compare(directory.chatLabel(session.selected, "New chat"), "#1234 Импорт данных")
+        directory.tasks = [{id: 1234, title: "Экспорт данных"}]
+        compare(directory.chatLabel(row, "New chat"), "#1234 Экспорт данных")
+        row.title = "Моя тема"
+        compare(directory.chatLabel(row, "New chat"), "Моя тема")
+        compare(directory.chatLabel({}, "New chat"), "New chat")
     }
 
     /**
@@ -414,15 +437,15 @@ TestCase {
         writerStub.received({turnId: "turn", state: "checking"})
         compare(draftStore.get("b").text, "второе")
         session.follow("poll")
-        monitorStub.received({error: "unknownTurn"})
+        session.turn.reader.received({error: "unknownTurn"})
         compare(draftStore.get("b").text, "второе")
         session.perform("send", draftStore.get("b"))
         writerStub.received({turnId: "next", state: "checking"})
         session.follow("poll")
-        monitorStub.received({state: "queued"})
+        session.turn.reader.received({state: "queued"})
         compare(draftStore.get("b").text, "")
         session.follow("poll")
-        monitorStub.received({state: "done"})
+        session.turn.reader.received({state: "done"})
         compare(transcript.requested, "b")
     }
 
@@ -447,6 +470,7 @@ TestCase {
         verify(session.checkingNote && !session.canPost)
         compare(draftStore.get("a").text, "уточнение")
         draftStore.put("a", "новый текст", [])
+        const receiptStub = session.clarification.reader
         session.clarification.check.send("receipt")
         compare(receiptStub.last.runId, "current-run")
         compare(receiptStub.last.messageId, "note")
@@ -478,14 +502,17 @@ TestCase {
         compare(problems.signalArguments[0][0], "chatNoteClosed")
         session.perform("send", draftStore.get("a"))
         writerStub.received({state: "checking", messageId: "unclear"})
+        const note = session.clarification
+        const receiptStub = note.reader
         session.connected = false
-        session.clarification.check.send("receipt")
+        note.check.send("receipt")
         compare(receiptStub.last, null)
         session.open({id: "b"}, false)
         session.connected = true
+        verify(session.canPost)
         writerStub.reset()
         for (let i = 0; i < 4; ++i) {
-            session.clarification.check.send("receipt")
+            note.check.send("receipt")
             compare(receiptStub.last.chatId, "a")
             receiptStub.received({state: "checking", messageId: "unclear"})
         }
@@ -494,6 +521,53 @@ TestCase {
         compare(problems.signalArguments[1][0], "chatNoteUncertain")
         compare(draftStore.get("a").text, "важно")
         compare(draftStore.get("b").text, "")
+    }
+
+    /**
+     * Пока сервер проверяет доставку уточнения, доступна отправка во второй чат.
+     * Потеря связи отменяет оба чтения, после подключения квитанции остаются раздельными.
+     */
+    function test_parallelNotes() {
+        directory.models = [{
+            provider: "A",
+            id: "one",
+            inTurnText: true
+        }]
+        const checks = []
+        for (const id of ["a", "b"]) {
+            session.selected = {
+                id: id,
+                modelRef: {provider: "A", model: "one"}
+            }
+            session.live = {
+                chatId: id,
+                busy: true,
+                ready: true,
+                runId: "run-" + id
+            }
+            verify(session.canPost)
+            draftStore.put(id, "уточнение " + id, [])
+            session.perform("send", draftStore.get(id))
+            compare(writerStub.last.runId, "run-" + id)
+            writerStub.received({state: "checking", messageId: "note-" + id})
+            checks.push(session.clarification.check)
+            session.clarification.check.send("receipt")
+            verify(!session.canPost)
+        }
+
+        session.connected = false
+        verify(checks.every(check => !check.reader.last))
+        session.connected = true
+        for (const check of checks) {
+            check.send("receipt")
+        }
+        checks[0].reader.received({state: "consumed", messageId: "note-a"})
+        compare(draftStore.get("a").text, "")
+        compare(draftStore.get("b").text, "уточнение b")
+        verify(!session.canPost)
+        checks[1].reader.received({state: "forwarded", messageId: "note-b"})
+        verify(session.canPost)
+        compare(session.notes.length, 0)
     }
 
     /**
@@ -529,7 +603,7 @@ TestCase {
         compare(draftStore.get("a").text, "уточнение")
         compare(session.turn.turnId, "our")
         session.follow("poll")
-        monitorStub.received({state: "done"})
+        session.turn.reader.received({state: "done"})
         verify(!session.turn)
     }
 
@@ -554,7 +628,7 @@ TestCase {
         session.live = Object.assign({}, other, {turnId: "our"})
         verify(session.canStop)
         session.follow("poll")
-        monitorStub.received({state: "done"})
+        session.turn.reader.received({state: "done"})
         verify(!session.canStop)
         session.live = Object.assign({}, other, {compact: true})
         verify(!session.canPost)
@@ -569,14 +643,174 @@ TestCase {
         writerStub.received({turnId: "turn", state: "checking"})
         verify(session.running)
         verify(!session.editable)
-        session.follow("stop")
-        compare(monitorStub.last.turnId, "turn")
-        session.open({id:"b"}, false)
-        verify(!session.canPost)
+        const first = session.turn.reader
+        session.follow("poll")
+        compare(first.last.turnId, "turn")
+        session.open({id: "b"}, false)
+        verify(session.canPost && !session.working)
         transcript.requested = ""
-        monitorStub.received({state: "done"})
+        first.received({state: "done"})
         verify(session.canPost)
         compare(transcript.requested, "")
+    }
+
+    /**
+     * Оба запроса уже в пути, когда пользователь возвращается к первому чату.
+     * Ответы в обратном порядке меняют только свой прогресс и свой черновик.
+     */
+    function test_parallelChats() {
+        session.selected = {
+            id: "a",
+            modelRef: {provider: "A", model: "one"}
+        }
+        draftStore.put("a", "первое", [])
+        session.perform("send", draftStore.get("a"))
+        writerStub.received({turnId: "first", state: "checking"})
+        const first = session.turn.reader
+        session.follow("poll")
+        verify(!session.canPost)
+        session.open({id: "b"}, false)
+        verify(session.canPost && !session.working && !session.canStop)
+        draftStore.put("b", "второе", [])
+        session.perform("send", draftStore.get("b"))
+        compare(writerStub.last.chatId, "b")
+        compare(writerStub.last.kind, "send")
+        writerStub.received({turnId: "second", state: "running"})
+        const second = session.turn.reader
+        verify(first !== second)
+        compare(draftStore.get("b").text, "")
+        compare(draftStore.get("a").text, "первое")
+        compare(session.runningChats, ["b", "a"])
+        session.follow("poll")
+        compare(second.last.turnId, "second")
+        session.open({id: "a"}, false)
+        second.received({state: "running", turn: {steps: 1, actions: [{title: "шаг Б"}], rows: []}})
+        compare(session.progress.turnId, "first")
+        verify(!session.progress.turn)
+        verify(!session.canPost)
+        first.received({state: "running", turn: {steps: 1, actions: [{title: "шаг А"}], rows: []}})
+        compare(session.progress.turn.steps, 1)
+        compare(session.progress.provider, "A")
+        compare(draftStore.get("a").text, "")
+        session.live = {chatId: "a", turnId: "first", busy: true}
+        verify(session.canStop)
+        session.follow("stop")
+        compare(first.last.kind, "stop")
+        compare(first.last.chatId, "a")
+        compare(first.last.turnId, "first")
+        session.open({id: "b"}, false)
+        first.received({state: "done"})
+        compare(session.runningChats, ["b"])
+        compare(session.progress.turn.actions[0].title, "шаг Б")
+        session.live = {chatId: "b", turnId: "second", busy: true}
+        verify(session.canStop)
+        session.follow("poll")
+        second.received({state: "done"})
+        compare(session.runningChats.length, 0)
+    }
+
+    /**
+     * Индикатор показывает запуск сервера, когда известен его turnId, иначе
+     * свой ход. Снимок шагов и время старта переживают смену чата; чужой запуск
+     * не получает права остановки, а сообщение в очереди не выдаётся за работу.
+     */
+    function test_turnProgress() {
+        session.selected = {id: "a", revision: 1, modelRef: {provider: "A", model: "one"}}
+        session.perform("send", {text: "первое", files: []})
+        writerStub.received({turnId: "ours", state: "queued"})
+        const before = Date.now()
+        const watcher = session.progress
+        compare(watcher, session.turn)
+        verify(watcher.startedAt > 0 && watcher.startedAt <= before)
+        verify(!watcher.turn && watcher.queued !== true)
+        compare(watcher.state, "queued")
+
+        const snapshot = {
+            steps: 3,
+            startedAt: before - 4000,
+            current: {name: "Read", detail: "Conversation.qml", path: "/repo/Conversation.qml"},
+            rows: [],
+            actions: [{title: "Read", status: "", at: before}]
+        }
+        session.follow("poll")
+        watcher.reader.received({state: "running", turn: snapshot})
+        compare(session.progress.state, "running")
+        compare(session.progress.turn.steps, 3)
+        compare(session.progress.turn.current.name, "Read")
+        verify(session.tracked("ours") && !session.tracked("other"))
+
+        session.live = {chatId: "a", turnId: "other", runId: "foreign", busy: true, ready: true,
+            compact: true, turn: {steps: 9, startedAt: 1, actions: [], rows: []}}
+        compare(session.progress.runId, "foreign")
+        compare(session.progress.turn.steps, 9)
+        verify(session.progress.compact && !session.canStop)
+        verify(!session.tracked("other"))
+
+        session.live = {chatId: "a", turnId: "ours", runId: "own", busy: true, ready: true}
+        compare(session.progress, watcher)
+        compare(session.progress.turn.steps, 3)
+        verify(session.canStop)
+
+        session.live = {chatId: "a", busy: true, queued: true}
+        verify(session.progress.queued && !session.canStop)
+        session.live = null
+        compare(session.progress, watcher)
+        verify(session.working)
+
+        session.open({id: "b"}, false)
+        verify(!session.progress && !session.working)
+        session.open({id: "a"}, false)
+        compare(session.progress, watcher)
+        compare(session.progress.turn.startedAt, before - 4000)
+        session.follow("poll")
+        watcher.reader.received({state: "done"})
+        verify(!session.working && !session.progress)
+    }
+
+    /**
+     * Живой опрос обновляет действие по одному id и сохраняет дифф: статус
+     * переходит из выполнения в подтверждённый успех без новой строки.
+     */
+    function test_turnSnapshotDiff() {
+        session.selected = {id: "a", revision: 1, modelRef: {provider: "A", model: "one"}}
+        session.perform("send", {text: "правка", files: []})
+        writerStub.received({turnId: "ours", state: "running"})
+        session.follow("poll")
+        const watcher = session.turn
+        const running = {
+            title: "Edit", key: "e1", detail: "A.qml", status: "running", at: 10,
+            changeKind: "update", added: 0, removed: 1,
+            changes: [{path: "/repo/A.qml", kind: "update", added: 0, removed: 1,
+                rows: [{kind: "del", text: "old"}]}]
+        }
+        watcher.reader.received({state: "running", turn: {
+            steps: 2,
+            startedAt: 100,
+            rows: [],
+            actions: [running, {title: "Read", key: "r1", detail: "B.qml", status: "done", at: 11}]
+        }})
+        compare(session.progress.turn.actions.length, 2)
+        compare(session.progress.turn.actions[0].status, "running")
+        compare(session.progress.turn.actions[0].changes[0].rows.length, 1)
+        session.follow("poll")
+        watcher.reader.received({state: "running", turn: {
+            steps: 3,
+            startedAt: 100,
+            rows: [],
+            actions: [Object.assign({}, running, {
+                status: "done", added: 1,
+                changes: [{path: "/repo/A.qml", kind: "update", added: 1, removed: 1,
+                    rows: [{kind: "del", text: "old"}, {kind: "add", text: "new"}]}]
+            }), {title: "Read", key: "r1", detail: "B.qml", status: "done", at: 11}]
+        }})
+        compare(session.progress.turn.actions.length, 2)
+        compare(session.progress.turn.actions[0].status, "done")
+        compare(session.progress.turn.actions[0].changes[0].rows.length, 2)
+        compare(session.progress.turn.actions[1].detail, "B.qml")
+        compare(session.turn, watcher)
+        session.follow("poll")
+        watcher.reader.received({state: "done"})
+        verify(!session.turn && !session.working)
     }
 
     /**
@@ -647,7 +881,7 @@ TestCase {
             speed: "fast",
             workdir: {kind: "project", projectId: "p", repoKey: "repo", worktreePath: "tree"}
         }
-        form.prepare("options", null, "", "")
+        form.prepare("options", null, "")
         verify(form.valid)
         compare(form.options().workdir, undefined)
         compare(form.selectableModes.map(m => m.id), ["read"])
@@ -661,12 +895,12 @@ TestCase {
         compare(form.effort, "high")
         compare(form.speed, "standard")
 
-        form.prepare("options", null, "", "")
+        form.prepare("options", null, "")
         form.choose("A/max")
         compare(form.effort, "")
         compare(form.speed, "fast")
 
-        form.prepare("options", null, "", "")
+        form.prepare("options", null, "")
         form.choose("B/one")
         verify(!form.valid)
         form.mode = "auto"
@@ -674,8 +908,7 @@ TestCase {
         compare(form.options().effort, "high")
         compare(form.options().speed, "standard")
 
-        form.localMode = false
-        form.prepare("new", null, "", "A/two", {
+        form.prepare("new", null, "A/two", {
             preferredMode: "auto",
             preferredEffort: "high",
             preferredSpeed: "fast"
@@ -687,9 +920,9 @@ TestCase {
         form.choose("A/two")
         compare(form.effort, "")
         compare(form.speed, "standard")
-        compare(form.mode, "")
+        compare(form.mode, "auto")
 
-        form.prepare("workspace", null, "", "")
+        form.prepare("workspace", null, "")
         compare(form.options().modelRef, undefined)
         compare(form.options().workdir.worktreePath, "tree")
         form.chooseTree("/work/feature")
@@ -703,6 +936,123 @@ TestCase {
     }
 
     /**
+     * Полное назначение различает вид пути, явный и автоматический основной
+     * репозиторий, копии и одинаковые ветки разных репозиториев.
+     */
+    function test_workspaceDestination() {
+        directory.projects = [{
+            id: "p",
+            title: "Проект",
+            defaultRepoKey: "cockpit",
+            repos: [{key: "cockpit"}, {key: "api"}]
+        }]
+        const auto = {kind: "project", projectId: "p", repoKey: null}
+        const explicit = {kind: "project", projectId: "p", repoKey: "cockpit"}
+        verify(!workspace.same(auto, explicit))
+        verify(workspace.same(auto, {kind: "project", projectId: "p"}))
+        verify(!workspace.same({kind: "path", path: "/tmp/x"},
+            {kind: "grigdesk"}))
+        verify(!workspace.same(
+            {kind: "project", projectId: "p", repoKey: "api", worktreePath: "/work/fix"},
+            {kind: "project", projectId: "p", repoKey: "cockpit", worktreePath: "/work/fix"}))
+        compare(workspace.key(explicit), "project:p|cockpit|")
+        compare(workspace.key({kind: "path", path: "/a"}), "path:/a")
+        compare(workspace.key({kind: "grigdesk"}), "grigdesk")
+
+        verify(workspace.defaultRepoCurrent(auto, "p", "cockpit"))
+        verify(workspace.defaultRepoCurrent(explicit, "p", "cockpit"))
+        verify(!workspace.defaultRepoCurrent({kind: "project", projectId: "p", repoKey: "api"},
+            "p", "cockpit"))
+        verify(workspace.repoCurrent({kind: "project", projectId: "p", repoKey: "api"},
+            "p", "api", "cockpit"))
+        verify(workspace.treeCurrent(
+            {kind: "project", projectId: "p", repoKey: "api", worktreePath: "/work/fix"},
+            "p", "api", "/work/fix"))
+        verify(!workspace.treeCurrent(
+            {kind: "project", projectId: "p", repoKey: "cockpit", worktreePath: "/work/fix"},
+            "p", "api", "/work/fix"))
+
+        const savedPath = workspace.copy({kind: "path", path: "/srv/custom"})
+        compare(savedPath, {kind: "path", path: "/srv/custom"})
+        const savedTree = workspace.copy({kind: "project", projectId: "p", repoKey: "api",
+            worktreePath: "/work/api"})
+        compare(savedTree.repoKey, "api")
+        compare(savedTree.worktreePath, "/work/api")
+        const binding = workspace.options("1234567890123456789", savedPath)
+        compare(String(binding.taskId), "1234567890123456789")
+        compare(binding.workdir, savedPath)
+        const unlinking = workspace.options(null, savedTree)
+        compare(unlinking.taskId, null)
+        compare(unlinking.workdir.repoKey, "api")
+        compare(unlinking.workdir.worktreePath, "/work/api")
+
+        compare(workspace.folderLabel(auto, directory, "dev", ({noProject: "Без проекта"})),
+            "cockpit · dev")
+        compare(workspace.folderLabel({kind: "project", projectId: "p", repoKey: "api",
+            worktreePath: "/work/fix"}, directory, "", ({noProject: "Без проекта"})),
+            "api · fix")
+        compare(workspace.destinationLabel({kind: "grigdesk"}, directory,
+            ({noProject: "Без проекта", workspaceHomeFolder: "Домашняя папка"})),
+            "Без проекта · Домашняя папка")
+    }
+
+    /**
+     * Поиск задач принимает номер с решёткой и без неё, не превращая
+     * девятнадцать цифр в число. Профиль не подменяет проект и не фильтрует задачу.
+     */
+    function test_workspaceSearch() {
+        const task = {id: "1234567890123456789", title: "Длинная задача", profile: "atlas"}
+        verify(workspace.matchTask(task, "1234567890123456789"))
+        verify(workspace.matchTask(task, "#1234567890123456789"))
+        verify(workspace.matchTask(task, "длинная"))
+        verify(workspace.matchTask(task, "atlas"))
+        verify(!workspace.matchTask(task, "другой"))
+        compare(workspace.taskLabel(task), "#1234567890123456789  Длинная задача")
+        verify(workspace.matchProject({id: "atlas", title: "Атлас"}, "атлас"))
+        verify(workspace.matchProject({id: "atlas", title: "Атлас"}, "atl"))
+        verify(workspace.matchTree({repoKey: "api", branch: "fix", name: "api-fix",
+            path: "/work/api-fix"}, "api-fix"))
+        verify(!workspace.matchTree({repoKey: "api", branch: "fix", name: "api-fix",
+            path: "/work/api-fix"}, "mobile"))
+    }
+
+    /**
+     * Сохранённый произвольный путь не отождествляется с «Без проекта»,
+     * а явная привязка основного репозитория не переписывается пустой.
+     */
+    function test_workspaceFormBinding() {
+        directory.projects = [{
+            id: "p",
+            defaultRepoKey: "cockpit",
+            repos: [{key: "cockpit"}, {key: "api"}]
+        }]
+        session.selected = {
+            id: "a",
+            modelRef: {provider: "A", model: "one"},
+            workdir: {kind: "path", path: "/srv/custom"}
+        }
+        form.prepare("workspace", null, "")
+        compare(form.options().workdir.kind, "grigdesk")
+        compare(form.options().workdir.path, undefined)
+
+        session.selected = {
+            id: "a",
+            modelRef: {provider: "A", model: "one"},
+            workdir: {kind: "project", projectId: "p", repoKey: "cockpit"}
+        }
+        form.prepare("workspace", null, "")
+        compare(form.options().workdir.repoKey, "cockpit")
+        session.selected = {
+            id: "a",
+            modelRef: {provider: "A", model: "one"},
+            workdir: {kind: "project", projectId: "p"}
+        }
+        form.prepare("workspace", null, "")
+        compare(form.options().workdir.repoKey, undefined)
+        compare(form.effectiveRepo, "cockpit")
+    }
+
+    /**
      * Новый ворктри сохраняет явный ключ даже при выборе основной регистрации проекта.
      * Путь и текст файла не переносятся при смене рабочей области черновика.
      */
@@ -712,7 +1062,7 @@ TestCase {
             defaultRepoKey: "client",
             repos: [{key: "api"}, {key: "client"}]
         }]
-        form.prepare("new", {project: "p", draft: "src/selection.ts"}, "", "")
+        form.prepare("new", {project: "p", draft: "src/selection.ts"}, "")
         compare(form.effectiveRepo, "client")
         form.chooseTree("/work/client-fix")
         compare(form.repo, "client")
@@ -736,11 +1086,11 @@ TestCase {
         ]
         compare(directory.choices.length, 1)
         compare(directory.chatModel("A", "old").id, "old")
-        form.prepare("new", null, "", "A/old", {preferredEffort: "high"})
+        form.prepare("new", null, "A/old", {preferredEffort: "high"})
         compare(form.modelKey, "B/new")
         compare(form.effort, "")
         directory.showAllModels = true
-        form.prepare("new", null, "", "A/old")
+        form.prepare("new", null, "A/old")
         compare(form.modelKey, "A/old")
         directory.showAllModels = false
     }
@@ -756,17 +1106,60 @@ TestCase {
             efforts: ["high"]
         }]
         const prefs = {preferredMode: "read", preferredSpeed: "fast", preferredEffort: "high"}
-        form.prepare("new", null, "", "A/one", prefs)
+
+        form.prepare("new", null, "A/one", prefs)
         verify(form.valid)
         compare(form.options().mode, "read")
         compare(form.options().speed, "fast")
         compare(form.options().effort, "high")
-        form.prepare("new", null, "", "A/one", {
+        form.prepare("new", null, "A/one", {
             preferredMode: "full", preferredSpeed: "unknown", preferredEffort: "unknown"
         })
-        verify(!form.valid)
-        compare(form.mode, "")
+        verify(form.valid)
+        compare(form.mode, "read")
         compare(form.speed, "standard")
         compare(form.effort, "")
+    }
+
+    /**
+     * При пустых настройках прав загруженная модель с обязательным режимом
+     * должна остаться выбранной, даже если первой идёт модель без режимов.
+     */
+    function test_newChatRequiredMode() {
+        const explicit = {id: "full", requiresExplicitSelection: true}
+
+        directory.models = [
+            {provider: "A", id: "plain"},
+            {
+                provider: "B",
+                id: "recent",
+                modes: [explicit, {id: "auto"}, {id: "dontAsk"}]
+            },
+            {
+                provider: "C",
+                id: "safe",
+                modes: [{id: "auto"}, {id: "read-only"}]
+            }
+        ]
+
+        form.prepare("new", null, "B/recent")
+        verify(form.valid)
+        compare(form.modelKey, "B/recent")
+        compare(form.options().mode, "auto")
+
+        form.prepare("new", null, "C/safe", {preferredMode: "obsolete"})
+        verify(form.valid)
+        compare(form.options().mode, "read-only")
+        form.prepare("new", null, "C/safe", {preferredMode: "auto"})
+        compare(form.options().mode, "auto")
+
+        directory.models = [{
+            provider: "D",
+            id: "locked",
+            modes: [explicit]
+        }]
+        form.prepare("new", null, "D/locked", {preferredMode: "full"})
+        verify(!form.valid)
+        compare(form.mode, "")
     }
 }

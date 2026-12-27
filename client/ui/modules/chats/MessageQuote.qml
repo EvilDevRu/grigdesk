@@ -6,7 +6,9 @@ import "../../theme"
 Rectangle {
     id: quote
     required property var desk
+    property string searchTerm: ""
     required property var part
+    signal resultRequested(string path)
     readonly property string tone: part.tone || ""
     readonly property color ink: tone === "Caution" ? Skin.colors.warn :
         tone === "Warning" ? Skin.colors.pending : tone === "Tip" ? Skin.colors.ok : Skin.colors.accent
@@ -14,6 +16,11 @@ Rectangle {
     implicitHeight: content.implicitHeight + 2 * Skin.space.row
     color: Qt.alpha(ink, 0.06)
     radius: Skin.radius.md
+
+    function prepareLayout() {
+        content.forceLayout()
+    }
+
     Rectangle {
         width: Skin.sizes.emphasis
         height: parent.height
@@ -35,9 +42,11 @@ Rectangle {
         MessageText {
             width: parent.width
             desk: quote.desk
+            searchTerm: quote.searchTerm
             textFormat: TextEdit.RichText
             text: quote.part.html
             color: Skin.colors.soft
+            onResultRequested: path => quote.resultRequested(path)
         }
     }
 }

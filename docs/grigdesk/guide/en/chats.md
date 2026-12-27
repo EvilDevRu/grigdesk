@@ -15,6 +15,15 @@ a new message, check which actions the agent has already completed. Context depe
 access to the original executor session. Test it in a separate conversation by asking the
 agent to recall a detail shared before the update without repeating the detail.
 
+## Resume work after exiting Qt
+
+Open a chat with the orange **Interrupted** label or pause icon. Review the saved steps.
+If server shutdown interrupted the last turn, choose **Resume where you left off** when
+the chat is idle. Qt sends a new message asking the agent to check completed actions and
+finish the work. Your draft text and attachments stay separate. Context depends on whether
+the original session is still available. A manual stop does not show this button.
+Review and resend messages that were still queued when the server stopped.
+
 ## Before you begin
 
 Configure an executor in settings. Models and effort levels come from the installed CLI or live catalog
@@ -53,6 +62,21 @@ message remains the norm.
 Below the message field, select the model name, the effort and speed indicator, or the
 shield. On narrow screens you may see just the icons. Your draft stays in place.
 
+By default, the message field in GrigDesk Qt grows with the text. An empty field and a single line take
+one line; typing, pasting and wrapping by width expand it up to three lines, and longer text
+scrolls inside the field. The cursor stays visible, deleting lines shrinks the field at once,
+and after sending it returns to one line. The field grows upward without moving the button
+bar. Attachments and the status notice take their own rows.
+
+Select **Expand editor** in the upper right corner to enlarge the field. Press it again
+to restore automatic height. GrigDesk remembers your choice for all chats on this device,
+even after a restart. In a narrow window, the button disappears and the field uses automatic
+height. Widen the window to return to your chosen mode.
+
+While you read earlier messages, growing the field does not jump the thread
+to the end. Inside the field, scroll with the mouse wheel or the arrow keys, or with touch
+on a phone; the scrollbar is shown only when the text overflows.
+
 - **Model.** With multiple agents, select a group or All models. Search by model name,
   ID or agent across all groups. Select the star next to a model to pin it in Quick picks.
   Recent models also appear there. With one agent, pinned models appear at the top
@@ -66,6 +90,22 @@ shield. On narrow screens you may see just the icons. Your draft stays in place.
   model, choose access again if the agent offers a choice. Use the back arrow to return
   to the search results. Confirming a switch to another agent resets the agent’s memory.
   Your messages stay in the chat.
+
+A new conversation starts immediately: use the plus button in the list, **New chat** on the
+empty screen or the keyboard shortcut. No creation dialog opens. If a project is selected
+on the left, the conversation starts in that project; otherwise it uses the project of the
+last conversation you opened or created, or no project if there is none. The model comes from
+your profile preferences, otherwise the last one you used, otherwise the first available one.
+
+If you select **Choose automatically** or your saved access mode is unavailable, Qt looks for
+Read-only first. If unavailable, Qt selects the first mode that allows automatic selection.
+Check the permissions using the shield below the message field. If the agents are still loading,
+the conversation opens as soon as they are ready. If no model is available, you
+see a message and no conversation is created. Change the project, folder, and task in the
+conversation header: the project, folder, and task buttons (or the line below the title on a
+narrow screen) open their own list right away. A simple project or repository change applies
+in two clicks, while a worktree, a task, and replacing a saved path need one confirmation at the
+bottom of the list. See Working folder for details.
 
 ## What to do
 
@@ -93,27 +133,153 @@ The working folder menu beside it lists the selected project’s repositories. W
 filter is active on the left, a new chat starts with that project selected.
 On phones, both fields are in the Workspace section of the conversation options.
 
-In **GrigDesk Qt**, each chat row shows the provider icon on the left. Codex is green and
-Claude is orange. A chat bubble appears if the icon is unknown. Hover over the row to see
-the model. The project name appears before the message preview in the full list. When
-you select a project on the left rail, its name appears only in the list header.
+In **GrigDesk Qt**, the project, folder, and task are chosen in one compact popup in the header
+under the buttons or the line below the conversation title. Its top switch shows one list at a
+time: projects with avatars, folders with repositories and worktrees, or catalog tasks. Search
+and filtering write nothing; Escape, clicking outside, and Android Back cancel the choice. A
+simple project or registered repository change applies immediately, while entering a worktree,
+choosing a task, and replacing a saved path need one confirmation at the bottom of the same
+popup. Qt has no manual arbitrary path input: a saved path is only shown as a separate row.
+
+In **GrigDesk Qt**, each chat row shows the project avatar on the left: the uploaded
+icon or the first letter of the project name on a colored tile, or a folder for a chat
+without a project. A small provider icon sits in the avatar’s bottom-right corner: Codex
+is green, Claude is orange, and a chat bubble appears if the provider is unknown. It stays
+visible even while the agent is idle. A ring in the theme’s accent color spins and pulses
+gently around the provider icon while the agent works. A yellow ring means the agent is
+waiting for an answer or permission in that chat. Dismissing a notification keeps the
+ring yellow. Once all requests in the chat are closed, the ring returns to the accent
+color if the agent is still working, or disappears if the agent has finished.
+The ring also appears in background chats and stays still when animations are off.
+
+The message preview or draft starts directly below the chat title. Hover over the row
+to see the project name, provider, and model. When you select a project on the left rail,
+its name appears below the search field. Matching text is highlighted in chat titles and previews.
 An unread reply gives the chat a bold title and a highlighted time or date, even with
 previews off. The bar on the left marks the open chat.
+In **GrigDesk Qt** a chat is marked as read automatically: when you open it and the latest
+messages are shown, and when a new reply arrives while the open chat is visible in the
+active window and you are at the end of the transcript. The mark stays if the window is
+minimized or inactive, another section is open, only the list is visible in a narrow
+window, you scrolled up or are searching the transcript, or while the history has not
+loaded. The check repeats when you return to the window, open the chat or scroll to the end.
+The manual **Mark as unread** command in the chat menu is kept until the next reply or
+until the chat is reopened.
+
+In **GrigDesk Qt**, the bell next to Settings counts pending requests across all chats
+on the connected computer. Select it to see the list. Use **Filters** in the chat list
+to find unread replies.
+
+In an open chat, questions and permission requests appear above the message box.
+You can reply on the card even after dismissing the popup. The chat icon in the request
+details opens that card and keeps your draft answer. Opening the chat sends nothing.
+Use the arrows next to “Request 1 of 2” to switch between requests. Select the heading
+to collapse or expand the card.
+
+- When an agent asks for permission, check the action. Select **Details** to see
+  the full command and parameters. Select **Allow** or **Deny** in the chat, on the popup
+  card or in the list. The decision applies to that request only.
+- Select one option with a radio button or tick multiple checkboxes. Some options have
+  a description below the title. Select either the title or the description to choose
+  the option. If **Other** is available, select it to enter your own answer.
+  Switching back to a listed option keeps your text as a draft. The agent receives
+  only the selected answer. Questions without options show the text field immediately.
+- A form can contain several numbered questions. An asterisk marks required questions.
+  The counter shows your progress, for example “2 of 3 answered”. The buttons stay
+  at the bottom as you scroll. Select **Send** to submit all answers together.
+  From the notification list, select **Reply** to open the form.
+- Click the text or the close icon to dismiss the popup without answering. The popup
+  also disappears on its own. The request stays under the bell until the agent closes it
+  or you answer on this or another device.
 
 In the Qt transcript, each reply shows the provider and model for that turn. Changing
 the model in the composer leaves earlier labels intact. A chat bubble appears when
 the provider is unknown. Select **Activity** to read the agent’s updates and see tool
-calls. A check mark indicates a confirmed success. Select the count next to a tool
-to see each successful call in a series. Search the loaded history by tool label
-or original name to expand the matching step. Questions and errors remain visible.
+calls. Each action is one row; an update to the same call and its result change that
+row in place. A check mark indicates a confirmed success, a red sign an error, a spinner
+means it is running, and a neutral sign means the result is unknown. Edited files show
+line counts and an arrow: select the action row to expand its diff. On a wide window it
+is shown in two columns, “Before” and “After”; on a narrow one it is shown as sequential
+lines. Green background and “+” mark added lines, red and “−” mark removed lines, and
+grey marks context. If the agent did not provide a patch, the file name and “Diff
+unavailable” are shown. A clarification sent while the turn is running stays in the
+chronology between the actions before and after it.
+
+If a warning appears next to the progress summary, expand the timeline. A blocked
+command shows the reason for the restriction. If the agent ran a command without
+requesting permission, check the result before continuing.
+
+Search the loaded history by tool
+label, by the file name or command shown in an action, or by original name to expand
+the matching step. Questions and errors remain visible.
+
+In **Activity**, select a command row with an arrow to see the command below it.
+The button on the right copies the text with its line breaks. Select the row again
+to collapse it. This works during a turn and in history. If the server saved only
+the title, the command cannot be expanded. A truncation marker indicates that
+the server omitted part of the command.
+
+In **Activity**, select a row with a picture icon to preview the image below it.
+Select the preview to open the image viewer. Small icons keep their original size
+in both views. Larger images scale down to fit without cropping or distortion.
+When the agent adds a message or runs another command, open previews stay in place
+without reloading. If the agent updates the image path in a step, its preview refreshes.
+Select the row again to hide the preview. Qt supports PNG, JPEG, GIF and WebP,
+including complete Base64 images.
+WebP requires a Qt decoder or the system WebP library on Linux.
+
+In GrigDesk Qt, Ctrl+F searches only the already loaded part of the transcript,
+including steps and files; it never fetches earlier pages by itself. The results line
+shows “Found N” until you pick a match — for example after plain scrolling loaded
+earlier messages. Enter and the arrow buttons beside the field move through matches:
+the first down press opens the first match, up opens the last; plain scrolling never
+jumps to a result on its own. All occurrences are highlighted in the selected message
+or step. A collapsed code block opens if it contains a match. Loading earlier updates
+can change the result number while keeping the same step selected.
+
+The line under the latest reply shows the current action and the time since the turn
+started. For example, it may say “Reads file Conversation.qml” or “Working” between calls.
+A brain icon appears to the left of the action. With animations enabled, the icon pulses
+and the text dims slightly in sync. The timer stays at a steady brightness.
+A queued message reads
+“Waiting for its turn”, context compaction reads “Compacts context”. When the turn
+already has completed actions, the arrow on the right expands the same chronology
+that later appears above the reply. When the agent opened a page, the line keeps the
+**Watch** button for following the browser. Once the turn ends, a muted “Activity · N actions · time”
+line appears above the reply. If the connection drops, the pulsing and timer stop and the
+line says the turn status is unknown. Updates resume when the connection returns.
+The input field keeps its usual look while the agent works.
+
+If the agent’s tools reported file paths, **Open in editor** appears below the reply
+in a project chat. The button counts distinct paths. The [editor](qt-editor.md) groups
+files by working tree and shows the first available file’s changes. If there are
+no changes, it opens the file itself.
 
 **Copy** preserves the original formatting syntax of the reply. Each code block has
 its own copy button. You can expand long blocks. **Reply** adds a quote to your draft
 and keeps your existing text and attachments. Send the message when you are ready.
 In narrow windows, table values can appear next to their column labels. Wide tables
-scroll horizontally. Select an image in a reply to enlarge it. The first four images
-load automatically. Select **Load** beside a caption to view another image. If the file
-is unavailable or the image points to an external site, the caption remains visible.
+scroll horizontally. Images in replies load automatically. GrigDesk Qt reserves
+space for each image while it loads. If the file is unavailable or the image
+points to an external site, the caption remains visible.
+
+Select an image in a reply or an expanded step to view it in the conversation pane.
+Spread two fingers to zoom in and drag with one finger to pan. On a computer,
+use the mouse wheel and drag the image. You can also use the minus and plus buttons
+or double-tap. Select the percentage to fit the whole image. Use the left arrow,
+**Back** or Esc to return to the conversation.
+
+When a reply links to prepared files (Markdown, TXT, PDF, DOCX, XLSX, CSV, JSON, ZIP,
+images, audio and video), cards appear under the reply with the name, type and confirmed
+size. Duplicate links are combined. A Markdown or TXT document can be opened in the chat
+with **Open** and copied in full with **Copy content**. Other files are saved with
+**Download** through the device’s save dialog; **Copy path** copies the path on the
+server. A link in the reply text opens the same card. Cards remain after reopening the
+chat and work even when Markdown is disabled; older replies with Markdown links also get
+them. Only files explicitly linked by the agent are shown, never a folder listing. If a
+file was deleted or its retention expired, the card says “File is no longer available”.
+Nothing is opened by the operating system automatically: saving writes only to the place
+you choose.
 
 In GrigDesk Qt, select **Watch**, **Listen** or the linked file name in any agent’s reply.
 Once the file loads, a player opens above the message box. You can pause, seek and
@@ -145,9 +311,25 @@ The Task picker in the header shows each task’s number, title, and board logo.
 boards are enabled, the All and board buttons appear below the search field, just like in the
 model picker. Search covers all boards. A single board uses a flat list. Choosing a task changes
 the conversation’s working folder after confirmation. Choose “no task” to unlink it.
-When a linked conversation has no custom name, its card and header show the task title
-from the board. They show the task number while the title is unavailable. Use the pencil
-in the header to set a custom name. Clear the field to use the task title again.
+In **GrigDesk Qt** the task list opens with **+ Task** or the linked task number in the header
+(or the line below the title on a narrow screen). It shows catalog tasks with search by number,
+title, and profile and does not filter them by project. When a task is linked, **Unlink #…** is
+the first row and the bottom shows the priority of task working copies plus one **Link**,
+**Switch**, or **Unlink** action. Unlinking restores the saved folder; while a task is linked
+it can only be changed explicitly as **Save for after unlinking**.
+
+### How chat titles work
+
+An empty conversation shows “New chat”. Your first request gives it a short title.
+The agent can refine it to two or three words in its first reply. Older conversations
+still labelled “New chat” get a title from their first request.
+
+When you link a task, the list and header show its number and title. Only the number
+appears while the board loads. Unlinking the task restores the conversation topic.
+
+A custom name takes priority and stays in place when you change tasks. Click the title
+in Qt or the pencil in the web header to rename the chat. Clear the field and save
+to use the automatic title again.
 
 For GrigDesk work, agents are instructed to read help and use available built-in tools and commands.
 External tasks use `tracker`. Viewing pipelines and changing settings do not require Vite or an application build.
@@ -165,7 +347,8 @@ vision model of the same executor and returns a text description; no separate se
 check also works in Read-only mode. The reply is marked as untrusted model text, and wording inside the
 picture is not treated as an instruction to the agent.
 
-Click an image to view it fullscreen. Pinch to zoom and drag with one finger. Double-tap zooms into a point;
+In the web app, click an image to view it fullscreen. Pinch to zoom and drag with one finger.
+Double-tap zooms into a point,
 repeat to fit the image. “1:1” shows original size or returns a zoomed image to fit.
 The header, arrows and counter stay in place. Arrows select the next image; desktop supports dragging and wheel zoom.
 Android gestures require an updated APK.
@@ -198,6 +381,8 @@ after that period, select an available model in the conversation header.
 
 Chat cards load in batches of 40 while scrolling. Show more fetches the next batch even when the list fits.
 Archive and search load separately; counts cover all server conversations.
+When saving a long conversation, the server normally updates its card from the history
+already in memory. Refreshing the list then skips reloading the steps.
 When the server first builds the list, it checks the saved conversation files.
 Later starts reuse cached cards. A saved conversation can open before the full list is ready.
 New conversations from other windows or devices appear after a server notification without reloading or losing
@@ -214,18 +399,27 @@ Pinned chats appear first among matching results in the active list and archive.
 Pins survive archiving and appear in other windows connected to the same server.
 A new answer can move a chat up within its group. The list keeps its position as rows move.
 
+**Multiple chats in one Qt window.** While the agent is working, open or create another
+chat and send a question. You can do this before the first reply arrives. In the chat list,
+a ring around the provider icon shows that the agent is working. This includes turns
+started on your phone or in another window. To find these chats, open the filters
+below the search box and select “Running”. Select a chat in the list to return to it.
+The stop button affects only a turn started in this window.
+
 **One chat on several devices.** Connect the apps to the same server and open the same
 conversation. A question sent from your computer and the agent's reply will appear on your
 phone. You can ask the next question from either device. If the server accepts two separate
 questions almost simultaneously, it processes them in the order it accepted them.
 
-In **GrigDesk Qt**, check the label by the input field while the agent is working.
-“Clarify the current turn” sends a follow-up to the running agent if it supports this.
-“Send after the current turn” queues a separate question, for example when you attach
-a document. You can stop a turn started in this window while the queue is empty.
+In **GrigDesk Qt**, type the next message while the agent is working and hover the
+send button: its hint names the action. “Clarify the current turn” sends a follow-up
+to the running agent if it supports this. “Send after the current turn” queues a
+separate question, for example when you attach a document. You can stop a turn started
+in this window while the queue is empty. The input field itself keeps its height and
+shows no “agent is working” label — the turn line in the transcript shows that state.
 
-Each window keeps its own selected chat and reading position. Qt keeps drafts in memory
-in that app. When the connection returns, the list and the open conversation refresh
+Each window keeps its own selected chat and reading position.
+When the connection returns, the list and the open conversation refresh
 automatically. A chat deleted on another device closes. If Qt says the chat changed and
 your question was not sent, check the updated history and send the draft if it is still
 relevant. If delivery is unconfirmed, wait for the check and review the conversation
@@ -240,22 +434,40 @@ On a phone, the system Back button in an open conversation returns to the chat l
 not to whichever section you visited before. The next press follows the section history;
 at the start of the history the app is minimised. Inbox (message → queue) and Settings
 (section → section list → close) work the same way.
-Scroll up or click “Earlier messages” between
-the divider lines at the top of the transcript; the current line stays in place.
-The button shows a spinner while loading.
-If new messages arrive, use “Jump to new messages”; you can keep loading older history before jumping.
+In **GrigDesk Qt**, a conversation opens at the end of the latest message, even when
+a question, quote or table spans several screens. Marking the chat as read keeps the
+displayed messages in place. Scroll up to read older messages.
+As you approach the top of the loaded history, Qt automatically loads the previous
+page. A spinner appears at the top and the line you are reading stays in place. In the web
+interface the “Earlier messages” button at the top of the transcript still loads older
+messages. If new messages arrive, the “Latest” button in Qt returns to the end without
+moving the transcript while you read history. A failed older page keeps the loaded messages
+and reading position, shows a compact message with “Retry”, and does not retry automatically.
+“Retry” stays available when a background refresh only updates conversation details.
 If refreshing history before sending fails, the reason appears beside the composer and text and attachments stay drafted.
 
 ## Result
 
-Answers and actions remain in the transcript. Unsent text is saved as a draft.
+Answers and actions remain in the transcript.
+
+To resume a draft after closing the Qt window, select the same computer on the same
+device and reopen the conversation. Your text appears in the message field. Attach
+any files and images again. Qt keeps the text on your device until you clear the field
+or the server confirms receipt. In demo mode, drafts last only until you close the window.
+
+The web app saves your draft on the server when you close the tab. If you lose your
+connection or the app stops unexpectedly, reopening the chat restores the last version
+the server received.
+
 If you rename the conversation while the agent prepares its first reply, your title stays in place.
 Loading earlier messages preserves your draft text. Renaming the conversation in another window keeps draft attachments.
 Questions prepared from help open a separate conversation and wait for you to send them.
 A draft with review notes from Code keeps the selected task and working folder.
 After reopening it, check both in the conversation header and send the notes.
 Open a sent image from its thumbnail or a document from its named link.
-The context indicator tooltip shows the saved measurements from the completed turn.
+In Qt, click Context in the message field to review the compaction prompt.
+Right-click or press and hold for [context details](chat-context.md).
+In the web interface, the tooltip shows saved measurements from the completed turn.
 
 In the main app, Mermaid blocks in answers appear as diagrams. Select “Show code” to see the source
 and “Show diagram” to return to the image. If rendering fails, the transcript

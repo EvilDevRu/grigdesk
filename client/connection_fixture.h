@@ -33,6 +33,8 @@ class ConnectionFixture final {
     /**
      * Закрываем запросы, кроме явно удержанного потока событий.
      * Все пути рабочей области требуют уже полученную тестовую cookie.
+     * Отложенный ответ ждёт release(): сценарий проверяет действия человека
+     * и сервера, случившиеся во время чтения ранней страницы.
      */
     void answer(QTcpSocket *socket) {
         const auto request = socket->peek(extra ? 4 << 20 : 16384);
@@ -59,6 +61,14 @@ class ConnectionFixture final {
         }
         socket->readAll();
         const auto path = request.split(' ').value(1).split('?').first();
+        if (holdOlder && path == history && request.contains("before=")) {
+            held.append({socket, request});
+            return;
+        }
+        respond(socket, request, path);
+    }
+
+    void respond(QTcpSocket *socket, const QByteArray &request, const QByteArray &path) {
         const auto lower = request.toLower();
         const bool authenticated = lower.contains("cookie: grigdesk_sid=test\r\n");
         const bool signedIn = path == "/api/auth/window-session";
@@ -111,6 +121,9 @@ class ConnectionFixture final {
      * конкретного разговора должны пройти через настоящий транспорт клиента.
      */
     static QByteArray page(const QByteArray &path) {
+        if (path == "/api/chat/waiting") {
+            return R"({"waiting":[]})";
+        }
         if (path == "/api/chat/active") {
             return R"({"protocol":1,"active":[],"queued":[]})";
         }
@@ -145,6 +158,9 @@ class ConnectionFixture final {
         if (path == "/api/providers") {
             return R"({"providers":[]})";
         }
+        if (path == "/api/providers/usage") {
+            return R"({"usage":{}})";
+        }
         if (path == "/api/projects") {
             return R"({"projects":[]})";
         }
@@ -171,11 +187,18 @@ class ConnectionFixture final {
     }
 
 public:
+    // Адрес окна истории, который подменяют сценарии ленты.
+    static const inline QByteArray history = "/api/chat/store/chat/release";
     quint16 port = 0;
     std::function<QByteArray(const QByteArray &, const QByteArray &)> extra;
 
     bool keepEvents = false;
     QPointer<QTcpSocket> events;
+
+    // Запрос ранней страницы задерживается до release(): удержанные сокеты
+    // хранят исходный запрос, ответ строится по нему в момент выпуска.
+    bool holdOlder = false;
+    QList<QPair<QPointer<QTcpSocket>, QByteArray>> held;
 
     static bool isolated() {
         const auto test = qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT");
@@ -222,6 +245,24 @@ public:
 
     void disconnect() {
         server.close();
+    }
+
+    /**
+     * Отпускаем удержанные запросы ранней страницы в порядке поступления.
+     * Ответ строится по сохранённому запросу и действующим на момент выпуска
+     * обработчикам сценария, поэтому сервер мог «измениться» за время ожидания.
+     */
+    int release(int count = 1) {
+        int sent = 0;
+        while (sent < count && !held.isEmpty()) {
+            const auto next = held.takeFirst();
+            if (next.first) {
+                respond(next.first, next.second, history);
+                next.first->disconnectFromHost();
+                ++sent;
+            }
+        }
+        return sent;
     }
 
     /**

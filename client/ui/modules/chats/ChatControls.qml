@@ -89,7 +89,7 @@ Popup {
         anchorItem = anchor
         creation = draft
         if (!creation) {
-            form.prepare("options", null, "", "")
+            form.prepare("options", null, "")
         }
         currentKey = creation ? creation.modelKey : form.modelKey
         revision = desk.selected?.revision || 0
@@ -124,7 +124,7 @@ Popup {
     }
 
     function backToModels() {
-        form.prepare("options", null, "", "")
+        form.prepare("options", null, "")
         section = "model"
         picker.focusSearch()
     }
@@ -181,7 +181,6 @@ Popup {
     ChatForm {
         id: form
         catalog: pane.desk.catalog
-        localMode: pane.desk.localMode
         chat: pane.desk.selected || ({})
     }
 

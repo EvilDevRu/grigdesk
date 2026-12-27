@@ -27,6 +27,9 @@ Startup shows a compact burgundy splash with layered relief and the GrigDesk nam
 The lower-left status describes loading, checking, starting or preparing the server, or waiting for VPN.
 The workspace then opens. Errors and long waits show a reason and let you choose a machine.
 
+On Linux, GrigDesk Qt centers the splash screen and hides the window controls during startup.
+On Wayland, the system chooses the window position.
+
 ## Result
 
 The machine is connected and an executor selected. Replies and completed actions appear in the conversation.
