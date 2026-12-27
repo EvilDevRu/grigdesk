@@ -72,7 +72,7 @@ Rectangle {
      */
     function navigateBack() {
         if (screen === "list") {
-            return false
+            return (body.item as DbCatalog)?.back() === true
         }
         if (db.busy) {
             return true

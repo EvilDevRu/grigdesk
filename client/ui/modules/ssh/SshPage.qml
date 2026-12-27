@@ -36,13 +36,47 @@ Rectangle {
     function title(session) {
         const peers = ssh.sessions.filter(s => s.connectionId === session.connectionId)
         const number = peers.findIndex(s => s.id === session.id) + 1
-        const suffix = peers.length > 1 && number ? " · #" + number : ""
-        return project(session.projectId) + " / " + session.label + suffix
+        const prefix = peers.length > 1 && number ? "#" + number + " · " : ""
+        return prefix + project(session.projectId) + " / " + session.label
     }
 
     function edit(item) {
         ssh.cancelLogin()
         editing = item
+    }
+
+    /**
+     * В узкой панели путь к другому серверу всегда открывает весь список.
+     * Закрываем только представление терминала, сама сессия остаётся на сервере.
+     */
+    function servers() {
+        ssh.browse()
+        directory.showAll()
+    }
+
+    /**
+     * Системная кнопка возврата сначала закрывает вложенный экран.
+     * Терминал в широкой панели остаётся рядом с каталогом.
+     */
+    function goBack() {
+        if (terminal.blocked) {
+            terminal.dismiss()
+        } else if (terminal.searching) {
+            terminal.toggleSearch()
+        } else if (terminalOnly) {
+            servers()
+        } else if (editing) {
+            if (!ssh.busy) {
+                edit(null)
+            }
+        } else if (ssh.target) {
+            if (!ssh.busy || ssh.probing) {
+                ssh.cancelLogin()
+            }
+        } else {
+            return directory.back()
+        }
+        return true
     }
 
     Component.onCompleted: ssh.refresh()
@@ -77,12 +111,18 @@ Rectangle {
             DeskButton {
                 objectName: "ssh-back"
                 visible: pageRoot.terminalOnly
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                alignLeft: true
                 symbol: "back"
-                description: pageRoot.labels.sshBack
+                text: pageRoot.labels.sshServers
+                labelWeight: Skin.text.strong
+                ink: Skin.colors.ink
                 flatStyle: true
-                onClicked: pageRoot.ssh.browse()
+                onClicked: pageRoot.servers()
             }
             PanelTitle {
+                visible: !pageRoot.terminalOnly
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 title: pageRoot.labels.ssh
@@ -124,6 +164,7 @@ Rectangle {
                 Layout.fillWidth: !pageRoot.split
                 Layout.preferredWidth: Skin.sizes.sshDirectory
                 SshDirectory {
+                    id: directory
                     visible: !pageRoot.editing
                     anchors.fill: parent
                     pane: pageRoot

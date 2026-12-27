@@ -267,8 +267,12 @@ lets you view and take over server tabs. For a live shell, open SSH or the Termi
 of a running container. Plugins without a native Qt panel show an information card.
 
 Open **SSH** on the right (Ctrl+Shift+4). Open sessions appear first, followed by
-servers grouped by project. The current chat's project comes first. Choose a session
-to continue or a server to start a new session. Press + to add a server. Enter the project,
+servers grouped by project. The current chat's project comes first. Select a server to sign in.
+A green terminal icon means you can resume a session or choose from several numbered sessions.
+Select + in the server row to start another session. In a narrow panel, select **SSH servers**
+above the terminal to switch servers. The first session stays open.
+
+Select + in the header to add a server. Enter the project,
 name, role, host, username and port. Use the pencil to edit or remove a profile.
 Removing a profile ends all its sessions.
 
@@ -290,7 +294,8 @@ or choose Add to draft to quote it in a chat. Check the recipient and remove sec
 before sending. You can undo the insertion until the next edit to the draft text.
 
 In [Databases](plugins.md) on the right, choose a driver, connect directly or over SSH,
-open a table and run a query. To allow agent requests, choose a chat and a duration.
+open a table and run a query. Select the current database card above the workspace
+to switch connections. To allow agent requests, choose a chat and a duration.
 Demo lets you try both approval steps offline using sample data.
 
 To choose the local port on Linux for one launch, run `bin/grigdesk-qt --local 8140`

@@ -28,6 +28,7 @@ QtObject {
     property string proposal: ""
     property string recipient: ""
     readonly property bool busy: !!request
+    readonly property bool probing: request?.kind === "probe"
     readonly property var live: selected ? sessions.find(s => s.id === selected.id) : null
     readonly property bool lost: !!selected && !live && ready
     signal saved()
@@ -178,14 +179,33 @@ QtObject {
         refresh()
     }
 
+    /**
+     * У изменённого профиля может остаться сессия со старым адресом.
+     * Она доступна по своей строке, но новый адрес не должен открывать старую оболочку.
+     */
+    function belongsTo(session, profile) {
+        return session.connectionId === profile.id && session.projectId === profile.projectId
+            && session.host === profile.host && session.port === profile.port && session.user === profile.user
+            && session.label === profile.label && session.role === profile.role
+    }
+
+    /**
+     * Проверку отпечатка можно прервать при выборе другого сервера.
+     * Сброс очереди отбросит поздний ответ. Начатую запись или вход не прерываем.
+     */
     function cancelLogin() {
+        if (probing) {
+            readers.sshAction.reset()
+            request = null
+        }
+
         target = null
         check = null
         issue = ""
     }
 
     function probe(profile) {
-        if (!busy) {
+        if (!busy || probing) {
             cancelLogin()
             target = profile
             perform("probe", {profile: profile})

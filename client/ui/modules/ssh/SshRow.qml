@@ -12,12 +12,13 @@ ItemDelegate {
     required property var record
     required property bool live
     required property bool selected
+    required property bool connected
     readonly property string title: live ? pane.title(record) : record.label
     readonly property string detail: pane.address(record)
     readonly property bool showEdit: !live && (hovered || edit.hovered || visualFocus || Skin.touch)
 
     objectName: (live ? "ssh-session-" : "ssh-profile-") + record.id
-    enabled: !pane.ssh.busy
+    enabled: !pane.ssh.busy || pane.ssh.probing
     height: Skin.sizes.row
     leftPadding: Skin.space.lg
     rightPadding: Skin.space.xs
@@ -25,15 +26,6 @@ ItemDelegate {
     bottomPadding: 0
     Accessible.name: title + " · " + record.role + " · " + detail
     Accessible.checked: selected
-    onClicked: {
-        if (live) {
-            pane.ssh.show(record)
-        } else if (selected) {
-            pane.ssh.cancelLogin()
-        } else {
-            pane.ssh.probe(record)
-        }
-    }
 
     background: ActionSurface {
         control: row
@@ -52,8 +44,8 @@ ItemDelegate {
         spacing: Skin.space.inlineGap
         Glyph {
             size: Skin.sizes.iconButton
-            name: row.live ? "terminal" : "server"
-            ink: row.live ? Skin.colors.ok : row.selected || row.hovered
+            name: row.live || row.connected ? "terminal" : "server"
+            ink: row.live || row.connected ? Skin.colors.ok : row.selected || row.hovered
                 ? Skin.colors.accent : Skin.colors.muted
         }
         ColumnLayout {
@@ -85,6 +77,15 @@ ItemDelegate {
                 font.pixelSize: Skin.text.caption
                 color: Skin.colors.muted
             }
+        }
+        DeskButton {
+            objectName: "ssh-new-session-" + row.record.id
+            visible: row.connected
+            symbol: "plus"
+            ink: Skin.colors.accent
+            description: row.pane.labels.newConnectionSession
+            flatStyle: true
+            onClicked: row.pane.ssh.probe(row.record)
         }
         Item {
             visible: !row.live || !!row.record.agentAllowed

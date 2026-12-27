@@ -24,18 +24,32 @@ ColumnLayout {
         return words.join(" ").toLowerCase().includes(filter)
     }
 
+    function back() {
+        return picker.back()
+    }
+
+    function showAll() {
+        picker.back()
+        search.clear()
+        list.positionViewAtBeginning()
+    }
+
     /**
      * Открытые сессии отделены от сохранённых профилей. Профили текущего
      * проекта идут первыми. Поиск сохраняет заголовок каждой непустой группы.
      */
     function collect() {
-        const live = ssh.sessions.filter(matches)
+        const live = picker.profile ? picker.choices : ssh.sessions.filter(matches)
         const rows = live.map((item, index) => ({
             item: item,
             live: true,
             heading: index === 0,
             count: live.length
         }))
+        if (picker.profile) {
+            return rows
+        }
+
         const groups = new Map()
         groups.set(current, [])
         for (const profile of ssh.profiles.filter(matches)) {
@@ -72,9 +86,20 @@ ColumnLayout {
         Layout.leftMargin: Skin.space.pageInset
         Layout.rightMargin: Skin.space.md
         spacing: Skin.space.xs
+        SessionPicker {
+            id: picker
+            objectName: "ssh-all-servers"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: directory.labels.sshAllServers
+            runtime: directory.ssh
+            onNewSession: profile => directory.ssh.probe(profile)
+            onPicked: session => directory.ssh.show(session)
+        }
         Search {
             id: search
             objectName: "dock-search"
+            visible: !picker.profile
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             text: directory.pane.memory.search || ""
@@ -187,9 +212,22 @@ ColumnLayout {
                 record: entry.record
                 live: entry.live
                 selected: entry.selected
+                connected: !entry.live && picker.forProfile(entry.record).length > 0
+                onClicked: {
+                    if (entry.live) {
+                        directory.ssh.show(entry.record)
+                        picker.back()
+                    } else if (entry.expanded) {
+                        directory.ssh.cancelLogin()
+                    } else {
+                        directory.ssh.cancelLogin()
+                        picker.choose(entry.record)
+                    }
+                }
             }
             Loader {
                 active: entry.expanded
+                visible: active
                 x: Skin.space.xl
                 width: parent.width - x * 2
                 sourceComponent: SshLogin {

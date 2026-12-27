@@ -30,6 +30,8 @@ QtObject {
     property var engines: []
     property var broken: []
     property var sessions: []
+    property var openingProfile: null
+    property var sessionProfiles: new Map()
     property var waiting: []
     property var job: null
     property string selected: ""
@@ -61,6 +63,22 @@ QtObject {
     function info(item) {
         const name = engine(item.engine)?.label || item.engine
         return name + " · " + (item.via === "ssh" ? "SSH" : labels.dbDirect)
+    }
+
+    /**
+     * Серверный список сессий не содержит адреса и имени БД, а профиль
+     * можно изменить без смены id. Связываем вход только с известной целью
+     * этого окна. Сессии других окон остаются доступны по собственным строкам.
+     */
+    function belongsTo(session, profile) {
+        const source = sessionProfiles.get(session.id)
+
+        return !!source && source.id === profile.id && session.profileId === profile.id
+            && session.projectId === profile.projectId
+            && session.engine === profile.engine && session.role === profile.role
+            && session.via === profile.via && session.prod === profile.prod && session.label === profile.label
+            && source.host === profile.host && source.port === profile.port
+            && source.database === profile.database && source.user === profile.user
     }
 
     // Повторные соединения одного профиля занимают разные строки. Номер нужен
@@ -105,6 +123,8 @@ QtObject {
         selected = ""
         requestId = ""
         sessions = []
+        openingProfile = null
+        sessionProfiles = new Map()
         waiting = []
         job = null
         lost = false
@@ -134,7 +154,7 @@ QtObject {
 
     /**
      * Запись и опрос разделены, чтобы инвалидация сессии не вытеснила команду.
-     * В состоянии сохраняется лишь название действия. Пароли в него не входят.
+     * Для входа помним сохранённый профиль без пароля до получения id сессии.
      */
     function send(kind, fields = {}) {
         if (busy || !available) {
@@ -142,6 +162,9 @@ QtObject {
         }
         error = ""
         message = ""
+        if (kind === "open") {
+            openingProfile = profiles.find(row => row.id === fields.id)
+        }
         action = kind
         writer.fetch(Object.assign({}, fields, {
             module: "db",
@@ -198,6 +221,12 @@ QtObject {
     function finish(kind, page) {
         if (denied(page.error)) {
             return
+        }
+        if (kind === "open") {
+            if (!page.error && page.id && openingProfile) {
+                sessionProfiles = new Map(sessionProfiles).set(page.id, openingProfile)
+            }
+            openingProfile = null
         }
         action = ""
         error = page.error || ""
@@ -259,6 +288,11 @@ QtObject {
             // уничтожает делегаты при каждом опросе и сбрасывает прокрутку.
             const next = page.sessions || []
             if (JSON.stringify(next) !== JSON.stringify(sessions)) {
+                for (const id of sessionProfiles.keys()) {
+                    if (!next.some(row => row.id === id)) {
+                        sessionProfiles.delete(id)
+                    }
+                }
                 sessions = next
             }
             const questions = (page.waiting || []).filter(r => sessions.some(s =>

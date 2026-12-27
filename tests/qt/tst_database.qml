@@ -63,6 +63,55 @@ TestCase {
     }
 
     /**
+     * Изменение адреса без смены id не должно возвращать в прежнюю БД.
+     * Даже когда снимок пришёл раньше квитанции входа, связь сохраняется до выхода.
+     */
+    function test_profileTarget() {
+        const profile = {
+            id: "local",
+            label: "Reports",
+            projectId: "example",
+            engine: "mysql",
+            role: "read",
+            via: "direct",
+            prod: false,
+            host: "db.example.org",
+            port: 3306,
+            database: "reports",
+            user: "reader"
+        }
+        const session = {
+            id: "first",
+            profileId: profile.id,
+            label: profile.label,
+            projectId: profile.projectId,
+            engine: profile.engine,
+            role: profile.role,
+            via: profile.via,
+            prod: profile.prod
+        }
+
+        db.profiles = [profile]
+        verify(db.send("open", {id: profile.id}))
+        db.sync({sessions: [session]})
+        verify(!db.belongsTo(session, profile))
+        writerStub.received({id: session.id})
+        verify(db.belongsTo(session, profile))
+        const fields = ["id", "host", "port", "user", "database", "projectId", "engine", "via", "role",
+            "label", "prod"]
+
+        for (const key of fields) {
+            const changed = Object.assign({}, profile)
+
+            changed[key] = "other"
+            verify(!db.belongsTo(session, changed), key)
+        }
+
+        db.sync({sessions: []})
+        verify(!db.belongsTo(session, profile))
+    }
+
+    /**
      * Ответы других сессий или чатов не попадают в карточку.
      * Между этапами прежний идентификатор больше не выбирает вопрос.
      */

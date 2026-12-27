@@ -42,7 +42,7 @@ without visible scrollbars.
 - Documents open from supported conversation/file links within the source's permitted area.
   Check machine, file and working folder if unavailable; a link does not grant access to unrelated files.
 
-Built-in tool actions sit next to the panel controls in the right-hand panel header.
+In the main GrigDesk app, built-in tool actions sit next to the controls in the right panel header.
 Narrow SSH panels switch between Servers and Terminal. Database panels switch between profiles, console and queries.
 SSH and Databases show project names and icons. If projects share a name, their aliases
 appear before it. Catalog search accepts either the project name or its alias.
@@ -85,6 +85,10 @@ review them before applying.
 3. Open an object in the schema or run a command in the console. For PROD or read/write
    profiles, confirm the console command a second time. Closing the database leaves SSH
    open. Close SSH ends both the terminal and every database session using that tunnel.
+4. Select the current database card at the top to switch connections. Choose a session
+   under Open sessions, including those from other windows. For sessions started in this
+   window, you can also search by database name or host and select the profile with a green
+   dot. If several sessions match, choose a number. Select + in the profile row to sign in again.
 
 If a driver is missing, open Database drivers → Install from Git… and enter the repository URL
 and a stable version. Check the commit, changed files and warnings before applying.
@@ -111,8 +115,17 @@ In demo mode select Show sample request after granting access to try both steps 
 
 ### SSH in the separate GrigDesk Qt client
 
-The [Qt client](installation.md) lets you connect to an SSH server, return to an open
-session, insert a line from a reply and add output to a draft. New sessions have agent
+In the [Qt client](installation.md), select a server and sign in. You can switch servers
+while the key check is running. The terminal opens after sign-in. In a narrow panel,
+select **SSH servers** above the terminal to see the full list again. Switching keeps
+your sessions open. A wide panel shows the list next to the terminal.
+
+To resume without a password, select a session at the top of the list or a server
+with a green terminal icon. If several sessions match, choose a number. Select All servers
+to go back to the full list. Select + in the server row to start another session.
+Use the + button in the header to add a server.
+
+You can insert a line from a reply and add terminal output to a draft. New sessions have agent
 access off. If access was granted in the main GrigDesk app, Qt shows a warning and a Revoke
 button. Use the main app to manage files and approve agent commands.
 

@@ -47,6 +47,7 @@ QtObject {
         save: "M4 3h12l5 5v13H3V3zm3 0v7h9V3m-9 18v-7h10v7",
         split: "M3 4h18v16H3zM12 4v16",
         right: "M9 6l6 6-6 6",
+        left: "M15 6l-6 6 6 6",
         file: "M6 2h8l5 5v15H5V2zm7 0v6h6",
         opened: "M2 19V5q0-1 1-1h6l3 3h7v4M2 19h17l3-9H5z",
         history: "M3 11a9 9 0 1 1 2 7M3 5v6h6m3-4v5l3 2",

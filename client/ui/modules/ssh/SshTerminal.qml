@@ -330,7 +330,7 @@ Rectangle {
                     ink: hovered ? Skin.colors.accent : Skin.colors.soft
                     onClicked: {
                         if (consoleArea.ssh.lost) {
-                            consoleArea.ssh.browse()
+                            consoleArea.pane.servers()
                         } else if (consoleArea.offline) {
                             emulator.forceActiveFocus()
                             consoleArea.attach()

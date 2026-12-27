@@ -11,7 +11,9 @@ AbstractButton {
     required property var db
     property bool live: !!entry?.profileId
     property bool editable: false
+    property bool connected: false
     signal edit()
+    signal newSession()
     implicitHeight: Skin.sizes.row
     Accessible.name: projectLabel.text + " " + detail.text
     background: ActionSurface {
@@ -35,7 +37,7 @@ AbstractButton {
             Dot {
                 anchors.bottom: parent.bottom
                 anchors.right: parent.right
-                visible: card.live
+                visible: card.live || card.connected
                 color: Skin.colors.ok
             }
         }
@@ -84,6 +86,15 @@ AbstractButton {
                     + (card.entry.role !== "read" ? card.db.labels.dbWrite
                         : card.live ? card.db.labels.dbReading : card.db.labels.read)
             }
+        }
+        DeskButton {
+            objectName: card.connected ? "db-new-session-" + card.entry.id : ""
+            visible: card.connected
+            symbol: "plus"
+            ink: Skin.colors.accent
+            description: card.db.labels.newConnectionSession
+            flatStyle: true
+            onClicked: card.newSession()
         }
         DeskButton {
             objectName: card.editable ? "db-edit-" + card.entry.id : ""
