@@ -20,8 +20,9 @@ type readings = map[string]directory.Usage
 
 // Время старта локального CLI при ручной проверке может превышать
 // общий срок чтения страницы. Кэш при открытии не требует такого ожидания.
+// Стартовая проверка тоже будит CLI, поэтому живёт по тому же сроку.
 func UsageTimeout(query UsageQuery) time.Duration {
-	if query.Kind == "refresh" {
+	if query.Kind == "refresh" || query.Kind == "check" {
 		return time.Minute
 	}
 
@@ -30,10 +31,12 @@ func UsageTimeout(query UsageQuery) time.Duration {
 
 // Вход в панель всегда пассивный, даже при включённом опросе на сервере.
 // Пустой идентификатор не должен превращать ручную проверку в массовую.
+// Стартовая проверка `check` активная: сервер сам решает, мерить ли устаревшие
+// квоты по своей политике автообновления, и возвращает полную карту снимков.
 func Usage(ctx context.Context, port int, query UsageQuery) api.Page[readings] {
 	id := query.ProviderID
 	switch query.Kind {
-	case "list":
+	case "list", "check":
 		if id != "" {
 			return api.Page[readings]{Error: "invalid"}
 		}
@@ -52,7 +55,11 @@ func Usage(ctx context.Context, port int, query UsageQuery) api.Page[readings] {
 	var raw []byte
 	var failure string
 	if id == "" {
-		raw, failure = transport.Get(ctx, port, "/api/providers/usage?cached=1")
+		path := "/api/providers/usage?cached=1"
+		if query.Kind == "check" {
+			path = "/api/providers/usage"
+		}
+		raw, failure = transport.Get(ctx, port, path)
 	} else {
 		body, _ := json.Marshal(map[string]string{"providerId": id})
 		raw, failure = transport.Request(ctx, port, "POST", "/api/providers/usage/refresh",

@@ -9,6 +9,8 @@ import (
 	"grigdesk.local/tools/client/core/platform/api"
 )
 
+var demoResetTime = time.Now().Add(-18 * time.Minute)
+
 var demoUsage struct {
 	sync.Mutex
 	rows readings
@@ -22,8 +24,10 @@ func sampleUsage(id string) api.Page[readings] {
 
 	now := time.Now()
 	if demoUsage.rows == nil {
+		codex := sampleReading(now.Add(-time.Minute), 72, 41)
+		codex.AvailableResets = new(2)
 		demoUsage.rows = readings{
-			"Codex":  sampleReading(now.Add(-time.Minute), 72, 41),
+			"Codex":  codex,
 			"Claude": sampleReading(now.Add(-2*time.Minute), 8, 64),
 		}
 	}

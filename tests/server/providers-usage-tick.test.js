@@ -726,7 +726,9 @@ test('повтор и неверный patch не читают вендора и
   assert.equal(sink({ bars: [{ key: 'session', pct: NaN }] }), false);
   assert.equal(sink(null), false);
   assert.equal(f.reads(), 1);
-  assert.equal(f.events.filter((entry) => entry.event === 'providers-usage').length, 1);
+  // GET рассылает измеренный снимок, принятый patch — полную карту с оверлеем;
+  // повторы и неверные patch новых событий не создают.
+  assert.equal(f.events.filter((entry) => entry.event === 'providers-usage').length, 2);
   assert.equal(await fs.readFile(path.join(f.root, 'usage-seen.json'), 'utf8').catch(() => null), seenBefore);
 });
 

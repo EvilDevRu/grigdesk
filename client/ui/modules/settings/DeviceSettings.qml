@@ -55,7 +55,8 @@ ColumnLayout {
     }
     SettingsHint {
         visible: view.chat && view.tab === 0 && (!view.catalog.models.length || !!view.catalog.error)
-        text: view.labels[view.catalog.error] || view.labels.noModel
+        text: view.catalog.fetching ? view.labels.loading
+            : view.labels[view.catalog.error] || view.labels.noModel
         ink: Skin.colors.pending
     }
     RowLayout {
@@ -68,7 +69,7 @@ ColumnLayout {
             description: view.labels.reload
             text: view.width < Skin.limits.usageStack ? "" : description
             enabled: !view.catalog.fetching
-            onClicked: view.catalog.refresh()
+            onClicked: view.catalog.refreshModels()
         }
         Item { Layout.fillWidth: true }
         DeskButton {

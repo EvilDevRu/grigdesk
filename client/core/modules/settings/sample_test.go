@@ -39,6 +39,25 @@ func TestSampleRead(t *testing.T) {
 	}), "settingsDemoOnly")
 }
 
+// Одному исполнителю соответствует одна кнопка на всех вкладках.
+// После объединения в карточке должны остаться все модели этого исполнителя.
+func TestSampleProviders(t *testing.T) {
+	counts := make(map[string]int)
+	for _, model := range catalog.Sample().Models {
+		counts[model.Provider]++
+	}
+
+	for _, card := range exampleProviders().Items.([]provider) {
+		if counts[card.ID] == 0 || counts[card.ID] != len(card.Models) {
+			t.Fatal("Повтор карточки или потеря модели", card.ID)
+		}
+		delete(counts, card.ID)
+	}
+	if len(counts) != 0 {
+		t.Fatal(counts)
+	}
+}
+
 // Сохранённые в памяти значения видны при новом чтении. Снимок прежнего
 // окна сохраняет свои значения, реальное подключение получает данные сервера.
 func TestSampleWrite(t *testing.T) {

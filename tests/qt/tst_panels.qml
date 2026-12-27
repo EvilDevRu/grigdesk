@@ -65,6 +65,7 @@ Item {
     State.Catalog {
         id: directory
         reader: channel
+        workspaceReader: Channel {}
     }
     State.WorkspaceContext {
         id: contextInfo

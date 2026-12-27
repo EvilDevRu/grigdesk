@@ -33,6 +33,7 @@ QtObject {
     readonly property color ok: light ? "#087761" : "#72d3c3"
     readonly property color warn: light ? "#b73446" : "#ff928a"
     readonly property color pending: accents[3]
+    readonly property color update: light ? "#985900" : "#ffd257"
     readonly property color telegram: "#229ed9"
     readonly property color closeHover: "#c42b3a"
     readonly property color closeInk: "#ffffff"

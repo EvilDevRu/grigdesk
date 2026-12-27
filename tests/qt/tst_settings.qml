@@ -407,6 +407,36 @@ TestCase {
         compare(form.edits.length, 1)
     }
 
+    // При повторе проверки версий не подменяем её обнаружением моделей.
+    // Оповещение каталога приходит один раз, черновик остаётся на месте.
+    function test_versionCheck() {
+        form.syncProviders()
+        compare(reads.calls.length, 0)
+        read("prefs", {showAllModels: false})
+        form.put(book.field("showAllModels", "prefs"), true)
+        read("providers", {})
+        form.load("providers", "", true, "check")
+        form.load("providers", "", true, "check")
+        form.syncProviders()
+        compare(reads.calls.length, 3)
+        compare(reads.calls[2].action, "check")
+        reads.received({error: "offline"})
+        compare(form.problem("providers"), "offline")
+        compare(updated.count, 0)
+        form.retry("providers")
+        compare(reads.calls[3].action, "check")
+        reads.received({items: []})
+        compare(updated.count, 1)
+        compare(form.problem("providers"), "")
+        form.syncProviders()
+        compare(reads.calls[4].action, "sync")
+        reads.received({items: []})
+        compare(updated.count, 1)
+        verify(form.value("prefs", "showAllModels"))
+        verify(form.dirty)
+        compare(writes.calls.length, 0)
+    }
+
     // Отказ при записи не отменяет догрузку смежных разделов. После обрыва
     // прежде всего сверяется ресурс записи, не повторяя принудительный опрос.
     function test_pendingReads() {

@@ -3,12 +3,20 @@ import QtQuick
 QtObject {
     id: catalog
     required property var reader
+    required property var workspaceReader
+    property var watcher: null
     property var models: []
+    property var upgradeTargets: new Map()
     property bool showAllModels: false
-    property var projects: []
-    property var tasks: []
     property string error: ""
     property bool fetching: false
+
+    property var projects: []
+    property var tasks: []
+    property string workspaceError: ""
+    property bool workspaceFetching: false
+
+    signal providersInvalidated()
 
     // Собираем по одной иконке из уже отобранных для чата моделей.
     // Порядок задаёт каталог, появление или пропажа замеров его не меняет.
@@ -16,10 +24,15 @@ QtObject {
         const result = new Map()
         for (const model of models) {
             if (model.provider && !result.has(model.provider)) {
+                const update = upgradeTargets.get(model.provider)
                 result.set(model.provider, {
                     id: model.provider,
                     name: model.providerName || model.provider,
-                    color: model.providerColor || ""
+                    color: model.providerColor || "",
+                    version: update?.version || "",
+                    latest: update?.latest || "",
+                    installation: update?.installation,
+                    updateAvailable: !!model.providerUpdate
                 })
             }
         }
@@ -51,6 +64,33 @@ QtObject {
         return matches.length === 1 ? matches[0] : null
     }
 
+    // Первое совпадение соответствует порядку задач в списке выбора.
+    // При обновлении каталога все видимые подписи пересчитываются вместе.
+    readonly property var taskTitles: {
+        const titles = new Map()
+        for (const task of tasks) {
+            const id = String(task.id ?? "")
+            if (id && !titles.has(id)) {
+                titles.set(id, String(task.title || "").trim())
+            }
+        }
+        return titles
+    }
+
+    /**
+     * Заголовок задачи не копируется в поле переименования разговора.
+     * Пока каталог загружается, используем номер из самой карточки.
+     */
+    function chatLabel(chat, fallback) {
+        const id = String(chat?.taskId ?? "")
+        const title = String(chat?.title || "").trim()
+        if (!id || (title && title !== "#" + id)) {
+            return title || fallback
+        }
+        const task = taskTitles.get(id)
+        return "#" + id + (task ? " " + task : "")
+    }
+
     function project(id) {
         return projects.find(p => p.id === id)
     }
@@ -75,26 +115,99 @@ QtObject {
     function refresh(reset = false) {
         if (reset) {
             showAllModels = false
+            upgradeTargets = new Map()
             models = []
             projects = []
             tasks = []
             error = ""
+            workspaceError = ""
         }
+
+        retry.stop()
+
+        if (watcher) {
+            fetching = true
+            fallback.restart()
+            subscribe()
+        } else {
+            refreshModels()
+        }
+
+        refreshWorkspace()
+    }
+
+    function subscribe() {
+        watcher?.fetch({module: "catalog", kind: "watch"})
+    }
+
+    // Первый снимок читаем сразу после входа в поток. Медленное подключение
+    // к SSE не должно задерживать выбор модели больше секунды.
+    property Timer fallback: Timer {
+        interval: 1000
+        onTriggered: catalog.refreshModels()
+    }
+
+    property Timer retry: Timer {
+        interval: 5000
+        onTriggered: catalog.subscribe()
+    }
+
+    property Connections updates: Connections {
+        target: catalog.watcher
+
+        // Если первый вход не удался, сразу даём чату список моделей.
+        // При последующих разрывах сохраняем каталог до восстановления потока.
+        function onReceived(page) {
+            if (page.error || page.end) {
+                if (catalog.fallback.running) {
+                    catalog.refreshModels()
+                }
+
+                catalog.retry.restart()
+            } else if (page.sync) {
+                catalog.refreshModels()
+                catalog.providersInvalidated()
+            }
+        }
+    }
+
+    function refreshModels() {
+        fallback.stop()
         fetching = true
         reader.fetch({module: "catalog", kind: "list"})
+    }
+
+    function refreshWorkspace() {
+        workspaceFetching = true
+        workspaceReader.fetch({module: "catalog", kind: "workspace"})
     }
 
     property Connections result: Connections {
         target: catalog.reader
         function onReceived(page) {
-            catalog.fetching = false
             catalog.error = page.error || ""
+
+            if (!page.error) {
+                catalog.showAllModels = !!page.rows.showAllModels
+
+                const changes = page.rows.updates || []
+
+                catalog.upgradeTargets = new Map(changes.map(item => [item.id, item]))
+                catalog.models = Array.from(page.rows.models || [])
+            }
+            catalog.fetching = false
+        }
+    }
+
+    property Connections workspaceResult: Connections {
+        target: catalog.workspaceReader
+        function onReceived(page) {
+            catalog.workspaceError = page.error || ""
             if (!page.error) {
                 catalog.projects = Array.from(page.rows.projects || [])
-                catalog.showAllModels = !!page.rows.showAllModels
-                catalog.models = Array.from(page.rows.models || [])
                 catalog.tasks = Array.from(page.rows.tasks || [])
             }
+            catalog.workspaceFetching = false
         }
     }
 }

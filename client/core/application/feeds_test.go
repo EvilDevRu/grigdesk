@@ -15,6 +15,12 @@ func TestFeedRouting(t *testing.T) {
 		{0, `{"module":"chats","kind":"logs"}`},
 		{0, `{"module":"docker","kind":"logs","id":"../a"}`},
 		{0, `{"module":"other","kind":"watch"}`},
+		{0, `{"module":"catalog","kind":"watch"}`},
+		{1, `{"module":"catalog","kind":"list"}`},
+		{0, `{"module":"usage","kind":"watch"}`},
+		{-1, `{"module":"usage","kind":"watch"}`},
+		{70000, `{"module":"usage","kind":"watch"}`},
+		{0, `{"module":"usage","kind":"list"}`},
 	} {
 		if feed := Subscribe(entry.port, []byte(entry.query)); feed != nil {
 			feed.Stop()

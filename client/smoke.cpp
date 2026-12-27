@@ -2,6 +2,7 @@
 #include "terminal/terminalScreen.h"
 #include "terminal/terminalView.h"
 #include "settingsFixture.h"
+#include "agentInstallFixture.h"
 
 #include <QBuffer>
 #include <QClipboard>
@@ -3222,6 +3223,208 @@ private slots:
     }
 
     /**
+     * Строка лимитов запрашивает план только своего исполнителя, даже если
+     * устарели две программы. Отмена не запускает команду, замер квот независим.
+     */
+    void agentUpdates() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        AgentInstallFixture fixture;
+        fixture.server.install();
+        fixture.server.listen();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 920);
+        QTRY_VERIFY(item("providerUpdate-codex") && item("providerUpdate-codex")->isVisible());
+        QVERIFY(!item("providerUpgrade"));
+        snapshot("agent-update-bar", "mainBar");
+
+        click("providerLimits");
+        QTRY_VERIFY(item("usageUpgrade-codex") && item("usageUpgrade-codex")->isVisible());
+        QTRY_VERIFY(!item("usage-codex")->property("missing").toBool());
+        QVERIFY(!item("usageUpgrade-kimi"));
+        QVERIFY(!item("usageUpgrade-glm")->isVisible());
+        QVERIFY(!item("usageUpdate-codex")->isVisible());
+        const auto title = itemBounds("usageName-codex");
+        const auto arrow = itemBounds("usageUpgrade-codex");
+        QCOMPARE(arrow.left(), title.right());
+        QVERIFY(qAbs(arrow.center().y() - title.center().y()) <= 0.5);
+        QVERIFY(!arrow.intersects(itemBounds("usageRefresh-codex")));
+        snapshot("agent-update-limits", "usagePanel");
+        click("usageUpgrade-codex");
+        QTRY_VERIFY(item("agentInstallConfirm") && item("agentInstallConfirm")->isVisible());
+        QCOMPARE(fixture.prepared, 1);
+        QCOMPARE(fixture.started, 0);
+        QVERIFY(itemBounds("preferences").isEmpty());
+        QVERIFY(item("agentInstallCommand")->property("text").toString().contains("1.12.0"));
+        snapshot("agent-update-confirm", "agentInstallDialog");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        // Событие меняет доступность прямо в открытом списке. Подготовка
+        // второй строки не должна предлагать выбор или подставлять первую.
+        click("providerLimits");
+        QTRY_VERIFY(item("usageUpgrade-deepseek") && !item("usageUpgrade-deepseek")->isVisible());
+        const auto bounds = itemBounds("usagePanel");
+        QTRY_VERIFY(fixture.server.events);
+        fixture.moreUpdates = true;
+        fixture.server.events->write("event: providers-update\ndata: {}\n\n");
+        QTRY_VERIFY(item("usageUpgrade-deepseek") && item("usageUpgrade-deepseek")->isVisible());
+        QCOMPARE(itemBounds("usagePanel"), bounds);
+        QCOMPARE(itemBounds("usageUpgrade-codex"), arrow);
+        QVERIFY(!item("usageUpgrade-kimi"));
+        QVERIFY(!item("providerUpgrade"));
+        QCOMPARE(fixture.prepared, 1);
+        snapshot("agent-update-multiple", "usagePanel");
+        click("usageUpgrade-deepseek");
+        QTRY_VERIFY(item("agentInstallConfirm") && item("agentInstallConfirm")->isVisible());
+        QCOMPARE(fixture.prepared, 2);
+        QCOMPARE(item("agentInstallCommand")->property("text").toString(), "example update deepseek");
+        QVERIFY(item("agentInstallTitle")->property("text").toString().contains("DeepSeek"));
+        snapshot("agent-update-second", "agentInstallDialog");
+        click("agentInstallDismiss");
+
+        window->resize(320, 740);
+        QTRY_COMPARE(item("mainBar")->width(), 320);
+        click("providerLimits");
+        QTRY_VERIFY(item("usageUpgrade-codex") && item("usageUpgrade-codex")->isVisible());
+        QVERIFY(item("usageUpgrade-deepseek")->isVisible());
+        QVERIFY(!itemBounds("usageUpgrade-codex").intersects(itemBounds("usageRefresh-codex")));
+        snapshot("agent-update-narrow", "usagePanel");
+        click("usageUpgrade-codex");
+        QTRY_COMPARE(fixture.prepared, 3);
+        QTRY_VERIFY(item("agentInstallConfirm")->isVisible());
+        QVERIFY(item("agentInstallTitle")->property("text").toString().contains("GPT (Codex)"));
+        click("agentInstallDismiss");
+        QCOMPARE(fixture.started, 0);
+        QCOMPARE(fixture.quota, 0);
+        window->resize(1360, 920);
+        QTRY_COMPARE(item("mainBar")->width(), 1360);
+        fixture.moreUpdates = false;
+        fixture.server.events->write("event: providers-update\ndata: {}\n\n");
+        QTRY_VERIFY(item("providerUpdate-deepseek") && !item("providerUpdate-deepseek")->isVisible());
+
+        // Немедленное действие не должно затрагивать черновик оформления.
+        // Проверяем также подготовку старого протокола с предупреждением.
+        click("settings");
+        click("theme-1");
+        click("section-agents");
+        QTRY_VERIFY(item("settingsAgentAction-claude") && item("settingsAgentAction-claude")->isEnabled());
+        snapshot("agent-overview-light", "settingsSurface");
+        click("settingsAgentAction-claude");
+        QTRY_VERIFY(item("agentInstallConfirm")->isVisible());
+        QCOMPARE(item("agentInstallCommand")->property("text").toString(), "example install claude");
+        snapshot("agent-install-legacy", "agentInstallDialog");
+        click("agentInstallDismiss");
+        QTRY_VERIFY(item("cancelSettings")->isVisible());
+        click("cancelSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        click("settings");
+        click("section-agents");
+        QTRY_VERIFY(item("settingsAgent-tripo") && item("settingsAgent-tripo")->isVisible());
+        QVERIFY(!item("settingsAgentChoice"));
+        QVERIFY(item("settingsAgentAction-claude")->isVisible());
+        QVERIFY(!item("settingsAgentAction-glm")->isVisible());
+        QVERIFY(!item("settingsAgentAction-kimi")->isVisible());
+        fixture.moreUpdates = true;
+        fixture.server.events->write("event: providers-update\ndata: {}\n\n");
+        QTRY_VERIFY(item("settingsAgentAction-kimi")->isVisible());
+        fixture.moreUpdates = false;
+        fixture.server.events->write("event: providers-update\ndata: {}\n\n");
+        QTRY_VERIFY(!item("settingsAgentAction-kimi")->isVisible());
+        QCOMPARE(fixture.checks, 0);
+        QCOMPARE(fixture.discoveries, 0);
+        click("settingsAgentName-glm");
+        QTRY_VERIFY(item("settingsAgent-glm")->property("selected").toBool());
+        click("settingsAgentVersion-codex");
+        QTRY_VERIFY(item("agentOperation-update") && item("agentOperation-update")->isEnabled());
+        QVERIFY(item("agentOperation-uninstall")->isVisible());
+        QVERIFY(item("settingsAgent-codex")->property("selected").toBool());
+        snapshot("agent-installation", "settingsSurface");
+        settingsTab(0);
+        click("settingsAgentCheck");
+        QTRY_COMPARE(fixture.checks, 1);
+        QTRY_VERIFY(item("settingsAgentCheck")->isEnabled());
+        QCOMPARE(fixture.prepared, 3);
+        QCOMPARE(fixture.discoveries, 0);
+        click("settingsAgentRefresh");
+        QTRY_COMPARE(fixture.discoveries, 1);
+        QTRY_VERIFY(item("settingsAgentRefresh")->isEnabled());
+        click("settingsAgentModels-codex");
+        QTRY_VERIFY(item("pref-showAllModels") && item("pref-showAllModels")->isEnabled());
+        QVERIFY(item("settingsAgent-codex")->property("selected").toBool());
+        click("settingsAgent-qwen");
+        QTRY_VERIFY(item("settingsAgent-qwen")->property("selected").toBool());
+        snapshot("agent-picker", "settingsSurface");
+        click("settingsAgent-codex");
+        settingsTab(0);
+        QTRY_VERIFY(item("settingsAgentAction-codex") && item("settingsAgentAction-codex")->isEnabled());
+        snapshot("agent-overview", "settingsSurface");
+
+        for (const int width : {920, 390, 320}) {
+            window->resize(width, 820);
+            QTRY_COMPARE(window->width(), width);
+            QTest::qWait(70);
+            const auto update = itemBounds("settingsAgentAction-codex");
+            QVERIFY(!item("settingsTabs")->isVisible());
+            QVERIFY(itemBounds("settingsScroll").contains(update));
+            QVERIFY(!update.intersects(itemBounds("settingsAgentName-codex")));
+            QVERIFY(!update.intersects(itemBounds("settingsAgentAccess-codex")));
+            QVERIFY(!update.intersects(itemBounds("settingsAgentModels-codex")));
+            snapshot(QString("agent-overview-%1").arg(width), "settingsSurface");
+        }
+        settingsTab(2);
+        QTRY_VERIFY(item("settingsAgentPicker") && item("settingsAgentPicker")->isVisible());
+        snapshot("agent-picker-320", "settingsSurface");
+        settingsTab(0);
+        click("settingsAgentAction-codex");
+        QTRY_VERIFY(item("agentInstallConfirm")->isVisible());
+        QCOMPARE(fixture.prepared, 4);
+        QCOMPARE(fixture.started, 0);
+        snapshot("agent-confirm-phone", "agentInstallDialog");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(itemBounds("agentInstallDialog").isEmpty());
+        QVERIFY(!itemBounds("preferences").isEmpty());
+
+        window->resize(1360, 920);
+        QTRY_COMPARE(window->width(), 1360);
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        click("providerLimits");
+        click("usageUpgrade-codex");
+        QTRY_VERIFY(item("agentInstallConfirm")->isVisible());
+        click("agentInstallConfirm");
+        QTRY_COMPARE(fixture.started, 1);
+        QVERIFY(!item("agentInstallConfirm")->isVisible());
+        QTRY_VERIFY(item("agentInstallStage")->isVisible());
+        QVERIFY(itemBounds("operation-loader").isEmpty());
+        snapshot("agent-update-running", "agentInstallDialog");
+        click("agentInstallDismiss");
+        QTRY_VERIFY(item("operation-loader") && item("operation-loader")->isVisible());
+        QVERIFY(!item("operation-download"));
+        snapshot("agent-update-minimized", "mainBar");
+        click("operation-loader");
+        QTRY_VERIFY(item("agentInstallResult") && item("agentInstallResult")->isVisible());
+        QCOMPARE(item("agentInstallResult")->property("text").toString(), "1.12.0");
+        snapshot("agent-update-result", "agentInstallDialog");
+        click("agentInstallDismiss");
+        QTRY_VERIFY(!item("providerUpdate-codex")->isVisible());
+        click("providerLimits");
+        QTRY_VERIFY(item("usageUpgrade-codex") && !item("usageUpgrade-codex")->isVisible());
+        QVERIFY(!item("usageUpdate-codex")->isVisible());
+        QCOMPARE(fixture.started, 1);
+        QCOMPARE(fixture.quota, 0);
+    }
+
+    /**
      * На всех страницах проверяются в том числе пустые ответы автономного
      * режима, недоступные действия и совместимость со второй локалью.
      */
@@ -3637,6 +3840,40 @@ private slots:
         QTRY_COMPARE(item("modelSearch")->property("text").toString(), "");
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
+    }
+
+    /**
+     * Пока каталог исполнителей грузится, новый чат ждёт его без формы.
+     * Готовый каталог задаёт модель, и отложенный чат открывается сам.
+     */
+    void modelStartup() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+        const auto before = window->property("chatId");
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto initial = catalog->property("models");
+        QVERIFY(catalog->setProperty("models", QVariantList{}));
+        QVERIFY(catalog->setProperty("fetching", true));
+
+        click("newChat");
+        QVERIFY(!item("chatTitle"));
+        QTest::qWait(200);
+        QCOMPARE(window->property("chatId"), before);
+        QVERIFY(window->property("failure").toString().isEmpty());
+        snapshot("models-loading");
+
+        QVERIFY(catalog->setProperty("models", initial));
+        QVERIFY(catalog->setProperty("fetching", false));
+        QTRY_VERIFY(window->property("chatId") != before);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(window->property("selected").toMap().value("model").toString().contains("GPT-5.3"));
+        snapshot("models-loaded");
     }
 
     /**

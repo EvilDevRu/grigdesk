@@ -11,7 +11,10 @@ ColumnLayout {
     readonly property var tabs: pane.current[3]
     readonly property int tabCount: tabs.length
     readonly property bool compact: pane.shortForm || pane.phone
-    readonly property bool picker: tabsLine.implicitWidth > width - pane.inset * 2 || pane.shortForm
+    readonly property bool agents: pane.section === "agents"
+    readonly property bool picker: tabsLine.implicitWidth > width - pane.inset * 2
+        || (pane.shortForm && !agents)
+    readonly property bool quickTabs: agents && picker && pane.editing
     objectName: "settingsHeader"
     spacing: 0
 
@@ -39,7 +42,8 @@ ColumnLayout {
         Caption {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            text: bar.pane.title
+            text: bar.quickTabs ? bar.pane.title + " · " + bar.pane.book.tabTitle("agents", bar.pane.tab)
+                : bar.pane.title
             font.pixelSize: bar.compact ? Skin.text.panelTitle : Skin.text.resourceValue
             fontSizeMode: Text.HorizontalFit
             minimumPixelSize: Skin.text.label
@@ -89,8 +93,34 @@ ColumnLayout {
         font.pixelSize: Skin.text.caption
         color: Skin.colors.muted
     }
+    // У исполнителей сохраняем прямой переход на каждую вкладку.
+    // В тесном окне её название переезжает в заголовок раздела.
+    RowLayout {
+        visible: bar.quickTabs
+        Layout.fillWidth: true
+        Layout.leftMargin: bar.pane.inset
+        Layout.rightMargin: bar.pane.inset
+        spacing: 0
+        Repeater {
+            model: bar.quickTabs ? bar.tabs : []
+            DeskButton {
+                required property int index
+                objectName: "agentTab-" + index
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: bar.pane.tabsHeight
+                symbol: ["grid", "key", "layers", "gauge", "download", "options", "integrate"][index]
+                description: bar.pane.book.tabTitle("agents", index)
+                selected: bar.pane.tab === index
+                Accessible.selected: selected
+                tabStyle: true
+                flatStyle: true
+                onClicked: bar.pane.go("agents", index)
+            }
+        }
+    }
     Choice {
-        visible: bar.pane.editing && bar.picker
+        visible: bar.pane.editing && bar.picker && !bar.agents
         objectName: "settingsTabs"
         Layout.fillWidth: true
         Layout.leftMargin: bar.pane.inset

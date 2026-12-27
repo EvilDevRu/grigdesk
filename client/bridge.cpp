@@ -397,7 +397,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     // все очереди из этой таблицы, включая добавленные позднее разделы.
     QVariantMap readers;
     for (const auto *name : {"list", "history", "chatStatus", "chatReceipt", "chatPreview", "chatMedia",
-                             "registry", "usage", "writer", "monitor",
+                             "registry", "workspace", "usage", "usageCheck", "resetForecast",
+                             "writer", "monitor",
                              "dictation", "navigation", "resources", "section", "dock", "browser",
                              "sandboxOverview", "sandboxPipeline", "sandboxWatch", "sandboxWrite",
                              "sandboxRepos",
@@ -415,7 +416,8 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "videoFrame", "videoClip", "videoTarget", "videoWrite",
                              "filmList", "filmVoices", "filmEdit", "filmWatch",
                              "filmFrame", "filmFile",
-                             "settingsRead", "settingsWrite", "settingsAction", "devicePairing", "relay",
+                             "settingsRead", "settingsWrite", "settingsAction", "providerInstall",
+                             "devicePairing", "relay",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit",
                              "editorDiff", "editorTrees", "worktreeRefs", "worktreeAdd", "chatTrees",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
@@ -423,7 +425,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "editorMarks", "editorTurn"}) {
         readers.insert(name, QVariant::fromValue(new PageReader(port, &engine)));
     }
-    for (const auto *name : {"dockerLogs", "dockerStats", "chatWatch"}) {
+    for (const auto *name : {"dockerLogs", "dockerStats", "chatWatch", "usageWatch", "catalogWatch"}) {
         readers.insert(name, QVariant::fromValue(new FeedReader(port, &engine)));
     }
     installChatImages(engine, readers.value("history").value<PageReader *>());

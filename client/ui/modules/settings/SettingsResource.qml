@@ -50,6 +50,6 @@ RowLayout {
         symbol: "refresh"
         description: state.labels.prefRetry
         flatStyle: true
-        onClicked: state.refresh()
+        onClicked: state.session.retry(state.resource, state.entity)
     }
 }

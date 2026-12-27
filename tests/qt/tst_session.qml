@@ -64,6 +64,7 @@ TestCase {
     State.Catalog {
         id: directory
         reader: registry
+        workspaceReader: Reader {}
     }
 
     Chats.ChatSession {

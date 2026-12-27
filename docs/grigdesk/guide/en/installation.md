@@ -230,6 +230,8 @@ Each chat on each computer keeps its own draft until you close the window.
 Select the group of provider icons next to the connection in the top bar to see
 [provider limits](usage-forecast.md#limits-in-grigdesk-qt). The “+N” count shows how many
 icons did not fit. The panel includes all providers available for chat. Demo mode uses sample values.
+If a download arrow appears next to an agent's name in the panel, select it to
+[update an agent](settings.md#update-an-agent-in-grigdesk-qt) without opening Settings.
 
 Use the left menu to switch sections. In [Projects](projects.md#projects-in-grigdesk-qt),
 select a row to open the project or its chat icon to see conversations for that project.

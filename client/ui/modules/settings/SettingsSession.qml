@@ -70,7 +70,21 @@ QtObject {
     }
 
     function problem(resource, id = "") {
-        return failures[source(resource, id)] || ""
+        return failures[source(resource, id)]?.error || ""
+    }
+
+    function retry(resource, id = "") {
+        const action = failures[source(resource, id)]?.action || ""
+
+        load(resource, id, true, action)
+    }
+
+    // События каталога обновляют только ранее открытый список.
+    // Сверку версий и принудительное обнаружение моделей запускает человек.
+    function syncProviders() {
+        if (ready("providers")) {
+            load("providers", "", true, "sync")
+        }
     }
 
     function loading(resource, id = "") {
@@ -82,7 +96,7 @@ QtObject {
      * PageReader схлопывает промежуточные вызовы. Последовательно читаем
      * независимые ресурсы, повторный вход переиспользует готовую страницу.
      */
-    function load(resource, id = "", refresh = false) {
+    function load(resource, id = "", refresh = false, action = "") {
         if (!opened || saving || !resource || resource === "device" || loading(resource, id)) {
             return
         }
@@ -92,7 +106,13 @@ QtObject {
         }
 
         failures = Object.assign({}, failures, {[name]: ""})
-        waiting = waiting.concat([{name, resource, id, refresh}])
+        waiting = waiting.concat([{
+            name,
+            resource,
+            id,
+            refresh,
+            action
+        }])
         readNext()
     }
 
@@ -109,7 +129,7 @@ QtObject {
             kind: "read",
             resource: reading.resource,
             id: reading.id,
-            action: reading.refresh ? "refresh" : ""
+            action: reading.action || (reading.refresh ? "refresh" : "")
         })
     }
 
@@ -259,14 +279,23 @@ QtObject {
         }
         const job = reading
         reading = null
+
         if (reply.error) {
-            failures = Object.assign({}, failures, {[job.name]: reply.error})
+            const failure = {
+                error: reply.error,
+                action: job.action
+            }
+
+            failures = Object.assign({}, failures, {[job.name]: failure})
         } else {
             pages = Object.assign({}, pages, {[job.name]: reply})
             const values = reply.values || {}
             reconcile(job.name, values)
+
             if (job.check) {
                 verifyWrite(job, values)
+            } else if (job.resource === "providers" && job.action === "check") {
+                updated(job.resource)
             }
         }
         readNext()

@@ -1177,6 +1177,9 @@ async function providersModule(
   fastify.get<{ Querystring: { cached?: string } }>('/api/providers/usage', async (request) => {
     if (request.query.cached !== '1') {
       await readUsage(usageTickMs);
+      // Окно, запросившее чтение, получит ответ само; остальные окна, включая
+      // открытую панель Qt, забирают новый снимок общим SSE-потоком.
+      publishUsage();
     }
 
     return usageSnapshot();

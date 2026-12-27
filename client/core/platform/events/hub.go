@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"context"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -21,7 +22,7 @@ type Event struct {
 type connection struct {
 	cancel    context.CancelFunc
 	ready     chan struct{}
-	listeners map[chan Event]string
+	listeners map[chan Event][]string
 }
 
 type Hub struct {
@@ -41,7 +42,10 @@ func (h *Hub) Subscribe(ctx context.Context, port int, prefix string) <-chan Eve
 
 // SubscribeReady позволяет читать начальный снимок только после входа в поток.
 // Поздний подписчик получает уже закрытый ready, при ошибке закрывается только очередь.
-func (h *Hub) SubscribeReady(ctx context.Context, port int, prefix string) (<-chan Event, <-chan struct{}) {
+// Несколько префиксов у одной очереди сохраняют порядок событий между темами.
+func (h *Hub) SubscribeReady(ctx context.Context, port int, prefix string, extra ...string) (
+	<-chan Event, <-chan struct{},
+) {
 	out := make(chan Event, 64)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -51,12 +55,12 @@ func (h *Hub) SubscribeReady(ctx context.Context, port int, prefix string) (<-ch
 		c = &connection{
 			cancel:    cancel,
 			ready:     make(chan struct{}),
-			listeners: make(map[chan Event]string),
+			listeners: make(map[chan Event][]string),
 		}
 		h.ports[port] = c
 		go h.listen(stream, port, c)
 	}
-	c.listeners[out] = prefix
+	c.listeners[out] = append([]string{prefix}, extra...)
 	context.AfterFunc(ctx, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -83,8 +87,10 @@ func (h *Hub) stopIfEmpty(port int, c *connection) {
 func (h *Hub) publish(port int, c *connection, event Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	for out, prefix := range c.listeners {
-		if !strings.HasPrefix(event.Name, prefix) {
+	for out, prefixes := range c.listeners {
+		if !slices.ContainsFunc(prefixes, func(prefix string) bool {
+			return strings.HasPrefix(event.Name, prefix)
+		}) {
 			continue
 		}
 		select {

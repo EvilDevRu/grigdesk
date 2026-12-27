@@ -7,6 +7,10 @@ QtObject {
     readonly property int settingsTab: 46
     readonly property int settingsFooter: touch ? 68 : 64
     readonly property int settingsLine: touch ? 70 : 62 + step * 6
+    readonly property int agentVersion: 130
+    readonly property int agentModels: 112
+    readonly property int agentAccess: 86
+    readonly property int agentAction: 125
     readonly property int themeTile: 122
     readonly property int themeSmall: 102
     readonly property int settingsChoice: 255

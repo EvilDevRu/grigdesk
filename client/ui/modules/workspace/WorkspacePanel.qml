@@ -59,7 +59,7 @@ PanelList {
         if (card) {
             nav.refresh(false)
         } else if (page === "routes" && !routeProject) {
-            catalog.refresh()
+            catalog.refreshWorkspace()
         }
     }
 

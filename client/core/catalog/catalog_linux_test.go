@@ -11,17 +11,112 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"grigdesk.local/tools/client/core/internal/testserver"
 )
+
+// Быстрый ответ при холодном старте ещё не содержит моделей. Проверяем
+// первое чтение без повторного запроса и без принудительного сброса кэша.
+func TestLoadColdModels(t *testing.T) {
+	var calls atomic.Int32
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		calls.Add(1)
+		switch path {
+		case "/api/providers":
+			io.WriteString(w, `{"providers":[]}`)
+		case "/api/providers?wait=1":
+			io.WriteString(w, `{"showAllModels":true,"providers":[
+				{"id":"atlas","available":true,"updateAvailable":true,"models":[{"id":"one","extra":true}]},
+				{"id":"offline","available":false,"models":[{"id":"two"}]}
+			]}`)
+		default:
+			t.Error("Лишний запрос при загрузке моделей", path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+
+	page := Load(t.Context(), port, Query{Kind: "list"})
+	models := page.Rows.Models
+	if page.Error != "" || !page.Rows.ShowAllModels || len(models) != 1 ||
+		models[0].Provider != "atlas" || models[0].ID != "one" || !models[0].ProviderUpdate || calls.Load() != 1 {
+		t.Fatalf("Каталог при запуске: %+v, запросов: %d", page, calls.Load())
+	}
+}
+
+// Шапке нужна одна цель на исполнителя, а не на модель. Чужие поля установки
+// не должны попасть в ответ, даже если сервер прислал сведения об окружении.
+func TestUpdateTargets(t *testing.T) {
+	const cards = `{"providers":[
+		{"id":"one","version":"1.0","latest":"1.1","available":true,"updateAvailable":true,
+		 "models":[{"id":"a"},{"id":"b"}],"installation":{"canUpdate":true,"lifecycleProtocol":2,
+		 "updateCommand":"HIDDEN","inventory":{"selectedId":"chosen","path":"HIDDEN"}}},
+		{"id":"unknown","available":true,"updateAvailable":true,"models":[{"id":"a"}]},
+		{"id":"disabled","available":true,"updateAvailable":true,"models":[{"id":"a"}],
+		 "installation":{"canUpdate":false}},
+		{"id":"current","available":true,"installation":{"canUpdate":true},"models":[{"id":"a"}]},
+		{"id":"no-chat","name":"Beta","color":"#abcd01","installation":{"canUpdate":true},"updateAvailable":true,
+		 "models":[{"id":"a","nonChat":true}]}
+	]}`
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		if path != "/api/providers?wait=1" {
+			t.Error(path)
+		}
+		io.WriteString(w, cards)
+	})
+	page := Load(t.Context(), port, Query{Kind: "list"})
+	encoded, err := json.Marshal(page)
+	if err != nil || bytes.Contains(encoded, []byte("HIDDEN")) || len(page.Rows.Updates) != 2 {
+		t.Fatal("Недопустимый набор данных для быстрого обновления")
+	}
+
+	target := page.Rows.Updates[0]
+	if target.ID != "one" || target.Version != "1.0" || target.Latest != "1.1" ||
+		target.Installation.Protocol != 2 || target.Installation.Inventory.Selected != "chosen" {
+		t.Fatal(target)
+	}
+	second := page.Rows.Updates[1]
+	if second.ID != "no-chat" || second.Name != "Beta" || second.Color != "#abcd01" {
+		t.Fatal(second)
+	}
+	for _, model := range page.Rows.Models {
+		if model.Provider == second.ID {
+			t.Fatal("Обновление не должно добавлять модель чата")
+		}
+	}
+}
+
+// Настоящий пустой каталог очищает список. При сетевой ошибке или ответе
+// без поля providers окно должно получить ошибку и сохранить прошлые модели.
+func TestLoadEmptyModels(t *testing.T) {
+	for _, reply := range []struct {
+		status int
+		body   string
+		want   string
+	}{
+		{http.StatusOK, `{"providers":[]}`, ""},
+		{http.StatusOK, `{}`, "invalid"},
+		{http.StatusServiceUnavailable, `{}`, "offline"},
+	} {
+		port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+			w.WriteHeader(reply.status)
+			io.WriteString(w, reply.body)
+		})
+
+		page := Load(t.Context(), port, Query{Kind: "list"})
+		if page.Error != reply.want || len(page.Rows.Models) != 0 {
+			t.Errorf("Ответ %d %s, получили %+v", reply.status, reply.body, page)
+		}
+	}
+}
 
 // Цвет в строке чата принадлежит исполнителю. Одинаковая модель может
 // встречаться у разных исполнителей, в том числе без заданного цвета.
 func TestModelProviderColors(t *testing.T) {
 	models := Models([]byte(`{"providers":[
 		{"id":"a","name":"Agent","available":true,"color":"#10a37f","models":[{"id":"one"}]},
-		{"id":"b","available":true,"models":[{"id":"one","providerColor":"#abcdef","providerName":"other"}]},
+		{"id":"b","available":true,"models":[{"id":"one","providerColor":"#abcdef","providerName":"other","providerUpdate":true}]},
 		{"id":"c","available":true,"color":false,"models":[{"id":"one"}]},
 		{"id":"d","available":true,"color":"#zzzzzz","models":[{"id":"one"}]}
 	]}`))
@@ -29,7 +124,7 @@ func TestModelProviderColors(t *testing.T) {
 		t.Fatal(models)
 	}
 	for _, model := range models[1:] {
-		if model.ProviderColor != "" || model.ProviderName != "" {
+		if model.ProviderUpdate || model.ProviderColor != "" || model.ProviderName != "" {
 			t.Errorf("Неожиданное оформление у исполнителя %s", model.Provider)
 		}
 	}
@@ -70,7 +165,7 @@ func TestLoadProjectIcons(t *testing.T) {
 		io.WriteString(w, "{}")
 	})
 
-	page := Load(t.Context(), port)
+	page := Load(t.Context(), port, Query{Kind: "workspace"})
 	if page.Error != "" || len(page.Rows.Projects) != len(projects) {
 		t.Fatal("Каталог проектов не загрузился целиком")
 	}
@@ -95,8 +190,6 @@ func TestLoadProjectIcons(t *testing.T) {
 func TestLoadNumericTask(t *testing.T) {
 	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
 		switch path {
-		case "/api/providers":
-			io.WriteString(w, `{"providers":[]}`)
 		case "/api/projects":
 			io.WriteString(w, `{"projects":[]}`)
 		case "/api/tasks":
@@ -107,7 +200,7 @@ func TestLoadNumericTask(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	})
-	page := Load(t.Context(), port)
+	page := Load(t.Context(), port, Query{Kind: "workspace"})
 	want := []string{"1000000", "1234567890123456789", "15"}
 	if page.Error != "" || len(page.Rows.Tasks) != len(want) {
 		t.Fatalf("Ожидались задачи %v, получены %+v", want, page)

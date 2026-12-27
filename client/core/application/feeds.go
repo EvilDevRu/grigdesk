@@ -3,6 +3,7 @@ package application
 import (
 	"encoding/json"
 
+	"grigdesk.local/tools/client/core/catalog"
 	"grigdesk.local/tools/client/core/modules/chats"
 	"grigdesk.local/tools/client/core/modules/docker"
 	"grigdesk.local/tools/client/core/platform/transport"
@@ -24,6 +25,14 @@ func Subscribe(port int, data []byte) Feed {
 	case "chats":
 		if q.Kind == "watch" && port != 0 {
 			return chats.Subscribe(port)
+		}
+	case "catalog":
+		if q.Kind == "watch" && port != 0 {
+			return catalog.SubscribeUpdates(port)
+		}
+	case "usage":
+		if q.Kind == "watch" && port != 0 {
+			return catalog.SubscribeUsage(port)
 		}
 	case "docker":
 		if feed := docker.Subscribe(port, data); feed != nil {

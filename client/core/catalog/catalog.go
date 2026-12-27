@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"slices"
 	"sync"
+	"time"
 
 	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/api"
@@ -82,17 +83,55 @@ type Task struct {
 
 type Catalog struct {
 	ShowAllModels bool              `json:"showAllModels,omitempty"`
-	Models        []directory.Model `json:"models"`
-	Projects      []Project         `json:"projects"`
-	Tasks         []Task            `json:"tasks"`
+	Models        []directory.Model `json:"models,omitempty"`
+	Updates       []updateTarget    `json:"updates,omitempty"`
+	Projects      []Project         `json:"projects,omitempty"`
+	Tasks         []Task            `json:"tasks,omitempty"`
+}
+
+type Query struct {
+	Kind string
+}
+
+type providerList struct {
+	ShowAllModels bool
+	Providers     []directory.Provider
+}
+
+type updateTarget struct {
+	ID           string                  `json:"id"`
+	Name         string                  `json:"name"`
+	Color        string                  `json:"color"`
+	Version      string                  `json:"version"`
+	Latest       string                  `json:"latest"`
+	Installation *directory.Installation `json:"installation"`
+}
+
+// Обновление установленного CLI возможно и до входа в учётную запись.
+// Не добавляем такие программы в модели чата и не передаём команды установки.
+func (list providerList) updates() []updateTarget {
+	var targets []updateTarget
+	for _, item := range list.Providers {
+		if item.ID == "" || !item.UpdateAvailable || item.Installation == nil || !item.Installation.Update {
+			continue
+		}
+		name, color := item.Identity()
+		targets = append(targets, updateTarget{
+			ID:           item.ID,
+			Name:         name,
+			Color:        color,
+			Version:      item.Version,
+			Latest:       item.Latest,
+			Installation: item.Installation,
+		})
+	}
+	return targets
 }
 
 // Каталог исполнителей может содержать настройки и сведения об учётных записях.
 // Оставляем только доступные для чата модели и режимы с поддержкой данного клиента.
 func Models(data []byte) []directory.Model {
-	var reply struct {
-		Providers []directory.Provider
-	}
+	var reply providerList
 	if json.Unmarshal(data, &reply) != nil {
 		return nil
 	}
@@ -100,28 +139,65 @@ func Models(data []byte) []directory.Model {
 	return directory.AvailableModels(reply.Providers)
 }
 
-// Если вспомогательная доска недоступна, переписка и выбор исполнителя остаются доступны.
-// Проекты и задачи не подменяются локальными примерами при отказе сервера.
-func Load(ctx context.Context, port int) api.Page[Catalog] {
-	var data Catalog
-	if port == 0 {
-		return api.Page[Catalog]{Rows: Sample()}
+// При холодном старте проверка локальных исполнителей может занять до двух минут.
+// Срок ожидания моделей совпадает с REGISTRY_WAIT_TIMEOUT_MS в web/src/stores/providers.ts.
+func Timeout(query Query) time.Duration {
+	if query.Kind == "list" {
+		return 3 * time.Minute
 	}
-	providers, failure := transport.Get(ctx, port, "/api/providers")
-	if failure != "" {
+
+	return 15 * time.Second
+}
+
+// Шапка и выбор модели ждут готовый снимок одной серверной проверки. Быстрый
+// ответ без wait может быть пустым даже при рабочей подписке на providers-update.
+func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
+	if query.Kind != "list" && query.Kind != "workspace" {
+		return api.Page[Catalog]{Error: "invalid"}
+	}
+	if port == 0 {
+		data := Sample()
+		if query.Kind == "workspace" {
+			return api.Page[Catalog]{Rows: Catalog{
+				Projects: data.Projects,
+				Tasks:    data.Tasks,
+			}}
+		}
+
+		return api.Page[Catalog]{Rows: Catalog{
+			ShowAllModels: data.ShowAllModels,
+			Models:        data.Models,
+		}}
+	}
+	if query.Kind == "workspace" {
+		return loadWorkspace(ctx, port)
+	}
+
+	var reply providerList
+	if failure := api.Read(ctx, port, "/api/providers?wait=1", nil, &reply); failure != "" {
 		return api.Page[Catalog]{Error: failure}
 	}
-	var visibility struct{ ShowAllModels bool }
-	json.Unmarshal(providers, &visibility)
-	data.ShowAllModels = visibility.ShowAllModels
-	data.Models = Models(providers)
-
-	var projects struct{ Projects []Project }
-	if raw, err := transport.Get(ctx, port, "/api/projects"); err == "" {
-		if json.Unmarshal(raw, &projects) == nil {
-			data.Projects = projects.Projects
-		}
+	if reply.Providers == nil {
+		return api.Page[Catalog]{Error: "invalid"}
 	}
+
+	return api.Page[Catalog]{Rows: Catalog{
+		ShowAllModels: reply.ShowAllModels,
+		Models:        directory.AvailableModels(reply.Providers),
+		Updates:       reply.updates(),
+	}}
+}
+
+// Проекты и задачи доступны независимо от запуска исполнителей. Сохраняем
+// частичный ответ, при отказе обоих запросов сообщаем об ошибке проектов.
+func loadWorkspace(ctx context.Context, port int) api.Page[Catalog] {
+	var projects struct{ Projects []Project }
+	projectError := api.Read(ctx, port, "/api/projects", nil, &projects)
+	var data Catalog
+	if projectError == "" {
+		data.Projects = projects.Projects
+	}
+
 	var tasks struct {
 		Tasks []struct {
 			Task        any
@@ -131,22 +207,22 @@ func Load(ctx context.Context, port int) api.Page[Catalog] {
 			DaemonAlive bool
 		}
 	}
-	if raw, err := transport.Get(ctx, port, "/api/tasks"); err == "" && json.Valid(raw) {
-		decoder := json.NewDecoder(bytes.NewReader(raw))
-		decoder.UseNumber()
-		if decoder.Decode(&tasks) != nil {
-			return api.Page[Catalog]{Rows: data}
-		}
-		for _, task := range tasks.Tasks {
-			if id, ok := directory.TaskString(task.Task); ok {
-				data.Tasks = append(data.Tasks, Task{
-					ID:      id,
-					Title:   task.Title,
-					Profile: task.Profile,
-					Route:   task.Route,
-					Running: task.DaemonAlive,
-				})
-			}
+	raw, taskError := transport.Get(ctx, port, "/api/tasks")
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	if taskError != "" || !json.Valid(raw) || decoder.Decode(&tasks) != nil {
+		return api.Page[Catalog]{Rows: data, Error: projectError}
+	}
+
+	for _, task := range tasks.Tasks {
+		if id, ok := directory.TaskString(task.Task); ok {
+			data.Tasks = append(data.Tasks, Task{
+				ID:      id,
+				Title:   task.Title,
+				Profile: task.Profile,
+				Route:   task.Route,
+				Running: task.DaemonAlive,
+			})
 		}
 	}
 	return api.Page[Catalog]{Rows: data}

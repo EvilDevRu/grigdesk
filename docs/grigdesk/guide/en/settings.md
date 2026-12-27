@@ -10,7 +10,8 @@ Check the selected machine: server configuration and device preferences have dif
 
 Select the gear or press Ctrl+comma. Use Ctrl+F to find a section, tab or individual
 setting. On a phone, use the magnifying glass to search and the top arrow to open the
-section list. When tabs do not fit, pick a tab from the drop-down list.
+section list. When tabs do not fit, Agents shows a row of icons. Other sections
+use a drop-down list of tabs.
 Search uses labels and descriptions. Results exclude field values, access profiles and pairing strings.
 
 In Appearance and Chats, select **Preview** above the settings to hide or show the sample
@@ -40,9 +41,12 @@ Demo mode does not connect accounts or install software.
   revoke another device’s access here.
   To [show a phone QR code or create a computer pairing string](connections.md),
   click the machine name in the Qt top bar. This also works for a remote machine.
-- Under Agents → Access, choose an agent and select Add profile. Follow the sign-in steps.
-  Select Activate to use the new profile. On the Installation tab, read the command
-  and warnings before approving.
+- Under Agents → Overview, compare availability and versions for all agents.
+  Select a name to use that agent on other tabs. Select the key for Access, the model count
+  for Models or the version for Installation. Use the named buttons above the form
+  to switch agents on individual tabs.
+- Under Access, select Add profile and follow the sign-in steps.
+  Select Activate to use the new profile.
   On the MCP tab, wait for the selected agent's server list. A message tells you if
   the agent does not provide a list.
 - Under Automation, configure pipeline start, context compaction and the arbiter.
@@ -75,6 +79,30 @@ On desktop, the system close button dismisses a nested dialog first. If you have
 confirm discarding it to close the application. If a message says the client is busy, wait for the operation.
 Separately confirmed actions on profiles, devices, connections and packages take effect
 immediately. Discarding the draft leaves these actions in effect.
+
+### Update an agent in GrigDesk Qt
+
+A yellow dot on an agent icon in the top bar indicates a new version. A dot on “+N”
+belongs to a hidden agent. Select the group of icons to open the
+[limits panel](usage-forecast.md#limits-in-grigdesk-qt). If the server permits an update,
+a small download arrow appears next to the agent's name. Select it to go straight to
+the confirmation for that agent.
+The circular arrow on the right checks only the quota.
+
+In Agents → Overview, select **Check for updates** to check versions.
+The circular arrow beside it refreshes agent data and models. Select **Install** or
+**Update** in the agent's row. Agents that support manual updates also offer **Update**
+on the Installation tab even without a dot.
+
+Review the version, server command and warnings. Installation starts only after you
+confirm. You can cancel before it starts. Once it starts, select **Minimize** to keep
+working. Reopen progress from the top bar or check the result on the Installation tab.
+The dot disappears when the server confirms the installed version is current.
+This works even when quota auto-refresh is off.
+
+If the plan expires, reopen the operation and review the new command.
+If you see a model list warning after a successful installation, select ↻ on the
+Overview tab. A PATH warning concerns running the agent from a terminal.
 
 ## Settings in the web interface
 

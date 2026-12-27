@@ -203,7 +203,8 @@ Item {
                     spacing: Skin.space.lg
                     Caption {
                         Layout.fillWidth: true
-                        text: picker.searching ? view.labels.modelNotFound : view.labels.noModel
+                        text: picker.catalog.fetching && !picker.models.length ? view.labels.loading
+                            : picker.searching ? view.labels.modelNotFound : view.labels.noModel
                         color: Skin.colors.muted
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.Wrap
@@ -212,14 +213,14 @@ Item {
                     DeskButton {
                         objectName: "modelRetry"
                         Layout.alignment: Qt.AlignHCenter
-                        enabled: picker.searching || !view.desk.catalog.fetching
+                        visible: picker.searching || !picker.catalog.fetching
                         text: picker.searching ? view.labels.modelClear : view.labels.reload
                         onClicked: {
                             if (picker.searching) {
                                 search.clear()
                                 view.focusSearch()
                             } else {
-                                view.desk.catalog.refresh()
+                                picker.catalog.refreshModels()
                             }
                         }
                     }

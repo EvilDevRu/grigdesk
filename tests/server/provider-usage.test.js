@@ -511,6 +511,27 @@ test('Codex показывает кредиты и когда получен т�
   }
 });
 
+test('Codex передаёт запас числом и отличает подтверждённый ноль от отсутствия счётчика', () => {
+  for (const [availableCount, expected] of [
+    [0, 0], [2, 2], ['3', 3], [null, undefined], [undefined, undefined],
+    [-1, undefined], [1.1, undefined], [false, undefined], ['', undefined],
+  ]) {
+    const result = {
+      rateLimits: { primary: { usedPercent: 40 } },
+      rateLimitResetCredits: { availableCount },
+    };
+    const usage = normalizeProviderUsage(classifyCodexUsageResponse({ result }));
+
+    assert.equal(usage.availableResets, expected);
+    assert.equal(usage.resources.some(item => item.key === 'rate-limit-resets'), expected > 0);
+
+    const stale = mergeProviderUsage(usage, normalizeProviderUsage({ state: 'unavailable' }));
+
+    assert.equal(stale.availableResets, expected);
+    assert.equal(stale.stale, true);
+  }
+});
+
 test('Codex exposes purchased credits and earned resets through generic resources', () => {
   const result = {
     rateLimits: {

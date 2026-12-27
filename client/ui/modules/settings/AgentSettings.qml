@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
 import "../../theme"
@@ -11,19 +10,24 @@ ColumnLayout {
     readonly property var labels: pane.labels
     readonly property var session: pane.session
     readonly property int tab: pane.tab
-    readonly property var cards: providers.page.items || []
-    readonly property var agent: cards.find(item => item.id === pane.provider) || cards[0] || null
-    readonly property bool compact: width < Skin.limits.panel || cards.length > 4
-    readonly property bool selecting: tab !== 3 && !!agent
+    readonly property var cards: catalog.page.items || []
+    readonly property string selected: pane.provider || pane.desk.selected?.modelRef?.provider || ""
+    readonly property var agent: cards.find(item => item.id === selected) || cards[0] || null
+    readonly property var installer: pane.desk.agentInstaller
     readonly property bool allModels: !!session.value("prefs", "showAllModels")
-    readonly property var models: (agent?.models || []).filter(m => !m.hidden && !m.nonChat
-        && (!m.extra || allModels))
+    readonly property var models: modelsFor(agent)
 
     spacing: Skin.space.xl
 
     function status(card) {
         return card?.available ? labels.prefReady : card?.installed ? labels.prefNeedsLogin
             : labels.prefNotInstalled
+    }
+
+    // Счётчик в обзоре соответствует списку, который откроется по нажатию,
+    // в том числе при изменении показа прежних моделей в черновике.
+    function modelsFor(card) {
+        return (card?.models || []).filter(m => !m.hidden && !m.nonChat && (!m.extra || allModels))
     }
 
     function choose(id) {
@@ -33,166 +37,43 @@ ColumnLayout {
     }
 
     SettingsResource {
-        id: providers
+        id: catalog
         pane: view.pane
         resource: "providers"
     }
     SettingsHint {
-        visible: providers.ready && !view.cards.length
+        visible: catalog.ready && !view.cards.length
         text: view.labels.prefNoAgents
     }
     DeskButton {
-        visible: providers.ready && !view.cards.length && !providers.problem
-        enabled: !providers.loading
+        visible: catalog.ready && !view.cards.length && !catalog.problem
+        enabled: !catalog.loading
         symbol: "refresh"
         text: view.labels.prefRefresh
-        onClicked: providers.refresh()
+        onClicked: catalog.refresh()
     }
-    RowLayout {
-        Layout.fillWidth: true
-        visible: view.selecting && view.compact
-        spacing: Skin.space.lg
-        ProviderIcon {
-            provider: view.agent?.id || ""
-            providerColor: view.agent?.color || ""
-        }
-        Choice {
-            objectName: "settingsAgentChoice"
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            label: view.labels.prefProvider
-            items: view.cards.map(item => ({id: item.id, label: item.name || item.id}))
-            value: view.agent?.id || ""
-            onPicked: id => view.choose(id)
-        }
-    }
-
-    RowLayout {
+    Loader {
+        active: view.tab === 0 && !!view.agent
+        visible: active
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        visible: view.selecting && !view.compact
-        spacing: Skin.space.lg
-        Repeater {
-            model: view.cards
-            AbstractButton {
-                id: card
-                required property var modelData
-                readonly property bool selected: modelData.id === view.agent?.id
-                objectName: "settingsAgent-" + modelData.id
-                Layout.fillWidth: true
-                Layout.preferredWidth: 1
-                Layout.minimumWidth: 0
-                implicitHeight: Skin.sizes.settingsLine + Skin.space.xl
-                padding: Skin.space.xl
-                Accessible.name: modelData.name || modelData.id
-                Accessible.checked: selected
-                onClicked: view.choose(modelData.id)
-                background: ActionSurface {
-                    control: card
-                    selected: card.selected
-                    radius: Skin.radius.lg
-                    idle: Skin.colors.side
-                    border.width: card.selected ? Skin.sizes.emphasis : Skin.sizes.border
-                    border.color: card.selected || card.visualFocus ? Skin.colors.accent : Skin.colors.line
-                }
-                contentItem: RowLayout {
-                    spacing: Skin.space.lg
-                    ProviderIcon {
-                        provider: card.modelData.id
-                        providerColor: card.modelData.color
-                        size: Skin.sizes.avatarRow
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true
-                        Layout.minimumWidth: 0
-                        spacing: Skin.space.tiny
-                        Caption {
-                            Layout.fillWidth: true
-                            text: card.Accessible.name
-                            font.pixelSize: Skin.text.compactTitle
-                            font.weight: Skin.text.strong
-                        }
-                        RowLayout {
-                            Layout.fillWidth: true
-                            spacing: Skin.space.sm
-                            Dot { color: availability.color }
-                            Caption {
-                                id: availability
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                text: view.status(card.modelData)
-                                font.pixelSize: Skin.text.caption
-                                color: card.modelData.available ? Skin.colors.ok : Skin.colors.pending
-                            }
-                        }
-                    }
-                    Glyph {
-                        visible: card.selected
-                        name: "check"
-                        ink: Skin.colors.accent
-                    }
-                }
-            }
+        sourceComponent: AgentOverview {
+            agents: view
+            providers: catalog
         }
     }
-
+    Loader {
+        active: view.tab !== 0 && view.tab !== 3 && !!view.agent
+        visible: active
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        sourceComponent: AgentPicker {
+            agents: view
+        }
+    }
     SettingsRows {
         pane: view.pane
     }
-    ColumnLayout {
-        visible: view.tab === 0 && !!view.agent
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        spacing: Skin.space.panel
-
-        SettingsCard {
-            SettingsDetail {
-                title: view.labels.prefAuthStatus
-                value: [view.status(view.agent), view.agent?.authLabel].filter(Boolean).join("  ·  ")
-                ink: view.agent?.available ? Skin.colors.ok : Skin.colors.pending
-            }
-            SettingsDetail {
-                title: view.labels.prefInstalledVersion
-                value: view.agent?.version || "—"
-            }
-            SettingsDetail {
-                visible: !!view.agent?.latest
-                title: view.labels.prefLatest
-                value: view.agent?.latest || ""
-            }
-            SettingsDetail {
-                title: view.labels.prefModels
-                value: String(view.agent?.models?.filter(m => !m.hidden && !m.nonChat).length || 0)
-            }
-        }
-        GridLayout {
-            Layout.fillWidth: true
-            columns: view.width < Skin.limits.usageStack ? 1 : 3
-            rowSpacing: Skin.space.md
-            columnSpacing: Skin.space.lg
-            DeskButton {
-                visible: !!view.agent?.accessProfiles.supported
-                symbol: "key"
-                primary: true
-                text: view.labels.prefProfileManage
-                enabled: !view.pane.busy
-                onClicked: view.pane.go("agents", 1)
-            }
-            DeskButton {
-                text: view.labels.prefInstall
-                enabled: !view.pane.busy
-                onClicked: view.pane.go("agents", 4)
-            }
-            DeskButton {
-                flatStyle: true
-                text: view.labels.prefRefresh
-                symbol: "refresh"
-                enabled: !providers.loading
-                onClicked: providers.refresh()
-            }
-        }
-    }
-
     Loader {
         active: view.tab === 1 && !!view.agent
         visible: active

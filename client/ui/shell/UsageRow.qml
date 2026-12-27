@@ -16,15 +16,21 @@ Item {
     readonly property var record: feed.readings.get(provider.id)
     readonly property var entries: record?.lines || []
     readonly property bool missing: entries.length === 0
-    readonly property bool working: provider.id === feed.checking
-    readonly property bool confirmed: provider.id === panel.confirmed && !working && !stale
+    readonly property bool confirmed: confirmation.running && !stale
     readonly property bool paused: record?.retryAt > feed.now
     readonly property bool stale: feed.expired(record)
-    readonly property int head: Skin.sizes.button + Skin.space.md
     readonly property string status: statusText()
 
+    // При крупном масштабе оставляем имя и стрелку рядом. Если времени
+    // замера не хватает места справа, отводим ему вторую строку под именем.
+    readonly property bool statusBelow: !panel.small || heading.room < title.x
+        + Math.ceil(title.implicitWidth) + Skin.space.sm + Math.ceil(statusSize.advanceWidth)
+    readonly property int head: statusBelow ? Skin.sizes.row : Skin.sizes.button + Skin.space.md
+
     objectName: "usage-" + provider.id
-    height: panel.small ? head + (missing ? Skin.space.xs : lines.height + Skin.space.row)
+    height: baseHeight + (resets.active ? resets.height + Skin.space.row : 0)
+    readonly property real baseHeight: panel.small
+        ? head + (missing ? Skin.space.xs : lines.height + Skin.space.row)
         : Math.max(Skin.sizes.row, lines.height + Skin.space.xxl)
 
     function stamp(time) {
@@ -36,9 +42,6 @@ Item {
      * указываем именно время данных, не время последней попытки.
      */
     function statusText() {
-        if (working) {
-            return labels.usageChecking
-        }
         if (paused) {
             return labels.usagePaused.replace("{time}", stamp(record.retryAt))
         }
@@ -74,19 +77,6 @@ Item {
         return labels.usageMeasured.replace("{time}", time)
     }
 
-    Rectangle {
-        x: Skin.sizes.border
-        width: parent.width - x * 2
-        height: parent.height
-        color: Qt.alpha(Skin.colors.ok, 0.09)
-        opacity: row.confirmed ? 1 : 0
-        Behavior on opacity {
-            NumberAnimation {
-                duration: Skin.motion.feedback
-            }
-        }
-    }
-
     Separator {
         visible: row.divided
         x: row.panel.inset
@@ -95,9 +85,10 @@ Item {
 
     Item {
         id: heading
+        readonly property real room: width - (upgrade.visible ? upgrade.width : 0)
         x: row.panel.inset
         width: (row.panel.small ? refreshAction.x : row.panel.first) - x - Skin.space.sm
-        height: row.panel.small ? row.head : parent.height
+        height: row.panel.small ? row.head : row.baseHeight
 
         ProviderIcon {
             id: logo
@@ -105,28 +96,64 @@ Item {
             providerColor: row.provider.color
             anchors.verticalCenter: parent.verticalCenter
             size: row.panel.small ? Skin.sizes.iconTitle : Skin.sizes.avatarSmall
+
+            ProviderUpdateDot {
+                objectName: "usageUpdate-" + row.provider.id
+                visible: !!row.provider.updateAvailable && !upgrade.visible
+            }
         }
 
         Caption {
             id: title
+            objectName: "usageName-" + row.provider.id
+            readonly property real available: heading.room - x
+                - (row.statusBelow ? 0 : detail.width + Skin.space.sm)
             x: logo.width + Skin.space.row
-            width: parent.width - x - (row.panel.small ? detail.width + Skin.space.sm : 0)
+            width: Math.min(Math.ceil(implicitWidth), Math.max(0, available))
             text: row.provider.name
             font.weight: Skin.text.strong
             anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: row.panel.small || row.missing ? 0 : -Skin.space.inlineGap
+            anchors.verticalCenterOffset: row.statusBelow && detail.visible ? -Skin.space.row : 0
         }
 
+        DeskButton {
+            id: upgrade
+            objectName: "usageUpgrade-" + row.provider.id
+            anchors.left: title.right
+            anchors.verticalCenter: title.verticalCenter
+            implicitHeight: Skin.touch ? Skin.sizes.button : iconSize + Skin.space.sm * 2
+            alignLeft: true
+            leftPadding: Skin.space.sm
+            rightPadding: 0
+            visible: row.panel.desk.agentInstaller.canUpdate(row.provider)
+            enabled: !row.panel.desk.agentInstaller.busy
+            description: visible ? row.panel.desk.agentInstaller.updateLabel(row.provider) : ""
+            symbol: "download"
+            iconSize: Skin.sizes.iconArrow
+            flatStyle: true
+            onClicked: row.panel.updateAgent(row.provider)
+            onVisualFocusChanged: {
+                if (visualFocus) {
+                    row.panel.reveal(row)
+                }
+            }
+        }
+
+        TextMetrics {
+            id: statusSize
+            text: row.status
+            font: detail.font
+        }
         Caption {
             id: detail
+            objectName: "usageStatus-" + row.provider.id
             anchors.right: parent.right
-            width: row.panel.small ? Math.min(implicitWidth, parent.width / 2) : parent.width - title.x
+            width: row.statusBelow ? Math.max(0, heading.width - title.x) : Math.ceil(statusSize.advanceWidth)
             visible: row.panel.small || !row.missing
             anchors.verticalCenter: parent.verticalCenter
-            anchors.verticalCenterOffset: row.panel.small ? 0 : Skin.space.row
-            horizontalAlignment: row.panel.small ? Text.AlignRight : Text.AlignLeft
-            color: row.working ? Skin.colors.accent
-                : row.stale || row.paused ? Skin.colors.pending : Skin.colors.muted
+            anchors.verticalCenterOffset: row.statusBelow ? Skin.space.row : 0
+            horizontalAlignment: row.statusBelow ? Text.AlignLeft : Text.AlignRight
+            color: row.stale || row.paused ? Skin.colors.pending : Skin.colors.muted
             font.pixelSize: Skin.text.meta
             text: row.status
         }
@@ -135,15 +162,15 @@ Item {
     Column {
         id: lines
         x: row.panel.first
-        y: row.panel.small ? row.head : (parent.height - height) / 2
+        y: row.panel.small ? row.head : (row.baseHeight - height) / 2
         width: row.panel.end - x
 
         Repeater {
-            model: row.entries
+            model: row.entries.length
 
             delegate: UsageLine {
-                required property var modelData
-                entry: modelData
+                required property int index
+                entry: row.entries[index] ?? ({})
                 panel: row.panel
                 stale: row.stale
                 width: lines.width
@@ -155,22 +182,55 @@ Item {
         visible: row.missing && !row.panel.small
         x: row.panel.first
         width: row.panel.end - x
-        height: parent.height
+        height: row.baseHeight
         text: row.status
         font.pixelSize: Skin.text.caption
-        color: row.working ? Skin.colors.accent : Skin.colors.muted
+        color: Skin.colors.muted
+    }
+
+    Loader {
+        id: resets
+        active: row.feed.active && row.feed.ready && row.provider.id.toLowerCase() === "codex"
+        x: row.panel.inset
+        y: row.baseHeight
+        width: row.width - x * 2
+        sourceComponent: ResetSummary {
+            panel: row.panel
+            count: row.record?.availableResets
+            stale: row.stale
+            onShowDetails: row.panel.reveal(row)
+        }
+    }
+
+    Connections {
+        target: row.feed
+        function onCheckingChanged() {
+            if (!row.feed.checking) {
+                confirmation.stop()
+            }
+        }
+        function onMeasured(provider) {
+            if (row.visible && provider === row.provider.id) {
+                confirmation.restart()
+            }
+        }
+    }
+
+    Timer {
+        id: confirmation
+        interval: Skin.motion.copied
     }
 
     DeskButton {
         id: refreshAction
-        property real phase: 0
 
         objectName: "usageRefresh-" + row.provider.id
         anchors.right: parent.right
         anchors.rightMargin: row.panel.small ? Skin.space.sm : Skin.space.lg
-        y: ((row.panel.small ? row.head : parent.height) - height) / 2
-        visible: row.record?.state !== "unsupported"
+        y: ((row.panel.small ? row.head : row.baseHeight) - height) / 2
+        visible: row.feed.ready && row.record?.state !== "unsupported"
         enabled: !row.feed.busy && !row.paused
+        opacity: row.paused ? Skin.sizes.disabled : 1
         description: row.labels.usageRefresh.replace("{provider}", row.provider.name)
         symbol: row.confirmed ? "check" : "refresh"
         iconSize: Skin.sizes.iconSmall
@@ -182,15 +242,6 @@ Item {
             if (visualFocus) {
                 row.panel.reveal(row)
             }
-        }
-
-        rotation: row.working ? phase : 0
-        NumberAnimation on phase {
-            running: row.working && Skin.motion.feedback > 0
-            from: 0
-            to: 360
-            duration: Skin.motion.details
-            loops: Animation.Infinite
         }
     }
 }

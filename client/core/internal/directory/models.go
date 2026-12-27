@@ -53,23 +53,37 @@ type Mode struct {
 }
 
 type Model struct {
-	AutoCompact   bool     `json:"autoCompact"`
-	InTurnText    bool     `json:"inTurnText,omitempty"`
-	InTurnImages  bool     `json:"inTurnImages,omitempty"`
-	ID            string   `json:"id"`
-	Provider      string   `json:"provider"`
-	ProviderName  string   `json:"providerName,omitempty"`
-	ProviderColor string   `json:"providerColor,omitempty"`
-	Name          string   `json:"name"`
-	Aliases       []string `json:"aliases,omitempty"`
-	Efforts       []string `json:"efforts"`
-	Speeds        []string `json:"chatSpeedModes"`
-	Modes         []Mode   `json:"modes"`
-	Context       int64    `json:"context"`
-	NonChat       bool     `json:"nonChat,omitempty"`
-	Hidden        bool     `json:"hidden,omitempty"`
-	Extra         bool     `json:"extra,omitempty"`
-	UntrustedText bool     `json:"untrustedText,omitempty"`
+	AutoCompact    bool     `json:"autoCompact"`
+	InTurnText     bool     `json:"inTurnText,omitempty"`
+	InTurnImages   bool     `json:"inTurnImages,omitempty"`
+	ID             string   `json:"id"`
+	Provider       string   `json:"provider"`
+	ProviderName   string   `json:"providerName,omitempty"`
+	ProviderColor  string   `json:"providerColor,omitempty"`
+	ProviderUpdate bool     `json:"providerUpdate,omitempty"`
+	Name           string   `json:"name"`
+	Aliases        []string `json:"aliases,omitempty"`
+	Efforts        []string `json:"efforts"`
+	Speeds         []string `json:"chatSpeedModes"`
+	Modes          []Mode   `json:"modes"`
+	Context        int64    `json:"context"`
+	NonChat        bool     `json:"nonChat,omitempty"`
+	Hidden         bool     `json:"hidden,omitempty"`
+	Extra          bool     `json:"extra,omitempty"`
+	UntrustedText  bool     `json:"untrustedText,omitempty"`
+}
+
+// Installation содержит только разрешённые действия и выбранную копию.
+// Команду и пути пользователь получает отдельно перед подтверждением.
+type Installation struct {
+	Protocol  int  `json:"lifecycleProtocol"`
+	Install   bool `json:"canInstall"`
+	Update    bool `json:"canUpdate"`
+	Reinstall bool `json:"canReinstall"`
+	Uninstall bool `json:"canUninstall"`
+	Inventory struct {
+		Selected string `json:"selectedId"`
+	} `json:"inventory"`
 }
 
 type Provider struct {
@@ -86,12 +100,28 @@ type Provider struct {
 	ID                                        string
 	Name                                      any
 	Color                                     any
+	Version                                   string
+	Latest                                    string
+	Installation                              *Installation
+	UpdateAvailable                           bool
 	Available                                 bool
 	ChatEnabled                               *bool
 	Models                                    []Model
 	Modes                                     []Mode
 	PermissionModesRequiringExplicitSelection []string
 	ChatSpeed                                 struct{ Modes []string }
+}
+
+// Identity оставляет только строковую подпись и цвет значка. Необязательные
+// поля оформления не должны ломать загрузку моделей при смене формата.
+func (p Provider) Identity() (string, string) {
+	name, _ := p.Name.(string)
+	color, _ := p.Color.(string)
+	if !colorPattern.MatchString(color) {
+		color = ""
+	}
+
+	return name, color
 }
 
 // AvailableModels собирает доступные сочетания исполнителя, модели и скорости.
@@ -103,13 +133,7 @@ func AvailableModels(providers []Provider) []Model {
 			continue
 		}
 
-		// Необязательные поля оформления не должны ломать загрузку моделей при смене формата.
-		name, _ := p.Name.(string)
-		color, _ := p.Color.(string)
-		if !colorPattern.MatchString(color) {
-			color = ""
-		}
-
+		name, color := p.Identity()
 		for _, model := range p.Models {
 			if model.ID == "" || model.NonChat || model.Hidden {
 				continue
@@ -123,6 +147,7 @@ func AvailableModels(providers []Provider) []Model {
 			model.Provider = p.ID
 			model.ProviderName = name
 			model.ProviderColor = color
+			model.ProviderUpdate = p.UpdateAvailable
 			model.Modes = nil
 			for _, m := range p.Modes {
 				if !m.Explicit && !slices.Contains(p.PermissionModesRequiringExplicitSelection, m.ID) {

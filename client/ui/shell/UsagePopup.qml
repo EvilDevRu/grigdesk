@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
 import "../components"
-import "../state"
 import "../theme"
 
 Popup {
@@ -13,10 +12,8 @@ Popup {
     required property var desk
     required property var providers
 
-    property string confirmed: ""
-
     readonly property var labels: desk.labels
-    readonly property alias feed: usage
+    readonly property var feed: desk.usageFeed
     readonly property bool small: width < Skin.limits.usageStack
     readonly property bool tiny: width < Skin.limits.narrowBar
     readonly property int inset: small ? Skin.space.panel : Skin.space.xl
@@ -24,10 +21,12 @@ Popup {
     readonly property int first: small ? inset : Skin.sizes.usageProvider
     readonly property int end: width - inset - (small ? 0 : Skin.sizes.button + Skin.space.sm)
     readonly property int resetStart: end - Skin.sizes.usageReset + (tiny ? Skin.space.lg : 0)
-    readonly property int numberEnd: resetStart - (tiny ? Skin.space.md : Skin.space.xl)
+    readonly property int barEnd: resetStart - (tiny ? Skin.space.md : Skin.space.xl)
     readonly property int barStart: first + Skin.sizes.usagePeriod - (tiny ? Skin.space.lg : 0)
-    readonly property real naturalHeight: header.height + (usage.loading || usage.failed
-        ? status.height : rows.height) + Skin.space.sm
+    readonly property bool showRows: feed.ready || providers.some(p => desk.agentInstaller.canUpdate(p))
+    readonly property int statusHeight: feed.loading || feed.failed ? Skin.sizes.row : 0
+    readonly property real naturalHeight: header.height + statusHeight + (showRows ? rows.height : 0)
+        + Skin.space.sm
 
     parent: Overlay.overlay
     modal: true
@@ -55,38 +54,20 @@ Popup {
         view.contentY = Math.max(0, Math.min(target, view.contentHeight - view.height))
     }
 
+    function updateAgent(provider) {
+        close()
+        desk.agentInstaller.begin(provider, "update")
+    }
+
     onOpened: {
         view.contentY = 0
         closeButton.forceActiveFocus()
     }
 
     onClosed: {
-        confirmation.stop()
-        confirmed = ""
         if (trigger.visible) {
             trigger.forceActiveFocus()
         }
-    }
-
-    ProviderUsage {
-        id: usage
-        reader: popup.desk.readers.usage
-        active: popup.visible
-        onCheckingChanged: {
-            if (checking) {
-                popup.confirmed = ""
-            }
-        }
-        onMeasured: provider => {
-            popup.confirmed = provider
-            confirmation.restart()
-        }
-    }
-
-    Timer {
-        id: confirmation
-        interval: Skin.motion.copied
-        onTriggered: popup.confirmed = ""
     }
 
     contentItem: Item {
@@ -145,11 +126,11 @@ Popup {
                     text: popup.labels.usagePeriod
                 }
 
+                // Полосы растут вправо от этого края, поэтому заголовок выровнен слева.
                 Heading {
                     x: popup.barStart - headings.x
-                    width: popup.numberEnd - popup.barStart
-                    horizontalAlignment: Text.AlignRight
-                    text: popup.labels.usageLeft
+                    width: popup.barEnd - popup.barStart
+                    text: popup.labels.usageUsed
                 }
 
                 Heading {
@@ -163,38 +144,41 @@ Popup {
 
         Item {
             id: status
-            visible: usage.failed || usage.loading
+            visible: height > 0
             y: header.height
             width: parent.width
-            height: Skin.sizes.row
+            height: popup.statusHeight
 
             Caption {
                 x: popup.inset
                 width: parent.width - x * 2 - (retry.visible ? retry.width : 0)
                 height: parent.height
                 wrapMode: Text.Wrap
-                color: usage.failed ? Skin.colors.warn : Skin.colors.muted
-                text: usage.failed ? popup.labels.usageError : popup.labels.loading
+                color: popup.feed.failed ? Skin.colors.warn : Skin.colors.muted
+                text: popup.feed.failed ? popup.labels.usageError : popup.labels.loading
             }
 
             DeskButton {
                 id: retry
                 objectName: "usageRetry"
-                visible: usage.failed
+                visible: popup.feed.failed
                 anchors.right: parent.right
                 anchors.rightMargin: popup.inset
                 anchors.verticalCenter: parent.verticalCenter
                 symbol: "refresh"
                 description: popup.labels.retry
-                onClicked: usage.load()
+                onClicked: popup.feed.load()
             }
         }
 
         Flickable {
             id: view
             objectName: "usageList"
-            visible: !usage.loading && !usage.failed
+            // Сведения о версиях приходят с каталогом моделей. Даже при
+            // недоступном замере можно обновить исполнителя из его строки.
+            visible: popup.showRows
             anchors.top: header.bottom
+            anchors.topMargin: popup.statusHeight
             anchors.bottom: parent.bottom
             anchors.bottomMargin: Skin.space.sm
             width: parent.width
@@ -208,14 +192,13 @@ Popup {
                 width: view.width
 
                 Repeater {
-                    model: popup.visible && view.visible ? popup.providers : []
+                    model: popup.showRows ? popup.providers.length : 0
 
                     delegate: UsageRow {
                         required property int index
-                        required property var modelData
                         width: rows.width
                         panel: popup
-                        provider: modelData
+                        provider: popup.providers[index] ?? ({id: "", name: "", color: ""})
                         divided: index > 0
                     }
                 }

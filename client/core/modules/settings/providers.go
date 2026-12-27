@@ -32,10 +32,10 @@ type provider struct {
 	AccessProfiles struct {
 		Supported bool `json:"supported"`
 	} `json:"accessProfiles"`
-	Installation    *installation     `json:"installation,omitempty"`
-	UpdateAvailable bool              `json:"updateAvailable"`
-	Settings        []option          `json:"settings"`
-	Models          []directory.Model `json:"models"`
+	Installation    *directory.Installation `json:"installation,omitempty"`
+	UpdateAvailable bool                    `json:"updateAvailable"`
+	Settings        []option                `json:"settings"`
+	Models          []directory.Model       `json:"models"`
 }
 
 type providerRecord struct {
@@ -108,13 +108,41 @@ func writeControl(ctx context.Context, port int, q Query, card provider) Reply {
 	return failure("settingsConflict")
 }
 
+// Сверка версий запускается явным действием. После неё читаем готовый
+// каталог без повторного обнаружения моделей и без запросов к квотам.
+func checkVersions(ctx context.Context, port int) string {
+	raw, reason := exchange(ctx, port, "POST", "/api/providers/check-updates", fields{})
+	if reason != "" {
+		return reason
+	}
+
+	var result struct{ Updates []struct{} }
+	if json.Unmarshal(raw, &result) != nil || result.Updates == nil {
+		return "invalid"
+	}
+	return ""
+}
+
 // Показываем также исполнителей без входа или без моделей, чтобы их можно
 // было настроить. У каталога для создания чата другие критерии доступности.
 func providers(ctx context.Context, port int, q Query) Reply {
 	path := "/api/providers"
-	if q.Kind == "read" && q.Action == "refresh" {
-		path += "?refresh=1"
+	if q.Kind == "read" {
+		if q.Action == "check" {
+			if reason := checkVersions(ctx, port); reason != "" {
+				return failure(reason)
+			}
+		}
+
+		// Только кнопка переобнаружения моделей сбрасывает серверный кэш.
+		// Первое чтение и события ждут его готовности даже при холодном старте.
+		if q.Action == "refresh" {
+			path += "?refresh=1"
+		} else {
+			path += "?wait=1"
+		}
 	}
+
 	raw, reason := exchange(ctx, port, "GET", path, nil)
 	if reason != "" {
 		return failure(reason)

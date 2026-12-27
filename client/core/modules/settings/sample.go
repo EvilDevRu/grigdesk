@@ -18,7 +18,13 @@ var samples = struct {
 // Профили приведены только для просмотра, ввод настоящих ключей отключён.
 func exampleProviders() Reply {
 	cards := []provider{}
+	positions := make(map[string]int)
 	for _, model := range catalog.Sample().Models {
+		if index, exists := positions[model.Provider]; exists {
+			cards[index].Models = append(cards[index].Models, model)
+			continue
+		}
+
 		item := provider{
 			ID:        model.Provider,
 			Name:      model.Provider,
@@ -27,6 +33,7 @@ func exampleProviders() Reply {
 		}
 		item.AccessProfiles.Supported = true
 		item.Models = append(item.Models, model)
+		positions[model.Provider] = len(cards)
 		cards = append(cards, item)
 	}
 	return Reply{Items: cards}

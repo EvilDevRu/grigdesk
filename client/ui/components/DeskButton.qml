@@ -11,6 +11,7 @@ Button {
     property bool primary: false
     property bool flatStyle: false
     property bool dropdown: false
+    property bool dropdownOpen: false
     property bool tabStyle: false
     property bool alignLeft: false
     property string symbol: ""
@@ -73,6 +74,7 @@ Button {
             Glyph {
                 visible: button.dropdown
                 name: "arrow"
+                rotation: button.dropdownOpen ? 180 : 0
                 size: Skin.sizes.iconArrow
                 ink: button.ink
             }

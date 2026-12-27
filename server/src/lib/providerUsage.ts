@@ -63,6 +63,7 @@ export interface ProviderUsage {
   state: string;
   bars: unknown[];
   resources: UsageResource[];
+  availableResets?: number;
   message: string;
   action: Record<string, unknown> | null;
   checkedAt: number;
@@ -168,10 +169,15 @@ export function normalizeUsageResources(resources: unknown): UsageResource[] {
   });
 }
 
+/**
+ * Приводим ответы исполнителей к общей форме независимо от источника замера.
+ * Неизвестный запас сбросов пропускаем, чтобы клиент отличал его от нуля.
+ */
 function base({
   state,
   bars = [],
   resources = [],
+  availableResets,
   message = '',
   action = null,
   checkedAt,
@@ -182,6 +188,7 @@ function base({
   state: string;
   bars?: unknown;
   resources?: unknown;
+  availableResets?: unknown;
   message?: unknown;
   action?: unknown;
   checkedAt: number;
@@ -193,6 +200,8 @@ function base({
     state,
     bars: Array.isArray(bars) ? bars : [],
     resources: normalizeUsageResources(resources),
+    ...(typeof availableResets === 'number' && Number.isSafeInteger(availableResets)
+      && availableResets >= 0 && { availableResets }),
     message: typeof message === 'string' ? message : '',
     action: action && typeof action === 'object' ? action as Record<string, unknown> : null,
     checkedAt,
@@ -245,6 +254,9 @@ export function mergeProviderUsage(
       ...current,
       bars: needsBars ? previous?.bars ?? [] : current.bars,
       resources: needsResources ? previous?.resources ?? [] : current.resources,
+      ...(needsResources && previous?.availableResets !== undefined && {
+        availableResets: previous.availableResets,
+      }),
       stale: true,
       dataCheckedAt: previous?.dataCheckedAt ?? previous?.checkedAt ?? current.checkedAt,
     };

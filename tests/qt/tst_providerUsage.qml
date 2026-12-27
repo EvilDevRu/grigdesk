@@ -7,8 +7,7 @@ TestCase {
     id: test
     name: "ProviderUsage"
 
-    QtObject {
-        id: stub
+    component Reader: QtObject {
         property var sent: []
         property int revoked: 0
 
@@ -23,6 +22,11 @@ TestCase {
         }
     }
 
+    Reader { id: stub }
+    Reader { id: models }
+    Reader { id: workspace }
+    Reader { id: live }
+
     State.ProviderUsage {
         id: usage
         reader: stub
@@ -31,13 +35,104 @@ TestCase {
 
     State.Catalog {
         id: catalog
-        reader: null
+        reader: models
+        workspaceReader: workspace
     }
 
     function init() {
         usage.active = false
+        catalog.watcher = null
+        usage.watcher = null
         stub.sent = []
         stub.revoked = 0
+        live.sent = []
+        live.revoked = 0
+        models.sent = []
+        workspace.sent = []
+    }
+
+    /**
+     * Проекты доступны во время долгой проверки исполнителей. Иконки
+     * появляются по ответу каталога без действий в чате и без запроса квот.
+     */
+    function test_coldStart() {
+        catalog.refresh(true)
+        compare(models.sent, [{module: "catalog", kind: "list"}])
+        compare(workspace.sent, [{module: "catalog", kind: "workspace"}])
+        workspace.received({rows: {projects: [{id: "alpha"}], tasks: [{id: "12"}]}})
+        verify(!catalog.workspaceFetching)
+        compare(catalog.projects[0].id, "alpha")
+        verify(catalog.fetching)
+        compare(catalog.providers.length, 0)
+
+        models.received({rows: {models: [{provider: "A", id: "one"}]}})
+        verify(!catalog.fetching)
+        compare(catalog.providers[0].id, "A")
+        compare(catalog.tasks[0].id, "12")
+        compare(models.sent.length, 1)
+        compare(stub.sent.length, 0)
+
+        catalog.refresh()
+        models.received({error: "offline"})
+        workspace.received({rows: {projects: [{id: "beta"}]}})
+        compare(catalog.error, "offline")
+        compare(catalog.providers[0].id, "A")
+        compare(catalog.projects[0].id, "beta")
+
+        catalog.refresh(true)
+        compare(catalog.providers.length, 0)
+        compare(catalog.projects.length, 0)
+        models.received({rows: {}})
+        workspace.received({rows: {}})
+        compare(catalog.error, "")
+        compare(catalog.providers.length, 0)
+        compare(models.sent.length, 3)
+    }
+
+    /**
+     * Сверка после входа и повторная проверка не трогают проекты и квоты.
+     * Ошибка связи сохраняет точку, переход на другую машину её убирает.
+     */
+    function test_catalogUpdates() {
+        catalog.watcher = live
+        catalog.refresh(true)
+        verify(catalog.fetching)
+        compare(live.sent, [{module: "catalog", kind: "watch"}])
+        live.received({sync: true})
+        compare(models.sent.length, 1)
+
+        const target = {
+            id: "A",
+            version: "2.0",
+            latest: "2.1",
+            installation: {canUpdate: true}
+        }
+
+        models.received({rows: {
+            models: [{provider: "A", id: "one", providerUpdate: true}],
+            updates: [target]
+        }})
+        verify(catalog.providers[0].updateAvailable)
+        verify(catalog.providers[0].installation.canUpdate)
+        compare(catalog.providers[0].version, "2.0")
+        compare(catalog.providers[0].latest, "2.1")
+
+        live.received({sync: true})
+        models.received({error: "offline"})
+        verify(catalog.providers[0].updateAvailable)
+        verify(catalog.providers[0].installation.canUpdate)
+        compare(workspace.sent.length, 1)
+        compare(stub.sent.length, 0)
+
+        catalog.refresh(true)
+        compare(catalog.providers.length, 0)
+        compare(catalog.upgradeTargets.size, 0)
+        live.received({error: "offline"})
+        compare(models.sent.length, 3)
+        models.received({rows: {models: [{provider: "A", id: "one"}]}})
+        verify(!catalog.providers[0].updateAvailable)
+        verify(!catalog.providers[0].installation)
+        catalog.retry.stop()
     }
 
     /**
@@ -131,6 +226,59 @@ TestCase {
         compare(usage.readings.size, 0)
         usage.active = true
         compare(stub.sent[2].kind, "list")
+    }
+
+    /**
+     * Открытая панель подписывается на общий поток и принимает полные карты
+     * без запроса к кэшу. Ручная проверка и её ошибка остаются поверх карты.
+     * Разрыв потока повторяет подписку, вход в поток — пассивную сверку.
+     */
+    function test_liveUpdates() {
+        usage.watcher = live
+        usage.active = true
+        compare(live.sent.length, 1)
+        compare(live.sent[0].module, "usage")
+        compare(live.sent[0].kind, "watch")
+        compare(stub.sent.length, 0)
+        live.received({sync: true})
+        compare(stub.sent.length, 1)
+        stub.received({rows: {a: {measuredAt: 10}, b: {measuredAt: 10}}})
+
+        live.received({rows: {a: {measuredAt: 20}, b: {measuredAt: 30}}})
+        compare(usage.readings.get("a").measuredAt, 20)
+        compare(usage.readings.get("b").measuredAt, 30)
+        compare(stub.sent.length, 1)
+
+        usage.refresh("a")
+        live.received({rows: {a: {measuredAt: 40}, b: {measuredAt: 50}}})
+        compare(usage.readings.get("b").measuredAt, 50)
+        compare(usage.readings.get("a").measuredAt, 20)
+        stub.received({rows: {a: {measuredAt: 60}, b: {measuredAt: 50}}})
+        compare(usage.readings.get("a").measuredAt, 60)
+
+        usage.refresh("b")
+        stub.received({error: "offline"})
+        live.received({rows: {a: {measuredAt: 70}, b: {measuredAt: 80}}})
+        compare(usage.readings.get("a").measuredAt, 70)
+        compare(usage.readings.get("b").state, "failed")
+        compare(usage.readings.get("b").measuredAt, 50)
+
+        live.received({error: "offline"})
+        verify(usage.retry.running)
+        live.received({sync: true})
+        compare(stub.sent[stub.sent.length - 1].kind, "list")
+
+        // Запоздалый пассивный ответ не откатывает карту, принятую из потока,
+        // пока кэш летел: сверка после разрыва остаётся пассивной.
+        stub.received({rows: {a: {measuredAt: 70}, b: {measuredAt: 50}}})
+        usage.load()
+        live.received({rows: {a: {measuredAt: 90}, b: {measuredAt: 90}}})
+        stub.received({rows: {a: {measuredAt: 1}}})
+        compare(usage.readings.get("a").measuredAt, 90)
+
+        usage.active = false
+        compare(live.revoked, 1)
+        verify(!usage.retry.running)
     }
 
     /**

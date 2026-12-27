@@ -31,6 +31,7 @@ Item {
     readonly property bool tight: !full && room < folded
     readonly property int shown: full ? total : total > 2 && room >= folded + step ? 2 : 1
     readonly property int extra: Math.max(0, total - shown)
+    readonly property var updates: providers.filter(p => p.updateAvailable).map(p => p.name)
     readonly property real minWidth: Math.max(Skin.sizes.button, logo + Skin.space.xs * 2
         + (total > 1 ? Skin.space.xs + counter : 0))
     readonly property int compactWidth: Math.ceil(minWidth) + padding
@@ -54,6 +55,8 @@ Item {
         rightPadding: leftPadding
         implicitWidth: Math.max(implicitHeight, line.implicitWidth + leftPadding + rightPadding)
         description: strip.desk.labels.usageTitle + " · " + strip.providers.map(p => p.name).join(", ")
+            + (strip.updates.length ? "\n" + strip.desk.labels.providerUpdateAvailable
+                .replace("{providers}", strip.updates.join(", ")) : "")
         Accessible.selected: selected
 
         onClicked: popup.open()
@@ -78,6 +81,11 @@ Item {
                         provider: modelData.id
                         providerColor: modelData.color
                         size: strip.logo
+
+                        ProviderUpdateDot {
+                            objectName: "providerUpdate-" + parent.provider
+                            visible: !!parent.modelData.updateAvailable
+                        }
                     }
                 }
 
@@ -90,6 +98,11 @@ Item {
                     font.pixelSize: Skin.text.caption
                     font.weight: Skin.text.strong
                     color: Skin.colors.soft
+
+                    ProviderUpdateDot {
+                        objectName: "providerOverflowUpdate"
+                        visible: strip.providers.slice(strip.shown).some(p => p.updateAvailable)
+                    }
                 }
 
                 Glyph {

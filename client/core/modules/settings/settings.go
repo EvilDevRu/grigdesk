@@ -77,6 +77,7 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 			"stale_step":              "settingsConflict",
 			"plugin_change_busy":      "settingsBusy",
 			"install_busy":            "settingsBusy",
+			"provider_in_use":         "prefInstallHeld",
 			"busy":                    "settingsBusy",
 			"preparation_invalid":     "settingsConflict",
 			"preparation_changed":     "settingsConflict",

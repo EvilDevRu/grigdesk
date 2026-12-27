@@ -567,6 +567,18 @@ function codexCreditAmount(balance: unknown): string {
 }
 
 /**
+ * Нулевой запас отличается от ответа старого CLI без счётчика.
+ * Для показа и доступности списания используем одно и то же проверенное число.
+ */
+function codexResetCount(value: unknown): number | undefined {
+  const raw = (value as { rateLimitResetCredits?: { availableCount?: unknown } })?.rateLimitResetCredits
+    ?.availableCount;
+  const count = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
+/**
  * Дополнительные кредиты видны и без состояния счёта, если сервис вернул другие данные.
  * Пустой ответ не становится успешным из-за справочной карточки без баланса.
  */
@@ -598,8 +610,8 @@ export function parseCodexUsageResources(value: unknown): Array<Record<string, u
   }
 
   const resetState = result.rateLimitResetCredits;
-  const count = Number(resetState?.availableCount);
-  const hasResets = Number.isFinite(count) && count > 0;
+  const count = codexResetCount(value);
+  const hasResets = count !== undefined && count > 0;
 
   if (!creditState && !spendControl && !hasResets && !parseCodexRateLimits(value).length) {
     return [];
@@ -634,10 +646,11 @@ export function parseCodexUsageResources(value: unknown): Array<Record<string, u
       ? (resetState.credits as Array<{ status?: unknown; id?: unknown; description?: unknown }>)
         .find((credit) => credit?.status === 'available' && credit.id)
       : null) as { id?: unknown; description?: unknown } | null | undefined;
+
     resources.push({
       key: 'rate-limit-resets',
       label: 'Сброс лимита',
-      summary: `Доступно: ${Math.floor(count)}`,
+      summary: `Доступно: ${count}`,
       tone: 'ok',
       note: first?.description || 'Сбрасывает подходящее окно лимита и расходует один заработанный сброс.',
       controls: [{
@@ -720,7 +733,17 @@ export function classifyCodexUsageResponse({ result = null, error = null }: {
       action: null,
     };
   }
-  return { state: 'ok', bars, resources, message: '', action: null };
+
+  const availableResets = codexResetCount(result);
+
+  return {
+    state: 'ok',
+    bars,
+    resources,
+    ...(availableResets !== undefined && { availableResets }),
+    message: '',
+    action: null,
+  };
 }
 
 /**

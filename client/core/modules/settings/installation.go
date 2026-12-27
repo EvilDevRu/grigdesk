@@ -6,17 +6,6 @@ import (
 	"time"
 )
 
-type installation struct {
-	Protocol  int  `json:"lifecycleProtocol"`
-	Install   bool `json:"canInstall"`
-	Update    bool `json:"canUpdate"`
-	Reinstall bool `json:"canReinstall"`
-	Uninstall bool `json:"canUninstall"`
-	Inventory struct {
-		Selected string `json:"selectedId"`
-	} `json:"inventory"`
-}
-
 type notice struct {
 	Message string `json:"message"`
 }
@@ -27,6 +16,8 @@ type preview struct {
 	Token     string     `json:"token"`
 	Expires   int64      `json:"expiresAt"`
 	Command   string     `json:"command"`
+	From      string     `json:"fromVersion"`
+	Target    string     `json:"targetVersion"`
 	Prefix    string     `json:"prefix"`
 	Affected  []string   `json:"affectedProviderIds"`
 	Warnings  []notice   `json:"warnings"`
@@ -42,17 +33,60 @@ type preview struct {
 	} `json:"shellChanges"`
 }
 
+type installWarnings struct {
+	Models bool `json:"models"`
+}
+
+// Старые задания хранят строковые предупреждения, новые — записи с кодом.
+// Передаём только известный признак, без журналов и текста сторонних программ.
+func (warnings *installWarnings) UnmarshalJSON(data []byte) error {
+	var entries []json.RawMessage
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return err
+	}
+
+	for _, entry := range entries {
+		var item struct{ Code string }
+		if json.Unmarshal(entry, &item) == nil && item.Code == "models_refresh_failed" {
+			warnings.Models = true
+		}
+	}
+	return nil
+}
+
 type installJob struct {
-	Provider  string `json:"providerId"`
-	Operation string `json:"operation"`
-	Status    string `json:"status"`
-	Stage     string `json:"stage"`
-	After     string `json:"after"`
+	ID        string          `json:"id"`
+	Provider  string          `json:"providerId"`
+	Operation string          `json:"operation"`
+	Status    string          `json:"status"`
+	Stage     string          `json:"stage"`
+	After     string          `json:"after"`
+	Outcome   string          `json:"outcome"`
+	Warnings  installWarnings `json:"warnings"`
+	Terminal  *struct {
+		Status string `json:"status"`
+	} `json:"terminal,omitempty"`
 }
 
 type installStatus struct {
 	Active *installJob           `json:"active"`
 	Recent map[string]installJob `json:"recent"`
+}
+
+// Сопоставляем подтверждение запуска с запрошенной операцией. Быстрый
+// сервер может вернуть её уже завершённой, без промежуточного состояния.
+func (s installStatus) started(q Query) bool {
+	job := s.Recent[q.ID]
+	if s.Active != nil {
+		job = *s.Active
+		if job.Status != "running" {
+			return false
+		}
+	} else if !oneOf("succeeded", "failed", "interrupted", "needs_attention")(job.Status) {
+		return false
+	}
+
+	return job.ID != "" && job.Provider == q.ID && job.Operation == q.Target
 }
 
 // Запуск допускается только с одноразовой подготовкой выбранного исполнителя.
@@ -101,7 +135,7 @@ func install(ctx context.Context, port int, q Query) Reply {
 		return Reply{Info: result}
 	}
 	var status installStatus
-	if json.Unmarshal(raw, &status) != nil || !complete(&status) {
+	if json.Unmarshal(raw, &status) != nil || !complete(&status) || !status.started(q) {
 		return mutationError("invalid")
 	}
 	return Reply{Info: status}

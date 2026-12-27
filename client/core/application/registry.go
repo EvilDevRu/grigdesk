@@ -99,10 +99,12 @@ func register(sections []section) registry {
 		"connection": api.BindTimed(connection.Handle, connection.Timeout),
 		"relay":      api.BindTimed(relay.Handle, relay.Timeout),
 		"settings":   api.BindTimed(settings.Handle, settings.Timeout),
-		"catalog":    api.List(catalog.Load),
+		"catalog":    api.BindTimed(catalog.Load, catalog.Timeout),
 		"usage":      api.BindTimed(catalog.Usage, catalog.UsageTimeout),
 		"panel":      api.Bind(workspace.Panel),
 		"resources":  api.Bind(workspace.Resources),
+
+		"resetForecast": api.List(catalog.ResetForecast),
 		"navigation": api.List(func(ctx context.Context, port int) api.Page[[]navigation.Item] {
 			return workspace.Navigation(ctx, port, ids)
 		}),

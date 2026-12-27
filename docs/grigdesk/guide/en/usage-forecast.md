@@ -37,18 +37,49 @@ DeepSeek shows a separate prepaid-balance forecast. Account use on other machine
 ## Limits in GrigDesk Qt
 
 In the [GrigDesk Qt client](installation.md#grigdesk-qt-client), select the group of
-provider icons in the top bar to compare remaining quotas and time to reset.
-For prepaid accounts the panel shows the balance in the account currency.
-The main app offers usage forecasts.
+provider icons in the top bar to compare how much of each quota is used and the time to reset.
+For prepaid accounts, “Balance” appears in place of the period. The amount in the account
+currency lines up with the start of the bars.
 
-Teal bars show how much quota remains. At 10% or less the value turns orange,
-and zero appears in red. Gray values are out of date. A dash means the value is
-unknown or does not apply.
+The small download arrow immediately after a name opens the [update confirmation
+for that agent](settings.md#update-an-agent-in-grigdesk-qt). You can use it even if
+limits fail to load. Select ↻ on the right to measure the quota.
 
-Opening the panel reads saved measurements. If a row says “Not checked” or you
-need new data, select ↻ next to that provider. If checks are temporarily paused,
-the button becomes available at the time shown. If the panel fails to load,
-select Retry to read the saved measurements again.
+The percentage to the right of each bar in the “Used” column shows how much you have spent.
+If 2% remains, the bar shows 98% used. In very narrow windows, the bar moves below the number.
+The bar is teal, turns orange when 10% or less remains,
+and red at zero. Dimmed bars and gray values are out of date. A dash means the value is unknown
+or does not apply; it does not mean the limit is exhausted.
+
+The Codex row shows your banked resets. Zero means none are available. A dash means
+the measurement did not include a count. Select ↻ next to Codex to check again.
+Viewing the balance in Qt does not spend a reset.
+
+With Codex Reset and its provider panel placement enabled, the row also shows how
+long ago the last global reset occurred. A check mark highlights it for 24 hours.
+Select **Forecast** for the local event time and probabilities over 24 and 48 hours.
+The optional second row estimates the chance of a global reset or a new banked reset
+grant, including both happening. A grant on monitored accounts does not confirm
+a grant on your account. The panel remembers whether you expanded the forecast.
+
+When a global reset deadline is announced, the panel shows its local date and
+time, a countdown and the source’s estimate if available. The reset may happen
+earlier. This estimate is separate from your personal quota schedule and the
+24- and 48-hour forecasts. The countdown stays visible with the forecast collapsed.
+
+The window receives updates even when the panel is closed. Disabling the plugin or hiding its placement hides the global reset and
+forecast. Your banked reset count stays in the Codex row.
+
+The main app offers usage forecasts based on your rate of consumption.
+
+With auto refresh enabled, the server checks quotas when the client starts
+and when you switch machines. The panel and settings share the latest snapshot
+for the selected machine. Reopening the panel makes no requests. Existing values
+stay on screen during a check. If a row
+says “Not checked” or you need new data, select ↻ next to that provider.
+If checks are temporarily paused, the button becomes available at the time
+shown. If the panel fails to load, select Retry to read the saved measurements
+again.
 
 ## Related articles
 

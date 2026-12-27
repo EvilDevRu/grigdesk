@@ -289,11 +289,13 @@ Sheet {
     Shortcut {
         sequences: Commands.find
         enabled: preferencesPane.visible && !preferencesPane.actions.opened && !preferencesPane.busy
+            && !preferencesPane.desk.agentInstaller.dialogOpen
         onActivated: preferencesPane.findSettings()
     }
     Shortcut {
         sequences: Commands.back.concat([Commands.cancelKey])
         enabled: preferencesPane.visible && !preferencesPane.actions.opened
+            && !preferencesPane.desk.agentInstaller.dialogOpen
         onActivated: preferencesPane.back()
     }
 

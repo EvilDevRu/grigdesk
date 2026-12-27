@@ -11,12 +11,13 @@ import (
 // В оболочку передаём только цифры замера и подписи окон. Сведения об аккаунте,
 // команды входа, ссылки и управление подпиской остаются на сервере.
 type Usage struct {
-	State      string      `json:"state"`
-	MeasuredAt int64       `json:"measuredAt,omitempty"`
-	ExpiresAt  int64       `json:"expiresAt,omitempty"`
-	RetryAt    int64       `json:"retryAt,omitempty"`
-	Stale      bool        `json:"stale"`
-	Lines      []UsageLine `json:"lines"`
+	AvailableResets *int        `json:"availableResets,omitempty"`
+	State           string      `json:"state"`
+	MeasuredAt      int64       `json:"measuredAt,omitempty"`
+	ExpiresAt       int64       `json:"expiresAt,omitempty"`
+	RetryAt         int64       `json:"retryAt,omitempty"`
+	Stale           bool        `json:"stale"`
+	Lines           []UsageLine `json:"lines"`
 }
 
 type UsageLine struct {
@@ -132,6 +133,7 @@ func ReadUsage(id string, data json.RawMessage) Usage {
 		Stale            bool
 		Bars             []usageBar
 		Resources        []usageResource
+		AvailableResets  json.RawMessage
 	}
 
 	if json.Unmarshal(data, &source) != nil || source.State == "" {
@@ -149,6 +151,11 @@ func ReadUsage(id string, data json.RawMessage) Usage {
 		MeasuredAt: source.DataCheckedAt,
 		Stale:      source.Stale || source.State != "ok",
 		RetryAt:    source.RetryAt,
+	}
+
+	var count *int
+	if json.Unmarshal(source.AvailableResets, &count) == nil && count != nil && *count >= 0 {
+		result.AvailableResets = count
 	}
 
 	if len(source.LastSuccessfulAt) > 0 {

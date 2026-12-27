@@ -42,6 +42,7 @@ QtObject {
     readonly property int pairingFrameWidth: 600
     readonly property int pairingFrameHeight: 580
     readonly property int pairingShort: 500
+    readonly property int agentStack: 555
     readonly property int panel: 600
     readonly property int form: 385
     readonly property int voiceTools: 410

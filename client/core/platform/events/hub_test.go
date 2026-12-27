@@ -74,7 +74,7 @@ func TestSharedStream(t *testing.T) {
 func TestOverflow(t *testing.T) {
 	slow := make(chan Event, 1)
 	fast := make(chan Event, 1)
-	c := &connection{listeners: map[chan Event]string{slow: "", fast: ""}}
+	c := &connection{listeners: map[chan Event][]string{slow: {""}, fast: {""}}}
 	hub := Hub{ports: map[int]*connection{1: c}}
 	for _, name := range []string{"a", "b", "c"} {
 		hub.publish(1, c, Event{Name: name})
@@ -168,4 +168,21 @@ func TestSilentStream(t *testing.T) {
 		synctest.Wait()
 		expect(t, stream, "")
 	})
+}
+
+// Подписка панели лимитов получает разные темы в порядке публикации.
+// Перекрывающиеся префиксы не должны дублировать пакет.
+func TestPanelTopics(t *testing.T) {
+	reader, writer := io.Pipe()
+	defer writer.Close()
+	hub := Hub{ports: make(map[int]*connection)}
+	hub.open = func(ctx context.Context, port int) (io.ReadCloser, string) {
+		return reader, ""
+	}
+	queue, ready := hub.SubscribeReady(t.Context(), 1, "providers-usage", "plugin-", "plugin-event")
+	<-ready
+	go io.WriteString(writer, "event: chat-step\ndata: 1\n\nevent: plugin-event\ndata: 2\n\n"+
+		"event: providers-usage\ndata: 3\n\n")
+	expect(t, queue, "plugin-event")
+	expect(t, queue, "providers-usage")
 }

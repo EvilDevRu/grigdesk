@@ -84,6 +84,31 @@ func TestProviderControl(t *testing.T) {
 	expect(t, run(t, q, get(path, list), send("POST", path+"/agent/settings", payload, ack)), "")
 }
 
+// Ручная проверка не запускает установку и не вызывает принудительный опрос моделей.
+// Версии и разрешённые действия читаем из актуальной карточки после ответа реестра.
+func TestCheckProviderVersions(t *testing.T) {
+	const path = "/api/providers/check-updates"
+	const list = `{"providers":[{"id":"agent","version":"1.0","latest":"2.0",
+		"updateAvailable":true,"installation":{"canUpdate":true,"updateCommand":"HIDDEN"}}]}`
+	q := Query{
+		Kind:     "read",
+		Resource: "providers",
+	}
+	expect(t, run(t, q, get("/api/providers?wait=1", list)), "")
+	q.Action = "sync"
+	expect(t, run(t, q, get("/api/providers?wait=1", list)), "")
+	q.Action = "check"
+	check := send("POST", path, "{}", `{"updates":[]}`)
+	reply := run(t, q, check, get("/api/providers?wait=1", list))
+	expect(t, reply, "")
+	cards := reply.Items.([]provider)
+	if len(cards) != 1 || !cards[0].UpdateAvailable || !cards[0].Installation.Update {
+		t.Fatal(cards)
+	}
+
+	expect(t, run(t, q, send("POST", path, "{}", `{}`)), "invalid")
+}
+
 // Списки досок сохраняются с последней ревизией. Недоступный выбор
 // не должен оставлять выключенного драйвера источником задач по умолчанию.
 func TestTrackers(t *testing.T) {
@@ -197,6 +222,23 @@ func TestAccess(t *testing.T) {
 	expect(t, run(t, q, stale), "settingsConflict")
 }
 
+// Установка может завершиться успешно, хотя терминал или список моделей
+// требуют внимания. Произвольные сообщения и журналы в окно не передаются.
+func TestInstallationWarnings(t *testing.T) {
+	const path = "/api/providers/installations/v2/current"
+	const snapshot = `{"recent":{"agent":{"id":"done","providerId":"agent","operation":"update",
+		"status":"succeeded","outcome":"updated","outputTail":"HIDDEN",
+		"warnings":["HIDDEN",{"code":"models_refresh_failed","message":"HIDDEN"}],
+		"terminal":{"status":"needs_setup","binDirectory":"HIDDEN"}}}}`
+	q := Query{Kind: "read", Resource: "installation"}
+	reply := run(t, q, get(path, snapshot))
+	expect(t, reply, "")
+	job := reply.Info.(*installStatus).Recent["agent"]
+	if !job.Warnings.Models || job.Terminal == nil || job.Terminal.Status != "needs_setup" {
+		t.Fatal(job)
+	}
+}
+
 // Подготовка только выдаёт предварительный просмотр. Отдельная команда
 // запуска несёт одноразовое подтверждение без команды и путей из UI.
 func TestInstallation(t *testing.T) {
@@ -218,14 +260,26 @@ func TestInstallation(t *testing.T) {
 	expect(t, run(t, q, send("POST", path+"/prepare", "{}", held)), "prefInstallHeld")
 	q.Action = "start"
 	q.Input = map[string]string{"token": "accepted"}
-	expect(t, run(t, q, send("POST", path+"/start", `{"preparationToken":"accepted"}`,
-		`{"active":{"providerId":"sample","status":"running"},"recent":{}}`)), "")
+	const token = `{"preparationToken":"accepted"}`
+	const running = `{"active":{"id":"a","providerId":"sample","operation":"install",
+		"status":"running"},"recent":{}}`
+	const done = `{"active":null,"recent":{"sample":{"id":"a","providerId":"sample",
+		"operation":"install","status":"succeeded","after":"1.0"}}}`
+	expect(t, run(t, q, send("POST", path+"/start", token, running)), "")
+	expect(t, run(t, q, send("POST", path+"/start", token, done)), "")
+	other := strings.Replace(running, "sample", "other", 1)
+	reply := run(t, q, send("POST", path+"/start", token, other))
+	expect(t, reply, "invalid")
+	if !reply.Unknown {
+		t.Fatal("Постороннее задание не подтверждает запуск")
+	}
 
 	for _, test := range []struct {
 		code string
 		want string
 	}{
 		{"busy", "settingsBusy"},
+		{"provider_in_use", "prefInstallHeld"},
 		{"preparation_invalid", "settingsConflict"},
 		{"preparation_changed", "settingsConflict"},
 		{"preparation_expired", "settingsConflict"},

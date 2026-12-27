@@ -5,31 +5,84 @@ QtObject {
 
     required property var reader
     required property bool active
+    property var watcher: null
+    property bool showing: true
+    property var resetReader: null
+    property bool hasCodex: false
 
     property var readings: new Map()
     property string checking: ""
-    property bool loading: false
+    property string errorId: ""
+    property bool waiting: false
+    property bool reading: false
+    property bool ready: false
     property bool failed: false
     property double now: Date.now()
+    property int liveRevision: 0
+    property int loadRevision: 0
 
-    readonly property bool busy: loading || !!checking
+    readonly property bool loading: !ready && (waiting || reading)
+    readonly property bool busy: waiting || reading || !!checking
+    readonly property ResetForecast forecast: ResetForecast {
+        active: usage.active && usage.hasCodex && (usage.reading || usage.ready || usage.failed)
+        reader: usage.resetReader
+        feed: usage
+    }
 
     signal measured(string provider)
+    signal resetNotice(var notice)
 
     /**
-     * Пока панель открыта, меняется только местный отсчёт до сброса.
-     * Переход на другой сервер и закрытие отзывают даже уже запущенное чтение.
+     * Снимки и подписка принадлежат подключению окна. Панель и настройки
+     * используют один кэш даже после закрытия. Смена машины отзывает чтение.
      */
     onActiveChanged: {
         if (active) {
-            load()
+            waiting = !!watcher
+            if (waiting) {
+                fallback.start()
+                subscribe()
+            } else {
+                load()
+            }
         } else {
+            fallback.stop()
+            waiting = false
+            retry.stop()
+            if (watcher) {
+                watcher.reset()
+            }
             reader.reset()
             readings = new Map()
             checking = ""
-            loading = false
+            errorId = ""
+            reading = false
+            ready = false
             failed = false
         }
+    }
+
+    /**
+     * Подписка не зависит от видимости панели и делит соединение с другими
+     * подписками окна. В деморежиме потока нет, и watcher не передаётся.
+     */
+    function subscribe() {
+        if (watcher) {
+            watcher.fetch({
+                module: "usage",
+                kind: "watch"
+            })
+        }
+    }
+
+    /**
+     * Сначала открываем поток, затем читаем кэш. Медленный вход в SSE
+     * не должен задерживать первый снимок дольше секунды.
+     */
+    function initialLoad() {
+        fallback.stop()
+        waiting = false
+        load()
     }
 
     /**
@@ -41,7 +94,8 @@ QtObject {
             return
         }
 
-        loading = true
+        reading = true
+        loadRevision = liveRevision
         failed = false
         reader.fetch({
             module: "usage",
@@ -83,10 +137,15 @@ QtObject {
 
         const received = new Map(Object.entries(page.rows || {}))
         now = Date.now()
-        if (loading) {
-            failed = !!page.error
-            readings = received
-            loading = false
+        if (reading) {
+            failed = !!page.error && !ready
+            // Пока кэш летел, общий поток мог принести более новый снимок:
+            // запоздалый пассивный ответ не откатывает принятую карту.
+            if (!page.error && liveRevision === loadRevision) {
+                readings = received
+                ready = true
+            }
+            reading = false
             return
         }
 
@@ -95,14 +154,18 @@ QtObject {
         const current = received.get(id)
         const next = new Map(readings)
         if (page.error) {
+            errorId = id
             next.set(id, Object.assign({}, previous, {
                 state: "failed",
                 stale: true
             }))
-        } else if (current) {
-            next.set(id, current)
         } else {
-            next.delete(id)
+            errorId = ""
+            if (current) {
+                next.set(id, current)
+            } else {
+                next.delete(id)
+            }
         }
 
         readings = next
@@ -113,6 +176,39 @@ QtObject {
         }
     }
 
+    /**
+     * Полная карта из общего SSE-потока освежает соседние строки без запроса,
+     * в том числе пока летит пассивное чтение: его запоздалый ответ не должен
+     * откатить принятую карту. Незавершённая ручная проверка и её ошибка
+     * остаются поверх карты: ответ ручной доставки виден только у выбранного.
+     */
+    function adopt(rows) {
+        if (!active) {
+            return
+        }
+
+        const next = new Map(Object.entries(rows || {}))
+        if (checking) {
+            const pending = readings.get(checking)
+            if (pending) {
+                next.set(checking, pending)
+            } else {
+                next.delete(checking)
+            }
+        }
+        if (errorId) {
+            const failedRow = readings.get(errorId)
+            if (failedRow?.state === "failed") {
+                next.set(errorId, failedRow)
+            }
+        }
+        readings = next
+        ready = true
+        failed = false
+        liveRevision += 1
+        now = Date.now()
+    }
+
     property Connections result: Connections {
         target: usage.reader
 
@@ -121,8 +217,59 @@ QtObject {
         }
     }
 
+    /**
+     * Разрыв потока не валит панель: повторная подписка и пассивная сверка
+     * возвращают сохранённые данные, пока сервер не пришлёт новый снимок.
+     */
+    property Connections live: Connections {
+        target: usage.watcher
+
+        function onReceived(page) {
+            if (!usage.active) {
+                return
+            }
+            if (page.error || page.end) {
+                if (usage.waiting) {
+                    usage.initialLoad()
+                } else {
+                    usage.resetNotice(page)
+                }
+                usage.retry.restart()
+                return
+            }
+            if (page.sync) {
+                usage.retry.stop()
+                if (usage.waiting) {
+                    usage.initialLoad()
+                } else {
+                    usage.resetNotice(page)
+                    usage.load()
+                }
+                return
+            }
+            if (page.resetSync || page.resetReport) {
+                usage.resetNotice(page)
+                return
+            }
+            if (page.rows) {
+                usage.adopt(page.rows)
+            }
+        }
+    }
+
+    property Timer fallback: Timer {
+        interval: 1000
+        onTriggered: usage.initialLoad()
+    }
+
+    property Timer retry: Timer {
+        interval: 5000
+        onTriggered: usage.subscribe()
+    }
+
     property Timer clock: Timer {
-        running: usage.active
+        running: usage.active && usage.showing
+        triggeredOnStart: true
         interval: 1000
         repeat: true
         onTriggered: usage.now = Date.now()

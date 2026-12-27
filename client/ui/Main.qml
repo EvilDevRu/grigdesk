@@ -46,6 +46,8 @@ ApplicationWindow {
     readonly property alias pipelineWriter: runWriter
     readonly property Profile profile: DeviceProfile
     readonly property alias catalog: directory
+    readonly property alias usageFeed: limits
+    readonly property alias agentInstaller: installer
     readonly property alias database: database
     readonly property alias ssh: remoteShell
     readonly property alias video: meetingState
@@ -111,9 +113,22 @@ ApplicationWindow {
     font.weight: Skin.text.regular
     visible: Skin.touch
 
+    State.ProviderUsage {
+        id: limits
+        active: false
+        reader: app.readers.usage
+        watcher: app.localMode ? app.readers.usageWatch : null
+        resetReader: app.readers.resetForecast
+        hasCodex: directory.providers.some(provider => provider.id.toLowerCase() === "codex")
+        showing: mainBar.usagePanel.visible || preferences.visible
+    }
+
     State.Catalog {
         id: directory
         reader: app.readers.registry
+        watcher: app.localMode ? app.readers.catalogWatch : null
+        workspaceReader: app.readers.workspace
+        onProvidersInvalidated: preferences.session.syncProviders()
     }
     State.WorkspaceContext {
         id: contextInfo
@@ -134,6 +149,40 @@ ApplicationWindow {
     }
     State.Operations {
         id: jobs
+    }
+    AgentInstaller {
+        id: installer
+        reader: app.readers.providerInstall
+        labels: app.labels
+        available: app.localMode && app.connected
+        dialogOpen: installDialog.visible
+        onPresent: installDialog.showPlan()
+        onReadErrorChanged: {
+            if (readError && tracking && !dialogOpen) {
+                app.failure = name + " · " + (labels[readError] || labels.invalid)
+            }
+        }
+        onProblemChanged: {
+            if (problem && !dialogOpen) {
+                app.failure = name + " · " + (labels[problem] || labels.invalid)
+            }
+        }
+        onFinished: ownJob => {
+            app.settingsUpdated("installation")
+            preferences.session.syncProviders()
+            if (!dialogOpen && ownJob && result()?.status !== "succeeded") {
+                app.failure = name + " · " + statusText(result())
+            }
+        }
+    }
+    State.Operation {
+        registry: jobs
+        running: installer.working
+        symbol: "loader"
+        label: installer.dialogOpen ? "" : installer.name
+        description: installer.name + " · " + (installer.active ? installer.statusText(installer.active)
+            : app.labels.prefAgentStarting)
+        onActivate: installDialog.showPlan()
     }
     SandboxSession {
         id: stands
@@ -396,7 +445,20 @@ ApplicationWindow {
             chatArea.setCompactWindow(values.chatAutoCompactWindow)
         }
         if (["prefs", "providers", "access", "installation"].includes(resource)) {
-            directory.refresh()
+            directory.refreshModels()
+        }
+    }
+
+    /**
+     * Стартовая проверка квот активная: сервер измеряет устаревшие лимиты
+     * только при включённом автообновлении, иначе отдаёт сохранённую карту.
+     * Параллельно читаем готовый кэш и принимаем события, чтобы открытие
+     * панели не зависело от времени ответа исполнителей.
+     */
+    function checkUsage() {
+        limits.active = true
+        if (localMode) {
+            readers.usageCheck.fetch({module: "usage", kind: "check"})
         }
     }
 
@@ -451,9 +513,13 @@ ApplicationWindow {
         if (number === port) {
             return
         }
+
+        installDialog.close()
+        installer.reset()
         preferences.close()
         swiped = false
         failure = ""
+        limits.active = false
         for (const reader of Object.values(readers)) {
             reader.usePort(number)
         }
@@ -462,6 +528,7 @@ ApplicationWindow {
         navigator.refresh(true)
         bus.connectionChanged()
         directory.refresh(true)
+        checkUsage()
     }
 
     Connections {
@@ -473,9 +540,13 @@ ApplicationWindow {
                 navigator.refresh(false)
             }
             if (directory.error) {
-                directory.refresh()
+                directory.refreshModels()
+            }
+            if (directory.workspaceError) {
+                directory.refreshWorkspace()
             }
             chatArea.recover()
+            checkUsage()
         }
     }
 
@@ -490,6 +561,7 @@ ApplicationWindow {
         navigator.restore = app.prefs.restoreSection ? profile.lastSection : ""
         navigator.refresh(true)
         directory.refresh()
+        checkUsage()
     }
 
     /**
@@ -849,6 +921,10 @@ ApplicationWindow {
         id: preferences
         nav: navigator
         desk: app
+    }
+    AgentInstallDialog {
+        id: installDialog
+        flow: installer
     }
     Popup {
         id: errorBar
