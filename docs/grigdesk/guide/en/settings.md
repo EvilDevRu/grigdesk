@@ -185,6 +185,15 @@ A bar turns orange after three consecutive readings at or above 90%.
 If the connection drops, the header shows dashes and the panel keeps the last readings
 with their time.
 
+Below the graphs the panel lists the disks of that computer: mountpoint on the left,
+free space on the right and a thin usage bar across the full width. The partition holding
+the GrigDesk data folder is marked “· GrigDesk” and comes first, followed by the root
+partition and the rest by ascending free space. Three partitions are shown first;
+the others open with the “N more disks” button and collapse back. An icon on the button
+means a hidden partition is nearly full. Free space turns red below 10 GB and yellow
+below 30 GB. Hover a row to see the full path, used and total space and the percentage
+used. In a short window the content scrolls while the title stays in place.
+
 In the main app, click CPU/RAM in the header or in the second bar on phones.
 The resource window shows compute, memory and disks with readings, temperatures when available and usage bars.
 Large load/memory figures are above disk rows. Yellow/red edges and free space identify nearly full partitions.

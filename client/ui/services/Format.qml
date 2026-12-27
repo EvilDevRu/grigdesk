@@ -51,6 +51,18 @@ QtObject {
         return ""
     }
 
+    /**
+     * В русском языке для 11–14 предметов форма отличается от 1–4.
+     * В английском единственное число применяется только к одному предмету.
+     */
+    function plural(language, count, one, few, many) {
+        const last = count % 10
+        const teen = count % 100 >= 11 && count % 100 <= 14
+        const form = language === "ru" ? (teen || last === 0 || last > 4 ? many : last === 1 ? one : few)
+            : (count === 1 ? one : many)
+        return form.replace("{count}", count)
+    }
+
     function percent(value) {
         return Number.isFinite(value) ? Math.round(value) + "%" : "—"
     }
@@ -60,6 +72,12 @@ QtObject {
     function elapsed(item, now) {
         const value = item.running !== false && item.started ? Math.max(0, now / 1000 - item.started)
             : item.elapsed
+        return duration(value)
+    }
+
+    // Длительность и обратный отсчёт сохраняют полные часы после первых суток.
+    // Одинаковая длина частей удерживает цифры на месте при смене секунды.
+    function duration(value) {
         const part = n => String(Math.floor(n)).padStart(2, "0")
         return part(value / 3600) + ":" + part((value / 60) % 60) + ":" + part(value % 60)
     }

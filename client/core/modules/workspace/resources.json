@@ -13,7 +13,11 @@
     "swapTotalGb": 8
   },
   "disks": [
-    { "mountpoint": "/", "freeGb": 148, "dataHome": true }
+    { "mountpoint": "/var/lib/docker", "totalGb": 476.9, "usedGb": 468.5, "freeGb": 8.4, "percent": 98.2 },
+    { "mountpoint": "/", "totalGb": 97.9, "usedGb": 70.6, "freeGb": 27.3, "percent": 72.1 },
+    { "mountpoint": "/srv/backup", "totalGb": 1862.6, "usedGb": 1082.1, "freeGb": 780.5, "percent": 58.1 },
+    { "mountpoint": "/home", "totalGb": 429.5, "usedGb": 414.3, "freeGb": 15.2, "percent": 96.5, "dataHome": true },
+    { "mountpoint": "/data", "totalGb": 931.1, "usedGb": 518.4, "freeGb": 412.7, "percent": 55.7 }
   ],
   "demoHistory": [
     [16, 38], [18, 38], [20, 38], [34, 38], [32, 39], [28, 39],
