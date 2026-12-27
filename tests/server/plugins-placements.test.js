@@ -16,9 +16,21 @@ import { PLUGIN_SLOT_LABELS, PLUGIN_SLOT_NAMES, isPluginSlotName } from '../../s
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
 
+/**
+ * Фиксируем настройки и события одной копии приложения.
+ * Это позволяет проверить уведомления после реальной записи размещений.
+ */
 async function pluginFixture(t, initial = {}) {
   let prefsData = structuredClone(initial);
   const app = Fastify({ logger: false });
+  const events = [];
+
+  app.decorate('sse', {
+    broadcast(name, data) {
+      events.push({ name, data });
+    },
+  });
+
   const prefs = {
     read: () => prefsData,
     write(patch) {
@@ -32,8 +44,30 @@ async function pluginFixture(t, initial = {}) {
   });
   t.after(() => app.close());
 
-  return { app, readPrefs: () => prefsData };
+  return {
+    app,
+    events,
+    readPrefs: () => prefsData,
+  };
 }
+
+test('изменение размещения извещает открытые панели только при смене состояния', async (t) => {
+  const { app, events } = await pluginFixture(t);
+  const slot = 'provider.popover.after-bars';
+  const save = (placements) => app.inject({
+    method: 'PUT',
+    url: '/api/plugins/usage-forecast/settings',
+    payload: { placements },
+  });
+
+  await save({ [slot]: true, unknown: false });
+  assert.deepEqual(events, []);
+  await save({ [slot]: false });
+  await save({ [slot]: false });
+  assert.deepEqual(events, [{ name: 'state-change', data: { plugins: true } }]);
+  await save({ [slot]: true });
+  assert.equal(events.length, 2);
+});
 
 test('оглавление слотов: каждое имя носит пространство своей области и имеет подпись', () => {
   assert.ok(PLUGIN_SLOT_NAMES.length >= 1);

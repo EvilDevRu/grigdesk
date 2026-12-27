@@ -501,12 +501,17 @@ async function pluginsModule(fastify: FastifyInstance, opts: PluginsModuleOption
       }
     }
 
+    let placementChanged = false;
+
     // После асинхронной подготовки собираем patch из свежих prefs.
     // Другие плагины и placements-only запросы могли записать свои поля во время ожидания.
     const settingsPatch = () => {
       const current = prefs.read();
       const stored = (current.pluginPlacements as Record<string, unknown> || {});
       const own = (stored[m.id] as Record<string, unknown> || {});
+
+      placementChanged = placementsState(current, m).some(({ slot, enabled }) =>
+        Object.hasOwn(placements, slot) && placements[slot] !== enabled);
 
       return {
         ...(hasValues && {
@@ -535,6 +540,10 @@ async function pluginsModule(fastify: FastifyInstance, opts: PluginsModuleOption
       }
     } else {
       await writePluginChange(prefs, settingsPatch(), transition);
+    }
+
+    if (placementChanged) {
+      fastify.sse?.broadcast?.('state-change', { plugins: true });
     }
 
     // Размещения в ответе — только у плагина, который их объявил: остальным поле ни к чему.
