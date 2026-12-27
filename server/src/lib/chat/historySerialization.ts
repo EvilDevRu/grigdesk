@@ -2,26 +2,30 @@ import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import type { StoredChat } from './historyStore.ts';
 
 /**
- * История состоит из JSON-полей и сообщений: сериализуем их порциями до восьми мс.
- * Готовые тела повторно не обходим при повышении revision после проверки no-op.
+ * Кодируем поля и сообщения порциями до восьми мс. До выбора ревизии храним
+ * фрагменты, чтобы не создавать несколько строк размером со всю историю.
  */
 export async function serializeHistoryChat(chat: StoredChat) {
-  const fields: string[] = [];
+  const parts: string[] = ['{'];
   let revisionIndex = -1;
   let started = performance.now();
 
   for (const key of Object.keys(chat)) {
     const value = chat[key];
-    let encoded: string | undefined;
+    const separator = parts.length === 1 ? '' : ',';
 
     if (key === 'messages' && Array.isArray(value)) {
-      const messages: string[] = [];
+      parts.push(separator, '"messages":[');
 
       for (let index = 0; index < value.length; index += 1) {
         const messageKey = JSON.stringify(String(index));
         const field = JSON.stringify({ [index]: value[index] });
 
-        messages.push(field === '{}' ? 'null' : field.slice(messageKey.length + 2, -1));
+        if (index) {
+          parts.push(',');
+        }
+
+        parts.push(field === '{}' ? 'null' : field.slice(messageKey.length + 2, -1));
 
         if (performance.now() - started >= 8) {
           await yieldToLoop();
@@ -29,19 +33,19 @@ export async function serializeHistoryChat(chat: StoredChat) {
         }
       }
 
-      encoded = `[${messages.join(',')}]`;
+      parts.push(']');
     } else {
       const field = JSON.stringify({ [key]: value });
 
-      encoded = field === '{}' ? undefined : field.slice(JSON.stringify(key).length + 2, -1);
-    }
+      if (field !== '{}') {
+        parts.push(separator);
 
-    if (encoded !== undefined) {
-      if (key === 'revision') {
-        revisionIndex = fields.length;
+        if (key === 'revision') {
+          revisionIndex = parts.length;
+        }
+
+        parts.push(field.slice(1, -1));
       }
-
-      fields.push(`${JSON.stringify(key)}:${encoded}`);
     }
 
     if (performance.now() - started >= 8) {
@@ -50,23 +54,44 @@ export async function serializeHistoryChat(chat: StoredChat) {
     }
   }
 
+  parts.push('}');
+
   return {
-    json: `{${fields.join(',')}}`,
+    get json(): string {
+      return parts.join('');
+    },
     /**
-     * Меняется только готовое поле revision, порядок остальных JSON-полей сохраняется.
-     * Сообщения и их вложенные тела уже закодированы и больше не читаются.
+     * Сравнение без склейки всего файла. Совпадение префикса недостаточно,
+     * поэтому проверяем и конечную длину исходной строки.
+     */
+    matches(previous: string): boolean {
+      let offset = 0;
+
+      for (const part of parts) {
+        if (!previous.startsWith(part, offset)) {
+          return false;
+        }
+
+        offset += part.length;
+      }
+
+      return offset === previous.length;
+    },
+    /**
+     * Собираем только выбранную ревизию. Исходные фрагменты остаются неизменными,
+     * включая порядок полей и результат единственного вызова toJSON.
      */
     withRevision(revision: number): string {
-      const next = [...fields];
-      const field = `"revision":${JSON.stringify(revision)}`;
+      const next = [...parts];
+      const field = '"revision":' + JSON.stringify(revision);
 
       if (revisionIndex < 0) {
-        next.push(field);
+        next.splice(-1, 0, parts.length === 2 ? '' : ',', field);
       } else {
         next[revisionIndex] = field;
       }
 
-      return `{${next.join(',')}}`;
+      return next.join('');
     },
   };
 }

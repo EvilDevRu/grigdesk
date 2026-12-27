@@ -218,9 +218,10 @@ test('обычное первое сообщение по-прежнему пр�
                       return { reply: 'ответ', sessionId: 'k1' };
                     };
 
-  await chat.send('s3', 'Расскажи про слэш-команды');
+  await chat.send('s3', 'Проверь меню слэш-команд');
 
   assert.equal(bodies[0].requestTitle, true);
   assert.equal(bodies[0].slashCommand, undefined);
-  assert.notEqual(chat.sessions[0].title, '', 'provisional-заголовок на месте');
+  assert.equal(chat.sessions[0].title, '', 'временная тема не сохраняется как ручное имя');
+  assert.equal(chat.tabLabel(chat.sessions[0]), 'Меню слэш-команд');
 });

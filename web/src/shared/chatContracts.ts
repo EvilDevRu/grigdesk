@@ -261,6 +261,7 @@ export interface ChatRecord extends Record<string, unknown>, ChatContextUsage {
   archived?: boolean;
   taskId?: string | number | null;
   title?: string;
+  autoTitle?: string;
   model?: string;
   modelRef?: { provider: string; model: string } | null;
   modelRefState?: unknown;

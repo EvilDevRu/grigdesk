@@ -161,6 +161,47 @@ test('DETAIL-ERROR: причина и повтор не создают пара�
   await waitFor(() => state.wrapper.text().includes('Ответ'));
 });
 
+test('закрытие вкладки сразу после ввода сохраняет текст и вложения одним PATCH', async (t) => {
+  const state = await fixture(t);
+  const text = 'Неотправленный текст\n  с отступом';
+  const file = {
+    file: '1-image.png',
+    name: 'image.png',
+    url: '/api/chat/attachment/1-image.png',
+    mime: 'image/png',
+  };
+
+  state.chat.setDraftAttachments(state.id, [file]);
+  await state.wrapper.get('textarea').setValue(text);
+  window.dispatchEvent(new window.Event('pagehide'));
+  t.mock.getter(document, 'visibilityState', () => 'hidden');
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  await drain();
+
+  const writes = state.calls.filter((call) => call.method === 'PATCH' && 'draft' in call.body.patch);
+
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].body.patch.draft, text);
+  assert.deepEqual(writes[0].body.patch.draftAttachments, [file]);
+  assert.equal(writes[0].options?.keepalive, true);
+  assert.equal('messages' in writes[0].body.patch, false);
+});
+
+test('при сворачивании без pagehide сохраняется очистка уже загруженного черновика', async (t) => {
+  const saved = sampleChat('draft-hidden', { draft: 'Сохранённый черновик' });
+  const state = await fixture(t, { chats: [saved] });
+
+  assert.equal(state.wrapper.get('textarea').element.value, saved.draft);
+  await state.wrapper.get('textarea').setValue('');
+  t.mock.getter(document, 'visibilityState', () => 'hidden');
+  document.dispatchEvent(new window.Event('visibilitychange'));
+  await drain();
+
+  const writes = state.calls.filter((call) => call.method === 'PATCH' && 'draft' in call.body.patch);
+
+  assert.deepEqual(writes.map((call) => call.body.patch.draft), ['']);
+});
+
 test('DETAIL-DRAFT: смена sid и скрытая колонка не сохраняют пустой черновик', async (t) => {
 
   const gate = Promise.withResolvers();

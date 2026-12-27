@@ -80,6 +80,54 @@ test('событие своего PATCH во время предпросмотр
   assert.equal(control.runs.length, 1);
 });
 
+test('после ошибки при скрытии окна обычный таймер повторяет сохранение', async (t) => {
+  const { world, chat, network, seed } = await openChat(t);
+  const patch = network.api.patch;
+
+  network.api.patch = async () => {
+    network.api.patch = patch;
+
+    throw new Error('Временный отказ сети');
+  };
+  chat.setDraft(id, 'повтор');
+  await chat.flushDrafts();
+
+  assert.equal(chat.session(id).draft, 'повтор');
+  assert.equal((await readChat(world, seed)).draft, '');
+  await waitFor(async () => (await readChat(world, seed)).draft === 'повтор');
+});
+
+test('новое окно получает последнюю правку, даже если на выходе ещё пишется предыдущая', async (t) => {
+  const { world, chat, network } = await openChat(t);
+  const gate = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const patch = network.api.patch;
+
+  network.api.patch = async (...args) => {
+    started.resolve();
+    await gate.promise;
+
+    return patch(...args);
+  };
+  chat.setDraft(id, 'первая правка');
+
+  const saving = chat._writeChat(id);
+
+  await started.promise;
+  chat.setDraft(id, 'последняя правка');
+
+  const closing = chat.flushDrafts();
+
+  gate.resolve();
+  await Promise.all([saving, closing]);
+  chat.$dispose();
+
+  const next = await world.open(windowApi(world.app));
+
+  await next.chat.ensureChatMessages(id);
+  assert.equal(next.chat.session(id).draft, 'последняя правка');
+});
+
 test('шапка другого окна не подтверждает ещё не отправленное вложение', async (t) => {
   const { world, chat, seed } = await openChat(t);
   const other = await jsonRequest(world.app, 'PATCH', path, { patch: { title: 'другое окно' } });

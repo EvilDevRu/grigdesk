@@ -173,7 +173,7 @@ export async function lazyWindow(t, {
     get: (url, options) => call('GET', url, undefined, options),
     post: (url, body, options) => call('POST', url, body, options),
     put: (url, body) => call('PUT', url, body),
-    patch: (url, body) => call('PATCH', url, body),
+    patch: (url, body, options) => call('PATCH', url, body, options),
     del: (url) => call('DELETE', url),
   };
 

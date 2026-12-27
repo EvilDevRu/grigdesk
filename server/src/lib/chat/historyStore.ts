@@ -16,7 +16,7 @@ import { performance } from 'node:perf_hooks';
 import { isDeepStrictEqual } from 'node:util';
 import { projectWebChatHead, chatSearchSnippet } from '../../../../shared/chat/chatListProjection.ts';
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
-import { isChatTaskTitlePlaceholder } from '../../../../shared/chat/chatTaskTitle.ts';
+import { restoreLegacyTitle } from './historyTitle.ts';
 import { canonicalJson } from '../../../../shared/lib/canonicalJson.ts';
 import { trimmedText } from '../../../../shared/lib/text.ts';
 import { sha256 } from '../../../../shared/node/hash.ts';
@@ -25,6 +25,7 @@ import type { CatalogHead, SearchText } from './catalogCache.ts';
 import { chatPreview } from './chatPreview.ts';
 import { writeDurableFile } from '../durableFile.ts';
 import { promises as fs } from 'node:fs';
+import type { Stats } from 'node:fs';
 import path from 'node:path';
 
 import { normalizeChatWorkdir, normalizeRecentWorkdirs, sameChatWorkdir }
@@ -32,6 +33,8 @@ import { normalizeChatWorkdir, normalizeRecentWorkdirs, sameChatWorkdir }
 import type { WorkdirState } from './workdirTransition.ts';
 
 import { serializeHistoryChat } from './historySerialization.ts';
+import { catalogHistory, LARGE_HISTORY_BYTES } from './catalogHistory.ts';
+import { HistoryFileWindows } from './historyFileWindows.ts';
 import type { ModelRegistry } from './modelRef.ts';
 import {
   CHAT_SCHEMA,
@@ -89,6 +92,8 @@ export interface ChatRecord {
   updatedAt?: number;
   createdAt?: number;
   title?: string;
+  autoTitle?: string;
+  manualTitle?: boolean;
   [field: string]: unknown;
 }
 
@@ -310,11 +315,13 @@ export class ChatHistoryStore {
 
   private readonly headPaths = new Map<string, Set<string>>();
 
-  private readonly headReads = new Map<string, Promise<void>>();
+  private readonly headQueue = new Map<string, Promise<void>>();
 
   private webSnapshot: WebChatHead[] | null = null;
 
   private searchCache = new Map<string, SearchText>();
+
+  private readonly windows = new HistoryFileWindows();
 
   private catalogCache: ChatCatalogCache;
 
@@ -399,10 +406,39 @@ export class ChatHistoryStore {
    * читаются заново, чтобы запись под блокировкой видела свежую копию.
    */
   async readEntry(id: unknown): Promise<ChatEntry | null> {
-    if (!id) {
-      return null;
-    }
-    const chatId = String(id);
+    return this.findEntry(id, async (file, chatId) => {
+      const json = (await fs.readFile(file)).toString('utf8');
+      const chat = JSON.parse(json);
+
+      if (chat?.id !== chatId) {
+        return null;
+      }
+
+      restoreLegacyTitle(chat);
+
+      return {
+        path: file,
+        chat,
+        json,
+      };
+    });
+  }
+
+  /**
+   * Порционное чтение использует индекс только для выдачи сообщений.
+   * Писатель по-прежнему получает полную свежую запись через readEntry.
+   */
+  async readWindow(id: string, before = '', limit = 40) {
+    return this.findEntry(id, (file, chatId) =>
+      this.windows.read(file, chatId, before, limit, (source) => this.versionOf(source)));
+  }
+
+  /**
+   * Один порядок поиска по месяцам для полного файла и страницы.
+   * Ошибка курсора относится к найденному чату, её нельзя подменять отсутствием файла.
+   */
+  private async findEntry<T>(id: unknown, read: (file: string, chatId: string) => Promise<T | null>) {
+    const chatId = String(id || '');
 
     if (!isChatId(chatId)) {
       return null;
@@ -410,20 +446,18 @@ export class ChatHistoryStore {
 
     for await (const file of this.pathsForId(chatId)) {
       try {
-        const json = await fs.readFile(file, 'utf8');
-        const chat = JSON.parse(json);
+        const entry = await read(file, chatId);
 
-        if (chat?.id === chatId) {
-          return {
-            path: file,
-            chat,
-            json,
-          };
+        if (entry) {
+          return entry;
         }
-      } catch {
-        // Нет в этом месяце или файл битый — ищем дальше.
+      } catch (error) {
+        if (error instanceof ChatHistoryError) {
+          throw error;
+        }
       }
     }
+
     return null;
   }
 
@@ -465,6 +499,7 @@ export class ChatHistoryStore {
         const chat = JSON.parse(json);
 
         if (chat?.id) {
+          restoreLegacyTitle(chat);
           map.set(chat.id, {
             path: file,
             chat,
@@ -674,6 +709,8 @@ export class ChatHistoryStore {
     stat: Awaited<ReturnType<typeof fs.stat>>,
     migrationChecked = false,
   ) {
+    restoreLegacyTitle(chat);
+
     const checked = migrationChecked || !!chat?.id && this.catalogRegistry !== null
       && !this.chatMigration(chat, this.catalogRegistry);
     const head: ChatHead | null = chat?.id ? {
@@ -721,11 +758,7 @@ export class ChatHistoryStore {
    * В кэше остаются только поля списка, сообщения после разбора освобождаются.
    */
   private headOf(file: string): Promise<void> {
-    const previous = this.headReads.get(file);
-
-    // Очередь не даёт разбору прежних байтов завершиться после записи более
-    // свежей шапки. Каждый читатель начинает с актуального stat.
-    const read = async () => {
+    return this.withHeadLock(file, async () => {
       try {
         const stat = await fs.stat(file);
         const cached = this.headCache.get(file);
@@ -735,21 +768,46 @@ export class ChatHistoryStore {
         }
 
         const bytes = await fs.readFile(file);
+        const source = bytes.toString('utf8');
+        const chat = bytes.length >= LARGE_HISTORY_BYTES ? catalogHistory(source) : JSON.parse(source);
 
-        this.cacheHead(file, JSON.parse(bytes.toString('utf8')) as StoredChat, bytes, stat);
+        this.refreshFileHead(file, chat, bytes, stat);
       } catch (error) {
+        this.windows.forget(file);
         this.forgetHead(file);
 
         throw error;
       }
-    };
-    const pending = (previous ? previous.then(read, read) : read()).finally(() => {
-      if (this.headReads.get(file) === pending) {
-        this.headReads.delete(file);
+    });
+  }
+
+  /**
+   * Карточка и индекс окна опираются на одни байты. При изменении только
+   * метаданных сохраняем границы сообщений уже открытой ленты.
+   */
+  private refreshFileHead(file: string, chat: StoredChat, bytes: Buffer, stat: Stats) {
+    this.cacheHead(file, chat, bytes, stat);
+
+    const head = this.headCache.get(file)?.web;
+
+    if (head) {
+      this.windows.refresh(file, stat, head.version, chat, bytes);
+    }
+  }
+
+  /**
+   * Публикация карточки и сверка файла образуют одну очередь на путь.
+   * Чтение старого снимка не может заменить результат более свежей записи.
+   */
+  private withHeadLock(file: string, run: () => Promise<void>): Promise<void> {
+    const previous = this.headQueue.get(file);
+    const pending = (previous ? previous.then(run, run) : run()).finally(() => {
+      if (this.headQueue.get(file) === pending) {
+        this.headQueue.delete(file);
       }
     });
 
-    this.headReads.set(file, pending);
+    this.headQueue.set(file, pending);
 
     return pending;
   }
@@ -964,7 +1022,13 @@ export class ChatHistoryStore {
         }
 
         try {
-          const chat = JSON.parse(await fs.readFile(file, 'utf8')) as StoredChat;
+          const bytes = await fs.readFile(file);
+          const source = bytes.toString('utf8');
+          const large = bytes.length >= LARGE_HISTORY_BYTES;
+          const chat: StoredChat = large ? catalogHistory(source) : JSON.parse(source);
+
+          restoreLegacyTitle(chat);
+
           const messages = (chat.messages || []).map((message) => ({ text: String(message.text || '') }));
 
           text = {
@@ -979,7 +1043,14 @@ export class ChatHistoryStore {
             },
             lowercase: messages.map((message) => message.text.toLowerCase()),
           };
-          this.searchCache.set(file, text);
+
+          // Срезы из сканера могут удерживать строку целого файла. Отделяем
+          // короткие тексты и не оставляем в кэше массивы с большим объёмом текста.
+          if (!large) {
+            this.searchCache.set(file, text);
+          } else if (messages.reduce((size, row) => size + row.text.length, 0) < LARGE_HISTORY_BYTES / 2) {
+            this.searchCache.set(file, structuredClone(text));
+          }
         } catch (error) {
           this.log?.warn?.({ file, err: (error as Error).message }, 'поиск: чат-файл пропущен');
           continue;
@@ -989,7 +1060,7 @@ export class ChatHistoryStore {
       const snippetSource = chatSearchSnippet(text.chat, normalized, text.lowercase);
 
       if (snippetSource !== null) {
-        matches.push({ id: head.web.id, snippetSource });
+        matches.push({ id: head.web.id, snippetSource: structuredClone(snippetSource) });
       }
 
       count += 1;
@@ -1004,11 +1075,11 @@ export class ChatHistoryStore {
     return matches;
   }
 
-    /**
+  /**
    * Запись через tmp+rename: оборванная запись не оставляет полуфайл.
    * При durable приёме сообщения fsync завершается до ответа об успешной записи.
    */
-  async writeAtomic(p: string, data: string, durable = false): Promise<void> {
+  async writeAtomic(p: string, data: string, durable = false, chat?: StoredChat): Promise<void> {
     if (durable) {
       await writeDurableFile(p, data);
       this.catalogChanges.record(p);
@@ -1016,12 +1087,29 @@ export class ChatHistoryStore {
       return;
     }
 
+    if (chat && Buffer.byteLength(data) >= LARGE_HISTORY_BYTES) {
+      const bytes = Buffer.from(data);
+
+      return this.withHeadLock(p, () => this.publishFile(p, bytes, chat));
+    }
+
+    return this.publishFile(p, data);
+  }
+
+  /**
+   * При большой записи строим карточку из уже готовой ленты. Проверяем, что
+   * опубликован именно наш inode. При внешней замене остаётся обычная сверка.
+   */
+  private async publishFile(p: string, data: string | Buffer, chat?: StoredChat): Promise<void> {
     await fs.mkdir(path.dirname(p), { recursive: true });
 
     const temp = `${p}.${process.pid}.${randomUUID()}.tmp`;
 
+    let written;
+
     try {
       await fs.writeFile(temp, data, { mode: 0o600, flag: 'wx' });
+      written = chat ? await fs.stat(temp) : null;
       await fs.rename(temp, p);
     } catch (error) {
       await fs.rm(temp, { force: true }).catch(() => {});
@@ -1031,6 +1119,25 @@ export class ChatHistoryStore {
 
     this.catalogChanges.record(p);
     await fs.chmod(p, 0o600).catch(() => {});
+
+    if (!written || !chat || !Buffer.isBuffer(data)) {
+      return;
+    }
+
+    try {
+      const stat = await fs.stat(p);
+
+      if (stat.ino !== written.ino || stat.size !== written.size || stat.mtimeMs !== written.mtimeMs) {
+        return;
+      }
+
+      this.refreshFileHead(p, { ...chat }, data, stat);
+    } catch (error) {
+      // После rename запись состоялась. Ошибка производного индекса не отменяет её.
+      this.forgetHead(p);
+      this.windows.forget(p);
+      this.log?.warn?.({ err: (error as Error).message }, 'карточка будет обновлена при сверке');
+    }
   }
 
   async registry(): Promise<ModelRegistry> {
@@ -1139,7 +1246,7 @@ export class ChatHistoryStore {
     ]));
     const migration = this.versionOf(canonicalJson({
       schema: CHAT_SCHEMA,
-      catalog: 3,
+      catalog: 5,
       surface: this.defaultSurface,
       registry: JSON.parse(stableJson(migrationRegistry)),
     }));
@@ -1178,14 +1285,21 @@ export class ChatHistoryStore {
 
         const bytes = await fs.readFile(file);
         const originalJson = bytes.toString('utf8');
-        const chat = JSON.parse(originalJson) as StoredChat;
+        const large = bytes.length >= LARGE_HISTORY_BYTES;
+        const chat: StoredChat = large ? catalogHistory(originalJson) : JSON.parse(originalJson);
 
         if (!chat?.id) {
           this.forgetHead(file);
           continue;
         }
 
-        const migrated = this.chatMigration(chat, registry);
+        // Облегчённая проекция допустима только для проверки полей схемы.
+        // Реальное обновление всегда получает исходные сообщения целиком.
+        let migrated = this.chatMigration(chat, registry);
+
+        if (migrated && large) {
+          migrated = this.chatMigration(JSON.parse(originalJson), registry);
+        }
 
         if (migrated) {
           changes.push({
@@ -1379,7 +1493,7 @@ export class ChatHistoryStore {
       const target = this.fileOf(c);
       const serialized = await serializeHistoryChat(c);
 
-      if (prev && prev.path === target && serialized.withRevision(currentRevision) === prev.json) {
+      if (prev && prev.path === target && serialized.matches(prev.json)) {
         return {
           written: false,
           chat: prev.chat,
@@ -1387,7 +1501,7 @@ export class ChatHistoryStore {
       }
 
       c.revision = currentRevision + 1;
-      await this.writeAtomic(target, serialized.withRevision(c.revision));
+      await this.writeAtomic(target, serialized.withRevision(c.revision), false, c);
 
       if (prev && prev.path !== target) {
         await fs.rm(prev.path, { force: true });
@@ -1428,7 +1542,7 @@ export class ChatHistoryStore {
 
       const serialized = await serializeHistoryChat(next);
 
-      if (options.skipUnchanged && serialized.json === before) {
+      if (options.skipUnchanged && serialized.matches(before)) {
         if (options.durable) {
           await this.writeAtomic(entry.path, entry.json, true);
         }
@@ -1438,7 +1552,7 @@ export class ChatHistoryStore {
 
       next.revision = Number(entry.chat.revision || 0) + 1;
 
-      await this.writeAtomic(entry.path, serialized.withRevision(next.revision), options.durable);
+      await this.writeAtomic(entry.path, serialized.withRevision(next.revision), options.durable, next);
 
       return next;
     });
@@ -1660,6 +1774,7 @@ export class ChatHistoryStore {
       // снимал защиту уже после исчезновения файла.
       await this.rememberDeleted(chatId, this.now());
       await fs.rm(prev.path, { force: true });
+      this.windows.forget(prev.path);
       this.catalogChanges.record(prev.path);
 
       return true;

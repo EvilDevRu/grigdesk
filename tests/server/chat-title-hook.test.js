@@ -12,6 +12,7 @@ import {
   chatAppFixture,
   controlledExecutor,
   saveChat,
+  TEST_MODEL_REF,
   turnBody,
   waitFor,
 } from './helpers/chat-turns.js';
@@ -20,7 +21,7 @@ test('хук добавляется только к первому ходу, н�
   assert.equal(withChatTitleHook('Проверь авторизацию', false), 'Проверь авторизацию');
   const prompt = withChatTitleHook('Проверь авторизацию', true);
   assert.match(prompt, /GRIGDESK_CHAT_TITLE/);
-  assert.match(prompt, /ровно три слова/i);
+  assert.match(prompt, /два или три слова/i);
   assert.match(prompt, /^Проверь авторизацию/);
   assert.match(prompt, /\[\/Служебный хук GrigDesk\]$/);
 });
@@ -43,7 +44,9 @@ test('семантическое название извлекается, а с�
   assert.doesNotMatch(JSON.stringify(result), /GRIGDESK_CHAT_TITLE/);
 });
 
-test('в протокол проходит только безопасное название ровно из трёх слов', () => {
+test('в протокол проходит только безопасное название из двух или трёх слов', () => {
+  assert.equal(normalizeChatTitle('вход OAuth'), 'Вход OAuth');
+  assert.equal(normalizeChatTitle('Вход'), '');
   assert.equal(normalizeChatTitle('Ремонт OAuth callback'), 'Ремонт OAuth callback');
   assert.equal(normalizeChatTitle('слишком много слов в названии'), '');
   assert.equal(normalizeChatTitle('<b>Опасная HTML вставка</b>'), '');
@@ -79,7 +82,7 @@ test('маркер названия очищается из SSE и ленты б
   const assistantMessageId = 'assistant-title-final';
   const reply = 'Документы проверены.\n[[GRIGDESK_CHAT_TITLE|Проверка Трёх Документов]]';
 
-  await saveChat(app, chatKey);
+  await saveChat(app, chatKey, { extra: { title: '' } });
 
   const started = await app.inject({
     method: 'POST',
@@ -168,3 +171,74 @@ for (const rename of [false, true]) {
       rename ? 'Моё название' : 'Проверка Трёх Документов');
   });
 }
+
+test('первый запрос Qt без флага даёт тему сразу, модель уточняет её один раз', async (t) => {
+  const { executor, waitForRuns } = controlledExecutor();
+  const { app, events } = await chatAppFixture(t, { executor });
+  const chatKey = 'title-qt-first';
+  const url = '/api/chat/store/chat/' + chatKey;
+  const create = await app.inject({
+    method: 'PATCH',
+    url,
+    payload: {
+      patch: { title: 'Новый чат', modelRef: TEST_MODEL_REF },
+      expectedRevision: 0,
+    },
+  });
+
+  assert.equal(create.statusCode, 200, create.body);
+  assert.equal(create.json().head.title, '');
+
+  const post = (turn, text) => app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: turnBody(chatKey, turn, text),
+  });
+
+  assert.equal((await post('turn-qt-title-1', 'Проверь поиск задач')).statusCode, 202);
+
+  const [first] = await waitForRuns(1);
+
+  assert.match(first.message, /GRIGDESK_CHAT_TITLE/);
+  assert.equal((await app.inject(url)).json().chat.title, 'Поиск задач');
+  assert.equal((await post('turn-qt-title-2', 'Другая тема')).statusCode, 202);
+  first.release('Готово.\n[[GRIGDESK_CHAT_TITLE|Поиск карточек]]');
+
+  const [, second] = await waitForRuns(2);
+
+  assert.doesNotMatch(second.message, /GRIGDESK_CHAT_TITLE/);
+  second.release('Готово.');
+  await waitFor(() => events.filter(({ event }) => event === 'chat-done').length === 2);
+  assert.equal((await app.inject(url)).json().chat.title, 'Поиск карточек');
+});
+
+test('прежняя заглушка Qt заменяется в каталоге и в окне без первой реплики', async (t) => {
+  const { app } = await chatAppFixture(t, { executor: controlledExecutor().executor });
+  const chatKey = 'old-qt-title';
+  const url = '/api/chat/store/chat/' + chatKey;
+
+  await saveChat(app, chatKey, {
+    title: 'New chat',
+    messages: [
+      { role: 'user', text: 'Исправь экспорт отчёта' },
+      { role: 'assistant', text: 'Готово' },
+    ],
+  });
+
+  const head = await app.inject('/api/chat/store/head/' + chatKey);
+  const window = await app.inject(url + '?window=1&limit=1');
+
+  assert.equal(head.json().head.title, 'Экспорт отчёта');
+  assert.equal(window.json().chat.title, 'Экспорт отчёта');
+
+  for (const title of ['Новый чат', '']) {
+    const saved = await app.inject({
+      method: 'PATCH',
+      url,
+      payload: { patch: { title } },
+    });
+
+    assert.equal(saved.statusCode, 200, saved.body);
+    assert.equal((await app.inject(url)).json().chat.title, title || 'Экспорт отчёта');
+  }
+});

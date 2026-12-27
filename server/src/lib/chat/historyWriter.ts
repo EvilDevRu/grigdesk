@@ -21,8 +21,9 @@ import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts'
 import { stableMessageKey } from '../../../../shared/chat/chatMessageIdentity.ts';
 import type { InTurnAssistantBlock, InTurnAttachment } from '../../../../shared/chat/chatInTurnContracts.ts';
 
+import { isChatTaskTitlePlaceholder } from '../../../../shared/chat/chatTaskTitle.ts';
+import { requestTopic } from './historyTitle.ts';
 import { ChatHistoryError } from './historyError.ts';
-import { historyWindow } from './historyWindow.ts';
 import { serializeHistoryChat } from './historySerialization.ts';
 import { MemoryBuffer } from '../memoryBuffer.ts';
 import { CHAT_SCHEMA } from './modelRef.ts';
@@ -37,6 +38,8 @@ export type TurnId = string;
 /** Реплика человека. Ключ идемпотентности — turnId; уточнение additionally — messageId. */
 export interface UserMessage {
   role: 'user';
+  nameChat?: boolean;
+  provisionalTitle?: string;
   turnId: TurnId;
   text: string;
   sentAt: number;
@@ -129,6 +132,7 @@ export interface UsageTick {
 
 // Форма версии — SHA-256 байт файла (versionOf нижнего слоя), revision — счётчик записей.
 export interface AppendReceipt {
+  provisionalTitle?: string;
   revision: number;
   version: string;
   at: number;
@@ -173,6 +177,7 @@ const CONTEXT_FIELDS = new Set([
 ]);
 
 type BuildResult = {
+  provisionalTitle?: string;
   chat: StoredChat;
   at?: number;
 } | null;
@@ -336,10 +341,37 @@ export class ChatHistoryWriter {
         } : {}),
       };
 
-      return {
-        chat: { ...current, messages: [...(current.messages || []), record] },
-        at,
-      };
+      const messages = current.messages || [];
+      const chat = { ...current, messages: [...messages, record] };
+
+      // Только принятая первой реплика получает право на уточнение темы.
+      // Проверка под блокировкой исключает второй хук из параллельного окна.
+      if (message.nameChat && !current.autoTitle && !messages.some((item) => item.role === 'user')) {
+        const topic = requestTopic(record);
+
+        if (topic) {
+          chat.autoTitle = topic;
+        }
+
+        // У старых карточек ещё нет метки ручного имени. Оно может дословно
+        // совпасть с темой и всё равно должно пережить последующую привязку.
+        if (current.title && current.title !== message.provisionalTitle
+          && !isChatTaskTitlePlaceholder(current.title, current.taskId)) {
+          chat.manualTitle = true;
+        }
+
+        if (!current.taskId && !chat.manualTitle) {
+          chat.title = topic;
+
+          return {
+            chat,
+            at,
+            provisionalTitle: topic,
+          };
+        }
+      }
+
+      return { chat, at };
     });
   }
 
@@ -519,13 +551,14 @@ export class ChatHistoryWriter {
       // Имя и ответ становятся видимы одновременно. Проверяем временное
       // название под той же блокировкой, что и ручное переименование.
       const title = final.generatedTitle;
-      const useTitle = title && (!current.title || current.title === title.provisional);
+      const useTitle = title && !current.manualTitle && !current.taskId
+        && (!current.title || current.title === title.provisional);
 
       return {
         chat: {
           ...current,
           messages,
-          ...(useTitle ? { title: title.text } : {}),
+          ...(useTitle ? { title: title.text, autoTitle: title.text } : {}),
           ...(final.role === 'assistant' && !final.stopped && !final.interruptedBy
             ? { unread: true } : {}),
         },
@@ -628,23 +661,18 @@ export class ChatHistoryWriter {
 
   /** Окно ленты: последние `limit` сообщений и курсор `before` за ними. */
   async readWindow(chatId: ChatId, opts: WindowOpts = {}) {
-    const entry = await this.store.readEntry(chatId);
+    const page = await this.store.readWindow(chatId, opts.before || '', opts.limit || 40);
 
-    if (!entry) {
+    if (!page) {
       throw new ChatHistoryError('unknown_chat', 'Чат не найден.', { statusCode: 404 });
     }
 
-    return {
-      ...historyWindow(entry.chat, opts.before || '', opts.limit || 40),
-      version: this.store.versionOf(entry.json),
-    };
+    return page;
   }
 
   /** Шапка чата для строки списка — без сообщений и без ожидания очереди записи. */
   async readHead(chatId: ChatId): Promise<WebChatHead | null> {
-    const entry = await this.store.readEntry(chatId);
-
-    return entry ? projectWebChatHead(entry.chat, this.store.versionOf(entry.json)) : null;
+    return this.store.webHead(chatId);
   }
 
   /** Каталог шапок: список страниц собирает вызывающий слой (listProtocol/cursor). */
@@ -730,18 +758,19 @@ export class ChatHistoryWriter {
 
       const serialized = await serializeHistoryChat(next);
 
-      if (entry && serialized.withRevision(revision) === entry.json) {
+      if (entry && serialized.matches(entry.json)) {
         return this.receipt(entry);
       }
 
       const json = serialized.withRevision(revision + 1);
       const target = entry?.path || this.store.fileOf(next);
 
-      await this.store.writeAtomic(target, json);
+      next.revision = revision + 1;
+      await this.store.writeAtomic(target, json, false, next);
 
       const version = this.store.versionOf(json);
       const at = next.updatedAt || this.now();
-      const head = projectWebChatHead({ ...next, revision: revision + 1 }, version);
+      const head = projectWebChatHead(next, version);
 
       this.emit({
         id: chatId,
@@ -754,6 +783,7 @@ export class ChatHistoryWriter {
         revision: revision + 1,
         version,
         at,
+        ...(prepared.provisionalTitle !== undefined ? { provisionalTitle: prepared.provisionalTitle } : {}),
       };
     });
   }

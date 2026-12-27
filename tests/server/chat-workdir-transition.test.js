@@ -9,7 +9,7 @@ import { chatAppFixture, TEST_MODEL_REF, waitFor, seedChatFile } from './helpers
  * Настоящие HTTP-маршруты работают с временным cwd и фейковым исполнителем.
  * Выжимка и первый ход новой сессии наблюдаются на границе executor.run.
  */
-async function fixture(t, { taskId = null, title = '', purpose } = {}) {
+async function fixture(t, { taskId = null, title = '', autoTitle, purpose } = {}) {
   const runs = [];
   const executor = {
     id: 'test-provider',
@@ -36,6 +36,7 @@ async function fixture(t, { taskId = null, title = '', purpose } = {}) {
         taskId,
         purpose,
         title,
+        autoTitle,
         modelRef: TEST_MODEL_REF,
         modeSelection: null,
         messages: [],
@@ -228,6 +229,14 @@ test('снятие задачи очищает прежний #номер даж
 
   assert.equal(stale.statusCode, 200, stale.body);
   assert.equal((await read(f.app)).title || '', '');
+});
+
+test('снятие задачи возвращает тему первого запроса', async (t) => {
+  const f = await fixture(t, { taskId: '1234', autoTitle: 'Экспорт отчётов' });
+  const { response } = await change(f, f.second, 'resume', 'unlink-topic');
+
+  assert.equal(response.statusCode, 200, response.body);
+  assert.equal((await read(f.app)).title, 'Экспорт отчётов');
 });
 
 test('снятие задачи сохраняет собственное имя разговора', async (t) => {

@@ -10,7 +10,7 @@ import { isChatSpeed, chatSpeedModes } from '../../../shared/chat/chatSpeed.ts';
 import { chatReplyKey, chatSearchSnippet, compareChatListRows, isIntermediateReply, projectWebChatHead }
   from '../../../shared/chat/chatListProjection.ts';
 import type { ChatListOrder } from '../../../shared/chat/chatListProjection.ts';
-import { isChatTaskTitlePlaceholder } from '../../../shared/chat/chatTaskTitle.ts';
+import { isChatTaskTitlePlaceholder, taskTitleChange } from '../../../shared/chat/chatTaskTitle.ts';
 import { parseProjectsChange } from '../../../shared/runtime/projectsContracts.ts';
 import { messageRef, t as tr } from '../ui.ts';
 // Чат с агентами — МУЛЬТИСЕССИИ (вкладки, как в VS Code).
@@ -1020,10 +1020,7 @@ function draftAttachmentsOf(value: unknown) {
  * Исторический номер прежней задачи при этом перестаёт быть подписью чата.
  */
 function clearPreviousTaskTitle(session: ChatRecord, taskId: ChatRecord['taskId']): void {
-  if (String(session.taskId || '') !== String(taskId || '')
-    && isChatTaskTitlePlaceholder(session.title, session.taskId)) {
-    session.title = '';
-  }
+  Object.assign(session, taskTitleChange(session, taskId));
 }
 
 function selectedModel(session: ChatRecord | null) {
@@ -1305,8 +1302,14 @@ export const useChatStore = defineStore('chat', {
           return sess.title;
         }
 
-        return sess.taskId ? this._taskTitles.get(String(sess.taskId))
-          || tr('core.chatId', { id: sess.taskId }) : tr('core.chatNovyyChat');
+        if (!sess.taskId) {
+          return sess.autoTitle || tr('core.chatNovyyChat');
+        }
+
+        const number = tr('core.chatId', { id: String(sess.taskId) });
+        const task = this._taskTitles.get(String(sess.taskId));
+
+        return task ? `${number} ${task}` : number;
       };
     },
     knownUnreadCount(): number {
@@ -3864,14 +3867,13 @@ export const useChatStore = defineStore('chat', {
           }
 
           throw caught;
-        });
-
-        slot.tail = run;
-        run.finally(() => {
+        }).finally(() => {
           if (chatSaves.get(id) === slot && slot?.tail === run && !slot.next) {
             chatSaves.delete(id);
           }
         });
+
+        slot.tail = run;
 
         return run;
       }
@@ -3897,15 +3899,14 @@ export const useChatStore = defineStore('chat', {
 
           throw caught;
         });
-      });
-
-      slot.next = run;
-      slot.tail = run;
-      run.finally(() => {
+      }).finally(() => {
         if (chatSaves.get(id) === slot && slot?.tail === run && !slot.next) {
           chatSaves.delete(id);
         }
       });
+
+      slot.next = run;
+      slot.tail = run;
 
       return run;
     },
@@ -6083,7 +6084,8 @@ export const useChatStore = defineStore('chat', {
         return;
       }
 
-      s.title = title || (s.taskId ? `#${s.taskId}` : '');
+      s.title = title.trim();
+      s.manualTitle = !!s.title;
       this._persist();
     },
     // Выбор чата из сайдбара ничего не говорит о его месте хранения: архивный
@@ -7096,7 +7098,7 @@ export const useChatStore = defineStore('chat', {
       const autoTitle = slashCommand ? '' : firstMessageTitle(s, text, attachments);
 
       if (autoTitle) {
-        s.title = autoTitle;
+        s.autoTitle = autoTitle;
       }
       // Писать во время хода МОЖНО: человек готовит следующее сообщение, пока агент работает.
       // Сервер выстроит ходы в очередь (см. modules/chat: два CLI на одну сессию не живут),
@@ -7145,7 +7147,7 @@ export const useChatStore = defineStore('chat', {
       // Выжимку сессии вклеивает сервер (claimSeed) — клиент её не переносит.
       const outbox = {
         ...(slashCommand ? { slashCommand } : {}),
-        ...(requestTitle ? { requestTitle: true, provisionalTitle: s.title } : {}),
+        ...(requestTitle ? { requestTitle: true, provisionalTitle: s.autoTitle } : {}),
       };
       const message = {
         role: 'user',

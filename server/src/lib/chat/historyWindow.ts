@@ -4,6 +4,14 @@ import type { ChatWindowBase } from '../../../../shared/chat/chatPaging.ts';
 import type { StoredChat } from './historyStore.ts';
 import { ChatHistoryError } from './historyError.ts';
 
+export const WINDOW_BYTES = 256 * 1024;
+
+interface HistorySource {
+  total: number;
+  size: (index: number) => number;
+  prefix: (end: number) => string;
+}
+
 /**
  * Полный digest связывает границу с содержимым, включая сохранённые steps.
  * Метаданные разговора не инвалидируют курсор истории.
@@ -13,28 +21,33 @@ export function historyPrefixHash(messages: unknown[], end: number): string {
 }
 
 /**
- * Cursor связывает нижнюю границу с неизменённой верхней частью истории.
- * ACK записи создаёт новое основание, не заставляя окно скачивать сообщения снова.
+ * Курсор использует тот же отпечаток, который уже проверен при чтении страницы.
+ * Повторная сериализация всей истории на этой границе не нужна.
  */
-export function historyWindowCursor(chat: StoredChat, end: number, baseEnd = chat.messages?.length || 0) {
+export function historyWindowCursor(
+  chat: StoredChat,
+  end: number,
+  baseEnd = chat.messages?.length || 0,
+  baseHash?: string,
+) {
   return end > 0 ? Buffer.from(JSON.stringify({
     id: chat.id,
     end,
     baseEnd,
-    hash: historyPrefixHash(chat.messages || [], baseEnd),
+    hash: baseHash ?? historyPrefixHash(chat.messages || [], baseEnd),
     epoch: Number(chat.mobileHistoryEpoch || 0),
   })).toString('base64url') : null;
 }
 
 /**
- * Последующая страница принадлежит тому же неизменённому префиксу.
- * Добавление новых сообщений после верхней границы остаётся допустимым.
+ * Одна проверка курсора для полной ленты и файлового индекса. Добавление
+ * сообщений после верхней границы допустимо, правка в префиксе сбрасывает окно.
  */
-export function historyWindow(chat: StoredChat, before = '', limit = 40) {
-  const messages = chat.messages || [];
+export function historyRange(chat: StoredChat, source: HistorySource, before: string, limit: number) {
   const epoch = Number(chat.mobileHistoryEpoch || 0);
-  let end = messages.length;
+  let end = source.total;
   let baseEnd = end;
+  let baseHash: string;
 
   if (before) {
     let cursor;
@@ -55,22 +68,25 @@ export function historyWindow(chat: StoredChat, before = '', limit = 40) {
       throw new ChatHistoryError('bad_chat_cursor', 'Некорректный курсор истории.', { statusCode: 400 });
     }
 
-    if (cursor.baseEnd > messages.length || cursor.epoch !== epoch
-      || historyPrefixHash(messages, cursor.baseEnd) !== cursor.hash) {
+    if (cursor.baseEnd > source.total || cursor.epoch !== epoch
+      || source.prefix(cursor.baseEnd) !== cursor.hash) {
       throw new ChatHistoryError('chat_window_changed', 'История изменилась. Обновите её.');
     }
 
     end = cursor.end;
     baseEnd = cursor.baseEnd;
+    baseHash = cursor.hash;
+  } else {
+    baseHash = source.prefix(baseEnd);
   }
 
   let offset = end;
   let bytes = 0;
 
   while (offset > 0 && end - offset < limit) {
-    const size = Buffer.byteLength(JSON.stringify(messages[offset - 1]));
+    const size = source.size(offset - 1);
 
-    if (offset < end && bytes + size > 256 * 1024) {
+    if (offset < end && bytes + size > WINDOW_BYTES) {
       break;
     }
 
@@ -78,22 +94,37 @@ export function historyWindow(chat: StoredChat, before = '', limit = 40) {
     offset -= 1;
   }
 
-  const baseHash = historyPrefixHash(messages, baseEnd);
-  const cursor = historyWindowCursor(chat, offset, baseEnd);
+  return {
+    offset,
+    end,
+    total: source.total,
+    baseEnd,
+    baseHash,
+    historyEpoch: epoch,
+    prefixHash: offset === baseEnd ? baseHash : source.prefix(offset),
+    hasOlder: offset > 0,
+    before: historyWindowCursor(chat, offset, baseEnd, baseHash),
+  };
+}
+
+/**
+ * Небольшие записи и ещё не опубликованные снимки уже есть в памяти.
+ * Границы у них те же, что при чтении части файла по индексу.
+ */
+export function historyWindow(chat: StoredChat, before = '', limit = 40) {
+  const messages = chat.messages || [];
+  const window = historyRange(chat, {
+    total: messages.length,
+    size: (index) => Buffer.byteLength(JSON.stringify(messages[index])),
+    prefix: (end) => historyPrefixHash(messages, end),
+  }, before, limit);
 
   return {
-    chat: { ...chat, messages: messages.slice(offset, end) },
-    window: {
-      offset,
-      end,
-      total: messages.length,
-      baseEnd,
-      baseHash,
-      historyEpoch: epoch,
-      prefixHash: historyPrefixHash(messages, offset),
-      hasOlder: offset > 0,
-      before: cursor,
+    chat: {
+      ...chat,
+      messages: messages.slice(window.offset, window.end),
     },
+    window,
   };
 }
 

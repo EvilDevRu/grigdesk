@@ -7,6 +7,7 @@ export interface WebChatHead extends Record<string, unknown> {
   id: string;
   version: string;
   pinned?: boolean;
+  interrupted?: boolean;
   catalogProjectId?: string | null;
   previewSource: string;
   hasDraft: boolean;
@@ -84,13 +85,17 @@ export function projectWebChatHead(chat: Record<string, unknown>, version: strin
     lastReply: null,
   };
 
+  if (last?.interruptedBy === 'server_shutdown' && (last.role === 'assistant' || last.role === 'error')) {
+    head.interrupted = true;
+  }
+
   if (chat.pinned === true) {
     head.pinned = true;
   }
 
-  for (const key of ['title', 'purpose', 'taskId', 'logicalIdentity', 'model', 'modelRef',
-    'effort', 'speed', 'mode', 'modeSelection', 'unread', 'archived', 'createdAt', 'updatedAt', 'closedAt',
-    'revision']) {
+  for (const key of ['title', 'autoTitle', 'manualTitle', 'purpose', 'taskId', 'logicalIdentity',
+    'model', 'modelRef', 'effort', 'speed', 'mode', 'modeSelection', 'unread', 'archived', 'createdAt',
+    'updatedAt', 'closedAt', 'revision']) {
     if (chat[key] !== undefined) {
       head[key] = chat[key];
     }

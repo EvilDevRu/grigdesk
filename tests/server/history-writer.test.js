@@ -446,3 +446,27 @@ test('окно чтения: limit, курсор before и hasOlder без бл�
 
   assert.equal(head.previewSource, 'Ты: m44');
 });
+
+test('первый запрос связанного чата хранит тему для отвязки без запроса к модели', async (t) => {
+  const { writer } = await makeFixture(t);
+  const id = 'linked-topic';
+
+  await writer.create({
+    id,
+    title: '',
+    taskId: '1234',
+  });
+
+  const receipt = await writer.appendUser(id, {
+    role: 'user',
+    nameChat: true,
+    turnId: 'linked-turn',
+    text: 'Проверь импорт данных',
+    sentAt: 1000,
+  });
+  const head = await writer.readHead(id);
+
+  assert.equal(receipt.provisionalTitle, undefined);
+  assert.equal(head.title, '');
+  assert.equal(head.autoTitle, 'Импорт данных');
+});

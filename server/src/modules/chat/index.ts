@@ -1,8 +1,8 @@
+import { isNewChatLabel } from '../../lib/chat/historyTitle.ts';
+import { isChatTaskTitlePlaceholder } from '../../../../shared/chat/chatTaskTitle.ts';
 import { ChatCatalogPaging } from '../../lib/chat/catalogPaging.ts';
 import { reserveExecutorAccess } from '../../lib/accessProfiles/adapter.ts';
-import {
-  decodeWindowBase, historyWindow, historyPrefixHash, historyWindowCursor,
-} from '../../lib/chat/historyWindow.ts';
+import { historyWindow } from '../../lib/chat/historyWindow.ts';
 
 import { applyChatSpeed } from '../../lib/chat/speed.ts';
 import { isChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
@@ -921,13 +921,17 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   /**
    * Рассылка изменения чата всем окнам вместе со свежей шапкой: получателю не нужен
    * отдельный GET head, чтобы поправить строку списка или метку непрочитанного.
-   * Читается только изменённый файл: полная сверка каталога здесь задерживала ACK
-   * всех писателей при непрерывных изменениях. Более новый вызов или удаление
+   * Писатель передаёт шапку опубликованной версии. Для других источников
+   * читается только изменённый файл. Более новый вызов или удаление
    * отменяют старую рассылку, чтобы задержанное чтение не возвращало прежнюю шапку.
    * Разные источники объединяются с пустым origin: ни одно окно не вправе
    * пропустить чужие изменения как собственное эхо последней записи.
    */
-  const broadcastChatStore = async (id: string, extra: Record<string, unknown> = {}): Promise<void> => {
+  const broadcastChatStore = async (
+    id: string,
+    extra: Record<string, unknown> = {},
+    published?: WebChatHead,
+  ): Promise<void> => {
     const prior = storeBroadcasts.get(id);
     const origin = typeof extra.origin === 'string' ? extra.origin : '';
     const token = { origin: prior && prior.origin !== origin ? '' : origin };
@@ -936,11 +940,15 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     storeBroadcasts.set(id, token);
 
     try {
-      const entry = await history.readEntry(id);
+      if (published) {
+        head = await history.catalogHead(published);
+      } else {
+        const entry = await history.readEntry(id);
 
-      head = entry ? await history.catalogHead(
-        projectWebChatHead(entry.chat, history.versionOf(entry.json)),
-      ) : null;
+        head = entry ? await history.catalogHead(
+          projectWebChatHead(entry.chat, history.versionOf(entry.json)),
+        ) : null;
+      }
     } catch {
       // Адресное чтение недоступно — получатель сверит шапку следующим запросом.
     }
@@ -1016,7 +1024,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
   // SSE `chat-store` — на каждую реальную запись ленты; no-op событий не порождает.
   historyWriter.on('changed', (event) => {
-    void broadcastChatStore(event.id, { version: event.version });
+    void broadcastChatStore(event.id, { version: event.version }, event.head);
   });
   fastify.addHook('onClose', async () => {
     await historyWriter.drain();
@@ -3526,13 +3534,20 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         ...(isChatModeSelection(opts.modeSelection) ? { modeSelection: { ...opts.modeSelection } } : {}),
         ...(userSentAt ? { userSentAt } : {}),
         ...(historyClearId ? { historyClearId } : {}),
-      }, () => historyWriter.appendUser(chatKey, {
-        role: 'user',
-        turnId,
-        text: opts.message || '',
-        sentAt: userSentAt || Date.now(),
-        ...(prepared.attachments.length ? { attachments: prepared.attachments } : {}),
-      }));
+      }, async () => {
+        const receipt = await historyWriter.appendUser(chatKey, {
+          role: 'user',
+          turnId,
+          text: opts.message || '',
+          sentAt: userSentAt || Date.now(),
+          nameChat: !opts.slashCommand && !routeChatProfile(prepared.target.record),
+          provisionalTitle: opts.requestTitle ? opts.provisionalTitle : undefined,
+          ...(prepared.attachments.length ? { attachments: prepared.attachments } : {}),
+        });
+
+        opts.requestTitle = receipt.provisionalTitle !== undefined;
+        opts.provisionalTitle = receipt.provisionalTitle;
+      });
 
       continueGate.notifyQueued(chatKey);
 
@@ -6447,17 +6462,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     try {
       // Окно может создать пустую карточку до первого сообщения. Писатель проверяет
       // tombstone и текущий выбор папки под той же блокировкой, что и первый POST.
-      const known = await history.readEntry(id);
       const initializing = 'workdir' in patch || 'modelRef' in patch || 'taskId' in patch;
       const taskId = workdirTaskId(patch.taskId);
       const workdir = normalizeChatWorkdir(patch.workdir ?? undefined)!;
-
-      if (!known && !initializing && !await history.isDeletedChat(id)) {
-        return reply.code(404).send({ error: 'no_chat' });
-      }
-      if (!known && !initializing) {
-        return reply.code(409).send({ error: 'chat_deleted' });
-      }
 
       /**
        * Сравниваем начальную привязку с актуальной записью под блокировкой чата.
@@ -6465,6 +6472,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
        */
       const saveView = () => historyWriter.mutateChat(id, (current, exists) => {
         const next: Record<string, unknown> = {};
+
+        // Писатель уже проверил удаление под блокировкой. Обычная отметка
+        // прочтения не требует предварительного чтения всей истории.
+        if (!exists && !initializing) {
+          throw new ChatHistoryError('no_chat', 'Чат не найден.', { statusCode: 404 });
+        }
 
         // Настройки Qt относятся к просмотренной ревизии. Для создания ожидается
         // нулевая ревизия. Веб продолжает посылать независимые изменения полей.
@@ -6475,9 +6488,6 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           throw new ChatHistoryError('chat_changed', 'Чат изменился.', { statusCode: 409 });
         }
 
-        if (!exists && !initializing) {
-          throw new ChatHistoryError('no_chat', 'Чат не найден.', { statusCode: 404 });
-        }
         if (exists && (('workdir' in patch && !sameChatWorkdir(workdir, current.workdir))
           || ('taskId' in patch && taskId !== (current.taskId || null)))) {
           throw new ChatWorkdirError('workdir_change_required', 'Измените папку или задачу через переход.');
@@ -6486,6 +6496,18 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         for (const key of Object.keys(checks)) {
           if (key !== 'workdir' && key !== 'taskId' && patch[key] !== undefined) {
             next[key] = patch[key] === null && key === 'draft' ? '' : patch[key];
+          }
+        }
+
+        if (typeof next.title === 'string') {
+          const linked = exists ? current.taskId : taskId;
+          const title = next.title.trim();
+
+          if (!title || isChatTaskTitlePlaceholder(title, linked) || (!exists && isNewChatLabel(title))) {
+            next.title = linked ? '' : current.autoTitle || '';
+            next.manualTitle = undefined;
+          } else if (exists) {
+            next.manualTitle = true;
           }
         }
 
@@ -6534,7 +6556,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         };
       }, { keepOrder: true });
 
-      if (!known && initializing) {
+      if (initializing && !await history.readEntry(id)) {
         await history.withNewChatGuard(async () => {
           if ('workdir' in patch || taskId) {
             await workspaceOf({ modelRef: requestedRef }, { taskId, workdir });
@@ -6546,17 +6568,15 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         await saveView();
       }
 
-      const entry = await history.readEntry(id);
+      const head = await history.webHead(id);
 
       // Адресное чтение обязано переживать параллельное удаление: честный 404,
       // а не 500 от TypeError на исчезнувшем файле.
-      if (!entry) {
+      if (!head) {
         return reply.code(404).send({ error: 'no_chat' });
       }
 
-      return { head: await history.catalogHead(
-        projectWebChatHead(entry.chat, history.versionOf(entry.json)),
-      ) };
+      return { head };
     } catch (error) {
       if (error instanceof ChatHistoryError || error instanceof ChatWorkdirError) {
         return reply.code(error.statusCode).send({ error: error.code, message: error.message });
@@ -6642,23 +6662,39 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       return reply.code(404).send({ error: 'no_chat' });
     }
 
-    const entry = await readWebChat(String(request.params.id));
-
-    if (!entry) {
-      return reply.code(404).send({ error: 'no_chat' });
-    }
+    const id = String(request.params.id);
 
     if (request.query.window === '1') {
       try {
         const limit = Number(request.query.limit || 40);
+        const before = request.query.before || '';
 
         if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
           return reply.code(400).send({ error: 'bad_chat_window' });
         }
 
+        // Пока идёт восстановление, оставляем адресную проверку готовности
+        // конкретного чата. После неё индекс может читать только нужную порцию.
+        if (catalogWorkdirsRecovered) {
+          await history.prepareWeb();
+
+          const page = await history.readWindow(id, before, limit);
+
+          return page ? {
+            serverHistoryProtocol: 1,
+            ...page,
+          } : reply.code(404).send({ error: 'no_chat' });
+        }
+
+        const entry = await readWebChat(id);
+
+        if (!entry) {
+          return reply.code(404).send({ error: 'no_chat' });
+        }
+
         return {
           serverHistoryProtocol: 1,
-          ...historyWindow(entry.chat, request.query.before || '', limit),
+          ...historyWindow(entry.chat, before, limit),
           version: history.versionOf(entry.json),
         };
       } catch (error) {
@@ -6666,7 +6702,11 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
     }
 
-    return { chat: entry.chat, version: history.versionOf(entry.json) };
+    const entry = await readWebChat(id);
+
+    return entry
+      ? { chat: entry.chat, version: history.versionOf(entry.json) }
+      : reply.code(404).send({ error: 'no_chat' });
   });
 
   fastify.delete<ChatRoute>('/api/chat/store/chat/:id', async (request, reply) => {

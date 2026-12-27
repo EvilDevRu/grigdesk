@@ -16,8 +16,8 @@ const TITLE_HOOK = `[Служебный хук GrigDesk: название чат
 Это первый ход нового безымянного чата. По смыслу пользовательской просьбы придумай краткое название разговора.
 Название должно отражать именно просьбу пользователя, а не служебные блоки контекста GrigDesk.
 В самом конце финального ответа на отдельной строке добавь ровно один маркер:
-[[GRIGDESK_CHAT_TITLE|Три Смысловых Слова]]
-Внутри маркера должно быть ровно три слова без кавычек и конечной точки, на языке пользователя.
+[[GRIGDESK_CHAT_TITLE|Тема разговора]]
+Внутри маркера должно быть два или три слова без кавычек и конечной точки, на языке пользователя.
 Маркер служебный: не объясняй и не упоминай его в обычном ответе. Добавь его только в этом ходе.
 [/Служебный хук GrigDesk]`;
 
@@ -29,14 +29,25 @@ export function withChatTitleHook(message: string, enabled: unknown): string {
   return `${message}\n\n${TITLE_HOOK}`;
 }
 
-/** Строгая граница протокола: наружу проходит только безопасное название ровно из трёх слов. */
+/**
+ * Принимаем короткую тему на языке запроса, сохраняя обозначения технологий.
+ * Некорректный маркер не меняет временную подпись чата.
+ */
 export function normalizeChatTitle(value: unknown): string {
   const words = (String(value || '').match(TITLE_WORD_RE) || [])
     .map((word) => word.replace(/[./_-]+$/u, ''))
     .filter(Boolean);
-  if (words.length !== 3) return '';
+
+  if (words.length < 2 || words.length > 3) {
+    return '';
+  }
+
   const title = words.join(' ');
-  if (title.length > 96) return '';
+
+  if (title.length > 96) {
+    return '';
+  }
+
   return title.replace(/^\p{Ll}/u, (letter) => letter.toLocaleUpperCase('ru-RU'));
 }
 

@@ -19,20 +19,20 @@ test('имя чата с прежней подписью #номер следу�
   assert.equal(chat.list('')[0]?.title, '#1234');
 
   board.data = { tasks: [{ id: 1234, title: 'Обновление графиков' }] };
-  assert.equal(chat.tabLabel(session), 'Обновление графиков');
-  assert.equal(chat.list('')[0]?.title, 'Обновление графиков');
+  assert.equal(chat.tabLabel(session), '#1234 Обновление графиков');
+  assert.equal(chat.list('')[0]?.title, '#1234 Обновление графиков');
 
   board.data.tasks[0].title = 'Графики позиций';
-  assert.equal(chat.tabLabel(session), 'Графики позиций');
-  assert.equal(chat.list('')[0]?.title, 'Графики позиций');
+  assert.equal(chat.tabLabel(session), '#1234 Графики позиций');
+  assert.equal(chat.list('')[0]?.title, '#1234 Графики позиций');
   assert.equal(session.title, '#1234');
 
   chat.setTitle(session.id, 'Ручное название');
   assert.equal(chat.tabLabel(session), 'Ручное название');
   assert.equal(chat.list('')[0]?.title, 'Ручное название');
   chat.renameChat(session.id, '');
-  assert.equal(chat.tabLabel(session), 'Графики позиций');
-  assert.equal(chat.list('')[0]?.title, 'Графики позиций');
+  assert.equal(chat.tabLabel(session), '#1234 Графики позиций');
+  assert.equal(chat.list('')[0]?.title, '#1234 Графики позиций');
 });
 
 /**
@@ -320,6 +320,27 @@ test('повтор после потери ACK использует то же т
   assert.deepEqual(chat.recentWorkdirs, [SECOND]);
 });
 
+test('задача временно заменяет тему, ручное имя сохраняется при смене задачи', async () => {
+  const { chat, session } = await fixture();
+
+  chat.workdirProtocol = 0;
+  session.autoTitle = 'Поиск задач';
+  session.title = session.autoTitle;
+  chat.setTask(session.id, '4567');
+  assert.equal(chat.tabLabel(session), '#4567');
+  chat.setTask(session.id, null);
+  assert.equal(chat.tabLabel(session), 'Поиск задач');
+
+  chat.setTitle(session.id, 'Мой отчёт');
+  chat.setTask(session.id, '4567');
+  chat.setTask(session.id, '6789');
+  assert.equal(chat.tabLabel(session), 'Мой отчёт');
+  chat.setTitle(session.id, '');
+  assert.equal(chat.tabLabel(session), '#6789');
+  chat.setTask(session.id, null);
+  assert.equal(chat.tabLabel(session), 'Поиск задач');
+});
+
 test('dirty SSE обновляет папку, но не даёт старой модели свежую revision', async () => {
   const { chat, session } = await fixture();
 
@@ -476,7 +497,7 @@ test('resume-переход идёт без окна выбора, а задач
   assert.equal(await chat.setTask('chat', '1234'), true);
   assert.deepEqual(dialogDuringChange, [false], 'resume и чат без памяти не открывают окно выбора');
   assert.equal(session.taskId, '1234');
-  assert.equal(chat.tabLabel(session), 'Заголовок задачи');
+  assert.equal(chat.tabLabel(session), '#1234 Заголовок задачи');
   assert.equal(session.title || '', '');
 });
 
@@ -490,10 +511,10 @@ test('задача через окно выбора получает назва�
 
   assert.equal(await chat.setTask('chat', '1234'), false);
   assert.ok(session.workdirProposal, 'reseed ждёт решения человека');
-  assert.notEqual(chat.tabLabel(session), 'Заголовок задачи');
+  assert.notEqual(chat.tabLabel(session), '#1234 Заголовок задачи');
   assert.equal(await chat.commitWorkdir('chat', 'summary'), true);
   assert.equal(session.taskId, '1234');
-  assert.equal(chat.tabLabel(session), 'Заголовок задачи');
+  assert.equal(chat.tabLabel(session), '#1234 Заголовок задачи');
   assert.equal(session.title || '', '');
 });
 

@@ -3,6 +3,7 @@ import { promises as fs, watch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
 import path from 'node:path';
 
+import { isChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
 import { sha256 } from '../../../../shared/node/hash.ts';
 import type { ChatHead } from './historyStore.ts';
@@ -35,7 +36,7 @@ type CacheLog = {
   warn?: (fields: Record<string, unknown>, message: string) => void;
 };
 
-const CACHE_FORMAT = 2;
+const CACHE_FORMAT = 3;
 const RECHECK_MS = 30_000;
 export const CHAT_MONTH_PATTERN = /^\d{4}-\d{2}$/;
 const CHAT_FILE_PATTERN = /^[A-Za-z0-9_-]{1,64}\.json$/;
@@ -46,7 +47,8 @@ const HEAD_KEYS = new Set([
 ]);
 const WEB_KEYS = new Set([
   ...HEAD_KEYS, 'version', 'previewSource', 'hasDraft', 'hasContent', 'pendingDelivery',
-  'lastReply', 'closedAt', 'revision', 'effort', 'mode', 'modeSelection', 'catalogProjectId', 'pinned',
+  'lastReply', 'closedAt', 'revision', 'effort', 'speed', 'mode', 'modeSelection', 'catalogProjectId',
+  'pinned', 'interrupted', 'autoTitle', 'manualTitle',
 ]);
 const ENTRY_KEYS = new Set([
   'file', 'ino', 'size', 'mtimeMs', 'ctimeMs', 'head', 'web',
@@ -199,7 +201,11 @@ function validEntry(value: CatalogHead, id: string): boolean {
     && typeof value.needsWorkdirRecovery === 'boolean'
     && typeof value.migrationChecked === 'boolean'
     && typeof head.preview === 'string' && typeof web.previewSource === 'string'
+    && isChatSpeed(web.speed)
+    && (web.interrupted === undefined || web.interrupted === true)
     && (web.pinned === undefined || typeof web.pinned === 'boolean')
+    && (web.autoTitle === undefined || typeof web.autoTitle === 'string')
+    && (web.manualTitle === undefined || typeof web.manualTitle === 'string')
     && (web.catalogProjectId === null || typeof web.catalogProjectId === 'string')
     && typeof web.version === 'string' && /^[a-f0-9]{64}$/.test(web.version)
     && ['hasDraft', 'hasContent', 'pendingDelivery'].every((key) => typeof web[key] === 'boolean')
@@ -287,7 +293,10 @@ export class ChatCatalogCache {
       return;
     }
 
-    const entries = JSON.stringify(Object.fromEntries([...heads].flatMap(([file, value]) => {
+    // Запись истории может обновить живую карту, пока мы ждём rename.
+    // Сравниваем следующую сверку именно с опубликованными карточками.
+    const snapshot = new Map(heads);
+    const entries = JSON.stringify(Object.fromEntries([...snapshot].flatMap(([file, value]) => {
       const relative = path.relative(this.dir, file);
 
       return value.web && FILE_PATTERN.test(relative)
@@ -305,7 +314,7 @@ export class ChatCatalogCache {
     try {
       await fs.writeFile(temp, json, { mode: 0o600, flag: 'wx' });
       await fs.rename(temp, this.file);
-      this.saved = new Map(heads);
+      this.saved = snapshot;
       this.current = true;
     } catch (error) {
       this.log?.warn?.({ err: (error as Error).message }, 'кэш шапок не сохранён');

@@ -394,3 +394,23 @@ test('SPEED-HEAD: лёгкая шапка сохраняет скорость и
   assert.equal(Object.hasOwn(projectWebChatHead({ id: 'b' }, 'v1'), 'speed'), false);
   assert.equal(projectWebChatHead({ id: 'c', speed: null }, 'v1').speed, null);
 });
+
+test('метка прерывания в карточке относится только к последнему ходу', () => {
+  const cut = {
+    role: 'assistant',
+    stopped: true,
+    interruptedBy: 'server_shutdown',
+  };
+  const chat = {
+    id: 'test',
+    messages: [cut],
+    draft: 'Черновик',
+  };
+
+  assert.equal(projectWebChatHead(chat, 'a').interrupted, true);
+  assert.equal(projectWebChatHead(chat, 'a').previewSource, 'Черновик');
+  chat.messages.push({ role: 'user', text: 'Продолжай' });
+  assert.equal(projectWebChatHead(chat, 'b').interrupted, undefined);
+  chat.messages.push({ role: 'error', stopped: true });
+  assert.equal(projectWebChatHead(chat, 'c').interrupted, undefined);
+});
