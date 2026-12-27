@@ -100,12 +100,27 @@ endfunction()
 
 add_client(grigdesk-qt main.cpp)
 if(ANDROID)
+    find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
+    target_link_libraries(client_bridge PRIVATE Qt6::CorePrivate)
+    target_sources(client_bridge PRIVATE android/scanPairing.cpp)
     set(android_package "${CMAKE_CURRENT_BINARY_DIR}/package")
     file(MAKE_DIRECTORY "${android_package}/res/drawable-nodpi")
     configure_file(android/src/local/grigdesk/qtpreview/DeviceVault.java
         "${android_package}/src/local/grigdesk/qtpreview/DeviceVault.java" COPYONLY)
     configure_file(android/src/local/grigdesk/qtpreview/Notifications.java
         "${android_package}/src/local/grigdesk/qtpreview/Notifications.java" COPYONLY)
+    configure_file(android/src/local/grigdesk/qtpreview/PairScanner.java
+        "${android_package}/src/local/grigdesk/qtpreview/PairScanner.java" COPYONLY)
+    # Дополняем шаблон установленного Qt версией сканера из общего Android-набора.
+    set(gradle_template "${QT6_INSTALL_PREFIX}/src/android/templates/build.gradle")
+    set(mobile_lock "${CMAKE_CURRENT_SOURCE_DIR}/../mobile/toolchain.lock.json")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${gradle_template}" "${mobile_lock}")
+    file(READ "${mobile_lock}" mobile_versions)
+    string(JSON zxing GET "${mobile_versions}" zxing)
+    file(READ "${gradle_template}" gradle)
+    string(APPEND gradle "\ndependencies {\n"
+        "    implementation 'com.journeyapps:zxing-android-embedded:${zxing}'\n}\n")
+    file(CONFIGURE OUTPUT "${android_package}/build.gradle" CONTENT "${gradle}" @ONLY)
     configure_file(android/AndroidManifest.xml "${android_package}/AndroidManifest.xml" COPYONLY)
     configure_file(../desktop/build/icon.png "${android_package}/res/drawable-nodpi/icon.png" COPYONLY)
     # До введения счётчика последний APK имел код 4. Новые коды идут с 5 по порядку.

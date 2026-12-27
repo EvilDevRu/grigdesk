@@ -25,6 +25,7 @@ QtObject {
     readonly property bool switching: busy && !["preview", "cancel"].includes(task)
     readonly property bool loading: !pairing && !problem && !current
     readonly property bool canChange: !blocked && !dictating && !busy
+    readonly property bool hasScanner: typeof reader.scanPairing === "function"
 
     signal activated(int port)
     signal restored()
@@ -115,6 +116,20 @@ QtObject {
             problem = ""
             request("preview")
         }
+    }
+
+    /**
+     * Сканер отдаёт результат в ту же очередь предпросмотра, что и вставка.
+     * До возврата камеры нельзя запустить вторую привязку или сменить машину.
+     */
+    function scan(prompt) {
+        if (!hasScanner || !pairing || !canChange || preview) {
+            return
+        }
+        cancelCheck()
+        problem = ""
+        task = "preview"
+        reader.scanPairing(prompt)
     }
 
     function confirm() {

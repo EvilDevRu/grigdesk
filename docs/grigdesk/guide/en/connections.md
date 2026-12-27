@@ -37,10 +37,10 @@ Check the machine name and make sure it is online. You can also invite a device 
 a client connected to a remote machine. The new device gets access only to that machine.
 
 - **Phone.** Choose Phone. If the server offers several networks or relays, pick one the phone
-  can reach. In the full GrigDesk app on Android, select Add machine and scan the QR code
+  can reach. On an Android phone or tablet, select Add machine and scan the QR code
   or paste the pairing string. Keep the menu open until the server confirms the device
   has signed in. If no route is available, Qt offers to set up a relay.
-- **Computer or GrigDesk Qt on Android.** Choose Computer, name the new device
+- **Computer or direct pairing by string.** Choose Computer, name the new device
   and check that it can reach the server address. Select Create pairing string,
   then Copy pairing string. This method requires direct access. Check the connection
   on the new device.
@@ -87,7 +87,7 @@ in progress, the wizard uses the saved copy of the file.
    checks, the label identifies the current step. You can close the menu and choose
    Remote access → Continue to return to the job. If the release has no compatible relay
    yet, wait for an update and continue the same job.
-4. Once the relay is online, scan the QR code in the full Android app or paste the string
+4. Once the relay is online, scan the QR code in GrigDesk on Android or paste the string
    in another Qt client. For a paired phone, go to Connection parameters → Change address
    → Update route by QR or string. Before leaving, turn off Wi-Fi on the phone and
    check the connection over mobile data.
@@ -105,13 +105,16 @@ continues running on the VPS. Delete the VPS with your provider to end the renta
 ### Add a machine to this client
 
 Select Add machine. If only the client is installed, pairing opens automatically on first launch.
+On Android, the scan button is above the paste button. After a scan, the confirmation card
+shows the machine and its available addresses.
 
-1. Copy the computer pairing string or the string shown with the QR code in Qt.
-   For direct access, the main app also offers Server access → Connect computer.
-2. In GrigDesk Qt, click Paste pairing string or press Ctrl+V. Verify the machine and
-   relay addresses with the server owner and click Connect. Qt on Linux and Android
-   accepts both kinds of pairing strings. Qt does not yet scan QR codes.
-   Pasting leaves the string in the clipboard.
+1. For an Android phone or tablet, choose Phone in the computer’s machine menu.
+   In GrigDesk Qt on the device, tap Scan QR code, allow camera access and point the camera at the code.
+   If the camera is unavailable, copy the string below the code and select Paste pairing string.
+   On Android and Linux you can also paste a direct pairing string from Computer using the button
+   or Ctrl+V. Pasting leaves the string in the clipboard.
+2. Verify the machine and relay addresses with the server owner and select Connect.
+   Select Cancel if you do not recognize the address.
 3. Check the machine name in the top bar. Click it to switch computers or view the address
    in Connection details. Computers with the same name appear by address.
    If an operation is in progress, wait for it to finish first.

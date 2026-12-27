@@ -113,6 +113,10 @@ private:
             return advance("verifying");
         }
         if (job["state"] == "verifying") {
+            if (waitingVPN && checks == 0) {
+                job["error"] = QJsonObject{{"code", routeError}};
+                return advance("waiting_vpn");
+            }
             if (waitingDNS && checks == 0) {
                 return advance("awaiting_dns");
             }
@@ -173,6 +177,11 @@ private:
             return {};
         }
         if (path.endsWith("/probe")) {
+            if (timeout) {
+                job["error"] = QJsonObject{{"code", "ssh_timeout"}};
+                advance("failed");
+                return R"({"error":"ssh_probe_failed"})";
+            }
             if (known) {
                 job["hostKey"] = QJsonObject{
                     {"decision", "accepted"},
@@ -208,8 +217,9 @@ private:
             job["relayId"] = relay;
             return advance("installing");
         }
-        if (path.endsWith("/check") && job["state"] == "awaiting_dns"
+        if (path.endsWith("/check") && (job["state"] == "awaiting_dns" || job["state"] == "waiting_vpn")
             && !body["requestId"].toString().isEmpty()) {
+            job.remove("error");
             ++checks;
             return advance("verifying");
         }
@@ -226,8 +236,10 @@ public:
     ConnectionFixture server;
     bool changed = false;
     bool known = false;
+    bool timeout = false;
     bool waitingDNS = false;
     bool waitingVPN = false;
+    QString routeError = "vpn_route_format";
     bool portBusy = false;
     bool online = false;
     bool hideLink = false;

@@ -3,6 +3,20 @@
 #include <QClipboard>
 #include <QTemporaryFile>
 
+class ScannerFixture final : public QObject {
+    Q_OBJECT
+
+public:
+    QString prompt;
+
+    Q_INVOKABLE void scanPairing(const QString &hint) {
+        prompt = hint;
+    }
+
+signals:
+    void received(const QVariantMap &page);
+};
+
 class RelayTest final : public WindowTest {
     Q_OBJECT
 
@@ -31,6 +45,7 @@ class RelayTest final : public WindowTest {
         click("remoteAccess");
         QTRY_VERIFY(item("relayHost") && item("relayHost")->isVisible());
         QVERIFY(item("relayNetworkNote")->isVisible());
+        QVERIFY(!item("relayNetworkNote")->property("text").toString().contains("VPN"));
         QVERIFY(!item("relaySSHPort")->isVisible());
         QVERIFY(!item("relayProceed")->isEnabled());
         item("relayHost")->setProperty("text", "root@relay.example.org");
@@ -51,6 +66,17 @@ class RelayTest final : public WindowTest {
     void phase(const QString &name) {
         QTRY_VERIFY(item("relayPane") && item("relayPane")->isVisible());
         QTRY_COMPARE(item("relayPane")->property("phase").toString(), name);
+    }
+
+    // Проверяем промежуточный кадр до того, как тестовый HTTP-сервер
+    // вернёт отказ и клиент снова прочитает сохранённое задание.
+    void checkConnecting() {
+        QTRY_VERIFY(item("relayProgressBar")->isVisible());
+        QVERIFY(item("relayProgressBar")->property("indeterminate").toBool());
+        QVERIFY(item("relayProgress")->property("text").toString().contains("Подключаемся"));
+        QVERIFY(item("relayDestination")->property("text").toString().contains("relay.example.org:22"));
+        QVERIFY(!item("relayProgressPercent")->isVisible());
+        snapshot("relay-connecting", "connectionSurface");
     }
 
 private slots:
@@ -83,8 +109,8 @@ private slots:
         click("connectionClose");
     }
 
-    // Установку не повторяем при временной потере VPN. После восстановления
-    // компьютер может запросить строку через уже существующий канал.
+    // Прежний сервер может вернуть waiting_vpn в статусе канала.
+    // После восстановления запрашиваем строку без повторной установки.
     void existingRelay() {
         RelayFixture fixture;
         fixture.online = true;
@@ -157,6 +183,7 @@ private slots:
         QVERIFY(!item("relayDisconnect")->isVisible());
         click("remoteAccess");
         QTRY_VERIFY(item("relayJob-0") && item("relayJob-0")->isVisible());
+        QVERIFY(!item("relayRemove-0")->isVisible());
         QVERIFY(!item("relayDisconnect-0") || !item("relayDisconnect-0")->isVisible());
         snapshot("relay-resume", "connectionSurface");
         click("relayJob-0");
@@ -195,6 +222,44 @@ private slots:
         QTRY_VERIFY(item("relayDisconnected")->isVisible());
         QVERIFY(!item("relayDisconnect")->isVisible());
         QCOMPARE(fixture.issued, 1);
+    }
+
+    // Пока проверка SSH не ответила, показываем адрес и движение без процентов.
+    // Сбой можно убрать с подтверждением, без отправки пароля и отключения маршрута.
+    void failedProbe() {
+        RelayFixture fixture;
+        fixture.timeout = true;
+        const auto probe = "/api/mobile/deployments/" + fixture.id.toLatin1() + "/probe";
+        fixture.server.respond(probe, {}, "application/json", "409 Conflict");
+        const auto handle = fixture.server.extra;
+        fixture.server.extra = [this, handle, probe](const QByteArray &path, const QByteArray &request) {
+            if (path == probe) {
+                checkConnecting();
+            }
+            return handle(path, request);
+        };
+        QQmlApplicationEngine engine;
+        openMenu(engine, fixture);
+        QVERIFY(!QTest::currentTestFailed());
+        window->resize(390, 844);
+        fill(fixture);
+        phase("failed");
+        QVERIFY(item("relayFailureReason")->property("text").toString().contains("Время ожидания"));
+        QVERIFY(item("relayRemoveAttempt")->isVisible());
+        snapshot("relay-timeout", "connectionSurface");
+        click("inviteBack");
+        click("remoteAccess");
+        QTRY_VERIFY(item("relayRemove-0") && item("relayRemove-0")->isVisible());
+        snapshot("relay-remove", "connectionSurface");
+        click("relayRemove-0");
+        click("confirm-cancel");
+        QCOMPARE(fixture.cancelled, 0);
+        click("relayRemove-0");
+        click("confirm-accept");
+        QTRY_COMPARE(fixture.cancelled, 1);
+        phase("setup");
+        QCOMPARE(fixture.submitted, 0);
+        QCOMPARE(fixture.disconnected, 0);
     }
 
     // Изменившийся ключ запрещает перенос старого пароля даже после
@@ -274,6 +339,46 @@ private slots:
         click("connectionClose");
     }
 
+    // Прежний сервер возвращал причину сбоя ip. После обновления сервера
+    // тот же мастер предлагает повторную проверку без требований к VPN.
+    void routeCheck_data() {
+        QTest::addColumn<QString>("code");
+        QTest::addColumn<QString>("hintText");
+        QTest::newRow("legacy") << QString("vpn_route_format") << QString("прочитать ответ команды ip");
+        QTest::newRow("resume") << QString("relay_recheck_required") << QString("Проверить связь");
+    }
+
+    // В обоих случаях достаточно повторно проверить связь с VPS.
+    // После успеха не запрашиваем пароль и не повторяем установку.
+    void routeCheck() {
+        QFETCH(QString, code);
+        QFETCH(QString, hintText);
+        RelayFixture fixture;
+        fixture.known = true;
+        fixture.waitingVPN = true;
+        fixture.routeError = code;
+        QQmlApplicationEngine engine;
+        openMenu(engine, fixture);
+        QVERIFY(!QTest::currentTestFailed());
+        fill(fixture);
+        phase("awaiting_confirmation");
+        click("relayInstall");
+        phase("waiting_vpn");
+        const auto hint = item("relayNetworkHint");
+        QVERIFY(hint && hint->isVisible());
+        QVERIFY(hint->property("text").toString().contains(hintText));
+        if (code == "relay_recheck_required") {
+            QVERIFY(!hint->property("text").toString().contains("VPN"));
+        }
+        fixture.waitingVPN = false;
+        click("relayCheck");
+        QTRY_VERIFY(item("inviteQr")->isVisible());
+        QCOMPARE(fixture.checks, 1);
+        QCOMPARE(fixture.submitted, 1);
+        QCOMPARE(fixture.started, 1);
+        click("connectionClose");
+    }
+
     // Занятый порт не освобождаем. Предлагаем другую точку входа,
     // сохраняя адрес и не перенося пароль в новую попытку.
     void busyPort() {
@@ -294,6 +399,67 @@ private slots:
         QCOMPARE(item("relayPort")->property("text").toString(), "8443");
         QVERIFY(item("relayPassword")->property("text").toString().isEmpty());
         click("connectionClose");
+    }
+
+    /**
+     * Сканер зависит от возможностей моста, а не от ширины экрана. Отмена
+     * и отказ в разрешении оставляют вставку, успешное чтение требует подтверждения.
+     */
+    void scanInvitation() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        ScannerFixture scanner;
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        window = root->property("landing").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
+        auto *scan = item("scanPairing");
+        QVERIFY(scan && !scan->isVisible());
+        auto *machines = root->property("machines").value<QObject *>();
+        QVERIFY(machines);
+        machines->setProperty("reader", QVariant::fromValue<QObject *>(&scanner));
+        const auto clipboard = QStringLiteral("unchanged");
+        QGuiApplication::clipboard()->setText(clipboard);
+        for (const auto size : {QSize(390, 844), QSize(844, 390), QSize(1024, 768)}) {
+            window->resize(size);
+            QTRY_VERIFY(scan->isVisible() && scan->isEnabled());
+            QTest::qWait(50);
+            const auto corner = scan->mapToScene(QPointF(scan->width(), scan->height()));
+            QVERIFY(corner.x() <= window->width() && corner.y() <= window->height());
+            auto *paste = item("pastePairing");
+            QCOMPARE(scan->width(), paste->width());
+            QVERIFY(paste->mapToScene(QPointF()).y() > corner.y());
+            QVERIFY(paste->mapToScene(paste->boundingRect().bottomRight()).y() <= window->height());
+            const auto portrait = size.width() < 500 ? "scan-phone" : "scan-tablet";
+            snapshot(size.height() < 500 ? "scan-landscape" : portrait);
+            click("scanPairing");
+            QVERIFY(!scanner.prompt.isEmpty());
+            QVERIFY(!item("pastePairing")->isEnabled());
+            emit scanner.received({});
+            QTRY_VERIFY(scan->isEnabled());
+            QVERIFY(!item("pairProblem")->isVisible());
+        }
+        click("scanPairing");
+        emit scanner.received({{"error", "pairCameraDenied"}});
+        QTRY_VERIFY(item("pairProblem")->isVisible() && item("pastePairing")->isEnabled());
+        window->resize(360, 740);
+        QTest::qWait(50);
+        click("scanPairing");
+        emit scanner.received({
+            {"preview", "192.0.2.1:8145"}, {"computer", "Домашняя машина"},
+            {"direct", QStringList{"192.0.2.1:8145"}}, {"relay", "relay.example.org:443"}
+        });
+        QTRY_VERIFY(item("confirmPairing")->isVisible());
+        QTRY_VERIFY(item("pairDirect")->isVisible() && item("pairRelay")->isVisible());
+        QTest::qWait(50);
+        auto *cancel = item("cancelPairing");
+        QVERIFY(cancel->mapToScene(cancel->boundingRect().bottomRight()).y() <= window->height());
+        snapshot("scan-confirm");
+        QVERIFY(!scan->isVisible());
+        QVERIFY(!root->property("workspace").value<QObject *>());
+        QCOMPARE(QGuiApplication::clipboard()->text(), clipboard);
     }
 
     // На чистом клиенте строка читается только по действию человека.

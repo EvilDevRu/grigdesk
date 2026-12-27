@@ -53,6 +53,7 @@ QtObject {
 
     property Window landing: Window {
         id: landing
+        readonly property bool mobilePairing: machines.hasScanner && machines.pairing
         objectName: "startupWindow"
         title: "GrigDesk"
         width: Skin.sizes.startupWidth
@@ -63,17 +64,33 @@ QtObject {
 
         WindowChrome {
             frame: landing
+            visible: integrated && !splash.visible && !landing.mobilePairing
             labels: startup.welcomeLabels
             systemFrame: false
             barHeight: Skin.sizes.bar
         }
 
+        Rectangle {
+            visible: landing.mobilePairing && !splash.visible
+            anchors.fill: parent
+            gradient: Gradient {
+                GradientStop {
+                    position: 0
+                    color: Qt.tint(Skin.colors.base, Qt.alpha(Skin.colors.accent, 0.09))
+                }
+                GradientStop {
+                    position: 0.72
+                    color: Skin.colors.base
+                }
+            }
+        }
         ColumnLayout {
             anchors.fill: parent
             visible: !splash.visible
             spacing: 0
 
             Rectangle {
+                visible: !landing.mobilePairing
                 Layout.fillWidth: true
                 implicitHeight: Skin.sizes.bar
                 color: Skin.colors.rail
@@ -96,27 +113,41 @@ QtObject {
                 }
             }
             Separator {
+                visible: !landing.mobilePairing
                 Layout.fillWidth: true
             }
             Flickable {
                 id: body
+                readonly property bool framed: landing.mobilePairing && width >= Skin.limits.pairingFrameWidth
+                    && height >= Skin.limits.pairingFrameHeight
+                readonly property int inset: framed ? Skin.space.gutter : 0
                 objectName: "startupBody"
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
                 contentWidth: width
-                contentHeight: Math.max(height, form.implicitHeight + 2 * Skin.space.section)
+                contentHeight: Math.max(height, form.implicitHeight + 2 * (Skin.space.section + inset))
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
+                Rectangle {
+                    visible: body.framed
+                    anchors.fill: form
+                    anchors.margins: -body.inset
+                    radius: Skin.space.section
+                    color: Skin.colors.base
+                    border.color: Skin.colors.line
+                }
                 ColumnLayout {
                     id: form
                     x: (body.width - width) / 2
                     y: (body.contentHeight - height) / 2
-                    width: Math.min(460, body.width - 2 * Skin.space.xl)
+                    width: landing.mobilePairing ? Math.min(380, body.width - 2 * Skin.space.section)
+                        : Math.min(460, body.width - 2 * Skin.space.xl)
                     spacing: 0
 
                     PairComputer {
-                        visible: machines.pairing
+                        visible: startup.machines.pairing
+                        shortScreen: body.height < Skin.limits.pairingShort
                         Layout.fillWidth: true
                         machines: startup.machines
                         labels: startup.welcomeLabels
@@ -152,6 +183,16 @@ QtObject {
         // После входа за предпросмотр и отмену оформления отвечает Main.qml.
         profile.restore(options.initialLanguage, options.forceLanguage)
         Skin.appearance = profile.prefs
+
+        // Задаём координаты один раз до показа. После загрузки в том же окне
+        // можно свободно перемещать и менять размер формы подключения.
+        if (Qt.platform.os === "linux") {
+            const screen = landing.Screen
+
+            landing.x = screen.virtualX + Math.round((screen.width - landing.width) / 2)
+            landing.y = screen.virtualY + Math.round((screen.height - landing.height) / 2)
+        }
+
         landing.show()
         machines.start()
     }

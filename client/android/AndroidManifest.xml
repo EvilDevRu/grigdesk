@@ -6,6 +6,9 @@
 
     <!-- Для прямого подключения требуется только сеть, доступ к общим файлам не запрашиваем. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false"/>
     <!-- Согласие запрашивается только после включения или явной проверки уведомлений. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
@@ -14,6 +17,10 @@
         android:icon="-- %%INSERT_APP_ICON%% --"
         android:hardwareAccelerated="true"
         android:allowBackup="false">
+        <activity
+            android:name=".PairScanner"
+            android:exported="false"
+            android:theme="@style/zxing_CaptureTheme"/>
         <activity
             android:name="org.qtproject.qt.android.bindings.QtActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|

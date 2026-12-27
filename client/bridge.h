@@ -53,6 +53,9 @@ public:
     Q_INVOKABLE bool fetchChatMedia(const QString &chatId, const QString &name, const QUrl &destination);
     Q_INVOKABLE bool playChatMedia();
     Q_INVOKABLE void previewPairing();
+#ifdef Q_OS_ANDROID
+    Q_INVOKABLE void scanPairing(const QString &prompt);
+#endif
     Q_INVOKABLE void notify(NotificationEvent event, const QString &language, bool sound);
     Q_INVOKABLE void requestNotifications();
     Q_INVOKABLE void copy(const QString &source);
@@ -70,6 +73,7 @@ signals:
     void notificationTested(bool accepted);
 
 private:
+    void previewText(const QString &text);
     enum class Media { Film, ChatMedia };
     struct ChatPreview {
         QString chat;

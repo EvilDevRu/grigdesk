@@ -169,7 +169,10 @@ void PageReader::usePort(int number) {
  * свойством QML, предпросмотр вернёт лишь адрес проверенного формата.
  */
 void PageReader::previewPairing() {
-    const auto text = QGuiApplication::clipboard()->text();
+    previewText(QGuiApplication::clipboard()->text());
+}
+
+void PageReader::previewText(const QString &text) {
     fetch({{"module", "connection"}, {"kind", "preview"}, {"text", text.left(4097)}});
 }
 
