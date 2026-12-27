@@ -131,6 +131,7 @@ export async function glmSubagentFixture(t, mode, options = {}) {
       cwd,
       chatKey: 'subagents-fixture',
       message: 'Проверь план критиком',
+      permissionMode: 'auto',
       model: '["zai","glm-5.3"]',
       effort: 'high',
       providerSettings: {

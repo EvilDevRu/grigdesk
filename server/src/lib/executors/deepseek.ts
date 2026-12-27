@@ -7,7 +7,7 @@ import {
   probeDeepSeekRuntime,
 } from '../deepseek/runtimeProcess.ts';
 import { prepareDeepSeekChatRuntime, preparedDeepSeekRuntime } from '../deepseek/preparedRuntime.ts';
-import { normalizeDeepSeekPermissionMode } from '../deepseek/toolPermissionPolicy.ts';
+import { harnessWriteModes, normalizeDeepSeekPermissionMode } from '../deepseek/toolPermissionPolicy.ts';
 import type { PreparedExecutorRuntime } from '../executorSettings/types.ts';
 import type { DeepSeekRuntimeConfig } from '../deepseek/runtimeProcess.ts';
 import {
@@ -244,22 +244,7 @@ const deepSeekAdapter = {
 
   async modes() {
     return [
-      {
-        id: 'default',
-        order: 1,
-        label: 'Спрашивать',
-        hint: 'Чтение свободно; правки, команды и внешние инструменты требуют разрешения.',
-        labelKey: 'core.agentModeAsk',
-        hintKey: 'core.agentModeAskHint',
-      },
-      {
-        id: 'auto',
-        order: 2,
-        label: 'Авто',
-        hint: 'Работает в песочнице рабочей папки; расширение доступа подтверждает человек.',
-        labelKey: 'core.agentModeAuto',
-        hintKey: 'core.agentModeAutoHint',
-      },
+      ...harnessWriteModes(),
       {
         id: 'read-only',
         order: 3,

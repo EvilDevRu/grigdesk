@@ -7,7 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { canonicalGlmJson } from '../../server/src/lib/glm/contract.ts';
-import { decideGlmTool } from '../../server/src/lib/glm/policy.ts';
+import { decideGlmTool, parseGlmToolPolicy } from '../../server/src/lib/glm/policy.ts';
 import { GLM_POLICY_HOOK_PATH } from '../../server/src/lib/glm/profile.ts';
 
 const POLICY = {
@@ -59,6 +59,15 @@ function preToolUse(name, input = {}, id = 'call-1') {
     tool_use_id: id,
   };
 }
+
+test('политика GLM сохраняет «Спрашивать» и отвергает повреждённый флаг', () => {
+  assert.equal(parseGlmToolPolicy(POLICY).askBeforeChanges, undefined);
+  assert.equal(parseGlmToolPolicy({ ...POLICY, askBeforeChanges: true }).askBeforeChanges, true);
+
+  for (const askBeforeChanges of [false, null, 1, 'true']) {
+    assert.throws(() => parseGlmToolPolicy({ ...POLICY, askBeforeChanges }), TypeError);
+  }
+});
 
 test('неизвестное имя инструмента — exit 2', async (t) => {
   for (const name of ['unknown_tool', 'Bash', 'read ', '']) {

@@ -41,6 +41,7 @@ export interface GlmLaunchFilesOptions {
   workflow?: boolean;
   ralph?: boolean;
   schedule?: boolean;
+  askBeforeChanges?: boolean;
   writableRoots?: readonly string[];
   webSearch?: boolean;
   projectMcp?: string;
@@ -113,9 +114,12 @@ export async function buildGlmLaunchFiles(
   const catalogOnly = options.model === '';
   const nativeGate = !catalogOnly && options.transport === 'web'
     && (!factory || options.factory?.native === true);
+  const approvals = nativeGate && !factory && options.askBeforeChanges
+    ? { askBeforeChanges: true as const } : {};
   const chatPolicy = {
     workTools: [...options.workTools ?? []],
     ...options.hooks,
+    ...approvals,
     ...(nativeGate ? {
       search: options.webSearch === true,
       image: glmImageInput(options.model),
@@ -279,5 +283,14 @@ export async function buildGlmLaunchFiles(
     });
   }
 
-  return { ...files, ...(nativeGate ? { nativeGate: { launchId, policyHash: glmGateHash(policy) } } : {}) };
+  return {
+    ...files,
+    ...(nativeGate ? {
+      nativeGate: {
+        launchId,
+        policyHash: glmGateHash(policy),
+        ...approvals,
+      },
+    } : {}),
+  };
 }

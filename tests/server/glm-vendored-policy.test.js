@@ -162,8 +162,12 @@ async function fixture(t, loopbackOptions = {}, { beforeSpawn } = {}) {
   };
 }
 
+/**
+ * Локальная модель выдаёт по одному заданному вызову на запрос.
+ * Пустой шаг завершает ход, следующий шаг можно продолжить через resume.
+ */
 function scripted(calls) {
-  return (_payload, index) => index < calls.length
+  return (_payload, index) => calls[index]
     ? glmToolCall(calls[index][0], calls[index][1], `call-${index}`)
     : glmTextReply('done');
 }
@@ -227,12 +231,104 @@ test('настоящая запись внутри проекта проходи
         target = path.join(f.project, 'escape', 'outside.txt');
       }
 
-      await f.run();
+      await f.run({ permissionMode: 'auto' });
 
       assert.equal(await exists(kind === 'inside' ? target : path.join(f.root, 'outside.txt')),
         kind === 'inside');
     });
   }
+});
+
+for (const mode of ['allow', 'deny', 'auto']) {
+  test(`GLM ${mode} проверяет запись, правку и команду до эффекта`, async (t) => {
+    const f = await fixture(t, {
+      respond: scripted([
+        ['read', { file_path: 'note.txt' }],
+        ['edit', {
+          file_path: 'note.txt',
+          old_string: 'до',
+          new_string: 'после',
+        }],
+        ['write', { file_path: 'new.txt', content: 'новый' }],
+        ['bash', { command: 'printf command >> shell.txt', description: 'маркер' }],
+      ]),
+    });
+    const note = path.join(f.project, 'note.txt');
+    const created = path.join(f.project, 'new.txt');
+    const shell = path.join(f.project, 'shell.txt');
+    const prompts = [];
+
+    await fs.writeFile(note, 'до\n');
+
+    const result = await f.run({
+      permissionMode: mode === 'auto' ? 'auto' : 'default',
+      onPermission: async (request) => {
+        const target = request.tool === 'bash' ? shell : path.join(f.project, request.input.file_path);
+        const before = await fs.readFile(target, 'utf8').catch((error) => error.code);
+
+        prompts.push([request.tool, before, request.canRemember, request.requiresExplicitUser]);
+
+        return { allow: mode === 'allow' };
+      },
+    });
+
+    assert.equal(result.reply, 'done');
+    assert.deepEqual(prompts, mode === 'auto' ? [] : [
+      ['edit', 'до\n', false, true],
+      ['write', 'ENOENT', false, true],
+      ['bash', 'ENOENT', false, true],
+    ]);
+    assert.equal(await fs.readFile(note, 'utf8'), mode === 'deny' ? 'до\n' : 'после\n');
+
+    if (mode === 'deny') {
+      await assert.rejects(fs.stat(created), { code: 'ENOENT' });
+      await assert.rejects(fs.stat(shell), { code: 'ENOENT' });
+    } else {
+      assert.equal(await fs.readFile(created, 'utf8'), 'новый');
+      assert.equal(await fs.readFile(shell, 'utf8'), 'command');
+    }
+  });
+}
+
+test('GLM после «Авто» по умолчанию спрашивает заново перед каждой одинаковой командой', async (t) => {
+  const command = ['bash', { command: 'printf x >> log.txt', description: 'добавить символ' }];
+  const f = await fixture(t, { respond: scripted([command, null, command, command]) });
+  const log = path.join(f.project, 'log.txt');
+  const first = await f.run({ permissionMode: 'auto' });
+  const prompts = [];
+
+  const second = await f.run({
+    sessionId: first.sessionId,
+    onPermission: async (request) => {
+      prompts.push([request.input.command, await fs.readFile(log, 'utf8')]);
+
+      return { allow: prompts.length === 1 };
+    },
+  });
+
+  assert.equal(first.sessionId, second.sessionId);
+  assert.deepEqual(prompts, [[command[1].command, 'x'], [command[1].command, 'xx']]);
+  assert.equal(await fs.readFile(log, 'utf8'), 'xx');
+});
+
+test('GLM отклоняет запись после замены пути во время ожидания', async (t) => {
+  const f = await fixture(t, {
+    respond: scripted([['write', { file_path: 'new.txt', content: 'правка' }]]),
+  });
+  const target = path.join(f.project, 'new.txt');
+  const original = path.join(f.project, 'original.txt');
+
+  await fs.writeFile(original, 'исходный');
+  await f.run({
+    onPermission: async () => {
+      await fs.symlink(original, target);
+
+      return { allow: true };
+    },
+  });
+
+  assert.equal(await fs.readFile(target, 'utf8'), 'исходный');
+  assert.match(JSON.stringify(f.mock.requests.at(-1).payload.messages), /Путь изменился/u);
 });
 
 test('настоящий approval allow выполняет действие один раз, deny — ни разу', async (t) => {
@@ -265,39 +361,47 @@ test('настоящий approval allow выполняет действие од
   }
 });
 
-test('настоящий стоп во время ожидания approval и поздний allow не дают эффекта', async (t) => {
-  let target;
-  const asked = Promise.withResolvers();
-  const late = Promise.withResolvers();
-  const f = await fixture(t, { respond: (_payload, index) => index === 0
-    ? glmToolCall('write', {
-      file_path: target,
-      content: 'late',
+for (const outside of [false, true]) {
+  const place = outside ? 'вне проекта' : 'в проекте';
+
+  test(`GLM после остановки игнорирует запоздалое разрешение на запись ${place}`, {
+    timeout: 120_000,
+  }, async (t) => {
+    const asked = Promise.withResolvers();
+    const late = Promise.withResolvers();
+    const escalation = outside ? {
       sandbox_permissions: 'danger-full-access',
       justification: 'запись вне проекта',
-    })
-    : glmTextReply('done') });
-  const controller = new AbortController();
+    } : {};
+    const f = await fixture(t, {
+      respond: (_payload, index) => index === 0
+        ? glmToolCall('write', {
+          file_path: target,
+          content: 'late',
+          ...escalation,
+        })
+        : glmTextReply('done'),
+    });
+    const controller = new AbortController();
+    const target = path.join(outside ? f.root : f.project, 'late.txt');
+    const running = f.run({
+      signal: controller.signal,
+      onPermission: () => {
+        asked.resolve();
 
-  target = path.join(f.root, 'late.txt');
+        return late.promise;
+      },
+    });
 
-  const running = f.run({
-    signal: controller.signal,
-    onPermission: () => {
-      asked.resolve();
+    await asked.promise;
+    controller.abort();
+    late.resolve({ allow: true });
 
-      return late.promise;
-    },
+    await assert.rejects(running, (error) => error.stopped === true);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(await exists(target), false);
   });
-
-  await asked.promise;
-  controller.abort();
-  late.resolve({ allow: true });
-
-  await assert.rejects(running, (error) => error.stopped === true);
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  assert.equal(await exists(target), false);
-});
+}
 
 test('настоящий hook с испорченным входом даёт отказ, а не пропуск', async (t) => {
   const f = await fixture(t, { respond: scripted([['write', { file_path: 'corrupt.txt', content: 'x' }]]) }, {
@@ -361,7 +465,7 @@ test('настоящие shell и MCP процесса GLM не видят GRIGD
     ['bash', { command: 'env | cut -d= -f1 | sort > env-names.txt', description: 'env' }],
   ]) });
 
-  await f.run();
+  await f.run({ permissionMode: 'auto' });
 
   const shell = (await fs.readFile(path.join(f.project, 'env-names.txt'), 'utf8')).split('\n');
   const mcp = await f.work.envNames();
@@ -435,7 +539,10 @@ test('настоящее уточнение посреди команды дох
 
       return glmTextReply(seen ? 'steer-seen' : 'steer-missed');
     } });
-    const running = f.run({ onInTurnReady: (port) => markReady(port) });
+    const running = f.run({
+      permissionMode: 'auto',
+      onInTurnReady: (port) => markReady(port),
+    });
     const port = await Promise.race([ready, new Promise((_resolve, reject) => {
       setTimeout(() => reject(new Error('GLM не выдал порт уточнений')), 30_000).unref();
     })]);

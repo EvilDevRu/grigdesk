@@ -252,7 +252,7 @@ test('режим по умолчанию после allowedMode; внешний 
 
   assert.equal((await f.chat({ mode: undefined })).statusCode, 200);
   assert.equal((await f.chat({ mode: 'plan' })).statusCode, 200);
-  // Факт: ядро превращает неизвестный GLM режим в пустой — адаптер видит «Правки в проекте».
+  // Ядро превращает неизвестный режим в пустой, который GLM трактует как «Спрашивать».
   assert.deepEqual(f.runs.map((run) => run.permissionMode || ''), ['', '']);
 
   await f.scenario({
@@ -290,10 +290,10 @@ test('режим по умолчанию после allowedMode; внешний 
   assert.deepEqual(response.message.result, { kind: 'result', value: 'rejected' });
 });
 
-test('отказ с комментарием: commentDelivered false', async (t) => {
+test('GLM запрашивает разовое решение для обычной записи и не передаёт комментарий к отказу', async (t) => {
   const f = await fixture(t, {
     hooks: true,
-    updates: [WRITE_CALL],
+    updates: [{ ...WRITE_CALL, rawInput: { file_path: 'note.txt', content: 'текст' } }],
     permission: { toolCallId: 'call-1', toolName: 'write' },
   });
   const running = f.chat();
@@ -305,6 +305,11 @@ test('отказ с комментарием: commentDelivered false', async (t)
   }
 
   const asked = f.events.find((event) => event.event === 'chat-permission');
+
+  assert.equal(asked?.data.tool, 'write');
+  assert.equal(asked.data.input.file_path, 'note.txt');
+  assert.equal(asked.data.canRemember, false);
+
   const answer = await f.app.inject({
     method: 'POST',
     url: `/api/chat/permission/${asked.data.pid}`,

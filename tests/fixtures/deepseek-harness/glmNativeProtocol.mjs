@@ -15,7 +15,8 @@ export async function glmNativeProtocol(args) {
   }
 
   const field = (name) => JSON.parse(overlay.match(new RegExp(`^\\s+${name}: (.+)$`, 'm'))[1]);
-  const policyHash = glmGateHash(JSON.parse(await readFile(field('policyFile'), 'utf8')));
+  const policy = JSON.parse(await readFile(field('policyFile'), 'utf8'));
+  const policyHash = glmGateHash(policy);
   const launchId = field('launchId');
   let sessionId = '';
 
@@ -25,6 +26,7 @@ export async function glmNativeProtocol(args) {
 
       return {
         revision: GLM_GATE_REVISION,
+        ...(policy.askBeforeChanges ? { askBeforeChanges: true } : {}),
         launchId,
         policyHash,
         sessionId,

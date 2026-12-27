@@ -71,6 +71,33 @@ function fixture() {
   };
 }
 
+test('GLM отклоняет ready без подтверждения режима «Спрашивать» даже с верным хэшем', () => {
+  const guard = createGlmNativeGuard({
+    ...identity,
+    askBeforeChanges: true,
+    rootSessionId: 'root',
+    workTools: [],
+  });
+  const ready = {
+    ...identity,
+    revision: GLM_GATE_REVISION,
+    sessionId: 'root',
+    agentId: 'root',
+  };
+
+  assert.throws(() => guard.inspect('root', {
+    type: 'grigdesk/glm-ready',
+    data: ready,
+  }), { code: 'glm_policy_gate_failed' });
+  assert.equal(guard.isReady('root'), false);
+
+  guard.inspect('root', {
+    type: 'grigdesk/glm-ready',
+    data: { ...ready, askBeforeChanges: true },
+  });
+  assert.equal(guard.isReady('root'), true);
+});
+
 test('native owner: ребёнок и несовпадающий tool не открывают панель', async () => {
   const f = fixture();
 

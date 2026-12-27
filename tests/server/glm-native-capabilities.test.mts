@@ -62,9 +62,18 @@ test('ELF: GLM связывает завершение Bash с вызовом и
       return calls[index] ?? glmTextReply();
     },
   });
-  const { steps } = await fixture.run();
+  const approvals: unknown[] = [];
+  const { steps } = await fixture.run({
+    permissionMode: 'default',
+    onPermission: async (request) => {
+      approvals.push(request.tool);
+
+      return { allow: true };
+    },
+  });
   const receipts = steps.filter((step) => step.k === 'note' && step.name === 'Bash');
 
+  assert.deepEqual(approvals, ['bash', 'bash', 'bash']);
   assert.equal(receipts.length, 3);
   assert.equal(receipts.find((step) => step.parent === 'foreground')?.jobDetail, 'exit code: 7');
   for (const id of ['background', 'promoted']) {
@@ -128,6 +137,7 @@ for (const allowed of [false, true]) {
     await fs.symlink(attachmentsDir, alias, 'dir');
     await fs.writeFile(attachment, 'original');
     await fixture.run({
+      permissionMode: 'auto',
       extraDirs: [extra, alias],
       attachmentsDir,
       providerSettings: { writeAdditionalFolders: allowed },
@@ -158,6 +168,7 @@ for (const allowed of [false, true]) {
 
     const result = await fixture.run({
       message: 'Проверь локальные заглушки',
+      permissionMode: 'auto',
       providerSettings: { blockDirectSsh: !allowed, allowDirectDb: allowed },
     });
 
@@ -550,7 +561,8 @@ if pid == 0:
     fcntl.ioctl(0, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0))
     os.execv(sys.argv[1], sys.argv[1:])
 text = b''
-prompt = '  › '.encode()
+# Отступ и рамка зависят от версии терминала DSH.
+prompt = '› '.encode()
 initial = os.environ.get('GRIGDESK_PTY_INPUT', 'Проверь сценарий')
 submitted = False
 expected = os.environ.get('GRIGDESK_PTY_EXPECT', '').encode()

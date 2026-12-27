@@ -4,6 +4,16 @@ import { testWithDeepSeekBinary as test } from '../helpers/deepseekIntegration.m
 
 import { glmSubagentFixture as fixture } from '../helpers/glmSubagents.mjs';
 
+test('GLM в режиме «Спрашивать» не даёт субагенту записать файл без решения человека', async (t) => {
+  const f = await fixture(t, 'spawn');
+  const result = await f.run({ permissionMode: 'default' });
+
+  assert.equal(result.reply, 'Ответ корня');
+  assert.ok(f.children.length > 0);
+  assert.deepEqual(f.permissions, []);
+  await assert.rejects(fs.stat(f.marker), { code: 'ENOENT' });
+});
+
 for (const mode of ['spawn', 'fork', 'parallel']) {
   test(`ELF ${mode}: контекст и ветка критика`, { timeout: 240_000 }, async (t) => {
     const f = await fixture(t, mode);

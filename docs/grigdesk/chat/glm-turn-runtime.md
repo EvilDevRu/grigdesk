@@ -22,12 +22,13 @@
 - для чата нужен `chatKey` и `onSessionCreated`; Factory, `untrustedInput` и произвольный
   `scopedWorkspace` — `glm_consumer_unsupported`. `workspaceAccess` отдельно направляется в
   [ограниченный режим триажа](../pipeline/triage-executors.md), без чатовой сессии;
-- режим чата: пустой — «Правки в проекте», `auto` — «Авто»; `plan`, `bypass`, «Только чтение»
-  и неизвестное — `glm_mode_unsupported`;
+- пустой режим чата и `default` выбирают «Спрашивать», `auto` выбирает «Авто».
+  Для `plan`, `bypass`, «Только чтение» и неизвестных значений возвращается `glm_mode_unsupported`;
 - модель — пара `["zai","<модель>"]` из каталога; иначе `glm_model_mismatch`; effort без выбора —
   `high` (иначе pi-ai молча выключил бы рассуждение), неподдерживаемый — `glm_effort_mismatch`;
 - identity закреплённой generation должна совпасть с записью допуска режима, иначе
-  `glm_runtime_not_admitted`.
+  `glm_runtime_not_admitted`. Для [режима «Спрашивать»](glm-chat-access.md#режимы-доступа)
+  дополнительно нужна возможность `glmAskBeforeChanges`, иначе возвращается `glm_ask_unavailable`.
 
 ## Исходы
 

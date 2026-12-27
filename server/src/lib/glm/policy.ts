@@ -23,6 +23,7 @@ export interface GlmToolPolicy {
   workflow?: true;
   ralph?: true;
   schedule?: true;
+  askBeforeChanges?: true;
   projectMcp?: string;
 }
 
@@ -176,6 +177,7 @@ export function parseGlmToolPolicy(value: unknown): GlmToolPolicy {
     || policy.workflow !== undefined && policy.workflow !== true
     || policy.ralph !== undefined && policy.ralph !== true
     || policy.schedule !== undefined && policy.schedule !== true
+    || policy.askBeforeChanges !== undefined && policy.askBeforeChanges !== true
     || policy.projectMcp !== undefined && !glmProjectMcpNameAllowed(policy.projectMcp)
     || policy.delegation !== undefined && !['foreground-v1', 'native-v2'].includes(policy.delegation)) {
     throw new TypeError('Политика инструментов GLM повреждена');
@@ -195,6 +197,7 @@ export function parseGlmToolPolicy(value: unknown): GlmToolPolicy {
     ...(policy.workflow ? { workflow: true } : {}),
     ...(policy.ralph ? { ralph: true } : {}),
     ...(policy.schedule ? { schedule: true } : {}),
+    ...(policy.askBeforeChanges ? { askBeforeChanges: true } : {}),
     ...(policy.projectMcp ? { projectMcp: policy.projectMcp } : {}),
   };
 }

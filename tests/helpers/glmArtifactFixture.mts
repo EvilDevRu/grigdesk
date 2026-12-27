@@ -23,6 +23,7 @@ export async function writeGlmArtifactFixture(root: string, options: {
   llmPiAi?: unknown;
   entry?: string;
   dependencyLock?: string;
+  legacyPermissions?: boolean;
 } = {}) {
   const contract = {
     format: 1,
@@ -77,6 +78,10 @@ export async function writeGlmArtifactFixture(root: string, options: {
   const original = runtimeInfoFixture();
   const info = decodeDeepSeekRuntimeInfo({
     ...original,
+    capabilities: {
+      ...original.capabilities,
+      ...(!options.legacyPermissions ? { glmAskBeforeChanges: true } : {}),
+    },
     buildId,
     upstreamVersion: contract.source.version,
     runtimeVersion: metadata.runtimeVersion,

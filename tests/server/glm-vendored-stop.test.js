@@ -99,6 +99,7 @@ async function fixture(t, loopbackOptions) {
       config,
       cwd: project,
       chatKey: 'fixture-chat',
+      permissionMode: 'auto',
       message: 'fixture-prompt',
       model: MODEL,
       onSessionCreated: async () => {},

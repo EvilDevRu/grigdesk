@@ -144,7 +144,7 @@ testWithDeepSeekBinary('GLM model-only: картинка уходит байта
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'glm-model-image-'));
   const image = Buffer.from(
     '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489'
-    + '0000000d4944415478da63f8cfc0f01f00050001ff8993f6c60000000049454e44ae426082',
+    + '0000000d4944415478da63f8cfc0f01f00050001ff56c72f0d0000000049454e44ae426082',
     'hex',
   ).toString('base64');
   const mock = await startGlmLoopback({

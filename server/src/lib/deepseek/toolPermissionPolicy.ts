@@ -1,6 +1,31 @@
 import { browserActions } from '../../../../shared/browser/browserActions.ts';
 
 /**
+ * Чаты DeepSeek и GLM используют одинаковые подписи для двух режимов с записью.
+ * Поддержку чтения без записи и проверку версии DSH определяет сам исполнитель.
+ */
+export function harnessWriteModes() {
+  return [
+    {
+      id: 'default',
+      order: 1,
+      label: 'Спрашивать',
+      hint: 'Чтение свободно. Правки, команды и внешние инструменты требуют разрешения.',
+      labelKey: 'core.agentModeAsk',
+      hintKey: 'core.agentModeAskHint',
+    },
+    {
+      id: 'auto',
+      order: 2,
+      label: 'Авто',
+      hint: 'Работает в песочнице рабочей папки. Расширение доступа подтверждает человек.',
+      labelKey: 'core.agentModeAuto',
+      hintKey: 'core.agentModeAutoHint',
+    },
+  ];
+}
+
+/**
  * Нормализация вызывается до общей очистки неизвестного режима чата.
  * Отдельный контракт не позволяет молча заменить ошибочный выбор более широкими правами.
  */

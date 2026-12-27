@@ -27,6 +27,12 @@ Metadata содержит `capabilities.glmNativeGate`; composition identity в�
 сервер отдельно ждёт `grigdesk/glm-ready` именно своего launch, policy и root session.
 Старая запись журнала и одна декларация metadata готовность не подтверждают.
 
+Для [режима «Спрашивать»](glm-chat-access.md#режимы-доступа) сервер требует
+`capabilities.glmAskBeforeChanges` и подтверждение `askBeforeChanges: true` в событии
+готовности. После решения человека guard сопоставляет разовый ответ с тем же вызовом,
+агентом и proof. Для `write` и `edit` он также проверяет, не подменили ли путь за время
+ожидания. Для расширения песочницы вопрос задаёт сам инструмент.
+
 ## Дочерние сессии
 
 Preset `grigdesk-glm` копируется из закреплённого standard при сборке. У `subagent`

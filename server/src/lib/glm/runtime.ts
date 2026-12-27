@@ -121,7 +121,7 @@ const LABELS: DeepSeekTurnVariant['labels'] = Object.freeze({
 });
 
 /**
- * Режим чата GLM: пустой и отсутствующий — «Правки в проекте»; остальные отказ.
+ * Пустое значение и прежний default требуют подтверждений в режиме «Спрашивать».
  * Общий allowedMode уже превратил неизвестное значение в пустую строку.
  */
 function chatMode(value: unknown): 'default' | 'auto' {
@@ -299,6 +299,14 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
   }
 
   const identity = assertGlmGenerationAdmission(generation, selected.accessMode, deps.admission);
+  const askBeforeChanges = selected.mode === 'default';
+
+  if (askBeforeChanges && runtime.metadata?.capabilities.glmAskBeforeChanges !== true) {
+    throw glmAccessError(
+      'glm_ask_unavailable',
+      'Для режима «Спрашивать» обновите DSH в настройках GLM. В «Авто» правки идут без подтверждения.',
+    );
+  }
 
   // STATE_DIR — единственный workspace проверяющего узла. Рабочие деревья читаются
   // по абсолютным путям, а native write/edit и shell остаются в одной песочнице DSH.
@@ -407,6 +415,7 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
     accessMode: selected.accessMode,
     model: selected.model,
     transport: 'web',
+    askBeforeChanges,
     // Fallback hooks этапа закрыты, его отдельные разрешения проверяет native gate.
     hooks: factory ? {
       ssh: true,

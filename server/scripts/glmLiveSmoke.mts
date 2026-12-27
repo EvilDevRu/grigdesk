@@ -176,6 +176,8 @@ export async function runGlmLiveSmoke(options: GlmSmokeOptions) {
       payload: {
         chatKey: 'glm-smoke',
         modelRef: { provider: 'glm', model },
+        workdir: { kind: 'path', path: project },
+        mode: 'auto',
         message,
         ...extra,
       },

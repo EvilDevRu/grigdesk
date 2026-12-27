@@ -152,29 +152,17 @@ test('настоящее summary-сжатие сохраняет историю 
   });
   t.after(() => app.close());
 
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: {
-      chat: {
-        id: 'glm-chat',
-        modelRef: { provider: 'glm', model: MODEL },
-        messages: [],
-        revision: 0,
-      },
-    },
-  });
   const turn = (message) => app.inject({
     method: 'POST',
     url: '/api/chat',
     payload: {
       chatKey: 'glm-chat',
       modelRef: { provider: 'glm', model: MODEL },
+      workdir: { kind: 'path', path: f.project },
+      mode: 'default',
       message,
     },
   });
-
-  assert.equal(saved.statusCode, 200, saved.body);
 
   const opened = await turn('remember-this');
 
@@ -198,6 +186,7 @@ test('настоящее summary-сжатие сохраняет историю 
   const messages = JSON.stringify(f.mock.requests[2].payload.messages);
 
   assert.equal(stored.pendingSeed, 'SUMMARY-MARK');
+  assert.equal(stored.mode, 'default');
   assert.match(summaryRequest, /remember-this/u);
   assert.match(summaryRequest, /first-answer/u);
   assert.equal(seeded.statusCode, 200, seeded.body);

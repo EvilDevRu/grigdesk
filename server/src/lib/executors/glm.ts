@@ -40,6 +40,7 @@ import { additionalWorkspaceWrite, additionalWorkspaceWriteSetting } from '../ch
 import { glmDirectDbBlocked } from '../glm/permissions.ts';
 import { DSH_TURN_FAILURE_RULES } from '../deepseek/turnFailureRules.ts';
 import { readHarnessSkillCommands } from '../deepseek/skillCommands.ts';
+import { harnessWriteModes } from '../deepseek/toolPermissionPolicy.ts';
 
 type GlmConfig = DeepSeekRuntimeConfig & {
   rootDir?: string;
@@ -465,20 +466,7 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
     },
 
     async modes() {
-      return [
-        {
-          id: 'default',
-          order: 1,
-          label: 'Правки в проекте',
-          hint: 'Правки внутри проекта уже разрешены; запрос нужен только для выхода за границу.',
-        },
-        {
-          id: 'auto',
-          order: 2,
-          label: 'Авто',
-          hint: 'Правки внутри проекта уже разрешены; MCP и неизвестное решает человек.',
-        },
-      ];
+      return harnessWriteModes();
     },
 
     seedModels() {

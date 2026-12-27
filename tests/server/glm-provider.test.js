@@ -110,7 +110,13 @@ test("карточка glm есть в getProviderAdapters, а без режим
     confirmation: 'forwarded',
   } : undefined);
 
-  assert.deepEqual((await glm.modes()).map((mode) => mode.id), ['default', 'auto']);
+  const modes = await glm.modes();
+
+  assert.deepEqual(modes.map(({ id, label, labelKey }) => [id, label, labelKey]), [
+    ['default', 'Спрашивать', 'core.agentModeAsk'],
+    ['auto', 'Авто', 'core.agentModeAuto'],
+  ]);
+  assert.match(modes[0].hint, /правки.*команды.*разрешения/iu);
 });
 
 test('distribution binary: buildId и версия runtime, без обновления из карточки', async (t) => {

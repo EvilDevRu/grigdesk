@@ -69,6 +69,7 @@ async function fixture(t, scenario = { updates: [] }, options = {}) {
   await fs.writeFile(logFile, '');
   await writeGlmArtifactFixture(artifact, {
     llmPiAi: GLM_FIXTURE_PLUGIN,
+    legacyPermissions: options.legacyPermissions,
     entry: [
       'if (process.argv[2] === "-V") { console.log("0.1.5-rc.2"); process.exit(0); }',
       `process.argv.push("--scenario", ${JSON.stringify(scenarioFile)},`
@@ -319,6 +320,17 @@ test('effort без выбора отправляется как high; выбр�
     .map((entry) => entry.message.params.request.reasoningEffort);
 
   assert.deepEqual(efforts, ['high', 'max']);
+});
+
+test('старый DSH без подтверждений принимает только явный «Авто»', async (t) => {
+  const f = await fixture(t, TEXT_SCENARIO, { legacyPermissions: true });
+
+  for (const permissionMode of [undefined, '', 'default']) {
+    await assert.rejects(f.run({ permissionMode }), { code: 'glm_ask_unavailable' });
+  }
+
+  assert.equal(f.children.length, 0);
+  assert.equal((await f.run({ permissionMode: 'auto' })).reply, 'ok');
 });
 
 const RUNTIME_TEST_3 = 'режим undefined и пустая строка — default; plan, bypass и'

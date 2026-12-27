@@ -12,9 +12,10 @@ Qwen uses the same Harness.
 
 1. Open Settings → Executors, choose the service and enter access keys if required.
 2. Save and Recheck. Read the version, availability and any incompatibility message.
-3. Select an available model and mode in chat. Ask requires decisions before changes or commands;
-   Auto permits independent work in the allowed folder; Read-only disables writes and shell.
-   DeepSeek's native web search and public-page reading need no separate permission in all three modes.
+3. Choose a model and access mode in chat. With GLM and DeepSeek, Ask prompts you before edits
+   and commands. Auto lets the agent work independently in the allowed folder.
+   DeepSeek also offers Read only, which blocks writes and commands. DeepSeek's built-in web search
+   and public-page reading need no separate permission in any of its three modes.
 4. Check DeepSeek balance, plan information and forecast in its popover.
    Follow the provider link for current terms.
 5. After interruption, review completed work and use the offered continuation in the same session.
@@ -52,7 +53,7 @@ npm creates the `dsh` command when it installs the package; the provider is chos
 the npm prefix's `bin` directory to PATH and verifies `dsh --version` in the terminal, the same
 way it does for other CLIs; the result is shown in the maintenance dialog. If the command is not
 found, add the directory manually. For Qwen use `dsh chat -p qwen`.
-GLM chat requires approval for the selected access mode.
+GLM chat requires a DSH release approved for your connection type (API or Coding Plan).
 
 `grigdesk-ctl deepseek install` uses the same plan on the running GrigDesk server and requires local sign-in. Use
 `--tag vX.Y.Z` for a specific release and `--yes` for non-interactive installation.
@@ -61,13 +62,26 @@ Manual installation on another machine uses the same package.
 
 ### GLM chat access
 
+**Ask** is the default. GLM can read files and search the project freely. You approve each
+file write, edit and shell command, including repeated commands. For example, fixing a file
+and running tests takes two approvals. Declining a request blocks that action. Subagents
+leave changes to the main agent.
+
+In **Auto**, GLM can edit files and run allowed commands in the working folder on its own.
+In both modes, you approve requests for broader access, the launch of a project MCP server
+and each call to its tools separately.
+
+Chats previously set to Project edits now use Ask. Chats set to Auto keep that choice.
+If your DSH version lacks support for Ask, update DSH in the provider settings or select
+Auto if you want to allow independent edits.
+
 Open **Available in this chat** above the paperclip. On phones, it sits to the left of the paperclip.
 The dialog shows folder permissions, image input,
 search configuration, available browser tabs, project MCP servers, and tool failure counts in loaded history.
 
 - Select GrigDesk as the agent browser and share the tab with the chat.
 - For web search, set the service variable `GRIGDESK_GLM_SEARCH_API_KEY` to a DeepSeek search key.
-- Select a project MCP server in the dialog or send `/mcp name request`. Approve its startup and each call.
+- Select a project MCP server in the dialog or send `/mcp name request`.
   If the required `grigdesk-work` server fails to start, GLM stops before its first model request.
 - For extended work, send `/goal objective`. The activity feed shows each round and the outcome.
   Use **Stop** to interrupt the run. Send `/goal resume` to resume the goal.

@@ -26,6 +26,7 @@ interface JournalToolResult {
 export interface NativeGateIdentity {
   launchId: string;
   policyHash: string;
+  askBeforeChanges?: true;
 }
 
 /**
@@ -130,6 +131,7 @@ export function createGlmNativeGuard(options: NativeGateIdentity & {
     if (event.type === 'grigdesk/glm-ready' && data.launchId === options.launchId
       && data.sessionId === sessionId) {
       if (data.revision !== GLM_GATE_REVISION || data.policyHash !== options.policyHash
+        || data.askBeforeChanges !== options.askBeforeChanges
         || typeof data.agentId !== 'string' || !data.agentId
         || owners.has(data.agentId) && owners.get(data.agentId) !== sessionId) {
         throw glmAccessError('glm_policy_gate_failed', 'Runtime GLM не подтвердил native gate.');
