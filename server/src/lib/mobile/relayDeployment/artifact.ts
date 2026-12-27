@@ -2,6 +2,9 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
 import type { ReleaseEnvelope } from '../../../../../shared/runtime/installedUpdateContracts.ts';
+import {
+  parseProductVersion, type ReleaseChannel,
+} from '../../../../../shared/runtime/productReleaseVersion.ts';
 import type { DeploymentProgress } from '../../../../../shared/mobile/relayDeploymentContracts.ts';
 import { ReleaseChannelService } from '../../../../../shared/node/releaseChannel.ts';
 import { verifyReleaseEnvelope } from '../../../../../shared/node/releaseTrust.ts';
@@ -9,10 +12,11 @@ import {
   downloadReleaseArtifact,
   extractReleaseArtifact,
 } from '../../../../../shared/node/releaseArchive.ts';
-import { sha256File } from '../../../../../shared/node/hash.ts';
+import { sha256, sha256File } from '../../../../../shared/node/hash.ts';
 
 import { fetchWithIsolatedDns } from '../../fetchWithIsolatedDns.ts';
 import { privateWrite } from '../files.ts';
+import { localRelayArtifact } from './artifactSource.ts';
 
 export interface ArtifactBinding {
   version: string;
@@ -35,12 +39,14 @@ export interface RelayArtifact {
 
 export interface ArtifactOptions {
   release?: { fetch?: typeof fetch; publicKeyPem?: string };
-  receipt?: { channel: 'release' | 'dev' };
+  receipt?: { channel: ReleaseChannel };
+  readChannel?: () => Promise<ReleaseChannel>;
+  sourceRoot?: string;
   resolveArtifact?: () => Promise<RelayArtifact>;
 }
 
 /**
- * Выбирает готовый ретранслятор только после полной проверки подписанного server archive.
+ * Рабочая копия использует местную сборку, установка проверяет подписанный архив своего канала.
  * Источник и доверенный ключ задаёт сервер, renderer не может прислать собственный файл.
  */
 export async function resolveRelayArtifact(
@@ -52,9 +58,13 @@ export async function resolveRelayArtifact(
     return options.resolveArtifact();
   }
 
+  if (options.sourceRoot) {
+    return localRelayArtifact(directory, options.sourceRoot);
+  }
+
   const fetcher = options.release?.fetch ?? fetchWithIsolatedDns;
   const source = new ReleaseChannelService({
-    channel: options.receipt?.channel ?? 'release',
+    channel: options.readChannel ? await options.readChannel() : options.receipt?.channel ?? 'release',
     ...options.release,
     fetch: fetcher,
   });
@@ -144,7 +154,7 @@ function pinPath(directory: string, jobId: string): string {
 }
 
 /**
- * Закрепляет подписанный файл до первой удалённой записи. Уборка preview его не удаляет.
+ * Закрепляет проверенный файл до первой удалённой записи. Уборка preview его не удаляет.
  * Местоположение файла определяется только id задания.
  */
 export async function pinRelayArtifact(directory: string, jobId: string,
@@ -160,11 +170,13 @@ export async function pinRelayArtifact(directory: string, jobId: string,
   };
   const file = pinPath(directory, jobId);
 
-  if (await sha256File(artifact.file) !== binding.fileSha) {
+  const bytes = await fs.readFile(artifact.file);
+
+  if (sha256(bytes) !== binding.fileSha) {
     throw new Error('relay_artifact_corrupt');
   }
 
-  await privateWrite(file, await fs.readFile(artifact.file));
+  await privateWrite(file, bytes);
 
   return binding;
 }
@@ -194,6 +206,12 @@ export async function readRelayPin(directory: string, jobId: string,
       || payload.version !== binding.version || payload.releaseId !== binding.releaseId
       || server.sha256 !== binding.artifactSha || entry?.sha256 !== binding.fileSha
     || ![0o555, 0o755].includes(entry.mode)) {
+      throw new Error('relay_artifact_pin_invalid');
+    }
+  } else if (options.sourceRoot) {
+    if (!parseProductVersion(binding.version)
+      || binding.releaseId !== `source/${binding.version}/${binding.fileSha}`
+      || binding.artifactSha !== binding.fileSha || binding.manifestSha !== binding.fileSha) {
       throw new Error('relay_artifact_pin_invalid');
     }
   } else if (!options.resolveArtifact) {

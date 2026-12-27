@@ -44,7 +44,8 @@ application data need not be deleted.
 Reopen an interrupted remote-access wizard and inspect the existing job.
 Passwords are not saved, so another installation attempt needs fresh SSH input.
 Verify changed SSH keys separately; never accept unknown fingerprints automatically.
-DNS waiting needs the existing domain pointed to the new VPS; VPN waiting concerns the home server.
+If the job is waiting for DNS, point the existing domain to the new VPS.
+If an old job was waiting for VPN, update the home server and select Check link in the same job.
 For a running service with an unreachable public port, check DNS, NAT and provider firewall.
 The wizard does not disable protection or alter unrelated services.
 Do not delete phone profiles or relay configuration for network failures.

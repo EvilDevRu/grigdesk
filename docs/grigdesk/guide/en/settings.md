@@ -162,6 +162,7 @@ Restarting the server alone does not update embedded clients. Then verify machin
 
 In System → Startup → VPN gate, enable tunnel checking before server startup and optionally set interface/probe address.
 The default is off. When enabled, startup waits until the route to the probe goes through the tunnel.
+This check applies only at startup. GrigDesk uses the system route to reach a relay.
 Apply saves; OK saves and closes; Cancel discards unapplied changes.
 Changes take effect after server restart. The page shows active values and warns when saved configuration differs.
 Restart is above in the same section.

@@ -128,6 +128,7 @@ async function openClient(client: Client, config: ConnectConfig, hasHostKey?: ()
         resolve();
       } else {
         failure = clientFailure(mode, ready, reason);
+        failure.timedOut = reason === 'client-timeout' || socketCode === 'ETIMEDOUT';
         writeOperationalEvent('ssh.transport.failure', 40, {
           mode,
           phase: ready ? 'ready' : 'opening',

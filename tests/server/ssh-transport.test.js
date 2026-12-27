@@ -7,7 +7,9 @@ import test from 'node:test';
 import { createSshSessionManager } from '../../server/src/lib/ssh/sessionManager.ts';
 import { createSshTransport } from '../../server/src/lib/ssh/transport.ts';
 import sshModule from '../../server/src/modules/ssh/index.ts';
-import { createDeployment, deploymentFixture, deploymentRequest } from './helpers/relayDeployment.js';
+import {
+  createDeployment, deploymentFixture, deploymentRequest, readDeployment,
+} from './helpers/relayDeployment.js';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
@@ -211,5 +213,43 @@ test('отказ проверки ключа оставляет HTTP-досту�
 
   assert.equal(relayProbe.statusCode, 409);
   assert.equal(relayProbe.json().error, 'ssh_probe_failed');
+  assert.equal((await readDeployment(relay, job.id)).error.code, 'ssh_probe_failed');
   assert.equal((await deploymentRequest(relay, 'GET')).statusCode, 200);
+});
+
+test('мастер сохраняет таймаут SSH и позволяет убрать попытку только по свежей ревизии', async (t) => {
+  const { transport } = transportWith((client) => {
+    const timeout = Object.assign(new Error('Приватная причина'), { level: 'client-timeout' });
+
+    client.emit('error', timeout);
+  });
+  const f = await deploymentFixture(t, { transport });
+  const job = await createDeployment(f);
+  const probe = await deploymentRequest(f, 'POST', `/${job.id}/probe`, { revision: job.revision });
+
+  assert.equal(probe.json().error, 'ssh_probe_failed');
+
+  const failed = await readDeployment(f, job.id);
+
+  assert.equal(failed.state, 'failed');
+  assert.deepEqual(failed.error, { code: 'ssh_timeout' });
+
+  const path = `/${job.id}/cancel`;
+  const stale = await deploymentRequest(f, 'POST', path, {
+    revision: job.revision,
+    requestId: 'stale-remove',
+  });
+
+  assert.equal(stale.statusCode, 409);
+
+  const input = {
+    revision: failed.revision,
+    requestId: 'remove-timeout',
+  };
+  const removed = await deploymentRequest(f, 'POST', path, input);
+  const replay = await deploymentRequest(f, 'POST', path, input);
+
+  assert.equal(removed.statusCode, 202);
+  assert.equal(removed.json().error.code, 'deployment_cancelled');
+  assert.deepEqual(replay.json(), removed.json());
 });

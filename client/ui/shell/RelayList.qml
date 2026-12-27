@@ -10,6 +10,7 @@ ColumnLayout {
 
     required property RelaySetup flow
     required property var labels
+    signal removeRequested(var job)
 
     spacing: Skin.space.md
 
@@ -17,17 +18,33 @@ ColumnLayout {
     // новый снимок нужно до повторного ввода пароля или подтверждения плана.
     Repeater {
         model: list.flow.jobs
-        DeskButton {
+        RowLayout {
+            id: attempt
             required property var modelData
             required property int index
 
-            objectName: "relayJob-" + index
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            symbol: "clock"
-            alignLeft: true
-            text: list.labels.relayResume + " · " + modelData.ssh.host + ":" + modelData["public"].port
-            onClicked: list.flow.resume(modelData)
+            spacing: Skin.space.sm
+
+            DeskButton {
+                objectName: "relayJob-" + attempt.index
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                symbol: "clock"
+                alignLeft: true
+                text: list.labels.relayResume + " · " + attempt.modelData["public"].host
+                    + ":" + attempt.modelData["public"].port
+                onClicked: list.flow.resume(attempt.modelData)
+            }
+            DeskButton {
+                objectName: "relayRemove-" + attempt.index
+                visible: list.flow.removable(attempt.modelData)
+                symbol: "trash"
+                flatStyle: true
+                description: list.labels.relayRemove + " · " + attempt.modelData.ssh.host
+                onClicked: list.removeRequested(attempt.modelData)
+            }
         }
     }
 
@@ -60,7 +77,7 @@ ColumnLayout {
                 objectName: "relayState-" + row.index
                 Layout.fillWidth: true
                 visible: !row.modelData.available
-                text: row.modelData.link.state === "waiting_vpn" ? list.labels.relayVpnHint
+                text: row.modelData.link.state === "waiting_vpn" ? list.labels.relayWaitingVpn
                     : row.modelData.link.compatibility === "unsupported" ? list.labels.relayUnsupported
                         : list.labels.relayOffline
                 color: Skin.colors.warn

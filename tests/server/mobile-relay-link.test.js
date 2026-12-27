@@ -41,15 +41,9 @@ test('MB-15/MB-16: backoff и точная классификация IPv4, IPv6
   assert.throws(() => normalizeRelayIp('224.0.0.1'));
 });
 
-test('Подтверждённая служба на том же адресе пробуждает только свой маршрут с проверкой VPN', async (t) => {
-  const checks = [];
-  const hub = new RelayHub({
-    vpnGate: async (ip) => {
-      checks.push(ip);
-
-      return false;
-    },
-  });
+test('Подтверждённая служба сразу повторяет подключение только своего маршрута', async (t) => {
+  const dials = [];
+  const hub = new RelayHub({});
   const relays = ['203.0.113.1', '203.0.113.2'].map((host, index) => ({
     id: 'r1234567' + index,
     host,
@@ -59,35 +53,46 @@ test('Подтверждённая служба на том же адресе п
     brainToken: 'test',
   }));
 
+  t.mock.method(tls, 'connect', (options) => {
+    dials.push(options.host);
+
+    throw new Error('test_offline');
+  });
   t.after(() => hub.close());
   hub.sync(relays);
-  await waitFor(() => hub.status().every((link) => link.state === 'waiting_vpn'));
-  checks.length = 0;
+  await waitFor(() => hub.status().every((link) => link.state === 'error'));
+  assert.deepEqual(dials, relays.map((relay) => relay.host));
+  dials.length = 0;
   hub.sync(relays);
-  assert.deepEqual(checks, []);
+  assert.deepEqual(dials, []);
   hub.sync(relays, relays[0].id);
   hub.sync(relays, relays[0].id);
   assert.equal(hub.status()[0].state, 'connecting');
-  await waitFor(() => hub.status()[0].state === 'waiting_vpn');
-  assert.deepEqual(checks, [relays[0].host]);
+  await waitFor(() => hub.status()[0].state === 'error');
+  assert.deepEqual(dials, [relays[0].host]);
 });
 
-test('MB-14/MB-16: отказ VPN исключает connect, несовпадающий пин исключает hello', async (t) => {
+test('MB-14/MB-16: запрещённый адрес исключает connect, несовпадающий пин исключает hello', async (t) => {
   const blocked = new RelayLink({
     relay: {
       id: 'r12345678',
-      host: '203.0.113.1',
+      host: '224.0.0.1',
       port: 443,
       fp: 'a'.repeat(64),
       brainToken: 'secret',
     },
-    vpnGate: async () => false,
+  });
+  const dial = t.mock.method(tls, 'connect', () => {
+    throw new Error('unexpected_dial');
   });
 
   t.after(() => blocked.stop());
   blocked.start();
-  await waitFor(() => blocked.status().state === 'waiting_vpn');
+  await waitFor(() => blocked.status().state === 'error');
+  assert.equal(dial.mock.callCount(), 0);
   assert.equal(blocked.status().pipes, 0);
+  blocked.stop();
+  dial.mock.restore();
 
   const cert = await makeCert(await temporary(t), 'pin');
   let bytes = 0;
@@ -147,7 +152,6 @@ test('MB-17: incoming без target не открывает локальный �
     },
     mobilePort: trap.address().port,
     clientTarget: async () => target.address().port,
-    vpnGate: async () => true,
   });
 
   t.after(() => link.stop());

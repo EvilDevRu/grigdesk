@@ -9,6 +9,7 @@ import type { HostKey } from '../../ssh/hostKeys.ts';
 import type { SshTransportSession } from '../../ssh/transport.ts';
 
 import type { ArtifactBinding, RelayArtifact } from './artifact.ts';
+import { checkRelayRuntime } from './artifactSource.ts';
 import type { DeploymentProof } from './candidate.ts';
 import { preflight } from './preflight.ts';
 import { assertReleaseFloor, floorOf, inspectRemote, remoteCommand, remotePaths } from './remoteState.ts';
@@ -212,12 +213,8 @@ async function checkCandidate(
 chmod 755 ${stage}/binary
 printf '%s  %s\\n' ${shellQuote(binding.fileSha)} ${stage}/binary | sha256sum -c - >/dev/null
 ${stage}/binary --runtime-info --json`);
-  const info = JSON.parse(output);
 
-  if (info?.schema !== 1 || info.kind !== 'grigdesk-relay' || info.version !== binding.version
-    || info.runtime !== 'go' || info.os !== 'linux' || info.arch !== 'amd64') {
-    throw new Error('relay_artifact_incompatible');
-  }
+  checkRelayRuntime(output, binding.version);
 }
 
 function publication(

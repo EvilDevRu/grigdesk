@@ -67,7 +67,7 @@ JSON-объект с boolean `configured` и `authenticated`. Redirect, чужо
 | --- | --- |
 | Сервер | ready — Работает; starting — Запускается; stopping — Останавливается; not_responding — Не отвечает; stopped — Остановлен; failed — Упал; conflict — Конфликт порта; not_installed — Не установлен; mismatch — Чужая служба; unknown — Неизвестно |
 | Окно | open — Открыто; closed — Закрыто; not_installed — Не установлено; unknown — Неизвестно |
-| Связь | online — на связи; connecting — подключается; waiting_vpn — ждёт VPN; offline — нет связи; error — ошибка; unknown — неизвестно |
+| Связь | online — на связи, connecting — подключается, waiting_vpn — ждёт VPN (старый сервер), offline — нет связи, error — ошибка, unknown — неизвестно |
 
 `managed: true` означает службу текущей копии; false — сервер вне службы (приложение GrigDesk
 или ручной запуск), другую копию либо отсутствие службы; null — принадлежность не проверена.

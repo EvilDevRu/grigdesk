@@ -5,6 +5,7 @@
  */
 export class SshFailure extends Error {
   code: string;
+  timedOut = false;
 
   constructor(code: string, message: string) {
     super(message);

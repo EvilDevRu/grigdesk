@@ -14,7 +14,6 @@ type Hub = Pick<RelayHub, 'sync' | 'close' | 'status'>;
 
 type Options = {
   directory: string;
-  vpnGate: (ip: string) => Promise<boolean>;
   changed?: () => void;
   disconnectClient?: (fp: string) => void;
   log?: (event: string) => void;
@@ -67,7 +66,6 @@ export class MobileService {
 
       this.hub = (this.options.makeHub ?? ((options) => new RelayHub(options)))({
         clientTarget: this.clientTarget,
-        vpnGate: this.options.vpnGate,
         changed: this.options.changed,
       });
       this.hub.sync(relays);
@@ -76,7 +74,6 @@ export class MobileService {
         this.deployments = new RelayDeploymentService(this.options.directory, this,
           this.options.relayDeployment, {
             fp: () => this.identity!.fp,
-            vpnGate: this.options.vpnGate,
             clientTarget: async () => {
               if (!this.clientTarget) {
                 throw new Error('client_listener_unavailable');

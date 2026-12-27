@@ -10,9 +10,11 @@ import type {
   DeploymentJob, DeploymentProgress, DeploymentState,
 } from '../../../../../shared/mobile/relayDeploymentContracts.ts';
 import type { SshTransport, SshTransportSession } from '../../ssh/transport.ts';
+import { SshFailure } from '../../ssh/failure.ts';
 import type { HostKey, HostKeyStore } from '../../ssh/hostKeys.ts';
 import type { MobileService } from '../service.ts';
 import { MobileInputError } from '../errors.ts';
+import { resolveRelayAddress } from '../relayLink.ts';
 import { pinRelayArtifact, readRelayPin, removeRelayPin, resolveRelayArtifact } from './artifact.ts';
 import type { ArtifactOptions, RelayArtifact } from './artifact.ts';
 import { DeploymentStateStore } from './stateStore.ts';
@@ -22,7 +24,7 @@ import { digest as deploymentDigest, installRelay } from './installer.ts';
 import type { UpdateRecovery } from './installer.ts';
 import { assertReleaseFloor, floorOf, inspectRemote } from './remoteState.ts';
 import type { ReleaseFloor } from './remoteState.ts';
-import { candidateAddress, verifyCandidate } from './candidate.ts';
+import { verifyCandidate } from './candidate.ts';
 import type { CandidateOptions } from './candidate.ts';
 
 export interface DeploymentOptions extends ArtifactOptions {
@@ -64,7 +66,6 @@ export class RelayDeploymentService {
   private options: DeploymentOptions;
   private runtime: {
     fp: () => string;
-    vpnGate: CandidateOptions['vpnGate'];
     clientTarget: () => Promise<number>;
     changed: () => void;
     sync: (verifiedId?: string) => Promise<void>;
@@ -76,7 +77,6 @@ export class RelayDeploymentService {
     options: DeploymentOptions,
     runtime: {
       fp: () => string;
-      vpnGate: CandidateOptions['vpnGate'];
       clientTarget: () => Promise<number>;
       changed: () => void;
       sync: (verifiedId?: string) => Promise<void>;
@@ -108,10 +108,14 @@ export class RelayDeploymentService {
         const waiting = updateRecovery?.published?.reason;
 
         if (waiting) {
-          if (job.state !== waiting) {
+          // Старые серверы сохраняли waiting_vpn после установки. Сохраняем кнопку проверки
+          // в прежних клиентах, но не повторяем устаревшую диагностику интерфейса.
+          const code = waiting === 'waiting_vpn' ? 'relay_recheck_required' : 'update_dns';
+
+          if (job.state !== waiting || job.error?.code !== code) {
             job.state = waiting;
             job.revision += 1;
-            job.error = { code: waiting === 'waiting_vpn' ? waiting : 'update_dns' };
+            job.error = { code };
           }
         } else {
           job.state = updateRecovery ? 'recovery_required' : 'interrupted';
@@ -242,14 +246,14 @@ export class RelayDeploymentService {
     try {
       key = await this.options.transport.probe(job.ssh);
     } catch (cause) {
-      await this.probeAbandoned(job.id, this.generation);
+      await this.probeAbandoned(job, this.generation, cause instanceof SshFailure && cause.timedOut);
 
       throw cause instanceof MobileInputError ? cause
         : new MobileInputError('ssh_probe_failed', 'Не удалось получить отпечаток SSH.', 409);
     }
 
     if (!key) {
-      await this.probeAbandoned(job.id, this.generation);
+      await this.probeAbandoned(job, this.generation);
 
       throw new MobileInputError('ssh_probe_failed', 'Не удалось получить отпечаток SSH.', 409);
     }
@@ -275,15 +279,15 @@ export class RelayDeploymentService {
    * Черновик без результата probe не держит busy вечно: переход идёт только из draft.
    * Поздний отказ параллельного probe не затирает успешный результат соседа.
    */
-  private async probeAbandoned(id: string, generation: number): Promise<void> {
+  private async probeAbandoned(snapshot: DeploymentJob, generation: number, timedOut = false): Promise<void> {
     if (generation !== this.generation || this.stopped) {
       return;
     }
 
-    await this.update(id, (job) => {
-      if (job.state === 'draft') {
+    await this.update(snapshot.id, (job) => {
+      if (job.state === 'draft' && job.revision === snapshot.revision) {
         job.state = 'failed';
-        job.error = { code: 'ssh_probe_failed' };
+        job.error = { code: timedOut ? 'ssh_timeout' : 'ssh_probe_failed' };
         job.channel ??= { state: 'unverified' };
       }
     }).catch(() => {});
@@ -477,10 +481,11 @@ export class RelayDeploymentService {
         this.sessions.delete(session);
       }
 
-      const codes = ['unsupported_platform', 'relay_port_busy', 'relay_release_floor',
+      const codes = ['unsupported_platform', 'relay_port_busy', 'relay_release_floor', 'relay_local_invalid',
         'relay_artifact_incompatible', 'relay_artifact_missing', 'relay_artifact_unavailable'];
-      const safeCode = cause instanceof Error && codes.includes(cause.message)
-        ? cause.message : authenticated ? 'preflight_failed' : 'ssh_auth_failed';
+      const safeCode = cause instanceof SshFailure && cause.timedOut ? 'ssh_timeout'
+        : cause instanceof Error && codes.includes(cause.message) ? cause.message
+          : authenticated ? 'preflight_failed' : 'ssh_auth_failed';
 
       await this.fail(job.id, safeCode, generation);
     } finally {
@@ -588,6 +593,10 @@ export class RelayDeploymentService {
 
       return;
     }
+
+    // После подтверждения сессией владеет worker до release. Обрыв SSH теперь
+    // обрабатывает установка, иначе запоздалый close меняет ревизию уже выданного отказа.
+    this.sessions.delete(worker.session);
 
     const transfer = this.track(job);
 
@@ -727,14 +736,6 @@ export class RelayDeploymentService {
     }
 
     const failure = error instanceof Error ? error.message : '';
-    const record = this.record(await this.store.read(), id);
-
-    if (failure === 'waiting_vpn' && record.updateRecovery?.published) {
-      await this.waitForNetwork(id, 'waiting_vpn');
-
-      return;
-    }
-
     const conflict = error instanceof MobileInputError && error.code === 'route_conflict';
     const code = conflict ? 'route_conflict' : failure === 'relay_release_floor' ? failure
       : pinned ? 'relay_resume_required' : 'installation_failed';
@@ -751,7 +752,7 @@ export class RelayDeploymentService {
     generation: number): Promise<boolean> {
     const record = this.record(await this.store.read(), job.id);
     const pin = record.updateRecovery;
-    const address = await candidateAddress(job.candidateHost, this.runtime.vpnGate);
+    const address = await resolveRelayAddress(job.candidateHost);
     const status = await this.mobile.status();
     const existing = relay.enabled && relay.host === job.candidateHost && relay.port === job.public.port
       && status.relays.find((item) => item.id === relay.id)?.link.state === 'online';
@@ -763,7 +764,6 @@ export class RelayDeploymentService {
         port: job.public.port,
       },
       serverFp: this.runtime.fp(),
-      vpnGate: this.runtime.vpnGate,
       clientTarget: this.runtime.clientTarget,
       existing,
       address,
@@ -777,7 +777,7 @@ export class RelayDeploymentService {
     let publicAddress: string | undefined;
 
     try {
-      publicAddress = await candidateAddress(job.public.host, this.runtime.vpnGate);
+      publicAddress = await resolveRelayAddress(job.public.host);
     } catch (error) {
       const cause = error !== null && typeof error === 'object'
         ? (error as { cause?: unknown }).cause : undefined;
@@ -793,7 +793,7 @@ export class RelayDeploymentService {
     }
 
     if (address !== publicAddress) {
-      await this.waitForNetwork(job.id, 'awaiting_dns');
+      await this.waitForDns(job.id);
 
       return false;
     }
@@ -859,16 +859,20 @@ export class RelayDeploymentService {
     }
   }
 
-  private async waitForNetwork(id: string, reason: 'waiting_vpn' | 'awaiting_dns'): Promise<void> {
+  /**
+   * Выпуск уже проверен у кандидата. Сохраняем ожидание обновления DNS
+   * для повторной проверки после перезапуска без новой установки на VPS.
+   */
+  private async waitForDns(id: string): Promise<void> {
     await this.update(id, (job, records) => {
       const published = this.record(records, id).updateRecovery?.published;
 
       if (published) {
-        published.reason = reason;
+        published.reason = 'awaiting_dns';
       }
 
-      job.state = reason;
-      job.error = { code: reason === 'waiting_vpn' ? reason : 'update_dns' };
+      job.state = 'awaiting_dns';
+      job.error = { code: 'update_dns' };
     });
   }
 
@@ -896,15 +900,19 @@ export class RelayDeploymentService {
   }
 
   /**
-   * Отмена завершает только ожидание ввода или подтверждения до удалённых изменений.
-   * Принятый worker не прерывается этим действием; потерянный ответ воспроизводится из квитанции.
+   * Отмена завершает ожидание ввода или убирает остановленную попытку до создания маршрута.
+   * Активный worker и записи восстановления остаются доступны при повторном входе.
    */
   async cancel(id: string, input: { requestId: string; revision: number }): Promise<DeploymentJob> {
     const job = await this.receipted(id, 'cancel', input, (record) => {
       this.revision(record.job, input.revision);
 
-      if (!['draft', 'awaiting_host_key', 'awaiting_credentials', 'awaiting_confirmation']
-        .includes(record.job.state)) {
+      const { state, mode, relayId } = record.job;
+      const stoppedSetup = mode === 'setup' && !relayId && !record.updateRecovery
+        && ['failed', 'interrupted'].includes(state);
+      const waiting = ['draft', 'awaiting_host_key', 'awaiting_credentials', 'awaiting_confirmation'];
+
+      if (!stoppedSetup && !waiting.includes(state)) {
         throw new MobileInputError('deployment_state', 'Выполняющееся задание нельзя отменить.', 409);
       }
 
@@ -920,7 +928,7 @@ export class RelayDeploymentService {
   }
 
   /**
-   * Проверка DNS/VPN повторяет только сетевое доказательство, не установку и не ввод секрета.
+   * Проверяем опубликованную службу без новой установки и ввода секрета.
    * Сохранённая identity позволяет безопасно повторить promotion после ожидания владельца.
    */
   async check(id: string, input: { requestId: string; revision: number }): Promise<DeploymentJob> {
@@ -939,16 +947,9 @@ export class RelayDeploymentService {
     if (accepted) {
       const generation = this.generation;
 
-      // waiting_vpn остаётся возобновляемым: check существует именно для ожидания сети.
       void this.mobile.relay(job.relayId!).then((relay) => this.promote(job, relay, generation))
         .catch(async (cause) => {
           const record = this.record(await this.store.read(), id);
-
-          if (!record.updateRecovery && cause instanceof Error && cause.message === 'waiting_vpn') {
-            await this.fail(id, 'waiting_vpn', generation, 'waiting_vpn');
-
-            return;
-          }
 
           await this.installationFailed(id, cause, generation, !!record.updateRecovery);
         });

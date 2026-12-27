@@ -5,13 +5,11 @@ export class RelayHub {
   private links = new Map<string, RelayLink>();
   private options: {
     clientTarget?: () => Promise<number>;
-    vpnGate: (ip: string) => Promise<boolean>;
     changed?: () => void;
   };
 
   constructor(options: {
     clientTarget?: () => Promise<number>;
-    vpnGate: (ip: string) => Promise<boolean>;
     changed?: () => void;
   }) {
     this.options = options;

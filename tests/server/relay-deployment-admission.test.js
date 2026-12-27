@@ -158,10 +158,9 @@ test('RD-DNS-01: proof нового VPS предшествует ожидани�
   await waitDeployment(f, job.id, ['awaiting_dns']);
 });
 
-test('RD-DNS-01: ожидание публичного DNS не поглощает отказ VPN-guard', async (t) => {
+test('RD-DNS-01: публичный адрес проверяется по совпадению с кандидатом', async (t) => {
   let proofs = 0;
   const f = await deploymentFixture(t, {
-    mobile: { vpnGate: async () => false },
     deployment: { verifyCandidate: async () => {
       proofs += 1;
 
@@ -183,7 +182,8 @@ test('RD-DNS-01: ожидание публичного DNS не поглощае
 
   const stored = await f.mobile.relay(relay.id);
 
-  await assert.rejects(() => f.mobile.deploymentService().promote(job, stored, 0), /waiting_vpn/);
+  await f.mobile.deploymentService().promote(job, stored, 0);
   assert.equal(proofs, 1);
-  assert.equal((await readDeployment(f, job.id)).state, 'draft');
+  assert.equal((await readDeployment(f, job.id)).state, 'awaiting_dns');
+  assert.deepEqual(await f.mobile.relay(relay.id), stored);
 });

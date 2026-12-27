@@ -18,7 +18,7 @@ import { legacyRelay } from './legacyRelay.js';
 import { fixtureGo } from '../../helpers/goBuildFixture.mts';
 
 /**
- * Публичный TEST-NET адрес сохраняется до production VPN-проверки.
+ * Публичный TEST-NET адрес проходит обычную проверку адреса в мастере и постоянном канале.
  * Только на границе TCP он направляется в loopback; TLS и pin остаются настоящими.
  */
 export function publicRelayRoute(t) {
@@ -54,18 +54,13 @@ export async function channelFixture(t, options = {}) {
   const generations = new Map();
   const errors = [];
   const route = options.publicRoute ? publicRelayRoute(t) : null;
-  const vpnChecks = [];
   let polling = false;
   let closed = false;
 
   const f = await phoneFixture(t, {
     directory,
     mobileOptions: {
-      vpnGate: async (ip) => {
-        vpnChecks.push(ip);
-
-        return options.vpn !== false;
-      },
+      log: options.log,
       relayDeployment: {
         transport: ssh.transport,
         hostKeys,
@@ -183,7 +178,6 @@ export async function channelFixture(t, options = {}) {
     stopVps,
     serviceErrors: errors,
     publicHost: route?.host ?? '127.0.0.1',
-    vpnChecks,
     dialCount: () => route?.dialCount() ?? 0,
   };
 }

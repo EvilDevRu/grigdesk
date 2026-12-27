@@ -302,7 +302,7 @@
     "working": "The server is running the job…",
     "retry": "Job interrupted or failed. Enter to retry with new SSH credentials",
     "awaiting_dns": "Point DNS to the new VPS, Enter to check again",
-    "waiting_vpn": "Enable the home VPN, Enter to check again",
+    "waiting_vpn": "Press Enter to check the link without reinstalling the relay",
     "setup": "Set up remote access",
     "restore": "Restore remote access",
     "description": "Install on Ubuntu/Debian x64 with systemd",

@@ -174,6 +174,9 @@ export async function phoneHarness(t, options = {}) {
     wrapper.unmount();
     settings.dispose();
     shell.stop();
+    // Поток ретранслятора общий для вкладки и переживает снятие панели.
+    // Гасим повторы до восстановления настоящего EventSource.
+    module.resetSseForTests();
     module.setUiLocale('ru');
     delete globalThis.__phoneApi;
     delete globalThis.__PhoneApiError;

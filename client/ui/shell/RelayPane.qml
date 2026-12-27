@@ -28,15 +28,25 @@ ColumnLayout {
 
     // Объясняем только известные коды. Произвольный вывод SSH
     // не становится текстом ошибки или ключом переводимого сообщения.
-    function reason(code) {
+    function reason(code, fallback = labels.relayFailure) {
         const messages = {
+            vpn_route_command: labels.relayRouteCommand,
+            vpn_route_timeout: labels.relayRouteTimeout,
+            vpn_route_format: labels.relayRouteFormat,
+            vpn_route_device: labels.relayRouteDevice,
+            vpn_iface_mismatch: labels.relayRouteMismatch,
+            vpn_not_tun: labels.relayRouteNotTun,
+            vpn_iface_read: labels.relayRouteRead,
+            vpn_iface_down: labels.relayRouteDown,
             relay_port_busy: labels.relayPortHint,
             ssh_auth_failed: labels.relayAuthFailed,
             ssh_probe_failed: labels.relayProbeFailed,
+            ssh_timeout: labels.relayTimeout,
             unsupported_platform: labels.relayPlatform,
             preflight_failed: labels.relayPreflightFailed,
             relay_artifact_incompatible: labels.relayIncompatible,
             relay_artifact_missing: labels.relayIncompatible,
+            relay_local_invalid: labels.relayLocalInvalid,
             relay_artifact_unavailable: labels.relayReleaseUnavailable,
             relay_resume_required: labels.relayRecoveryHint,
             relay_release_floor: labels.relayReleaseFloor,
@@ -44,7 +54,7 @@ ColumnLayout {
             installation_failed: labels.relayInstallFailed,
             credentials_required: labels.relayReviewExpired
         }
-        return messages[code] || labels.relayFailure
+        return Object.prototype.hasOwnProperty.call(messages, code) ? messages[code] : fallback
     }
 
     // При изменении ключа замена требует отдельного осознанного действия.
@@ -56,9 +66,22 @@ ColumnLayout {
         }
         const challenge = job.hostKey.challengeId
         const revision = job.revision
-        replace.ask(labels.relayReplaceTitle, labels.relayReplaceConfirm, labels.relayReplace, () => {
+        confirm.ask(labels.relayReplaceTitle, labels.relayReplaceConfirm, labels.relayReplace, () => {
             if (pane.visible && job?.hostKey?.challengeId === challenge && job.revision === revision) {
                 flow.trust()
+            }
+        })
+    }
+
+    // Адрес SSH и порт для устройств могут различаться. Показываем оба,
+    // чтобы можно было отличить попытки с разными параметрами.
+    function confirmRemoval(item) {
+        const ssh = item.ssh.user + "@" + item.ssh.host + ":" + item.ssh.port
+        const endpoint = item["public"].host + ":" + item["public"].port
+        const hint = labels.relayRemoveHint.replace("{ssh}", ssh).replace("{endpoint}", endpoint)
+        confirm.ask(labels.relayRemoveTitle, hint, labels.relayRemove, () => {
+            if (pane.visible) {
+                flow.removeAttempt(item)
             }
         })
     }
@@ -100,6 +123,7 @@ ColumnLayout {
         visible: pane.phase === "list" && !pane.flow.busy && !pane.flow.error
         flow: pane.flow
         labels: pane.labels
+        onRemoveRequested: item => pane.confirmRemoval(item)
     }
     StateMessage {
         visible: pane.phase === "list" && pane.flow.busy
@@ -157,12 +181,11 @@ ColumnLayout {
                 return pane.labels.relayPortBusy.replace("{port}", pane.job["public"].port)
             }
             const headings = {
-                draft: pane.flow.busy ? pane.labels.relayProbe : "",
                 awaiting_host_key: pane.flow.replacing ? pane.labels.relayReplaceTitle
                     : pane.labels.relayTrustTitle,
                 awaiting_confirmation: pane.labels.relayReview,
                 awaiting_dns: pane.labels.relayWaitingDns,
-                waiting_vpn: pane.labels.relayWaitingVpn,
+                waiting_vpn: pane.labels.relayRouteUnverified,
                 failed: pane.labels.relayFailed,
                 interrupted: pane.labels.relayInterrupted,
                 recovery_required: pane.labels.relayRecovery
@@ -191,12 +214,12 @@ ColumnLayout {
         onClicked: pane.confirmKey()
     }
     Confirmation {
-        id: replace
+        id: confirm
         labels: pane.labels
     }
     onVisibleChanged: {
-        if (!visible && replace.opened) {
-            replace.close()
+        if (!visible && confirm.opened) {
+            confirm.close()
         }
     }
     Note {
@@ -216,15 +239,18 @@ ColumnLayout {
     }
     RelayProgress {
         Layout.fillWidth: true
-        visible: (pane.flow.waiting || pane.checkingLink) && !pane.flow.error
+        visible: (pane.flow.connecting || pane.flow.waiting || pane.checkingLink) && !pane.flow.error
+        connecting: pane.flow.connecting
         labels: pane.labels
         language: pane.language
         job: pane.job
     }
     Note {
+        objectName: "relayNetworkHint"
         visible: (pane.flow.waiting || pane.network) && !pane.flow.error
         text: pane.phase === "awaiting_dns" ? pane.labels.relayDnsHint
-            : pane.phase === "waiting_vpn" ? pane.labels.relayVpnHint : pane.labels.relayWaitHint
+            : pane.phase === "waiting_vpn" ? pane.reason(pane.job?.error?.code, pane.labels.relayVpnHint)
+            : pane.labels.relayWaitHint
     }
     Action {
         objectName: "relayCheck"
@@ -234,6 +260,7 @@ ColumnLayout {
         onClicked: pane.flow.send("check")
     }
     Note {
+        objectName: "relayFailureReason"
         visible: pane.flow.finished || pane.phase === "awaiting_credentials" && !!pane.job?.error
         text: pane.reason(pane.job?.error?.code)
     }
@@ -261,6 +288,7 @@ ColumnLayout {
     RelayForm {
         Layout.fillWidth: true
         visible: ["setup", "awaiting_credentials"].includes(pane.phase) && !pane.retryRead
+            && !pane.flow.connecting
         flow: pane.flow
         labels: pane.labels
     }
@@ -287,8 +315,16 @@ ColumnLayout {
         onClicked: pane.flow.send("probe")
     }
     Action {
+        objectName: "relayRemoveAttempt"
+        visible: pane.flow.finished && pane.flow.removable(pane.job) && !pane.retryRead
+        text: pane.labels.relayRemove
+        symbol: "trash"
+        flatStyle: true
+        onClicked: pane.confirmRemoval(pane.job)
+    }
+    Action {
         objectName: "relayCancel"
-        visible: pane.flow.cancellable && !pane.retryRead
+        visible: pane.flow.cancellable && !pane.retryRead && !pane.flow.connecting
         text: pane.labels.relayCancel
         flatStyle: true
         onClicked: pane.flow.send("cancel")

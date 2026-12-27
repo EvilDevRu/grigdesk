@@ -505,7 +505,6 @@ export async function createMobileSeed(t, { rootDirectory = null } = {}) {
 
       service = new MobileService({
         directory: path.join(fx.root, 'mobile'),
-        vpnGate: async () => true,
       });
       await app.register(mobileModule, { service });
     },

@@ -335,6 +335,42 @@ test('RD-UI-04: недоступное чтение после lost ACK сохр
 });
 
 for (const locale of ['ru', 'en']) {
+  test(`RD-UI: старое ожидание VPN завершается проверкой без SSH, ${locale}`, async (t) => {
+    const saved = {
+      id: 'legacy-job',
+      revision: 8,
+      state: 'waiting_vpn',
+      mode: 'setup',
+      error: { code: 'relay_recheck_required' },
+      steps: [],
+    };
+    const h = await relayUi(t, {
+      locale,
+      jobs: [saved],
+      answer(call) {
+        if (call.url === '/api/mobile/deployments/legacy-job/check') {
+          return {
+            job: {
+              ...saved,
+              revision: 9,
+              state: 'verifying',
+            },
+          };
+        }
+      },
+    });
+
+    await h.click(locale === 'ru' ? /^Продолжить настройку\s*$/u : /^Continue setup\s*$/u);
+    assert.match(h.text(), locale === 'ru' ? /без повторной установки/u : /without reinstalling/u);
+    await h.click(locale === 'ru' ? /^Проверить\s*$/u : /^Check\s*$/u);
+
+    const effects = h.requests.filter((call) => call.method !== 'GET');
+
+    assert.deepEqual(effects.map((call) => call.url), ['/api/mobile/deployments/legacy-job/check']);
+    assert.equal(effects[0].method, 'POST');
+    assert.equal(effects[0].body.revision, saved.revision);
+  });
+
   test(`RD-UI-05: продолжение выбранного выпуска после обрыва, ${locale}`, async (t) => {
     const h = await relayUi(t, { locale, jobs: [{
       id: 'resume-job',

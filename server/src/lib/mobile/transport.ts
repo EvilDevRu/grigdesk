@@ -3,7 +3,7 @@ import type { TLSSocket } from 'node:tls';
 
 /**
  * Устанавливает внешний TLS с пином до отправки hello.
- * Переданный числовой IP уже проверен VPN-воротами и повторно не разрешается через DNS.
+ * Использует проверенный числовой IP без повторного запроса DNS.
  */
 export function dialRelay(options: {
   ip: string;

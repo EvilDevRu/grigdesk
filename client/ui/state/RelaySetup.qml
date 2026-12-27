@@ -18,6 +18,7 @@ QtObject {
 
     readonly property bool active: !!screen
     readonly property bool busy: !!pending
+    readonly property bool connecting: pending === "probe" || pending === "credentials"
     // Установка резервирует выключенный маршрут до запуска службы.
     // В списке он представлен заданием, пока проверка связи не закончена.
     readonly property var listedRelays: relays.filter(link => link.enabled
@@ -25,8 +26,9 @@ QtObject {
     readonly property string phase: job?.state || screen
     readonly property bool replacing: job?.hostKey?.decision === "replace_required"
     readonly property bool waiting: ["preflight", "installing", "verifying"].includes(phase)
-    readonly property bool cancellable: ["draft", "awaiting_host_key", "awaiting_credentials",
-        "awaiting_confirmation"].includes(phase)
+    readonly property var inputStates: ["draft", "awaiting_host_key", "awaiting_credentials",
+        "awaiting_confirmation"]
+    readonly property bool cancellable: inputStates.includes(phase)
     readonly property bool finished: ["failed", "interrupted", "recovery_required"].includes(phase)
 
     signal clearSecret()
@@ -85,6 +87,27 @@ QtObject {
         job = item
         screen = "job"
         send("get")
+    }
+
+    // Убираем только попытки новой установки до резервирования маршрута.
+    // Состояния проверки и восстановления требуют отдельного продолжения.
+    function removable(item) {
+        return item?.mode === "setup" && !item.relayId
+            && (inputStates.includes(item.state) || ["failed", "interrupted"].includes(item.state))
+    }
+
+    // Подтверждение относится к видимой строке или открытой карточке.
+    // Сервер повторно проверит ревизию, в том числе при работе с двух устройств.
+    function removeAttempt(selected) {
+        const item = screen === "list" ? jobs.find(row => row.id === selected.id) : job
+        if (busy || !removable(item) || item.expectedServerFp !== serverFp
+            || item.id !== selected.id || item.revision !== selected.revision
+            || selected.expectedServerFp !== serverFp) {
+            return
+        }
+        job = item
+        screen = "remove"
+        send("cancel")
     }
 
     function askDisconnect(link) {
@@ -169,6 +192,15 @@ QtObject {
                 || next["public"].port !== previous["public"].port))) {
             clearSecret()
             error = "relayChanged"
+            return
+        }
+
+        if (kind === "cancel" && screen === "remove") {
+            if (next.error?.code === "deployment_cancelled") {
+                open()
+            } else {
+                error = "relayChanged"
+            }
             return
         }
 

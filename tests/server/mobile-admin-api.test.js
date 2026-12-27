@@ -26,7 +26,6 @@ async function admin(t, corrupt = false) {
 
   const service = new MobileService({
     directory,
-    vpnGate: async () => false,
     makeHub: () => ({
       sync() {},
       close() {},

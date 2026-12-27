@@ -43,7 +43,6 @@ export async function deploymentFixture(t, options = {}) {
   const hostKeys = await createHostKeyStore({ file: path.join(directory, 'known-hosts.json') });
   const mobile = new (options.Service ?? MobileService)({
     directory,
-    vpnGate: async () => true,
     makeHub: () => ({
       sync() { },
       close() { },

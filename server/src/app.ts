@@ -24,12 +24,12 @@ import { startProcessWatchdog } from './lib/processWatchdog.ts';
 import type { DesktopParent } from './lib/desktopParent.ts';
 import { config } from './config.ts';
 import { MobileService } from './lib/mobile/service.ts';
+import { relayArtifactOptions } from './lib/mobile/relayDeployment/artifactSource.ts';
 import { ensureBrainIdentity } from './lib/mobile/identity.ts';
 import { startClientListener } from './lib/clientAccess/listener.ts';
 import type { ClientListener } from './lib/clientAccess/listener.ts';
 import { createClientBootstrap, registerClientPairRoute } from './lib/clientAccess/bootstrap.ts';
 import devicesModule from './modules/devices/index.ts';
-import { relayVpnGate } from './lib/mobile/vpn.ts';
 import mobileModule from './modules/mobile/index.ts';
 import { grigDeskCliPath } from './lib/cliPath.ts';
 import { AuthStore } from './lib/authStore.ts';
@@ -1540,8 +1540,11 @@ async function build(desktopParent: DesktopParent | null) {
   const pultCallApi = internalCallApi;
   const mobile = new MobileService({
     directory: config.mobileDir,
-    relayDeployment: { transport: sshTransport, hostKeys: sshHostKeys },
-    vpnGate: relayVpnGate,
+    relayDeployment: {
+      transport: sshTransport,
+      hostKeys: sshHostKeys,
+      ...relayArtifactOptions(),
+    },
     changed: () => fastify.sse?.broadcast?.('mobile-changed', { at: Date.now() }),
     disconnectClient: (fp) => clientListener?.disconnect(fp),
     log: (event) => fastify.log.warn({ event }, 'мобильный доступ: изменение состояния'),

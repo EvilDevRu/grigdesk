@@ -66,6 +66,7 @@ TestCase {
         compare(queue.sent[1].serverFp, "home")
         queue.received({job: snapshot(1, "draft")})
         compare(flow.pending, "probe")
+        verify(flow.connecting)
         compare(queue.sent[2].revision, 1)
     }
 
@@ -136,6 +137,31 @@ TestCase {
         queue.received({job: ready})
         queue.received({serverFp: "home", relays: [link, Object.assign({}, link, {id: "first"})]})
         compare(invitation, "first")
+    }
+
+    // Устаревший диалог не должен отменять другую попытку на том же адресе.
+    // Ответ с новой стадией вместо отмены требует явного обновления списка.
+    function test_removeAttempt() {
+        const failed = snapshot(2, "failed", {mode: "setup", error: {code: "ssh_probe_failed"}})
+        flow.open()
+        queue.received({serverFp: "home", jobs: [failed]})
+        verify(flow.removable(failed))
+        for (const state of ["installing", "preflight", "verifying", "ready", "recovery_required"]) {
+            verify(!flow.removable(snapshot(3, state, {mode: "setup"})))
+        }
+        verify(!flow.removable(snapshot(3, "failed", {mode: "setup", relayId: "reserved"})))
+        verify(!flow.removable(snapshot(3, "failed", {mode: "restore"})))
+        flow.removeAttempt(Object.assign({}, failed, {revision: 1}))
+        compare(queue.sent.length, 1)
+        flow.removeAttempt(Object.assign({}, failed))
+        flow.removeAttempt(failed)
+        compare(queue.sent.length, 2)
+        compare(queue.sent[1].kind, "cancel")
+        compare(queue.sent[1].revision, 2)
+        compare(queue.sent[1].id, failed.id)
+        queue.received({job: snapshot(3, "installing")})
+        compare(flow.error, "relayChanged")
+        compare(queue.sent.length, 2)
     }
 
     function test_disconnect() {

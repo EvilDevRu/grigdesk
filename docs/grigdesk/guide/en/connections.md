@@ -52,19 +52,33 @@ if it expires. To revoke access for a paired device, open Settings → Connectio
 
 ### Set up remote access through a VPS in Qt
 
-Leave your home machine on. For a public VPS, it needs a VPN route to the VPS address.
-If the relay is waiting for VPN, reconnect the home machine to the VPN and check
-the connection again or refresh the relay list. A local relay can use your local network.
+Leave your home machine on. Both the home machine and your phone need access to the
+relay port. The operating system chooses the route. The relay works with or without a VPN.
+On a direct connection, the VPS can see your home network's public IP address.
+
+If an earlier version showed “Waiting for VPN”, update the home server, open Remote
+access, select Continue for the same job and choose Check link. You can do this
+without reinstalling the relay or entering the SSH password again.
 
 Use a VPS running Ubuntu or Debian x86-64 with systemd and glibc 2.28 or later.
 Check SSH access and allow incoming connections on a free TCP port for the relay,
 usually 443.
+
+The home server selects the relay version. When run from a GrigDesk checkout on Linux x64,
+it uses the local `bin/utilities/relay` file. If the file is missing or fails verification,
+run `tools/relay build` from the checkout root on that machine and select Continue.
+You can do this without publishing a release. An installed server uses its own
+[update channel](updates.md), dev or release. When resuming an installation already
+in progress, the wizard uses the saved copy of the file.
 
 1. Select the machine name in the top bar → Remote access. If a list opens, select
    Install on a VPS. For an existing online relay, choose Show QR and pairing string.
 2. Enter the IP address or `user@host` and a password, or select an SSH key file.
    The default user is root. Other users need passwordless sudo. Under Advanced, you
    can change the SSH port (22), relay port (443) and public address. Select Check VPS.
+   While SSH connects, you see the address, port and a moving bar. If the connection
+   times out, check the address, SSH port access from the selected machine and
+   firewall rules. Select Continue to retry.
 3. Compare a new SSH fingerprint with the one in the hosting panel or VPS console.
    Select Keys match only if they match. The selected GrigDesk server receives the
    credentials for this installation. Review the changes and select Install and show QR.
@@ -77,6 +91,11 @@ usually 443.
    in another Qt client. For a paired phone, go to Connection parameters → Change address
    → Update route by QR or string. Before leaving, turn off Wi-Fi on the phone and
    check the connection over mobile data.
+
+To remove an unwanted attempt, select the trash icon next to Continue or open the
+stopped attempt and select Remove from list. Check the addresses and confirm.
+This removes the attempt from the Qt list for the selected machine and leaves the VPS
+unchanged. The trash icon is unavailable during installation and for recovery jobs.
 
 Only the invitation expires after ten minutes. The relay can stay in use for as long
 as both machines are online. To end access through this relay on all devices, select
@@ -149,7 +168,8 @@ and confirm the selected machine's QR. Keys and trust remain.
 If unavailable, update the app in place without deleting data.
 If installation stops after replacing the executable on a VPS, reopen the job with Continue setup and choose
 Resume installation over SSH. Verify the existing VPS host key and confirm the selected release.
-If the job is waiting for DNS or VPN, fix the connection and choose Check.
+If the job is waiting for DNS, point the domain to the right VPS and choose Check.
+If an old job was waiting for VPN, update the home server, select Continue setup and choose Check.
 Home identity and phone keys are preserved.
 
 ## Result

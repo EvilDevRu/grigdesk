@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 
+import { DeploymentStateStore } from '../../server/src/lib/mobile/relayDeployment/stateStore.ts';
+
 import {
   deploymentRequest, fileSnapshot, prepareDeployment, retrySetup, setupInput, startDeployment, waitDeployment,
 } from './helpers/relayDeployment.js';
@@ -158,7 +160,7 @@ async function deploy(f, extra = {}) {
   return { job: ready, relay };
 }
 
-test('RD-CHANNEL-01: owner → SSH/install → control/data → private TLS; телефон отдельно', {
+test('RD-CHANNEL-01: публичный VPS без проверки VPN, TLS и отдельная привязка телефона', {
   timeout: 30000,
 }, async (t) => {
   const f = await channelFixture(t, { publicRoute: true });
@@ -173,7 +175,7 @@ test('RD-CHANNEL-01: owner → SSH/install → control/data → private TLS; т�
   assert.equal(qr.payload.relay.id, relay.id);
   assert.equal(qr.payload.relay.fp, relay.fp);
   assert.equal(qr.payload.relay.host, f.publicHost);
-  assert.ok(f.vpnChecks.includes(f.publicHost), 'Публичный маршрут прошёл настоящий VPN guard');
+  assert.equal((await f.mobile.status()).relays[0].link.state, 'online');
   assert.ok(f.dialCount() > 0, 'Публичный маршрут перенаправлен только на границе TCP');
   assert.equal((await progress()).json().status, 'pending');
 
@@ -254,50 +256,39 @@ test('RD-CHANNEL-03: новый endpoint после proof сохраняет с�
   assert.equal((await next.devices.list()).length, 1);
 });
 
-test('RD-CHANNEL-04: VPN guard не публикует ready и сохраняет прежний route', {
+test('RD-CHANNEL-04: старое ожидание VPN завершается проверкой канала без повторной установки', {
   timeout: 45000,
 }, async (t) => {
-  const f = await channelFixture(t, { vpn: false, publicRoute: true });
-  const relay = await f.mobile.addRelay({
-    name: 'Прежний',
-    host: f.publicHost,
-    port: f.port
-  });
-  const before = await fileSnapshot(path.join(f.directory, 'relays'));
-
-  assert.equal((await f.mobile.status()).relays[0].link.state, 'waiting_vpn');
-  assert.ok(f.vpnChecks.includes(f.publicHost), 'Фикстура проверяет публичный маршрут до запуска job');
-  assert.equal(f.dialCount(), 0);
-
+  const f = await channelFixture(t, { publicRoute: true });
   const job = await prepareDeployment(f, setupInput(f, {
-    mode: 'restore',
-    name: undefined,
-    relayId: relay.id,
     ssh: {
       host: '127.0.0.1',
       port: f.ssh.port,
-      user: 'root'
+      user: 'root',
     },
     public: { host: f.publicHost, port: f.port },
-    candidateHost: f.publicHost,
+    candidateHost: '127.0.0.1',
   }), { password: f.ssh.password });
 
   await startDeployment(f, job);
 
-  // Проверка VPN следует после настоящих SSH, SFTP и установки службы во временном VPS.
-  // Даём им 30 с при параллельном прогоне; требование задачи не задаёт скорость установки.
-  const waiting = await waitDeployment(f, job.id, ['waiting_vpn'], 30000);
-
-  assert.notEqual(waiting.state, 'ready');
-  assert.deepEqual(await fileSnapshot(path.join(f.directory, 'relays')), before);
-  assert.equal((await f.mobile.status()).relays[0].link.state, 'waiting_vpn');
-  assert.ok(f.vpnChecks.includes(f.publicHost), 'Публичный адрес проверен настоящим VPN guard');
-  assert.equal(f.dialCount(), 0, 'VPN guard проверяется до любого публичного TCP dial');
-
+  // Разные адреса останавливают мастер после установки и до включения маршрута.
+  // В журнале тестового сервера воспроизводим состояние, записанное прежней версией.
+  const waiting = await waitDeployment(f, job.id, ['awaiting_dns'], 30000);
+  const relay = await f.mobile.relay(waiting.relayId);
   const writes = f.ssh.writes.length;
 
+  assert.equal(relay.enabled, false);
   await f.mobile.close();
   await f.stopVps();
+  await new DeploymentStateStore(f.directory).mutate((records) => {
+    const record = records.find((item) => item.job.id === job.id);
+
+    record.job.candidateHost = f.publicHost;
+    record.job.state = 'waiting_vpn';
+    record.job.error = { code: 'vpn_iface_mismatch' };
+    record.updateRecovery.published.reason = 'waiting_vpn';
+  });
 
   const restarted = await channelFixture(t, {
     directory: f.directory,
@@ -307,6 +298,9 @@ test('RD-CHANNEL-04: VPN guard не публикует ready и сохраняе
   });
   const recovery = await waitDeployment(restarted, job.id, ['waiting_vpn']);
 
+  assert.equal(recovery.error.code, 'relay_recheck_required');
+  assert.equal((await restarted.mobile.relay(relay.id)).enabled, false);
+  assert.equal(restarted.dialCount(), 0);
   await waitListener(restarted);
 
   const check = await deploymentRequest(restarted, 'POST', `/${job.id}/check`, {
@@ -318,6 +312,8 @@ test('RD-CHANNEL-04: VPN guard не публикует ready и сохраняе
   await waitDeployment(restarted, job.id, ['ready'], 15000);
   assert.equal(restarted.ssh.writes.length, writes);
   assert.equal((await restarted.mobile.relay(relay.id)).fp, relay.fp);
+  assert.equal((await restarted.mobile.status()).relays[0].link.state, 'online');
+  assert.ok(restarted.dialCount() > 0);
 });
 
 /**

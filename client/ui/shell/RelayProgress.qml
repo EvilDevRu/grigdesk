@@ -8,11 +8,15 @@ ColumnLayout {
     required property var labels
     required property var job
     required property string language
+    property bool connecting: false
     readonly property var locale: Qt.locale(language)
     readonly property var transfer: job?.progress
     readonly property bool measured: !!transfer?.total
     readonly property real fraction: measured ? transfer.bytes / transfer.total : 0
     readonly property string title: {
+        if (connecting) {
+            return labels.relayProbe
+        }
         switch (transfer?.stage) {
         case "download":
             return labels.relayDownload

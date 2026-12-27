@@ -1,11 +1,9 @@
-import net from 'node:net';
 import tls from 'node:tls';
 import https from 'node:https';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { setTimeout as pause } from 'node:timers/promises';
 
-import { isolatedLookup } from '../../isolatedDns.ts';
-import { RelayLink, normalizeRelayIp } from '../relayLink.ts';
+import { RelayLink, resolveRelayAddress } from '../relayLink.ts';
 import type { Relay } from '../store.ts';
 import { dialRelay, relayHello, relayLine } from '../transport.ts';
 
@@ -19,25 +17,10 @@ export interface DeploymentProof {
 export interface CandidateOptions {
   relay: Relay;
   serverFp: string;
-  vpnGate: (ip: string) => Promise<boolean>;
   clientTarget?: () => Promise<number>;
   existing?: boolean;
   address?: string;
   proof?: DeploymentProof;
-}
-
-/**
- * Разрешает адрес до TLS и пропускает публичное соединение только через штатные VPN-ворота.
- * Возвращённый числовой адрес закрепляется на всё доказательство кандидата.
- */
-export async function candidateAddress(host: string, gate: CandidateOptions['vpnGate']): Promise<string> {
-  const address = normalizeRelayIp(net.isIP(host) ? host : (await isolatedLookup(host)).address);
-
-  if (!address.private && !await gate(address.ip)) {
-    throw new Error('waiting_vpn');
-  }
-
-  return address.ip;
 }
 
 /**
@@ -47,7 +30,7 @@ export async function candidateAddress(host: string, gate: CandidateOptions['vpn
 export async function verifyCandidate(
   options: CandidateOptions,
 ): Promise<{ verified: true; address: string }> {
-  const address = options.address ?? await candidateAddress(options.relay.host, options.vpnGate);
+  const address = options.address ?? await resolveRelayAddress(options.relay.host);
 
   if (options.proof) {
     await probeDeployment(options.relay, address, options.proof);
@@ -56,7 +39,6 @@ export async function verifyCandidate(
   const link = options.existing ? null : new RelayLink({
     relay: { ...options.relay, host: address },
     clientTarget: options.clientTarget,
-    vpnGate: options.vpnGate,
   });
 
   link?.start();

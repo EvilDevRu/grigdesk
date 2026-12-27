@@ -30,7 +30,6 @@ export async function phoneFixture(t, options = {}) {
   const stranger = await makeCert(directory, 'stranger');
   const mobile = new MobileService({
     directory,
-    vpnGate: async () => true,
     ...options.mobileOptions,
   });
   const devices = mobile.devices;
