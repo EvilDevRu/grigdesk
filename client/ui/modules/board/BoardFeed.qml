@@ -1,4 +1,5 @@
 import QtQuick
+import "../../state"
 
 QtObject {
     id: feed
@@ -54,8 +55,8 @@ QtObject {
         refresh()
     }
 
-    // У страницы остаются только чтения доски и карточки. Ожидание событий
-    // и очередь записи принадлежат окну и переживают переход в другой раздел.
+    // Уход со страницы останавливает и подписку на этапы конвейера.
+    // Ожидание событий трекера и очередь записи принадлежат окну.
     function stop() {
         active = false
         readers.boardDetail.reset()
@@ -78,6 +79,11 @@ QtObject {
         }
         deferred = false
         background = quiet
+
+        if (!quiet) {
+            runs.refresh()
+        }
+
         reading = true
         first.reset()
         second.reset()
@@ -234,6 +240,14 @@ QtObject {
         }
     }
 
+    // У синтетических задач деморежима нет связанных попыток. Для сервера
+    // достаточно одного чтения после появления первой подтверждённой доски.
+    property TaskRuns runs: TaskRuns {
+        reader: feed.readers.boardRuns
+        watcher: feed.readers.pipeWatch
+        active: feed.active && feed.desk.localMode && feed.desk.canRefresh
+            && feed.sources.some(item => item.source && !item.error && item.rows.length)
+    }
     property BoardBranch first: BoardBranch {
         reader: feed.readers.boardFirst
         onReceived: (id, reply) => feed.accept(id, reply)

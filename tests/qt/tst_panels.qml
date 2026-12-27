@@ -32,6 +32,8 @@ Item {
     Channel { id: write }
     Channel { id: summary }
     Channel { id: watcher }
+    Channel { id: runs }
+    Channel { id: runWatch }
     State.Operations { id: jobs }
     Board.BoardWriter {
         id: writer
@@ -94,8 +96,13 @@ Item {
                 leftOrder: [], rightOrder: [], leftHidden: [], rightHidden: []
             })
             readonly property var readers: ({
-                section: channel, navigation: menuChannel, boardFirst: branch, boardSecond: second,
+                section: channel,
+                navigation: menuChannel,
+                boardFirst: branch,
+                boardSecond: second,
                 boardWatch: menuChannel,
+                boardRuns: runs,
+                pipeWatch: runWatch,
                 boardDetail: detail,
                 boardExtra: extra,
                 boardGroups: groups,
@@ -107,7 +114,8 @@ Item {
             })
             readonly property var catalog: directory
             readonly property int logicalWidth: screen.width
-            readonly property bool localMode: false
+            property bool localMode: false
+            property bool canRefresh: true
             readonly property bool focusMode: false
         }
     }
@@ -140,9 +148,13 @@ Item {
             branch.received({source: "a@1", rows, capabilities: {}})
         }
 
+        // Между сценариями выгружаем страницу и возвращаем деморежим.
+        // Ожидающие чтения старого подключения не должны влиять на следующий тест.
         function cleanup() {
             screen.width = 800
             navigation.home()
+            navigation.desk.localMode = false
+            navigation.desk.canRefresh = true
             bus.connectionChanged()
             detail.reset()
             write.reset()
@@ -314,6 +326,149 @@ Item {
                 {id: "b", name: "Beta", generation: 1},
                 {id: "c", name: "Gamma", generation: 1}
             ], default: "a"})
+        }
+
+        // У разных досок один номер. Пока меняется попытка, не сбрасываем
+        // строку, не перезапрашиваем трекер и не переносим чужие метки.
+        function test_taskActivity() {
+            failOnWarning(/.*/)
+            screen.width = 1100
+            navigation.desk.localMode = true
+            navigation.section = "board"
+
+            const page = panel.board
+            const first = dataFor("a")
+            const secondBoard = dataFor("b")
+
+            first.capabilities.timer = true
+            first.rows[0].running = true
+            first.rows[0].elapsed = 3723
+            secondBoard.capabilities.timer = true
+            secondBoard.rows[0].running = true
+            secondBoard.rows[0].timerKnown = false
+            drivers()
+            compare(runs.last, null)
+            branch.received(first)
+            second.received(secondBoard)
+            branch.received(dataFor("c"))
+            compare(runs.last.module, "pipeline")
+            compare(runs.last.kind, "activity")
+            compare(runWatch.last.kind, "watch")
+
+            const running = {
+                group: "running",
+                state: "running",
+                stage: "TESTS"
+            }
+
+            runs.received({activity: {
+                "a@1:7": running,
+                "b@2:7": running
+            }})
+
+            const row = findChild(page, "section-row-0")
+            const elapsed = () => findChild(page, "board-elapsed-a-7")
+            const stage = () => findChild(page, "board-run-a-7")
+
+            tryVerify(() => !!stage()?.visible && !!elapsed()?.visible)
+            compare(elapsed().text, "01:02:03")
+            verify(stage().text.includes("pipeTests"))
+            verify(!findChild(page, "board-run-b-7"))
+            verify(!findChild(page, "board-elapsed-b-7"))
+
+            const waiting = {
+                group: "waiting",
+                state: "waiting",
+                stage: "GATE_ACCEPT"
+            }
+
+            runs.reset()
+            channel.reset()
+            runWatch.received({})
+            compare(runs.last.kind, "activity")
+            compare(channel.last, null)
+            runs.received({activity: {"a@1:7": waiting}})
+            compare(findChild(page, "section-row-0"), row)
+            tryVerify(() => stage().text.includes("pipeWait"))
+            verify(row.Accessible.name.includes("pipeAcceptGate"))
+            page.openTask(page.view.rows[0])
+
+            const overview = findChild(page, "board-overview")
+
+            tryVerify(() => !!overview?.run?.detail.includes("pipeAcceptGate"))
+            runWatch.received({})
+            runs.received({error: "offline"})
+            verify(!overview.run)
+            verify(!stage()?.visible)
+            verify(elapsed().visible)
+
+            navigation.desk.canRefresh = false
+            compare(runWatch.last, null)
+            compare(runs.last, null)
+            navigation.desk.canRefresh = true
+            compare(runWatch.last.kind, "watch")
+            compare(runs.last.kind, "activity")
+            navigation.home()
+            compare(runWatch.last, null)
+            compare(runs.last, null)
+        }
+
+        // Проверяем ширину на границе таблицы и в узкой карточке.
+        // Длинная подпись уступает место времени и не меняет счётчик сессии.
+        function test_taskActivityWidth() {
+            failOnWarning(/.*/)
+            screen.width = 680
+            navigation.desk.localMode = true
+            navigation.section = "board"
+
+            const page = panel.board
+            const data = dataFor("a", "running")
+            const task = data.rows[0]
+
+            task.project = "Очень длинное название проекта ".repeat(5)
+            task.key = "LONG-PROJECT-123456789"
+            task.running = true
+            task.started = 100
+            data.capabilities.timer = true
+            page.now = 90100000
+            channel.received({rows: [{
+                id: "a",
+                name: "Длинное название трекера",
+                generation: 1
+            }]})
+            branch.received(data)
+            runs.received({activity: {"a@1:7": {
+                group: "running",
+                state: "running",
+                stage: "CUSTOM_STAGE_WITH_LONG_TITLE"
+            }}})
+            waitForRendering(page)
+
+            const row = findChild(page, "section-row-0")
+            const elapsed = findChild(row, "board-elapsed-a-7")
+            const stage = findChild(row, "board-run-a-7")
+
+            tryVerify(() => elapsed.width > 0 && stage.width > 0)
+            compare(elapsed.text, "25:00:00")
+            verify(!elapsed.truncated)
+            verify(stage.mapToItem(row, stage.width, 0).x <= row.width - row.trailing)
+            page.now += 1000
+            compare(elapsed.text, "25:00:01")
+
+            screen.width = 320
+            tryVerify(() => row.compact && !elapsed.truncated)
+            page.view.kanban = true
+            tryVerify(() => !!findChild(page, "board-card-a-7")?.visible)
+
+            const card = findChild(page, "board-card-a-7")
+
+            tryVerify(() => !!findChild(card, "board-elapsed-a-7")?.visible)
+            verify(!findChild(card, "board-elapsed-a-7").truncated)
+            verify(findChild(card, "board-run-a-7").visible)
+            page.showTimers(null)
+            tryVerify(() => !!findChild(page, "board-pause-a-7")?.visible)
+            verify(!findChild(page, "board-elapsed-a-7")?.visible)
+            verify(findChild(page, "board-run-a-7").visible)
         }
 
         // Одно чтение доски заменяет сводку. Неизвестный ответ от трекера

@@ -402,6 +402,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "sandboxOverview", "sandboxPipeline", "sandboxWatch", "sandboxWrite",
                              "sandboxRepos",
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite", "boardTimers",
+                             "boardRuns",
                              "pipeCard", "pipeDoc", "pipeDiff", "pipeLog", "pipeDiscussion",
                              "pipeWatch", "pipeWrite",
                              "boardDetail", "boardExtra", "boardGroups", "dbWrite", "dbWatch", "dbQuery",

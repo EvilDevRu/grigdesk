@@ -34,6 +34,7 @@ ApplicationWindow {
     property bool multimedia: false
 
     readonly property bool connected: !machines || (machines.online && !machines.switching)
+    readonly property bool canRefresh: connected && visible && visibility !== Window.Minimized
     readonly property bool localMode: port !== 0
     readonly property alias projectSession: projects
     readonly property alias newTree: worktreeDialog
@@ -213,7 +214,7 @@ ApplicationWindow {
         writer: taskWriter
         board: sectionHost.board
         port: app.port
-        active: app.connected && app.visible && app.visibility !== Window.Minimized
+        active: app.canRefresh
         onOpenRequested: address => {
             navigator.choose(navigator.allLeft.find(item => item.id === "board"))
             sectionHost.board?.showTimers(address)

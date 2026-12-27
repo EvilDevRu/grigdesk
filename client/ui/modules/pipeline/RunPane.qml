@@ -23,8 +23,7 @@ ColumnLayout {
     readonly property bool condensed: small || shortView
     readonly property int inset: small ? Skin.space.xl : Skin.space.section
     readonly property string title: row?.title || "#" + (row?.id || "")
-    readonly property string status: card?.readOnly ? labels.pipeReadOnly
-        : row?.silent ? labels.pipeSilent : fmt.states[row?.state] || ""
+    readonly property string status: card?.readOnly ? labels.pipeReadOnly : fmt.stateText(row)
     readonly property color tone: card?.readOnly ? Skin.colors.muted : fmt.tone(row?.group)
     readonly property var discussion: feed.discussion
     readonly property var proposals: discussion?.result?.proposals || []

@@ -31,15 +31,16 @@ type Query struct {
 }
 
 type Page struct {
-	Error      string      `json:"error,omitempty"`
-	Rows       []Row       `json:"rows,omitempty"`
-	Card       *Card       `json:"card,omitempty"`
-	Text       string      `json:"text,omitempty"`
-	Basis      string      `json:"basis,omitempty"`
-	Changes    *Changes    `json:"changes,omitempty"`
-	Journal    *Journal    `json:"journal,omitempty"`
-	Discussion *Discussion `json:"discussion,omitempty"`
-	Notice     string      `json:"notice,omitempty"`
+	Activity   map[string]Activity `json:"activity,omitempty"`
+	Error      string              `json:"error,omitempty"`
+	Rows       []Row               `json:"rows,omitempty"`
+	Card       *Card               `json:"card,omitempty"`
+	Text       string              `json:"text,omitempty"`
+	Basis      string              `json:"basis,omitempty"`
+	Changes    *Changes            `json:"changes,omitempty"`
+	Journal    *Journal            `json:"journal,omitempty"`
+	Discussion *Discussion         `json:"discussion,omitempty"`
+	Notice     string              `json:"notice,omitempty"`
 }
 
 var (
@@ -67,7 +68,7 @@ func Timeout(q Query) time.Duration {
 	switch q.Kind {
 	case "watch":
 		return 35 * time.Second
-	case "list", "card", "document", "journal", "changes", "discussion":
+	case "list", "activity", "card", "document", "journal", "changes", "discussion":
 		return 25 * time.Second
 	default:
 		return 90 * time.Second
@@ -80,7 +81,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 	if q.Kind == "watch" && port != 0 {
 		return watch(ctx, port)
 	}
-	if q.Kind != "list" && !numberPattern.MatchString(q.Task) {
+	if q.Kind != "list" && q.Kind != "activity" && !numberPattern.MatchString(q.Task) {
 		return Page{Error: "invalid"}
 	}
 	if port == 0 {
@@ -93,7 +94,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		Query: q,
 	}
 	switch q.Kind {
-	case "list":
+	case "list", "activity":
 		return client.list()
 	case "card":
 		return client.card()

@@ -3,7 +3,6 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
-import "../../services"
 import "../../theme"
 
 AbstractButton {
@@ -14,6 +13,8 @@ AbstractButton {
     property bool card: false
     readonly property bool narrow: compact || card
     readonly property bool timing: board.view.timersOnly
+    readonly property bool showTimer: !timing && board.view.tracking(task)
+    readonly property var run: board.view.runFor(task)
     readonly property bool current: board.view.selectedKey === task.uid
     readonly property var lane: board.view.lanes[task.lane]
     readonly property var due: board.view.due(task, board.today)
@@ -26,7 +27,8 @@ AbstractButton {
     implicitHeight: card ? Math.max(Skin.sizes.taskCard, body.implicitHeight + 2 * inset)
         : compact ? Math.max(Skin.sizes.taskPhone, body.implicitHeight + Skin.space.xl) : Skin.sizes.taskRow
     padding: 0
-    Accessible.name: [task.driver.name, task.ref, task.title, task.status, due.text].join(" ")
+    Accessible.name: [task.driver.name, task.ref, task.title, task.status, due.text,
+        activity.indicators?.description].filter(Boolean).join(" ")
     onClicked: board.openTask(task)
 
     background: ActionSurface {
@@ -91,14 +93,35 @@ AbstractButton {
                     maximumLineCount: tile.card ? 3 : tile.compact ? 2 : 1
                 }
             }
-            TaskIdentity {
-                feed: tile.board.feed
-                visible: !tile.narrow
+            RowLayout {
+                visible: !tile.narrow || activity.active
                 Layout.fillWidth: true
-                Layout.leftMargin: tile.starWidth
-                Layout.rightMargin: tile.trailing
-                task: tile.task
-                project: true
+                Layout.minimumWidth: 0
+                Layout.leftMargin: tile.narrow ? 0 : tile.starWidth
+                Layout.rightMargin: tile.narrow ? 0 : tile.trailing
+                spacing: Skin.space.lg
+                TaskIdentity {
+                    visible: !tile.narrow
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: activity.active ? implicitWidth : Infinity
+                    feed: tile.board.feed
+                    task: tile.task
+                    project: true
+                }
+                Loader {
+                    id: activity
+                    readonly property TaskActivity indicators: item as TaskActivity
+                    active: tile.showTimer || !!tile.run
+                    visible: active
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: indicators?.Layout.minimumWidth || 0
+                    sourceComponent: TaskActivity {
+                        board: tile.board
+                        task: tile.task
+                        showTimer: tile.showTimer
+                        run: tile.run
+                    }
+                }
             }
             TaskLine {
                 visible: tile.card && !!tile.task.project
@@ -136,12 +159,6 @@ AbstractButton {
                 Item {
                     visible: tile.card && !tile.due.text
                     Layout.fillWidth: true
-                }
-                TaskLine {
-                    visible: tile.card && !!tile.task.running
-                    symbol: "clock"
-                    label: visible ? Format.elapsed(tile.task, tile.board.now).slice(0, -3) : ""
-                    ink: Skin.colors.ok
                 }
                 TaskPerson {
                     visible: tile.card

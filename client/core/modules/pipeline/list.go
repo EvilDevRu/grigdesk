@@ -25,6 +25,7 @@ type Stall struct {
 
 type summary struct {
 	Task          json.Number
+	Source        string
 	Title         string
 	Profile       string
 	Route         string
@@ -48,7 +49,17 @@ type summary struct {
 	}
 }
 
+// Activity передаёт доске только состояние открытой попытки.
+// Название тикета, профиль и история шагов остаются в очереди конвейера.
+type Activity struct {
+	Group  string `json:"group"`
+	State  string `json:"state"`
+	Stage  string `json:"stage"`
+	Silent bool   `json:"silent"`
+}
+
 type Row struct {
+	Activity
 	ID          string   `json:"id"`
 	Profile     string   `json:"profile"`
 	Title       string   `json:"title"`
@@ -56,45 +67,64 @@ type Row struct {
 	Attempt     string   `json:"attempt"`
 	ReadOnly    bool     `json:"readOnly"`
 	Updated     float64  `json:"updated"`
-	Group       string   `json:"group"`
-	State       string   `json:"state"`
-	Stage       string   `json:"stage"`
 	Steps       []string `json:"steps"`
 	Since       string   `json:"since"`
 	Live        bool     `json:"live"`
 	Arbitrating bool     `json:"arbitrating"`
-	Silent      bool     `json:"silent"`
 	Manual      string   `json:"manual"`
 	Held        bool     `json:"held"`
 	Preparing   bool     `json:"preparing"`
 	Terminal    bool     `json:"terminal"`
 }
 
-// Проверка номера до преобразования нужна для больших идентификаторов.
-// Список не запрашивает граф, документы и рабочие копии каждой задачи.
+// Источник подтверждает сервер только при явном запросе. Старая версия
+// без подтверждения не даёт оснований связывать попытку по одному номеру.
 func (c connection) list() Page {
-	var data struct {
-		Tasks         []summary
-		SilenceWindow int
+	bySource := c.Kind == "activity"
+	path := "/api/tasks"
+
+	if bySource {
+		path += "?sources=1"
 	}
-	if failure := c.get("/api/tasks", &data); failure != "" {
+
+	var data struct {
+		Tasks          []summary
+		SilenceWindow  int
+		SourcesVersion int
+	}
+
+	if failure := c.get(path, &data); failure != "" {
 		return Page{Error: failure}
 	}
-	if data.Tasks == nil {
+	if data.Tasks == nil || bySource && data.SourcesVersion != 1 {
 		return Page{Error: "invalid"}
 	}
 
+	var page Page
 	seen := make(map[string]bool)
-	rows := make([]Row, 0, len(data.Tasks))
+
+	if bySource {
+		page.Activity = make(map[string]Activity)
+	} else {
+		page.Rows = make([]Row, 0, len(data.Tasks))
+	}
+
 	for _, task := range data.Tasks {
 		row := task.row(data.SilenceWindow)
+
 		if !numberPattern.MatchString(row.ID) || seen[row.ID] {
 			return Page{Error: "invalid"}
 		}
 		seen[row.ID] = true
-		rows = append(rows, row)
+
+		if !bySource {
+			page.Rows = append(page.Rows, row)
+		} else if task.Source != "" && row.Group != "finished" {
+			page.Activity[task.Source+":"+row.ID] = row.Activity
+		}
 	}
-	return Page{Rows: rows}
+
+	return page
 }
 
 func terminal(result string) bool {

@@ -19,15 +19,22 @@ RowLayout {
         ink: Skin.colors.pending
         size: Skin.sizes.iconDetail
     }
+    // Длинные названия уступают место номеру задачи и индикаторам.
+    // Для очень длинного ключа оставляем видимыми начало и конец.
     Caption {
-        Layout.minimumWidth: 0
-        Layout.maximumWidth: Skin.sizes.narrowField
+        Layout.fillWidth: true
+        Layout.minimumWidth: Math.min(implicitWidth, font.pixelSize * 3)
+        Layout.maximumWidth: Math.min(implicitWidth, Skin.sizes.narrowField)
         text: identity.task.driver.name
         color: Skin.colors.soft
         font.pixelSize: identity.size
     }
     Caption {
         id: ref
+        Layout.fillWidth: true
+        Layout.minimumWidth: Math.min(implicitWidth, font.pixelSize * 4)
+        Layout.maximumWidth: implicitWidth
+        elide: Text.ElideMiddle
         text: identity.task.ref
         color: Skin.colors.muted
         font.pixelSize: identity.size

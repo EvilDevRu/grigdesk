@@ -8,6 +8,7 @@ import "../../theme"
 
 Flickable {
     id: info
+    objectName: "board-overview"
     required property var pane
     readonly property var board: pane.board
     readonly property var view: board.view
@@ -16,6 +17,7 @@ Flickable {
     readonly property var task: pane.task
     readonly property var lane: view.lanes[view.lane(pane.stateKind)]
     readonly property var due: view.due(item.deadline ? item : task, board.today)
+    readonly property var run: view.runFor(task)
     readonly property var checks: item.checks || []
     readonly property var points: checks.filter(point => point.depth > 0)
     readonly property int checked: points.filter(point => point.complete).length
@@ -46,7 +48,13 @@ Flickable {
             value: due.text,
             ink: due.color
         }
-    ]
+    ].concat(run ? [{
+        key: "pipeline",
+        title: labels.pipeline,
+        symbol: "pipeline",
+        value: run.detail,
+        ink: run.ink
+    }] : [])
 
     clip: true
     boundsBehavior: Flickable.StopAtBounds
@@ -95,6 +103,7 @@ Flickable {
                         labels: info.labels
                     }
                     Caption {
+                        objectName: "board-field-" + field.modelData.key
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
                         text: field.modelData.value || "—"

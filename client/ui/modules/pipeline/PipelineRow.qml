@@ -17,9 +17,9 @@ AbstractButton {
     readonly property var node: card ? panel.feed.current : null
     readonly property var steps: card ? card.nodes.map(n => n.status) : row.steps || []
     readonly property color tone: fmt.tone(row.group)
-    readonly property string hint: row.readOnly ? panel.labels.pipeReadOnly : row.silent
-        ? panel.labels.pipeSilent : row.terminal || row.held || row.preparing || row.arbitrating || row.manual
-        ? fmt.states[row.state] : node?.label || fmt.steps[row.stage] || row.stage || fmt.states[row.state]
+    readonly property string hint: row.readOnly || row.silent || row.terminal || row.held
+        || row.preparing || row.arbitrating || row.manual ? fmt.stateText(row)
+        : node?.label || fmt.stageText(row) || fmt.stateText(row)
 
     implicitHeight: Skin.sizes.pipelineRow
     leftPadding: Skin.space.panel

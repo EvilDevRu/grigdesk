@@ -1,49 +1,17 @@
 import QtQuick
+import "../../services"
 import "../../theme"
 
-QtObject {
+RunStatus {
     id: style
 
-    required property var labels
     property double now: Date.now()
-    readonly property color live: Skin.colors.accents[1]
     readonly property var names: ({
         all: labels.pipeAll,
         waiting: labels.pipeWaiting,
         running: labels.working,
         stopped: labels.pipeStops,
         finished: labels.pipeFinished
-    })
-    readonly property var states: ({
-        waiting: labels.pipeWait,
-        completed: labels.pipeCompleted,
-        abandoned: labels.pipeAbandoned,
-        recovered: labels.pipeAbandoned,
-        "human-rewind": labels.pipeAbandoned,
-        held: labels.pipeHeld,
-        preparing: labels.pipePreparing,
-        paused: labels.pipePaused,
-        question: labels.pipeQuestion,
-        answered: labels.pipeRecorded,
-        archived: labels.pipeReadOnly,
-        stopped: labels.pipeStopped,
-        stopping: labels.pipeStopping,
-        running: labels.working,
-        analysis: labels.pipeAnalysis
-    })
-    readonly property var steps: ({
-        SCOUT: labels.pipeScout,
-        PLAN: labels.pipePlan,
-        IMPLEMENT: labels.pipeImplementation,
-        BUILD: labels.pipeBuild,
-        TESTS: labels.pipeTests,
-        REVIEW: labels.pipeReview,
-        SHIP: labels.pipeShip,
-        GATE_PLAN: labels.pipePlanGate,
-        GATE_ACCEPT: labels.pipeAcceptGate,
-        GATE_CAUSE: labels.pipeCauseGate,
-        DIAGNOSE: labels.pipeDiagnosis,
-        AUDIT: labels.pipeAudit
     })
     readonly property var statuses: ({
         done: labels.pipePassed,
@@ -75,12 +43,6 @@ QtObject {
         arbiter: labels.pipeArbiter,
         runners: labels.pipeRunners
     })
-
-    function tone(name) {
-        return name === "running" ? live : name === "waiting" ? Skin.colors.pending
-            : name === "stopped" ? Skin.colors.warn : name === "finished" ? Skin.colors.ok
-            : Skin.colors.accent
-    }
 
     function icon(group) {
         return group === "running" ? "underway" : group === "waiting" ? "person"

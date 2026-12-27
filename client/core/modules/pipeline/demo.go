@@ -131,14 +131,16 @@ func (job *practice) view(data fixture) (Row, *Card) {
 
 	current := nodes[job.Step]
 	row := Row{
+		Activity: Activity{
+			Stage: current.Key,
+			State: job.State,
+			Group: job.State,
+		},
 		ID:       job.ID,
 		Title:    job.Title,
 		Profile:  job.Profile,
 		Route:    job.Route,
 		Attempt:  job.Attempt,
-		Stage:    current.Key,
-		State:    job.State,
-		Group:    job.State,
 		Live:     job.State == "running",
 		Terminal: job.State == "completed",
 		Since:    job.At.Format(time.RFC3339),

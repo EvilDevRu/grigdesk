@@ -29,8 +29,10 @@ QtObject {
     readonly property var choices: projects()
     readonly property var terms: normalize(search).trim().split(/\s+/).filter(Boolean)
     readonly property var eligible: tasks.filter(matches)
-    readonly property var timerRows: allTasks.filter(item => item.driver.caps.timer && !item.driver.error
-        && item.driver.source && item.timerKnown && item.running)
+    readonly property var timerRows: allTasks.filter(tracking)
+    readonly property RunStatus runStatus: RunStatus {
+        labels: view.labels
+    }
     readonly property bool timersIncomplete: !!feed.error
         || feed.errors.some(item => item.capabilities?.timer || item.caps.timer)
         || allTasks.some(item => item.driver.caps.timer && !item.timerKnown)
@@ -58,6 +60,20 @@ QtObject {
     readonly property int activeFilters: [!!status, favorites, fresh, overdue, !!project]
         .filter(Boolean).length
     readonly property bool filtered: !!search || role !== "all" || activeFilters > 0 || selection !== null
+
+    // У строки и выборки из шапки один допуск. Сам по себе статус
+    // «В работе» не означает, что трекер подтвердил запущенный таймер.
+    function tracking(item) {
+        return !!(item.driver.caps.timer && !item.driver.error && item.driver.source
+            && item.timerKnown && item.running)
+    }
+
+    // Ключ без владельца допустим для показа строки, но не для связи
+    // с запуском. Обновление индекса затрагивает только видимые подписи.
+    function runFor(item) {
+        return item.driver.source && !item.driver.error
+            ? runStatus.summary(feed.runs.byTask[item.uid]) : null
+    }
 
     function remember() {
         Object.assign(memory, {

@@ -1,4 +1,5 @@
 import QtQuick
+import "../../state"
 
 QtObject {
     id: feed
@@ -243,15 +244,6 @@ QtObject {
         refresh(true)
     }
 
-    function watch() {
-        if (active && online && desk.localMode) {
-            readers.pipeWatch.fetch({
-                module: "pipeline",
-                kind: "watch"
-            })
-        }
-    }
-
     // При обрыве связи сохраняем карточку и введённый текст, снимаем
     // права на запись до свежего списка и графа. Записью владеет окно.
     function reconnect() {
@@ -260,8 +252,6 @@ QtObject {
         }
         if (!online) {
             rechecking = !!owner
-            delay.stop()
-            readers.pipeWatch.reset()
             for (const channel of [queue, graph, document, changes, activity, conversation]) {
                 channel.cancel()
             }
@@ -270,7 +260,6 @@ QtObject {
         }
 
         refresh(true)
-        watch()
     }
 
     onOnlineChanged: reconnect()
@@ -286,8 +275,6 @@ QtObject {
         active = false
         deferred = false
         manual = false
-        delay.stop()
-        readers.pipeWatch.reset()
         queue.reset()
         select(null)
     }
@@ -316,29 +303,10 @@ QtObject {
             feed.afterWrite(query, result)
         }
     }
-    property Connections watcher: Connections {
-        target: feed.readers.pipeWatch
-
-        // За новым событием подписываемся сразу. После отказа
-        // оставляем паузу, чтобы не зациклиться на недоступной сети.
-        function onReceived(result) {
-            if (!feed.active) {
-                return
-            }
-            feed.refresh()
-            if (result.error) {
-                feed.delay.restart()
-            } else {
-                feed.watch()
-            }
-        }
-    }
-    property Timer delay: Timer {
-        interval: 15000
-        onTriggered: {
-            feed.refresh()
-            feed.watch()
-        }
+    property PipelineWatch watcher: PipelineWatch {
+        reader: feed.readers.pipeWatch
+        active: feed.active && feed.online && feed.desk.localMode
+        onInvalidated: feed.refresh()
     }
     property Timer live: Timer {
         interval: 3500

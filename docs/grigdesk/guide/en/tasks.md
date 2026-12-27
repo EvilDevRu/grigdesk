@@ -133,6 +133,16 @@ When a connection drops, the last loaded list remains available with a timestamp
 Open Sources and retry the affected board. If you did not receive confirmation
 of a change, check the task before sending it again.
 
+### Timer and pipeline indicators
+
+In List and Kanban, a clock shows how long the task timer has been running.
+The seconds update in place. Pausing the timer hides the clock on that task.
+
+The [pipeline](pipelines.md) icon shows the current stage or a status such as
+“Awaiting you” or “Stopped”. Hover over the indicator or open Overview for details.
+The tracker status still determines the Kanban column. The indicator appears only
+for open runs that the server can match to a task on this board.
+
 ### Show the result to users
 
 Open a completed task and select **Create presentation**. This action requires

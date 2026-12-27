@@ -132,6 +132,54 @@ func TestQueue(t *testing.T) {
 	}
 }
 
+// Доска получает только открытые попытки с подтверждённым владельцем.
+// Номер больше точности JS остаётся частью строкового ключа без округления.
+func TestTaskActivity(t *testing.T) {
+	source := "atlas@" + strings.Repeat("a", 64)
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		if path != "/api/tasks?sources=1" {
+			t.Error(path)
+		}
+		io.WriteString(w, strings.ReplaceAll(`{"sourcesVersion":1,"silenceWindow":60,"tasks":[
+			{"task":9007199254740993123,"source":"OWNER","daemonAlive":true,
+			 "silence":{"sec":61,"stage":"TESTS"},"title":"private"},
+			{"task":"11","daemonAlive":true},
+			{"task":"12","source":"OWNER","readOnly":true},
+			{"task":"13","source":"OWNER","result":"completed","daemonAlive":true},
+			{"task":"14","source":"OWNER","stages":["GATE_PLAN"],"stageMap":{"GATE_PLAN":{"status":"wait"}}},
+			{"task":"15","source":"OWNER","manualStop":"stopped"}
+		]}`, "OWNER", source))
+	})
+
+	page := Handle(t.Context(), port, Query{Kind: "activity"})
+	active := page.Activity[source+":"+sampleTask]
+
+	if page.Error != "" || len(page.Activity) != 3 || len(page.Rows) != 0 ||
+		active.State != "running" || active.Stage != "TESTS" || !active.Silent ||
+		page.Activity[source+":14"].Group != "waiting" || page.Activity[source+":15"].Group != "stopped" {
+		t.Fatal(page)
+	}
+}
+
+// Даже одноимённый источник без версии контракта не считается подтверждением.
+// Неоднозначный снимок нельзя частично применить к уже открытым карточкам.
+func TestInvalidTaskActivity(t *testing.T) {
+	for _, body := range []string{
+		`{"tasks":[{"task":1,"source":"owner"}]}`,
+		`{"sourcesVersion":2,"tasks":[]}`,
+		`{"sourcesVersion":1,"tasks":[{"task":1,"source":"a"},{"task":1,"source":"b"}]}`,
+	} {
+		port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+			io.WriteString(w, body)
+		})
+		page := Handle(t.Context(), port, Query{Kind: "activity"})
+
+		if page.Error != "invalid" || len(page.Activity) != 0 {
+			t.Fatal(page)
+		}
+	}
+}
+
 // Доступна только команда к прочитанной голове и её документу. Проверка
 // охватывает ключ, метод, Origin и отдельный результат продолжения.
 func TestGate(t *testing.T) {
