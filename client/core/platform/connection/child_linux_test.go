@@ -54,7 +54,7 @@ func connectChild(t *testing.T, root string, port int) {
 	if reply := Handle(t.Context(), 0, Query{Kind: "discover"}); reply.Target != here {
 		t.Fatal(reply)
 	}
-	if reply := Handle(t.Context(), 0, Query{Kind: "connect", Target: here}); !reply.Waiting {
+	if reply := Handle(t.Context(), 0, Query{Kind: "connect", Target: here}); !reply.Waiting || !reply.OwnsServer {
 		t.Fatal(reply)
 	}
 }
@@ -169,5 +169,28 @@ func TestChildEnvironment(t *testing.T) {
 	path := root + "/bin:" + root + "/home/.local/bin:/node/bin:/tools:/parent/first:/parent/second"
 	if env["PATH"] != path || env["GRIGDESK_PORT"] != "8143" {
 		t.Fatal(env["PATH"], env["GRIGDESK_PORT"])
+	}
+}
+
+// У живого клиента закрываем канал явно. Ожидание должно завершиться
+// только после записи заглушкой результата, без запуска нового поколения.
+func TestChildDrainBeforeWindowClose(t *testing.T) {
+	root, _, binary, port := prepareChild(t)
+	publish(t, binary, `#!/bin/bash
+IFS= read -r -t 5 -u 3 ignored
+test "$?" -eq 1 || exit 2
+printf 'готово' > "$HOME/drained"
+`, 0700)
+	connectChild(t, root, port)
+
+	child := Owned()
+	if child == nil || child.Port() != port {
+		t.Fatal("Потерян владелец")
+	}
+	if failure := child.Drain(t.Context()); failure != "" {
+		t.Fatal(failure)
+	}
+	if raw, err := os.ReadFile(filepath.Join(root, "drained")); err != nil || string(raw) != "готово" {
+		t.Fatal("Не дождались сервера", err)
 	}
 }

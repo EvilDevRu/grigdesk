@@ -598,6 +598,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
     }
 
     options.insert("draftLocation", draftLocation());
+    options.insert("exitReader", QVariant::fromValue(new PageReader(0, &engine)));
     auto dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation).toUtf8();
     GrigdeskConfigure(dir.data(), port, deviceVault);
     engine.setInitialProperties({

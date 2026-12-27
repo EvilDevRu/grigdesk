@@ -10,6 +10,7 @@ QtObject {
     property int target: 0
     property int port: 0
     property string task: ""
+    property bool ownsServer: false
     property bool waiting: false
     property bool pairing: false
     property string preview: ""
@@ -178,6 +179,9 @@ QtObject {
      * не трогаем очереди разделов, их выбор, положение списков и черновики.
      */
     function complete(page) {
+        // Даже после выбора удалённого профиля окно может владеть
+        // локальным сервером. Перед остановкой ядро проверит владельца ещё раз.
+        ownsServer = !!page.ownsServer
         const command = task
         task = ""
         const failure = page.error || ""

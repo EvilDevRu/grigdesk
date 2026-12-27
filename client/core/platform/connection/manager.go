@@ -34,21 +34,22 @@ type computer struct {
 }
 
 type Reply struct {
-	Computers []computer `json:"computers,omitempty"`
-	Target    int        `json:"target,omitempty"`
-	Port      int        `json:"port,omitempty"`
-	Waiting   bool       `json:"waiting,omitempty"`
-	Preview   string     `json:"preview,omitempty"`
-	Direct    []string   `json:"direct,omitempty"`
-	Relay     string     `json:"relay,omitempty"`
-	Computer  string     `json:"computer,omitempty"`
-	Error     string     `json:"error,omitempty"`
+	OwnsServer bool       `json:"ownsServer,omitempty"`
+	Computers  []computer `json:"computers,omitempty"`
+	Target     int        `json:"target,omitempty"`
+	Port       int        `json:"port,omitempty"`
+	Waiting    bool       `json:"waiting,omitempty"`
+	Preview    string     `json:"preview,omitempty"`
+	Direct     []string   `json:"direct,omitempty"`
+	Relay      string     `json:"relay,omitempty"`
+	Computer   string     `json:"computer,omitempty"`
+	Error      string     `json:"error,omitempty"`
 }
 
 type installation struct {
 	port    int
 	failure string
-	start   func(context.Context) (<-chan int, string)
+	start   func(context.Context) (*Child, string)
 }
 
 type manager struct {
@@ -67,7 +68,7 @@ type manager struct {
 	pending    pairing
 	expires    time.Time
 	deadline   time.Time
-	child      <-chan int
+	child      *Child
 	loaded     bool
 }
 
@@ -119,7 +120,9 @@ func Handle(ctx context.Context, _ int, q Query) Reply {
 	if shared.client == nil || !filepath.IsAbs(shared.client.dir) {
 		return Reply{Error: "profilesUnavailable"}
 	}
-	return shared.client.request(ctx, q)
+	reply := shared.client.request(ctx, q)
+	reply.OwnsServer = shared.client.child != nil
+	return reply
 }
 
 // В обычном режиме только connect может инициировать запуск службы.
@@ -294,6 +297,7 @@ func (m *manager) startLocal(ctx context.Context, local installation) string {
 	}
 	child, failure := local.start(ctx)
 	if child != nil {
+		child.port = local.port
 		m.child = child
 		go m.watchChild(child)
 	}
@@ -302,13 +306,13 @@ func (m *manager) startLocal(ctx context.Context, local installation) string {
 
 // Старое поколение уже закрыло канал и освободило блокировку установки.
 // У рестарта свой срок и снимок установки, независимые от выбора машины в окне.
-func (m *manager) watchChild(child <-chan int) {
-	code := <-child
+func (m *manager) watchChild(child *Child) {
+	<-child.done
 	shared.Lock()
 	defer shared.Unlock()
 
 	m.child = nil
-	if code != 75 || shared.client != m {
+	if child.closing || child.code != 75 || shared.client != m {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), localStartTimeout)

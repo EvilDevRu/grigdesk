@@ -47,6 +47,21 @@ QByteArray mediaResultMeta(const QByteArray &request, const QString &kind, int s
 
 }
 
+// Изолированная очередь выхода позволяет задержать ответ сервера
+// и проверить повторный системный крестик без обращения к установленному серверу.
+class ExitReader final : public QObject {
+    Q_OBJECT
+
+public:
+    QStringList requests;
+
+    Q_INVOKABLE void fetch(const QVariantMap &query) {
+        requests.append(query.value("kind").toString());
+    }
+
+signals:
+    void received(const QVariantMap &page);
+};
 
 class HistoryTest final : public WindowTest {
     Q_OBJECT
@@ -671,6 +686,47 @@ private slots:
         QCOMPARE(currentPolls, 1);
         QCOMPARE(resets.count(), 1);
         QCOMPARE(replies.first().first().toMap().value("state").toString(), "accepting");
+    }
+
+    /**
+     * Подтверждение обязательно до Stop. Отмена и новый запрос не должны
+     * унаследовать согласие, после Stop окно остаётся до получения итога.
+     */
+    void desktopExit() {
+        ExitReader reader;
+        QQmlApplicationEngine engine;
+        open(engine);
+        window->resize(1100, 740);
+        QVERIFY(window->setProperty("exitReader", QVariant::fromValue(&reader)));
+        const QVariantList rows = {
+            QVariantMap{{"kind", "chat"}, {"title", "Поиск по каталогу"}, {"detail", "Codex"}},
+            QVariantMap{{"kind", "background"}, {"title", "Проверка сборки"}, {"detail", "Codex"}},
+            QVariantMap{{"kind", "pipeline"}, {"title", "Обновление витрины"}, {"detail", "#142"}},
+            QVariantMap{{"kind", "queued"}, {"title", "Импорт остатков"}, {"detail", ""}}
+        };
+        QVERIFY(!window->close());
+        QCOMPARE(reader.requests, QStringList{"inspect"});
+        reader.received({{"phase", "confirm"}, {"rows", rows}});
+        QTRY_VERIFY(item("confirmExit") && item("confirmExit")->isVisible());
+        snapshot("exit-confirm", "exitDialog");
+        QVERIFY(!window->close());
+        QCOMPARE(reader.requests.size(), 1);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!item("confirmExit") || !item("confirmExit")->isVisible());
+        QVERIFY(!window->close());
+        QCOMPARE(reader.requests.size(), 2);
+        reader.received({{"phase", "confirm"}, {"rows", rows}});
+        click("confirmExit");
+        QCOMPARE(reader.requests.last(), "stop");
+        snapshot("exit-stop", "exitDialog");
+        reader.received({{"phase", "drain"}, {"rows", rows.mid(0, 2)}});
+        QCOMPARE(reader.requests.last(), "drain");
+        snapshot("exit-drain", "exitDialog");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QVERIFY(!window->close());
+        QCOMPARE(reader.requests.size(), 4);
+        reader.received({{"phase", "done"}});
+        QTRY_VERIFY(!window->isVisible());
     }
 
     /**

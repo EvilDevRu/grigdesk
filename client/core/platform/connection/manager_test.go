@@ -106,7 +106,7 @@ func TestLocalDiscovery(t *testing.T) {
 
 	starts := 0
 	m.discover = func() installation {
-		return installation{port: 8801, start: func(context.Context) (<-chan int, string) {
+		return installation{port: 8801, start: func(context.Context) (*Child, string) {
 			starts++
 			return nil, ""
 		}}
@@ -163,7 +163,7 @@ func TestLocalStartDeadline(t *testing.T) {
 	defer cancel()
 	m := testManager(t)
 	m.discover = func() installation {
-		return installation{port: 8140, start: func(context.Context) (<-chan int, string) {
+		return installation{port: 8140, start: func(context.Context) (*Child, string) {
 			return nil, ""
 		}}
 	}
@@ -190,7 +190,7 @@ func TestExplicitPort(t *testing.T) {
 	m.explicit = 9156
 	registered, starts := 8140, 0
 	m.discover = func() installation {
-		return installation{port: registered, start: func(context.Context) (<-chan int, string) {
+		return installation{port: registered, start: func(context.Context) (*Child, string) {
 			starts++
 			return nil, ""
 		}}

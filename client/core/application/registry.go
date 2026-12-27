@@ -96,13 +96,14 @@ func demoGit(ctx context.Context, id, key, root string) any {
 func register(sections []section) registry {
 	ids := make([]string, 0, len(sections))
 	handlers := map[string]api.Handler{
-		"connection": api.BindTimed(connection.Handle, connection.Timeout),
-		"relay":      api.BindTimed(relay.Handle, relay.Timeout),
-		"settings":   api.BindTimed(settings.Handle, settings.Timeout),
-		"catalog":    api.BindTimed(catalog.Load, catalog.Timeout),
-		"usage":      api.BindTimed(catalog.Usage, catalog.UsageTimeout),
-		"panel":      api.Bind(workspace.Panel),
-		"resources":  api.Bind(workspace.Resources),
+		"desktopExit": api.BindTimed(new(exitSession).handle, exitTimeout),
+		"connection":  api.BindTimed(connection.Handle, connection.Timeout),
+		"relay":       api.BindTimed(relay.Handle, relay.Timeout),
+		"settings":    api.BindTimed(settings.Handle, settings.Timeout),
+		"catalog":     api.BindTimed(catalog.Load, catalog.Timeout),
+		"usage":       api.BindTimed(catalog.Usage, catalog.UsageTimeout),
+		"panel":       api.Bind(workspace.Panel),
+		"resources":   api.Bind(workspace.Resources),
 
 		"resetForecast": api.List(catalog.ResetForecast),
 		"navigation": api.List(func(ctx context.Context, port int) api.Page[[]navigation.Item] {

@@ -252,7 +252,7 @@ func (r runtimeConfig) resolve() installation {
 	transport.SetWindowKeyPath(port, key, custom)
 	return installation{
 		port: port,
-		start: func(ctx context.Context) (<-chan int, string) {
+		start: func(ctx context.Context) (*Child, string) {
 			switch {
 			case r.Version == 5:
 				if desktop.StartRegistered(ctx, r.Root, r.InstallationID, r.Home, env) {

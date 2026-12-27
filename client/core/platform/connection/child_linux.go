@@ -106,7 +106,7 @@ func (r runtimeConfig) vpnReady(ctx context.Context, settings map[string]string)
 
 // Один держатель блокировки на runtime.json, даже если открыли два окна.
 // После медленной проверки маршрута ещё раз убеждаемся, что порт свободен.
-func (r runtimeConfig) launch(ctx context.Context, env map[string]string, port int) (<-chan int, string) {
+func (r runtimeConfig) launch(ctx context.Context, env map[string]string, port int) (*Child, string) {
 	name := filepath.Join(userPath("XDG_DATA_HOME", ".local/share"), "grigdesk", "desktop", "runtime.json")
 	file, err := os.OpenFile(name, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
@@ -160,7 +160,7 @@ func (r runtimeConfig) launch(ctx context.Context, env map[string]string, port i
 
 // Node и launcher знают контракт desktopParent. Разрыв канала при выходе
 // окна останавливает только своего ребёнка, службе и чужим PID сигналов нет.
-func spawn(command *exec.Cmd, lock *os.File) (<-chan int, string) {
+func spawn(command *exec.Cmd, lock *os.File) (*Child, string) {
 	pair, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		return nil, "startFailed"
@@ -168,20 +168,26 @@ func spawn(command *exec.Cmd, lock *os.File) (<-chan int, string) {
 	parent := os.NewFile(uintptr(pair[0]), "qt")
 	child := os.NewFile(uintptr(pair[1]), "server")
 	defer child.Close()
+	channel, err := net.FileConn(parent)
+	parent.Close()
+	if err != nil {
+		return nil, "startFailed"
+	}
 	command.Env = append(command.Env, "GRIGDESK_DESKTOP_CHILD=1", "NODE_CHANNEL_FD=3")
 	command.ExtraFiles = []*os.File{child}
 	if err := command.Start(); err != nil {
-		parent.Close()
+		channel.Close()
 		return nil, "startFailed"
 	}
 
-	done := make(chan int, 1)
-	go io.Copy(io.Discard, parent)
+	process := &Child{channel: channel, done: make(chan struct{})}
+	go io.Copy(io.Discard, channel)
 	go func() {
 		_ = command.Wait()
 		lock.Close()
-		parent.Close()
-		done <- command.ProcessState.ExitCode()
+		channel.Close()
+		process.code = command.ProcessState.ExitCode()
+		close(process.done)
 	}()
-	return done, ""
+	return process, ""
 }

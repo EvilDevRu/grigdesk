@@ -27,6 +27,8 @@ ApplicationWindow {
     required property string initialLanguage
     required property bool forceLanguage
     required property int port
+    property var exitReader: null
+    property bool exitApproved: false
     property url draftLocation
     property State.Computers machines: null
     required property var microphone
@@ -66,13 +68,13 @@ ApplicationWindow {
     readonly property bool chatFocused: editorChat && chatArea.activeFocus
     readonly property bool chatOverEditor: editorChat && logicalWidth < Skin.limits.dock
     readonly property int agentWidth: agentPaneWidth(widths.agent || Skin.sizes.agentWidth)
-    readonly property bool switchingBlocked: jobs.busy || browserState.writing || !!editor?.dirty
-        || projects.dirty
+    readonly property bool switchingBlocked: !!exitDialog.phase || jobs.busy || browserState.writing
+        || !!editor?.dirty || projects.dirty
     readonly property bool dictating: chatArea.voice.recording
 
     readonly property string language: prefs.language
     readonly property var labels: catalogs[language]
-    readonly property bool dialogOpen: projectPrompt.visible || preferences.visible
+    readonly property bool dialogOpen: !!exitDialog.phase || projectPrompt.visible || preferences.visible
         || worktreeDialog.visible || installDialog.visible
         || chatArea.editorDialog.visible || filmSetup.visible || sectionMenu.visible
         || mainBar.usagePanel.visible || mainBar.resourcePopup.visible || alerts.panel.visible
@@ -614,8 +616,26 @@ ApplicationWindow {
     }
     readonly property bool canGoBack: chatArea.imageViewer.visible || focusMode || inWorkspace
         || (compact && !!selected && !swiped)
+    ExitDialog {
+        id: exitDialog
+        objectName: "exitDialog"
+        reader: app.exitReader
+        labels: app.labels
+        onAccepted: {
+            app.exitApproved = true
+            app.close()
+        }
+    }
+
     onClosing: function(event) {
         chatArea.drafts.flush()
+        if (exitApproved) {
+            return
+        }
+        if (exitDialog.phase) {
+            event.accepted = false
+            return
+        }
         if (installDialog.visible) {
             event.accepted = false
             installDialog.close()
@@ -647,6 +667,10 @@ ApplicationWindow {
             }
         } else if (!projects.allowClose() || (editor && !editor.allowClose())) {
             event.accepted = false
+        } else if (exitReader && Qt.platform.os === "linux"
+                && (!machines || machines.ownsServer || machines.switching)) {
+            event.accepted = false
+            exitDialog.begin()
         }
     }
     Shortcut {
