@@ -76,6 +76,7 @@ QtObject {
     readonly property int navigatorWidth: 276
     readonly property int editorMin: 440
     readonly property int editorWithChat: 500
+    readonly property int terminalMin: 224 + step * 12
     readonly property int agentWidth: 374
     readonly property int editorGutter: 64
     readonly property int menuItem: 44

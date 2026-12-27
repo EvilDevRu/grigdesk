@@ -25,7 +25,7 @@ RowLayout {
     }
     DeskButton {
         objectName: pane.prefix + "expand"
-        visible: pane.dock && !pane.nav.detached && pane.nav.desk.logicalWidth >= Skin.limits.dock
+        visible: pane.dock && !pane.nav.detached && pane.nav.canSplit
         symbol: pane.nav.expanded ? "restore" : "maximize"
         description: pane.nav.expanded ? pane.labels.restoreDock : pane.labels.expandDock
         flatStyle: true

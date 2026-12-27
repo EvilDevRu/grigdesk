@@ -37,13 +37,18 @@ QtObject {
     readonly property var current: allLeft.concat(tools).find(item => item.id === section)
     readonly property var activeTool: allRight.find(item => item.id === tool)
     readonly property bool phone: desk.logicalWidth < Skin.limits.phone
+    property bool terminalFits: false
+    readonly property bool bottomTool: tool === "terminal"
+    readonly property bool canSplit: bottomTool
+        ? !phone && terminalFits
+        : desk.logicalWidth >= Skin.limits.dock
     readonly property bool cover: !!tool && !detached && !desk.focusMode
-        && (desk.logicalWidth < Skin.limits.dock || expanded)
+        && (!canSplit || expanded)
     readonly property bool inChat: section === "chats" && !cover
 
     /**
      * Предпочтения содержат только идентификаторы. Подписи и доступность
-     * всегда приходят из актуального каталога, новые кнопки идут в его порядке.
+     * всегда приходят из актуального каталога, закреплённая кнопка остаётся внизу.
      */
     function arrange(side, settings, includeHidden) {
         const entries = side === "left" ? allLeft : allRight
@@ -52,7 +57,7 @@ QtObject {
         const rank = item => order.includes(item.id) ? order.indexOf(item.id)
             : order.length + entries.indexOf(item)
         return entries.filter(item => includeHidden || item.id === "chats" || !hidden.includes(item.id))
-            .sort((a, b) => rank(a) - rank(b))
+            .sort((a, b) => Number(a.pinned) - Number(b.pinned) || rank(a) - rank(b))
     }
 
     /**
@@ -67,6 +72,7 @@ QtObject {
         return {
             id: id,
             group: card.group,
+            pinned: card.group === "dock" && id === "terminal",
             title: (local && labels[id]) || card.label || id,
             symbol: typeof icons[id] === "string" ? icons[id] : (icon ? id : "spark"),
             count: id === "chats" ? unread
@@ -131,7 +137,7 @@ QtObject {
     }
 
     /**
-     * Повторный выбор закрывает панель справа. На маленьком экране переход
+     * Повторный выбор закрывает панель инструмента. На маленьком экране переход
      * в основной раздел освобождает всю ширину, а на большом сохраняет соседний инструмент.
      */
     function choose(item) {
@@ -140,6 +146,9 @@ QtObject {
             if (tool === item.id) {
                 closeTool()
             } else {
+                if (bottomTool || item.id === "terminal") {
+                    expanded = false
+                }
                 tool = item.id
             }
         } else {

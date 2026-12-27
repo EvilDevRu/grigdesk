@@ -16,12 +16,19 @@ Item {
     readonly property var reader: dock ? nav.desk.readers.dock : nav.desk.readers.section
     property var memories: new Map()
     property bool initialized: false
-    readonly property var dialog: view.item?.dialog || null
+    readonly property bool inTerminal: isTerminal()
+    readonly property var dialog: (inTerminal ? terminal.item : view.item)?.dialog || null
     signal leaving()
+
+    // Обработчик смены страницы может выполниться до обновления inTerminal.
+    // Для выбора загрузчика читаем новый идентификатор напрямую.
+    function isTerminal() {
+        return dock && page === "terminal"
+    }
 
     // Вложенный экран обрабатывает «Назад» до перехода оболочки.
     function goBack() {
-        const item = view.item
+        const item = inTerminal ? terminal.item : view.item
         if (typeof item?.goBack === "function") {
             return item.goBack()
         }
@@ -41,11 +48,13 @@ Item {
         }
 
         const descriptor = nav.sections.find(item => item.id === page)
-        const path = descriptor?.view || "workspace/WorkspacePanel.qml"
+        const machine = isTerminal()
+        const path = machine ? "workspace/TerminalPanel.qml"
+            : descriptor?.view || "workspace/WorkspacePanel.qml"
         if (!memories.has(page)) {
             memories.set(page, {})
         }
-        const target = page === "editor" ? documents : view
+        const target = machine ? terminal : page === "editor" ? documents : view
         if (target.item) {
             return
         }
@@ -78,6 +87,7 @@ Item {
         target: slot.events
         function onConnectionChanged() {
             documents.source = ""
+            terminal.source = ""
             slot.memories.clear()
         }
     }
@@ -96,6 +106,24 @@ Item {
     Loader {
         id: view
         anchors.fill: parent
+        onStatusChanged: {
+            if (status === Loader.Error) {
+                slot.events.problem("invalid", false)
+            }
+        }
+    }
+    // Скрытие панели оставляет PTY открытым. Пока выбран другой инструмент,
+    // его размеры и клавиатурный ввод не должны попадать в оболочку.
+    Loader {
+        id: terminal
+        visible: slot.inTerminal
+        enabled: visible
+        Binding {
+            when: terminal.visible
+            terminal.width: slot.width
+            terminal.height: slot.height
+            restoreMode: Binding.RestoreNone
+        }
         onStatusChanged: {
             if (status === Loader.Error) {
                 slot.events.problem("invalid", false)

@@ -27,6 +27,7 @@ Rectangle {
     property string hint: ""
     property string emptyLabel: labels.noRows
     property string searchLabel: labels.searchRows
+    property bool showHeader: true
     property bool searchable: true
     property bool reloadable: true
     property string choice: ""
@@ -114,6 +115,7 @@ Rectangle {
 
     PanelHeader {
         id: header
+        visible: pane.showHeader
         host: pane.host
         reloadable: pane.reloadable
         busy: pane.busy
@@ -122,7 +124,7 @@ Rectangle {
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Skin.space.pageInset
-        anchors.topMargin: header.height + Skin.space.headerGap
+        anchors.topMargin: (pane.showHeader ? header.height : 0) + Skin.space.headerGap
         anchors.bottomMargin: Skin.space.sm
         spacing: Skin.space.md
 

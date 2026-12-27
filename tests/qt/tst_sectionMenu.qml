@@ -185,6 +185,28 @@ Item {
         }
 
         /**
+         * В старом профиле терминал мог стоять первым. Закрепление сохраняет
+         * порядок остальных инструментов и возможность скрыть кнопку.
+         */
+        function test_terminalOrder() {
+            nav.plugins = ["shelf", "terminal", "docker"].map(id => ({
+                id,
+                group: "dock",
+                system: true
+            }))
+            const settings = {
+                rightOrder: ["terminal", "docker", "shelf"],
+                rightHidden: []
+            }
+            const ids = includeHidden => nav.arrange("right", settings, includeHidden).map(item => item.id)
+
+            compare(ids(false), ["docker", "shelf", "terminal"])
+            settings.rightHidden = ["terminal"]
+            compare(ids(false), ["docker", "shelf"])
+            compare(ids(true), ["docker", "shelf", "terminal"])
+        }
+
+        /**
          * Каталог может прислать длинную подпись и измениться, пока меню
          * открыто. Пустая группа должна убрать меню вместе с кнопкой.
          */

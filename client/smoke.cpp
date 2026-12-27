@@ -2642,6 +2642,96 @@ private slots:
     }
 
     /**
+     * Терминал сохраняет ширину чата и открывается между обеими полосами.
+     * Проверяем закрепление, размер после возврата и переход в низкое окно.
+     */
+    void bottomTerminal() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1440, 900);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(!itemBounds("rail-browser").isEmpty());
+        QTRY_VERIFY(itemBounds("rail-terminal").top() > itemBounds("rail-browser").bottom());
+
+        const auto chat = itemBounds("conversation");
+        const auto rail = itemBounds("rightRail");
+        const auto inset = rail.bottom() - itemBounds("rail-terminal").bottom();
+        QVERIFY(inset >= 0 && inset < itemBounds("rail-terminal").height());
+        click("rail-terminal");
+        QTRY_COMPARE(itemBounds("toolPanel").bottom(), rail.bottom());
+        QCOMPARE(itemBounds("toolPanel").left(), itemBounds("leftRail").right());
+        QCOMPARE(itemBounds("toolPanel").right(), rail.left());
+        QCOMPARE(itemBounds("conversation").width(), chat.width());
+        QVERIFY(itemBounds("conversation").bottom() < itemBounds("toolPanel").top());
+        auto *screen = qobject_cast<TerminalView *>(item("machine-screen"));
+        QVERIFY(screen);
+        QTRY_COMPARE(screen->phase(), "online");
+        QTRY_VERIFY(screen->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_P);
+        QTest::keyClick(window, Qt::Key_W);
+        QTest::keyClick(window, Qt::Key_D);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(screen->findNext("/home/dev"));
+        screen->clearSelection();
+        snapshot("terminal-bottom");
+
+        const auto height = itemBounds("toolPanel").height();
+        const auto start = itemBounds("terminalDivider").center().toPoint();
+        const auto end = start - QPoint(0, 40);
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, start);
+        QTest::mouseMove(window, end, 12);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, end);
+        QTRY_COMPARE(itemBounds("toolPanel").height(), height + 40);
+        click("rail-terminal");
+        QTRY_COMPARE(itemBounds("conversation"), chat);
+        QTest::keyClick(window, Qt::Key_3, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(itemBounds("toolPanel").height(), height + 40);
+        click("dock-expand");
+        QTRY_VERIFY(itemBounds("conversation").isEmpty());
+        click("dock-expand");
+        QTRY_COMPARE(itemBounds("toolPanel").height(), height + 40);
+
+        window->resize(900, 420);
+        QTRY_COMPARE(itemBounds("rightRail").bottom(), 420);
+        QTRY_COMPARE(itemBounds("rail-terminal").bottom(), 420 - inset);
+        QTRY_VERIFY(itemBounds("conversation").isEmpty());
+        window->resize(900, 900);
+        QTRY_VERIFY(!itemBounds("conversation").isEmpty());
+        QTRY_COMPARE(itemBounds("toolPanel").height(), height + 40);
+        click("rail-shelf");
+        QTRY_VERIFY(itemBounds("conversation").isEmpty());
+        click("dock-close");
+        click("rail-terminal");
+        QCOMPARE(item("machine-screen"), screen);
+        QTRY_VERIFY(screen->findNext("/home/dev"));
+        screen->clearSelection();
+        QGuiApplication::clipboard()->setText("whoami\nexit");
+        click("machine-paste");
+        QTRY_VERIFY(item("machine-insert") && !item("machine-insert")->isEnabled());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QGuiApplication::clipboard()->setText("hostname");
+        click("machine-paste");
+        click("machine-insert");
+        QTRY_VERIFY(screen->findNext("hostname"));
+        screen->clearSelection();
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(screen->findNext("grigdesk"));
+        screen->clearSelection();
+        click("machine-stop");
+        click("machine-end-confirm");
+        QTRY_COMPARE(screen->phase(), "idle");
+        click("machine-connect");
+        QTRY_COMPARE(screen->phase(), "online");
+        QTRY_VERIFY(screen->findNext("GrigDesk"));
+        QVERIFY(!screen->findNext("/home/dev"));
+        click("dock-close");
+    }
+
+    /**
      * Сравниваем координаты после настоящих переходов. Ширина списка может
      * меняться, но начало поиска и кнопка закрытия остаются на своих местах.
      */

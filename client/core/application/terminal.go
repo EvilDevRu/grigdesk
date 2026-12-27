@@ -66,6 +66,13 @@ func Login(id uint64, port int, metadata, password []byte) []byte {
 // Привязка терминала не может поменять назначение существующего канала.
 // Для следующей сессии всегда нужен отдельный дескриптор.
 func Attach(port int, id string) *Channel {
+	// Двоеточие исключает совпадение с идентификатором сессии SSH.
+	if id == "machine:" {
+		return terminal.NewChannel(port, "/api/terminal", "", func() terminal.Stream {
+			console := terminal.NewConsole("dev", "grigdesk", "GrigDesk")
+			return console.Attach(console.Finish)
+		})
+	}
 	if container, ok := strings.CutPrefix(id, "docker:"); ok {
 		return docker.Attach(port, container)
 	}

@@ -61,7 +61,7 @@ ApplicationWindow {
     readonly property alias operations: jobs
     readonly property var editor: sectionHost.editor
     readonly property bool editing: navigator.section === "editor"
-    readonly property bool editorChat: editing && !!editor?.chatVisible && !showDock
+    readonly property bool editorChat: editing && !!editor?.chatVisible && !sideDock && !navigator.cover
     readonly property bool chatFocused: editorChat && chatArea.activeFocus
     readonly property bool chatOverEditor: editorChat && logicalWidth < Skin.limits.dock
     readonly property int agentWidth: agentPaneWidth(widths.agent || Skin.sizes.agentWidth)
@@ -85,16 +85,21 @@ ApplicationWindow {
     readonly property int logicalWidth: Math.floor(contentItem.width / zoom)
     readonly property bool showRails: !navigator.phone && !focusMode
     readonly property bool showDock: !!navigator.tool && !navigator.detached && !focusMode
+    readonly property bool bottomDock: showDock && navigator.bottomTool && !navigator.cover
+    readonly property bool sideDock: showDock && !navigator.bottomTool && !navigator.cover
+    readonly property int terminalLimit: workspace.height - Skin.limits.minimumHeight - Skin.sizes.border
+    readonly property int terminalHeight: Math.max(Skin.sizes.terminalMin,
+        Math.min(terminalLimit, widths.terminalHeight || Math.round(workspace.height / 3)))
     readonly property int innerWidth: logicalWidth - (showRails ? leftRail.implicitWidth * 2 : 0)
     readonly property int dockWidth: Math.min(Math.max(280, innerWidth - 540),
         Math.max(280, widths["tool:" + navigator.tool] || (navigator.tool === "browser" ? 524 : 304)))
-    readonly property int workspaceWidth: innerWidth - (showDock && !navigator.cover ? dockWidth + 1 : 0)
+    readonly property int workspaceWidth: innerWidth - (sideDock ? dockWidth + 1 : 0)
     readonly property bool compact: workspaceWidth < Skin.limits.split
-    readonly property bool rail: workspaceWidth > (showDock ? Skin.limits.dockProjects : Skin.limits.projects)
+    readonly property bool rail: workspaceWidth > (sideDock ? Skin.limits.dockProjects : Skin.limits.projects)
         && appearance.rail && !collapsed && !focusMode
     readonly property int railWidth: rail ? 50 : 0
     readonly property int listWidth: Math.min(workspaceWidth - railWidth - 404,
-        Math.max(268, widths.list || (showDock ? 290 : 320)))
+        Math.max(268, widths.list || (sideDock ? 290 : 320)))
     readonly property bool canFocus: !!chatId && navigator.inChat && !navigator.phone && !swiped
     property bool focusMode: false
     property bool swiped: false
@@ -664,6 +669,7 @@ ApplicationWindow {
     }
     Navigation {
         id: navigator
+        terminalFits: app.terminalLimit >= Skin.sizes.terminalMin
         desk: app
         unread: chatArea.unread
         sections: app.sections
@@ -744,91 +750,124 @@ ApplicationWindow {
                     }
                 }
             }
-            SectionHost {
-                id: sectionHost
-                objectName: "sectionPanel"
-                visible: navigator.section !== "chats" && !navigator.cover && !app.chatOverEditor
+            ColumnLayout {
+                id: workspace
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                nav: navigator
-                events: bus
-                context: contextInfo
-                dock: false
-            }
-            Divider {
-                visible: app.editorChat && !app.chatOverEditor
-                Layout.fillHeight: true
-                rightSide: true
-                label: app.labels.dockResize
-                startWidth: app.agentWidth
-                onResizeTo: value => app.profile.resizePane("agent", app.agentPaneWidth(value), false)
-                onFinished: app.profile.resizePane("agent", app.agentWidth, true)
-                onRestore: app.profile.resizePane("agent", 0, true)
-            }
-            ChatPage {
-                id: chatArea
-                multimedia: app.multimedia
-                onAnswered: app.notifyEvent(app.prefs.notifyAnswer, NotificationEvent.Answer)
-                sshAvailable: remoteShell.available
-                visible: navigator.inChat || app.editorChat
-                Layout.fillWidth: !app.editorChat || app.chatOverEditor
-                Layout.preferredWidth: app.editorChat && !app.chatOverEditor ? app.agentWidth : -1
-                Layout.fillHeight: true
-                inEditor: app.editorChat
-                editorScope: app.editor?.session.scope || null
-                treeDetails: app.editor?.session.treeDetails.length
-                    ? app.editor.session.treeDetails : app.editor?.session.trees || []
-                newTree: worktreeDialog
-                readers: app.readers
-                browserSession: browserState
-                port: app.port
-                connected: app.connected
-                catalog: directory
-                events: bus
-                operations: jobs
-                microphone: app.microphone
-                profile: app.profile
-                appearance: app.appearance
-                labels: app.labels
-                foreground: app.active && visible
-                dialogOpen: app.dialogOpen
-                focusMode: app.focusMode
-                collapsed: app.collapsed
-                swiped: app.swiped
-                workspaceWidth: app.editorChat && !app.chatOverEditor ? app.agentWidth : app.workspaceWidth
-                listWidth: app.listWidth
-                rail: !app.editorChat && app.rail
-                railWidth: app.editorChat ? 0 : app.railWidth
-                onHideAgent: app.editor.chatVisible = false
-                onShowThread: {
-                    app.swiped = false
-                    if (!app.editorChat) {
-                        navigator.section = "chats"
+                spacing: 0
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: 0
+
+                    SectionHost {
+                        id: sectionHost
+                        objectName: "sectionPanel"
+                        visible: navigator.section !== "chats" && !navigator.cover && !app.chatOverEditor
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        nav: navigator
+                        events: bus
+                        context: contextInfo
+                        dock: false
                     }
-                    if (navigator.cover) {
-                        navigator.closeTool()
+                    Divider {
+                        visible: app.editorChat && !app.chatOverEditor
+                        Layout.fillHeight: true
+                        rightSide: true
+                        label: app.labels.dockResize
+                        startWidth: app.agentWidth
+                        onResizeTo: value => app.profile.resizePane("agent", app.agentPaneWidth(value), false)
+                        onFinished: app.profile.resizePane("agent", app.agentWidth, true)
+                        onRestore: app.profile.resizePane("agent", 0, true)
+                    }
+                    ChatPage {
+                        id: chatArea
+                        multimedia: app.multimedia
+                        onAnswered: app.notifyEvent(app.prefs.notifyAnswer, NotificationEvent.Answer)
+                        sshAvailable: remoteShell.available
+                        visible: navigator.inChat || app.editorChat
+                        Layout.fillWidth: !app.editorChat || app.chatOverEditor
+                        Layout.preferredWidth: app.editorChat && !app.chatOverEditor ? app.agentWidth : -1
+                        Layout.fillHeight: true
+                        inEditor: app.editorChat
+                        editorScope: app.editor?.session.scope || null
+                        treeDetails: app.editor?.session.treeDetails.length
+                            ? app.editor.session.treeDetails : app.editor?.session.trees || []
+                        newTree: worktreeDialog
+                        readers: app.readers
+                        browserSession: browserState
+                        port: app.port
+                        connected: app.connected
+                        catalog: directory
+                        events: bus
+                        operations: jobs
+                        microphone: app.microphone
+                        profile: app.profile
+                        appearance: app.appearance
+                        labels: app.labels
+                        foreground: app.active && visible
+                        dialogOpen: app.dialogOpen
+                        focusMode: app.focusMode
+                        collapsed: app.collapsed
+                        swiped: app.swiped
+                        workspaceWidth: app.editorChat && !app.chatOverEditor
+                            ? app.agentWidth : app.workspaceWidth
+                        listWidth: app.listWidth
+                        rail: !app.editorChat && app.rail
+                        railWidth: app.editorChat ? 0 : app.railWidth
+                        onHideAgent: app.editor.chatVisible = false
+                        onShowThread: {
+                            app.swiped = false
+                            if (!app.editorChat) {
+                                navigator.section = "chats"
+                            }
+                            if (navigator.cover) {
+                                navigator.closeTool()
+                            }
+                        }
+                    }
+                    Divider {
+                        objectName: "dockDivider"
+                        readonly property string key: "tool:" + navigator.tool
+                        visible: app.sideDock
+                        Layout.fillHeight: true
+                        label: app.labels.dockResize
+                        rightSide: true
+                        startWidth: app.dockWidth
+                        onResizeTo: value => app.profile.resizePane(key,
+                            Math.min(app.innerWidth - 540, Math.max(280, value)), false)
+                        onFinished: app.profile.resizePane(key, app.dockWidth, true)
+                        onRestore: app.profile.resizePane(key, 0, true)
+                    }
+                    Item {
+                        id: dockSlot
+                        visible: app.showDock && !app.bottomDock
+                        Layout.preferredWidth: app.dockWidth
+                        Layout.fillWidth: navigator.cover
+                        Layout.fillHeight: true
                     }
                 }
-            }
-            Divider {
-                objectName: "dockDivider"
-                readonly property string key: "tool:" + navigator.tool
-                visible: app.showDock && !navigator.cover
-                Layout.fillHeight: true
-                label: app.labels.dockResize
-                rightSide: true
-                startWidth: app.dockWidth
-                onResizeTo: value => app.profile.resizePane(key,
-                    Math.min(app.innerWidth - 540, Math.max(280, value)), false)
-                onFinished: app.profile.resizePane(key, app.dockWidth, true)
-                onRestore: app.profile.resizePane(key, 0, true)
-            }
-            Item {
-                id: dockSlot
-                visible: app.showDock
-                Layout.preferredWidth: app.dockWidth
-                Layout.fillWidth: navigator.cover
-                Layout.fillHeight: true
+                Divider {
+                    objectName: "terminalDivider"
+                    visible: app.bottomDock
+                    Layout.fillWidth: true
+                    horizontal: true
+                    rightSide: true
+                    label: app.labels.terminalResize
+                    startHeight: app.terminalHeight
+                    onResizeTo: value => app.profile.resizePane("terminalHeight",
+                        Math.min(app.terminalLimit, Math.max(Skin.sizes.terminalMin, value)), false)
+                    onFinished: app.profile.resizePane("terminalHeight", app.terminalHeight, true)
+                    onRestore: app.profile.resizePane("terminalHeight", 0, true)
+                }
+                Item {
+                    id: bottomSlot
+                    visible: app.bottomDock
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: app.terminalHeight
+                }
             }
             SideRail {
                 objectName: "rightRail"
@@ -883,7 +922,7 @@ ApplicationWindow {
         id: dockHost
         objectName: "toolPanel"
         frameInset: navigator.detached ? toolChrome.inset : 0
-        parent: navigator.detached ? outside : dockSlot
+        parent: navigator.detached ? outside : app.bottomDock ? bottomSlot : dockSlot
         anchors.fill: parent
         nav: navigator
         events: bus

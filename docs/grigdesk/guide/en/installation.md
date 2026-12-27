@@ -242,9 +242,22 @@ Click a row or use ↑ and ↓ to move through the list and press Enter to selec
 To close the menu without switching sections, press Esc, click the four squares again
 or click outside the menu.
 
-Choose a tool on the right to open it alongside your chat. Select it again to close the panel.
-Drag the edge of the chat list or tool panel to resize it. The app remembers the width
-of each tool. Double-click an edge to restore its default. On Linux, select Open in a
+The **Terminal** button stays at the bottom of the right rail. Click it or press Ctrl+Shift+3
+to open a shell below the workspace. Check the machine name next to the title. The shell
+starts in the server user's home directory. Demo mode simulates commands. Drag the top
+edge to change the height. On phones and in short windows, the terminal fills the workspace.
+
+The close button hides the panel and keeps the session running. To end it, select the
+square stop button and confirm, or type `exit`. After a disconnect, start a new session.
+Switching machines closes the previous session.
+
+Ctrl+Shift+F searches the output. Ctrl+Shift+C copies the selection. Select **Commands
+from chat** to copy a snippet and the terminal icon to return to the shell. Press
+Ctrl+Shift+V to review a single line before pasting. Press Enter separately to run it.
+
+Other tools on the right open alongside your chat when there is enough room.
+Select a tool again to close its panel. Drag the edge of the chat list or side panel
+to change its width. The app remembers each panel’s size. Double-click an edge to restore its default. On Linux, select Open in a
 separate window. Close the window to dock the same tool with its search intact.
 
 In [Board](tasks.md#board-in-grigdesk-qt), switch between List and Kanban and select sources and a role.
@@ -264,9 +277,9 @@ Open [Editor](qt-editor.md) on the left or press Ctrl+Shift+1 to work with files
 Git and chat for a working tree. In the editor, Ctrl+Shift+F searches the project.
 Search and copy items on the task shelf. Open [Docker](docker.md) with Ctrl+Shift+6.
 Pick a container to see its logs and CPU and memory charts. The project menu controls
-the whole Compose group. The Terminal tool collects shell snippets from loaded messages. When connected, [Agent browser](browser.md)
-lets you view and take over server tabs. For a live shell, open SSH or the Terminal tab
-of a running container. Plugins without a native Qt panel show an information card.
+the whole Compose group. When connected, [Agent browser](browser.md)
+lets you view and take over server tabs. For SSH, open the SSH panel. For a container shell,
+open the Terminal tab of a running container. Plugins without a native Qt panel show an information card.
 
 Open **SSH** on the right (Ctrl+Shift+4). Open sessions appear first, followed by
 servers grouped by project. The current chat's project comes first. Select a server to sign in.
@@ -337,7 +350,8 @@ Esc asks for confirmation if you have unsaved changes.
 
 Use Chats to set the font size, conversation width,
 model labels, previews and send shortcut. Under Side menus, select a side, use the arrows
-to reorder buttons and the check marks to hide them.
+to reorder buttons and the check marks to hide them. You can hide the Terminal button.
+Its position is fixed.
 
 On Linux, the window controls are part of the top bar. Drag an empty area of the bar
 to move the window or double-click it to maximize or restore the window.

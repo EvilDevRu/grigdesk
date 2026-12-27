@@ -157,7 +157,7 @@ void TerminalView::measure() {
     const QFontMetricsF metrics(font);
     step = {qMax(1, qCeil(metrics.horizontalAdvance('M'))), qMax(1, qCeil(metrics.lineSpacing()) + 2)};
     baseline = qCeil(metrics.ascent()) + 1;
-    if ((!width() || !height()) && grid.isValid()) {
+    if ((width() <= 0 || height() <= 0) && grid.isValid()) {
         return;
     }
 
@@ -368,6 +368,14 @@ bool TerminalView::insert(const QString &text) {
     return canInsert(text) && transmit(text.toUtf8());
 }
 
+// Кнопка и сочетание клавиш открывают один предварительный просмотр.
+// Содержимое буфера не передаётся оболочке до подтверждения в окне.
+void TerminalView::requestPaste() {
+    if (state == "online") {
+        emit pasteRequested(QGuiApplication::clipboard()->text());
+    }
+}
+
 /**
  * Ctrl+C остаётся прерыванием процесса. У буфера обмена отдельные сочетания,
  * вставка из него требует такого же просмотра, как и фрагмент сообщения.
@@ -381,9 +389,7 @@ void TerminalView::keyPressEvent(QKeyEvent *event) {
     } else if (command && key == Qt::Key_F) {
         emit searchRequested();
     } else if ((command && key == Qt::Key_V) || (flags == Qt::ShiftModifier && key == Qt::Key_Insert)) {
-        if (state == "online") {
-            emit pasteRequested(QGuiApplication::clipboard()->text());
-        }
+        requestPaste();
     } else if (flags == Qt::ShiftModifier && (key == Qt::Key_PageUp || key == Qt::Key_PageDown)) {
         scroll(key == Qt::Key_PageUp ? grid.height() : -grid.height());
     } else if (state == "online") {

@@ -31,6 +31,7 @@ public:
     Q_INVOKABLE bool insert(const QString &text);
     Q_INVOKABLE bool canInsert(const QString &text) const;
     Q_INVOKABLE void copy();
+    Q_INVOKABLE void requestPaste();
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void scrollToEnd();
     Q_INVOKABLE bool findNext(const QString &query);

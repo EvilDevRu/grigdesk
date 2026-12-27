@@ -74,7 +74,7 @@ ColumnLayout {
                 objectName: "up-" + row.modelData.id
                 symbol: "up"
                 flatStyle: true
-                enabled: row.index > 0
+                enabled: row.index > 0 && !row.modelData.pinned
                 description: editor.labels.moveUp
                 onClicked: editor.move(row.index, -1)
             }
@@ -82,7 +82,7 @@ ColumnLayout {
                 objectName: "down-" + row.modelData.id
                 symbol: "down"
                 flatStyle: true
-                enabled: row.index + 1 < editor.entries.length
+                enabled: row.index + 1 < editor.entries.length && !editor.entries[row.index + 1].pinned
                 description: editor.labels.moveDown
                 onClicked: editor.move(row.index, 1)
             }
