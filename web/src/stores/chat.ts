@@ -411,6 +411,7 @@ let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let retryDelay = 0;
 
 interface ChatLoadRuntime {
+  draftInputs: Set<() => void>;
   pageUsage?: Map<string, boolean>;
   pageJobs: Map<string, Promise<void>>;
   unreadHeadsJob?: Promise<void>;
@@ -495,6 +496,7 @@ function chatLoadRuntimeFor(store: object): ChatLoadRuntime {
   }
 
   const runtime: ChatLoadRuntime = {
+    draftInputs: new Set(),
     pageJobs: new Map(),
     searchRefreshJob: null,
     searchRefreshPending: false,
@@ -553,6 +555,7 @@ function chatLoadRuntimeFor(store: object): ChatLoadRuntime {
 
     store.$dispose = () => {
       runtime.disposed = true;
+      runtime.draftInputs.clear();
       runtime.heads.clear();
       clearTimeout(runtime.timer ?? undefined);
       clearTimeout(runtime.resyncTimer ?? undefined);
@@ -2909,7 +2912,7 @@ export const useChatStore = defineStore('chat', {
             patch,
             origin: WINDOW_ID,
             ...(readReplyKey !== undefined ? { readReplyKey } : {}),
-          })
+          }, { keepalive: 'draft' in patch || 'draftAttachments' in patch })
         ));
         // Ответ PATCH может не нести шапку (старый транспорт) — это не ошибка:
         // дельта уже принята, строку списка догонит SSE.
@@ -3670,6 +3673,49 @@ export const useChatStore = defineStore('chat', {
       await this.ensure();
     },
     /**
+     * Поле хранит последние символы до паузы в наборе. При закрытии документа
+     * и перед остановкой сервера забираем их до обхода изменённых чатов.
+     */
+    registerDraftInput(commit: () => void) {
+      this._initLoadRecovery();
+
+      const inputs = chatLoadRuntimeFor(this).draftInputs;
+
+      inputs.add(commit);
+
+      return () => inputs.delete(commit);
+    },
+    /**
+     * Не ждём таймеров поля и стора. Общая очередь повторно сравнит значения
+     * после летящего PATCH, даже если человек успел вернуть исходный текст.
+     * Обычная отложенная запись остаётся страховкой при отказе сети.
+     */
+    async flushDrafts(): Promise<void> {
+      const runtime = chatLoadRuntimeFor(this);
+
+      if (!this.loaded || runtime.disposed) {
+        return;
+      }
+
+      runtime.draftInputs.forEach((commit) => commit());
+
+      const jobs = [];
+
+      for (const chat of [...this.sessions, ...this.archived]) {
+        if (runtime.headOnly.has(chat.id) && this.messageLoads[chat.id]?.state !== 'loaded') {
+          continue;
+        }
+
+        const patch = this._viewDelta(chat);
+
+        if ('draft' in patch || 'draftAttachments' in patch || chatSaves.has(chat.id)) {
+          jobs.push(this._writeChat(chat.id, { force: true }));
+        }
+      }
+
+      await Promise.allSettled(jobs);
+    },
+    /**
      * Слушатели восстановления ставятся до первого ожидания и снимаются при dispose.
      * Возврат на экран использует общий стор и единственный SSE вкладки.
      */
@@ -3685,19 +3731,31 @@ export const useChatStore = defineStore('chat', {
       const retry = () => {
         void this.retryLoad();
       };
+      const save = () => {
+        void this.flushDrafts();
+      };
 
       if (typeof window !== 'undefined') {
         const browser = window;
 
         browser.addEventListener('online', retry);
+        browser.addEventListener('pagehide', save);
         runtime.off.push(() => browser.removeEventListener('online', retry));
+        runtime.off.push(() => browser.removeEventListener('pagehide', save));
       }
       if (typeof document !== 'undefined') {
         const page = document;
+
+        /**
+         * При сворачивании телефона страница может не дождаться pagehide.
+         * Возврат на экран по-прежнему восстанавливает видимые чаты.
+         */
         const visible = () => {
           if (page.visibilityState === 'visible') {
             retry();
             this._loadVisibleChats();
+          } else if (page.visibilityState === 'hidden') {
+            save();
           }
         };
 

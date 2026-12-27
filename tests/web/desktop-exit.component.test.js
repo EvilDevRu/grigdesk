@@ -137,6 +137,45 @@ test('UI-UPDATE: без готового обновления строка пр�
     'без готового обновления строка применения не показывается');
 });
 
+test('при выходе без активных ходов окно дожидается сохранения черновика', async (t) => {
+  const h = await desktopExitApp(t, {
+    active: {
+      active: [],
+      queued: [],
+    },
+    tasks: { tasks: [] },
+  });
+  const gate = Promise.withResolvers();
+  const path = '/api/chat/store/chat/draft-exit';
+  let finished = false;
+
+  h.chat.sessions = [{
+    id: 'draft-exit',
+    messages: [],
+    draft: '',
+  }];
+  h.chat.loaded = true;
+  h.chat._markSent();
+  h.control.handlers[path] = () => gate.promise;
+  h.chat.registerDraftInput(() => h.chat.setDraft('draft-exit', 'Текст при выходе'));
+  t.after(() => h.chat.$dispose());
+
+  const inspect = h.command('inspect').then(() => {
+    finished = true;
+  });
+
+  await h.flushPromises();
+
+  const write = h.control.calls.find((call) => call.path === path && call.method === 'PATCH');
+
+  assert.deepEqual(JSON.parse(write.body).patch, { draft: 'Текст при выходе' });
+  assert.equal(write.keepalive, true);
+  assert.equal(finished, false);
+  gate.resolve(Response.json({ ok: true }));
+  await inspect;
+  assert.equal(finished, true);
+});
+
 test('MAIN04/UI: второй close после dirty beforeunload снова проверяет работу и спрашивает', async (t) => {
   const h = await desktopExitApp(t, {
     active: { active: [], queued: [] },

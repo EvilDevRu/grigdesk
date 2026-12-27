@@ -1,5 +1,6 @@
 import { nextTick, reactive } from 'vue';
 
+import { delayWithAbort } from '../../../shared/lib/delay.ts';
 import { decodeDesktopExitCommand } from '../../../shared/desktop/desktopExitContract.ts';
 import type {
   DesktopExitDecision, DesktopExitSnapshot,
@@ -19,6 +20,7 @@ declare global {
  */
 export function createDesktopExitRenderer(options: {
   sessions(): readonly { id: string; title?: string }[];
+  flushDrafts(): Promise<void>;
   update(): { version: string } | null;
 }) {
   const state = reactive({
@@ -84,8 +86,18 @@ export function createDesktopExitRenderer(options: {
     lifetime.signal.addEventListener('abort', cancel, { once: true });
 
     try {
-      const activity = await Promise.race([
-        inspectDesktopExitActivity(options.sessions(), controller.signal, strict), unavailable,
+      // После проверки главный процесс может остановить собственный сервер.
+      // Даём записи время параллельно с чтением, не блокируя вопрос при отказе.
+      const saving = Promise.race([
+        options.flushDrafts(),
+        delayWithAbort(1000, controller.signal),
+      ]).catch(() => {});
+      const [activity] = await Promise.all([
+        Promise.race([
+          inspectDesktopExitActivity(options.sessions(), controller.signal, strict),
+          unavailable,
+        ]),
+        saving,
       ]);
 
       if ('unavailable' in activity) {

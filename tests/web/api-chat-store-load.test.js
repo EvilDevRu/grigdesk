@@ -6,6 +6,25 @@ import { drain, loadClock, streamFetch } from './helpers/chat-load.js';
 
 const OPTIONS = { idleTimeoutMs: 30000, retry: false };
 
+test('короткий черновик получает keepalive, длинный уходит целиком обычным запросом', async (t) => {
+  const bodies = [];
+
+  t.mock.method(globalThis, 'fetch', async (_url, options) => {
+    bodies.push(options);
+
+    return Response.json({ ok: true });
+  });
+
+  const drafts = ['текст', 'Я'.repeat(32768)];
+
+  for (const draft of drafts) {
+    await api.patch('/api/chat/store/chat/example', { patch: { draft } }, { keepalive: true });
+  }
+
+  assert.deepEqual(bodies.map((item) => item.keepalive), [true, false]);
+  assert.deepEqual(bodies.map((item) => JSON.parse(item.body).patch.draft), drafts);
+});
+
 test('STORE-HTTP-01', async (t) => {
   const clock = loadClock(t);
   const requests = streamFetch(t);

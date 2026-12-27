@@ -98,6 +98,7 @@ const chat = useChatStore();
 const updates = useApplicationUpdateStore();
 const renderer = createDesktopExitRenderer({
   sessions: () => chat.sessions,
+  flushDrafts: () => chat.flushDrafts(),
   update: () => {
     const job = updates.snapshot?.job;
 

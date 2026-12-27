@@ -2414,32 +2414,44 @@ let draftTimer: ReturnType<typeof setTimeout> | null = null;
 
 watch(input, (v) => {
   clearTimeout(draftTimer ?? undefined);
+  draftTimer = null;
 
   const sid = props.sid;
 
-  if (!messagesReady.value) {
+  if (!messagesReady.value || v === (sess.value?.draft || '')) {
     return;
   }
 
   draftTimer = setTimeout(() => {
+    draftTimer = null;
+
     if (sid === props.sid && messagesReady.value) {
       chat.setDraft(sid, v);
     }
   }, 400);
 });
-// Уход со страницы/закрытие вкладки — дописываем черновик немедленно, дебаунс не успел бы.
+/**
+ * Перед сменой чата и выходом забираем только ещё не переданную правку.
+ * Нетронутое поле не должно перезаписать черновик, обновлённый в другом окне.
+ */
 function flushDraft() {
+  if (draftTimer === null) {
+    return;
+  }
+
   clearTimeout(draftTimer ?? undefined);
+  draftTimer = null;
 
   if (messagesReady.value) {
     chat.setDraft(props.sid, input.value);
   }
 }
 
-window.addEventListener('beforeunload', flushDraft);
+const unregisterDraft = chat.registerDraftInput?.(flushDraft);
+
 onUnmounted(() => {
+  unregisterDraft?.();
   flushDraft();
-  window.removeEventListener('beforeunload', flushDraft);
 });
 /**
  * Кнопка и Enter используют один маршрут: готовый канал текущего хода или обычную очередь.

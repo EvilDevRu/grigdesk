@@ -341,6 +341,8 @@ function observeAttempt(method: Method, path: string, attempt: number,
 // мутации ждут без таймаута и не повторяются.
 export interface RequestOptions {
   headers?: Record<string, string>;
+  // Короткое тело может уйти и при закрытии документа.
+  keepalive?: boolean;
   // Таймаут попытки в миллисекундах; 0 — без таймаута.
   timeoutMs?: number;
   // Вместо общего предела ждём указанное время без заголовков или непустых байтов.
@@ -484,6 +486,12 @@ async function request(
 
     opts.body = JSON.stringify(body);
     finishEncode?.();
+
+    // У fetch с keepalive ограничен суммарный объём тел в полёте. Большой
+    // текст сохраняем обычным запросом, не отбрасывая и не обрезая его.
+    if (options.keepalive && typeof opts.body === 'string') {
+      opts.keepalive = new TextEncoder().encode(opts.body).byteLength <= 64 * 1024;
+    }
 
     // Chromium синхронно копирует большое строковое тело при fetch; Blob передаёт готовые байты.
     // JSON фиксируется до ожидания сети, а сервер получает прежнее UTF-8 тело с тем же Content-Type.
@@ -737,7 +745,7 @@ export interface ApiClient {
   get: (path: string, options?: RequestOptions) => Promise<unknown>;
   post: (path: string, body?: unknown, options?: RequestOptions) => Promise<unknown>;
   put: (path: string, body?: unknown, options?: RequestOptions) => Promise<unknown>;
-  patch: (path: string, body?: unknown) => Promise<unknown>;
+  patch: (path: string, body?: unknown, options?: RequestOptions) => Promise<unknown>;
   del: (path: string, body?: unknown, options?: RequestOptions) => Promise<unknown>;
   postBytes: (path: string, body: BodyInit,
     options?: { headers?: Record<string, string> }) => Promise<unknown>;
@@ -757,7 +765,7 @@ export const api: ApiClient = {
   get: (path: string, options?: RequestOptions) => request('GET', path, undefined, options),
   post: (path: string, body?: unknown, options?: RequestOptions) => request('POST', path, body, options),
   put: (path: string, body?: unknown, options?: RequestOptions) => request('PUT', path, body, options),
-  patch: (path: string, body?: unknown) => request('PATCH', path, body),
+  patch: (path: string, body?: unknown, options?: RequestOptions) => request('PATCH', path, body, options),
   del: (path: string, body?: unknown, options?: RequestOptions) => request('DELETE', path, body, options),
 postBytes: (path, body, opts) => observed('POST', path, (d) => postBytes(path, body, opts, d)),
 postBlob: (path, body, opts) => observed('POST', path, (d) => postBlob(path, body, opts, d), opts?.signal),
