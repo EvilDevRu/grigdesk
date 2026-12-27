@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 # Меняется только номер технической сборки отдельного Qt-клиента.
-set(GRIGDESK_QT_BUILD 15)
+set(GRIGDESK_QT_BUILD 17)
 project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
