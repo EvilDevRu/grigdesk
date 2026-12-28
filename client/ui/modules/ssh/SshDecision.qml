@@ -12,8 +12,18 @@ Rectangle {
     readonly property var labels: area.labels
     readonly property var ssh: area.ssh
     readonly property bool ending: area.ending
-    readonly property bool acceptable: screen.canInsert(ssh.proposal)
+    readonly property var lines: ssh.commandLines
+    property string lineId: ""
+    readonly property bool choosing: lines.length > 0 && !lineId
+    readonly property string command: lines.length
+        ? lines.find(line => line.id === lineId)?.text || "" : ssh.proposal
+    readonly property bool acceptable: screen.canInsert(command)
     property bool rejected: false
+
+    onLinesChanged: {
+        lineId = ""
+        rejected = false
+    }
 
     color: Skin.colors.modalShade
     Keys.onShortcutOverride: event => {
@@ -41,7 +51,7 @@ Rectangle {
         if (ending) {
             ssh.perform("close", {id: area.sessionId})
         } else if (area.online && area.preview && acceptable) {
-            if (screen.insert(ssh.proposal)) {
+            if (screen.insert(command)) {
                 area.dismiss()
             } else {
                 rejected = true
@@ -98,18 +108,33 @@ Rectangle {
                     wrapMode: Text.WrapAnywhere
                     elide: Text.ElideNone
                 }
+                Choice {
+                    objectName: "ssh-line-choice"
+                    visible: !review.ending && review.lines.length > 0
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    label: review.labels.sshChooseLine
+                    items: review.lines
+                    value: review.lineId
+                    displayText: currentIndex < 0 ? label : currentText
+                    onPicked: id => {
+                        review.lineId = id
+                        review.rejected = false
+                    }
+                }
                 Caption {
                     objectName: "ssh-preview"
                     visible: !review.ending && review.acceptable
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: visible ? review.ssh.proposal : ""
+                    text: visible ? review.command : ""
                     font.family: Skin.text.mono
                     color: Skin.colors.accent
                     wrapMode: Text.WrapAnywhere
                     elide: Text.ElideNone
                 }
                 Caption {
+                    visible: !review.choosing
                     Layout.fillWidth: true
                     text: review.ending ? review.labels.sshEndHint : !review.acceptable
                         ? review.labels.sshSingleLine : !review.area.online || review.rejected

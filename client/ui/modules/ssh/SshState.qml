@@ -27,6 +27,7 @@ QtObject {
     property bool initialized: false
     property bool dirty: false
     property string proposal: ""
+    property var commandLines: []
     property string recipient: ""
     readonly property bool busy: !!request
     readonly property bool probing: request?.kind === "probe"
@@ -296,18 +297,29 @@ QtObject {
         dismiss()
     }
 
-    // Завершённая сессия сохраняет старый вывод. Перед выбором адресата
-    // возвращаемся к списку, чтобы не предлагать вставку в этот экран.
-    function stage(text) {
+    /**
+     * Только для блока из чата предлагаем выбор по номеру исходной строки.
+     * Пробелы внутри непустых строк сохраняем, буфер обмена проверяем целиком.
+     */
+    function stage(text, source = "clipboard") {
         if (lost) {
             browse()
         }
+
+        commandLines = source === "chat" && text.includes("\n")
+            ? text.split(/\r?\n/).map((line, index) => ({
+                id: String(index),
+                label: (index + 1) + " · " + line,
+                text: line
+            })).filter(item => item.text.trim())
+            : []
         proposal = text
         recipient = live?.id || ""
         reviewing()
     }
 
     function dismiss() {
+        commandLines = []
         proposal = ""
         recipient = ""
     }

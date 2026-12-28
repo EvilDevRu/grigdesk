@@ -3740,6 +3740,59 @@ private slots:
     }
 
     /**
+     * Две команды из одного блока требуют явного выбора строки.
+     * До подтверждения ничего не передаём, после него ждём Enter.
+     */
+    void sshCommandLines() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("card-1");
+        QTRY_VERIFY(item("message-1"));
+        item("message-1")->setProperty("text", "```bash\npwd\nhostname\n```");
+        click("ssh-stage-1-0");
+        // Вторая сессия хранит вывод hostname из sshExchange.
+        click("ssh-session-demo-1");
+
+        auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
+        auto *ssh = window->property("ssh").value<QObject *>();
+        QVERIFY(screen && ssh);
+        QTRY_COMPARE(screen->phase(), "online");
+        QCOMPARE(ssh->property("proposal").toString(), "pwd\nhostname");
+        QVERIFY(!screen->canInsert("pwd\nhostname"));
+        QVERIFY(!item("ssh-confirm")->isEnabled());
+        snapshot("ssh-lines");
+        QVERIFY(item("ssh-line-choice") && item("ssh-line-choice")->isVisible());
+        click("ssh-line-choice");
+        snapshot("ssh-lines-list");
+        QTest::keyClick(window, Qt::Key_Home);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(item("ssh-preview")->property("text").toString(), "pwd");
+        QVERIFY(!screen->findNext("pwd"));
+        snapshot("ssh-line-preview");
+
+        click("ssh-cancel-decision");
+        click("ssh-stage-1-0");
+        QTRY_VERIFY(item("ssh-line-choice")->isVisible());
+        QVERIFY(!item("ssh-confirm")->isEnabled());
+        click("ssh-line-choice");
+        QTest::keyClick(window, Qt::Key_End);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(item("ssh-preview")->property("text").toString(), "hostname");
+        QVERIFY(!screen->findNext("hostname"));
+        click("ssh-confirm");
+        QTRY_VERIFY(screen->findNext("hostname"));
+        QVERIFY(!screen->findNext("pwd"));
+        QVERIFY(!screen->findNext("api.atlas.test"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(screen->findNext("api.atlas.test"));
+    }
+
+    /**
      * Неопубликованный профиль не должен влиять на список. Отдельно
      * проверяем порт, изменение реквизитов и явное подтверждение удаления.
      */

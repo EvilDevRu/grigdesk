@@ -109,6 +109,29 @@ TestCase {
     }
 
     /**
+     * Пустые строки не должны сдвигать номера остальных команд.
+     * Смена адресата и вставка из буфера сбрасывают выбор из чата.
+     */
+    function test_commandLines() {
+        ssh.sessions = [first, second]
+        ssh.stage("pwd\r\n  \r\n  hostname", "chat")
+        ssh.show(first)
+        compare(ssh.commandLines.length, 2)
+        compare(ssh.commandLines[0].text, "pwd")
+        compare(ssh.commandLines[1].label, "3 ·   hostname")
+        compare(ssh.commandLines[1].text, "  hostname")
+
+        ssh.show(second)
+        compare(ssh.commandLines.length, 0)
+        compare(ssh.proposal, "")
+
+        ssh.stage("pwd\nhostname", "chat")
+        ssh.stage("pwd\nhostname")
+        compare(ssh.commandLines.length, 0)
+        compare(ssh.proposal, "pwd\nhostname")
+    }
+
+    /**
      * Два входа в одно подключение различаются только идентификатором сессии.
      * Тумблер должен отслеживать состояние того входа, который открыт сейчас.
      */

@@ -416,7 +416,7 @@ ApplicationWindow {
                 return
             }
             app.focusMode = false
-            remoteShell.stage(text)
+            remoteShell.stage(text, "chat")
             navigator.tool = "ssh"
             if (navigator.detached) {
                 separate.requestActivate()

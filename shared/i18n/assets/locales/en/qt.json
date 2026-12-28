@@ -641,6 +641,7 @@
   "sshStage": "Insert into SSH",
   "sshChoose": "Choose a session to preview the command",
   "sshReview": "Insert into terminal?",
+  "sshChooseLine": "Choose a line to insert",
   "sshSingleLine": "Insert one line of up to 4096 characters without control codes.",
   "sshInsertHint": "Check the destination and command. Press Enter in the terminal to submit.",
   "sshInsert": "Insert",
