@@ -11,6 +11,7 @@ import { createRequire } from 'node:module';
 import { runtimeInfoFixture } from '../helpers/deepseekMetadataFixture.mts';
 import { writeDeepSeekBinaryStub } from '../helpers/deepseekBinaryStub.mts';
 import * as dsh from '../../server/src/lib/executors/scopedDsh.ts';
+import { DEEPSEEK_FLASH } from '../../server/src/lib/deepseek/contract.ts';
 import { buildDeepSeekChildEnv } from '../../server/src/lib/deepseek/env.ts';
 import { resolveDeepSeekRuntimeAsync } from '../../server/src/lib/deepseek/runtimeProcess.ts';
 import { startDeepSeekServer } from '../../server/src/lib/deepseek/serverRuntime.ts';
@@ -93,7 +94,7 @@ async function fixture(t: TestContext, respond?: any) {
 }
 
 const input = {
-  model: '["deepseek-official","deepseek-v4-flash"]',
+  model: DEEPSEEK_FLASH,
   effort: 'high',
   message: 'Return a text answer.',
   timeoutMs: 30000
@@ -209,32 +210,32 @@ testWithDeepSeekBinary('DSH-MODEL: чужой proof закрывает проц�
   assert.equal(f.mock.payloads.length, 0);
 });
 test('DSH-MODEL: ранний abort и images не достигают runtime', async (t) => {
-  const f = await fixture(t);
+  const prepare = t.mock.fn(async () => assert.fail('Отказ должен произойти до подготовки DSH'));
   const controller = new AbortController();
 
   controller.abort();
   await assert.rejects(invoke({
     ...input,
     signal: controller.signal
-  }, f.route));
+  }, prepare), { code: 'model_run_aborted' });
   await assert.rejects(invoke({
     ...input,
     images: [{}]
-  }, f.route), {
+  }, prepare), {
     code: 'unsupported_media'
   });
   await assert.rejects(invoke({
     ...input,
     images: {}
-  }, f.route), {
+  }, prepare), {
     code: 'unsupported_media'
   });
 
   for (const timeoutMs of [0, 900001, Number.POSITIVE_INFINITY]) {
-    await assert.rejects(invoke({ ...input, timeoutMs }, f.route), { code: 'model_timeout_invalid' });
+    await assert.rejects(invoke({ ...input, timeoutMs }, prepare), { code: 'model_timeout_invalid' });
   }
 
-  assert.equal(f.launches.length, 0);
+  assert.equal(prepare.mock.callCount(), 0);
 });
 testWithDeepSeekBinary('DSH-MODEL: отмена, пустой и чрезмерный ответ приводят к отказу', async (t) => {
   const controller = new AbortController();
@@ -373,10 +374,10 @@ for (const finishReason of ['length', 'tool_calls']) {
 }
 for (const cancellation of ['deadline', 'parent-abort']) {
   test(`DSH-MODEL: ${cancellation} охватывает удержанную подготовку route`, async (t) => {
-    const f = await fixture(t);
+    const prepare = t.mock.fn(async () => assert.fail('После отмены маршрут не должен готовиться'));
     const controller = new AbortController();
-    let prepared!: () => void;
-    const entered = new Promise<void>((resolve) => {
+    let prepared!: (signal: AbortSignal) => void;
+    const entered = new Promise<AbortSignal>((resolve) => {
       prepared = resolve;
     });
     let release!: () => void;
@@ -388,11 +389,11 @@ for (const cancellation of ['deadline', 'parent-abort']) {
       timeoutMs: cancellation === 'deadline' ? 30 : 30000,
       signal: controller.signal,
     }, async (signal: AbortSignal) => {
-      prepared();
+      prepared(signal);
       await barrier;
       signal.throwIfAborted();
 
-      return f.route;
+      return prepare();
     });
     // Observer прикрепляется до abort, чтобы ранняя ошибка не была unhandled.
     const rejected = assert.rejects(pending, {
@@ -408,12 +409,14 @@ for (const cancellation of ['deadline', 'parent-abort']) {
       }
 
       await rejected;
-      assert.equal(f.launches.length, 0);
-      assert.equal(f.mock.payloads.length, 0);
+      assert.equal((await entered).aborted, true);
     }
     finally {
       release();
     }
+
+    await Promise.resolve();
+    assert.equal(prepare.mock.callCount(), 0);
   });
 }
 
