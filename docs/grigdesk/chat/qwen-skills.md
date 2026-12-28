@@ -3,8 +3,8 @@
 > Архив Qwen Code. Действующая интеграция описана в [Qwen на DeepSeek Harness](qwen-integration-boundaries.md).
 
 Адаптер Qwen публикует в `commands()` пользовательские bundles
-`~/.agents/skills/<каталог>/SKILL.md`. Это тот же каталог, куда сервер доставляет
-встроенные навыки и откуда их берут GLM и DeepSeek. Меню `/` показывает имя и описание
+`~/.agents/skills/<каталог>/SKILL.md`. Тот же [пользовательский каталог](harness-skill-menu.md)
+читают GLM и DeepSeek. Веб-меню `/` показывает имя и описание
 с `kind: 'skill'`, `run: 'prompt'`; отдельного реестра имён нет.
 
 `skills/userSkillCommands.ts` содержит общий сканер metadata. Qwen включает

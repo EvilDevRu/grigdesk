@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -10,6 +10,25 @@ import { DraftStore } from '../../server/src/modules/routes/draftStore.ts';
 import { prepareDraftCatalog } from '../../server/src/modules/routes/publicationService.ts';
 import { RoutesStore } from '../../server/src/modules/routes/store.ts';
 import { makeDraft } from '../fixtures/routes-editor.mjs';
+import { ROUTE_AGENT_DOCS } from '../../shared/pipeline/routeAgentDocs.ts';
+import { copyResources } from '../../server/scripts/sea/resources.mts';
+
+test('Оба формата поставки включают документы чата маршрутов без установки навыков', async (t) => {
+  const source = path.resolve(import.meta.dirname, '../..');
+
+  for (const name of ['resources.json', 'binary-resources.json']) {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'route-docs-'));
+
+    t.after(() => rm(root, { recursive: true, force: true }));
+
+    const manifest = JSON.parse(await readFile(path.join(source, 'server/build', name), 'utf8'));
+    const entries = manifest.entries.filter((entry) => entry.source.startsWith('docs/'));
+
+    assert.ok(!manifest.entries.some((entry) => entry.source.startsWith('tools/skills')));
+    assert.deepEqual(entries.map((entry) => entry.source), ROUTE_AGENT_DOCS.map((file) => `docs/${file}`));
+    await copyResources(source, root, { ...manifest, entries });
+  }
+});
 
 test('Контекст различает файловый current и авторский снимок редактора', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-route-agent-'));

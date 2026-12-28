@@ -81,7 +81,7 @@ test('SB19: обязательные ресурсы и документы про
 test('SB19: внешний ELF, UI, свой TS, посторонний tools, секрет и наружная ссылка запрещены', async (t) => {
   for (const name of ['bin/deepseek', 'bin/b24', 'bin/grigdesk-relay', 'web/dist/index.html',
     'deepseek/runtime/node', 'server/grigdesk-server', 'server/src/leak.ts',
-    'tools/maintenance.mts', '.env', 'engine/lib/core.sh']) {
+    'tools/maintenance.mts', 'tools/skills/route/SKILL.md', '.env', 'engine/lib/core.sh']) {
     const root = await fixture(t);
 
     await put(root, name);

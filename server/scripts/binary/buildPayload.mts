@@ -84,8 +84,8 @@ export async function auditPayload(root: string, options: PayloadAuditOptions): 
     throw new Error('Запрещён ресурс docs вне пакета маршрутов');
   }
 
-  if (files.some((file) => file.path.startsWith('tools/') && !file.path.startsWith('tools/skills/'))) {
-    throw new Error('Запрещён ресурс tools вне встроенных навыков payload');
+  if (files.some((file) => file.path.startsWith('tools/'))) {
+    throw new Error('Запрещён ресурс tools в payload');
   }
 
   if (files.some((file) => file.path === 'server/grigdesk-server'

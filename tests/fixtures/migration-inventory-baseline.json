@@ -243,7 +243,6 @@
       "tests/server/b24-task-update.test.js",
       "tests/server/binary/drivers/providerPorts.mjs",
       "tests/server/browser-chat-wiring.test.js",
-      "tests/server/bundled-skills-install.test.js",
       "tests/server/chat-artifact-runs.test.js",
       "tests/server/chat-assistant-draft-settle.test.js",
       "tests/server/chat-attachments.test.js",
