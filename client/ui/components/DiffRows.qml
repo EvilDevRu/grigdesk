@@ -9,9 +9,8 @@ QtObject {
     readonly property DiffLines oldLines: DiffLines {}
     readonly property DiffLines newLines: DiffLines {}
     readonly property string family: oldLines.family
-    readonly property string path: data?.path || ""
-    readonly property var before: oldLines.setup(data?.oldContent || "", path, Skin.colors.light)
-    readonly property var after: newLines.setup(data?.newContent || "", path, Skin.colors.light)
+    readonly property var before: oldLines.setup(data?.oldContent || "", data?.path || "", Skin.colors.light)
+    readonly property var after: newLines.setup(data?.newContent || "", data?.path || "", Skin.colors.light)
     readonly property var mapping: sections(data?.blocks || [], before.count, columns)
     readonly property int count: mapping.count
     readonly property int longest: Math.max(before.longest, after.longest)

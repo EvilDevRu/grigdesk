@@ -14,13 +14,15 @@ public:
 
     QString family() const;
     Q_INVOKABLE QVariantMap setup(const QString &source, const QString &path, bool light);
-    Q_INVOKABLE QVariantMap line(int number, int opposite, DiffLines *other) const;
+    Q_INVOKABLE QVariantMap line(int number, int opposite, DiffLines *other);
 
 private:
     QStringView raw(int number) const;
-    QString styled(int number, QStringView text) const;
+    QString styled(int number, QStringView text);
+    void highlightThrough(int number);
 
     QString data;
     QList<int> offsets;
+    int highlighted = 0;
     std::unique_ptr<QTextDocument> document;
 };

@@ -62,7 +62,6 @@ Rectangle {
             Layout.fillWidth: true
             visible: status.wide
             text: status.session.writing ? status.labels[status.session.operation] || ""
-                : status.session.opening.busy ? status.labels.loading
                 : !status.session.desk.localMode ? status.labels.editorOffline
                 : status.current?.dirty ? status.labels.editorUnsaved : ""
             color: status.current?.dirty ? Skin.colors.pending : Skin.colors.muted

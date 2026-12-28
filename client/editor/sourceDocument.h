@@ -26,7 +26,7 @@ public:
 
     Q_INVOKABLE void attach(QQuickTextDocument *document, const QString &path, bool light);
     Q_INVOKABLE void accept();
-    Q_INVOKABLE void prepare();
+    Q_INVOKABLE void load(const QString &text);
     Q_INVOKABLE QString source() const;
     Q_INVOKABLE int offset(int line, int column = 1) const;
     Q_INVOKABLE int lineAt(int pos) const;

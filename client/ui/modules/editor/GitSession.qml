@@ -73,7 +73,7 @@ QtObject {
 
         turnPreview = ""
 
-        if (surface.panel !== "git" || session.opening.busy || session.diff.busy || review) {
+        if (surface.panel !== "git" || session.loadingDocument || review) {
             return
         }
 

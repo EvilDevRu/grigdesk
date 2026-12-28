@@ -78,10 +78,11 @@ FocusScope {
 
     /**
      * Системный возврат на телефоне закрывает только передний слой.
-     * Подтверждение может лежать поверх незавершённого выбора проекта.
+     * Меню проектов закрываем раньше списка рабочих копий.
      */
     function dismiss() {
-        const layers = [confirmation, picker, scope, branches, sidebar.actions, files.current?.menu]
+        const layers = [confirmation, picker, scope.projectMenu, scope, branches, sidebar.actions,
+            files.current?.menu]
         const front = layers.find(item => item?.visible)
         if (front) {
             front.close()
@@ -189,6 +190,7 @@ FocusScope {
             onDismiss: session.failure = ""
         }
         RowLayout {
+            id: workspace
             visible: session.ready
             Layout.fillHeight: true
             Layout.fillWidth: true
@@ -214,6 +216,7 @@ FocusScope {
                 onRestore: screen.desk.profile.resizePane("editor", 0, true)
             }
             ColumnLayout {
+                id: documents
                 visible: !screen.narrow || !screen.showNav
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -261,6 +264,49 @@ FocusScope {
         EditorStatus {
             Layout.fillWidth: true
             session: session
+        }
+    }
+
+    Rectangle {
+        id: progress
+        readonly property Item pane: documents.visible ? documents : sidebar
+        readonly property bool centered: documents.visible && !files.current && !git.review
+        readonly property string file: session.requestedPath.split("/").pop()
+        readonly property string label: session.diff.busy ? screen.labels.editorOpeningDiff
+            : screen.labels.editorOpeningFile
+
+        objectName: "editor-opening"
+        visible: workspace.visible && session.loadingDocument
+        width: Math.max(0, Math.min(pane.width - Skin.space.section, Skin.sizes.editorMin,
+            caption.implicitWidth + Skin.space.section * 2))
+        height: content.implicitHeight + Skin.space.lg * 2
+        x: workspace.x + pane.x + Math.round((pane.width - width) / 2)
+        y: workspace.y + (centered ? Math.round((pane.height - height) / 2)
+            : Math.max(0, pane.height - height - Skin.space.lg))
+        radius: Skin.radius.card
+        color: Skin.colors.panel
+        border.color: Skin.colors.line
+
+        ColumnLayout {
+            id: content
+            anchors.fill: parent
+            anchors.margins: Skin.space.lg
+            spacing: Skin.space.md
+            Caption {
+                id: caption
+                objectName: "editor-opening-text"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: progress.label.replace("{file}", () => progress.file)
+                elide: Text.ElideMiddle
+                horizontalAlignment: Text.AlignHCenter
+            }
+            ProgressTrack {
+                Layout.fillWidth: true
+                indeterminate: true
+                value: 0
+                description: caption.text
+            }
         }
     }
 }

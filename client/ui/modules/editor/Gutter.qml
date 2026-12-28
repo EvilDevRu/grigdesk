@@ -61,30 +61,37 @@ Item {
             y: documentY - strip.viewport.contentY
             height: strip.rowHeight
 
-            DeskButton {
-                visible: row.issue >= 0
+            // Обычно ни диагностика, ни авторство не показаны. Создаём кнопки
+            // только при наличии данных, сохраняя сами строки при прокрутке.
+            Loader {
+                active: row.issue >= 0
                 x: strip.names
                 width: Skin.sizes.iconSmall
                 height: row.height
-                symbol: "info"
-                flatStyle: true
-                ink: row.support.problems[row.issue]?.severity === 1 ? Skin.colors.warn : Skin.colors.pending
-                description: row.support.problems[row.issue]?.message || ""
-                iconSize: Skin.sizes.iconDetail
-                onClicked: row.support.select(row.issue)
+                sourceComponent: DeskButton {
+                    symbol: "info"
+                    flatStyle: true
+                    ink: row.support.problems[row.issue]?.severity === 1
+                        ? Skin.colors.warn : Skin.colors.pending
+                    description: row.support.problems[row.issue]?.message || ""
+                    iconSize: Skin.sizes.iconDetail
+                    onClicked: row.support.select(row.issue)
+                }
             }
 
-            DeskButton {
-                objectName: "editor-author-" + strip.pane.path + "-" + row.number
+            Loader {
+                active: width > 0 && !!row.author
                 width: strip.names
-                height: parent.height
-                visible: width > 0 && !!row.author
-                text: row.author?.author || row.author?.hash?.slice(0, 8) || "—"
-                description: [row.author?.hash, row.author?.subject].filter(Boolean).join("  ")
-                flatStyle: true
-                alignLeft: true
-                font.pixelSize: Skin.text.meta
-                onClicked: strip.pane.session.git.showCommit(row.author)
+                height: row.height
+                sourceComponent: DeskButton {
+                    objectName: "editor-author-" + strip.pane.path + "-" + row.number
+                    text: row.author?.author || row.author?.hash?.slice(0, 8) || "—"
+                    description: [row.author?.hash, row.author?.subject].filter(Boolean).join("  ")
+                    flatStyle: true
+                    alignLeft: true
+                    font.pixelSize: Skin.text.meta
+                    onClicked: strip.pane.session.git.showCommit(row.author)
+                }
             }
             Caption {
                 anchors.right: fold.left

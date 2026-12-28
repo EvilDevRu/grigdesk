@@ -3,7 +3,9 @@
 #include "editor/languageClient.h"
 #include "editor/sourceDocument.h"
 
+#include <QClipboard>
 #include <QPointer>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 
 class EditorTest final : public WindowTest {
@@ -104,10 +106,12 @@ class EditorTest final : public WindowTest {
         click("rail-editor");
         QTRY_VERIFY(item("editor-node-demo.py"));
         click("editor-scope");
-        QTRY_VERIFY(item("editor-root")->isEnabled());
-        choose("editor-root", Qt::Key_End);
-        QTRY_VERIFY(item("editor-root")->property("value").toString().endsWith("/editor tree"));
-        click("editor-scope-done");
+        QTRY_VERIFY(item("editor-scope-query") && item("editor-scope-query")->hasActiveFocus());
+        item("editor-scope-query")->setProperty("text", "editor tree");
+        QTRY_COMPARE(item("editor-scope-list")->property("count").toInt(), 1);
+        QTRY_VERIFY(item("editor-scope-path")->property("text").toString().endsWith("/editor tree"));
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(item("editor-branch")->property("text").toString(), "editor");
         click("editor-node-demo.py");
         QTRY_VERIFY(item("editor-input-demo.py"));
         auto *input = item("editor-input-demo.py");
@@ -204,6 +208,51 @@ class EditorTest final : public WindowTest {
 
 private slots:
     /**
+     * Удерживаем ответы демо, чтобы проверить ожидание без гонки с быстрым чтением.
+     * После выбора файла запоздавшая ошибка сравнения не должна погасить индикатор.
+     */
+    void openingProgress() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        const auto readers = window->property("readers").toMap();
+        auto *diff = readers.value("editorDiff").value<PageReader *>();
+        auto *code = readers.value("editorFile").value<PageReader *>();
+        auto *progress = item("editor-opening");
+        auto *caption = item("editor-opening-text");
+        QVERIFY(diff && code && progress && caption);
+        QVERIFY(!progress->isVisible());
+
+        click("editor-close-" + file);
+        click("editor-panel-git");
+        click("editor-git-view");
+        QSignalBlocker holdDiff(diff);
+        click("editor-change-work-" + file);
+        QTRY_VERIFY(progress->isVisible());
+        QCOMPARE(caption->property("text").toString(), "Загружаем изменения в Discount.php…");
+        snapshot("editor-opening-diff");
+
+        click("editor-panel-files");
+        QSignalBlocker holdFile(code);
+        click("editor-node-" + file);
+        holdDiff.unblock();
+        diff->received({{"error", "invalid"}});
+        QVERIFY(progress->isVisible());
+        QCOMPARE(caption->property("text").toString(), "Открываем Discount.php…");
+        window->resize(390, 844);
+        QTRY_VERIFY(itemBounds("editor-tree").width() > 0);
+        QTRY_VERIFY(window->contentItem()->boundingRect().contains(itemBounds("editor-opening")));
+        snapshot("editor-opening-file");
+
+        holdFile.unblock();
+        code->received({{"error", "invalid"}});
+        QVERIFY(!progress->isVisible());
+        click("editor-node-" + file);
+        QTRY_VERIFY(item(source) && item(source)->isVisible());
+        QVERIFY(!progress->isVisible());
+    }
+
+    /**
      * Обычный прогон использует демо. Вторая строка данных появляется
      * только у процесса, которому фикстура передала порт и ключ.
      */
@@ -280,6 +329,39 @@ private slots:
         QTRY_VERIFY(!item(input)->isVisible());
         QTest::keyClick(window, Qt::Key_1, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(item(input)->isVisible());
+    }
+
+    /**
+     * Вставка вместе с интервалом должна дать одно изменение всего документа.
+     * Проверяем последнюю пустую строку, сохранность пробелов и чистую историю.
+     */
+    void loadDocument() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        auto *input = item(source);
+        auto *pane = item("editor-pane-" + file);
+        QVERIFY(input && pane);
+        auto *quick = input->property("textDocument").value<QQuickTextDocument *>();
+        QVERIFY(quick && quick->textDocument());
+        auto *doc = quick->textDocument();
+        QSignalSpy changes(doc, &QTextDocument::contentsChange);
+        const auto text = QString("  if (ready) {\n    run(); // a\u00a0b\n}\n").repeated(100);
+        const QVariantMap data{
+            {"content", QChar(QChar::ByteOrderMark) + QString(text).replace("\n", "\r\n")},
+            {"version", "demo"}
+        };
+
+        QVERIFY(QMetaObject::invokeMethod(pane, "load", Q_ARG(QVariant, data)));
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(doc->blockCount(), 301);
+        QCOMPARE(doc->lastBlock().blockFormat().lineHeight(), 136);
+        QVERIFY(!doc->isUndoAvailable());
+        QVERIFY(!pane->property("dirty").toBool());
+        QVERIFY(pane->property("writable").toBool());
+        QVariant saved;
+        QVERIFY(QMetaObject::invokeMethod(pane, "value", Q_RETURN_ARG(QVariant, saved)));
+        QCOMPARE(saved, data.value("content"));
     }
 
     /**
@@ -747,21 +829,26 @@ private slots:
         item(source)->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_A);
         QTRY_VERIFY(item("editor-page")->property("dirty").toBool());
+        const auto draft = item(source)->property("text");
+        const auto original = item("editor-scope")->property("text");
         click("editor-scope");
-        QTRY_VERIFY(item("editor-repo"));
-        QCOMPARE(item("editor-scope-done")->property("text").toString(), QStringLiteral("Готово"));
-        snapshot("editor-scope-done");
-        QCOMPARE(item("editor-repo")->property("value").toString(), "mobile");
-        choose("editor-repo", Qt::Key_End);
+        click("editor-scope-row-mobile-/demo/atlas/mobile");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(item(source)->property("text"), draft);
+
+        click("editor-scope");
+        click("editor-scope-row-api-/demo/atlas/api");
         QTRY_VERIFY(item("editor-cancel") && item("editor-cancel")->isVisible());
         click("editor-cancel");
-        QCOMPARE(item("editor-repo")->property("value").toString(), "mobile");
-        QCOMPARE(item("editor-repo")->property("displayText").toString(), "mobile");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(item("editor-scope")->property("text"), original);
+        QCOMPARE(item(source)->property("text"), draft);
         QVERIFY(item("editor-page")->property("dirty").toBool());
-        choose("editor-repo", Qt::Key_End);
+
+        click("editor-scope");
+        click("editor-scope-row-api-/demo/atlas/api");
         click("editor-confirm");
-        QTRY_COMPARE(item("editor-repo")->property("value").toString(), "api");
-        click("editor-scope-done");
+        QTRY_VERIFY(item("editor-scope")->property("text").toString().endsWith("api"));
         QTRY_VERIFY(!item(source));
         QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
         click("editor-create");
@@ -776,6 +863,231 @@ private slots:
         QTRY_VERIFY(window->property("chatId") != previous);
         QTRY_COMPARE(window->property("selected").toMap().value("workdir").toMap()
             .value("repoKey").toString(), "api");
+    }
+
+    /**
+     * Стрелки управляют только предпросмотром. Проверяем, что путь и буфер
+     * обмена следуют за выделением, а поиск видит даже свёрнутую копию.
+     */
+    void scopeWorktrees() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        start(engine);
+        // Демо хранит ветки и после удаления папки. Отделяем их от worktreeControls.
+        click("editor-scope");
+        click("editor-scope-row-api-/demo/atlas/api");
+        QTRY_VERIFY(item("editor-scope")->property("text").toString().endsWith("api"));
+        QTRY_VERIFY(item("trees-create") && item("trees-create")->isEnabled());
+
+        const auto chat = window->property("chatId");
+        const auto original = item("editor-branch")->property("text");
+        const QString path = "/demo/atlas/api-feat-editor-tabs";
+        addTree("feat/editor-tabs", true);
+        QTRY_VERIFY(item("trees-row-1"));
+
+        click("editor-project-icon");
+        QTRY_VERIFY(item("editor-scope-query") && item("editor-scope-query")->hasActiveFocus());
+        const auto searchTop = itemBounds("editor-scope-query").top();
+        const auto preview = [this] {
+            return item("editor-scope-path")->property("text").toString();
+        };
+        const auto count = [this] {
+            return item("editor-scope-list")->property("count").toInt();
+        };
+        QTRY_COMPARE(preview(), "/demo/atlas/api");
+        QTRY_COMPARE(count(), 3);
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_COMPARE(preview(), path);
+        QCOMPARE(item("editor-branch")->property("text"), original);
+        snapshot("editor-scope", "editor-scope-picker");
+        click("editor-scope-copy");
+        QCOMPARE(QGuiApplication::clipboard()->text(), path);
+        click("editor-trees-refresh");
+        QTRY_VERIFY(item("editor-trees-refresh")->isEnabled());
+        QTRY_COMPARE(preview(), path);
+        click("editor-scope-toggle-api");
+        QTRY_COMPARE(count(), 2);
+        auto *query = item("editor-scope-query");
+        query->setProperty("text", "NO-MATCH");
+        QTRY_COMPARE(count(), 0);
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(item("editor-scope-query")->isVisible());
+        click("editor-scope-recover");
+        QTRY_COMPARE(count(), 2);
+        query->setProperty("text", "API feat/EDIT");
+        QTRY_COMPARE(count(), 1);
+        QTRY_COMPARE(preview(), path);
+        QCOMPARE(itemBounds("editor-scope-query").top(), searchTop);
+        snapshot("editor-scope-filter", "editor-scope-picker");
+        click("editor-trees-refresh");
+        QTRY_VERIFY(item("editor-trees-refresh")->isEnabled());
+        QTRY_COMPARE(preview(), path);
+        QTRY_VERIFY(query->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_COMPARE(item("editor-branch")->property("text").toString(), "feat/editor-tabs");
+        QCOMPARE(window->property("chatId"), chat);
+
+        click("editor-scope");
+        QTRY_COMPARE(preview(), path);
+        QTest::keyClick(window, Qt::Key_Up);
+        QTRY_COMPARE(preview(), "/demo/atlas/api");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(item("editor-branch")->property("text").toString(), "feat/editor-tabs");
+
+        click("editor-scope");
+        click("editor-scope-row-api-/demo/atlas/api");
+        QTRY_COMPARE(item("editor-branch")->property("text"), original);
+        removeTree("1");
+    }
+
+    /**
+     * Имитируем большой каталог без создания папок на диске. Зарегистрированная
+     * папка стоит второй у Git, но открывает группу. Проверяем прокрутку как
+     * по стрелкам, так и при открытии списка с текущей копией в конце.
+     */
+    void scopeLongList() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QStringLiteral(R"({"tint":1,"motion":0})"));
+        prefs.sync();
+        QQmlApplicationEngine engine;
+        start(engine);
+        auto *session = item("editor-page")->property("session").value<QObject *>();
+        QVERIFY(session);
+
+        const auto tree = [](const QString &name, const QString &branch, bool registered = true) {
+            return QVariantMap{
+                {"name", name},
+                {"path", "/demo/atlas/" + name},
+                {"branch", branch},
+                {"registered", registered},
+                {"main", name != "api"}
+            };
+        };
+        const QStringList keys{
+            "mobile", "api", "atlas-web", "billing", "notifications", "analytics",
+            "infrastructure", "catalog", "import", "tools", "documentation"
+        };
+        QVariantList repos;
+        for (const auto &key : keys) {
+            QVariantList trees{tree(key, key == "mobile" ? "feature/discount" : "main")};
+            if (key == "api") {
+                trees.prepend(tree("editor-tabs", "feat/editor-tabs", false));
+            }
+            repos.append(QVariantMap{
+                {"key", key},
+                {"trees", trees}
+            });
+        }
+        QVERIFY(session->setProperty("repos", repos));
+        window->resize(800, 616);
+        click("editor-scope");
+        auto *list = item("editor-scope-list");
+        QVERIFY(list);
+        QTRY_COMPARE(list->property("count").toInt(), 12);
+        QTest::keyClick(window, Qt::Key_Down);
+        auto *path = item("editor-scope-path");
+        QVERIFY(path);
+        QTRY_COMPARE(path->property("text").toString(), "/demo/atlas/api");
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_COMPARE(path->property("text").toString(), "/demo/atlas/editor-tabs");
+        QTRY_VERIFY(item("editor-scope-branch") && item("editor-scope-branch-title"));
+        QTRY_COMPARE(itemBounds("editor-scope-branch").left(),
+            itemBounds("editor-scope-branch-title").left());
+        snapshot("editor-scope-many", "editor-scope-picker");
+
+        const auto billing = "editor-scope-row-billing-/demo/atlas/billing";
+        QTRY_VERIFY(item(billing));
+        QTest::mouseMove(window, itemBounds(billing).center().toPoint());
+        QTRY_COMPARE(path->property("text").toString(), "/demo/atlas/billing");
+        QTest::mouseMove(window, itemBounds("editor-scope-row-api-/demo/atlas/api").center().toPoint());
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::qWait(180);
+        QCOMPARE(path->property("text").toString(), "/demo/atlas/notifications");
+        QTest::mouseMove(window, itemBounds("editor-scope-query").center().toPoint());
+
+        for (int i = 0; i < keys.size(); ++i) {
+            QTest::keyClick(window, Qt::Key_Down);
+        }
+        const auto last = "editor-scope-row-documentation-/demo/atlas/documentation";
+        QTRY_VERIFY(item(last) && itemBounds("editor-scope-list").contains(itemBounds(last)));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        repos.move(0, repos.size() - 1);
+        QVERIFY(session->setProperty("repos", repos));
+        click("editor-scope");
+        const auto current = "editor-scope-row-mobile-/demo/atlas/mobile";
+        QTRY_VERIFY(item(current) && itemBounds("editor-scope-list").contains(itemBounds(current)));
+        QTRY_COMPARE(path->property("text").toString(), "/demo/atlas/mobile");
+        auto *query = item("editor-scope-query");
+        query->setProperty("text", "api");
+        QTRY_COMPARE(list->property("count").toInt(), 2);
+        QTRY_COMPARE(path->property("text").toString(), "/demo/atlas/api");
+        query->setProperty("text", "");
+        QTRY_VERIFY(item(current) && itemBounds("editor-scope-list").contains(itemBounds(current)));
+        const auto rowHeight = itemBounds(current).height();
+        window->resize(390, 844);
+        QTRY_VERIFY(itemBounds(current).height() > rowHeight);
+        snapshot("editor-scope-phone");
+        QTRY_VERIFY(item(current) && itemBounds("editor-scope-list").contains(itemBounds(current)));
+        QTest::keyClick(window, Qt::Key_Escape);
+    }
+
+    /**
+     * Просмотр другого проекта и отмена оставляют вкладки открытыми.
+     * В узком окне проверяем обе ступени выбора с настоящими нажатиями.
+     */
+    void scopeProject() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QStringLiteral(R"({"theme":1,"scale":125,"density":2})"));
+        prefs.sync();
+        QQmlApplicationEngine engine;
+        start(engine, "en");
+        const auto original = item("editor-scope")->property("text");
+        auto *first = item(source);
+        click("editor-scope");
+        const auto center = itemBounds("editor-scope-picker").center();
+        QVERIFY(qAbs(center.x() - window->width() / 2) <= 1);
+        QVERIFY(qAbs(center.y() - window->height() / 2) <= 1);
+        click("editor-scope-project");
+        QTRY_VERIFY(item("editor-scope-project-query")
+            && item("editor-scope-project-query")->hasActiveFocus());
+        snapshot("editor-scope-projects");
+        item("editor-scope-project-query")->setProperty("text", "NO-MATCH");
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(item("editor-scope-project-query")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(item("editor-scope-query") && item("editor-scope-query")->hasActiveFocus());
+        click("editor-scope-project");
+        item("editor-scope-project-query")->setProperty("text", "HARB");
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_VERIFY(item("editor-scope-row-web-/demo/harbor/web"));
+        QCOMPARE(item("editor-scope")->property("text"), original);
+        QCOMPARE(item(source), first);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(item("editor-scope")->property("text"), original);
+        QCOMPARE(item(source), first);
+
+        window->resize(390, 844);
+        click("editor-scope");
+        QTRY_VERIFY(item("editor-scope-row-mobile-/demo/atlas/mobile"));
+        snapshot("editor-scope-compact");
+        window->resize(320, 340);
+        QTRY_VERIFY(itemBounds("editor-scope-path").bottom() <= window->height());
+        QTRY_VERIFY(itemBounds("editor-scope-list").height() >=
+            itemBounds("editor-scope-row-mobile-/demo/atlas/mobile").height());
+        click("editor-scope-project");
+        click("editor-scope-project-north");
+        QTRY_VERIFY(item("editor-scope-row-catalog-/demo/north/catalog"));
+        snapshot("editor-scope-small");
+        click("editor-scope-row-catalog-/demo/north/catalog");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_COMPARE(item("editor-scope")->property("text").toString(), "catalog");
+        QTRY_VERIFY(!item(source));
     }
 
     /**
@@ -1082,6 +1394,30 @@ private slots:
         QCOMPARE(after.line(1, 1, &before).value("length").toInt(), 0);
     }
 
+    /**
+     * Начало комментария и его конец находятся в разных порциях подсветки.
+     * Возврат вверх, повтор последней строки без LF и смена файла не теряют контекст.
+     */
+    void diffHighlight() {
+        DiffLines lines;
+        const auto text = QString("/*\r\n") + QString("return 1;\r\n").repeated(150) + "*/\r\nreturn 1;";
+        lines.setup(text, "item.ts", false);
+
+        const auto styled = [&lines](int row) {
+            return lines.line(row, 0, nullptr).value("text").toString();
+        };
+        const auto comment = styled(2);
+        QVERIFY(comment.contains("<font color="));
+        QCOMPARE(styled(140), comment);
+        const auto code = styled(153);
+        QVERIFY(code.contains("<font color="));
+        QVERIFY(code != comment);
+        QCOMPARE(styled(153), code);
+        QCOMPARE(styled(2), comment);
+        lines.setup("return 1;", "item.ts", false);
+        QCOMPARE(styled(1), code);
+    }
+
     void shiftTyping_data() {
         QTest::addColumn<QString>("field");
         QTest::newRow("document") << source;
@@ -1185,7 +1521,8 @@ private slots:
         click("editor-tab-" + file);
         click("editor-menu-" + file);
         click("editor-action-editorBlame");
-        QTRY_VERIFY(item("editor-author-" + file + "-18")->isVisible());
+        const auto author = "editor-author-" + file + "-18";
+        QTRY_VERIFY(item(author) && item(author)->isVisible());
         snapshot("editor-blame-en");
     }
 
@@ -1201,9 +1538,8 @@ private slots:
         message->setProperty("text", "Первый черновик");
         const auto previous = window->property("chatId");
         click("editor-scope");
-        choose("editor-repo", Qt::Key_End);
-        QTRY_COMPARE(item("editor-repo")->property("value").toString(), "api");
-        click("editor-scope-done");
+        click("editor-scope-row-api-/demo/atlas/api");
+        QTRY_VERIFY(item("editor-scope")->property("text").toString().endsWith("api"));
         click("editor-node-README.md");
         QTRY_VERIFY(item("editor-input-README.md"));
         click("editor-menu-README.md");

@@ -555,8 +555,9 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "filmFrame", "filmFile",
                              "settingsRead", "settingsWrite", "settingsAction", "providerInstall",
                              "devicePairing", "relay",
-                             "editorRepos", "editorList", "editorFile", "editorSave", "editorGit",
-                             "editorDiff", "editorTrees", "worktreeRefs", "worktreeAdd", "chatTrees", "chatReturnTree",
+                             "editorRepos", "editorScope", "editorList", "editorFile", "editorSave",
+                             "editorGit", "editorDiff", "editorTrees",
+                             "worktreeRefs", "worktreeAdd", "chatTrees", "chatReturnTree",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
                              "editorAction", "editorAnnotate", "editorPalette",
                              "editorMarks", "editorTurn"}) {

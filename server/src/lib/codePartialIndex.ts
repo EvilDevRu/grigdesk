@@ -5,7 +5,7 @@ import path from 'node:path';
 import { sha256 } from '../../../shared/node/hash.ts';
 import { readTextOrNull, withWorkDirectory } from '../../../shared/node/files.ts';
 import type { CodePartialOptions } from '../../../shared/plugins/code/codeContracts.ts';
-import { CodeGitError, worktreeChanges } from './git.ts';
+import { CodeGitError, findDiffEntry } from './git.ts';
 import { rawComparison, reviewGit } from './codeGitReview.ts';
 
 interface PartialHunk {
@@ -130,9 +130,7 @@ export async function readPartialDiff(root: string, group: string, file: string)
     throw new CodeGitError('bad_group', 'Частичный индекс доступен только текущим изменениям.', 400);
   }
 
-  const changes = await worktreeChanges(root, { withContent: false });
-  const entries = group === 'work' ? changes.files : changes.staged;
-  const entry = entries.find((item) => item.path === file);
+  const entry = await findDiffEntry(root, group, file);
 
   if (!entry || entry.status === 'U' || entry.binary) {
     throw new CodeGitError('partial_unavailable', 'Частичный индекс для этого файла недоступен.', 409);

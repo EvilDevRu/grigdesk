@@ -3204,7 +3204,7 @@ private slots:
         click("sandbox-editor-1");
         QTRY_VERIFY(item("editor-page") && item("editor-page")->isVisible());
         click("editor-scope");
-        QTRY_COMPARE(item("editor-root")->property("value").toString(), "/demo/atlas/api");
+        QTRY_COMPARE(item("editor-scope-path")->property("text").toString(), "/demo/atlas/api");
     }
 
     /**
@@ -3238,7 +3238,7 @@ private slots:
         click("editor-confirm");
         QTRY_VERIFY(!item("editor-page")->property("dirty").toBool());
         click("editor-scope");
-        QTRY_COMPARE(item("editor-root")->property("value").toString(), "/demo/atlas/api");
+        QTRY_COMPARE(item("editor-scope-path")->property("text").toString(), "/demo/atlas/api");
     }
 
     /**

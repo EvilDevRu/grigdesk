@@ -59,6 +59,7 @@ Rectangle {
                     font.pixelSize: Skin.text.caption
                     iconSize: Skin.sizes.iconDetail
                     flatStyle: true
+                    hoverColor: "transparent"
                     tabStyle: true
                     selected: sidebar.panel === modelData[0]
                     onClicked: {

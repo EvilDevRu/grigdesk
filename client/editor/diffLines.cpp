@@ -3,6 +3,7 @@
 
 #include <QFontDatabase>
 #include <QTextBlock>
+#include <QTextCursor>
 #include <QTextLayout>
 
 namespace {
@@ -33,6 +34,7 @@ QString DiffLines::family() const {
 QVariantMap DiffLines::setup(const QString &source, const QString &path, bool light) {
     data = source;
     document.reset();
+    highlighted = 0;
     offsets.clear();
     int widest = 0;
     int start = 0;
@@ -49,7 +51,10 @@ QVariantMap DiffLines::setup(const QString &source, const QString &path, bool li
     if (!data.isEmpty() && data.size() <= 240000 && offsets.size() <= 6000 && widest <= 4000) {
         auto doc = std::make_unique<QTextDocument>();
         doc->setUndoRedoEnabled(false);
-        doc->setPlainText(data);
+        // Qt посылает contentsChange подсветке при наличии объекта раскладки.
+        // Сам расчёт размеров не нужен, строки рисуют делегаты Qt Quick.
+        doc->documentLayout();
+        doc->setLayoutEnabled(false);
         QString language;
 
         if (auto *syntax = highlightSource(doc.get(), path, light, language)) {
@@ -84,13 +89,34 @@ QStringView DiffLines::raw(int number) const {
 }
 
 /**
+ * Наращиваем префикс до нужной строки с запасом на прокрутку. Начинаем
+ * с первой строки даже при переходе в середину многострочного комментария.
+ */
+void DiffLines::highlightThrough(int number) {
+    if (number <= highlighted) {
+        return;
+    }
+
+    constexpr int batch = 64;
+    const int stop = qMin(number + batch - 1, offsets.size());
+    const int start = offsets[highlighted];
+    const int end = stop < offsets.size() ? offsets[stop] : data.size();
+
+    QTextCursor cursor(document.get());
+    cursor.movePosition(QTextCursor::End);
+    cursor.insertText(data.mid(start, end - start));
+    highlighted = stop;
+}
+
+/**
  * Делегат запрашивает разметку только видимых строк. Отдельные документы
  * до и после сохраняют правильный контекст многострочных строк и комментариев.
  */
-QString DiffLines::styled(int number, QStringView text) const {
+QString DiffLines::styled(int number, QStringView text) {
     if (!document || text.isEmpty()) {
         return escape(text);
     }
+    highlightThrough(number);
     const auto block = document->findBlockByNumber(number - 1);
     if (!block.isValid() || block.text() != text) {
         return escape(text);
@@ -121,7 +147,7 @@ QString DiffLines::styled(int number, QStringView text) const {
  * Общие начало и конец парных строк не требуют выделения. При вставке
  * одного символа на противоположной стороне остаётся узкая метка позиции.
  */
-QVariantMap DiffLines::line(int number, int opposite, DiffLines *other) const {
+QVariantMap DiffLines::line(int number, int opposite, DiffLines *other) {
     const auto value = raw(number);
     const bool noEnd = number == offsets.size() && !data.isEmpty() && !data.endsWith('\n');
     QVariantMap result{{"text", styled(number, value)}, {"noEnd", noEnd}};

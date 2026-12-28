@@ -75,6 +75,9 @@ QtObject {
     readonly property int editorBar: touch ? 50 : 44 + step * 3
     readonly property int navigatorWidth: 276
     readonly property int editorMin: 440
+    readonly property int editorScopeWidth: 684
+    readonly property int editorScopeRow: touch ? 48 : 40 + step * 4
+    readonly property int editorScopeAction: 110
     readonly property int editorWithChat: 500
     readonly property int terminalMin: 224 + step * 12
     readonly property int agentWidth: 374

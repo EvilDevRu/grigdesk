@@ -1060,7 +1060,7 @@ export async function branchDiff(
  * Подтверждает выбранный путь по свежему статусу группы и собирает только его запись.
  * Name-status видит группу целиком, чтобы Git сохранил обе стороны переименования.
  */
-async function findDiffEntry(
+export async function findDiffEntry(
   cwd: string,
   group: FileDiffOptions['group'],
   relPath: string,
@@ -1080,7 +1080,8 @@ async function findDiffEntry(
   const statusArgs = group === 'staged' ? '--untracked-files=no' : '--untracked-files=all';
   const [nameStatus, porcelain] = await Promise.all([
     readMetadata(['diff', '--name-status', ...args]),
-    to ? '' : git(cwd, ['status', '--porcelain', statusArgs]).catch(() => ''),
+    to ? '' : git(cwd, ['--literal-pathspecs', 'status', '--porcelain', statusArgs, '--', relPath])
+      .catch(() => ''),
   ]);
   const metadata = diffMetadata(group, nameStatus, '', porcelain);
 
@@ -1115,63 +1116,27 @@ export async function fileDiffSides(
   cwd: string,
   { group, path: relPath, base = '', to = '', work = false }: FileDiffOptions,
 ): Promise<CodeFileDiffResponse> {
-  let entry: CodeGitEntry | undefined;
-  let oldContent = '';
-  let newContent = '';
-
-  if (group === 'commits') {
-    const checkedBase = await verifyDiffBase(cwd, base);
-    // В режиме «с текущими изменениями» правая сторона — файл на диске, коммит не нужен.
-    const checkedTo = work ? '' : await resolveCommit(cwd, to);
-
-    entry = await findDiffEntry(cwd, group, relPath, checkedBase, checkedTo);
-
-    if (entry) {
-      const oldPath = entry.status === 'R' ? (entry.oldPath || entry.path) : entry.path;
-
-      [oldContent, newContent] = await Promise.all([
-        entry.status === 'A' ? '' : showAt(cwd, checkedBase, oldPath),
-        entry.status === 'D'
-          ? ''
-          : (work ? readWork(cwd, entry.path) : showAt(cwd, checkedTo, entry.path)),
-      ]);
-    }
-  } else {
-    entry = await findDiffEntry(cwd, group, relPath);
-
-    if (entry) {
-      const oldPath = entry.status === 'R' ? (entry.oldPath || entry.path) : entry.path;
-
-      if (group === 'staged') {
-        [oldContent, newContent] = await Promise.all([
-          entry.status === 'A' ? '' : showHead(cwd, oldPath),
-          entry.status === 'D' ? '' : showIndex(cwd, entry.path),
-        ]);
-      } else {
-        [oldContent, newContent] = await Promise.all([
-          entry.status === 'A'
-            ? ''
-            : entry.status === 'U' ? showIndexStage(cwd, 2, oldPath) : showIndex(cwd, oldPath),
-          entry.status === 'D' ? '' : readWork(cwd, entry.path),
-        ]);
-      }
-    }
-  }
+  const range = group === 'commits';
+  const checkedBase = range ? await verifyDiffBase(cwd, base) : '';
+  const checkedTo = range && !work ? await resolveCommit(cwd, to) : '';
+  const entry = await findDiffEntry(cwd, group, relPath, checkedBase, checkedTo);
 
   if (!entry) {
     throw new CodeGitError('no_file', 'Изменение файла не найдено. Обнови список.', 404);
   }
 
+  // Показываем те же байты, по которым сверяется частичный индекс.
+  // Между двумя независимыми чтениями файл мог измениться.
   const raw = await rawComparison(cwd, {
     group,
     path: relPath,
-    base,
-    to,
-    work,
+    base: checkedBase,
+    to: checkedTo,
+    work: range && work,
   }, entry);
 
   return {
-    ...fileDiffResponse(entry, oldContent, newContent),
+    ...fileDiffResponse(entry, raw.old.bytes.toString(), raw.next.bytes.toString()),
     fingerprint: raw.fingerprint,
   };
 }

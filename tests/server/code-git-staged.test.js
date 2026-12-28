@@ -21,6 +21,7 @@ import { promisify } from 'node:util';
 import codeModule from '../../server/src/modules/code/index.ts';
 import { mergeConflict, reviewFixture, success, git as reviewGit } from './code-review-fixture.js';
 import { fileDiffSides, taskDiff, unquotePath, worktreeChanges } from '../../server/src/lib/git.ts';
+import { readPartialDiff } from '../../server/src/lib/codePartialIndex.ts';
 
 const exec = promisify(execFile);
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -303,6 +304,25 @@ test('CODE-LAZY-03: стороны одного файла читаются от
     fileDiffSides(root, { group: 'work', path: 'missing.js' }),
     (error) => error?.code === 'no_file' && error?.status === 404,
   );
+});
+
+test('CODE-LAZY: текст и отпечаток читают рабочий файл один раз, соседние файлы не нужны', async (t) => {
+  const { root } = await repo(t);
+  const file = 'src/partial.js';
+  const target = path.join(root, file);
+  const other = path.join(root, 'untracked.js');
+  const reads = t.mock.method(fs, 'readFile');
+  const opens = t.mock.method(fs, 'open');
+
+  const diff = await fileDiffSides(root, { group: 'work', path: file });
+
+  assert.equal(reads.mock.calls.filter(({ arguments: args }) => args[0] === target).length, 1);
+  assert.equal(diff.newContent, 'base\nstaged\nwork\n');
+
+  const partial = await readPartialDiff(root, 'work', file);
+
+  assert.equal(partial.fingerprint, diff.fingerprint);
+  assert.ok(!opens.mock.calls.some(({ arguments: args }) => args[0] === other));
 });
 
 test('CODE-LAZY-04: список читает префиксы больших файлов, отдельный diff их пропускает', async (t) => {

@@ -59,9 +59,8 @@ QtObject {
      */
     function show(args, line = 0) {
         close()
-        session.failure = ""
         if (args.group !== "commits" && git.mark(args.path) === "U") {
-            session.request(session.diff, "conflict", {path: args.path}, result => {
+            session.readDocument("conflict", {path: args.path}, result => {
                 conflict = result
                 origin = "editorOurs"
                 target = "editorTheirs"
@@ -69,7 +68,7 @@ QtObject {
             })
             return
         }
-        session.request(session.diff, "file-diff", args, result => {
+        session.readDocument("file-diff", args, result => {
             present(result, args.group, line)
             if (args.group !== "commits" && result.fingerprint) {
                 session.request(session.partial, "partial-diff", args, snapshot => {
@@ -89,7 +88,7 @@ QtObject {
         if (group !== "conflict") {
             close()
         }
-        session.request(session.diff, "compare", {path, baseline, content}, result => present(result, group))
+        session.readDocument("compare", {path, baseline, content}, result => present(result, group))
     }
 
     /**

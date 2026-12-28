@@ -89,8 +89,7 @@ Item {
             activate(tab, line, column)
             return
         }
-        session.failure = ""
-        session.request(session.opening, "file", {path}, data => {
+        session.readDocument("file", {path}, data => {
             const item = source.createObject(stack, {path})
             if (!item) {
                 session.fail("invalid")
@@ -303,7 +302,7 @@ Item {
         onRestore: stack.ratio = 50
     }
     ColumnLayout {
-        visible: !stack.current && stack.session.ready
+        visible: !stack.current && stack.session.ready && !stack.session.loadingDocument
         anchors.centerIn: parent
         width: Math.min(stack.width - Skin.space.section, Skin.sizes.editorMin)
         spacing: Skin.space.md
@@ -316,7 +315,7 @@ Item {
         Caption {
             Layout.fillWidth: true
             Layout.bottomMargin: Skin.space.md
-            text: stack.session.opening.busy ? stack.labels.loading : stack.labels.editorEmpty
+            text: stack.labels.editorEmpty
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
             color: Skin.colors.muted

@@ -12,8 +12,18 @@ the top of the window. The editor uses the selected chat’s working directory o
 open when available. The Code plugin must be enabled on the server to work with real files.
 Files open read-only if the server does not yet support saving from the editor.
 
-Click the project icon or name to see the full path and refresh the list of working trees.
-Select Done to close the picker. Click the branch name to list other working trees.
+Click the project icon or name. On narrow screens, tap the repository name.
+In **Open a working tree**, choose a project and search by repository, branch or path.
+Your tabs stay open while you browse projects.
+Click the count beside a repository to collapse or expand its other working trees.
+Search includes collapsed trees. A check mark identifies the open tree. Use Refresh to reload the list.
+
+Press ↑ or ↓ to highlight a row. Check or copy its full path at the bottom of the window.
+Press Enter or click the row to open the working tree. If you have unsaved changes, the editor
+asks you to confirm the switch. Press Esc to close the picker without switching folders.
+If the project menu is open, pressing Esc closes that menu first.
+
+Click the branch name to list other working trees.
 In the main checkout, you can also view
 the latest commits of other branches if the server supports it. Viewing a commit leaves
 your checkout unchanged. To switch branches and start a test environment from a branch,
@@ -25,6 +35,9 @@ empty file at a relative path in an existing folder. Each tab keeps its own text
 history while the window is open. Open two files and use the split button to the right of
 the tabs to view them side by side. Drag the divider to adjust their widths. Click the
 path above the code to reveal the file in the tree.
+
+While a file or Git comparison is loading, the editor shows the file name and a progress bar.
+If you select another file, the editor cancels the previous request and opens the new file.
 
 ## Worktrees
 
@@ -112,6 +125,8 @@ to jump to a line and read its message. Click the server name to stop it. Switch
 working trees requires fresh approval.
 
 ## Git and chat
+
+An underline in the accent color marks the active Files, Search, or Git tab in the sidebar.
 
 Open **Git → Changes**. The number beside each group name counts files. The totals on
 the right show lines added (`+`) and deleted (`−`) across the group. **Working tree** shows

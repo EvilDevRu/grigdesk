@@ -62,20 +62,27 @@ void SourceDocument::accept() {
 }
 
 /**
- * Настраиваем интервал один раз при загрузке чистого документа. Новые
- * абзацы наследуют формат, а стек отмены начинается с первой правки человека.
+ * Новые абзацы наследуют интервал первого. Вставка одним блоком избавляет
+ * Qt от повторной раскладки всего текста, история Undo начинается с первой правки.
  */
-void SourceDocument::prepare() {
+void SourceDocument::load(const QString &text) {
     if (!doc) {
         return;
     }
+
     QScopedValueRollback<bool> guard(formatting, true);
     doc->setUndoRedoEnabled(false);
     QTextCursor cursor(doc);
+    cursor.beginEditBlock();
     cursor.select(QTextCursor::Document);
+    cursor.removeSelectedText();
+
     QTextBlockFormat format;
     format.setLineHeight(136, QTextBlockFormat::ProportionalHeight);
-    cursor.mergeBlockFormat(format);
+    cursor.setBlockFormat(format);
+    cursor.insertText(text);
+    cursor.endEditBlock();
+
     doc->setUndoRedoEnabled(true);
     accept();
 }

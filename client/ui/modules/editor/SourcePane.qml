@@ -64,9 +64,8 @@ FocusScope {
         readOnlyFile = !!data.readOnly
         loaded = false
         tools.unfold()
-        input.text = text
+        tools.load(text)
         special = /[\r\u2028\u2029]/.test(text) || value() !== original
-        tools.prepare()
         savedText = null
         annotations = []
         cursors = []

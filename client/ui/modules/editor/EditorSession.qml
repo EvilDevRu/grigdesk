@@ -18,6 +18,8 @@ QtObject {
     property var treeDetails: []
     property string failure: ""
     property string operation: ""
+    property string requestedPath: ""
+    readonly property bool loadingDocument: opening.busy || diff.busy
     property bool initialized: false
     readonly property bool writing: saving.busy || action.busy
     readonly property bool ready: !!repo && !!root && (!!tree || files.tabs.length > 0)
@@ -60,6 +62,24 @@ QtObject {
     function request(channel, kind, args, done, failed = fail) {
         const query = Object.assign({module: "editor", kind, project, repo, root}, args)
         channel.start(query, done, failed)
+    }
+
+    /**
+     * Файл и сравнение занимают одну область. Отменяем устаревшее чтение
+     * и внутри канала, иначе новый выбор ждёт завершения предыдущего запроса.
+     */
+    function readDocument(kind, args, done) {
+        const file = kind === "file"
+        if (opening.busy) {
+            opening.reset()
+        }
+        if (diff.busy) {
+            diff.reset()
+        }
+
+        failure = ""
+        requestedPath = args.path
+        request(file ? opening : diff, kind, args, done)
     }
 
     /**
@@ -151,14 +171,26 @@ QtObject {
         if (writing || registry.busy || !project) {
             return
         }
+
         failure = ""
-        request(registry, "repos", {}, data => {
-            repos = data
-            if (!tree) {
-                support.stop()
-                fail("editorNoRepo")
-            }
-        })
+        request(registry, "repos", {}, updateTrees)
+    }
+
+    /**
+     * Один и тот же снимок питает список выбора и полку редактора.
+     * Если папка исчезла, документы сохраняют привязку к прежнему пути.
+     */
+    function updateTrees(data) {
+        repos = data
+
+        if (!tree) {
+            support.stop()
+            fail("editorNoRepo")
+        }
+    }
+
+    function defaultTree(items) {
+        return items.find(t => t.registered) || items.find(t => t.main) || items[0]
     }
 
     /**
@@ -169,10 +201,12 @@ QtObject {
         if (writing) {
             return
         }
+
         clear()
         repo = id
-        const first = trees.find(t => t.registered) || trees.find(t => t.main) || trees[0]
-        const target = path ? trees.find(t => t.path === path) : first
+
+        const target = path ? trees.find(t => t.path === path) : defaultTree(trees)
+
         if (target) {
             root = target.path
             refresh()
