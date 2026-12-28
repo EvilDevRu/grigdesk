@@ -11,6 +11,7 @@ import type {
 } from '../../../../shared/chat/chatInTurnContracts.ts';
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
 import { contextCacheStatus } from '../chat/contextCache.ts';
+import type { CommandOptions } from '../chat/commandCatalog.ts';
 import {
   additionalWorkspaceWrite,
   protectedWorkspaceRoots,
@@ -36,7 +37,9 @@ import { deepSeekRuntimeError } from './runtimeError.ts';
 import type { ChatStep } from '../chat/streamSteps.ts';
 
 type BaseOptions = Parameters<typeof runDeepSeekTurn>[0];
-type WebOptions = BaseOptions & {
+type WebOptions = BaseOptions & CommandOptions & {
+  userMessage?: string;
+  attachmentPaths?: readonly string[];
   attachmentsDir?: string;
   preparedRuntime?: PreparedExecutorRuntime;
   onInTurnReady?: (port: InTurnPort) => void;
@@ -173,6 +176,11 @@ export async function runDeepSeekWebTurn(options: WebOptions, route?: WebModelRo
       env,
       nativeSettings: options.nativeSettings,
       message: String(options.message || ''),
+      onCommandCatalog: options.onCommandCatalog,
+      preferNativeCompact: options.preferNativeCompact,
+      userMessage: options.userMessage,
+      hasAttachments: !!options.attachmentPaths?.length,
+      userCommand: options.userCommand,
       ...(route ? {
         promptImages: route.promptImages,
         readSteerImages: route.readSteerImages,

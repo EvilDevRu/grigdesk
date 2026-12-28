@@ -246,7 +246,7 @@
 - [Политика инструментов GLM: native gate чата и прежний hook Factory/ACP](glm-tool-policy.md)
 - [Доступ в чате GLM, «Спрашивать» и «Авто», папки, поиск, проектные MCP и расписание](glm-chat-access.md)
 - [Навыки GLM: каталог пользователя и разрешённый загрузчик skill типом read](glm-skill-policy.md)
-- [Навыки GLM и DeepSeek в меню: общий каталог и обычный ход по /имени](harness-skill-menu.md)
+- [Команды и навыки в Qt, каталог сессии и переключение режима `/plan` в DSH](harness-skill-menu.md)
 - [Чат маршрутов: серверный контекст, область профиля и публикация](../pipeline/route-editor.md)
 - [Субагенты GLM: исследование наследования и пробелов прежнего корневого сторожа](glm-subagent-boundaries.md)
 - [Native-контракты делегирования GLM: child never, окончательный guard, каталог, страницы истории и remote owner](glm-delegation-contracts.md)

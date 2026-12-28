@@ -29,7 +29,7 @@ Sheet {
      * Закрываем подробности до вопроса. Пока он открыт, разговор может
      * измениться на другом устройстве или потерять подключение.
      */
-    function request(kind) {
+    function request(kind, draftText) {
         if (!canChange) {
             return
         }
@@ -39,7 +39,7 @@ Sheet {
         close()
         confirmation.show(labels[kind + "Question"], labels[kind + "Hint"], labels[kind], () => {
             if (canChange && session.chatId === chatId) {
-                session.perform(kind)
+                session.perform(kind, draftText ? {text: draftText} : {})
             }
         })
     }

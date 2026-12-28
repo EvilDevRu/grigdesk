@@ -6,6 +6,8 @@ import type { ChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
 import { setTimeout as wait } from 'node:timers/promises';
 
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
+import type { CommandOptions } from '../chat/commandCatalog.ts';
+import { readSkillBundles } from '../skills/userSkillCommands.ts';
 import { execFile } from '../providerInstall/externalCliProcess.ts';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -1925,8 +1927,19 @@ export default {
 
   bin(config: ClaudeConfig) { return config.claudeBin; },
 
+  /**
+   * До запуска Claude доступны только команды и навыки выбранного профиля.
+   * Встроенные и пользовательские команды сохраняют приоритет при совпадении имён.
+   */
   async commands() {
-    return [...CLAUDE_BUILTIN_COMMANDS, ...await scanClaudeUserCommands()];
+    const [custom, skills] = await Promise.all([
+      scanClaudeUserCommands(),
+      readSkillBundles(path.join(claudeConfigDir(), 'skills')),
+    ]);
+    const commands = [...CLAUDE_BUILTIN_COMMANDS, ...custom];
+    const reserved = new Set(commands.map((command) => command.cmd));
+
+    return [...commands, ...skills.filter((skill) => !reserved.has(skill.cmd))];
   },
 
   /**
@@ -2259,7 +2272,8 @@ export default {
   async run({
     config, env, message, cwd, extraDirs = [], model, effort, sessionId, permissionMode, systemInstructions,
     mcpConfig, permissionPromptTool, providerSettings, nativeSettings, log, onProgress, onStep, signal,
-    workspaceAccess, workTools, onSessionCreated, onRunMetadata, attachmentsDir, pluginDocsDirs = [],
+    workspaceAccess, workTools, onSessionCreated, onCommandCatalog, onRunMetadata,
+    attachmentsDir, pluginDocsDirs = [],
     onInTurnReady, onInTurnAvailability, onInTurnReceipt, onAssistantMessage, onProviderUsage,
   }: {
     config: ClaudeConfig;
@@ -2287,6 +2301,7 @@ export default {
     workspaceAccess?: WorkspaceAccess | null;
     workTools?: { descriptors?: unknown } | null;
     onSessionCreated?: (sessionId: string) => unknown;
+    onCommandCatalog?: CommandOptions['onCommandCatalog'];
     onInTurnReady?: (port: InTurnPort) => void;
     onInTurnAvailability?: (status: { available: boolean; reason?: InTurnUnavailableReason }) => void;
     onInTurnReceipt?: (event: InTurnReceiptEvent) => void | Promise<void>;
@@ -2423,6 +2438,7 @@ export default {
             onProgress,
             onRunMetadata,
             onSessionCreated,
+            onCommandCatalog,
             ...(onInTurnReady ? { onInTurnReady } : {}),
             ...(onInTurnAvailability ? { onInTurnAvailability } : {}),
             ...(onInTurnReceipt ? { onInTurnReceipt } : {}),
@@ -2440,6 +2456,7 @@ export default {
       // же, и вторая копия правил про usage, компакт и пустой ответ разошлась бы с первой.
       const collector = createClaudeTurnCollector({
         requestedFast: providerSettings?.chatSpeedMode === 'fast',
+        onCommandCatalog,
         onStep,
         onProgress,
         onRunMetadata,

@@ -1,4 +1,6 @@
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
+import type { CommandOptions } from '../chat/commandCatalog.ts';
+import { readKimiSkills } from './skillCommands.ts';
 import { execFile } from '../providerInstall/externalCliProcess.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
@@ -379,6 +381,7 @@ export async function runContainedKimi({
   onProgress,
   onPermission,
   onSessionCreated,
+  onCommandCatalog,
   onRunMetadata,
   onInTurnReady,
   onInTurnAvailability,
@@ -412,6 +415,7 @@ export async function runContainedKimi({
   onProgress?: (tokens: number, info?: Record<string, unknown>) => void;
   onPermission?: (ask: Record<string, unknown>) => Promise<PermissionAnswer | null | undefined>;
   onSessionCreated?: (sessionId: string) => unknown;
+  onCommandCatalog?: CommandOptions['onCommandCatalog'];
   onRunMetadata?: (metadata: ChatRunMetadata) => void;
   onInTurnReady?: (port: InTurnPort) => void;
   onInTurnAvailability?: (status: { available: boolean; reason?: InTurnUnavailableReason }) => void;
@@ -695,6 +699,7 @@ export async function runContainedKimi({
       }, 'Kimi runtime: control state внутри доверенных каталогов замаскирован');
     }
     if (transport === 'server') {
+      const home = launchMode === 'host' ? hostWebHome?.home || config.kimiHome : runtimeHome;
       const result = await runKimiServerTurn({
         nativeSettings,
         controlledCommands,
@@ -702,7 +707,7 @@ export async function runContainedKimi({
           commandContext = { client, sessionId: currentSessionId };
         },
         bin: config.kimiBin,
-        home: launchMode === 'host' ? hostWebHome?.home || config.kimiHome : runtimeHome,
+        home,
         cwd: launch.cwdReal,
         env: launchMode === 'host' ? launch.env : kimiSystemdClientEnv(),
         model,
@@ -825,6 +830,12 @@ export async function runContainedKimi({
           : deps.startServer,
         log,
       });
+
+      if (onCommandCatalog && result.sessionId && home) {
+        const skills = await readKimiSkills(home, launchMode === 'host' ? launch.cwdReal : undefined);
+
+        onCommandCatalog(result.sessionId, { commands: [], skills });
+      }
 
       return {
         ...result,

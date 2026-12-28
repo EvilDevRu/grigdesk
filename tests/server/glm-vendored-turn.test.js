@@ -67,6 +67,7 @@ async function fixture(t, loopbackOptions = {}) {
   });
 
   return {
+    home: root,
     cwd,
     mock,
     runtimeVersion,
@@ -102,6 +103,81 @@ function reasoningReply(reasoning) {
 function assistantMessages(payload) {
   return payload.messages.filter((message) => message.role === 'assistant');
 }
+
+test('GLM показывает пользовательский /diff-review и передаёт модели инструкции навыка', async (t) => {
+  const f = await fixture(t, { respond: () => glmTextReply('done') });
+  const skill = path.join(f.home, '.agents', 'skills', 'diff-review');
+  const catalogs = [];
+  const message = '/diff-review проверь изменения';
+
+  await fs.mkdir(skill, { recursive: true });
+  await fs.writeFile(path.join(skill, 'SKILL.md'),
+    '---\nname: diff-review\ndescription: Ревью изменений\n---\nПроверь маркер fixture-review-body.');
+
+  await f.run({
+    permissionMode: 'auto',
+    message,
+    userMessage: message,
+    onCommandCatalog: (_, catalog) => catalogs.push(catalog),
+  });
+
+  assert.ok(catalogs[0].skills.some((item) => item.cmd === '/diff-review' && item.kind === 'skill'));
+
+  const messages = JSON.stringify(f.mock.requests[0].payload.messages);
+
+  assert.match(messages, /fixture-review-body/u);
+  assert.match(messages, /проверь изменения/u);
+});
+
+test('Каталог и нативное сжатие DSH работают в сессии GLM с локальной моделью', async (t) => {
+  const f = await fixture(t, { respond: (_, index) => glmTextReply(['first', 'summary', 'answer'][index]) });
+  const catalogs = [];
+  const projectSkills = path.join(f.cwd, '.agents', 'skills');
+
+  await fs.mkdir(projectSkills, { recursive: true });
+  await fs.writeFile(path.join(projectSkills, 'local.md'),
+    '---\nname: local\ndescription: Локальная проверка\n---\nСодержимое навыка.');
+  await fs.writeFile(path.join(projectSkills, 'hidden.md'),
+    '---\nname: hidden\ndescription: Скрытый навык\nuser-invocable: false\n---\nИнструкции.');
+
+  const first = await f.run({
+    permissionMode: 'auto',
+    onCommandCatalog: (sessionId, catalog) => catalogs.push({ sessionId, catalog }),
+  });
+
+  assert.equal(catalogs[0].sessionId, first.sessionId);
+
+  const { commands, skills } = catalogs[0].catalog;
+
+  assert.ok(commands.some((c) => c.cmd === '/compact' && c.run === 'prompt'), JSON.stringify(commands));
+  assert.ok(commands.some((c) => c.cmd === '/plan' && c.userMessage), JSON.stringify(commands));
+  assert.ok(Array.isArray(skills));
+  assert.ok(skills.some((skill) => skill.cmd === '/local' && skill.kind === 'skill'));
+  assert.ok(!skills.some((skill) => skill.cmd === '/hidden'));
+  assert.ok(!commands.some((c) => c.cmd === '/clear' && c.run === 'prompt'));
+
+  const compact = await f.run({
+    permissionMode: 'auto',
+    sessionId: first.sessionId,
+    preferNativeCompact: true,
+    message: 'fallback-summary',
+  });
+
+  assert.equal(compact.nativeCompact, true);
+  assert.equal(compact.sessionId, first.sessionId);
+  assert.equal(f.mock.requests.length, 2);
+  assert.match(JSON.stringify(f.mock.requests[1].payload.messages), /compaction engine/u);
+  assert.doesNotMatch(JSON.stringify(f.mock.requests[1].payload.messages), /fallback-summary/u);
+
+  const next = await f.run({
+    permissionMode: 'auto',
+    sessionId: first.sessionId,
+    message: 'next',
+  });
+
+  assert.equal(next.reply, 'answer');
+  assert.match(JSON.stringify(f.mock.requests[2].payload.messages), /summary/u);
+});
 
 test('настоящий ход: 401 даёт один запрос и glm_auth_failed', async (t) => {
   const f = await fixture(t, {

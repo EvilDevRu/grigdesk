@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { ChatSessionBindingStore } from '../../server/src/lib/chat/sessionBindingStore.ts';
+import { ChatCommandCatalogs } from '../../server/src/lib/chat/commandCatalog.ts';
 import {
   KIMI_AUTH_PROFILE_ID,
   KIMI_SECURITY_PROFILE,
@@ -20,6 +21,7 @@ import chatModule from '../../server/src/modules/chat/index.ts';
 import providersModule from '../../server/src/modules/providers/index.ts';
 import kimiExecutor from '../../server/src/lib/executors/kimi.ts';
 import claudeExecutor from '../../server/src/lib/executors/claude.ts';
+import { createClaudeTurnCollector } from '../../server/src/lib/executors/_claudeStream.ts';
 import codexExecutor, {
   parseCodexSkillCommands,
   readCodexSkillCommands,
@@ -153,6 +155,57 @@ test('codex skills/list вызывает app-server с exact cwd и forceReload'
   }]);
 });
 
+test('Навыки Claude берутся из текущего профиля и уточняются по system/init основного агента', async (t) => {
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-skills-'));
+  const previous = process.env.CLAUDE_CONFIG_DIR;
+  const snapshots = [];
+  const collector = createClaudeTurnCollector({
+    onCommandCatalog: (sessionId, catalog) => snapshots.push({ sessionId, catalog }),
+  });
+
+  process.env.CLAUDE_CONFIG_DIR = home;
+  t.after(async () => {
+    if (previous === undefined) {
+      delete process.env.CLAUDE_CONFIG_DIR;
+    } else {
+      process.env.CLAUDE_CONFIG_DIR = previous;
+    }
+
+    await fs.rm(home, { recursive: true, force: true });
+  });
+
+  const examples = [['quick', 'disable-model-invocation: true'], ['silent', 'user-invocable: false']];
+
+  for (const [name, flag] of examples) {
+    const dir = path.join(home, 'skills', name);
+
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'SKILL.md'), '---\ndescription: Проверка\n' + flag + '\n---\nТело');
+  }
+
+  const list = await claudeExecutor.commands({});
+
+  assert.deepEqual(list.filter((item) => item.kind === 'skill').map((item) => item.cmd), ['/quick']);
+
+  const init = {
+    type: 'system',
+    subtype: 'init',
+    model: 'test',
+    session_id: 'main',
+    skills: ['project', 'plugin:inspect', 'silent', 'project', '../secret'],
+    slash_commands: ['cost', 'project', 'plugin:inspect', '../secret'],
+  };
+
+  collector.push({ ...init, parent_tool_use_id: 'subagent' });
+  collector.push({ ...init, isReplay: true });
+  collector.push(init);
+
+  assert.equal(snapshots.length, 1);
+  assert.equal(snapshots[0].sessionId, 'main');
+  assert.deepEqual(snapshots[0].catalog.skills.map((item) => item.cmd), ['/project', '/plugin:inspect']);
+  assert.ok(snapshots[0].catalog.skills.every((item) => item.kind === 'skill' && item.run === 'prompt'));
+});
+
 test('claude сканирует пользовательские команды из $CLAUDE_CONFIG_DIR/commands', async () => {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), 'claude-commands-'));
   const dir = path.join(home, 'commands');
@@ -224,6 +277,8 @@ test('kimi сканирует пользовательские скиллы из
   const byCmd = new Map(list.map((c) => [c.cmd, c]));
   assert.equal(byCmd.get('/pr-fixes')?.desc, 'Цикл отработки замечаний ревью по открытым PR');
   assert.equal(byCmd.get('/pr-fixes')?.run, 'prompt');
+  assert.equal(byCmd.get('/pr-fixes')?.kind, 'skill');
+  assert.equal(byCmd.get('/status')?.run, 'none');
   assert.equal(byCmd.get('/noname')?.desc, 'Пользовательский скилл', 'без frontmatter — имя каталога и desc по умолчанию');
   assert.ok(!byCmd.has('/broken'), 'каталог без SKILL.md пропускается');
   assert.ok(!byCmd.has('/loose'), 'loose .md-файл не попадает в список');
@@ -294,6 +349,13 @@ test('/api/providers отдаёт commands каждого исполнителя
           kind: 'skill',
         },
         { cmd: '/goal', desc: 'Автономная цель', run: 'none', hint: 'только в TUI' },
+        {
+          cmd: '/plan',
+          desc: 'План',
+          run: 'prompt',
+          userMessage: true,
+          args: true,
+        },
         { cmd: '/bad', desc: '', run: 'prompt' }, // невалидная запись отбрасывается
         { cmd: '$bad skill', desc: 'Пробел в имени', run: 'prompt' },
       ];
@@ -325,6 +387,13 @@ test('/api/providers отдаёт commands каждого исполнителя
       kind: 'skill',
     },
     { cmd: '/goal', desc: 'Автономная цель', run: 'none', hint: 'только в TUI' },
+    {
+      cmd: '/plan',
+      desc: 'План',
+      run: 'prompt',
+      userMessage: true,
+      args: true,
+    },
   ]);
   assert.deepEqual(byId.get('broken')?.commands, [], 'падение commands() не валит реестр');
   assert.deepEqual(byId.get('silent')?.commands, [], 'без commands() — пустой список');
@@ -527,6 +596,13 @@ const SLASH_COMMANDS = [
     kind: 'skill',
   },
   { cmd: '/goal', desc: 'Автономная цель', run: 'none', hint: 'только в TUI' },
+  {
+    cmd: '/plan',
+    desc: 'План',
+    run: 'prompt',
+    args: true,
+    userMessage: true,
+  },
 ];
 
 function slashExecutor(id, runImpl) {
@@ -601,6 +677,157 @@ test('Qwen /навык начинает обычный prompt и сохраня�
   assert.match(executor.calls[0].message, /GRIGDESK_CHAT_TITLE/);
 });
 
+test('Сброс памяти, смена папки и модели исключают прежний снимок команд', () => {
+  const catalogs = new ChatCommandCatalogs();
+  const modelRef = { provider: 'glm', model: 'one' };
+  const catalog = { commands: [], skills: [] };
+  const chat = {
+    id: 'one',
+    sessionId: 'old',
+    modelRef,
+    workdirState: { committed: { workspaceKey: 'first' } },
+  };
+
+  catalogs.put(chat.id, {
+    ...modelRef,
+    sessionId: 'old',
+    workspaceKey: 'first',
+    catalog,
+  });
+  assert.equal(catalogs.get(chat), catalog);
+  assert.equal(catalogs.get({ ...chat, sessionId: null }), undefined);
+  assert.equal(catalogs.get({ ...chat, sessionId: 'new' }), undefined);
+  assert.equal(catalogs.get({ ...chat, modelRef: { ...modelRef, model: 'two' } }), undefined);
+  assert.equal(catalogs.get({ ...chat, modelRef: { ...modelRef, provider: 'qwen' } }), undefined);
+  assert.equal(catalogs.get({ ...chat, workdirState: { committed: { workspaceKey: 'next' } } }), undefined);
+  catalogs.forgetProvider('other');
+  assert.equal(catalogs.get(chat), catalog);
+  catalogs.forgetProvider(modelRef.provider);
+  assert.equal(catalogs.get(chat), undefined);
+});
+
+test('Каталог сессии виден только в окне её чата, навык сохраняет обычный контекст', async (t) => {
+  const catalog = {
+    commands: [{
+      cmd: '/compact',
+      desc: 'Сжатие',
+      run: 'prompt',
+    }],
+    skills: [{
+      cmd: '/local',
+      desc: 'Проект',
+      kind: 'skill',
+      run: 'prompt',
+    }],
+  };
+  const executor = slashExecutor('qwen', async (input) => {
+    input.onCommandCatalog('s1', catalog);
+
+    return { reply: 'ok', sessionId: 's1' };
+  });
+  const { app } = await chatFixture(t, { executor });
+  const post = (message) => app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: {
+      chatKey: 'session-one',
+      message,
+      context: { page: 'Чаты', path: '/chats' },
+    },
+  });
+
+  await saveChat(app, 'session-one', 'qwen', 'qwen-test');
+  await saveChat(app, 'session-two', 'qwen', 'qwen-test');
+  assert.equal((await post('Старт')).statusCode, 200);
+
+  const page = await app.inject('/api/chat/store/chat/session-one?window=1');
+  const other = await app.inject('/api/chat/store/chat/session-two?window=1');
+
+  assert.deepEqual(page.json().commandCatalog, catalog);
+  assert.equal(page.json().chat.commandCatalog, undefined);
+  assert.equal(other.json().commandCatalog, undefined);
+  assert.equal((await post('/local запрос')).statusCode, 200);
+  assert.match(executor.calls.at(-1).message, /^\/local запрос\n/);
+  assert.match(executor.calls.at(-1).message, /Контекст GrigDesk/);
+});
+
+test('директива сохраняет обычный контекст и выбор команды из окна сессии', async (t) => {
+  const executor = slashExecutor('qwen', async (input) => {
+    input.onCommandCatalog('s1', {
+      commands: [{
+        cmd: '/plan',
+        desc: 'План',
+        userMessage: true,
+        run: 'prompt',
+      }],
+    });
+
+    return { reply: 'ok', sessionId: 's1' };
+  });
+  const { app } = await chatFixture(t, { executor });
+  const post = (message, userCommand) => app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: {
+      chatKey: 'session-plan',
+      message,
+      userCommand,
+      context: { page: 'Чаты', path: '/chats' },
+    },
+  });
+
+  await saveChat(app, 'session-plan', 'qwen', 'qwen-test');
+  // Явный выбор из Qt переживает вытеснение снимка на сервере.
+  assert.equal((await post('/plan первый запрос', '/plan')).statusCode, 200);
+  assert.equal(executor.calls[0].userCommand, '/plan');
+  assert.match(executor.calls[0].message, /Контекст GrigDesk/);
+
+  // Старый клиент присылает только текст. Учитываем команду из того же разговора.
+  assert.equal((await post('/plan второй запрос')).statusCode, 200);
+  assert.equal(executor.calls[1].userCommand, '/plan');
+  assert.equal((await post('/planet другой запрос')).statusCode, 200);
+  assert.equal(executor.calls[2].userCommand, undefined);
+  assert.equal((await post('обычный текст', '/plan')).statusCode, 400);
+  assert.equal(executor.calls.length, 3);
+});
+
+test('Подтверждённое нативное сжатие сохраняет сессию и не меняет политику следующего хода', async (t) => {
+  const executor = slashExecutor('qwen', async (input, call) => ({
+    reply: call === 2 ? '' : 'текст',
+    sessionId: 's1',
+    nativeCompact: call === 2 && input.preferNativeCompact,
+  }));
+
+  executor.compaction = Object.freeze({ kind: 'summary' });
+
+  const { app } = await chatFixture(t, { executor });
+  const chatKey = 'session-compact';
+  const compact = () => app.inject({
+    method: 'POST',
+    url: '/api/chat/compact',
+    payload: { chatKey, sessionId: 's1' },
+  });
+
+  await saveChat(app, chatKey, 'qwen', 'qwen-test');
+  await app.inject({
+    method: 'POST',
+    url: '/api/chat',
+    payload: { chatKey, message: 'Старт' },
+  });
+
+  const first = await compact();
+
+  assert.equal(first.statusCode, 200, first.body);
+  assert.deepEqual(first.json().compact, { kind: 'native', seed: '' });
+  assert.equal(first.json().sessionId, 's1');
+
+  const second = await compact();
+
+  assert.equal(second.statusCode, 200, second.body);
+  assert.deepEqual(second.json().compact, { kind: 'summary', seed: 'текст' });
+  assert.equal(second.json().sessionId, null);
+});
+
 test('неизвестный /текст и отказ каталога навыков сохраняют обычный ход', async (t) => {
   const executor = slashExecutor('qwen', async () => ({ reply: 'ok' }));
   const { app } = await chatFixture(t, { executor });
@@ -644,6 +871,12 @@ test('slashCommand валидация: чужая команда, none-кома�
     { message: '/goal', slashCommand: '/goal' }, // run: 'none' — исполнять нельзя
     { message: '$pr-fixes', slashCommand: '$pr-fixes' }, // skill — обычный prompt, не служебный ход
     { message: '/debug', slashCommand: '/debug' }, // /skill тоже сохраняет обычный контекст
+    { message: '/plan задача', slashCommand: '/plan' },
+    {
+      message: '/status',
+      slashCommand: '/status',
+      attachments: [{ file: 'file.txt', name: 'Файл' }],
+    },
     { message: 'обычный текст', slashCommand: '/status' }, // подмена текста флагом
     { message: '/status', slashCommand: '/status; rm -rf /' }, // мусор в поле
   ]) {
@@ -654,7 +887,7 @@ test('slashCommand валидация: чужая команда, none-кома�
   assert.equal(executor.calls.length, 0, 'ни один невалидный ход не дошёл до executor-а');
   // Форма имени проверяется ДО чтения каталога: `$pr-fixes` и `/status; rm -rf /`
   // отказ получают без него (у codex это был бы подъём app-server ради 400).
-  assert.equal(executor.commandCalls.length, 4, 'каталог читается только для `/`-формы');
+  assert.equal(executor.commandCalls.length, 5, 'каталог читается только для `/`-формы без вложений');
 });
 
 test('служебный ход claude не автоповторяется при пустом выводе, ответ — плашка note', async (t) => {
@@ -729,7 +962,13 @@ test('kimi служебный ход с аргументом (/compact <текс
   const executor = slashExecutor('kimi', async () => ({
     reply: 'сжато', sessionId: 's1', steps: [{ k: 'text', text: 'сжато' }],
   }));
-  executor.commands = async () => [{ cmd: '/compact', desc: 'Сжать контекст', run: 'prompt' }];
+
+  executor.commands = async () => [{
+    cmd: '/compact',
+    desc: 'Сжать контекст',
+    run: 'prompt',
+  }];
+
   const { app } = await chatFixture(t, { executor });
   await saveChat(app, 'slash-args', 'kimi', 'kimi-test');
 

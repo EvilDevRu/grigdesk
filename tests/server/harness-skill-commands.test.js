@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import { readHarnessSkillCommands } from '../../server/src/lib/deepseek/skillCommands.ts';
+import { createClaudeTurnCollector } from '../../server/src/lib/executors/_claudeStream.ts';
 import deepseek from '../../server/src/lib/executors/deepseek.ts';
 import { createGlmAdapter } from '../../server/src/lib/executors/glm.ts';
 import qwen from '../../server/src/lib/executors/qwen.ts';
@@ -13,6 +14,26 @@ import { artifactsPath } from '../../shared/runtime/dataHome.ts';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const { parse } = requireFromServer('yaml');
+
+test('Claude принимает каталог корневого init и пропускает init субагентов', () => {
+  const snapshots = [];
+  const collector = createClaudeTurnCollector({
+    onCommandCatalog: (sessionId, catalog) => snapshots.push([sessionId, catalog.skills.map((skill) => skill.cmd)]),
+  });
+  const init = {
+    type: 'system',
+    subtype: 'init',
+    session_id: 'main-session',
+    skills: ['review'],
+    slash_commands: ['review'],
+  };
+
+  collector.push(init);
+  collector.push({ ...init, session_id: 'legacy-child', parent_tool_use_id: 'tool-1' });
+  collector.push({ ...init, session_id: 'child', agent_id: 'agent-1' });
+
+  assert.deepEqual(snapshots, [['main-session', ['/review']]]);
+});
 
 /**
  * Изолирует каталог пользователя от навыков машины и приватных homes разговоров.
@@ -154,10 +175,16 @@ test('GLM и DeepSeek читают общий home, обновляют ката�
   }];
 
   assert.deepEqual(await deepseek.commands(config), expected);
-  assert.deepEqual(await glm.commands(config), expected);
+
+  const commands = await glm.commands(config);
+  const inputs = commands.filter((entry) => entry.userMessage);
+
+  assert.deepEqual(commands.filter((entry) => entry.kind === 'skill'), expected);
+  assert.deepEqual(inputs.map((entry) => entry.cmd), ['/plan', '/goal', '/mcp', '/ralph']);
+  assert.ok(inputs.every((entry) => entry.args && entry.run === 'prompt'));
 
   await fs.rm(path.join(f.skills, 'shared'), { recursive: true });
 
   assert.deepEqual(await deepseek.commands(config), []);
-  assert.deepEqual(await glm.commands(config), []);
+  assert.deepEqual(await glm.commands(config), inputs);
 });

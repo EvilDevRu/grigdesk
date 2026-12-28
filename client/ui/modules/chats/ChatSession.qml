@@ -121,10 +121,11 @@ QtObject {
         if (!connected || busy || (kind === "send" && !canPost)) {
             return
         }
-        if (fields?.resume && !editable) {
+        const command = fields?.slashCommand || fields?.userCommand
+        if ((fields?.resume || command) && !editable) {
             return
         }
-        if (kind === "send" && canClarify(fields.files || [])) {
+        if (kind === "send" && !command && canClarify(fields.files || [])) {
             kind = "clarify"
             fields = Object.assign({}, fields, {runId: activeRun.runId})
         }
@@ -245,6 +246,8 @@ QtObject {
         }
         if (job.kind === "send") {
             track(job, page)
+        } else if (job.kind === "compact" && job.text) {
+            drafts.acknowledge(job)
         }
         committed(job.kind)
         if (job.kind === "new") {

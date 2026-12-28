@@ -10,7 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import codex from '../../server/src/lib/executors/codex.ts';
+import codex, { parseCodexSkillCommands } from '../../server/src/lib/executors/codex.ts';
 import { assertInTurnConformance } from './helpers/in-turn-conformance.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
@@ -97,6 +97,97 @@ async function waitFor(check, what, timeoutMs = 3000) {
 
   throw new Error(`не дождались: ${what}`);
 }
+
+test('Codex читает доступные навыки именно рабочей папки хода у своего app-server', async (t) => {
+  const f = await fixture(t, 'rich');
+  const snapshots = [];
+
+  await codex.run(runOptions(f, {
+    onCommandCatalog: (sessionId, catalog) => snapshots.push({ sessionId, catalog }),
+  }));
+
+  assert.equal(snapshots.length, 1);
+  assert.equal(snapshots[0].sessionId, CODEX_THREAD_ID);
+
+  const { skills } = snapshots[0].catalog;
+
+  assert.deepEqual(skills.map((skill) => skill.cmd), ['$personal', '$project']);
+  assert.ok(skills.every((skill) => !('path' in skill)));
+
+  const trace = await readTrace(f.trace);
+  const calls = trace.filter((entry) => entry.message?.method === 'skills/list');
+
+  assert.deepEqual(calls.map((entry) => entry.message.params.cwds), [[f.dir]]);
+});
+
+test('Codex принимает каталог после завершения короткого хода', async (t) => {
+  const f = await fixture(t, 'late-skills');
+  const received = Promise.withResolvers();
+  const session = codex.session.open(runOptions(f));
+  let arrived = false;
+
+  try {
+    await session.send({
+      message: 'Проверь каталог.',
+      onCommandCatalog(sessionId, catalog) {
+        arrived = true;
+        received.resolve({ sessionId, catalog });
+      },
+    });
+    assert.equal(arrived, false);
+    const snapshot = await waitFor(
+      () => arrived && received.promise, 'каталог завершённого хода', 1300,
+    );
+
+    assert.equal(snapshot.sessionId, CODEX_THREAD_ID);
+    assert.deepEqual(snapshot.catalog.skills.map((skill) => skill.cmd), ['$personal', '$project']);
+  } finally {
+    await session.close();
+  }
+});
+
+test('Codex игнорирует запоздавший каталог предыдущего хода', { timeout: 5000 }, async (t) => {
+  const f = await fixture(t, 'late-skills');
+  const session = codex.session.open(runOptions(f));
+  const snapshots = [];
+
+  try {
+    for (const turn of [1, 2]) {
+      await session.send({
+        message: 'Проверь каталог.',
+        onCommandCatalog: () => snapshots.push(turn),
+      });
+    }
+
+    await waitFor(() => snapshots.includes(2), 'каталог второго хода');
+    assert.deepEqual(snapshots, [2]);
+  } finally {
+    await session.close();
+  }
+});
+
+test('разовый Codex дочитывает каталог короткого хода перед закрытием процесса', async (t) => {
+  const f = await fixture(t, 'late-skills');
+  const snapshots = [];
+
+  await codex.run(runOptions(f, {
+    onCommandCatalog: (sessionId, catalog) => snapshots.push({ sessionId, catalog }),
+  }));
+
+  assert.equal(snapshots.length, 1);
+  assert.equal(snapshots[0].sessionId, CODEX_THREAD_ID);
+});
+
+test('Codex сопоставляет нормализованную рабочую папку без подмены соседним путём', () => {
+  const skills = parseCodexSkillCommands({
+    data: [
+      { cwd: '/tmp/project-sibling', skills: [{ name: 'other', scope: 'repo', enabled: true }] },
+      { cwd: '/tmp/project', skills: [{ name: 'local', scope: 'repo', enabled: true }] },
+    ],
+  }, '/tmp/project/./');
+
+  assert.deepEqual(skills?.map((skill) => skill.cmd), ['$local']);
+});
 
 test('Codex: уточнение доходит в активный ход и не создаёт второй turn/start', async (t) => {
   const f = await fixture(t, 'steer', { GRIGDESK_CODEX_FIXTURE_REQUIRE_RESUME: '1' });

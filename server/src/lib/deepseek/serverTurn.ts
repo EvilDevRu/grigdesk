@@ -11,6 +11,8 @@ import { createStepSink } from '../chat/streamSteps.ts';
 import type { ChatStep } from '../chat/streamSteps.ts';
 import type { TurnFailureSignal, TurnRecovery } from '../chat/turnFailures.ts';
 import { waitForDshOperation } from './abortableOperation.ts';
+import { executeSessionCommand, readSessionCommands } from './sessionCommands.ts';
+import type { CommandOptions } from '../chat/commandCatalog.ts';
 import { DeepSeekWebError } from './serverClient.ts';
 import type { DeepSeekWebClient } from './serverClient.ts';
 import { createScopedRemote, remoteQuestions } from './scopedRemote.ts';
@@ -36,7 +38,9 @@ type PermissionAnswer = {
   rawAnswers?: Array<{ selected?: string[]; text?: string }>;
 };
 
-export interface DeepSeekServerTurnOptions {
+export interface DeepSeekServerTurnOptions extends CommandOptions {
+  userMessage?: string;
+  hasAttachments?: boolean;
   promptImages?: readonly import('./serverClient.ts').DeepSeekPromptImage[];
   readSteerImages?: (paths: readonly string[]) => Promise<import('./serverClient.ts').DeepSeekPromptImage[]>;
   collectTurnTokens?: boolean;
@@ -352,6 +356,8 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
     let replyMessageId = '';
     let turnStarted = false;
     let scheduleSkipped = false;
+    let nativeCompact = false;
+    let planChanged = false;
     let goalTimer: ReturnType<typeof setTimeout> | undefined;
     let finished = false;
     let draining = false;
@@ -928,25 +934,93 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       await observer?.ready().catch((error) => {
         throw failure ?? error;
       });
-      if (options.signal?.aborted) abort();
-      if (failure) throw failure;
+
+      if (options.signal?.aborted) {
+        abort();
+      }
+
+      if (failure) {
+        throw failure;
+      }
+
+      // Для обычного текста каталог обновляется во время хода. Только директива
+      // или сжатие зависят от того, какие команды доступны у этой сессии.
+      const needsCatalog = options.preferNativeCompact || options.userCommand;
+      const catalogRead = !options.factory && (needsCatalog || options.onCommandCatalog)
+        ? readSessionCommands(server.client, sessionId, observerSignal) : undefined;
+      const catalog = needsCatalog ? await catalogRead : undefined;
+      const catalogPublished = !needsCatalog && catalogRead?.then((snapshot) => {
+        if (!observerSignal.aborted && !failure) {
+          options.onCommandCatalog?.(sessionId, snapshot);
+        }
+      }).catch(() => {});
+
+      if (failure) {
+        throw failure;
+      }
+
+      if (options.signal?.aborted) {
+        throw stoppedError();
+      }
+
+      const supports = (cmd: string) => catalog?.commands.some((entry) =>
+        entry.cmd === cmd && entry.run === 'prompt');
+      const userText = options.userMessage?.trim() || '';
+      const wantsPlan = !variant?.startTurn && /^\/plan(?:\s|$)/u.test(userText);
+
+      // Выбранный режим нельзя подменять обычным вопросом. При отказе
+      // оставляем прежнюю подсказку для повтора, но не используем её для RPC.
+      if (wantsPlan && options.userCommand === '/plan' && !supports('/plan')) {
+        throw new DeepSeekWebError(
+          'Не удалось подтвердить команду /plan. Запрос не отправлен. Повторите попытку.',
+          'deepseek_plan_unavailable',
+        );
+      }
+
+      if (catalog) {
+        options.onCommandCatalog?.(sessionId, catalog);
+      }
 
       options.onPromptAttempted?.();
       promptAttempted = true;
-      if (variant?.schedule?.dispatch) {
+
+      if (options.preferNativeCompact && options.sessionId && supports('/compact')) {
+        await executeSessionCommand(server.client, sessionId, '/compact', observerSignal);
+        nativeCompact = true;
+        finish();
+      } else if (variant?.schedule?.dispatch) {
         scheduleSkipped = !await variant.schedule.dispatch(server.client, sessionId, operationSignal);
 
         if (scheduleSkipped) {
           finish();
         }
       } else {
-        await waitForDshOperation(
-          variant?.startTurn?.(server.client, sessionId, operationSignal)
-            ?? server.client.prompt(
-              sessionId, options.message, randomUUID(), 'queue', operationSignal, options.promptImages,
-            ),
-          operationSignal,
-        );
+        // GLM обрабатывает план в собственном startTurn. Для других профилей
+        // переключаем режим отдельно, сохраняя контекст и вложения вопроса.
+        if (wantsPlan && supports('/plan')) {
+          const line = userText === '/plan off' ? '/plan off' : '/plan';
+
+          const confirmation = await executeSessionCommand(server.client, sessionId, line, observerSignal);
+
+          if (failure || options.signal?.aborted) {
+            throw failure ?? stoppedError();
+          }
+          if (userText === line && !options.hasAttachments && !options.promptImages?.length) {
+            reply = confirmation;
+            planChanged = true;
+            finish();
+          }
+        }
+
+        if (!planChanged) {
+          await waitForDshOperation(
+            variant?.startTurn?.(server.client, sessionId, operationSignal)
+              ?? server.client.prompt(
+                sessionId, options.message, randomUUID(), 'queue', operationSignal, options.promptImages,
+              ),
+            operationSignal,
+          );
+        }
       }
 
       if (variant?.startTurn && !turnStarted && !goalTimer && !finished) {
@@ -998,14 +1072,24 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
       while (!finished) {
         await new Promise<void>((resolve) => { wake = resolve; setTimeout(resolve, 200); });
       }
-      if (failure) throw failure;
+
+      if (failure) {
+        throw failure;
+      }
 
       draining = true;
       await observer?.drain();
       draining = false;
-      if (failure) throw failure;
+
+      if (failure) {
+        throw failure;
+      }
+
       await Promise.all([...writes]);
       await variant?.schedule?.onIdle?.(server.client, sessionId, operationSignal);
+      // Разовый процесс закрывается после хода. Даём чтению закончиться
+      // в пределах уже запущенного тайм-аута, даже если итог пришёл раньше.
+      await catalogPublished;
 
       let inputTokens = 0;
       let outputTokens = 0;
@@ -1017,6 +1101,8 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
 
       const result = {
         ...lastContextUsage,
+        ...(nativeCompact ? { nativeCompact: true } : {}),
+        ...(planChanged ? { note: true as const } : {}),
         reply: deliveryFailure || reply,
         assistantMessageId: deliveryFailure || !replyMessageId ? '' : storageMessageId(replyMessageId),
         sessionId,
@@ -1032,7 +1118,7 @@ export async function runDeepSeekServerTurn(options: DeepSeekServerTurnOptions) 
           turnRecovery: { canContinue: turnStarted && !variant?.goal, madeProgress },
           stopReason: 'error',
         } : {
-          stopReason: 'completed', ...(reply ? {} : { emptyRun: true }),
+          stopReason: 'completed', ...(reply || nativeCompact || planChanged ? {} : { emptyRun: true }),
         }),
       };
 

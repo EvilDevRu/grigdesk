@@ -415,7 +415,9 @@ export function runFixture({ onThread, onTurn, onBeforeTurn, effectiveSettings }
         durationMs: 1_000,
       },
     } });
-    setTimeout(() => process.exit(0), 20);
+    if (scenario !== 'late-skills') {
+      setTimeout(() => process.exit(0), 20);
+    }
   }
 
   // Ход, где модель отчиталась только commentary и закрыла turn без final_answer.
@@ -876,6 +878,42 @@ export function runFixture({ onThread, onTurn, onBeforeTurn, effectiveSettings }
     }
 
     if (phase === 'turn') {
+      if (message.method === 'skills/list') {
+        const [cwd] = message.params.cwds;
+        const repo = { scope: 'repo', enabled: true };
+        const skills = [
+          {
+            name: 'personal',
+            scope: 'user',
+            enabled: true,
+          },
+          {
+            ...repo,
+            name: 'project',
+            path: '/private',
+          },
+          {
+            ...repo,
+            name: 'disabled',
+            enabled: false,
+          },
+        ];
+        const data = [
+          { cwd, skills },
+          { cwd: '/other', skills: [{ ...repo, name: 'other' }] },
+        ];
+
+        const response = { id: message.id, result: { data } };
+
+        if (scenario === 'late-skills') {
+          setTimeout(() => send(response), 300);
+        } else {
+          send(response);
+        }
+
+        return;
+      }
+
       if (message.method !== 'turn/start' || message.id === undefined) {
         fail('после thread response нужен turn/start');
         return;
@@ -1029,6 +1067,12 @@ export function runFixture({ onThread, onTurn, onBeforeTurn, effectiveSettings }
           .includes(scenario)
           ? scenario
           : 'complete';
+
+      if (scenario === 'late-skills') {
+        phase = 'turn';
+        emitRichTurn(activeTurn.id);
+        return;
+      }
 
       if (scenario === 'stream-retry') {
         emitStreamRetryTurn();

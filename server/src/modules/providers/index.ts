@@ -147,6 +147,7 @@ function normalizeCommands(list: unknown) {
     desc?: unknown;
     run?: unknown;
     kind?: unknown;
+    userMessage?: unknown;
     hint?: unknown;
     args?: unknown;
   }>)
@@ -159,6 +160,7 @@ function normalizeCommands(list: unknown) {
       desc: (c.desc as string).trim().slice(0, 120),
       run: c.run,
       ...(c.kind === 'skill' ? { kind: 'skill' as const } : {}),
+      ...(c.userMessage === true ? { userMessage: true } : {}),
       ...(c.hint ? { hint: String(c.hint).slice(0, 120) } : {}),
       ...(c.args ? { args: true } : {}),
     }));

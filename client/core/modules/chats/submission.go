@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"grigdesk.local/tools/client/core/internal/chat"
+	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/modules/chats/submit"
 )
 
@@ -15,6 +16,9 @@ func (q Query) draft() chat.Draft {
 }
 
 type submission struct {
+	slashCommand string
+	userCommand  string
+
 	port   int
 	record snapshot
 	head   chat.Head
@@ -23,6 +27,15 @@ type submission struct {
 // Фиксируем свежий снимок для одного хода. Непрозрачные поля остаются
 // в адаптере хранилища и не используются сценарием как источник настроек.
 func send(ctx context.Context, port int, q Query) Page {
+	if q.SlashCommand != "" && (q.Resume || len(q.Files) > 0 ||
+		!directory.ValidSlashCommand(q.SlashCommand, q.Text)) {
+		return Page{Error: "invalid"}
+	}
+	if q.UserCommand != "" && (q.Resume || q.SlashCommand != "" ||
+		!directory.ValidUserCommand(q.UserCommand, q.Text)) {
+		return Page{Error: "invalid"}
+	}
+
 	record, head, err := current(ctx, port, q)
 	if err != "" {
 		return Page{Error: err}
@@ -42,7 +55,10 @@ func send(ctx context.Context, port int, q Query) Page {
 		}
 	}
 
-	target := submission{port: port, record: record, head: head}
+	target := submission{
+		port: port, record: record, head: head,
+		slashCommand: q.SlashCommand, userCommand: q.UserCommand,
+	}
 	result := submit.Send(ctx, target, submit.Request{
 		Head:     head,
 		Revision: q.Revision,
@@ -79,6 +95,12 @@ func (s submission) Start(ctx context.Context, key string, msg chat.Message) (su
 		"mode", "modeSelection", "effort", "sessionId")
 	if len(msg.Attachments) > 0 {
 		body["attachments"] = msg.Attachments
+	}
+	if s.slashCommand != "" {
+		body["slashCommand"] = s.slashCommand
+	}
+	if s.userCommand != "" {
+		body["userCommand"] = s.userCommand
 	}
 	var ack submit.Ack
 	err := write(ctx, s.port, "POST", chatPath(s.head, "chat"), body, &ack)

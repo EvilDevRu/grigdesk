@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { usagePercentOrNull } from '../providerUsage.ts';
 import type { ProviderUsagePatch, UsageBar } from '../providerUsage.ts';
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
+import type { CommandOptions, SessionCommand } from '../chat/commandCatalog.ts';
 import type { PreparedNativeSettings } from '../executorSettings/types.ts';
 import { verifyNativeSettings } from '../executorSettings/capability.ts';
 import { decodeSettingsJson } from '../../../../shared/chat/providerSettingsContracts.ts';
@@ -196,12 +197,15 @@ function claudeEventIsRealWork(ev: ClaudeEvent): boolean {
 
 // Событие stream-json CLI. Форма зависит от типа, поэтому объявлено ровно читаемое.
 interface ClaudeEvent {
+  skills?: unknown;
+  slash_commands?: unknown;
   fast_mode_state?: unknown;
   fast_mode_disabled_reason?: unknown;
   type?: string;
   subtype?: string;
   session_id?: string;
   parent_tool_use_id?: string | null;
+  agent_id?: string | null;
   event?: {
     type?: string;
     content_block?: { type?: string };
@@ -297,14 +301,43 @@ export function claudeSpeedNotice(event: {
 }
 
 /**
+ * Из system/init берём навыки, которые сам Claude разрешает вызывать пользователю.
+ * Пересечение исключает встроенные команды и навыки, доступные только модели.
+ */
+function claudeSessionSkills(event: ClaudeEvent): SessionCommand[] | undefined {
+  if (!Array.isArray(event.skills) || !Array.isArray(event.slash_commands)) {
+    return undefined;
+  }
+
+  const invocable = new Set(event.slash_commands);
+  const skills: SessionCommand[] = [];
+
+  for (const name of new Set(event.skills)) {
+    if (typeof name !== 'string' || !invocable.has(name) || !/^[\w][\w.:-]*$/u.test(name)) {
+      continue;
+    }
+
+    skills.push({
+      cmd: '/' + name,
+      desc: '',
+      kind: 'skill',
+      run: 'prompt',
+    });
+  }
+
+  return skills;
+}
+
+/**
  * Сборщик одного хода: копит шаги, токены и телеметрию контекста из потока событий.
  * Живёт ровно один ход, потому что лента шагов и счётчик токенов — свойства хода,
  * а не сессии: в долгоживущем процессе их иначе пришлось бы обнулять руками.
  */
 export function createClaudeTurnCollector({
-  onStep, onProgress, onRunMetadata, log, requestedFast = false,
+  onStep, onProgress, onRunMetadata, onCommandCatalog, log, requestedFast = false,
 }: {
   requestedFast?: boolean;
+  onCommandCatalog?: CommandOptions['onCommandCatalog'];
   onStep?: (step: ChatStep) => void;
   onProgress?: (tokens: number, extra: Record<string, unknown>) => void;
   onRunMetadata?: (metadata: ChatRunMetadata) => void;
@@ -348,7 +381,9 @@ export function createClaudeTurnCollector({
 
     // В том же потоке идут обращения субагентов. Их отдельные окна не заменяют
     // контекст основного разговора, хотя сами шаги остаются в ленте.
-    if (ev.parent_tool_use_id) return;
+    if (ev.parent_tool_use_id || (ev.type === 'system' && ev.subtype === 'init' && ev.agent_id)) {
+      return;
+    }
 
     // Assistant-replay в CLI 2.1.302 не наблюдался; это защита парсера повторов.
     // Лента уже восстановлена выше, а повторный кадр метрики не изменяет.
@@ -374,6 +409,14 @@ export function createClaudeTurnCollector({
     // session_id CLI проставляет во всех событиях, начиная с init. Забираем сразу:
     // у оборванного хода финального result нет, а продолжать разговор всё равно нужно.
     if (ev.session_id) state.streamSessionId = ev.session_id;
+
+    if (ev.type === 'system' && ev.subtype === 'init' && ev.session_id && onCommandCatalog) {
+      const skills = claudeSessionSkills(ev);
+
+      if (skills) {
+        onCommandCatalog(ev.session_id, { commands: [], skills });
+      }
+    }
 
     const speedNotice = claudeSpeedNotice(ev, requestedFast);
 
@@ -1403,13 +1446,14 @@ export function openClaudeStreamSession({
      * не завершая процесс.
      */
     async send({
-      message, onStep, onProgress, onSessionCreated, onRunMetadata,
+      message, onStep, onProgress, onSessionCreated, onCommandCatalog, onRunMetadata,
       onInTurnReady, onInTurnAvailability, onInTurnReceipt, onAssistantMessage,
     }: {
       message?: unknown;
       onStep?: (step: ChatStep) => void;
       onProgress?: (tokens: number, extra: Record<string, unknown>) => void;
-  onRunMetadata?: (metadata: ChatRunMetadata) => void;
+      onRunMetadata?: (metadata: ChatRunMetadata) => void;
+      onCommandCatalog?: CommandOptions['onCommandCatalog'];
       onSessionCreated?: (sessionId: string) => unknown;
       onInTurnReady?: (port: InTurnPort) => void;
       onInTurnAvailability?: (status: { available: boolean; reason?: InTurnUnavailableReason }) => void;
@@ -1468,6 +1512,7 @@ export function openClaudeStreamSession({
 
       const collector = createClaudeTurnCollector({
         requestedFast,
+        onCommandCatalog,
         onStep,
         onProgress,
         onRunMetadata,

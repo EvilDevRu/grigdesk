@@ -2,7 +2,11 @@
 // Типы передаются между сценариями пользователя и адаптерами без зависимости от Qt.
 package chat
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"grigdesk.local/tools/client/core/internal/directory"
+)
 
 type ModelRef struct {
 	Provider string `json:"provider"`
@@ -27,6 +31,8 @@ type Options struct {
 }
 
 type Head struct {
+	CommandCatalog *directory.CommandCatalog `json:"commandCatalog,omitempty"`
+
 	Interrupted   bool   `json:"interrupted"`
 	HasSession    bool   `json:"hasSession"`
 	ContextMetric string `json:"contextMetric"`

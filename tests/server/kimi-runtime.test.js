@@ -617,6 +617,69 @@ test('host runtime: вложения идут по исходным путям, 
 });
 
 
+test('Навыки Kimi учитывают каталог проекта и изоляцию домашней папки чата', async (t) => {
+  const f = await fixture(t);
+  const project = path.join(f.cwd, '.kimi-code');
+
+  async function addSkill(home, name) {
+    const dir = path.join(home, 'skills', name);
+
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'SKILL.md'), '---\ndescription: ' + name + '\n---\nИнструкция');
+  }
+
+  await addSkill(f.config.kimiHome, 'host');
+  await addSkill(f.config.kimiRuntimeHome, 'outside');
+  await addSkill(project, 'local');
+  await fs.mkdir(path.join(f.cwd, '.git'));
+  await fs.symlink(path.join(f.config.kimiRuntimeHome, 'skills', 'outside'),
+    path.join(project, 'skills', 'outside'));
+
+  for (const mode of ['host', 'contained']) {
+    const snapshots = [];
+    const wire = await kimiUsageWire(t, [(send) => {
+      send({ type: 'turn.ended', reason: 'completed' });
+    }]);
+    const result = await runContainedKimi({
+      config: { ...f.config, kimiLaunchMode: mode },
+      chatKey: 'skill-chat',
+      cwd: f.cwd,
+      message: 'Синтетический ход',
+      model: 'kimi-code/k3',
+      providerSettings: { blockDirectSsh: false, blockDirectDb: false },
+      transport: 'server',
+      onCommandCatalog: (sessionId, catalog) => snapshots.push({ sessionId, catalog }),
+      deps: {
+        assertVersion: async () => '0.33.0',
+        createProxy: () => ({ async start() {}, async close() {} }),
+        preflight: async () => ({ decision: 'GO_CONTAINED_MVP', checks: {} }),
+        buildHostLaunch: async () => ({
+          command: 'fake',
+          args: [],
+          env: {},
+          cwdReal: f.cwd,
+        }),
+        buildLaunch: async ({ config }) => {
+          await addSkill(config.kimiRuntimeHome, 'isolated');
+
+          return {
+            command: 'fake',
+            args: [],
+            cwdReal: f.cwd,
+          };
+        },
+        stopUnit: async () => {},
+        startServer: wire.startServer,
+      },
+    });
+
+    assert.equal(snapshots.length, 1);
+    assert.equal(snapshots[0].sessionId, result.sessionId);
+    assert.deepEqual(snapshots[0].catalog.skills.map((skill) => skill.cmd).sort(),
+      mode === 'host' ? ['/host', '/local'] : ['/isolated']);
+  }
+});
+
 test('server runtime сохраняет контекст и берёт окно из каталога при отсутствии в статусе', async (t) => {
   for (const window of [undefined, 262144]) {
     const f = await fixture(t);

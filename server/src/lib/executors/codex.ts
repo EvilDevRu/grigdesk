@@ -10,6 +10,7 @@ import { codexAccess } from '../accessProfiles/drivers/cli.ts';
 import { accessEnvironment } from '../accessProfiles/runtime.ts';
 import { execFile, spawn } from '../providerInstall/externalCliProcess.ts';
 import type { ChatRunMetadata } from '../../../../shared/chat/chatRun.ts';
+import type { CommandOptions, SessionCommand } from '../chat/commandCatalog.ts';
 import { randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -1505,6 +1506,7 @@ export function openCodexSession({
   let exited = false;
   let exitReason = '';
   let turn: CodexTurn | null = null;
+  let commandCatalogRead: Promise<void> | undefined;
   let turnsStarted = 0;
   // Базовая скорость открытой сессии: заметка о ней уходит в ленту первого хода.
   let sessionSpeedNote: ChatStep | null = null;
@@ -1574,9 +1576,22 @@ export function openCodexSession({
     },
   });
 
-  function request(method: string, params?: unknown, owner: CodexTurn | null = null) {
-    return new Promise<unknown>((requestResolve, requestReject) => {
+  /**
+   * Необязательный запрос каталога не должен удерживать обработчик до закрытия
+   * живой сессии, если старая версия app-server не ответила на него.
+   */
+  function request(method: string, params?: unknown, owner: CodexTurn | null = null, timeoutMs = 0) {
+    let timer: NodeJS.Timeout | undefined;
+    const response = new Promise<unknown>((requestResolve, requestReject) => {
       const id = ++nextRequestId;
+
+      if (timeoutMs) {
+        timer = setTimeout(() => {
+          pending.delete(id);
+          requestReject(new Error('Codex не ответил на ' + method));
+        }, timeoutMs).unref();
+      }
+
       pending.set(id, {
         method,
         owner,
@@ -1590,6 +1605,8 @@ export function openCodexSession({
         requestReject(error);
       }
     });
+
+    return timeoutMs ? response.finally(() => clearTimeout(timer)) : response;
   }
 
   function rejectPending(error: unknown) {
@@ -2858,7 +2875,7 @@ export function openCodexSession({
      * порт уточнений — с этого момента в активный ход можно передать текст.
      */
     async send({
-      message, onStep, onProgress, onPermission, onSessionCreated,
+      message, onStep, onProgress, onPermission, onSessionCreated, onCommandCatalog,
       onInTurnReady, onInTurnAvailability, onInTurnReceipt, onAssistantMessage, onRunMetadata,
       preparedRuntime: turnRuntime, runtimeProfileFingerprint: turnFingerprint,
       permissionMode: turnMode, modeSelection: turnSelection,
@@ -2873,6 +2890,7 @@ export function openCodexSession({
   onRunMetadata?: (metadata: ChatRunMetadata) => void;
       onPermission?: (ask: Record<string, unknown>) => unknown;
       onSessionCreated?: (sessionId: string) => unknown;
+      onCommandCatalog?: CommandOptions['onCommandCatalog'];
       onInTurnReady?: (port: InTurnPort) => void;
       onInTurnAvailability?: (status: { available: boolean; reason?: InTurnUnavailableReason }) => void;
       onInTurnReceipt?: (event: InTurnReceiptEvent) => void | Promise<void>;
@@ -2895,6 +2913,7 @@ export function openCodexSession({
         ...(onAssistantMessage ? { onAssistantMessage } : {}),
       });
       turn = current;
+      commandCatalogRead = undefined;
       const result = new Promise<unknown>((resolve, reject) => {
         current.resolve = resolve;
         current.reject = reject;
@@ -2952,6 +2971,24 @@ export function openCodexSession({
             log?.warn?.({ err: (error as Error)?.message }, 'чат: id сессии не принят вызывающим');
           }
         }
+        // Берём каталог у того же процесса и с тем же cwd. Запуск хода не ждёт
+        // список, ответ старого хода не заменяет каталог следующего.
+        if (threadId && cwd && onCommandCatalog && !current.settled) {
+          const id = threadId;
+
+          const read = request('skills/list', { cwds: [cwd], forceReload: true }, null, 1500)
+            .then((response) => {
+              const skills = parseCodexSkillCommands(response, cwd);
+
+              if (skills && commandCatalogRead === read && !current.abortRequested) {
+                onCommandCatalog(id, { commands: [], skills });
+              }
+            })
+            .catch(() => {});
+
+          commandCatalogRead = read;
+        }
+
         current.stepSink.emitAll(current.normalizeStep({
           type: 'thread.started', thread_id: threadId, model: actualModel,
         }));
@@ -3036,6 +3073,7 @@ export function openCodexSession({
       }
     },
 
+    waitForCommandCatalog: () => commandCatalogRead,
     close: closeSession,
   };
 }
@@ -3047,7 +3085,7 @@ export function openCodexSession({
 export async function runCodexAppServer({
   config, env, message, cwd, extraDirs = [], model, effort, sessionId, compactWindow, systemInstructions,
   providerSettings, nativeSettings, signal, onProgress, onStep, tokenInfoReader = readCodexThreadTokenInfo,
-  workTools, workspaceAccess, onPermission, log, onSessionCreated,
+  workTools, workspaceAccess, onPermission, log, onSessionCreated, onCommandCatalog,
   onInTurnReady, onInTurnAvailability, onInTurnReceipt, onAssistantMessage, onRunMetadata,
   onProviderUsage, permissionMode, modeSelection, preparedRuntime, runtimeProfileFingerprint,
 }: {
@@ -3078,6 +3116,7 @@ export async function runCodexAppServer({
   onPermission?: (ask: Record<string, unknown>) => unknown;
   log?: CodexLog;
   onSessionCreated?: (sessionId: string) => unknown;
+  onCommandCatalog?: CommandOptions['onCommandCatalog'];
   onInTurnReady?: (port: InTurnPort) => void;
   onInTurnAvailability?: (status: { available: boolean; reason?: InTurnUnavailableReason }) => void;
   onInTurnReceipt?: (event: InTurnReceiptEvent) => void | Promise<void>;
@@ -3112,7 +3151,7 @@ export async function runCodexAppServer({
   signal?.addEventListener('abort', onAbort, { once: true });
 
   try {
-    return await session.send({
+    const result = await session.send({
       permissionMode,
       modeSelection,
       preparedRuntime,
@@ -3123,11 +3162,18 @@ export async function runCodexAppServer({
       onRunMetadata,
       onPermission,
       onSessionCreated,
+      onCommandCatalog,
       ...(onInTurnReady ? { onInTurnReady } : {}),
       ...(onInTurnAvailability ? { onInTurnAvailability } : {}),
       ...(onInTurnReceipt ? { onInTurnReceipt } : {}),
       ...(onAssistantMessage ? { onAssistantMessage } : {}),
     });
+
+    // У разового процесса даём уже отправленному запросу дополучить ответ
+    // в пределах его тайм-аута. Живая сессия продолжает читать его сама.
+    await session.waitForCommandCatalog();
+
+    return result;
   } finally {
     signal?.removeEventListener('abort', onAbort);
     await session.close();
@@ -3159,13 +3205,23 @@ const CODEX_TUI_COMMANDS = [
 
 /**
  * `skills/list` — канонический источник навыков самого Codex. В глобальный
- * `/api/providers` берём только cwd-независимые области: repo-skill может быть
- * доступен свободному чату, но исчезнуть в task-chat с другим worktree.
+ * `/api/providers` берём только общие области. В сессии принимаем и проектные
+ * навыки из строки запрошенного cwd. Отсутствие такой строки не очищает каталог.
  */
-export function parseCodexSkillCommands(value: unknown) {
+export function parseCodexSkillCommands(value: unknown, cwd?: string) {
   const result = value as { data?: unknown } | null;
-  const rows = (Array.isArray(result?.data) ? result.data : []) as Array<{ skills?: unknown }>;
-  const skills = rows.flatMap((row) => (Array.isArray(row?.skills) ? row.skills : [])) as Array<{
+  const rows = (Array.isArray(result?.data) ? result.data : []) as Array<{ cwd?: string; skills?: unknown }>;
+  const resolvedCwd = cwd && path.resolve(cwd);
+  const sources = rows.filter((row) => Array.isArray(row?.skills) && (!resolvedCwd
+    || row.cwd === cwd
+    || (typeof row.cwd === 'string' && path.isAbsolute(row.cwd) && path.resolve(row.cwd) === resolvedCwd)));
+
+  if (cwd && !sources.length) {
+    return undefined;
+  }
+
+  const scopes = new Set(cwd ? ['user', 'admin', 'system', 'repo'] : ['user', 'admin', 'system']);
+  const skills = sources.flatMap((row) => row.skills) as Array<{
     name?: unknown;
     enabled?: unknown;
     scope?: unknown;
@@ -3174,37 +3230,50 @@ export function parseCodexSkillCommands(value: unknown) {
     description?: unknown;
   }>;
   const seen = new Set<string>();
-  const commands: Array<{ cmd: string; desc: string; run: string }> = [];
+  const commands: SessionCommand[] = [];
+
   for (const skill of skills) {
     const name = String(skill?.name || '').trim();
-    if (skill?.enabled !== true || skill?.scope === 'repo'
-      || !['user', 'admin', 'system'].includes(String(skill?.scope))
-      || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(name)
-      || seen.has(name)) continue;
+
+    if (skill?.enabled !== true || !scopes.has(String(skill?.scope))
+      || !/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(name) || seen.has(name)) {
+      continue;
+    }
+
     seen.add(name);
+
     const description = skill?.interface?.shortDescription
       || skill?.shortDescription
       || skill?.description
       || 'Навык Codex';
+
     commands.push({
       cmd: `$${name}`,
       desc: String(description).replace(/\s+/g, ' ').trim().slice(0, 120) || 'Навык Codex',
       run: 'prompt',
     });
   }
+
   return commands;
 }
 
 export async function readCodexSkillCommands(bin: string | undefined, cwd: string | undefined, {
   request = codexAppServerRequest,
 }: { request?: typeof codexAppServerRequest } = {}) {
-  if (!bin || !cwd) return [];
+  if (!bin || !cwd) {
+    return [];
+  }
+
   const response = await request(bin, {
     method: 'skills/list',
     params: { cwds: [cwd], forceReload: true },
   }, { timeoutMs: 5_000 });
-  if (response?.error) return [];
-  return parseCodexSkillCommands(response?.result);
+
+  if (response?.error) {
+    return [];
+  }
+
+  return parseCodexSkillCommands(response?.result) ?? [];
 }
 
 const CODEX_MCP_RUNTIME: Record<string, { state: string; detail: string }> = {
@@ -3697,7 +3766,7 @@ export default {
   run({
     config, env, message, cwd, extraDirs = [], model, effort, sessionId, compactWindow,
     providerSettings, nativeSettings, signal, onProgress, onStep, tokenInfoReader = readCodexThreadTokenInfo,
-    workTools, workspaceAccess, onPermission, log, onSessionCreated,
+    workTools, workspaceAccess, onPermission, log, onSessionCreated, onCommandCatalog,
     onInTurnReady, onInTurnAvailability, onInTurnReceipt, onAssistantMessage, onRunMetadata,
     onProviderUsage, permissionMode, modeSelection, preparedRuntime, runtimeProfileFingerprint,
   }: Parameters<typeof runCodexAppServer>[0]) {
@@ -3727,6 +3796,7 @@ export default {
       onPermission,
       log,
       onSessionCreated,
+      onCommandCatalog,
       onInTurnReady,
       onInTurnAvailability,
       onInTurnReceipt,

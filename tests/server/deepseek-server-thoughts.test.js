@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { STEP_THINK_LIMIT } from '../../server/src/lib/chat/streamSteps.ts';
 import { classifyTurnFailure } from '../../server/src/lib/chat/turnFailures.ts';
 import { DSH_TURN_FAILURE_RULES } from '../../server/src/lib/deepseek/turnFailureRules.ts';
 import { DeepSeekWebClient } from '../../server/src/lib/deepseek/serverClient.ts';
+import { readSessionCommands } from '../../server/src/lib/deepseek/sessionCommands.ts';
 import { runDeepSeekServerTurn, storageMessageId } from '../../server/src/lib/deepseek/serverTurn.ts';
 import { createGlmGoalTurn } from '../../server/src/lib/glm/goalTurn.ts';
 import { createGlmTreeObserver } from '../../server/src/lib/glm/treeObserver.ts';
@@ -14,6 +16,23 @@ import { GLM_GATE_REVISION, glmGateHash } from '../../shared/node/glmGateProtoco
 const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireServer('fastify');
 const websocket = requireServer('@fastify/websocket');
+
+test('DSH передаёт все доступные навыки большой сессии без дублей и путей', async () => {
+  const skills = Array.from({ length: 300 }, (_, index) => ({
+    name: 'review-' + index,
+    description: 'Проверка ' + index,
+    path: '/private',
+  }));
+  const client = {
+    async rpc(method) {
+      return method === 'skills/list' ? { skills: [...skills, skills[0]] } : [];
+    },
+  };
+  const catalog = await readSessionCommands(client, 'session');
+
+  assert.deepEqual(catalog.skills.map((skill) => skill.cmd), skills.map((skill) => '/' + skill.name));
+  assert.ok(catalog.skills.every((skill) => skill.kind === 'skill' && !('path' in skill)));
+});
 
 function streamChunk(chunk, attemptId = 'attempt-1') {
   return {
@@ -60,6 +79,8 @@ async function runWire(
     goal = false,
     createObserver,
     turn = 1,
+    commandOptions = {},
+    commandRpc,
   } = {},
 ) {
   const app = Fastify();
@@ -84,7 +105,7 @@ async function runWire(
     .header('set-cookie', 'fixture=valid; HttpOnly').code(303).send());
   app.post('/api/*', async (request) => {
     const body = request.body;
-    let value = {};
+    let value = (await commandRpc?.(body.method, body.payload?.args)) ?? {};
 
     if (body.method === 'session/create') {
       value = { sessionId: 'fixture-session' };
@@ -143,6 +164,7 @@ async function runWire(
     cwd: '/tmp',
     env: {},
     message: 'Проверь ленту.',
+    ...commandOptions,
     onStep: (step) => broadcast.push(step),
     onAssistantMessage: (event) => messages.push(event),
     onProgress: (tokens, info = {}) => {
@@ -172,6 +194,250 @@ async function runWire(
     metadata,
   };
 }
+
+const compactCommand = {
+  name: 'compact',
+  definitionId: '@deepseek-ai/dsh-command-compact',
+  description: 'Сжать контекст',
+};
+
+test('DSH читает каталоги сессии и сжимает нативно без отправки текста', async (t) => {
+  const calls = new Map();
+  const snapshots = [];
+  const id = 'fixture-session';
+  const { result } = await runWire(t, [], undefined, {
+    commandOptions: {
+      sessionId: id,
+      preferNativeCompact: true,
+      onCommandCatalog: (sessionId, catalog) => snapshots.push({ sessionId, catalog }),
+    },
+    // Заглушка различает методы на настоящей границе HTTP. Путь навыка
+    // доступен только процессу DSH, в снимок редактора он не попадёт.
+    commandRpc(method, args) {
+      calls.set(method, args);
+
+      if (method === 'commands/list') {
+        return [compactCommand, { name: 'export' }, { name: 'bad/path' }];
+      }
+
+      if (method === 'skills/list') {
+        return { skills: [{
+          name: 'local',
+          description: 'Мой\nнавык',
+          path: '/private',
+        }] };
+      }
+
+      if (method === 'commands/execute') {
+        return { result: { kind: 'success', sourceEventSeq: 22 } };
+      }
+    },
+  });
+
+  assert.equal(result.nativeCompact, true, result.message);
+  assert.equal(result.sessionId, id);
+  assert.equal(result.emptyRun, undefined);
+  assert.equal(calls.has('session/prompt'), false);
+  assert.deepEqual(calls.get('commands/list'), { agentId: id });
+  assert.deepEqual(calls.get('skills/list'), { request: { sessionId: id } });
+  assert.deepEqual(calls.get('commands/execute'), {
+    agentId: id,
+    line: '/compact',
+    submittedAttachments: [],
+  });
+  assert.deepEqual(snapshots, [{
+    sessionId: id,
+    catalog: {
+      commands: [{
+        cmd: '/compact',
+        desc: 'Сжать контекст',
+        run: 'prompt',
+      }, {
+        cmd: '/export',
+        desc: '',
+        run: 'none',
+      }],
+      skills: [{
+        cmd: '/local',
+        desc: 'Мой навык',
+        run: 'prompt',
+        kind: 'skill',
+      }],
+    },
+  }]);
+});
+
+test('DSH включает план через подтверждённый RPC перед исходным вопросом', async (t) => {
+  const calls = [];
+  const { result } = await runWire(t, [], undefined, {
+    commandOptions: {
+      userMessage: '/plan проверка',
+      userCommand: '/plan',
+      onCommandCatalog: () => {},
+    },
+    // Команда и текст идут двумя запросами. Только успешный ответ на первый
+    // разрешает последующую отправку вопроса в выбранном режиме.
+    commandRpc(method, args) {
+      if (method === 'commands/list') {
+        return [{ name: 'plan', definitionId: '@deepseek-ai/dsh-plan-mode' }];
+      }
+
+      if (method === 'session/prompt' || method === 'commands/execute') {
+        calls.push(args.line || method);
+      }
+
+      return { result: { kind: 'success' } };
+    },
+  });
+
+  assert.equal(result.stopReason, 'completed', result.message);
+  assert.deepEqual(calls, ['/plan', 'session/prompt']);
+});
+
+test('DSH отправляет обычный вопрос до ответа замедлившегося каталога', async (t) => {
+  const calls = [];
+  const { result } = await runWire(t, [], undefined, {
+    commandOptions: {
+      userMessage: 'Проверь файл',
+      onCommandCatalog: (sessionId) => calls.push(sessionId),
+    },
+    async commandRpc(method) {
+      if (method === 'commands/list') {
+        await delay(1000);
+        calls.push('каталог');
+        return [compactCommand];
+      }
+
+      if (method === 'session/prompt') {
+        calls.push(method);
+      }
+    },
+  });
+
+  assert.equal(result.stopReason, 'completed', result.message);
+  assert.deepEqual(calls, ['session/prompt', 'каталог', 'fixture-session']);
+});
+
+for (const directive of ['/plan', '/plan off']) {
+  test(`DSH выполняет ${directive} без запроса модели`, async (t) => {
+    const calls = [];
+    const { result } = await runWire(t, [], undefined, {
+      commandOptions: {
+        userMessage: directive,
+        userCommand: '/plan',
+      },
+      async commandRpc(method, args) {
+        if (method === 'commands/list') {
+          await delay(20);
+          calls.push(method);
+          return [{ name: 'plan', definitionId: '@deepseek-ai/dsh-plan-mode' }];
+        }
+
+        if (method === 'commands/execute' || method === 'session/prompt') {
+          calls.push(args.line || method);
+        }
+
+        return { result: { kind: 'success', text: 'Режим изменён.' } };
+      },
+    });
+
+    assert.equal(result.stopReason, 'completed', result.message);
+    assert.deepEqual(calls, ['commands/list', directive]);
+    assert.equal(result.emptyRun, undefined);
+  });
+}
+
+test('DSH не отправляет выбранный /plan без подтверждения режима', async (t) => {
+  for (const reason of ['list', 'missing', 'execute', 'ordinary']) {
+    const calls = [];
+    const ordinary = reason === 'ordinary';
+    const { result } = await runWire(t, [], undefined, {
+      commandOptions: {
+        userMessage: ordinary ? 'Проверь файл' : '/plan измени файл',
+        userCommand: ordinary ? undefined : '/plan',
+        onCommandCatalog: () => {},
+      },
+      /**
+       * Отдельно имитируем недоступность списка, совпадение только по имени
+       * и отказ переключения. Фиксируем все попытки отправить запрос модели.
+       */
+      commandRpc(method) {
+        if (method === 'commands/list') {
+          if (reason === 'list' || ordinary) {
+            throw new Error('Каталог временно недоступен');
+          }
+
+          const definitionId = reason === 'missing' ? 'other' : '@deepseek-ai/dsh-plan-mode';
+
+          return [{ name: 'plan', definitionId }];
+        }
+
+        if (method === 'session/prompt' || method === 'commands/execute') {
+          calls.push(method);
+        }
+
+        return { result: { kind: 'error', text: 'Ошибка переключения' } };
+      },
+    });
+
+    const expected = ordinary ? ['session/prompt'] : reason === 'execute' ? ['commands/execute'] : [];
+
+    assert.equal(result instanceof Error, !ordinary, reason);
+
+    if (reason === 'list' || reason === 'missing') {
+      assert.equal(result.code, 'deepseek_plan_unavailable');
+    }
+
+    assert.deepEqual(calls, expected, reason);
+  }
+});
+
+test('DSH не повторяет сжатие промптом после отказа команды или пустой истории', async (t) => {
+  for (const response of [{ kind: 'error', text: 'Ошибка' }, { kind: 'success' }]) {
+    const calls = [];
+    const { result } = await runWire(t, [], undefined, {
+      commandOptions: { sessionId: 'fixture-session', preferNativeCompact: true },
+      commandRpc(method) {
+        calls.push(method);
+
+        return method === 'commands/list' ? [compactCommand] : { result: response };
+      },
+    });
+
+    assert.ok(result instanceof Error);
+    assert.equal(calls.filter((name) => name === 'commands/execute').length, 1);
+    assert.equal(calls.includes('session/prompt'), false);
+  }
+});
+
+test('DSH без штатной команды запрашивает выжимку и сохраняет пустой список навыков', async (t) => {
+  const calls = [];
+  const catalogs = [];
+  const { result } = await runWire(t, [], undefined, {
+    commandOptions: {
+      sessionId: 'fixture-session',
+      preferNativeCompact: true,
+      onCommandCatalog: (_, catalog) => catalogs.push(catalog),
+    },
+    commandRpc(method) {
+      calls.push(method);
+
+      return method === 'commands/list' ? [{ name: 'compact', definitionId: 'other' }] : { skills: [] };
+    },
+  });
+
+  assert.equal(result.nativeCompact, undefined);
+  assert.equal(calls.includes('commands/execute'), false);
+  assert.equal(calls.includes('session/prompt'), true);
+  assert.deepEqual(catalogs, [{
+    commands: [{
+      cmd: '/compact',
+      desc: '',
+      run: 'none',
+    }],
+    skills: [],
+  }]);
+});
 
 test('Цель GLM сохраняет запущенный транспорт до конца следующего раунда', async (t) => {
   const goal = { phase: 'active', maxGoalRounds: 2 };

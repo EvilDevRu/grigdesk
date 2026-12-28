@@ -109,6 +109,33 @@ narrow screen) open the corresponding tab. Changing a project or repository usua
 two clicks. Choosing a worktree or task and replacing a saved path each require one confirmation.
 See [Working folder](chat-workdir.md) for details.
 
+## Choose a command or skill in Qt
+
+Start a message with `/` to see the selected executor’s commands and any skills it calls
+with `/name`. These rows are marked “Skill”. Start with `$` to search skills only.
+Type a few letters to filter the list. Tap a row or use ↑ and ↓ and your send shortcut
+(Enter or Ctrl+Enter, depending on your settings). The shortcut selects the highlighted
+row and skips disabled commands. Tab inserts the name without sending.
+Esc closes the list and keeps your draft.
+
+If a command takes an argument, add your request after the space. For example, select
+`/plan` in GLM and describe the task. Qt inserts skills in the executor’s own format.
+For example, if GLM has a `/review` skill, both `/rev` and `$rev` will find it.
+Codex skills appear under `$` and keep the `$name` format. You can attach files to the request.
+
+The list depends on the selected executor and profile. Some commands and project skills
+appear after the first reply in the chat’s working directory. After you change directories,
+the next turn refreshes the list. If you switch the active profile in another window,
+Qt updates the open chat’s list and keeps your draft. In isolated mode, Kimi sees
+the skills for that chat only.
+
+In DeepSeek and Qwen, send `/plan` or `/plan off` on its own to switch modes.
+To send a task to the model immediately, add it after `/plan` or attach a file.
+If the executor cannot confirm the switch, the request will not reach the model.
+
+Dimmed rows explain restrictions. Run service commands without attachments while the agent is idle.
+Open context details to [reset memory](chat-context.md). Use the chat menu to clear messages.
+
 ## What to do
 
 1. Open Chats, select or create a conversation and choose an executor, model and available effort level.

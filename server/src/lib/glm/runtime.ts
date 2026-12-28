@@ -20,6 +20,7 @@ import { createGlmTreeObserver } from './treeObserver.ts';
 import { preparedGlmRuntime } from './preparedRuntime.ts';
 import { DeepSeekWebError } from '../deepseek/serverClient.ts';
 import { runDeepSeekServerTurn } from '../deepseek/serverTurn.ts';
+import type { CommandOptions } from '../chat/commandCatalog.ts';
 import type { DeepSeekTurnVariant } from '../deepseek/serverTurn.ts';
 import {
   GLM_DEFAULT_EFFORT,
@@ -68,7 +69,7 @@ export interface GlmRuntimeDeps {
   spawn?: typeof spawn;
 }
 
-export interface GlmTurnOptions {
+export interface GlmTurnOptions extends CommandOptions {
   config: DeepSeekRuntimeConfig & { glmRuntimeHome?: string };
   message?: string;
   userMessage?: string;
@@ -515,6 +516,8 @@ export async function runGlmTurn(options: GlmTurnOptions, deps: GlmRuntimeDeps) 
       onStep: options.onStep,
       onProgress: options.onProgress,
       onRunMetadata: options.onRunMetadata,
+      onCommandCatalog: options.onCommandCatalog,
+      preferNativeCompact: options.preferNativeCompact,
       onAssistantMessage: options.onAssistantMessage,
       onInTurnReady: options.onInTurnReady,
       onInTurnAvailability: options.onInTurnAvailability,

@@ -436,6 +436,19 @@ TestCase {
     }
 
     /**
+     * Запоздавший каталог не меняет ревизию истории или карточек.
+     * Отдельный сигнал сверяет только открытый разговор.
+     */
+    function test_lateCommandCatalog() {
+        stream.received({id: "b", commandCatalog: true})
+        stream.received({id: "a", commandCatalog: true})
+        tryCompare(historyReader, "calls", 1)
+        compare(historyReader.last.chatId, "a")
+        wait(500)
+        compare(listReader.calls, 0)
+    }
+
+    /**
      * Серия во время медленного запроса приводит ровно к одному догоняющему
      * чтению. Старая версия не вызывает отдельной загрузки истории.
      */

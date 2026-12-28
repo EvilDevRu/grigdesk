@@ -124,6 +124,7 @@ export interface ProviderEntry {
     desc?: string;
     run?: string;
     kind?: 'skill';
+    userMessage?: boolean;
     args?: boolean | string;
     hint?: string;
   }>;

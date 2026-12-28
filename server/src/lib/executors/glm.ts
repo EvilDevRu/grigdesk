@@ -183,7 +183,27 @@ export function createGlmAdapter(deps: GlmAdapterDeps) {
     },
     prepareRuntime: prepareGlmRuntime,
     name: 'GLM (Z.ai)',
-    commands: () => readHarnessSkillCommands(),
+    // Эти префиксы разбирает сам адаптер по исходному сообщению. Для них
+    // нужны аргументы и обычный ход, включая контекст проекта и вложения.
+    async commands() {
+      const inputs = [
+        { cmd: '/plan', desc: 'Составить план задачи' },
+        { cmd: '/goal', desc: 'Поставить цель или продолжить её выполнение' },
+        { cmd: '/mcp', desc: 'Выбрать проектный MCP для запроса' },
+        { cmd: '/ralph', desc: 'Запустить Ralph для задачи' },
+      ];
+      const skills = await readHarnessSkillCommands();
+
+      return [
+        ...inputs.map((item) => ({
+          ...item,
+          run: 'prompt',
+          args: true,
+          userMessage: true,
+        })),
+        ...skills.filter((skill) => !inputs.some((input) => input.cmd === skill.cmd)),
+      ];
+    },
     vendor: 'Z.ai',
     // Белый, как знак на логотипе Z.ai: тёмный цвет читался как «недоступен».
     color: '#FFFFFF',

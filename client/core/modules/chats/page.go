@@ -10,10 +10,14 @@ import (
 	"unicode/utf16"
 
 	"grigdesk.local/tools/client/core/internal/chat"
+	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
 type Query struct {
+	SlashCommand string
+	UserCommand  string
+
 	// Первая страница текущего подключения подтвердила протоколы хода и истории.
 	ListTurnReady bool
 
@@ -208,10 +212,11 @@ func decodeList(data []byte, q Query) Page {
 }
 
 // Окно истории принадлежит только запрошенному разговору. Не переносим в модель
-// вложения, системные поля, команды и другие части полного серверного ответа.
+// системные поля и идентификатор сессии. Отдельный каталог действует до её сброса.
 func decodeHistory(data []byte, q Query) Page {
 	var result struct {
-		Chat struct {
+		CommandCatalog *directory.CommandCatalog
+		Chat           struct {
 			chat.Head
 			SessionID string
 			Messages  []chat.Message
@@ -242,6 +247,10 @@ func decodeHistory(data []byte, q Query) Page {
 	}
 	head := result.Chat.Head
 	head.HasSession = result.Chat.SessionID != ""
+	head.CommandCatalog = nil
+	if head.HasSession {
+		head.CommandCatalog = result.CommandCatalog
+	}
 	head.Interrupted = false
 	if len(rows) > 0 && w.End == w.Total {
 		last := rows[len(rows)-1]

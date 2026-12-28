@@ -2134,6 +2134,193 @@ private slots:
     }
 
     /**
+     * Каталог и окно идут через настоящий транспорт клиента. Сервер подтверждает
+     * ход, чтобы проверить очистку черновика и содержимое каждого типа отправки.
+     */
+    void executorCommands() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+        fixture.respond("/api/providers", R"({"providers":[{
+            "id":"custom","available":true,"models":[{"id":"Model"}],"commands":[
+                {"cmd":"/status","desc":"Статус сессии","run":"prompt"},
+                {"cmd":"/plan","desc":"Составить план","run":"prompt","args":true,"userMessage":true},
+                {"cmd":"/help","desc":"Справка","run":"none","hint":"Только в терминале"},
+                {"cmd":"/old","kind":"skill","desc":"Недоступный навык","run":"prompt"}
+            ]}]})");
+        fixture.respond("/api/chat/store/chat/release", R"({"serverHistoryProtocol":1,
+            "chat":{"id":"release","title":"Подготовка релиза","revision":5,"sessionId":"saved",
+                "modelRef":{"provider":"custom","model":"Model"},"messages":[]},
+            "window":{"offset":0,"end":0,"total":0},
+            "commandCatalog":{
+                "commands":[{"cmd":"/compact","desc":"Сжать контекст","run":"prompt"}],
+                "skills":[
+                    {"cmd":"/diff-review","kind":"skill","desc":"Ревью изменений","run":"prompt"},
+                    {"cmd":"/local","kind":"skill","desc":"Проверка проекта","run":"prompt"},
+                    {"cmd":"$Review","desc":"Ревью изменений","run":"prompt"}]
+            }})");
+        fixture.respond("/api/chat/workdir/preview",
+            R"({"revision":5,"transfer":"resume","workspaceKey":"sandbox"})");
+        fixture.respond("/api/chat/compact", R"({"compact":{"kind":"native"}})");
+        fixture.respond("/api/browser/server", R"({"target":"server","tabs":[]})");
+        QList<QJsonObject> posts;
+        fixture.extra = [&posts](const QByteArray &path, const QByteArray &request) {
+            if (path == "/api/chat") {
+                const auto payload = request.mid(request.indexOf("\r\n\r\n") + 4);
+                posts.append(QJsonDocument::fromJson(payload).object());
+                const auto id = posts.last()["turnId"];
+                return QJsonDocument(QJsonObject{{"accepted", true}, {"turnId", id}}).toJson();
+            }
+            if (path == "/api/chat/turns" && !posts.empty()) {
+                const auto id = posts.last()["turnId"].toString();
+                const QJsonObject turn{{"chatKey", "release"}, {"state", "done"}};
+                return QJsonDocument(QJsonObject{{"turns", QJsonObject{{id, turn}}}}).toJson();
+            }
+            return QByteArray{};
+        };
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1160);
+        auto *input = item("input");
+        QVERIFY(input);
+        input->forceActiveFocus();
+        input->setProperty("text", "/");
+        input->setProperty("cursorPosition", 1);
+        QTRY_VERIFY(item("chatCommand/status"));
+        QTRY_VERIFY(item("chatCommand/help") && !item("chatCommand/help")->isEnabled());
+        QTRY_VERIFY(item("chatCommand/compact"));
+        QTRY_VERIFY(item("chatCommand/diff-review"));
+        QVERIFY(!item("chatCommand/old"));
+        QVERIFY(!item("chatCommand/Review"));
+        snapshot("executor-commands", "chatCommandMenu");
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_COMPARE(input->property("text").toString(), "/plan ");
+        input->setProperty("text", "/diff");
+        input->setProperty("cursorPosition", 5);
+        QTRY_VERIFY(item("chatCommandList") && item("chatCommandList")->property("count").toInt() == 1);
+        QTRY_VERIFY(item("chatCommand/diff-review"));
+        snapshot("diff-review", "chatCommandMenu");
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(input->property("text").toString(), "/diff-review ");
+        QVERIFY(posts.isEmpty());
+        input->setProperty("text", "/diff-review проверь изменения");
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(posts.size(), 1);
+        QCOMPARE(posts.first()["message"].toString(), "/diff-review проверь изменения");
+        QVERIFY(!posts.first().contains("slashCommand"));
+        QVERIFY(!posts.first().contains("userCommand"));
+        QTRY_VERIFY(input->property("text").toString().isEmpty());
+        QTRY_VERIFY(item("composer")->property("editable").toBool());
+        window->resize(410, 770);
+        input->forceActiveFocus();
+        input->setProperty("text", "$");
+        input->setProperty("cursorPosition", 1);
+        QTRY_VERIFY(item("chatCommand$local"));
+        QVERIFY(!item("chatCommand$old"));
+        snapshot("executor-skills", "chatCommandMenu");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QCOMPARE(input->property("text").toString(), "$");
+        QTRY_VERIFY(!item("chatCommandList"));
+        input->setProperty("text", "$re");
+        click("chatCommand$Review");
+        QTRY_COMPARE(input->property("text").toString(), "$Review ");
+        window->resize(1160, 960);
+        input->setProperty("text", "/tmp/file");
+        QTRY_VERIFY(!item("chatCommandList"));
+        input->setProperty("text", "$LOCAL пример");
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(posts.size(), 2);
+        QCOMPARE(posts.last()["message"].toString(), "/local пример");
+        QVERIFY(!posts.last().contains("slashCommand"));
+        QTRY_VERIFY(input->property("text").toString().isEmpty());
+        QTRY_VERIFY(item("composer")->property("editable").toBool());
+        input->setProperty("text", "/sta");
+        input->forceActiveFocus();
+        QTRY_VERIFY(item("chatCommand/status") && item("chatCommand/status")->isEnabled());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(posts.size(), 3);
+        QCOMPARE(posts.last()["slashCommand"].toString(), "/status");
+        QCOMPARE(posts.last()["message"].toString(), "/status");
+        QTRY_VERIFY(input->property("text").toString().isEmpty());
+        QTRY_VERIFY(item("composer")->property("editable").toBool());
+        input->setProperty("text", "/compact");
+        input->forceActiveFocus();
+        QTRY_VERIFY(item("chatCommand/compact") && item("chatCommand/compact")->isEnabled());
+        QTest::keyClick(window, Qt::Key_Return);
+        click("context-cancel");
+        QCOMPARE(input->property("text").toString(), "/compact");
+        click("send");
+        click("context-confirm");
+        QTRY_VERIFY(input->property("text").toString().isEmpty());
+        QCOMPARE(posts.size(), 3);
+        QTRY_VERIFY(item("composer")->property("editable").toBool());
+        input->forceActiveFocus();
+        input->setProperty("text", "/plan\nподготовь план");
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(posts.size(), 4);
+        QCOMPARE(posts.last()["userCommand"].toString(), "/plan");
+        QCOMPARE(posts.last()["message"].toString(), "/plan\nподготовь план");
+        QVERIFY(!posts.last().contains("slashCommand"));
+    }
+
+    /**
+     * Смена доступа может прийти из другого окна без изменения ревизии чата.
+     * Отслеживаем выбор с клавиатуры и замену навыков открытого разговора.
+     */
+    void commandProfile() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+        fixture.respond("/api/providers", R"({"providers":[{
+            "id":"custom","available":true,"models":[{"id":"Model"}],"commands":[
+                {"cmd":"/help","desc":"Справка","run":"none"}
+            ]}]})");
+        fixture.respond("/api/chat/store/chat/release", R"({"serverHistoryProtocol":1,
+            "chat":{"id":"release","revision":5,"sessionId":"saved","messages":[],
+                "modelRef":{"provider":"custom","model":"Model"}},
+            "window":{"offset":0,"end":0,"total":0},
+            "commandCatalog":{"commands":[],"skills":[
+                {"cmd":"/helper","kind":"skill","desc":"Первый профиль","run":"prompt"}
+            ]}})");
+
+        QQmlApplicationEngine engine;
+        openServer(engine, fixture.port, 1160);
+        auto *input = item("input");
+        QVERIFY(input);
+        input->forceActiveFocus();
+        input->setProperty("text", "/help");
+        QTRY_VERIFY(item("chatCommand/help") && !item("chatCommand/help")->isEnabled());
+        QTRY_VERIFY(item("chatCommand/helper") && item("chatCommand/helper")->property("selected").toBool());
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(input->property("text").toString(), "/helper ");
+
+        input->setProperty("text", "$");
+        QTRY_VERIFY(item("chatCommand$helper"));
+        QTRY_VERIFY(fixture.events);
+        fixture.respond("/api/providers", R"({"providers":[{
+            "id":"custom","available":true,"models":[{"id":"Model"}],"commands":[
+                {"cmd":"/other","kind":"skill","desc":"Второй профиль","run":"prompt"}
+            ]}]})");
+        fixture.respond("/api/chat/store/chat/release", R"({"serverHistoryProtocol":1,
+            "chat":{"id":"release","revision":5,"sessionId":"saved","messages":[],
+                "modelRef":{"provider":"custom","model":"Model"}},
+            "window":{"offset":0,"end":0,"total":0}})");
+        fixture.events->write("event: providers-update\ndata: {\"credentials\":\"custom\"}\n\n");
+        QTRY_VERIFY(item("chatCommand$other"));
+        QTRY_VERIFY(!item("chatCommand$helper"));
+        QCOMPARE(input->property("text").toString(), "$");
+    }
+
+    /**
      * Первый ход остаётся активным во время создания второго чата. Второй чат
      * открывается одним нажатием, без формы. Проверяем кольца в списке
      * и остановку первого хода без прерывания второго.

@@ -24,6 +24,8 @@ func TestChatChanges(t *testing.T) {
 		{"chat-store", `{"id":"../a"}`, change{}},
 		{"chat-store", `{"id":true}`, change{}},
 		{"chat-store-meta", `{"id":"a"}`, change{}},
+		{"chat-command-catalog", `{"chatKey":"a","skills":["private"]}`, change{ID: "a", CommandCatalog: true}},
+		{"chat-command-catalog", `{"chatKey":"../a"}`, change{}},
 		{"chat-question", `{"questions":[{"question":"private"}]}`, change{Requests: true}},
 		{"chat-permission", `{"input":{"command":"private"}}`, change{Requests: true}},
 		{"chat-permission-done", `{"pid":"p1"}`, change{Requests: true}},

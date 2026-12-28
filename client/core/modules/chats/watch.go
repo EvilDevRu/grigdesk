@@ -20,6 +20,7 @@ type change struct {
 	Requests       bool   `json:"requests,omitempty"`
 	Revision       int64  `json:"revision,omitempty"`
 	History        bool   `json:"history,omitempty"`
+	CommandCatalog bool   `json:"commandCatalog,omitempty"`
 	Activity       bool   `json:"activity,omitempty"`
 	Started        bool   `json:"started,omitempty"`
 	Gone           bool   `json:"gone,omitempty"`
@@ -58,6 +59,12 @@ func changed(event events.Event) change {
 			c.Revision = data.Head.Revision
 		}
 		return c
+	case "chat-command-catalog":
+		var data struct{ ChatKey string }
+		if json.Unmarshal(event.Data, &data) != nil || !chat.ValidID(data.ChatKey) {
+			return change{}
+		}
+		return change{ID: data.ChatKey, CommandCatalog: true}
 	case "chat-turn-start", "chat-queued", "chat-done", "chat-in-turn":
 		var data struct{ ChatKey, Kind string }
 		if json.Unmarshal(event.Data, &data) != nil || !chat.ValidID(data.ChatKey) {

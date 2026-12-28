@@ -10,6 +10,7 @@ The executor supplies usage and window size. A missing fresh measurement does no
 ## In GrigDesk Qt
 
 - Click Context in the message field or choose Compact context in the chat menu.
+  If the executor lists `/compact` as available, selecting it opens the same confirmation.
   Review the quota warning and confirm. The dialog closes immediately.
   With animations enabled, the ring spins until compaction finishes.
 - Right-click or press and hold the indicator for details. The percentage shows the
@@ -18,6 +19,10 @@ The executor supplies usage and window size. A missing fresh measurement does no
 - For a full reset, select Reset memory in the details and confirm. Messages remain
   visible. Both operations require an active session and an idle agent.
 - Wait for a new measurement after compaction. Summaries can lose details.
+
+When DeepSeek, GLM or Qwen supports `/compact` in the current session, the agent continues
+in that session after compaction. Otherwise the server requests a summary for a new session.
+If the command fails after starting, the server does not retry compaction automatically.
 
 ## What to do in the web interface
 

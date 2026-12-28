@@ -1,6 +1,7 @@
 import { isNewChatLabel } from '../../lib/chat/historyTitle.ts';
 import { isChatTaskTitlePlaceholder } from '../../../../shared/chat/chatTaskTitle.ts';
 import { ChatCatalogPaging } from '../../lib/chat/catalogPaging.ts';
+import { ChatCommandCatalogs } from '../../lib/chat/commandCatalog.ts';
 import { reserveExecutorAccess } from '../../lib/accessProfiles/adapter.ts';
 import { historyWindow } from '../../lib/chat/historyWindow.ts';
 
@@ -213,6 +214,7 @@ interface ChatTurnInput {
   workdir?: unknown;
   workspaceKey?: string;
   slashCommand?: unknown;
+  userCommand?: string;
   // Устойчивый id отправки из окна: с ним ход принимается коротко и исполняется без
   // HTTP-соединения, а повтор с тем же id не запускает исполнителя второй раз.
   turnId?: unknown;
@@ -380,6 +382,7 @@ interface ChatExecutor {
     cmd: string;
     run?: string;
     kind?: 'skill';
+    userMessage?: boolean;
   }>>;
   run: NonNullable<ExecutorAdapter['run']>;
   sessionBinding?: ExecutorAdapter['sessionBinding'];
@@ -1216,6 +1219,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   // и уже показанную ленту шагов текущего хода. ──
   // Ключ чата → { startedAt, tokens, steps[], ac, compact }.
   const activeRuns = new Map<string | undefined, RunningTurn>();
+  const commandCatalogs = new ChatCommandCatalogs();
 
   // Каталог доступен человеку. Авторитет хода остаётся в активной записи:
   // долгоживущий MCP не удерживает идентификатор первого запуска в замыкании.
@@ -1424,6 +1428,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       if (failure) {
         throw failure;
       }
+
+      commandCatalogs.forgetProvider(provider);
     },
   };
 
@@ -3908,7 +3914,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
    */
   async function executeChatTurn(channel: TurnChannel, {
     id, message, model, effort, mode: wantMode, modeSelection, sessionId, context, attachments,
-    chatKey, queued, requestTitle, provisionalTitle, compact, slashCommand, target,
+    chatKey, queued, requestTitle, provisionalTitle, compact, slashCommand, userCommand, target,
     summaryWorkspace, workspaceKey,
     scheduledOwner,
   }: ChatTurnExecutionInput) {
@@ -4034,11 +4040,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // Навыки тоже лежат в commands(), но это обычный ход модели, включая /имя.
       // Служебный флаг разрешён только командам CLI без kind: 'skill'. Форму проверяем
       // ДО чтения каталога: у codex это подъём app-server, а ответ всё равно 400.
-      const list = /^\/\S+$/.test(want) && typeof executor?.commands === 'function'
-        ? await Promise.resolve(executor.commands(config)).catch(() => [])
+      const read = executor?.commands;
+      const list = !attachments?.length && /^\/\S+$/.test(want) && typeof read === 'function'
+        ? await Promise.resolve().then(() => read.call(executor, config)).catch(() => [])
         : [];
 
-      slash = list.find((c) => c.cmd === want && c.run === 'prompt' && c.kind !== 'skill'
+      slash = Array.isArray(list) && list.find((c) => c?.cmd === want && c.run === 'prompt'
+        && c.kind !== 'skill' && !c.userMessage
         && (text === c.cmd || text.startsWith(`${c.cmd} `))) || null;
 
       if (!slash) {
@@ -4056,17 +4064,22 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const skillName = !compact && !slash && !routeProfile
       ? String(message || '').trim().match(/^\/\S+/)?.[0] : null;
     const readCommands = executor?.commands;
-    const skillCommands = skillName && typeof readCommands === 'function'
-      ? await Promise.resolve().then(() => readCommands.call(executor, config)).catch(() => []) : [];
-    const skill = Array.isArray(skillCommands) && skillCommands.some((entry) =>
+    const catalog = commandCatalogs.get(target.record);
+    // У прежних окон есть только текст. Учитываем директиву из той же сессии,
+    // пока она известна. Явный выбор нового окна переживает вытеснение снимка.
+    const directive = userCommand ?? catalog?.commands.find((entry) =>
+      entry.cmd === skillName && entry.run === 'prompt' && entry.userMessage)?.cmd;
+    const skillCommands = catalog?.skills ?? (skillName && !directive && typeof readCommands === 'function'
+      ? await Promise.resolve().then(() => readCommands.call(executor, config)).catch(() => []) : []);
+    const skill = !directive && Array.isArray(skillCommands) && skillCommands.some((entry) =>
       entry?.cmd === skillName && entry.kind === 'skill' && entry.run === 'prompt');
 
     // Сжатие контекста (кнопка на кольце) — служебный ход, а не сообщение человека: ни
     // контекст страницы, ни вложения, ни хук заголовка ему не нужны. План берём у
     // исполнителя: родная слэш-команда CLI (сессия сохраняется) либо выжимка текстом,
     // если слэш-команд в неинтерактивном режиме он не понимает (lib/executors/index.js).
-    const plan = compact ? (summaryWorkspace ? { kind: 'summary' }
-      : executor?.compaction || { kind: 'summary' }) : null;
+    const compaction = !summaryWorkspace && executor?.compaction;
+    const plan = compact ? { ...(compaction || { kind: 'summary' }) } : null;
     const runId = `run-${randomUUID()}`;
     const workProjectId = await trustedWorkProject(id, target.record?.workdir);
 
@@ -4756,7 +4769,27 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         },
         message: fullMessage,
         systemInstructions,
-        ...(!plan && !slash ? { userMessage: message } : {}),
+        ...(!plan && !slash ? { userMessage: message, userCommand: directive } : {}),
+        // Запрос выжимки для переноса рабочей папки всегда требует текста.
+        // Только обычное сжатие текущей сессии допускает замену на нативное.
+        preferNativeCompact: !!sessionId && plan?.kind === 'summary' && !summaryWorkspace,
+        onCommandCatalog: !chatKey || routeProfile || summaryWorkspace ? undefined : (id, catalog) => {
+          if (!ac.signal.aborted) {
+            commandCatalogs.put(chatKey, {
+              provider: target.provider,
+              model: target.model,
+              workspaceKey: workspace.workspaceKey,
+              sessionId: id,
+              catalog,
+            });
+
+            // Если итог уже пишется или записан, окно могло прочитать прежний снимок.
+            // У каталога своя отметка: ревизию истории и карточки менять не нужно.
+            if (assistantOutputSealed) {
+              fastify.sse.broadcast('chat-command-catalog', { chatKey });
+            }
+          }
+        },
         cwd,
         extraDirs: uniqueExtraDirs,
         model,
@@ -5005,6 +5038,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
             ...runArgs,
             message: attempt.message,
             userMessage: undefined,
+            userCommand: undefined,
             sessionId: attempt.sessionId,
             // Вложения исходного запроса повторно не отправляются: агент сверяет уже
             // сохранённые файлы сам, а каталог вложений остаётся ему доступен.
@@ -5030,6 +5064,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
             onProgress: attemptArgs.onProgress,
             onPermission: attemptArgs.onPermission,
             onSessionCreated: attemptArgs.onSessionCreated,
+            onCommandCatalog: attemptArgs.onCommandCatalog,
             onRunMetadata: attemptArgs.onRunMetadata,
             // Канал уточнений живого режима идёт тем же путём, что разовый: иначе
             // у живой сессии он молча закрывался бы, а окно показывало «недоступно».
@@ -5176,6 +5211,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // размер контекста ДО сжатия (выжимку писали, читая всю переписку), поэтому его
       // не отдаём вовсе: настоящий размер измерит следующий обычный ход.
       if (plan) {
+        if (out.nativeCompact && runArgs.preferNativeCompact && out.sessionId === runArgs.sessionId) {
+          plan.kind = 'native';
+        }
+
         const seed = plan.kind === 'summary' ? String(out.reply || '').trim() : '';
         if (plan.kind === 'summary' && !seed) throw new Error('Исполнитель не вернул выжимку — контекст не сжат.');
         // Выжимка — семя НОВОЙ сессии, а живой процесс помнит старый разговор внутри
@@ -6271,6 +6310,15 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       return reply.code(400).send({ error: 'empty_message' });
     }
 
+    // Директива остаётся обычным запросом с вложениями и контекстом.
+    // Имя лишь запрещает тихий переход к тексту при потере поддержки.
+    const command = body.userCommand;
+
+    if (command != null && (body.slashCommand != null || typeof command !== 'string'
+      || !/^\/\S{1,128}$/u.test(command) || body.message?.trim().split(/\s/u, 1)[0] !== command)) {
+      return reply.code(400).send({ error: 'invalid_user_command' });
+    }
+
     return runChat(reply, request, {
       id,
       message: body.message,
@@ -6288,6 +6336,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         ? body.provisionalTitle.slice(0, 200) : undefined,
       sentAt: body.sentAt,
       slashCommand: body.slashCommand,
+      userCommand: command,
       turnId: body.turnId,
       workdir: body.workdir,
       workspaceKey: body.workspaceKey,
@@ -6838,6 +6887,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
           return page ? {
             serverHistoryProtocol: 1,
+            commandCatalog: commandCatalogs.get(page.chat),
             ...page,
           } : reply.code(404).send({ error: 'no_chat' });
         }
@@ -6850,6 +6900,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
         return {
           serverHistoryProtocol: 1,
+          commandCatalog: commandCatalogs.get(entry.chat),
           ...historyWindow(entry.chat, before, limit),
           version: history.versionOf(entry.json),
         };

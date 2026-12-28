@@ -118,11 +118,12 @@ import type {
 //   compaction?              — как сжимать контекст по кнопке на кольце:
 //                              { kind: 'native', message } — CLI понимает слэш-команду
 //                              и в неинтерактивном режиме, сессия сохраняется;
-//                              { kind: 'summary' } — родного компакта нет, GrigDesk
-//                              заказывает выжимку текстом и начинает новую сессию с неё.
+//                              { kind: 'summary' } — выжимка текстом для новой сессии.
+//                              При preferNativeCompact адаптер может подтвердить нативное
+//                              сжатие текущей сессии через nativeCompact в результате.
 //                              Поле не объявлено = 'summary' (безопасный дефолт).
 //   commands?(config)        — команды CLI/навыки для меню чата:
-//                              [{ cmd, desc, run, hint?, args? }]. cmd — '/name'
+//                              [{ cmd, desc, run, kind?, hint?, args?, userMessage? }]. cmd — '/name'
 //                              либо нативное '$name' Codex, без аргументов;
 //                              desc — однострочное описание
 //                              (сервер режет до 120); run: 'prompt' — исполняется отправкой
@@ -131,6 +132,8 @@ import type {
 //                              тогда hint — короткая пометка («только в TUI»);
 //                              kind: 'skill' — обычный ход с контекстом и вложениями даже
 //                              при /имени; раскрытие инструкций выполняет runtime;
+//                              userMessage: true — директива адаптера в исходной реплике,
+//                              также без признака служебного хода slashCommand;
 //                              args: true — обязательный аргумент: команда вставляется
 //                              в композер, а не отправляется. Не объявлен → нет секции в меню.
 //   run(opts)                — выполнить сообщение → { reply, sessionId, contextTokens,
@@ -177,6 +180,7 @@ import type {
 // отдельным изменением transport и модели.
 // Папка сканируется при старте: новый исполнитель = новый файл, код ядра не трогаем.
 import type { ChatSpeed, ChatSpeedCapability } from '../../../../shared/chat/chatSpeed.ts';
+import type { CommandOptions } from '../chat/commandCatalog.ts';
 import path from 'node:path';
 import { accessProfileAdapter } from '../accessProfiles/adapter.ts';
 import type { AccessCapability } from '../accessProfiles/types.ts';
@@ -248,7 +252,7 @@ export interface ExecutorAuth {
 
 // Общая часть запуска: её используют и чат, и арбитр. Дополнительные каналы
 // взаимодействия описывает вызывающая подсистема, а не имя конкретного провайдера.
-export interface ExecutorRunInput {
+export interface ExecutorRunInput extends CommandOptions {
   systemInstructions?: string;
   userMessage?: string;
   config: Partial<GrigDeskConfig>;
@@ -291,6 +295,7 @@ export interface ExecutorRunInput {
 // разговор можно продолжить. `turnRecovery.madeProgress` — признак работы текущей
 // попытки, и он никогда не выводится из ленты UI или общего счётчика шагов.
 export interface ExecutorRunResult {
+  nativeCompact?: boolean;
   reply?: unknown;
   sessionId?: string | null;
   steps?: ChatStep[];

@@ -202,7 +202,9 @@ QtObject {
         if (event.activity) {
             activityChangedForChat()
         }
-        if (event.history && (!event.revision || event.revision > (history.chat?.revision || 0))) {
+        if (event.commandCatalog) {
+            scheduleHistory()
+        } else if (event.history && (!event.revision || event.revision > (history.chat?.revision || 0))) {
             scheduleHistory(event.revision || 0)
         }
     }

@@ -6,6 +6,7 @@ QtObject {
     required property var workspaceReader
     property var watcher: null
     property var models: []
+    property var commands: ({})
     property var topbar: null
     property var upgradeTargets: new Map()
     property bool showAllModels: false
@@ -17,7 +18,7 @@ QtObject {
     property string workspaceError: ""
     property bool workspaceFetching: false
 
-    signal providersInvalidated()
+    signal providersInvalidated(string accessChanged)
 
     // В настройках плагинов выбор по-прежнему ограничен моделями чата.
     // Этот же список используется в деморежиме, где нет серверных карточек.
@@ -122,6 +123,7 @@ QtObject {
             upgradeTargets = new Map()
             models = []
             topbar = null
+            commands = ({})
             projects = []
             tasks = []
             error = ""
@@ -171,7 +173,7 @@ QtObject {
                 catalog.retry.restart()
             } else if (page.sync) {
                 catalog.refreshModels()
-                catalog.providersInvalidated()
+                catalog.providersInvalidated(page.accessChanged || "")
             }
         }
     }
@@ -200,6 +202,7 @@ QtObject {
                 catalog.upgradeTargets = new Map(changes.map(item => [item.id, item]))
                 catalog.models = Array.from(page.rows.models || [])
                 catalog.topbar = page.rows.topbar ?? null
+                catalog.commands = page.rows.commands || ({})
             }
             catalog.fetching = false
         }

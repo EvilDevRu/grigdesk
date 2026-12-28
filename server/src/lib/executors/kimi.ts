@@ -14,6 +14,7 @@ import type { ProviderInstallationContext } from './index.ts';
 import { npmInstallCommand } from '../providerInstall/commands.ts';
 
 import { validateKimiWorkdir } from '../kimi/sandbox.ts';
+import { KIMI_ACP_COMMANDS, nearestKimiProjectRoot, readKimiSkills } from '../kimi/skillCommands.ts';
 import type { KimiSandboxConfig } from '../kimi/sandbox.ts';
 import { findKimiCredentialFile } from '../kimi/credentials.ts';
 
@@ -78,64 +79,6 @@ function probe(bin: string) {
       resolve({ ok: true, version: (stdout || '').trim().slice(0, 60) || null });
     });
   });
-}
-
-// Унаследованный список ACP-команд. Текущий web-транспорт отправляет их модели
-// обычным текстом; локального исполнения этих пунктов он не гарантирует.
-// Остальные команды сохранены до отдельного пересмотра. '/compact' исключён:
-// собственная команда GrigDesk использует summary и ротацию сессии.
-const KIMI_ACP_COMMANDS = [
-  { cmd: '/status', desc: 'Состояние сессии: модель, режим, контекст', run: 'prompt' },
-  { cmd: '/usage', desc: 'Расход контекста и токенов сессии', run: 'prompt' },
-  { cmd: '/tasks', desc: 'Фоновые задачи этой сессии', run: 'prompt' },
-  { cmd: '/mcp', desc: 'Состояние MCP-серверов сессии', run: 'prompt' },
-  { cmd: '/help', desc: 'Список ACP-команд Kimi', run: 'prompt' },
-];
-
-// Пользовательские скиллы (<активный home>/skills/<имя>/SKILL.md) ACP исполняет как
-// слэш-команды /<имя>: /help их не перечисляет, но вызов работает и уходит модели
-// (проверено contract gate на pinned 0.31.1). Сканируем home АКТИВНОГО режима: host — kimiHome,
-// contained — kimiRuntimeHome (хостовых скиллов contained-профиль не видит). Проектный
-// уровень (<cwd>/.kimi-code/skills) не сканируем: глобальный кэш /api/providers не
-// знает cwd конкретного чата. Имя — из frontmatter `name`, иначе имя каталога;
-// описание — frontmatter `description`, обрезанное до 120 (контракт меню).
-function kimiSkillFrontmatter(text: unknown): { name?: string; description?: string } {
-  const fm = String(text || '').match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
-  if (!fm) return {};
-  const body = fm[1] || '';
-  const field = (key: string) => {
-    const line = body.split(/\r?\n/).find((l) => new RegExp(`^${key}\\s*:`).test(l));
-    return line ? line.replace(new RegExp(`^${key}\\s*:\\s*`), '').replace(/^["']|["']$/g, '').trim() : '';
-  };
-  return { name: field('name'), description: field('description') };
-}
-
-async function scanKimiUserSkills(config: KimiConfig) {
-  const home = config?.kimiLaunchMode === 'contained' ? config?.kimiRuntimeHome : config?.kimiHome;
-  if (!home) return [];
-  const dir = path.join(home, 'skills');
-  let entries;
-  try {
-    entries = await fs.readdir(dir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const skills = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    try {
-      const text = await fs.readFile(path.join(dir, entry.name, 'SKILL.md'), 'utf8');
-      const { name, description } = kimiSkillFrontmatter(text);
-      const skillName = name || entry.name;
-      if (!/^[\w][\w.-]*$/.test(skillName)) continue;
-      skills.push({
-        cmd: `/${skillName}`,
-        desc: (description || 'Пользовательский скилл').slice(0, 120),
-        run: 'prompt',
-      });
-    } catch { /* нет SKILL.md или не читается — пропускаем */ }
-  }
-  return skills;
 }
 
 /** URL показываем без query/fragment/userinfo: там часто лежит credential. */
@@ -270,20 +213,6 @@ async function readKimiMcpFile(file: string): Promise<KimiMcpRead> {
   return object && validEntries
     ? { ok: true, value: value as { mcpServers?: unknown } }
     : { ok: false };
-}
-
-/** Kimi 0.31.x ищет legacy `.mcp.json` у ближайшего корня репозитория. */
-async function nearestKimiProjectRoot(cwd?: string): Promise<string | null> {
-  let current = path.resolve(cwd || process.cwd());
-  while (true) {
-    try {
-      await fs.access(path.join(current, '.git'));
-      return current;
-    } catch { /* поднимаемся к родителю */ }
-    const parent = path.dirname(current);
-    if (parent === current) return null;
-    current = parent;
-  }
 }
 
 export default {
@@ -497,9 +426,10 @@ export default {
   seedModels() { return kimiSeedModels(); },
 
   async commands(config: KimiConfig) {
-    const skills = await scanKimiUserSkills(config);
-    const builtin = new Set(KIMI_ACP_COMMANDS.map((c) => c.cmd));
-    return [...KIMI_ACP_COMMANDS, ...skills.filter((s) => !builtin.has(s.cmd))];
+    const skills = config?.kimiLaunchMode === 'host' && config.kimiHome
+      ? await readKimiSkills(config.kimiHome) : [];
+
+    return [...KIMI_ACP_COMMANDS, ...skills];
   },
 
   // Каталог version-pinned: live provider list может содержать пользовательские API

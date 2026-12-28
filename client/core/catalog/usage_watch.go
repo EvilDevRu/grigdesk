@@ -24,15 +24,27 @@ func SubscribeUsage(port int) *ProviderFeed {
 	return subscribe(port, "providers-usage", usagePacket, "plugin-event", "state-change")
 }
 
-// SubscribeUpdates передаёт только сигнал перечитать реестр. События
-// установки и смены профиля могут не содержать списка версий.
+// SubscribeUpdates просит перечитать реестр и при смене активного доступа
+// сообщает, для какого исполнителя устарели команды открытого чата.
 func SubscribeUpdates(port int) *ProviderFeed {
-	return subscribe(port, "providers-update", func(event events.Event) []byte {
-		if event.Name != "providers-update" {
-			return nil
-		}
+	return subscribe(port, "providers-update", updatePacket)
+}
+
+// Смена имени профиля или установка CLI не меняют доступа к сессии.
+// В окно проецируем только идентификатор, без остальных полей события.
+func updatePacket(event events.Event) []byte {
+	if event.Name != "providers-update" {
+		return nil
+	}
+	var change struct{ Credentials string }
+	if json.Unmarshal(event.Data, &change) != nil || !validProviderID(change.Credentials) {
 		return []byte(`{"sync":true}`)
-	})
+	}
+	data, _ := json.Marshal(struct {
+		Sync          bool   `json:"sync"`
+		AccessChanged string `json:"accessChanged"`
+	}{true, change.Credentials})
+	return data
 }
 
 // Хаб сигнализирует о готовности до первого снимка, чтобы между чтением

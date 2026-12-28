@@ -82,6 +82,8 @@ type Task struct {
 }
 
 type Catalog struct {
+	Commands map[string]directory.CommandList `json:"commands,omitempty"`
+
 	ShowAllModels bool              `json:"showAllModels,omitempty"`
 	Models        []directory.Model `json:"models,omitempty"`
 	Topbar        []providerMark    `json:"topbar"`
@@ -97,6 +99,18 @@ type Query struct {
 type providerList struct {
 	ShowAllModels bool
 	Providers     []directory.Provider
+}
+
+// Каталог привязан к исполнителю. Не дублируем список навыков у каждой модели
+// и не подмешиваем команды отключённых исполнителей в уже открытый чат.
+func (list providerList) commands() map[string]directory.CommandList {
+	result := make(map[string]directory.CommandList)
+	for _, p := range list.Providers {
+		if p.ChatAvailable() && len(p.Commands) > 0 {
+			result[p.ID] = p.Commands
+		}
+	}
+	return result
 }
 
 type providerMark struct {
@@ -201,6 +215,7 @@ func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
 
 		return api.Page[Catalog]{Rows: Catalog{
 			ShowAllModels: data.ShowAllModels,
+			Commands:      data.Commands,
 			Models:        data.Models,
 		}}
 	}
@@ -218,6 +233,7 @@ func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
 
 	return api.Page[Catalog]{Rows: Catalog{
 		ShowAllModels: reply.ShowAllModels,
+		Commands:      reply.commands(),
 		Models:        directory.AvailableModels(reply.Providers),
 		Topbar:        reply.topbar(),
 		Updates:       reply.updates(),

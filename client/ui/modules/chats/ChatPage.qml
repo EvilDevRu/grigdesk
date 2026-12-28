@@ -474,6 +474,24 @@ FocusScope {
     // Отложенный новый чат создаётся, как только каталог исполнителей готов.
     Connections {
         target: area.catalog
+        /**
+         * Смена доступа может не изменить ревизию чата. Сразу убираем подсказки
+         * старой сессии, затем перечитываем окно истории с актуальным каталогом.
+         */
+        function onProvidersInvalidated(accessChanged) {
+            const chat = chatSession.selected
+            if (!accessChanged || !chat || !area.connected) {
+                return
+            }
+            if (chat.modelRef?.provider && chat.modelRef.provider !== accessChanged) {
+                return
+            }
+            if (chat.commandCatalog) {
+                chatSession.selected = Object.assign({}, chat, {commandCatalog: null})
+            }
+            transcript.refresh()
+        }
+
         function onFetchingChanged() {
             area.resumePending()
         }

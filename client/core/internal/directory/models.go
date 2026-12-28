@@ -89,6 +89,7 @@ type Installation struct {
 
 type Provider struct {
 	QuotaAccess
+	Commands CommandList
 
 	InTurn struct {
 		Protocol     int

@@ -27,14 +27,16 @@ Rectangle {
         : !desk.session.canSend ? labels.oldServer
         : desk.voice.recording ? labels.recording
         : desk.voice.transcribing ? labels.transcribing
-        : desk.session.checkingNote ? labels.chatNoteChecking : ""
+        : desk.session.checkingNote ? labels.chatNoteChecking : commands.blocked
     readonly property string chatId: desk.chatId
     readonly property var draft: desk.drafts.get(chatId)
     readonly property var draftImages: draft.files.filter(path => /\.(png|jpe?g|gif|webp)$/i.test(path))
     property int previewIndex: -1
     property var pasteTarget: null
     readonly property bool posting: desk.session.posting
-    readonly property bool canSend: desk.session.canPost && !desk.voice.busy
+    readonly property bool canSend: canPost && !commands.blocked
+        && (!commands.visible || commands.current >= 0)
+    readonly property bool canPost: desk.session.canPost && !desk.voice.busy
         && pasteTarget?.key !== desk.drafts.key(chatId)
         && (!!input.text.trim() || draft.files.length > 0)
 
@@ -91,7 +93,39 @@ Rectangle {
     }
 
     function send() {
-        desk.session.perform("send", {text: input.text, files: draft.files})
+        commands.send()
+    }
+
+    /**
+     * Сохраняем в черновике ровно ту строку, которую отправляем. Квитанция
+     * не затрёт другой текст, если человек успел изменить его в соседнем окне.
+     */
+    function replaceInput(value) {
+        input.text = value
+        input.cursorPosition = input.length
+        input.forceActiveFocus()
+    }
+
+    CommandMenu {
+        id: commands
+        field: input
+        desk: composer.desk
+        hasFiles: composer.draft.files.length > 0
+        canPost: composer.canPost
+        onInsert: value => composer.replaceInput(value)
+        onSubmit: (value, slashCommand, userCommand) => {
+            if (input.text !== value) {
+                composer.replaceInput(value)
+            }
+            const fields = {text: value, files: composer.draft.files}
+            if (slashCommand) {
+                fields.slashCommand = slashCommand
+            }
+            if (userCommand) {
+                fields.userCommand = userCommand
+            }
+            composer.desk.session.perform("send", fields)
+        }
     }
 
     /**
@@ -289,7 +323,9 @@ Rectangle {
                 // Поле само принимает ShortcutOverride стандартных клавиш, поэтому
                 // вставка разбирается здесь: изображение уходит в черновик, текст — в поле.
                 Keys.onPressed: event => {
-                    if (event.matches(StandardKey.Paste) && !composer.posting) {
+                    if (commands.handle(event)) {
+                        event.accepted = true
+                    } else if (event.matches(StandardKey.Paste) && !composer.posting) {
                         event.accepted = true
                         composer.pasteClipboard()
                     }
@@ -374,6 +410,7 @@ Rectangle {
             }
             DeskButton {
                 objectName: "send"
+                focusPolicy: Qt.TabFocus
                 primary: true
                 iconSize: Skin.sizes.iconAction
                 implicitHeight: Skin.sizes.sendButton

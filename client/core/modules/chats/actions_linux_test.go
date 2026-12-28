@@ -239,6 +239,26 @@ func (f *apiFixture) media(w http.ResponseWriter, r *http.Request) {
 	io.WriteString(w, `{"file":"stored"}`)
 }
 
+// Подмену имени или смешивание с продолжением и вложениями отклоняем
+// до загрузки файлов и даже до чтения текущего состояния из сети.
+func TestInvalidSlashCommand(t *testing.T) {
+	for _, q := range []Query{
+		{SlashCommand: "/cost", Text: "/costly"},
+		{SlashCommand: "/cost", Text: "/other"},
+		{SlashCommand: "$skill", Text: "$skill"},
+		{SlashCommand: "/cost", Text: "/cost", Files: []string{"file"}},
+		{SlashCommand: "/cost", Text: "/cost", Resume: true},
+		{UserCommand: "/plan", Text: "/planet задача"},
+		{UserCommand: "/plan", Text: "/plan задача", Resume: true},
+		{UserCommand: "/plan", Text: "/plan запрос", SlashCommand: "/plan"},
+		{UserCommand: "$plan", Text: "$plan запрос"},
+	} {
+		if got := send(t.Context(), 0, q); got.Error != "invalid" {
+			t.Fatal(q, got)
+		}
+	}
+}
+
 // Проверка от создания до получения результата и адресной остановки.
 // Отказ CAS не должен запускать модель, повторный опрос не дублирует POST.
 func TestLocalActions(t *testing.T) {
