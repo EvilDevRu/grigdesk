@@ -10,6 +10,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 
+import type { ModelRef } from './modelRef.ts';
 import type { ResolvedWorkdir } from './workdir.ts';
 import type { ChatModeSelection } from '../../../../shared/chat/chatPermissionModes.ts';
 
@@ -21,6 +22,8 @@ export interface TurnEntry {
   state: TurnState;
   acceptedAt: number;
   startedAt?: number;
+  // Сохраняется при переходе в running. В старых журналах и у очереди автора нет.
+  modelRef?: ModelRef;
   finishedAt?: number;
   // Чем кончился ход: reply, stopped, error, refused или interrupted.
   outcome?: string;

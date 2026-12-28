@@ -146,6 +146,14 @@ interface BackgroundStartEvent {
   session: BackgroundSession;
 }
 
+interface BackgroundTurnEvent {
+  chatKey: string;
+  identity: BackgroundIdentity;
+  executorId: string;
+  model: string;
+  result: unknown;
+}
+
 export class ChatLiveSessions {
   readonly maxSessions: number;
 
@@ -157,13 +165,7 @@ export class ChatLiveSessions {
 
   private onBackgroundStart: ((event: BackgroundStartEvent) => void) | null;
 
-  private onBackgroundTurn:
-  ((event: {
-    chatKey: string;
-    executorId: string;
-    result: unknown;
-    identity: BackgroundIdentity;
-  }) => void) | null;
+  private onBackgroundTurn: ((event: BackgroundTurnEvent) => void) | null;
 
   private onBackgroundStep: ((event: {
     chatKey: string;
@@ -215,12 +217,7 @@ export class ChatLiveSessions {
     log?: LiveLog | null;
     isArchived?: ((chatKey: string) => Promise<boolean>) | null;
     onBackgroundStart?: ((event: BackgroundStartEvent) => void) | null;
-    onBackgroundTurn?: ((event: {
-      chatKey: string;
-      executorId: string;
-      result: unknown;
-      identity: BackgroundIdentity;
-    }) => void) | null;
+    onBackgroundTurn?: ((event: BackgroundTurnEvent) => void) | null;
     onBackgroundStep?: ((event: {
       chatKey: string;
       step: unknown;
@@ -718,6 +715,7 @@ export class ChatLiveSessions {
             return Promise.resolve(this.onBackgroundTurn?.({
               chatKey,
               executorId: entry.executorId,
+              model: entry.model,
               result,
               identity,
             })).catch((error) => {

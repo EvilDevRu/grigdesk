@@ -95,6 +95,7 @@ test('running-ход прошлого процесса получает итог
   assert.equal(final.role, 'error');
   assert.equal(final.turnId, 'turn-crash-run');
   assert.equal(final.interruptedBy, 'server_shutdown');
+  assert.equal(final.modelRef, undefined, 'в старом журнале нет автора, текущий выбор не подходит');
   assert.match(final.text, /остановился до завершения хода/);
 
   // Исполнитель не перезапускался: ходы прошлого процесса не продолжают сами себя.
@@ -131,6 +132,7 @@ test('queued-ход без начала — ошибка «отправь ещё
   assert.equal(tape.messages.length, 2);
   assert.equal(tape.messages.at(-1).role, 'error');
   assert.ok(!tape.messages.at(-1).interruptedBy, 'не начатый ход — без метки прерывания');
+  assert.equal(tape.messages.at(-1).modelRef, undefined, 'ход из очереди не дошёл до исполнителя');
 
   const repeat = await app.inject({
     method: 'POST',

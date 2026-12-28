@@ -179,6 +179,17 @@ interface CodexRpcMessage {
   error?: { code?: number; message?: string } | null;
 }
 
+// Один и тот же ответ может прийти при закрытии реплики и в снимке хода.
+interface CodexNotificationItem {
+  type?: string;
+  id?: unknown;
+  text?: unknown;
+  phase?: unknown;
+  delivery?: unknown;
+  questions?: unknown;
+  moderation?: unknown;
+}
+
 // Параметры уведомления app-server. Форма зависит от метода, поэтому объявлено
 // ровно то, что читает диспетчер.
 interface CodexNotificationParams {
@@ -187,15 +198,13 @@ interface CodexNotificationParams {
   thread?: { id?: string };
   turnId?: unknown;
   turn_id?: unknown;
-  turn?: { id?: string; status?: unknown; error?: unknown };
-  item?: {
-    type?: string;
-    id?: unknown;
-    text?: unknown;
-    phase?: unknown;
-    delivery?: unknown;
-    questions?: unknown;
+  turn?: {
+    id?: string;
+    status?: unknown;
+    error?: unknown;
+    items?: CodexNotificationItem[];
   };
+  item?: CodexNotificationItem;
   itemId?: unknown;
   delta?: unknown;
   requestId?: unknown;
@@ -286,6 +295,10 @@ interface CodexTurn {
   onRunMetadata?: (metadata: ChatRunMetadata) => void;
   onPermission?: (ask: Record<string, unknown>) => unknown;
   messageDeltas: Map<string, string>;
+  // Короткое закрытие оставляет дельты в памяти до сверки с итогом того же хода.
+  pendingReply?: { id: string; text: string };
+  // Снимок хода не должен возвращать скрытый текст или превращать вопрос в ответ.
+  excludedReplyIds: Set<string>;
   reply: string;
   // Id видимого блока, чей текст стал итогом: финал прикрепляется к нему без дубля.
   replyMessageId: string;
@@ -1621,6 +1634,7 @@ export function openCodexSession({
       onRunMetadata,
       onPermission,
       messageDeltas: new Map(),
+      excludedReplyIds: new Set(),
       reply: '',
       replyMessageId: '',
       lastCommentary: '',
@@ -1836,12 +1850,138 @@ export function openCodexSession({
   }
 
   /**
+   * Иногда item/completed повторяет только начало уже показанного ответа.
+   * Сохраняем продолжение лишь при точном совпадении начала у того же блока.
+   * Правку текста и решение модерации нельзя дополнять старым черновиком.
+   */
+  function completeMessage(
+    current: CodexTurn,
+    item: CodexNotificationItem,
+    params: CodexNotificationParams,
+    fromSnapshot = false,
+  ) {
+    const id = String(item.id || '');
+    const draft = current.messageDeltas.get(id) || '';
+    const reported = String(item.text || '');
+    // У старых моделей нет phase. Вопрос человеку остаётся отдельной репликой.
+    const isFinal = item.delivery !== 'async' && (item.phase === 'final_answer' || item.phase == null);
+
+    current.messageDeltas.delete(id);
+
+    if (current.pendingReply?.id === id) {
+      delete current.pendingReply;
+    }
+
+    if (item.moderation != null || item.delivery === 'async') {
+      current.excludedReplyIds.add(id);
+    }
+
+    const canExtend = isFinal && id.length > 0 && !current.excludedReplyIds.has(id);
+    const useDraft = item.moderation == null && (!reported
+      || (canExtend && draft.length > reported.length && draft.startsWith(reported)));
+    const text = useDraft ? draft : reported;
+
+    // Уточнение или модерация могут прийти только в turn/completed. Продолжение
+    // пока остаётся черновиком, чтобы оно не попало в закрытый блок на диске.
+    if (!fromSnapshot && canExtend && useDraft && draft.trim()) {
+      abandonMessages(current);
+      current.messageDeltas.set(id, draft);
+      current.pendingReply = { id, text: reported };
+
+      return;
+    }
+
+    if (item.delivery === 'async') {
+      current.madeProgress ||= Boolean(text.trim());
+
+      if (appNotificationThreadId(params) === threadId && appNotificationTurnId(params) === current.turnId) {
+        askAsyncQuestion(current, item);
+      }
+    }
+
+    if (!text.trim() && !(item.moderation != null && draft)) {
+      return;
+    }
+
+    // При повторной доставке item/completed дельты уже сняты. Сверяемся
+    // с принятым итогом, чтобы повтор не отправил в окно короткую версию.
+    if (canExtend && current.replyMessageId === id && current.reply.startsWith(text)) {
+      return;
+    }
+
+    if (isFinal) {
+      // Другие открытые реплики должны оказаться в истории раньше итога.
+      abandonMessages(current);
+      current.reply = text;
+      current.replyMessageId = id;
+    } else if (item.delivery !== 'async') {
+      current.lastCommentary = text;
+      current.lastCommentaryId = id;
+    }
+
+    current.assistantRevision += 1;
+    void current.onAssistantMessage?.({
+      assistantMessageId: id,
+      text,
+      sourceRevision: current.assistantRevision,
+      complete: true,
+    });
+  }
+
+  /**
+   * Снимок успешного хода может донести финал до закрытия открытых черновиков.
+   * Уже полученный итог дополняем только продолжением той же реплики.
+   */
+  function recoverTurnReply(current: CodexTurn, params: CodexNotificationParams) {
+    const snapshot = params.turn;
+    const items = current.turnId && snapshot?.id === current.turnId && threadId
+      && appNotificationThreadId(params) === threadId && Array.isArray(snapshot.items)
+      ? snapshot.items : [];
+    const pending = current.pendingReply;
+    const item = items.findLast((entry) => entry?.type === 'agentMessage'
+      && (entry.phase === 'final_answer' || (pending && entry.phase == null)) && entry.delivery !== 'async'
+      && (!pending || entry.id === pending.id));
+
+    // Повтор префикса разрешает сохранить дельты. Правка и модерация от того
+    // же id приоритетнее дельт. Чужой снимок не участвует в выборе текста.
+    if (pending) {
+      const confirmed = item && (item.moderation != null
+        || (typeof item.text === 'string' && item.text.trim()));
+
+      completeMessage(current, confirmed ? item : pending, params, true);
+
+      return;
+    }
+
+    if (!item || typeof item.id !== 'string' || !item.id || typeof item.text !== 'string'
+      || current.excludedReplyIds.has(item.id)) {
+      return;
+    }
+    if (item.moderation != null && current.messageDeltas.has(item.id)) {
+      completeMessage(current, item, params, true);
+
+      return;
+    }
+    if (!item.text.trim() || item.moderation != null) {
+      return;
+    }
+    if (current.reply && (current.replyMessageId !== item.id || item.text === current.reply
+      || !item.text.startsWith(current.reply))) {
+      return;
+    }
+
+    completeMessage(current, item, params, true);
+  }
+
+  /**
    * Начатые реплики больше не продолжатся: при обрыве потока app-server повторяет запрос
    * модели с нуля и ответ приходит под новым id, а закрытый ход не допишет ничего.
    * Окну отдаём последний текст с отметкой обрыва вместо вечного «Пишет…».
    */
   function abandonMessages(current: CodexTurn) {
-    for (const [id, text] of current.messageDeltas) {
+    for (const [id, draft] of current.messageDeltas) {
+      const text = current.pendingReply?.id === id ? current.pendingReply.text : draft;
+
       current.assistantRevision += 1;
       void current.onAssistantMessage?.({
         assistantMessageId: id,
@@ -1852,6 +1992,7 @@ export function openCodexSession({
       });
     }
 
+    delete current.pendingReply;
     current.messageDeltas.clear();
   }
 
@@ -2134,42 +2275,7 @@ export function openCodexSession({
     } else if (method === 'item/agentMessage/delta') {
       appendMessage(current, params);
     } else if (method === 'item/completed' && params.item?.type === 'agentMessage') {
-      const item = params.item;
-      const id = String(item.id || '');
-      const text = String(item.text || current.messageDeltas.get(id) || '');
-      current.messageDeltas.delete(id);
-
-      if (item.delivery === 'async') {
-        current.madeProgress ||= Boolean(text.trim());
-
-        if (appNotificationThreadId(params) === threadId
-          && appNotificationTurnId(params) === current.turnId) {
-          askAsyncQuestion(current, item);
-        }
-      }
-
-      if (!text.trim()) {
-        return;
-      }
-
-      // Commentary уже ушёл отдельным text-шагом. Ответом считается явный final
-      // либо legacy-модель без phase. Async-вопрос не становится итогом или fallback commentary.
-      if (item.delivery !== 'async' && (item.phase === 'final_answer' || item.phase == null)) {
-        current.reply = text;
-        current.replyMessageId = id;
-      } else if (item.delivery !== 'async') {
-        current.lastCommentary = text;
-        current.lastCommentaryId = id;
-      }
-      // Итог тоже был виден черновиком по дельтам: без завершения он висел бы «Пишет…»
-      // до конца хода, а финал не нашёл бы свой блок.
-      current.assistantRevision += 1;
-      void current.onAssistantMessage?.({
-        assistantMessageId: id,
-        text,
-        sourceRevision: current.assistantRevision,
-        complete: true,
-      });
+      completeMessage(current, params.item, params);
     } else if (method === 'error') {
       // Ошибка потока: при повторе ответ модели начнётся заново, без повтора ход упадёт.
       abandonMessages(current);
@@ -2194,6 +2300,10 @@ export function openCodexSession({
         // ОКОНЧАТЕЛЬНЫМ уведомлением error — промежуточное финальности не доказывает.
         void finishTurnFailed(current, params.turn?.error || current.lastError);
       } else {
+        if (status === 'completed') {
+          recoverTurnReply(current, params);
+        }
+
         void finishTurnSuccess(current);
       }
     }

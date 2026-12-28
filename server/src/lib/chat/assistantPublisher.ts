@@ -16,11 +16,21 @@ import type {
 import { cutInTurnText, IN_TURN_BLOCK_TEXT_LIMIT } from '../../../../shared/chat/chatInTurnContracts.ts';
 
 import type { ChatHistoryWriter } from './historyWriter.ts';
+import type { ModelRef } from './modelRef.ts';
+
+type Publication = InTurnAssistantEvent & { modelRef?: ModelRef };
 
 // Блок идущего запуска: тот же облик, что отдавал durable-журнал, плюс отметки
 // незакрытости. Черновики (draft) ещё не имели права попасть в ленту.
 export interface StreamBlock extends InTurnAssistantBlock {
   draft?: string;
+}
+
+// Автор нужен и при обрыве черновика без нового события. Держим его у запуска,
+// чтобы служебные поля истории не попали в страницы уточнений из памяти.
+interface PublishedRun {
+  modelRef?: ModelRef;
+  blocks: Map<string, StreamBlock>;
 }
 
 interface PublisherOptions {
@@ -40,7 +50,7 @@ export class ChatAssistantPublisher {
   private readonly log: PublisherOptions['log'];
 
   // Запуск → блок → состояние; снимается по закрытии запуска (settleRun).
-  private readonly runs = new Map<string, Map<string, StreamBlock>>();
+  private readonly runs = new Map<string, PublishedRun>();
 
   // Запуски, чей конец уже начался: поздний черновик не заводит новый открытый блок.
   private readonly closed = new Set<string>();
@@ -59,7 +69,7 @@ export class ChatAssistantPublisher {
    * Каждый callback идущего запуска регистрируется до возврата адаптеру, даже если тот
    * его не ждёт; запуск после settle принимает только готовый закрытый текст.
    */
-  publish(runId: string, chatKey: string, event: InTurnAssistantEvent): Promise<void> {
+  publish(runId: string, chatKey: string, event: Publication): Promise<void> {
     if (this.closed.has(runId) && !event.complete && !event.abandoned) {
       return Promise.resolve();
     }
@@ -73,11 +83,13 @@ export class ChatAssistantPublisher {
 
   /** Блоки запуска в порядке sequence — общий источник для ленты, страниц и финала. */
   byRun(runId: string): StreamBlock[] {
-    return [...(this.runs.get(runId)?.values() ?? [])].sort((left, right) => left.sequence - right.sequence);
+    const blocks = this.runs.get(runId)?.blocks;
+
+    return [...(blocks?.values() ?? [])].sort((left, right) => left.sequence - right.sequence);
   }
 
   get(runId: string, assistantMessageId: string): StreamBlock | null {
-    return this.runs.get(runId)?.get(assistantMessageId) ?? null;
+    return this.runs.get(runId)?.blocks.get(assistantMessageId) ?? null;
   }
 
   /** Незакрытые блоки: их черновик ещё не стал записью ленты. */
@@ -102,12 +114,16 @@ export class ChatAssistantPublisher {
 
   /**
    * Закрывает недописанные блоки запуска как брошенные, не снимая очередь записей:
-   * их читает барьер финала. Ход ещё жив — следующая попытка заведёт свой блок.
+   * их читает барьер финала. Блок, которому принадлежит итог, закроется полным текстом.
    */
-  async abandonOpen(runId: string): Promise<void> {
+  async abandonOpen(runId: string, exceptId?: string): Promise<void> {
     await this.flush(runId);
 
     for (const block of this.live(runId)) {
+      if (block.assistantMessageId === exceptId) {
+        continue;
+      }
+
       await this.publish(runId, block.chatKey, {
         assistantMessageId: block.assistantMessageId,
         text: block.draft ?? block.text,
@@ -163,19 +179,23 @@ export class ChatAssistantPublisher {
    * идёт только при закрытии (complete или abandoned). SSE публикуется после
    * устойчивой записи закрытого блока, черновик — сразу.
    */
-  private async writeMessage(runId: string, chatKey: string, event: InTurnAssistantEvent): Promise<void> {
+  private async writeMessage(runId: string, chatKey: string, event: Publication): Promise<void> {
     if (!chatKey || !event?.assistantMessageId) {
       return;
     }
 
-    const run = this.runs.get(runId) ?? new Map<string, StreamBlock>();
+    let run = this.runs.get(runId);
 
-    this.runs.set(runId, run);
+    if (!run) {
+      run = { modelRef: event.modelRef, blocks: new Map() };
+      this.runs.set(runId, run);
+    }
 
-    const existing = run.get(event.assistantMessageId);
+    const existing = run.blocks.get(event.assistantMessageId);
 
-    // Брошенный блок закрыт навсегда: поздние черновики его не оживляют.
-    if (existing?.abandoned && !event.complete && !event.abandoned) {
+    // Поздняя дельта или обрыв не заменяют готовый текст. Подтверждённое
+    // завершение, наоборот, может прийти уже после сообщения об обрыве.
+    if (!event.complete && (existing?.complete || existing?.abandoned)) {
       return;
     }
 
@@ -203,8 +223,17 @@ export class ChatAssistantPublisher {
       text: cut.text,
       ...(event.complete ? { complete: true } : {}),
       ...(event.abandoned ? { abandoned: true, complete: false } : {}),
-      ...(closing && cut.truncated ? { truncated: true } : {}),
     };
+
+    if (event.complete) {
+      delete updated.abandoned;
+    }
+    if (cut.truncated) {
+      updated.truncated = true;
+    } else {
+      delete updated.truncated;
+    }
+
     const unchanged = !!existing && updated.text === existing.text && updated.complete === existing.complete
       && updated.abandoned === existing.abandoned && updated.truncated === existing.truncated;
     const next = unchanged ? existing : {
@@ -213,7 +242,7 @@ export class ChatAssistantPublisher {
       completedAt: closing ? Date.now() : base.completedAt,
     };
 
-    run.set(event.assistantMessageId, next);
+    run.blocks.set(event.assistantMessageId, next);
 
     if (!closing) {
       if (!unchanged) {
@@ -227,6 +256,7 @@ export class ChatAssistantPublisher {
       await this.writer.appendBlock(chatKey, {
         ...next,
         role: 'assistant',
+        ...(run.modelRef ? { modelRef: run.modelRef } : {}),
       });
     } catch (error) {
       this.log?.warn?.(

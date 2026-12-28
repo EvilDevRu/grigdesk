@@ -175,7 +175,7 @@ import type { DocumentReader } from '../../lib/documents/reader.ts';
 import type { SseBus } from '../../lib/fastifyDecorations.ts';
 import type { ClaudeAuthStore } from '../../lib/claudeAuthStore.ts';
 import type { StoredChat, ChatMeta } from '../../lib/chat/historyStore.ts';
-import type { ModelRegistry, RegistryModel } from '../../lib/chat/modelRef.ts';
+import type { ModelRef, ModelRegistry, RegistryModel } from '../../lib/chat/modelRef.ts';
 import type { BindingIdentity, BindingRecord } from '../../lib/chat/sessionBindingStore.ts';
 import type { TurnEntry } from '../../lib/chat/turnLedger.ts';
 import type { ContextCache } from '../../lib/chat/contextCache.ts';
@@ -495,6 +495,14 @@ interface RunningTurn extends ChatContextUsage {
 }
 
 type TurnStopSource = 'user_stop' | 'session_closed' | 'server_shutdown';
+
+/**
+ * Фиксируем пару из разрешённой цели запуска до изменения настроек чата.
+ * Саму цель с записью чата, путями и данными сессии в журнал не переносим.
+ */
+function turnModelRef({ provider, model }: ModelTarget): ModelRef {
+  return { provider, model };
+}
 
 /**
  * Первый запрос остановки определяет её источник. Он попадает в журнал и в том случае,
@@ -1368,13 +1376,15 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     // Старт и конец непрошеного хода объявляет backgroundRuns (announce/settle):
     // здесь только durable-запись финала; сбой пишется в журнал, индикатор гаснет всё
     // равно — лента догонит при следующей сверке.
-    onBackgroundTurn: ({ chatKey, result, identity }) => backgroundRuns.publish(identity, async (runId) => {
+    onBackgroundTurn: (event) => backgroundRuns.publish(event.identity, async (runId) => {
+      const { chatKey, result, executorId, model } = event;
+
       try {
         await settleTurnToTape(chatKey, '', {
-        chatKey,
-        reply: (result as ExecutorRunResult)?.reply,
-        ...normalizeExecutorContextCache(result as ExecutorRunResult),
-        runId,
+          ...normalizeExecutorContextCache(result as ExecutorRunResult),
+          chatKey,
+          modelRef: { provider: executorId, model },
+          runId,
           source: 'background',
           at: Date.now(),
         });
@@ -2803,7 +2813,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   ) {
     const active = activeRuns.get(chatKey);
     const activeRunId = active && (!turnId || active.turnId === turnId) ? active.runId : '';
-    const runId = String(result.runId || (turnId ? turnLedger.get(turnId)?.runId : '') || activeRunId);
+    const known = turnId ? turnLedger.get(turnId) : null;
+    const entry = known?.chatKey === chatKey ? known : null;
+    const runId = String(result.runId || entry?.runId || activeRunId);
+    // У восстановленного хода может остаться только журнал. Синхронный и фоновый
+    // запуски передают ту же пару с итогом, без обращения к текущей шапке чата.
+    const storedRef = entry && (!entry.runId || entry.runId === runId) ? entry.modelRef : null;
+    const modelRef = normalizeModelRef(storedRef) ?? normalizeModelRef(result.modelRef);
     const contextUsage = normalizeContextUsage(result);
 
     await historyWriter.flush(chatKey).catch((error) => {
@@ -2834,6 +2850,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         ? { sessionId: result.sessionId == null ? null : String(result.sessionId) } : {}),
       ...(result.stopped ? { stopped: true } : {}),
       ...(result.interruptedBy ? { interruptedBy: String(result.interruptedBy) } : {}),
+      ...(modelRef ? { modelRef } : {}),
       ...(result.model !== undefined ? { model: result.model == null ? null : String(result.model) } : {}),
       ...(result.actualModel !== undefined
         ? { actualModel: result.actualModel == null ? null : String(result.actualModel) } : {}),
@@ -2853,6 +2870,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         const file = path.join(turnResultsDir, turnId + '.json');
         const saved = {
           ...result,
+          modelRef: final.modelRef,
           id: turnId,
           chatKey,
           turnId,
@@ -3271,7 +3289,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       target.workspace = await workspaceOf(target.record || {
         taskId: opts.id,
-        modelRef: { provider: target.provider, model: target.model },
+        modelRef: turnModelRef(target),
       });
 
       for (const root of [target.workspace.cwd, ...target.workspace.extraDirs]) {
@@ -3612,7 +3630,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         return;
       }
 
-      await turnLedger.update(entry.turnId, { state: 'running', startedAt: Date.now() });
+      await turnLedger.update(entry.turnId, {
+        state: 'running',
+        startedAt: Date.now(),
+        modelRef: turnModelRef(target),
+      });
+
       await runChatTurn(channel, {
         ...opts,
         context,
@@ -3877,6 +3900,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     summaryWorkspace, workspaceKey,
     scheduledOwner,
   }: ChatTurnExecutionInput) {
+    const modelRef = turnModelRef(target);
+
     // У старых клиентов нет временного имени в запросе. Берём снимок до
     // повторного чтения цели из очереди, чтобы позднее переименование сохранилось.
     const initialTitle = provisionalTitle ?? String(target.record?.title || '');
@@ -3896,7 +3921,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
         const fresh = await workspaceOf(target.record || {
           taskId: id,
-          modelRef: { provider: target.provider, model: target.model },
+          modelRef,
         });
 
         if (fresh.workspaceKey !== workspace.workspaceKey) {
@@ -4470,6 +4495,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     let abandonment: Promise<void> | undefined;
     let abandonedRecorded = false;
     let turnSettled = false;
+    let assistantOutputSealed = false;
 
     runRec.abandon = async () => {
       if (abandonment || turnSettled || !chatKey || (scheduledOwner && !scheduleDispatchAttempted)) {
@@ -4485,6 +4511,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         sessionId: runRec.sessionId || null,
         ...normalizeContextUsage(runRec),
         cost: null,
+        modelRef,
         model: model || null,
         effort: runEffort || null,
         runId,
@@ -4873,9 +4900,19 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           });
         },
         onAssistantMessage: async (event: InTurnAssistantEvent) => {
+          // После выбора итога ленту закрывает сам чат. Запоздалое событие
+          // исполнителя не может создать новую реплику после итоговой записи.
+          if (assistantOutputSealed) {
+            return;
+          }
+
           const { reply: text } = readChatTitle(event.text, wantsTitle);
 
-          await assistantPublisher.publish(runId, String(chatKey || ''), { ...event, text });
+          await assistantPublisher.publish(runId, String(chatKey || ''), {
+            ...event,
+            text,
+            modelRef,
+          });
         },
         onPermission: (presentation) => {
           // режим GrigDesk «auto»: исполнитель продолжает спрашивать (у Kimi ACP остаётся
@@ -5241,13 +5278,38 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
       // Итоговый текст уже может быть видимым блоком этого же хода: финал ленты
       // сливается в запись блока по assistantMessageId, дубля не возникает.
+      assistantOutputSealed = true;
+
       const explicitFinalId = String((out as Record<string, unknown>).assistantMessageId || '');
-      const finalBlock = assistantPublisher.byRun(runId)
-        .filter((block) => block.complete && block.text === out.reply)
-        .at(-1);
+      const finalBlock = explicitFinalId
+        ? assistantPublisher.get(runId, explicitFinalId)
+        : assistantPublisher.byRun(runId).findLast((block) => block.complete && block.text === out.reply);
+
       const finalAssistantMessageId = explicitFinalId || finalBlock?.assistantMessageId || '';
 
+      // До записи итога закрываем остальные черновики. Иначе в окне истории
+      // с limit=1 после перезапуска останется оборванная реплика вместо ответа.
+      const open = assistantPublisher.live(runId);
+
+      if (open.some((block) => block.assistantMessageId !== finalAssistantMessageId)) {
+        await assistantPublisher.abandonOpen(runId, finalAssistantMessageId);
+      }
+
       if (finalAssistantMessageId) {
+        const replyText = String(out.reply ?? '');
+        const successful = !out.stopped && !out.interruptedBy && !out.deliveryFailure && !plan && !out.note;
+
+        // Если исполнитель вернул итог без отдельного закрытия реплики,
+        // завершаем тот же черновик с его исходным номером до записи финала.
+        if (finalBlock && !finalBlock.complete && successful && replyText.trim()) {
+          await assistantPublisher.publish(runId, finalBlock.chatKey, {
+            assistantMessageId: finalAssistantMessageId,
+            text: replyText,
+            sourceRevision: finalBlock.revision + 1,
+            complete: true,
+          });
+        }
+
         out = {
           ...out,
           runId,
@@ -5269,6 +5331,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           role: plan || out?.note ? 'note' : (out?.deliveryFailure ? 'error' : 'assistant'),
           ...out,
           ...(wantsTitle ? { provisionalTitle: initialTitle } : {}),
+          modelRef,
           model: model || null,
           effort: runEffort || null,
           runId,
@@ -5284,6 +5347,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
 
       return { ...out, model: model || null, effort: runEffort || null };
     } catch (errValue) {
+      assistantOutputSealed = true;
+
       if (errValue instanceof ChatFinalWriteError) {
         throw errValue;
       }
@@ -5388,10 +5453,12 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         if (chatKey && stoppedOut.sessionId) lastSession.set(chatKey, stoppedOut.sessionId);
 
         if (chatKey && !summaryWorkspace) {
+          await assistantPublisher.abandonOpen(runId);
           await channel.park({
             chatKey,
             role: 'assistant',
             ...stoppedOut,
+            modelRef,
             at: Date.now(),
           });
         }
@@ -5434,12 +5501,14 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // Лента упавшего хода едет в ленту вместе с ошибкой: по ней видно, докуда агент
       // дошёл, а окно, не видевшее хода живьём (F5, второе устройство), иначе её не получит.
       if (chatKey && !summaryWorkspace) {
+        await assistantPublisher.abandonOpen(runId);
         await channel.park({
           chatKey,
           role: 'error',
           ...errorContext,
           reply: chatTurnErrorMessage(err, err.message),
           steps: summarySteps ? [...summarySteps] : [...runRec.steps],
+          modelRef,
           runId,
           at: Date.now(),
           sessionReset: !!err.sessionReset,

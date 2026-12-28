@@ -192,11 +192,15 @@ to collapse or expand the card.
   also disappears on its own. The request stays under the bell until the agent closes it
   or you answer on this or another device.
 
-In the Qt transcript, each reply shows the provider and model for that turn. Changing
-the model in the composer leaves earlier labels intact. A chat bubble appears when
-the provider is unknown. Select **Activity** to read the agent’s updates and see tool
-calls. Each action is one row; an update to the same call and its result change that
-row in place. A check mark indicates a confirmed success, a red sign an error, a spinner
+In Qt, the icon in the chat list shows the current provider. In the transcript, each
+reply shows the provider and model for that turn. If the server restarts during a turn,
+both the agent’s updates and the interruption notice keep that label. Changing the model
+in the composer leaves earlier labels intact. A chat bubble labeled “Agent” appears
+when the provider of an older reply is unknown.
+
+Select **Activity** to read the agent’s updates and see tool calls. Each action has
+its own row. Updates and results appear in that same row.
+A check mark indicates a confirmed success, a red sign an error, a spinner
 means it is running, and a neutral sign means the result is unknown. Edited files show
 line counts and an arrow: select the action row to expand its diff. On a wide window it
 is shown in two columns, “Before” and “After”; on a narrow one it is shown as sequential
@@ -487,6 +491,11 @@ messages keep their place among visible actions. While the turn history syncs,
 messages already shown stay visible even if a later page fails to load.
 When you reload the history, each steering message and reply block appears once.
 If you sent the same text twice, both messages remain in the conversation.
+
+If Codex repeats only the beginning of a reply as the turn ends, GrigDesk keeps
+the rest of the text it already received. The full reply stays in the history
+when you reopen the chat. If the rest never arrived, ask the agent to repeat
+the answer without running the actions again.
 
 A Bash row with the edit icon and the title "→ 2 files: a.ts, journal.md" is a
 command that wrote files (`cat > … <<EOF`, `tee`, `sed -i`). Codex on Ultrafast often

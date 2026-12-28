@@ -792,11 +792,14 @@ for (const [faultCount, clear] of [[1, false], [2, false], [2, true]]) {
     if (faultCount === 2) {
       const recoveryFile = path.join(config.chatsDir, 'turn-results', turnId + '.json');
 
-      await waitFor(async () => {
-        const saved = await fs.readFile(recoveryFile, 'utf8').catch(() => null);
+      const saved = await waitFor(async () => {
+        const raw = await fs.readFile(recoveryFile, 'utf8').catch(() => null);
+        const result = raw && JSON.parse(raw);
 
-        return saved && JSON.parse(saved).reply === reply;
+        return result?.reply === reply ? result : null;
       }, { what: 'резервный файл готового ответа' });
+
+      assert.deepEqual(saved.modelRef, input.modelRef);
       assert.equal((await turnsOf(app, [turnId]))[turnId].state, 'running');
       assert.equal(writes, 2);
       mock.mock.restore();
@@ -837,6 +840,8 @@ for (const [faultCount, clear] of [[1, false], [2, false], [2, true]]) {
     if (clear) {
       assert.equal(tape.json().chat.sessionId, null);
       assert.equal(tape.json().chat.unread, false);
+    } else {
+      assert.deepEqual(tape.json().chat.messages.at(-1).modelRef, input.modelRef);
     }
 
     assert.equal(turns[turnId].outcome, clear ? 'interrupted' : 'reply');

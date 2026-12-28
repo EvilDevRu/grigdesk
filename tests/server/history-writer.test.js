@@ -73,7 +73,10 @@ test('два запуска с одинаковым id блока сохраня
       turnId: `turn-${number}`,
       at: number * 1000 + 1
     };
-    const appended = await writer.appendBlock(id, block);
+    // У запусков совпадают id блока и модели. Повтор и итог без данных
+    // об авторе должны сохранить исходного исполнителя каждого блока.
+    const modelRef = { provider: `provider-${number}`, model: 'common' };
+    const appended = await writer.appendBlock(id, { ...block, modelRef });
     const repeated = await writer.appendBlock(id, block);
 
     assert.equal(repeated.version, appended.version);
@@ -85,6 +88,10 @@ test('два запуска с одинаковым id блока сохраня
   assert.deepEqual(chat.messages.map(({ runId, turnId, text }) => [runId, turnId, text]), [
     ['run-1', 'turn-1', 'Ответ 1'],
     ['run-2', 'turn-2', 'Ответ 2'],
+  ]);
+  assert.deepEqual(chat.messages.map((row) => row.modelRef), [
+    { provider: 'provider-1', model: 'common' },
+    { provider: 'provider-2', model: 'common' },
   ]);
 });
 
@@ -219,6 +226,107 @@ test('идемпотентность ключей: повтор не созда�
 
   assert.equal(again.messages.length, 3, 'финал цепочки остаётся одной записью');
   assert.equal(again.messages.at(-1).text, 'уточнён');
+});
+
+test('запись блока после финала не меняет текст, состояние или ревизию итога', async (t) => {
+  const { writer } = await makeFixture(t);
+  const id = 'chat-final';
+  const draft = {
+    role: 'assistant',
+    runId: 'run-final',
+    assistantMessageId: 'answer-1',
+    text: 'Начало отв',
+    startedAt: 1000,
+    sequence: 4,
+    revision: 1,
+    complete: false,
+    abandoned: true,
+    truncated: true,
+  };
+  const reply = 'Начало ответа и его окончание.';
+
+  await writer.create({ id });
+  await writer.appendBlock(id, draft);
+
+  const saved = await writer.appendFinal(id, {
+    role: 'assistant',
+    runId: draft.runId,
+    turnId: 'turn-final',
+    assistantMessageId: draft.assistantMessageId,
+    text: reply,
+    at: 1100,
+  });
+  const abandoned = await writer.appendBlock(id, draft);
+  const late = await writer.appendBlock(id, {
+    ...draft,
+    complete: true,
+    abandoned: false,
+  });
+  const { messages } = await writer.read(id);
+
+  assert.equal(abandoned.version, saved.version);
+  assert.equal(late.revision, saved.revision);
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].text, reply);
+  assert.equal(messages[0].sequence, draft.sequence);
+  assert.equal(messages[0].complete, undefined);
+  assert.equal(messages[0].abandoned, undefined);
+  assert.equal(messages[0].truncated, undefined);
+});
+
+test('при закрытии старого черновика после блока итог занимает последнюю строку своего хода', async (t) => {
+  const { writer, file } = await makeFixture(t);
+  const createdAt = Date.UTC(2026, 11, 11);
+  const answer = {
+    role: 'assistant',
+    runId: 'run-main',
+    assistantMessageId: 'answer',
+    startedAt: 2000,
+    sequence: 3,
+    revision: 1,
+    text: 'Ответ',
+  };
+  const draft = {
+    ...answer,
+    assistantMessageId: 'draft',
+    startedAt: 1000,
+    sequence: 1,
+    abandoned: true,
+    complete: false,
+    text: 'Начало',
+  };
+  const final = {
+    ...answer,
+    turnId: 'turn-main',
+    text: 'Полный ответ',
+    at: 3000,
+  };
+  const closed = {
+    ...draft,
+    complete: true,
+    abandoned: false,
+  };
+
+  for (const [id, other, last] of [
+    ['same', draft, final.text],
+    ['foreign', { ...draft, runId: 'another' }, draft.text],
+    ['later', { ...draft, sequence: 4 }, draft.text],
+    ['complete', closed, draft.text],
+  ]) {
+    await writer.create({ id, createdAt });
+    await writer.appendBlock(id, answer);
+    await writer.appendBlock(id, other);
+
+    const saved = await writer.appendFinal(id, final);
+    const repeated = await writer.appendFinal(id, final);
+    const { messages } = JSON.parse(await fs.readFile(file(id, createdAt), 'utf8'));
+
+    assert.equal(repeated.version, saved.version);
+    assert.equal(messages.length, 2);
+    assert.equal(messages.at(-1).text, last, id);
+    assert.equal(messages.find((row) => row.assistantMessageId === 'answer').sequence, 3);
+    assert.equal((await writer.readWindow(id, { limit: 1 })).chat.messages[0].text, last, id);
+  }
 });
 
 test('поздний финал объединяет записанный блок с итогом слива и сохраняет признаки результата', async (t) => {

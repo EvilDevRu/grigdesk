@@ -227,6 +227,41 @@ test('брошенный черновик закрывается в ленте �
   assert.equal(stored.abandoned, true);
 });
 
+test('завершение снимает обрыв, поздние дельта и обрыв не откатывают готовую реплику', async (t) => {
+  const events = [];
+  const { publisher, writer } = await makeFixture(t, { onMessage: (block) => events.push(block) });
+  const draft = {
+    assistantMessageId: 'answer-1',
+    text: 'Часть отв',
+    sourceRevision: 1,
+    complete: false,
+  };
+  const complete = {
+    ...draft,
+    text: 'Часть ответа и остаток.',
+    sourceRevision: 2,
+    complete: true,
+  };
+  const send = (event) => publisher.publish('run-1', 'fixture-chat', event);
+
+  await send({ ...draft, abandoned: true });
+  await send(complete);
+  await send(draft);
+  await send({ ...draft, abandoned: true });
+
+  assert.equal(events.length, 2);
+  assert.equal(events[1].abandoned, undefined);
+  assert.equal(events[1].complete, true);
+  assert.equal(publisher.get('run-1', 'answer-1').text, complete.text);
+
+  const { messages } = await writer.read('fixture-chat');
+
+  assert.equal(messages.length, 1);
+  assert.equal(messages[0].text, complete.text);
+  assert.equal(messages[0].complete, undefined);
+  assert.equal(messages[0].abandoned, undefined);
+});
+
 test('конец запуска бросает незакрытые черновики только своего запуска', async (t) => {
   const { publisher } = await makeFixture(t);
 

@@ -425,6 +425,7 @@ const Fastify = requireFromServer('fastify');
  */
 async function apiFixture(t, {
   liveEnabled = true,
+  commandCatalog = null,
   providerUsageSink = null,
   taskId = null,
   root: givenRoot = '',
@@ -468,8 +469,17 @@ async function apiFixture(t, {
           interrupted: 0,
           sends: 0,
           closed: false,
-          async send() {
+          /**
+           * Каждый ход получает обработчики заново. Так проверяем обновление
+           * каталога в уже работающем процессе без повторного открытия сессии.
+           */
+          async send(input) {
             handle.sends += 1;
+            handle.publishCatalog = (catalog) => input.onCommandCatalog(handle.sessionId, catalog);
+
+            if (commandCatalog) {
+              handle.publishCatalog(commandCatalog);
+            }
 
             if (handle.hold) {
               await handle.hold;
@@ -575,6 +585,51 @@ async function apiFixture(t, {
     turn,
   };
 }
+
+test('живой процесс может обновить навыки при повторном ходе в своей сессии', async (t) => {
+  const commandCatalog = {
+    commands: [],
+    skills: [{
+      cmd: '/project',
+      kind: 'skill',
+      run: 'prompt',
+      desc: 'Навык проекта',
+    }],
+  };
+  const fixture = await apiFixture(t, { commandCatalog });
+  const chat = await fixture.chat();
+  const history = () => fixture.app.inject('/api/chat/store/chat/' + chat + '?window=1');
+
+  assert.equal((await fixture.turn(chat)).statusCode, 200);
+  assert.deepEqual((await history()).json().commandCatalog, commandCatalog);
+  commandCatalog.skills = [];
+  assert.equal((await fixture.turn(chat)).statusCode, 200);
+  assert.deepEqual((await history()).json().commandCatalog.skills, []);
+  assert.equal(fixture.handles.length, 1);
+});
+
+test('запоздавший каталог живой сессии обновляет окно без новой записи истории', async (t) => {
+  const fixture = await apiFixture(t);
+  const chatKey = await fixture.chat();
+  const history = () => fixture.app.inject(`/api/chat/store/chat/${chatKey}?window=1`);
+
+  assert.equal((await fixture.turn(chatKey)).statusCode, 200);
+  const before = (await history()).json();
+  const catalog = { commands: [], skills: [] };
+  const offset = fixture.events.length;
+
+  fixture.handles[0].publishCatalog(catalog);
+
+  assert.deepEqual(fixture.events.slice(offset), [{
+    event: 'chat-command-catalog',
+    data: { chatKey },
+  }]);
+
+  const after = (await history()).json();
+
+  assert.deepEqual(after.commandCatalog, catalog);
+  assert.equal(after.chat.revision, before.chat.revision);
+});
 
 test('список живых процессов показывает, что именно держит память', async (t) => {
   const fixture = await apiFixture(t);
@@ -1821,6 +1876,7 @@ test('итог фона пишется в ленту с runId раньше chat-
 
   assert.equal(final.text, 'фон готов');
   assert.equal(final.role, 'assistant');
+  assert.deepEqual(final.modelRef, { provider: 'claude', model: 'claude-test' });
   assert.deepEqual((await f.app.inject('/api/chat/active')).json().active, []);
 });
 

@@ -4,7 +4,7 @@
 // что steer адресован текущему provider-ходу, второго turn/start нет, отмены нет, а ответ
 // на уточнение приходит до финала исходной работы.
 import assert from 'node:assert/strict';
-import { chmod, copyFile, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { chmod, copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -19,12 +19,23 @@ const FIXTURE = path.join(ROOT, 'tests/fixtures/codex-app-server/rich-turn-0.149
 const CODEX_THREAD_ID = '00000000-0000-7000-8000-000000000049';
 const CODEX_TURN_ID = '00000000-0000-7000-8000-00000000004a';
 
+/**
+ * У каждого процесса свои каталог и журнал. Сценарий потока импортирует
+ * общую обвязку по исходному пути, чтобы сохранить её относительные импорты.
+ */
 async function fixture(t, scenario = 'steer', env = {}) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-codex-in-turn-'));
   const bin = path.join(dir, 'codex-fixture');
   const trace = path.join(dir, 'trace.jsonl');
 
-  await copyFile(FIXTURE, bin);
+  if (scenario === 'stream') {
+    const source = new URL('../fixtures/codex-app-server/reply-0.178.0.mts', import.meta.url);
+
+    await writeFile(bin, `#!${process.execPath}\nimport(${JSON.stringify(source.href)});\n`);
+  } else {
+    await copyFile(FIXTURE, bin);
+  }
+
   await chmod(bin, 0o755);
   t.after(() => rm(dir, { recursive: true, force: true }));
 
@@ -279,6 +290,158 @@ test('Codex: итоговый ответ завершает свой блок и
   assert.equal(final.at(-1).text, result.reply);
   assert.equal(final.filter((event) => event.complete).length, 1);
   assert.equal(result.assistantMessageId, 'answer-1');
+});
+
+/**
+ * Проверяем обе выдачи адаптера. Окно получает закрытие блока сразу,
+ * а на диск и в синхронный ответ идёт результат всего хода.
+ */
+async function checkStreamReply(t, events, expected) {
+  const f = await fixture(t, 'stream', { GRIGDESK_CODEX_REPLY: JSON.stringify(events) });
+  const blocks = [];
+
+  const result = await codex.run(runOptions(f, {
+    onAssistantMessage: (event) => blocks.push(event),
+  }));
+  const completed = blocks.filter((block) => block.complete);
+
+  assert.equal(result.reply, expected);
+  assert.equal(result.assistantMessageId, 'answer-stream');
+  assert.equal(completed.at(-1)?.text, expected);
+  assert.equal(completed.at(-1)?.assistantMessageId, result.assistantMessageId);
+  assert.equal(blocks.some((block) => block.abandoned), false);
+  assert.equal(completed.filter((block) => block.text === expected).length, 1);
+}
+
+test('Codex сохраняет весь поток, когда закрытие повторяет лишь начало ответа', async (t) => {
+  const chunks = ['Проверил восстанов', 'ление.\n\n', 'Чат открывается целиком.'];
+  const prefix = { text: chunks[0] };
+
+  await checkStreamReply(t, {
+    chunks,
+    completed: prefix,
+    summary: prefix,
+  }, chunks.join(''));
+  await checkStreamReply(t, {
+    chunks,
+    completed: [{ text: chunks.join('') }, prefix],
+  }, chunks.join(''));
+});
+
+test('Codex дополняет реплику из снимка своего хода, в том числе без item/completed', async (t) => {
+  const chunks = ['Начало отв'];
+  const summary = { text: 'Начало ответа и продолжение.' };
+
+  await checkStreamReply(t, { chunks, summary }, summary.text);
+  await checkStreamReply(t, {
+    chunks,
+    completed: { text: chunks[0] },
+    summary,
+  }, summary.text);
+});
+
+test('Codex не дополняет правку другим блоком, вопросом или скрытым текстом', async (t) => {
+  const chunks = ['В первую очередь', ' проверю файлы.'];
+  const completed = { text: 'Готово.' };
+  const text = 'Готово. Другой текст.';
+
+  await checkStreamReply(t, { chunks, completed }, completed.text);
+  await checkStreamReply(t, {
+    chunks,
+    completed,
+    summary: { id: 'other', text },
+  }, completed.text);
+  await checkStreamReply(t, {
+    chunks,
+    completed,
+    summary: { delivery: 'async', text },
+  }, completed.text);
+  await checkStreamReply(t, {
+    chunks,
+    completed: { text: chunks[0], moderation: { moderated: true } },
+    summary: { text: chunks.join('') },
+  }, chunks[0]);
+});
+
+test('Codex сверяет продолжение из дельт с модерацией и правкой в итоговом снимке', async (t) => {
+  const chunks = ['Первая строка.', ' Черновик второй.'];
+  const completed = { text: chunks[0] };
+
+  for (const summary of [
+    { ...completed, moderation: { moderated: true } },
+    {
+      ...completed,
+      phase: null,
+      moderation: { moderated: true },
+    },
+    { text: 'Первая строка. Уточнение.' },
+    { text: 'Исправлен весь ответ.' },
+  ]) {
+    const stream = {
+      chunks,
+      completed,
+      summary,
+    };
+    const f = await fixture(t, 'stream', { GRIGDESK_CODEX_REPLY: JSON.stringify(stream) });
+    const closed = [];
+    const result = await codex.run(runOptions(f, {
+      onAssistantMessage(event) {
+        if (event.complete || event.abandoned) {
+          closed.push(event.text);
+        }
+      },
+    }));
+
+    assert.equal(result.reply, summary.text);
+    assert.deepEqual(closed, [summary.text]);
+  }
+
+  // При отсутствии закрытия снимок может быть единственным источником
+  // решения о модерации. Повтор префикса без снимка сохраняет весь поток.
+  await checkStreamReply(t, {
+    chunks,
+    summary: { ...completed, moderation: { moderated: true } },
+  }, completed.text);
+  await checkStreamReply(t, {
+    chunks,
+    completed: [completed, completed],
+  }, chunks.join(''));
+
+  // Чужое решение не отменяет продолжение своего блока.
+  await checkStreamReply(t, {
+    chunks,
+    completed,
+    summary: {
+      id: 'other',
+      text: 'Другой ответ',
+      moderation: { moderated: true },
+    },
+  }, chunks.join(''));
+});
+
+test('Codex закрывает оборванный черновик до финала с другим id', async (t) => {
+  const summary = { id: 'another-answer', text: 'Расчёт готов.' };
+
+  for (const completed of [undefined, summary]) {
+    const stream = {
+      chunks: ['Начало'],
+      completed,
+      summary,
+    };
+    const f = await fixture(t, 'stream', { GRIGDESK_CODEX_REPLY: JSON.stringify(stream) });
+    const blocks = [];
+    const result = await codex.run(runOptions(f, {
+      onAssistantMessage: (event) => blocks.push(event),
+    }));
+
+    assert.equal(result.reply, summary.text);
+    assert.equal(result.assistantMessageId, summary.id);
+    assert.deepEqual(blocks.map((block) => [block.assistantMessageId, !!block.abandoned, block.complete]), [
+      ['answer-stream', false, false],
+      ['answer-stream', true, false],
+      [summary.id, false, true],
+    ]);
+  }
 });
 
 test('Codex: commentary завершён до начала инструмента, растущие дельты остаются открыты', async (t) => {

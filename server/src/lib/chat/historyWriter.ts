@@ -12,7 +12,8 @@
 //   (`withChatLock`), разные чаты пишутся параллельно; слияния двух лент нет;
 // - лента append-only: порядок событий = порядок записей; повтор события с тем же
 //   ключом (turnId у реплики, runId+assistantMessageId у блока, runId+turnId у финала)
-//   обновляет запись, но не создаёт дубль;
+//   обновляет запись, но не создаёт дубль. При слиянии блока с итогом более
+//   ранние обрывы того же запуска остаются перед итогом;
 // - no-op (идентичный снимок) не повышает revision и не порождает `changed`;
 // - чтение (readWindow/readHead/list) идёт по атомарному снимку файла и не ждёт
 //   очереди записи.
@@ -26,7 +27,7 @@ import { requestTopic } from './historyTitle.ts';
 import { ChatHistoryError } from './historyError.ts';
 import { serializeHistoryChat } from './historySerialization.ts';
 import { MemoryBuffer } from '../memoryBuffer.ts';
-import { CHAT_SCHEMA } from './modelRef.ts';
+import { CHAT_SCHEMA, type ModelRef } from './modelRef.ts';
 
 import { isChatId, type ChatHistoryStore, type StoredChat } from './historyStore.ts';
 import type { ChatStep } from './streamSteps.ts';
@@ -55,6 +56,7 @@ export interface AssistantBlock extends Partial<Pick<InTurnAssistantBlock,
   'sequence' | 'revision' | 'completedAt' | 'truncated'>> {
   role: 'assistant';
   runId: RunId;
+  modelRef?: ModelRef;
   assistantMessageId: string;
   text: string;
   startedAt: number;
@@ -93,6 +95,7 @@ export interface TurnFinal {
   autoContinued?: number;
   deliveryFailure?: boolean;
   at: number;
+  modelRef?: ModelRef;
   model?: string | null;
   actualModel?: string | null;
   effort?: string | null;
@@ -220,6 +223,24 @@ function isSameFinal(stored: Record<string, unknown>, final: TurnFinal): boolean
 
   return stored.kind !== 'assistant-block' && !!final.runId && stored.runId === final.runId
     && ['assistant', 'error', 'note'].includes(String(stored.role || 'assistant'));
+}
+
+/**
+ * Исполнитель мог закрыть блок ответа раньше, чем сервер узнал об обрыве
+ * предыдущих реплик. Сливаем такой блок в новое событие итога в конце ленты.
+ * Через чужой запуск, уточнение или более позднюю реплику итог не переносим.
+ */
+function hasEarlierDraftsAfter(messages: Record<string, unknown>[], index: number): boolean {
+  const block = messages[index];
+  const sequence = block?.sequence;
+
+  if (index >= messages.length - 1 || typeof sequence !== 'number' || !block?.runId) {
+    return false;
+  }
+
+  return messages.slice(index + 1).every((row) => row.runId === block.runId
+    && row.kind === 'assistant-block' && row.abandoned === true
+    && typeof row.sequence === 'number' && row.sequence < sequence);
 }
 
 /**
@@ -386,6 +407,14 @@ export class ChatHistoryWriter {
       const messages = [...(entry?.chat.messages || [])];
       const index = messages.findIndex((stored) => stableMessageKey(stored) === key);
       const previous = messages[index];
+
+      // appendFinal сохраняет ключ блока, но снимает kind. После этого запись
+      // принадлежит итогу, и запоздалое закрытие черновика не вправе её менять.
+      if (previous && previous.kind !== 'assistant-block') {
+        return null;
+      }
+
+      const author = block.modelRef ? { modelRef: block.modelRef } : {};
       const cursor = block.sequence !== undefined && (previous?.sequence ?? block.sequence) === block.sequence
         ? {
             sequence: block.sequence,
@@ -398,12 +427,18 @@ export class ChatHistoryWriter {
       if (previous) {
         const patchedBlock = {
           ...previous,
+          ...author,
           ...cursor,
           text: block.text,
           serverCanonical: true,
           ...(block.abandoned ? { abandoned: true, complete: false } : {}),
           ...(block.complete === false ? { complete: false } : {}),
         };
+
+        if (!block.abandoned && block.complete !== false) {
+          delete patchedBlock.abandoned;
+          delete patchedBlock.complete;
+        }
 
         if (JSON.stringify(patchedBlock) === JSON.stringify(previous)) {
           return null;
@@ -428,6 +463,7 @@ export class ChatHistoryWriter {
             assistantMessageId: block.assistantMessageId,
             startedAt: block.startedAt || this.now(),
             serverCanonical: true,
+            ...author,
             ...cursor,
             ...(block.complete === false ? { complete: false } : {}),
             ...(block.abandoned ? { abandoned: true, complete: false } : {}),
@@ -498,6 +534,7 @@ export class ChatHistoryWriter {
         ...(final.sessionId !== undefined ? { sessionId: final.sessionId } : {}),
         ...(final.stopped ? { stopped: true } : {}),
         ...(final.interruptedBy ? { interruptedBy: final.interruptedBy } : {}),
+        ...(final.modelRef ? { modelRef: final.modelRef } : {}),
         ...(final.model !== undefined ? { model: final.model } : {}),
         ...(final.actualModel !== undefined ? { actualModel: final.actualModel } : {}),
         ...(final.effort !== undefined ? { effort: final.effort } : {}),
@@ -533,13 +570,24 @@ export class ChatHistoryWriter {
         if (patched.kind === 'assistant-block') {
           delete patched.kind;
         }
+        if (final.role === 'assistant' && !final.stopped && !final.interruptedBy) {
+          delete patched.complete;
+          delete patched.abandoned;
+          delete patched.truncated;
+        }
 
         if ((blockIndex < 0 || blockIndex === index)
           && JSON.stringify(patched) === JSON.stringify(previous)) {
           return null;
         }
 
-        messages[index] = patched;
+        if (finalIndex < 0 && final.role === 'assistant' && !final.stopped && !final.interruptedBy
+          && hasEarlierDraftsAfter(messages, index)) {
+          messages.splice(index, 1);
+          messages.push(patched);
+        } else {
+          messages[index] = patched;
+        }
 
         if (blockIndex >= 0 && blockIndex !== index) {
           messages.splice(blockIndex, 1);

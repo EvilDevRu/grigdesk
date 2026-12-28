@@ -146,6 +146,7 @@ test('слив: id сессии уходит окнам сразу, ход пр�
 
   assert.deepEqual(finals.map((m) => m.role), ['assistant'],
     'ответ доставлен в ленту сервером — без pending-каталога');
+  assert.deepEqual(finals[0].modelRef, { provider: 'claude', model: 'claude-test' });
 });
 
 test('слив: зависший ход фиксируется в ленте с меткой, поздний ответ не дублирует итог', async (t) => {
@@ -183,6 +184,7 @@ test('слив: зависший ход фиксируется в ленте с 
 
   assert.equal(record.stopped, true);
   assert.equal(record.interruptedBy, 'server_shutdown');
+  assert.deepEqual(record.modelRef, { provider: 'claude', model: 'claude-test' });
   assert.equal(record.sessionId, 'sess-stuck');
   assert.ok(Array.isArray(record.steps) && record.steps.length >= 1, 'шаги сохранены рядом с итогом');
   assert.ok(stored.messages.some((m) => m.role === 'user' && m.text === 'привет'),
@@ -201,6 +203,7 @@ test('слив: зависший ход фиксируется в ленте с 
 
   assert.equal(finalsAfter.length, 1, 'поздний ответ не добавил второго финала');
   assert.equal(finalsAfter[0].text, 'Поздно, но готово.');
+  assert.deepEqual(finalsAfter[0].modelRef, record.modelRef);
   assert.equal(finalsAfter[0].stopped, undefined);
   assert.equal(finalsAfter[0].interruptedBy, undefined);
 });
