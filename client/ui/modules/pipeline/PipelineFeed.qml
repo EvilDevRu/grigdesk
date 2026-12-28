@@ -20,11 +20,17 @@ QtObject {
     readonly property var discussion: conversation.reply?.discussion
     readonly property bool arbiter: card?.command === "arbiter"
     readonly property bool gate: card?.command === "gate"
-    readonly property bool writable: active && online && !writer.running && !rechecking
+    readonly property bool ready: active && online && !writer.running && !rechecking
         && !queue.error && !graph.error
-        && !!card?.command && !card.blocked && !card.readOnly && !card.terminal && !card.preparing
-        && !!owner && !owner.readOnly && !owner.terminal && !owner.arbitrating && !owner.preparing
+        && !!card && !card.blocked && !card.readOnly && !card.preparing
+        && !!owner && !owner.readOnly && !owner.arbitrating && !owner.preparing
         && owner.manual !== "stopping" && owner.live === card.live
+    readonly property bool writable: ready && !!card.command && !card.terminal && !owner.terminal
+    readonly property var closure: owner && !owner.readOnly && !card?.readOnly ? card?.closure : null
+    readonly property bool canClose: ready && !!closure && !!revision && !history && !card.live
+        && (owner.terminal ? owner.state === card.terminal : !card.terminal)
+        && !["analyzing", "applying"].includes(discussion?.state)
+    readonly property bool canStopFirst: writable && !!closure && !history && card.command === "stop"
     readonly property bool analyzing: tab === "arbiter" && !history
         && ["analyzing", "applying"].includes(discussion?.state)
     readonly property string tab: selectedTab || (arbiter && following ? "arbiter" : "result")

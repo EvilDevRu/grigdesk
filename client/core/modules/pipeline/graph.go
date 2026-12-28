@@ -57,6 +57,8 @@ type graph struct {
 	Profile              string
 	Route                string
 	ReadOnly             *bool
+	WorkspaceMode        string
+	Sandbox              *struct{}
 	Pos                  positions
 	Nodes                map[string][]json.RawMessage
 	NodeOrigins          map[string]origin
@@ -130,6 +132,7 @@ type Card struct {
 	Progress  *LoopProgress `json:"progress"`
 	Stall     *Stall        `json:"stall"`
 	Stand     string        `json:"stand"`
+	Closure   *Closure      `json:"closure,omitempty"`
 	History   []History     `json:"history"`
 	Records   []Record      `json:"records"`
 	ReadOnly  bool          `json:"readOnly"`
@@ -144,11 +147,15 @@ type Card struct {
 
 var hostName = regexp.MustCompile(`(?i)^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?$`)
 
+func (g graph) validStandPort() bool {
+	number, err := strconv.ParseUint(g.FePort.String(), 10, 16)
+	return err == nil && number > 0
+}
+
 // Схему и путь задаёт клиент. Если у профиля нет своего хоста, на
 // телефоне используем адрес выбранного компьютера без порта управления.
 func (g graph) stand(port int) string {
-	number, err := strconv.ParseUint(g.FePort.String(), 10, 16)
-	if err != nil || number == 0 || port == 0 {
+	if port == 0 || !g.validStandPort() {
 		return ""
 	}
 
@@ -229,6 +236,7 @@ func (g graph) project(port int) *Card {
 		History:   g.ArbiterConversations,
 		Records:   g.ArbiterLog,
 		Stand:     g.stand(port),
+		Closure:   g.closure(),
 		Edges:     []Edge{},
 	}
 	nodes := map[string]bool{}

@@ -85,7 +85,7 @@ ColumnLayout {
                 : Skin.sizes.pipelineStrip) + 2 * Skin.sizes.usageLine)
     }
     RowLayout {
-        visible: runView.condensed
+        visible: runView.condensed && !(runView.tiny && runView.small)
         Layout.fillWidth: true
         Layout.leftMargin: runView.inset
         Layout.rightMargin: runView.inset

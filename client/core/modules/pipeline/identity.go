@@ -35,9 +35,16 @@ type prelude struct {
 	Bootstrap *visit `json:"bootstrap"`
 }
 
+type closedPrelude struct {
+	Profile  string `json:"profile"`
+	Attempt  string `json:"attempt"`
+	Terminal string `json:"terminal"`
+}
+
 type head struct {
 	Mobile   *mobile
 	Prelude  *prelude
+	Closed   *closedPrelude
 	Running  bool
 	Terminal string
 }
@@ -144,8 +151,8 @@ func (c connection) current() (head, string) {
 	return result, ""
 }
 
-// Попытка может закрыться до первого этапа. Закрытое состояние
-// допускает просмотр документов, но не продолжение по старому визиту.
+// После закрытия до первого этапа визита уже нет. Сохраняем адрес и итог
+// для архивации именно этой попытки, без права продолжить её выполнение.
 func (c connection) preparation() (head, string) {
 	var state stateReply
 	if failure := c.get(c.path()+"/prelude-state", &state); failure != "" {
@@ -155,7 +162,15 @@ func (c connection) preparation() (head, string) {
 		return head{}, "expired"
 	}
 	if state.Terminal != "" && bytes.Equal(state.Identity, []byte("null")) {
-		return head{Terminal: state.Terminal}, ""
+		return head{
+			Closed: &closedPrelude{
+				Profile:  state.Profile,
+				Attempt:  state.Attempt,
+				Terminal: state.Terminal,
+			},
+			Terminal: state.Terminal,
+			Running:  *state.Running,
+		}, ""
 	}
 
 	var snapshot prelude

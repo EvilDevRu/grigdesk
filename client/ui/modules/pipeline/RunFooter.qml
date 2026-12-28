@@ -112,6 +112,14 @@ Rectangle {
     // Для неподдерживаемой попытки выводим только причину ограничения.
     function heading() {
         if (busy) {
+            const pending = feed.writer.pending
+
+            if (pending?.kind === "down" || pending?.kind === "close") {
+                const action = pending.kind === "down" ? labels.pipeRemoving : labels.pipeClosing
+
+                return "#" + pending.task + " · " + action
+            }
+
             return labels.pipeBusy
         }
         if (!standalone) {

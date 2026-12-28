@@ -2333,6 +2333,11 @@ private slots:
         QTRY_VERIFY(item("pipeline-preview-0"));
         QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
         snapshot("pipeline");
+        click("pipeline-action-down");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Снести стенд");
+        snapshot("pipeline-down", "pipeline-decision");
+        click("pipeline-cancel");
         click("pipeline-returns");
         QVERIFY(!item("pipeline-returns")->property("selected").toBool());
         click("pipeline-returns");
@@ -2395,6 +2400,10 @@ private slots:
         QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
         QTRY_VERIFY(item("pipeline-check-tests") && item("pipeline-check-tests")->isVisible());
         snapshot("pipeline-phone");
+        click("pipeline-action-down");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        snapshot("pipeline-phone-down");
+        click("pipeline-cancel");
         click("pipeline-tab-changes");
         QTRY_VERIFY(item("pipeline-file-0"));
         click("pipeline-file-0");
@@ -2407,7 +2416,15 @@ private slots:
         snapshot("pipeline-phone-route");
         click("pipeline-map-close");
         window->resize(320, 460);
+        QTRY_VERIFY(item("pipeline-tiny-stages") && item("pipeline-tiny-stages")->isVisible());
+        QVERIFY(itemBounds("pipeline-action-down").left() >= itemBounds("pipeline-tiny-stages").right());
+        QCOMPARE(item("pipeline-action-down")->property("text").toString(), "Снести стенд");
         snapshot("pipeline-narrow");
+        click("pipeline-action-down");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QTRY_VERIFY(QRectF(0, 0, 320, 460).contains(itemBounds("pipeline-confirm")));
+        snapshot("pipeline-narrow-down");
+        click("pipeline-cancel");
         click("pipeline-action-reject");
         QTRY_VERIFY(item("pipeline-input") && item("pipeline-input")->isVisible());
         snapshot("pipeline-narrow-reject");
@@ -2418,6 +2435,31 @@ private slots:
         click("pipeline-filter-running");
         QTRY_VERIFY(item("pipeline-action-stop"));
         snapshot("pipeline-live");
+        click("pipeline-action-close");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Остановить");
+        snapshot("pipeline-stop-first", "pipeline-decision");
+        click("pipeline-cancel");
+        click("pipeline-filter-finished");
+        QTRY_VERIFY(item("pipeline-action-close") && item("pipeline-action-close")->isEnabled());
+        snapshot("pipeline-finished");
+        click("pipeline-action-close");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Закрыть конвейер");
+        QVERIFY(item("pipeline-decision-hint")->property("text").toString().contains("Общий стенд"));
+        snapshot("pipeline-close", "pipeline-decision");
+        click("pipeline-cancel");
+        click("section-row-0");
+        window->resize(320, 460);
+        QTRY_VERIFY(item("pipeline-back") && item("pipeline-back")->isVisible());
+        snapshot("pipeline-narrow-finished");
+        click("pipeline-action-close");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QTRY_VERIFY(QRectF(0, 0, 320, 460).contains(itemBounds("pipeline-confirm")));
+        snapshot("pipeline-narrow-close");
+        click("pipeline-cancel");
+        window->resize(1440, 900);
+        QTRY_VERIFY(item("pipeline-filter-all") && item("pipeline-filter-all")->isVisible());
         click("pipeline-filter-all");
         click("section-row-0");
         QTRY_VERIFY(item("pipeline-preview-0"));
@@ -2430,6 +2472,11 @@ private slots:
         QTRY_COMPARE(window->property("language").toString(), "en");
         QTRY_COMPARE(window->property("prefs").toMap().value("theme").toInt(), 1);
         snapshot("pipeline-light");
+        click("pipeline-action-down");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Remove sandbox");
+        snapshot("pipeline-light-down", "pipeline-decision");
+        click("pipeline-cancel");
     }
 
     /**
@@ -2455,7 +2502,9 @@ private slots:
         click("pipeline-confirm");
         QTRY_VERIFY(item("pipeline-action-stop") && item("pipeline-action-stop")->isEnabled());
         QTRY_VERIFY(item("pipeline-step-implement")->property("active").toBool());
-        click("pipeline-action-stop");
+        click("pipeline-action-close");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        QCOMPARE(item("pipeline-confirm")->property("text").toString(), "Остановить");
         click("pipeline-confirm");
         QTRY_VERIFY(item("pipeline-action-resume") && item("pipeline-action-resume")->isEnabled());
         click("pipeline-action-resume");
@@ -2798,6 +2847,8 @@ private slots:
             "profile": "sample",
             "route": "feature",
             "readOnly": false,
+            "workspaceMode": "isolated",
+            "fePort": "4303",
             "nodes": {
                 "scout": ["agent", "Разведка"],
                 "plan": ["agent", "План"],
@@ -2842,6 +2893,19 @@ private slots:
         reads[base + "diff"] = R"({"repos":[]})";
 
         int decisions = 0;
+        int removals = 0;
+        // Снос адресуется ровно той попытке, которую показало окно.
+        // После её архивации новое чтение очереди должно убрать карточку.
+        const auto removeStand = [&](const QByteArray &request) {
+            const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4));
+            const auto current = QJsonDocument::fromJson(reads[state]).object();
+            QCOMPARE(body.object().size(), 2);
+            QCOMPARE(body.object().value("expectedFePort").toString(), "4304");
+            QCOMPARE(body.object().value("expectedMobile"), current.value("identity"));
+            ++removals;
+            reads["/api/tasks"] = R"({"tasks":[]})";
+        };
+
         // Принятие допускается только для актуального отчёта, а тело запроса
         // проверяется после того, как фикстура прочитала его целиком.
         const auto approve = [&](const QByteArray &path, const QByteArray &request) {
@@ -2873,6 +2937,10 @@ private slots:
         };
         fixture.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
             if (request.startsWith("POST ")) {
+                if (path == base + "sandbox/down") {
+                    removeStand(request);
+                    return R"({"ok":true,"archived":["pipeline"],"attempt":"abandoned"})";
+                }
                 approve(path, request);
                 return R"({"ok":true,"key":"GATE_ACCEPT","value":"approved","resumed":false})";
             }
@@ -2892,6 +2960,15 @@ private slots:
         click("rail-pipeline");
         QTRY_VERIFY(item("pipeline-action-approve") && item("pipeline-action-approve")->isEnabled());
         snapshot("pipeline-long");
+        click("section-row-0");
+        window->resize(320, 600);
+        QTRY_VERIFY(item("pipeline-stand") && item("pipeline-stand")->isVisible());
+        QTRY_VERIFY(QRectF(0, 0, 320, 600).contains(itemBounds("pipeline-stand")));
+        QTRY_VERIFY(QRectF(0, 0, 320, 600).contains(itemBounds("pipeline-title")));
+        QTRY_VERIFY(QRectF(0, 0, 320, 600).contains(itemBounds("pipeline-action-down")));
+        snapshot("pipeline-long-narrow");
+        window->resize(1440, 900);
+        QTRY_VERIFY(item("pipeline-expand") && item("pipeline-expand")->isVisible());
         click("pipeline-expand");
         QTRY_VERIFY(item("pipeline-map-audit"));
         snapshot("pipeline-long-map");
@@ -2917,6 +2994,23 @@ private slots:
         QVERIFY(item("pipeline-step-ship")->property("active").toBool());
         QTRY_COMPARE(item("pipeline-report")->property("source").toString(), "Публикация ещё не началась.");
         snapshot("pipeline-saved");
+
+        click("pipeline-action-down");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        reads[base + "graph"].replace("4303", "4304");
+        fixture.events->write("event: state-change\ndata: {}\n\n");
+        QTRY_VERIFY(!item("pipeline-confirm")->isEnabled());
+        snapshot("pipeline-down-expired");
+        click("pipeline-cancel");
+        QCOMPARE(removals, 0);
+        click("pipeline-action-down");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        click("pipeline-confirm");
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 0);
+        QTRY_VERIFY(!item("pipeline-detail"));
+        QCOMPARE(removals, 1);
+        QCOMPARE(decisions, 1);
+        snapshot("pipeline-removed");
     }
 
     /**

@@ -375,6 +375,126 @@ test('STATE-04: shared workspace forbids down/retry and close never touches stan
   assert.equal(await access(fx.repoDir).then(() => true), true, 'основной checkout остаётся на месте');
 });
 
+// Подтверждение из карточки разведки должно пережить только свой визит.
+// Неверная попытка не запускает ни abandon, ни скрипт профиля.
+test('Снос до основного маршрута сверяет подготовку под блокировкой задачи', async (t) => {
+  const fx = await fixture(t);
+  const app = await server(t, fx);
+  const state = await app.inject({ url: '/api/tasks/8/prelude-state' });
+  const { identity } = state.json();
+  const url = '/api/tasks/8/sandbox/down';
+
+  assert.equal(identity.attempt, ATTEMPT);
+
+  for (const payload of [
+    { expectedPrelude: {
+      ...identity,
+      attempt: 'a_' + 'f'.repeat(32),
+    } },
+    { expectedPrelude: {
+      ...identity,
+      orchPid: 12,
+    } },
+    { expectedPrelude: null },
+    {
+      expectedPrelude: identity,
+      force: true,
+    },
+  ]) {
+    const reply = await app.inject({
+      method: 'POST',
+      url,
+      payload,
+    });
+
+    assert.ok([400, 409].includes(reply.statusCode), reply.body);
+  }
+
+  assert.equal(await missing(fx.callsLog), true);
+  assert.equal(await missing(fx.downLog), true);
+
+  const stale = await app.inject({
+    method: 'POST',
+    url,
+    payload: {
+      expectedPrelude: identity,
+      expectedFePort: '4303',
+    },
+  });
+
+  assert.equal(stale.statusCode, 409);
+  assert.equal(stale.json().error, 'sandbox_changed');
+  assert.equal(await missing(fx.callsLog), true);
+  assert.equal(await missing(fx.downLog), true);
+
+  const result = await app.inject({
+    method: 'POST',
+    url,
+    payload: {
+      expectedPrelude: identity,
+      expectedFePort: '',
+    },
+  });
+
+  assert.equal(result.statusCode, 200, result.body);
+  assert.equal(result.json().attempt, 'abandoned');
+  assert.equal(await missing(fx.downLog), false);
+});
+
+// Попытка может завершиться без курсора. Для неё достаточно точного
+// профиля, попытки и итога, но такой снимок не позволяет продолжение.
+test('Закрытие завершённой подготовки оставляет общий стенд и ветки', async (t) => {
+  const fx = await fixture(t);
+  const app = await server(t, fx);
+  const state = await app.inject({ url: '/api/tasks/9/prelude-state' });
+  const { identity, profile, attempt, terminal } = state.json();
+  const expectedPrelude = {
+    profile,
+    attempt,
+    terminal,
+  };
+  const url = '/api/tasks/9/close';
+
+  assert.equal(identity, null);
+  assert.equal(terminal, 'completed');
+
+  const stale = await app.inject({
+    method: 'POST',
+    url,
+    payload: {
+      expectedPrelude: {
+        ...expectedPrelude,
+        terminal: 'abandoned',
+      },
+    },
+  });
+
+  assert.equal(stale.statusCode, 409);
+
+  const resume = await app.inject({
+    method: 'POST',
+    url: '/api/tasks/9/resume',
+    payload: { expectedPrelude },
+  });
+
+  assert.equal(resume.statusCode, 409);
+
+  const closed = await app.inject({
+    method: 'POST',
+    url,
+    payload: {
+      expectedPrelude,
+      expectedFePort: '8830',
+    },
+  });
+
+  assert.equal(closed.statusCode, 200, closed.body);
+  assert.equal(closed.json().workspaceMode, 'shared');
+  assert.equal(await missing(fx.callsLog), true);
+  assert.equal(await missing(fx.downLog), true);
+  assert.equal(await missing(fx.gitLog), true);
+});
+
 test('STATE-05: forged terminal projection cannot skip exact abandon before down/retry', async (t) => {
   const fx = await fixture(t);
   const app = await server(t, fx);

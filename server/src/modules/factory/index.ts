@@ -461,12 +461,16 @@ async function factoryModule(
           }
         }
         if (body?.expectedPrelude !== undefined) {
+          const closing = route.url === '/api/tasks/:id/close'
+            || route.url === '/api/tasks/:id/sandbox/down';
+
           if (body.expectedMobile !== undefined
-            || !['/api/tasks/:id/stop', '/api/tasks/:id/resume'].includes(route.url)
-            || Object.keys(body).some((key) => key !== 'expectedPrelude')) {
+            || (!closing && !['/api/tasks/:id/stop', '/api/tasks/:id/resume'].includes(route.url))
+            || Object.keys(body).some((key) => key !== 'expectedPrelude'
+              && !(closing && key === 'expectedFePort'))) {
             return reply.code(400).send({
               error: 'bad_prelude_action',
-              message: 'Подготовительный снимок допускает только stop/resume.',
+              message: 'Снимок подготовки не подходит для этой команды.',
             });
           }
 
@@ -476,7 +480,16 @@ async function factoryModule(
             return reply;
           }
 
-          const current = factoryPreludeIdentity(managed.trusted, managed.registry);
+          // После завершения до основного курсора у подготовки нет активного визита.
+          // Такой итог подтверждает только уборку этой попытки, даже если номер переиспользован.
+          const { trusted, registry } = managed;
+          const current = closing && trusted.terminal && !trusted.cursor
+            ? {
+              profile: trusted.profile,
+              attempt: trusted.attempt,
+              terminal: trusted.terminal,
+            }
+            : factoryPreludeIdentity(trusted, registry);
 
           if (!current || factorySnapshotHash(body.expectedPrelude) !== factorySnapshotHash(current)) {
             return reply.code(409).send({
@@ -668,9 +681,9 @@ async function factoryModule(
     return true;
   }
 
-  // Destructive stand/checkout lifecycle additionally requires an exact env projection.
-  // WORKSPACE_MODE, STAND_OWNERSHIP and repo paths never come from provider-writable env.
-  const managedLifecycle = async (id: string, reply: FastifyReply) => {
+  // Перед удалением проверяем проекцию окружения и показанный человеку порт.
+  // Владельца стенда и пути берём только из закреплённого контракта попытки.
+  const managedLifecycle = async (id: string, reply: FastifyReply, expectedFePort?: unknown) => {
     const managed = await managedRegistry(id, reply);
     if (!managed) return null;
     const env = await factoryState.readEnv(id);
@@ -696,6 +709,16 @@ async function factoryModule(
       });
       return null;
     }
+
+    if (expectedFePort !== undefined && expectedFePort !== (env.FE_PORT || '')) {
+      reply.code(409).send({
+        error: 'sandbox_changed',
+        message: 'Порт стенда изменился. Обновите карточку перед подтверждением.',
+      });
+
+      return null;
+    }
+
     const sandbox = {
       kind: 'generic',
       workspaceMode: managed.trusted.workspaceMode,
@@ -3620,7 +3643,7 @@ async function factoryModule(
     if (!id) return reply.code(400).send({ error: 'bad_task_id' });
 
     return withTaskLaunchLock(id, async () => {
-      const lifecycle = await managedLifecycle(id, reply);
+      const lifecycle = await managedLifecycle(id, reply, request.body?.expectedFePort);
       if (!lifecycle) return reply;
       const { registry, trusted } = lifecycle;
 
@@ -3705,7 +3728,7 @@ async function factoryModule(
         };
       }
 
-      const lifecycle = await managedLifecycle(id, reply);
+      const lifecycle = await managedLifecycle(id, reply, request.body?.expectedFePort);
       if (!lifecycle) return reply;
       const { registry, trusted, env, sandbox } = lifecycle;
 

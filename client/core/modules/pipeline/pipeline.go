@@ -18,6 +18,7 @@ type Query struct {
 	Profile      string
 	Attempt      string
 	Revision     string
+	Closure      *Closure
 	Document     string
 	Basis        string
 	Key          string
@@ -68,6 +69,9 @@ func Timeout(q Query) time.Duration {
 	switch q.Kind {
 	case "watch":
 		return 35 * time.Second
+	case "close", "down":
+		// После решения движка сервер ждёт профильный скрипт до двух минут.
+		return 4 * time.Minute
 	case "list", "activity", "card", "document", "journal", "changes", "discussion":
 		return 25 * time.Second
 	default:
@@ -100,7 +104,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		return client.card()
 	case "document", "journal", "changes", "discussion":
 		return client.extra()
-	case "approve", "reject", "stop", "resume", "answer", "goto",
+	case "approve", "reject", "stop", "resume", "close", "down", "answer", "goto",
 		"start", "discuss", "diagnose", "apply", "custom", "retry":
 		return client.write()
 	default:

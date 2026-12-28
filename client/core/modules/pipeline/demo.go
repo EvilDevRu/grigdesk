@@ -54,7 +54,7 @@ func StartSample(task catalog.Task, source string, nodes []Node, edges []Edge) s
 	defer demoMu.Unlock()
 
 	if len(nodes) == 0 || slices.ContainsFunc(launched, func(job *practice) bool {
-		return job.ID == task.ID
+		return job.ID == task.ID && job.State != "archived"
 	}) {
 		return ""
 	}
@@ -128,6 +128,9 @@ func example(q Query) Page {
 	if q.Kind == "activity" {
 		marks := map[string]Activity{}
 		for _, job := range launched {
+			if job.State == "archived" {
+				continue
+			}
 			row, _ := job.view(data)
 			if !row.Terminal {
 				marks[job.Source+":"+job.ID] = row.Activity
@@ -137,7 +140,7 @@ func example(q Query) Page {
 	}
 	var rows []Row
 	for _, job := range slices.Concat(launched, demo()) {
-		if q.Kind != "list" && job.ID != q.Task {
+		if job.State == "archived" || q.Kind != "list" && job.ID != q.Task {
 			continue
 		}
 		row, card := job.view(data)
@@ -201,6 +204,15 @@ func (job *practice) view(data fixture) (Row, *Card) {
 		Route:    job.Route,
 		Timing:   &Timing{WorkSec: job.Work},
 		Revision: digest(job.ID + ":" + strconv.Itoa(job.Revision)),
+		Closure:  &Closure{Kind: "close"},
+	}
+	if job.Nodes == nil && job.ID == "12" {
+		card.Closure = &Closure{
+			Kind: "down",
+			Port: "4303",
+		}
+	} else if job.Nodes == nil && job.ID == "29" {
+		card.Closure.Shared = true
 	}
 
 	switch job.State {
@@ -337,6 +349,12 @@ func (job *practice) apply(q Query, data fixture, card *Card, sample material) P
 	notice := "pipeResumed"
 	state := "running"
 	switch {
+	case q.closing() && q.canClose(card):
+		job.State = "archived"
+		if q.Kind == "down" {
+			return Page{Notice: "pipeStandRemoved"}
+		}
+		return Page{Notice: "pipeClosed"}
 	case q.Kind == "stop" && card.Command == "stop":
 		state, notice = "paused", "pipeStopped"
 	case q.Kind == "resume" && card.Command == "resume":

@@ -56,14 +56,4 @@ RowLayout {
             }
         }
     }
-    DeskButton {
-        objectName: "pipeline-stand"
-        visible: !!bar.pane.card?.stand
-        Layout.rightMargin: bar.pane.inset
-        symbol: "detach"
-        text: bar.pane.width > Skin.limits.pipelineResult ? bar.labels.pipeStand : ""
-        description: bar.labels.pipeStand + " · " + (bar.pane.card?.stand || "")
-        flatStyle: true
-        onClicked: bar.pane.openStand()
-    }
 }

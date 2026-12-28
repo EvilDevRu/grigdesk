@@ -61,7 +61,7 @@ var client = register([]section{
 	{
 		ID:     "pipeline",
 		View:   "pipeline/PipelinePage.qml",
-		handle: api.BindTimed(pipeline.Handle, pipeline.Timeout),
+		handle: api.BindTimed(handlePipeline, pipeline.Timeout),
 	},
 	{
 		ID:     "routes",
@@ -84,6 +84,16 @@ var client = register([]section{
 		handle: api.BindTimed(telegram.Handle, telegram.Timeout)},
 	{ID: "video", Plugin: true, View: "video/VideoPage.qml", handle: api.BindTimed(video.Handle, video.Timeout)},
 })
+
+// Состояния двух разделов в демо живут в разных модулях. На подключённой
+// машине удалением и следующим чтением реестра целиком управляет сервер.
+func handlePipeline(ctx context.Context, port int, q pipeline.Query) pipeline.Page {
+	page := pipeline.Handle(ctx, port, q)
+	if port == 0 && page.Notice == "pipeStandRemoved" {
+		sandboxes.RemoveSampleStand(q.Task, q.Profile)
+	}
+	return page
+}
 
 // Перед созданием попытки повторно читаем адресную карточку через модуль
 // доски. Другая установка трекера с тем же номером не получит запуск.

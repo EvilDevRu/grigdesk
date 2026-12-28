@@ -97,6 +97,14 @@ Rectangle {
         }
     }
 
+    // Активный прогон требует отдельной остановки. Подтверждение этой
+    // операции никогда не ставит в очередь последующее закрытие или снос.
+    function askClosure() {
+        if (matched && (feed.canClose || feed.canStopFirst)) {
+            confirm.show(feed.canStopFirst ? "stop" : feed.closure.kind, {closure: feed.closure})
+        }
+    }
+
     function expand() {
         map.open()
     }

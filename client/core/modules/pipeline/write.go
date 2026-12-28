@@ -52,7 +52,7 @@ func (c connection) write() Page {
 	if failure != "" {
 		return Page{Error: failure}
 	}
-	if snapshot.Terminal != "" {
+	if snapshot.Terminal != "" && !c.closing() {
 		return Page{Error: "expired"}
 	}
 
@@ -61,7 +61,7 @@ func (c connection) write() Page {
 		return Page{Error: failure}
 	}
 	card.bind(c.Task, snapshot)
-	if card.Command == "" || card.Revision != c.Revision {
+	if (card.Command == "" && !c.closing()) || card.Revision != c.Revision {
 		return Page{Error: "expired"}
 	}
 
@@ -97,6 +97,8 @@ func (q Query) validCommand() bool {
 		return keyPattern.MatchString(q.Key) && (q.Text == "" || validText(q.Text, 20000))
 	case "stop", "resume":
 		return q.Text == "" && q.Key == ""
+	case "close", "down":
+		return q.Closure != nil && q.Closure.Kind == q.Kind && q.Text == "" && q.Key == ""
 	case "answer":
 		return validText(q.Text, 20000)
 	default:
@@ -108,13 +110,30 @@ func (q Query) validCommand() bool {
 // Проверка неизменности файла выполняется самим сервером внутри операции.
 func (q Query) command(card *Card, h head) mutation {
 	body := payload{}
-	if h.Mobile != nil {
+	switch {
+	case h.Mobile != nil:
 		body["expectedMobile"] = h.Mobile
-	} else {
+	case h.Prelude != nil:
 		body["expectedPrelude"] = h.Prelude
+	case h.Closed != nil && q.closing():
+		body["expectedPrelude"] = h.Closed
+	default:
+		return mutation{}
 	}
 
 	switch q.Kind {
+	case "close", "down":
+		if !h.Running && q.canClose(card) {
+			body["expectedFePort"] = q.Closure.Port
+			path := "/close"
+			if q.Kind == "down" {
+				path = "/sandbox/down"
+			}
+			return mutation{
+				suffix: path,
+				body:   body,
+			}
+		}
 	case "stop", "resume":
 		if q.Kind == card.Command {
 			return mutation{
@@ -190,7 +209,8 @@ func (c connection) send(request mutation) Page {
 	}
 
 	opts := transport.Options{
-		MIME: "application/json",
+		MIME:            "application/json",
+		MapServerErrors: c.closing(),
 		ErrorCodes: map[string]string{
 			"bootstrap_answer_unconfirmed": "pipeUnconfirmed",
 			"gate_rejected":                "pipeRejected",
@@ -199,12 +219,29 @@ func (c connection) send(request mutation) Page {
 			"hold_pending":                 "pipePreparing",
 		},
 	}
+	if c.closing() {
+		opts.ErrorCodes = map[string]string{
+			"hold_pending":                         "pipePreparing",
+			"running":                              "pipeStopFirst",
+			"sandbox_changed":                      "pipeStandChanged",
+			"sandbox_alive":                        "pipeStandChanged",
+			"shared_workspace_lifecycle_forbidden": "pipeStandChanged",
+			"not_configured":                       "pipeDownUnavailable",
+			"bad_prelude_action":                   "pipeUpdateServer",
+			"abandon_failed":                       "pipeCloseFailed",
+			"sandbox_down_failed":                  "pipeDownFailed",
+			"sandbox_archive_failed":               "pipeArchiveFailed",
+		}
+	}
 	reply, failure := transport.Exchange(c.ctx, c.port, "POST", c.path()+request.suffix, raw, opts)
 	if failure != "" {
 		if failure == "offline" || failure == "oversized" || failure == "invalid" {
 			failure = "pipeUnconfirmed"
 		}
 		return Page{Error: failure}
+	}
+	if c.closing() {
+		return c.closeReceipt(reply)
 	}
 	var result confirmation
 	if json.Unmarshal(reply, &result) != nil {

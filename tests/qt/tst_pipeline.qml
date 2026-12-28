@@ -198,6 +198,84 @@ Item {
             compare(view.memory.choice, view.key(selected))
         }
 
+        // Закрытие относится к прогону целиком, в том числе по завершении.
+        // Архивный просмотр, смена статуса и отключение запрещают запись.
+        function test_closeCompleted() {
+            verify(!feed.canClose)
+
+            const result = gate()
+
+            result.card.closure = {
+                kind: "close",
+                shared: true,
+                port: "4303"
+            }
+            result.card.command = ""
+            result.card.terminal = "completed"
+            feed.refresh()
+            queue.received({rows: jobsList()})
+            card.received(result)
+            verify(!feed.canClose)
+
+            const row = Object.assign({}, feed.owner, {
+                group: "finished",
+                state: "completed",
+                terminal: true
+            })
+
+            feed.refresh()
+            queue.received({rows: [row]})
+            card.received(result)
+            verify(feed.canClose)
+            verify(!feed.writable)
+            verify(!feed.canStopFirst)
+            feed.choose("scout")
+            verify(feed.canClose)
+            feed.openHistory("previous")
+            verify(!feed.canClose)
+            feed.show("result")
+            verify(feed.canClose)
+            feed.desk.connected = false
+            verify(!feed.canClose)
+        }
+
+        // Пока исполнитель работает, разрешена только остановка.
+        // После её ответа ждём новый граф и отдельный выбор человека.
+        function test_stopBeforeRemoval() {
+            const result = gate()
+            const row = Object.assign({}, feed.owner, {live: true})
+            const count = write.count
+
+            result.card.closure = {
+                kind: "down",
+                shared: false,
+                port: "4303"
+            }
+            result.card.live = true
+            result.card.command = "stop"
+            feed.refresh()
+            queue.received({rows: [row]})
+            card.received(result)
+            verify(!feed.canClose)
+            verify(feed.canStopFirst)
+            verify(writer.submit(feed.address("stop")))
+            verify(!feed.canStopFirst)
+            write.received({notice: "pipeStopped"})
+            verify(feed.rechecking)
+            verify(!feed.canClose)
+            queue.received({rows: jobsList()})
+
+            const paused = gate("paused")
+
+            paused.card.command = "resume"
+            paused.card.closure = result.card.closure
+            card.received(paused)
+            verify(feed.canClose)
+            verify(!feed.canStopFirst)
+            compare(write.count, count + 1)
+            compare(write.last.kind, "stop")
+        }
+
         // Кнопки нельзя включить устаревшим ответом. После подтверждения
         // заново читаем и граф, и документ, даже если изменился только текст.
         function test_writeWhileRefreshing() {

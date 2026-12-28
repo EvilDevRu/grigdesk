@@ -128,8 +128,7 @@ func (c connection) list() Page {
 }
 
 func terminal(result string) bool {
-	return result == "completed" || result == "abandoned" ||
-		result == "recovered" || result == "human-rewind"
+	return closedAttempt(result) || result == "recovered" || result == "human-rewind"
 }
 
 // Сводка даёт только ключи этапов. Дожидаемся графа для названий

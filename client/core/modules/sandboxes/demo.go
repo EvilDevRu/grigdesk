@@ -17,6 +17,22 @@ type memory struct {
 
 var example memory
 
+// RemoveSampleStand синхронизирует пример после подтверждённого сноса
+// из конвейера. Ручной стенд с тем же номером принадлежит другой операции.
+func RemoveSampleStand(task, profile string) {
+	example.Lock()
+	defer example.Unlock()
+
+	if example.data == nil {
+		example.data = initial(demo, time.Now())
+	}
+	if example.data != nil {
+		example.data.Entries = slices.DeleteFunc(example.data.Entries, func(e entry) bool {
+			return e.Owner == "pipeline" && e.Task == task && e.Profile == profile
+		})
+	}
+}
+
 var demoJobAges = [...]time.Duration{
 	134 * time.Minute,
 	8 * 24 * time.Hour,

@@ -22,6 +22,8 @@ Sheet {
     property string target: ""
 
     readonly property string kind: request?.kind || ""
+    readonly property var closure: subject?.closure
+    readonly property bool closing: kind === "close" || kind === "down"
     readonly property bool inputNeeded: ["answer", "discuss", "custom"].includes(kind) && !option
     readonly property bool rewindAgent: kind === "goto" && subject?.agent
     readonly property bool editing: inputNeeded || kind === "reject" || rewindAgent
@@ -38,6 +40,8 @@ Sheet {
         reject: labels.pipeReject,
         resume: subject?.held ? labels.pipeStart : labels.pipeResume,
         stop: labels.stop,
+        close: labels.pipeClose,
+        down: labels.pipeDown,
         answer: labels.pipeAnswer,
         goto: labels.pipeJump,
         start: labels.pipeAnalyze,
@@ -50,7 +54,10 @@ Sheet {
     readonly property var hints: ({
         approve: labels.pipeApproveHint,
         reject: labels.pipeRejectHint,
-        stop: labels.pipeStopHint,
+        stop: closure ? labels.pipeStopFirstHint.replace("{action}", verbs[closure.kind])
+            : labels.pipeStopHint,
+        close: closure?.shared ? labels.pipeSharedHint : labels.pipeCloseHint,
+        down: labels.pipeDownHint,
         resume: subject?.held ? labels.pipeStartHint : labels.pipeResumeHint,
         answer: labels.pipeAnswerHint,
         goto: rewindAgent ? labels.pipeJumpHint : labels.pipeRewindCode,
@@ -69,11 +76,15 @@ Sheet {
         const run = panel.feed
         const msg = run.address(action)
         const owner = run.owner
-        const stage = run.node
+        const stage = fields.closure ? run.current : run.node
         const view = panel.detail
         const choices = view.targets
+
         subject = {
             title: owner.title,
+            project: panel.view.projectName(owner.profile),
+            closure: fields.closure || null,
+            site: run.card.stand || "",
             held: run.card.held,
             stage: stage.label,
             node: stage.id,
@@ -94,6 +105,8 @@ Sheet {
             msg.key = stage.key
             msg.document = stage.document
             msg.basis = run.doc?.basis || ""
+        } else if (action === "close" || action === "down") {
+            msg.closure = fields.closure
         } else if (action === "goto") {
             msg.key = stage.key
             msg.target = stage.id
@@ -116,9 +129,18 @@ Sheet {
     // Введённый текст привязан к показанному заходу. Для арбитра
     // дополнительно сверяем диалог и номер решения после фонового чтения.
     function current() {
-        if (!request || !panel.matched || !feed.writable || request.task !== feed.owner.id
+        if (!request || !panel.matched || !feed.owner || request.task !== feed.owner.id
                 || request.attempt !== feed.owner.attempt || request.profile !== feed.owner.profile
-                || request.revision !== feed.revision || subject?.node !== feed.node?.id) {
+                || request.revision !== feed.revision) {
+            return false
+        }
+        if (closure) {
+            return subject.node === feed.current?.id && subject.site === (feed.card?.stand || "")
+                && closure.kind === feed.closure?.kind && closure.port === feed.closure.port
+                && closure.shared === feed.closure.shared
+                && (closing ? feed.canClose && kind === closure.kind : kind === "stop" && feed.canStopFirst)
+        }
+        if (!feed.writable || subject?.node !== feed.node?.id) {
             return false
         }
         if (request.conversation) {
@@ -160,6 +182,10 @@ Sheet {
     // При повторе команды окно не обещает переход на другой этап.
     // У собственных указаний получатель выбирается непосредственно в форме.
     function title() {
+        if (closure) {
+            return kind === "stop" ? labels.pipeStopFirst
+                : kind === "down" ? labels.pipeDownQuestion : labels.pipeCloseQuestion
+        }
         if (kind === "approve") {
             return subject?.node === "gate_plan" ? labels.pipeApprovePlan
                 : subject.node === "gate_cause" ? labels.pipeApproveCause : labels.pipeGate
@@ -211,14 +237,25 @@ Sheet {
     contentItem: ColumnLayout {
         id: form
         spacing: Skin.space.lg
-        Caption {
+        RowLayout {
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            text: prompt.title()
-            font.pixelSize: Skin.text.panelTitle
-            font.weight: Skin.text.strong
-            wrapMode: Text.Wrap
-            maximumLineCount: 2
+            spacing: Skin.space.lg
+            Glyph {
+                visible: !!prompt.closure
+                name: prompt.kind === "down" ? "trash" : prompt.closing ? "archive" : "stop"
+                ink: prompt.closing ? Skin.colors.warn : Skin.colors.pending
+                size: Skin.sizes.iconTitle
+            }
+            Caption {
+                objectName: "pipeline-decision-title"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: prompt.title()
+                font.pixelSize: Skin.text.panelTitle
+                font.weight: Skin.text.strong
+                wrapMode: Text.Wrap
+                maximumLineCount: 2
+            }
         }
         Flickable {
             id: scroll
@@ -235,7 +272,8 @@ Sheet {
                 width: scroll.width
                 spacing: Skin.space.lg
                 RunText {
-                    text: ["#" + (prompt.request?.task || ""), prompt.subject?.stage,
+                    text: ["#" + (prompt.request?.task || ""),
+                        prompt.closure ? prompt.subject.project : prompt.subject?.stage,
                         prompt.panel.style.attempt(prompt.request?.attempt)].filter(Boolean).join(" · ")
                     color: Skin.colors.accent
                     compact: true
@@ -245,8 +283,24 @@ Sheet {
                     font.weight: Skin.text.strong
                 }
                 RunText {
+                    visible: !!prompt.closure
+                    compact: true
+                    color: Skin.colors.muted
+                    text: [prompt.subject?.stage, prompt.subject?.site || (prompt.closure?.port
+                        ? prompt.labels.pipeStandPort.replace("{port}", prompt.closure.port) : "")]
+                        .filter(Boolean).join(" · ")
+                }
+                RunText {
+                    objectName: "pipeline-decision-hint"
                     visible: !!text
                     text: prompt.hints[prompt.kind] || ""
+                }
+                RunText {
+                    visible: prompt.closing
+                    compact: true
+                    color: prompt.kind === "down" ? Skin.colors.warn : Skin.colors.soft
+                    text: prompt.kind === "down" ? prompt.labels.pipeDownWarning
+                        : prompt.labels.pipeArchiveHint
                 }
                 RunText {
                     visible: !!text
@@ -343,7 +397,10 @@ Sheet {
                 objectName: "pipeline-confirm"
                 Layout.minimumWidth: 0
                 Layout.maximumWidth: prompt.availableWidth * 0.63
-                primary: true
+                primary: !!prompt.kind && !prompt.closing
+                ink: prompt.closing ? Skin.colors.warn : Skin.colors.accentInk
+                hoverColor: prompt.closing ? Qt.alpha(Skin.colors.warn, 0.12) : Skin.colors.hover
+                labelWeight: prompt.closing ? Skin.text.strong : Skin.text.regular
                 text: prompt.verbs[prompt.kind] || ""
                 enabled: prompt.valid
                 onClicked: prompt.submit()

@@ -119,6 +119,25 @@ The queue refreshes automatically. A task created without starting it offers **S
 once preparation is complete. Stopping and resuming require confirmation. Archived attempts
 are read-only. See [Human decisions and stops](gates.md) for acceptance and failure analysis.
 
+## Close a pipeline or remove a sandbox in Qt
+
+Open the run in Pipeline. Look for the button at the top right of the card.
+On a phone it appears below the task title. To find a completed run, select Finished.
+
+- **Close pipeline** archives the run. A shared environment and the project's branches
+  stay in place. If the task used an isolated working copy without a sandbox, empty
+  task branches may be deleted.
+- **Remove sandbox** removes the task's own sandbox and working copy and closes the
+  pipeline. Save any changes you need first. Branches with commits are kept.
+
+If the run is active, confirm Stop first. Wait for it to stop and select the button
+at the top again. Check the project, task number, attempt and sandbox address if shown.
+Confirm the action. The archived run disappears from the queue. You cannot resume this
+attempt. The task status in the tracker stays the same.
+
+If the card changes, open the confirmation again. If removal fails, check the sandbox
+and log before retrying. Remove manual environments in [Sandboxes](sandboxes.md).
+
 ## Creation without automatic start
 
 To assign executors per node before work begins, turn off "Automatically start the
