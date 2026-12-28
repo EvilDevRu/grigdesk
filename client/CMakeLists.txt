@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 # Меняется только номер технической сборки отдельного Qt-клиента.
-set(GRIGDESK_QT_BUILD 19)
+set(GRIGDESK_QT_BUILD 21)
 project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
 set(client_name "GrigDesk")
 
