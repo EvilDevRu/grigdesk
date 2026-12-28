@@ -206,9 +206,10 @@ details opens that card and keeps your draft answer. Opening the chat sends noth
 Use the arrows next to “Request 1 of 2” to switch between requests. Select the heading
 to collapse or expand the card.
 
-- If the agent includes an image in a question, select it in the chat or in the
-  notification details to zoom in. Use the back arrow or press Esc to return to the
-  question. Your selections and any text you entered are preserved.
+- If the agent embeds an image or links to a local image file, a preview appears
+  below the question. Select it in the chat or in the notification details to zoom in.
+  Use the back arrow or press Esc to return to the question. Your selections and any
+  text you entered are preserved.
 - When an agent asks for permission, check the action. Select **Details** to see
   the full command and parameters. Select **Allow** or **Deny** in the chat, on the popup
   card or in the list. The decision applies to that request only.

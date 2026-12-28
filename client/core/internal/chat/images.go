@@ -117,7 +117,7 @@ type QuestionImage struct {
 // QuestionPictures отделяет изображения от подписи для показа анкеты.
 // Без картинок отдельная подпись не нужна, окно покажет исходный вопрос.
 func QuestionPictures(text string) (string, []QuestionImage) {
-	if len(text) > 256*1024 || !strings.Contains(text, "![") {
+	if len(text) > 256*1024 || !strings.Contains(text, "](") {
 		return "", nil
 	}
 
@@ -134,6 +134,11 @@ func QuestionPictures(text string) (string, []QuestionImage) {
 		}
 
 		caption.WriteString(text[last:start])
+		if text[start] == '[' {
+			// Текст ссылки входит во фразу. Не повторяем её часть под картинкой.
+			caption.WriteString(label)
+			label = ""
+		}
 		last = end
 		pictures = append(pictures, QuestionImage{
 			Path:     source,

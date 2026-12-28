@@ -2374,7 +2374,7 @@ private slots:
                 "description": "Проверить сборку перед выпуском"
             }
         })";
-        const QByteArray question = R"json({
+        QByteArray question = R"json({
             "pid": "p2",
             "version": "VERSION",
             "chatKey": "release",
@@ -2538,6 +2538,8 @@ private slots:
         // отдельный черновик обычного сообщения в том же разговоре.
         click("back");
         QTRY_VERIFY(!itemBounds("card-0").isEmpty());
+        question.replace(R"json(Какую сборку подготовить?\n\n![Пример](</run/Мой файл.png>))json",
+                         "На [снимке тестового окна](/run/shots/panel.png) верная сборка?");
         pending.append(question);
         fixture.events->write("event: chat-question\ndata: {}\n\n");
         QTRY_VERIFY(!itemBounds("toast-p2").isEmpty());
@@ -2546,6 +2548,8 @@ private slots:
         click("card-0");
         QTRY_VERIFY(!itemBounds("inline-requestOption-0-1").isEmpty());
         QTRY_VERIFY(!itemBounds("chatOpenImage").isEmpty());
+        QCOMPARE(item("inline-requestTitle-0")->property("text").toString(),
+                 "На снимке тестового окна верная сборка? *");
         QTRY_VERIFY(itemBounds("chatRequestPanel").contains(itemBounds("inline-requestSubmit")));
         QVERIFY(itemBounds("requestScroll").bottom() <= itemBounds("inline-requestSubmit").top());
         snapshot("chat-question-inline-phone", "chatRequestPanel");

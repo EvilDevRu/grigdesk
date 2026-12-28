@@ -95,3 +95,26 @@ func TestQuestionPictures(t *testing.T) {
 		t.Fatal(caption, pictures)
 	}
 }
+
+// Ссылка внутри фразы оставляет на месте слова агента. Вставка с «!»
+// по-прежнему даёт только превью, порядок двух видов ссылок общий.
+func TestQuestionPictureLinks(t *testing.T) {
+	text := "По инструкции `debug` на [снимке тестового окна](/run/shots/panel.png) видна команда. " +
+		"Сравните с [образцом](<папка/файл (2).jpg>).\n\n![Итог](result.webp)"
+	caption, pictures := QuestionPictures(text)
+	want := "По инструкции `debug` на снимке тестового окна видна команда. Сравните с образцом."
+	if caption != want || len(pictures) != 3 {
+		t.Fatalf("Подпись %q, иллюстрации %+v", caption, pictures)
+	}
+	if pictures[0].Path != "/run/shots/panel.png" || pictures[0].Alt != "" ||
+		pictures[1].Path != "папка/файл (2).jpg" || pictures[2].Path != "result.webp" ||
+		pictures[2].Alt != "Итог" {
+		t.Fatal(pictures)
+	}
+
+	plain := "[файл](doc.md) [сайт](https://example.test/a.png) [выше](../a.jpg) " +
+		"`[код](example.png)` \\[текст](a.gif)"
+	if _, pictures := QuestionPictures(plain); len(pictures) != 0 {
+		t.Fatal(pictures)
+	}
+}

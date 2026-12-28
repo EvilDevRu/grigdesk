@@ -201,9 +201,9 @@ func trimLinkTitle(value string) string {
 	return value
 }
 
-// scanLinks проходит ответ построчно и пропускает ограждённые блоки кода.
-// Возвращает все ссылки в порядке появления, включая дубли для дедупликации.
-func scanLinks(text string, images bool, visit func(start, end int, label, destination string)) {
+// В вопросе нужны ссылки и вставки картинок, в списке файлов ответа — только ссылки.
+// Границы охватывают всю запись, включая «!» у вставки, в байтах исходного текста.
+func scanLinks(text string, question bool, visit func(start, end int, label, destination string)) {
 	fenced := false
 	fence := ""
 	position := 0
@@ -228,17 +228,20 @@ func scanLinks(text string, images bool, visit func(start, end int, label, desti
 		}
 		for offset := 0; offset < len(line); offset++ {
 			// Пример синтаксиса внутри строки кода не запрашивает файл.
-			if images && line[offset] == '`' {
+			if question && line[offset] == '`' {
 				if end := strings.IndexByte(line[offset+1:], '`'); end >= 0 {
 					offset += end + 1
 				}
 				continue
 			}
-			if line[offset] != '[' || images != (offset > 0 && line[offset-1] == '!') {
+			if line[offset] != '[' {
 				continue
 			}
 			start := offset
-			if images {
+			if offset > 0 && line[offset-1] == '!' {
+				if !question {
+					continue
+				}
 				start--
 			}
 			if start > 0 && line[start-1] == '\\' {
@@ -256,7 +259,7 @@ func scanLinks(text string, images bool, visit func(start, end int, label, desti
 			if end < 0 {
 				continue
 			}
-			if images && line[close+2] == '<' {
+			if question && line[close+2] == '<' {
 				if end >= len(line) || line[end] != ')' {
 					continue
 				}
