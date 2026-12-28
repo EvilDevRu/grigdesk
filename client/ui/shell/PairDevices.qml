@@ -218,7 +218,7 @@ Item {
 
             GrigDeskMark {
                 anchors.centerIn: parent
-                lightSurface: false
+                ink: Skin.colors.light ? art.shine : art.accent
                 width: art.tablet ? 50 : 40
                 height: width
             }

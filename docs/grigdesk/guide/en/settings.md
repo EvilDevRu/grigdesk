@@ -19,8 +19,9 @@ conversation. It stays open or closed as you switch tabs within the section. In 
 window, the preview starts collapsed.
 
 **Device.** Under Appearance, preview a theme, accent, density and scale throughout the
-window. The swift logo in the title bar keeps its color when you change the accent.
-Cancel restores the previous color. The next time you open GrigDesk Qt on Android, the waves,
+window. The swift and its glow in the title bar use the new accent immediately.
+When no chat is selected, the logo above **New chat** changes too. Cancel restores the
+previous color. The next time you open the Qt client on Android, the swift, waves,
 indicator and primary connection button use your saved accent. Turning off animations keeps
 the waves and indicator still. The lavender swift and the blue and purple background
 of the GrigDesk app icon keep their colors when you change the app theme or accent.

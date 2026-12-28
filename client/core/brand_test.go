@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/xml"
 	"image"
@@ -9,7 +10,7 @@ import (
 	"testing"
 )
 
-// SVG приложения, оба варианта для шапки и Android VectorDrawable
+// SVG приложения, знак в интерфейсе, оба варианта для сайта и Android VectorDrawable
 // должны сохранять контур одного мастера вместе с просветом между крыльями.
 func TestViewBrand(t *testing.T) {
 	const wing = "#BBAAFF"
@@ -54,6 +55,14 @@ func TestViewBrand(t *testing.T) {
 		if got := cmp.Or(path.Fill, path.FillColor); got != file.fill {
 			t.Errorf("%s: цвет %q вместо %q", file.name, got, file.fill)
 		}
+	}
+
+	mark, err := os.ReadFile("../ui/components/GrigDeskMark.qml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(mark, []byte(`"`+outline+`"`)) {
+		t.Error("контур знака в окне отличается от мастера")
 	}
 }
 

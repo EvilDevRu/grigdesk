@@ -56,8 +56,7 @@ add_custom_target(go_core DEPENDS "${core}")
 
 set(catalogs ../shared/i18n/assets/locales)
 file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS ui/*.qml)
-list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.jpg
-    brand/swift.svg brand/swift-ink.svg)
+list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.jpg)
 
 add_library(client_bridge STATIC
     bridge.cpp bridge.h film.cpp vault.cpp notifications.cpp feedReader.cpp feedReader.h

@@ -550,6 +550,7 @@ component Cell: Item {
         anchors.centerIn: parent
         spacing: Skin.space.xl
         GrigDeskMark {
+            objectName: "emptyChatMark"
             anchors.horizontalCenter: parent.horizontalCenter
             width: 66
             height: width

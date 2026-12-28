@@ -1886,6 +1886,65 @@ private slots:
     }
 
     /**
+     * В пустом чате и шапке один акцент уже во время предпросмотра.
+     * После применения проверяем затухание градиента на свободной полосе над кнопками.
+     */
+    void windowAccent() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_VERIFY(item("sidebar"));
+        auto *desk = item("sidebar")->property("desk").value<QObject *>();
+        QVERIFY(desk);
+        auto *session = desk->property("session").value<QObject *>();
+        QVERIFY(session && QMetaObject::invokeMethod(session, "clear"));
+        QTRY_VERIFY(!itemBounds("emptyChatMark").isEmpty());
+        QTRY_VERIFY(!itemBounds("windowMark").isEmpty());
+        QTRY_VERIFY(!itemBounds("windowGlow").isEmpty());
+
+        const auto markColor = [this]() {
+            return item("windowMark")->property("ink").value<QColor>();
+        };
+        const auto original = markColor();
+        click("settings");
+        click("tint-1");
+        QTRY_VERIFY(markColor() != original);
+        QCOMPARE(item("emptyChatMark")->property("ink").value<QColor>(), markColor());
+        QCOMPARE(item("windowGlow")->property("glow").value<QColor>().rgb(), markColor().rgb());
+        QCOMPARE(window->property("prefs").toMap().value("tint").toInt(), 0);
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_COMPARE(window->property("prefs").toMap().value("tint").toInt(), 1);
+        snapshot("accent-blue");
+
+        const auto fading = [this](bool light) {
+            const auto frame = window->grabWindow();
+            const auto band = itemBounds("windowGlow");
+            const auto brightness = [&](qreal fraction) {
+                const QPointF point(band.left() + fraction * band.width(), band.top() + 3);
+                return frame.pixelColor((point * frame.devicePixelRatio()).toPoint()).lightness();
+            };
+            const int start = brightness(0.03);
+            const int center = brightness(0.5);
+            const int end = brightness(0.98);
+            return light ? start < center && center < end : start > center && center > end;
+        };
+        QTRY_VERIFY(fading(false));
+
+        click("settings");
+        click("theme-1");
+        click("tint-2");
+        click("applySettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QTRY_VERIFY(fading(true));
+        QCOMPARE(item("emptyChatMark")->property("ink").value<QColor>(), markColor());
+        snapshot("accent-light");
+    }
+
+    /**
      * Проверяем доступность всех восьми захватов и крайние размеры с открытой перепиской.
      * Пустое место между кнопками должно работать так же, как системный заголовок.
      */
@@ -1916,7 +1975,7 @@ private slots:
         QTRY_VERIFY(!itemBounds("railAvatar-atlas").isEmpty());
         QTRY_COMPARE(itemBounds("collapseList").center().x(), itemBounds("railAvatar-atlas").center().x());
 
-        // Свободная часть шапки передаёт двойной щелчок рамке окна.
+        // Область градиента должна пропускать двойной щелчок в рамку окна.
         const QPoint title(182, 20);
 
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, title);
@@ -1935,6 +1994,8 @@ private slots:
             window->resize(width, 630);
             QTRY_VERIFY(item("mainBar")->isVisible());
             QTRY_COMPARE(item("mainBar")->width(), width);
+            QCOMPARE(itemBounds("windowGlow").isEmpty(), itemBounds("windowMark").isEmpty());
+            QVERIFY(itemBounds("windowGlow").width() <= width / 2.0);
             auto *settings = item("settings");
             auto *controls = item("windowControls");
             QVERIFY(settings->isVisible() && controls->isVisible());

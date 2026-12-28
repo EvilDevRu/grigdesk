@@ -11,7 +11,6 @@ Rectangle {
     color: Skin.colors.rail
 
     GrigDeskMark {
-        id: mark
         // Отсчёты снимка заданы в физических пикселях при любой плотности экрана.
         width: screen.width / Screen.devicePixelRatio
         height: screen.height / Screen.devicePixelRatio
@@ -27,7 +26,6 @@ Rectangle {
 
         function cleanup() {
             Skin.appearance = Skin.options.defaults
-            mark.lightSurface = Qt.binding(() => Skin.colors.light)
         }
 
         /**
@@ -46,23 +44,24 @@ Rectangle {
         }
 
         /**
-         * Готовый и пользовательский акценты не перекрашивают знак.
-         * На неизменно тёмном экране в иллюстрации нужен светлый силуэт и в светлой теме.
+         * Один экземпляр меняет цвет вместе с темой и предпросмотром акцента.
+         * Для пользовательского цвета берём результат общей поправки контраста.
          */
-        function test_fixedColors() {
+        function test_accent() {
+            const original = String(Skin.colors.accent)
             for (const theme of [0, 1, 2, 3]) {
-                const light = theme === 1 || (theme === 2 && Skin.hints.colorScheme === Qt.ColorScheme.Light)
-                const expected = light ? "#12131a" : "#bbaaff"
-
-                for (const patch of [{tint: 2}, {customAccent: "#001636"}, {customAccent: "#ff2200"}]) {
-                    Skin.appearance = Object.assign({}, Skin.options.defaults, {theme}, patch)
-                    checkBird(expected)
+                for (let tint = 0; tint < Skin.options.tints.length; ++tint) {
+                    Skin.appearance = Object.assign({}, Skin.options.defaults, {theme, tint})
+                    checkBird(String(Skin.colors.accents[tint]))
+                }
+                for (const customAccent of ["#001636", "#ff2200", "#ffffff"]) {
+                    Skin.appearance = Object.assign({}, Skin.options.defaults, {theme, customAccent})
+                    checkBird(String(Skin.colors.accent))
                 }
             }
 
-            Skin.appearance = Object.assign({}, Skin.options.defaults, {theme: 1})
-            mark.lightSurface = false
-            checkBird("#bbaaff")
+            Skin.appearance = Skin.options.defaults
+            checkBird(original)
         }
     }
 }

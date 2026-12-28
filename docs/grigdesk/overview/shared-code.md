@@ -81,8 +81,9 @@
 и карточки над полем сообщения. В обоих местах `ChatRequestForm` использует
 `ChatRequestOption` для выбора ответа. `ChatRequestFooter` закрепляет прогресс и действия
 под прокручиваемыми вопросами. Черновики ответов хранятся в `ChatRequests`.
-`components/GrigDeskMark.qml` выбирает [вариант «Стрижа»](qt-client.md#окно) для светлого
-или тёмного фона. В шапке подключения `shell/DesktopLogo.qml` он соседствует с надписью
+`components/GrigDeskMark.qml` выводит [«Стрижа»](qt-client.md#окно) через `Glyph` в цвете
+`Skin.colors.accent`. Градиент в `shell/WindowBar.qml` использует `Skin.colors.windowGlow`.
+В шапке подключения `shell/DesktopLogo.qml` знак соседствует с надписью
 `StartupWordmark.qml`. На заставке Linux используется только `StartupWordmark.qml`.
 Мастер `client/brand/icon.svg` задаёт фон для Linux и Android отдельно от силуэта.
 В заголовках и разделе «О клиенте» используйте `Qt.application.displayName`.
