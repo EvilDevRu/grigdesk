@@ -3,8 +3,10 @@ import QtQuick
 QtObject {
     readonly property int wordmark: speed ? 800 : 0
     readonly property int pulse: 1200
-    // Полный оборот кольца работы вокруг бейджа исполнителя в списке чатов.
+    // Полный оборот индикатора работы в списке чатов и на экране запуска.
     readonly property int spin: speed ? 850 : 0
+    readonly property int startupDelay: 500
+    readonly property int wave: speed ? 4800 : 0
     required property int speed
     readonly property int feedback: [0, 70, 140][speed]
     readonly property int hint: 450

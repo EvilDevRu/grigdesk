@@ -105,8 +105,10 @@ continues running on the VPS. Delete the VPS with your provider to end the renta
 ### Add a machine to this client
 
 Select Add machine. If only the client is installed, pairing opens automatically on first launch.
-On Android, the scan button is above the paste button. After a scan, the confirmation card
-shows the machine and its available addresses.
+In GrigDesk Qt on Android, the scan and paste buttons appear below the illustration
+or to its right in a wide landscape window. Scan the code on the computer screen.
+The picture on your device is an illustration. Rotating the screen keeps the scanned
+addresses in view. Scroll down if the buttons are out of sight.
 
 1. For an Android phone or tablet, choose Phone in the computer’s machine menu.
    In GrigDesk Qt on the device, tap Scan QR code, allow camera access and point the camera at the code.
@@ -121,6 +123,8 @@ shows the machine and its available addresses.
 
 The client returns to your chosen machine on the next launch. If it is unavailable,
 you can select another machine or click Another computer during the background check.
+On Android, tap Details to see the saved address or Retry to connect again.
+If access was revoked, Retry is unavailable.
 If the local server times out, the message stays visible during background checks.
 Click Retry to request another start.
 

@@ -23,12 +23,18 @@ The client starts the installed local server if needed. If you have only the cli
    and check its model, permissions and working folder.
 5. Send a small request. If the agent asks for permission, read the exact action before answering.
 
-Startup shows a compact burgundy splash with layered relief and the GrigDesk name.
+On desktop, startup shows a compact burgundy splash with layered relief and the GrigDesk name.
 The lower-left status describes loading, checking, starting or preparing the server, or waiting for VPN.
 The workspace then opens. Errors and long waits show a reason and let you choose a machine.
 
 On Linux, GrigDesk Qt centers the splash screen and hides the window controls during startup.
 On Wayland, the system chooses the window position.
+
+On Android, GrigDesk Qt starts with the G logo in the center of the screen.
+If the connection takes more than half a second, the GrigDesk name, waves in your
+[device theme](settings.md) and connection status appear. The workspace opens as soon
+as you connect. Returning to the open app skips the splash. If your phone or tablet
+has no saved machine, [connect your computer](connections.md) using a QR code or pairing string.
 
 ## Result
 

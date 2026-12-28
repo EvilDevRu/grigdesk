@@ -20,7 +20,9 @@ window, the preview starts collapsed.
 
 **Device.** Under Appearance, preview a theme, accent, density and scale throughout the
 window. The edge of the logo and the glow behind it follow the accent color.
-Cancel restores the previous color. The system app icon keeps its original colors.
+Cancel restores the previous color. The next time you open GrigDesk Qt on Android, the waves,
+indicator and primary connection button use your saved accent. Turning off animations keeps
+the waves and indicator still. The system app icon keeps its original colors.
 The language changes when you apply your preferences. Under Chats, pick a model
 and its options for new conversations. Existing conversations keep their own settings.
 Modes that require explicit selection are never inherited. Under Editor, set

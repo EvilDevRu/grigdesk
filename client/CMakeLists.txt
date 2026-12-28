@@ -94,8 +94,14 @@ function(add_client name entry)
     qt_add_resources(${name} client_assets PREFIX "/" FILES ${qml_files})
     qt_add_resources(${name} locales PREFIX "/languages" BASE "${catalogs}"
         FILES "${catalogs}/ru/qt.json" "${catalogs}/en/qt.json")
-    qt_add_resources(${name} splash PREFIX "/splash" BASE "../desktop/assets/splash"
-        FILES ../desktop/assets/splash/background.png ../desktop/assets/splash/wordmark.svg)
+    qt_add_resources(${name} wordmark PREFIX "/splash" BASE "../desktop/assets/splash"
+        FILES ../desktop/assets/splash/wordmark.svg)
+    qt_add_resources(${name} mobile_brand PREFIX "/splash" BASE "../docs/images/brand"
+        FILES ../docs/images/brand/grigdesk-wordmark-graphite.svg)
+    if(NOT ANDROID)
+        qt_add_resources(${name} splash PREFIX "/splash" BASE "../desktop/assets/splash"
+            FILES ../desktop/assets/splash/background.png)
+    endif()
     qt_add_resources(${name} brand PREFIX "/" BASE "../desktop/build" FILES ../desktop/build/icon.png)
 endfunction()
 

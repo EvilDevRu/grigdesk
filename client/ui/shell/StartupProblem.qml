@@ -9,8 +9,12 @@ ColumnLayout {
     id: pane
     required property Computers machines
     required property var labels
+    property bool mobile: false
+    property real buttonGap: Skin.space.md
     readonly property int target: machines.target
     readonly property string address: machines.computer(target)?.address || ""
+    readonly property string offlineName: mobile && target < 0 && machines.problem === "offline"
+        ? machines.computer(target)?.name || "" : ""
     readonly property bool access: ["access", "revoked", "unpaired", "identityMismatch", "identityMissing",
         "incompatible", "profilesUnavailable", "keyringUnavailable"].includes(machines.problem)
     property bool details: false
@@ -18,71 +22,82 @@ ColumnLayout {
     onVisibleChanged: details = false
 
     Glyph {
+        visible: !pane.mobile
         name: "alert"
         size: Skin.sizes.machineIcon
         ink: Skin.colors.pending
     }
     Caption {
         Layout.fillWidth: true
-        text: pane.access ? pane.labels.accessError
+        text: pane.offlineName ? pane.labels.mobileOffline.replace("{name}", () => pane.offlineName)
+            : pane.access ? pane.labels.accessError
             : pane.target === 1 ? pane.labels.launchError : pane.labels.connectionError
-        font.pixelSize: Skin.text.pageTitle
+        font.pixelSize: pane.mobile ? Skin.text.startupTitle(pane.width) : Skin.text.pageTitle
         font.weight: Skin.text.bold
+        horizontalAlignment: pane.mobile ? Text.AlignHCenter : Text.AlignLeft
+        elide: Text.ElideNone
         wrapMode: Text.Wrap
     }
     Caption {
         objectName: "startupProblem"
         Layout.fillWidth: true
-        text: pane.machines.explanation(pane.machines.problem, pane.target, pane.labels)
+        text: pane.offlineName ? pane.labels.mobileOfflineHint
+            : pane.machines.explanation(pane.machines.problem, pane.target, pane.labels)
         color: Skin.colors.soft
-        font.pixelSize: Skin.text.label
+        font.pixelSize: pane.mobile ? Skin.text.brand : Skin.text.label
+        horizontalAlignment: pane.mobile ? Text.AlignHCenter : Text.AlignLeft
+        elide: Text.ElideNone
         wrapMode: Text.Wrap
         lineHeight: Skin.text.reading
     }
     Flow {
         Layout.fillWidth: true
-        Layout.topMargin: Skin.space.md
-        spacing: Skin.space.md
+        Layout.topMargin: pane.buttonGap
+        spacing: pane.mobile ? Skin.space.lg : Skin.space.md
         enabled: !pane.machines.busy
 
-        DeskButton {
+        StartupButton {
+            mobile: pane.mobile
             objectName: "retryConnection"
             visible: pane.machines.problem !== "revoked"
             primary: true
-            font.pixelSize: Skin.text.label
-            labelWeight: Skin.text.strong
             symbol: "refresh"
             text: pane.labels.retry
-            height: Skin.sizes.menuItem
             onClicked: pane.target ? pane.machines.choose(pane.target) : pane.machines.start()
         }
         Repeater {
             model: pane.machines.computers.filter(row => row.id !== pane.target)
-            DeskButton {
+            StartupButton {
                 required property var modelData
+
+                mobile: pane.mobile
+                labelWeight: pane.mobile ? Skin.text.strong : Skin.text.regular
                 objectName: "alternative-" + modelData.id
                 symbol: "server"
                 text: pane.machines.title(modelData.id, pane.labels)
-                height: Skin.sizes.menuItem
-                width: Math.min(implicitWidth, parent.width)
                 onClicked: pane.machines.choose(modelData.id)
             }
         }
-        DeskButton {
+        StartupButton {
+            mobile: pane.mobile
+            labelWeight: pane.mobile ? Skin.text.strong : Skin.text.regular
             objectName: "otherComputer"
             visible: !!pane.target
             primary: pane.machines.problem === "revoked"
-            flatStyle: !primary && pane.machines.computers.length > 1
+            flatStyle: !pane.mobile && !primary && pane.machines.computers.length > 1
+            symbol: pane.mobile ? "server" : ""
             text: pane.labels.otherComputer
-            height: Skin.sizes.menuItem
             onClicked: pane.machines.add()
         }
     }
     DeskButton {
         objectName: "showStartupDetails"
+        Layout.alignment: pane.mobile ? Qt.AlignHCenter : Qt.AlignLeft
+        Layout.preferredHeight: pane.mobile ? Skin.sizes.menuItem : implicitHeight
         visible: !!pane.address
         flatStyle: true
         dropdown: true
+        dropdownOpen: pane.details
         text: pane.labels.detailsToggle
         onClicked: pane.details = !pane.details
     }
@@ -91,6 +106,8 @@ ColumnLayout {
         visible: pane.details
         text: pane.address
         color: Skin.colors.muted
+        horizontalAlignment: pane.mobile ? Text.AlignHCenter : Text.AlignLeft
+        elide: Text.ElideNone
         wrapMode: Text.WrapAnywhere
     }
 }

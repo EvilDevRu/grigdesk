@@ -28,4 +28,8 @@ QtObject {
     readonly property real initialsRatio: 0.43
     readonly property real tracking: 0.75
     readonly property real reading: 1.24
+
+    function startupTitle(width: real): int {
+        return Math.max(pageTitle, Math.min(26, Math.floor(width / 14)))
+    }
 }

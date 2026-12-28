@@ -39,8 +39,7 @@ QtObject {
     readonly property int shortSheet: 520
     readonly property int shortList: 300
     readonly property int settingsPreview: 600
-    readonly property int pairingFrameWidth: 600
-    readonly property int pairingFrameHeight: 580
+    readonly property int pairingSplit: 680
     readonly property int pairingShort: 500
     readonly property int agentStack: 555
     readonly property int panel: 600

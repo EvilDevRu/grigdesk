@@ -17,8 +17,12 @@ QtObject {
     readonly property int settingsHint: 640
     readonly property int startupWidth: 540
     readonly property int startupHeight: 360
-    readonly property int pairingArtWidth: 288
-    readonly property int pairingArtHeight: 184
+    readonly property int startupAction: 54
+    readonly property int startupForm: 420
+    readonly property int startupHint: 284
+    readonly property int startupLogo: 152
+    readonly property int pairingArtWidth: 390
+    readonly property int pairingArtHeight: 260
     readonly property int machineIcon: 26
     readonly property int connectionMenu: 352
     required property bool touch

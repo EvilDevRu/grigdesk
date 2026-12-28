@@ -37,7 +37,7 @@ An older server that only provides Russian articles displays a language notice i
 
 ## Related articles
 
-- [Getting started](getting-started.md)
+- [Getting started on desktop and Android, navigation icons and menus](getting-started.md)
 - [Installing the application](installation.md)
 - [Updates and rollback](updates.md)
 - [Data, data folder layout, backups and cleanup without blocking young data](data-and-backups.md)

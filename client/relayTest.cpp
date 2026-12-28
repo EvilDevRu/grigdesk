@@ -407,6 +407,10 @@ private slots:
      */
     void scanInvitation() {
         QTest::failOnWarning(QRegularExpression(".*"));
+        QSettings prefs("GrigDesk", QCoreApplication::applicationName());
+        prefs.setValue("client/preferences", QStringLiteral(R"({"theme":1,"customAccent":"#00685d"})"));
+        prefs.sync();
+
         ScannerFixture scanner;
         QQmlApplicationEngine engine;
         loadClient(engine, 0, "ru", true);
@@ -415,25 +419,47 @@ private slots:
         window = root->property("landing").value<QQuickWindow *>();
         QVERIFY(window && QTest::qWaitForWindowExposed(window));
         QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
+        QVERIFY(item("scanPairing") && !item("scanPairing")->isVisible());
+        QVERIFY(window->setProperty("mobile", true));
+        QTRY_VERIFY(item("startupForm"));
+        QVERIFY(!item("windowControls") && !item("splash"));
+        QVERIFY(item("wordmark"));
+        QCOMPARE(item("wordmark")->property("source").toUrl(),
+                 QUrl("qrc:/splash/grigdesk-wordmark-graphite.svg"));
+
         auto *scan = item("scanPairing");
         QVERIFY(scan && !scan->isVisible());
+        const auto *background = scan->property("background").value<QObject *>();
+        QVERIFY(background);
+        QTRY_COMPARE(background->property("color").value<QColor>(), QColor("#00685d"));
         auto *machines = root->property("machines").value<QObject *>();
         QVERIFY(machines);
         machines->setProperty("reader", QVariant::fromValue<QObject *>(&scanner));
         const auto clipboard = QStringLiteral("unchanged");
         QGuiApplication::clipboard()->setText(clipboard);
-        for (const auto size : {QSize(390, 844), QSize(844, 390), QSize(1024, 768)}) {
+        for (const auto size : {QSize(390, 844), QSize(844, 390), QSize(768, 1024), QSize(1024, 768)}) {
             window->resize(size);
             QTRY_VERIFY(scan->isVisible() && scan->isEnabled());
             QTest::qWait(50);
+            const auto form = itemBounds("startupForm");
+            const auto devices = itemBounds("pairDevices");
+            QVERIFY(!form.isEmpty() && !devices.isEmpty());
+            if (size.width() > size.height()) {
+                QVERIFY(devices.right() <= form.left());
+            } else {
+                QVERIFY(devices.bottom() <= form.top());
+            }
             const auto corner = scan->mapToScene(QPointF(scan->width(), scan->height()));
             QVERIFY(corner.x() <= window->width() && corner.y() <= window->height());
             auto *paste = item("pastePairing");
             QCOMPARE(scan->width(), paste->width());
             QVERIFY(paste->mapToScene(QPointF()).y() > corner.y());
             QVERIFY(paste->mapToScene(paste->boundingRect().bottomRight()).y() <= window->height());
-            const auto portrait = size.width() < 500 ? "scan-phone" : "scan-tablet";
-            snapshot(size.height() < 500 ? "scan-landscape" : portrait);
+            if (size.width() > size.height()) {
+                snapshot(size.height() < 500 ? "scan-landscape" : "scan-tablet");
+            } else {
+                snapshot(size.width() < 500 ? "scan-phone" : "scan-tablet-portrait");
+            }
             click("scanPairing");
             QVERIFY(!scanner.prompt.isEmpty());
             QVERIFY(!item("pastePairing")->isEnabled());

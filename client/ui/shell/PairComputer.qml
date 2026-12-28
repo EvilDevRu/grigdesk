@@ -10,8 +10,8 @@ ColumnLayout {
     required property Computers machines
     required property var labels
     property bool compact: false
-    property bool shortScreen: false
-    readonly property bool mobile: machines.hasScanner && !compact
+    property bool mobile: false
+    property real buttonGap: Skin.space.md
     readonly property bool confirming: !!machines.preview
     spacing: Skin.space.lg
 
@@ -21,31 +21,6 @@ ColumnLayout {
         onActivated: pane.machines.paste()
     }
 
-    Loader {
-        active: pane.mobile && !pane.confirming && !pane.shortScreen
-        visible: active
-        Layout.fillWidth: true
-        Layout.preferredHeight: Math.min(184, pane.width * 0.56)
-        Layout.bottomMargin: Skin.space.xl
-        sourceComponent: Component {
-            PairDevices {}
-        }
-    }
-    Rectangle {
-        visible: pane.mobile && pane.confirming && !pane.shortScreen
-        Layout.alignment: Qt.AlignHCenter
-        Layout.bottomMargin: Skin.space.lg
-        implicitWidth: 76
-        implicitHeight: implicitWidth
-        color: Skin.colors.active
-        radius: width / 2
-        Glyph {
-            anchors.centerIn: parent
-            name: "server"
-            ink: Skin.colors.accent
-            size: 40
-        }
-    }
     RowLayout {
         visible: !pane.compact && !pane.mobile
         spacing: Skin.space.sm
@@ -71,11 +46,13 @@ ColumnLayout {
     }
     Caption {
         Layout.fillWidth: true
-        text: pane.confirming ? pane.labels.pairVerify : pane.labels.connectTitle
-        font.pixelSize: pane.mobile ? Math.max(Skin.text.pageTitle, Math.min(24, Math.floor(pane.width / 14)))
+        text: pane.confirming ? pane.labels.pairVerify
+            : pane.mobile ? pane.labels.mobilePairTitle : pane.labels.connectTitle
+        font.pixelSize: pane.mobile ? Skin.text.startupTitle(pane.width)
             : pane.compact ? Skin.text.title : Skin.text.dialogTitle
         horizontalAlignment: pane.mobile ? Text.AlignHCenter : Text.AlignLeft
         font.weight: Skin.text.bold
+        elide: Text.ElideNone
         wrapMode: Text.Wrap
     }
     Rectangle {
@@ -98,6 +75,7 @@ ColumnLayout {
                 text: pane.machines.pairingName || pane.machines.preview
                 font.pixelSize: Skin.text.brand
                 font.weight: Skin.text.strong
+                elide: Text.ElideNone
                 wrapMode: Text.WrapAnywhere
                 color: pane.mobile ? Skin.colors.ink : Skin.colors.ok
             }
@@ -125,9 +103,13 @@ ColumnLayout {
     }
     Caption {
         Layout.fillWidth: true
+        Layout.alignment: pane.mobile ? Qt.AlignHCenter : Qt.AlignLeft
+        Layout.maximumWidth: pane.mobile && !pane.confirming ? Skin.sizes.startupHint : Infinity
         text: pane.confirming ? pane.labels.pairVerifyHint
+            : pane.mobile && pane.machines.hasScanner ? pane.labels.mobilePairHint
             : pane.machines.hasScanner ? pane.labels.pairScanInstruction : pane.labels.pairInstruction
         color: Skin.colors.soft
+        elide: Text.ElideNone
         font.pixelSize: pane.mobile ? Skin.text.brand : pane.compact ? Skin.text.body : Skin.text.label
         horizontalAlignment: pane.mobile ? Text.AlignHCenter : Text.AlignLeft
         wrapMode: Text.Wrap
@@ -140,20 +122,16 @@ ColumnLayout {
         text: pane.machines.problem ? pane.machines.explanation(pane.machines.problem, 0, pane.labels) : ""
         horizontalAlignment: pane.mobile ? Text.AlignHCenter : Text.AlignLeft
         color: Skin.colors.warn
+        elide: Text.ElideNone
         wrapMode: Text.Wrap
     }
-    component PairButton: DeskButton {
-        height: pane.mobile ? 52 : Skin.sizes.menuItem
-        width: pane.mobile ? parent.width : Math.min(implicitWidth, parent.width)
-        cornerRadius: pane.mobile ? Skin.radius.dialog : Skin.radius.button
-        iconSize: pane.mobile ? Skin.sizes.iconAction : Skin.sizes.iconButton
-        font.pixelSize: pane.mobile ? Skin.text.brand : Skin.text.label
-        labelWeight: Skin.text.strong
+    component PairButton: StartupButton {
+        mobile: pane.mobile
         enabled: pane.machines.canChange
     }
     Flow {
         Layout.fillWidth: true
-        Layout.topMargin: pane.mobile && !pane.shortScreen ? Skin.space.xl : Skin.space.md
+        Layout.topMargin: pane.buttonGap
         spacing: pane.mobile ? Skin.space.lg : Skin.space.md
 
         PairButton {
