@@ -54,6 +54,8 @@ FocusScope {
         pages: transcript
     }
     readonly property var editorDialog: media.dialog.visible ? media.dialog
+        : browser.menu.prompt.visible ? browser.menu.prompt
+        : browser.menu.visible ? browser.menu
         : workspacePicker.visible ? workspacePicker
         : memory.prompt.visible ? memory.prompt
         : memory.visible ? memory
@@ -66,6 +68,8 @@ FocusScope {
     readonly property alias preview: chatPreview
     readonly property alias runningIds: runningChats.ids
     readonly property alias requests: chatRequests
+    readonly property alias selection: selection
+    readonly property bool selecting: browser.visible && selection.count > 0 && !selection.busy
     readonly property int unread: chats.summary.unread || 0
     readonly property bool writing: chatSession.busy
     // На Android окно остаётся активным и в фоне, поэтому сверяем состояние приложения.
@@ -145,6 +149,7 @@ FocusScope {
         drafts: draftStore
         catalog: area.catalog
         connected: area.connected
+        changingCards: selection.busy
         canSend: !area.localMode || chats.turnReady
         compactWindow: chats.compactWindow
         onSelectedChanged: {
@@ -166,7 +171,8 @@ FocusScope {
             }
         }
         onCreated: row => {
-            browser.clearScope()
+            updates.confirmCreation(row)
+            browser.afterCreation(row)
             area.openChat(row)
         }
         onArchived: area.backToList()
@@ -176,20 +182,20 @@ FocusScope {
 
     Operation {
         registry: area.operations
-        running: !!chatSession.action || chatSession.notes.length > 0 || dictation.busy
+        running: selection.busy || !!chatSession.action || chatSession.notes.length > 0 || dictation.busy
             || area.pendingChat !== null || chatSession.runningChats.length > 0 || !!chatRequests.sending
     }
     ChatRequests {
         id: chatRequests
         reader: area.readers.chatRequests
         port: area.port
-        active: updates.active
+        active: updates.active && !updates.starting
         onFailed: reason => area.events.problem(reason, false)
     }
     RunningChats {
         id: runningChats
         reader: area.readers.runningChats
-        port: updates.connection
+        port: updates.starting ? 0 : updates.connection
         local: chatSession.runningChats
     }
 
@@ -197,6 +203,7 @@ FocusScope {
         id: chats
         objectName: "chats"
         reader: area.readers.list
+        initialList: area.localMode && area.firstLoad
         onLoaded: function(continuation) {
             if (area.firstLoad && !area.localMode && !area.compact && count && !continuation) {
                 area.openChat(get(0))
@@ -211,8 +218,27 @@ FocusScope {
         keepPosition: room.readingEarlier
     }
 
+    ChatSelection {
+        id: selection
+        desk: area
+        pages: chats
+        writer: area.readers.writer.independent(selection)
+        onRemoved: id => area.removeChat(id)
+        onMarkingUnread: id => readMark.hold(id)
+    }
+
+    // Удаление подтверждается ответом или событием с другой машины.
+    // Оба пути должны очищать только черновик исчезнувшего чата.
+    function removeChat(id) {
+        draftStore.put(id, "", [])
+        if (area.chatId === id) {
+            area.backToList()
+        }
+    }
+
     ChatUpdates {
         id: updates
+        creating: chatSession.action?.kind === "new"
         port: area.port
         active: area.connected && (Qt.platform.os !== "android" || Application.state === Qt.ApplicationActive)
         historyVisible: area.visible
@@ -221,16 +247,9 @@ FocusScope {
         history: transcript
         onActivityChangedForChat: presence.refresh()
         onActivityChanged: runningChats.refresh()
+        onTurnScheduled: id => selection.markBusy(id)
         onRequestsInvalidated: chatRequests.refresh()
-        onRemoved: id => {
-            draftStore.put(id, "", [])
-            if (area.chatId === id) {
-                if (editor.section !== "new") {
-                    editor.close()
-                }
-                area.backToList()
-            }
-        }
+        onRemoved: id => area.removeChat(id)
     }
     ChatReadMark {
         id: readMark
@@ -367,6 +386,7 @@ FocusScope {
         }
         pendingChat = null
         chatSession.perform("new", {
+            listTurnReady: updates.listVerified && chats.turnReady && !chats.failure,
             editorText: starter.editorText,
             options: starter.options()
         })
@@ -443,10 +463,15 @@ FocusScope {
             area.newChat(source)
         }
 
+        /**
+         * На новой машине ждём первый подтверждённый список заново.
+         * Счётчики, выбор чата и сведения о протоколе принадлежат прежней машине.
+         */
         function onConnectionChanged() {
             workspacePicker.reset()
             area.pendingChat = null
             area.backToList()
+            area.firstLoad = true
             chats.summary = {}
             chats.turnReady = false
             chats.inTurnReady = false
@@ -544,6 +569,7 @@ FocusScope {
                 && (area.compact ? !area.selected || area.swiped : !area.collapsed)
             desk: area
             pages: chats
+            waitingForSync: updates.starting
         }
         Divider {
             objectName: "listDivider"

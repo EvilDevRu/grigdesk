@@ -152,7 +152,10 @@ ring yellow. Once all requests in the chat are closed, the ring returns to the a
 color if the agent is still working, or disappears if the agent has finished.
 The ring also appears in background chats and stays still when animations are off.
 
-The message preview or draft starts directly below the chat title. Hover over the row
+The message preview or draft starts directly below the chat title. In **GrigDesk Qt**,
+**Draft** refers to text and attachments on this device. Once the server confirms receipt,
+the message preview returns unless you have already started another draft.
+Your draft in the web app stays available there. Hover over the row
 to see the project name, provider, and model. When you select a project on the left rail,
 its name appears below the search field. Matching text is highlighted in chat titles and previews.
 An unread reply gives the chat a bold title and a highlighted time or date, even with
@@ -389,13 +392,22 @@ When saving a long conversation, the server normally updates its card from the h
 already in memory. Refreshing the list then skips reloading the steps.
 When the server first builds the list, it checks the saved conversation files.
 Later starts reuse cached cards. A saved conversation can open before the full list is ready.
+
+In **GrigDesk Qt**, wait for the list to load when you start the app or switch computers.
+If the server does not respond on the first attempt, the app retries automatically.
+“Loading…” stays visible below the tabs during the retry. If you see “The server did not
+respond”, check the connection and select **Retry**.
+
 New conversations from other windows or devices appear after a server notification without reloading or losing
 open messages or list position. Restored archived chats stay active after reload even without new messages.
 Closing a chat moves it to the archive. Its agent process can stay alive between messages to continue
 background tasks. The regular pool may release idle processes; running turns and agents
 with background tasks stay protected. Live processes appear in Settings → Runs → Live agent processes.
 Qwen stops its process after each turn and preserves the session for the next message.
-To pin a chat, hover over its row and click the pin. On a touch screen, open the row’s
+In **GrigDesk Qt**, right-click or press and hold a row and choose **Pin** or **Unpin**.
+Choose **Select** to [act on several chats at once](chat-list-filters.md).
+
+In the web app, hover over a chat row and click the pin. On a touch screen, open the row’s
 “⋯” menu and choose “Pin chat”. Click the same button or choose “Unpin chat” to undo it.
 A pin next to the title marks a pinned chat.
 

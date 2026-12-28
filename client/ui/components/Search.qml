@@ -8,6 +8,7 @@ TextField {
     property real cornerRadius: Skin.radius.field
     property bool invalid: false
     property bool searchIcon: true
+    property bool busy: false
     property bool clearOnEscape: searchIcon
     property string fullHint: ""
     property string shortHint: ""
@@ -37,15 +38,26 @@ TextField {
         radius: field.cornerRadius
     }
     Glyph {
+        id: icon
+        objectName: field.objectName + "-icon"
         visible: field.searchIcon
         anchors.verticalCenter: parent.verticalCenter
         x: Skin.space.itemInset
-        name: "search"
+        name: field.busy ? "loader" : "search"
         size: Skin.sizes.iconSmall
-        ink: Skin.colors.muted
+        ink: field.busy ? Skin.colors.accent : Skin.colors.muted
+        RotationAnimation on rotation {
+            running: icon.visible && field.busy && Skin.motion.spin > 0
+            from: 0
+            to: 360
+            duration: Skin.motion.spin
+            loops: Animation.Infinite
+            onStopped: icon.rotation = 0
+        }
     }
     DeskButton {
         id: clearButton
+        objectName: field.objectName + "-clear"
         anchors.right: parent.right
         anchors.verticalCenter: parent.verticalCenter
         width: height
@@ -53,6 +65,10 @@ TextField {
         description: field.clearLabel
         visible: !field.readOnly && field.text.length > 0
         flatStyle: true
+        background: ActionSurface {
+            control: clearButton
+            highlighted: false
+        }
         onClicked: {
             field.clear()
             field.cleared()

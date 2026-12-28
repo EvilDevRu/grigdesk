@@ -101,6 +101,9 @@ test('LIST-HEADS: тысяча строк без истории и тел вло
   const byId = new Map(headsOf(data).map((head) => [head.id, head]));
 
   assert.equal(byId.get('catalog-0').previewSource, chats[0].draft.slice(0, 1024));
+  assert.equal(byId.get('catalog-0').messagePreview, 'Ответ');
+  assert.equal(byId.get('catalog-1').messagePreview, 'Ответ');
+  assert.equal(byId.get('catalog-2').messagePreview, undefined);
   assert.ok(JSON.stringify(byId.get('catalog-3').lastReply).length < 400);
   assert.equal(JSON.stringify(data).includes('ХВОСТ'), false);
   assert.equal(byId.get('catalog-4').previewSource, '');

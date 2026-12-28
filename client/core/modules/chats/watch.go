@@ -16,12 +16,13 @@ type Feed struct {
 }
 
 type change struct {
-	ID       string `json:"id,omitempty"`
-	Requests bool   `json:"requests,omitempty"`
-	Revision int64  `json:"revision,omitempty"`
-	History  bool   `json:"history,omitempty"`
-	Activity bool   `json:"activity,omitempty"`
-	Gone     bool   `json:"gone,omitempty"`
+	ID             string `json:"id,omitempty"`
+	Requests       bool   `json:"requests,omitempty"`
+	Revision       int64  `json:"revision,omitempty"`
+	History        bool   `json:"history,omitempty"`
+	Activity       bool   `json:"activity,omitempty"`
+	Started        bool   `json:"started,omitempty"`
+	Gone           bool   `json:"gone,omitempty"`
 }
 
 // Subscribe оставляет одну подписку между чтениями пакетов. Она разделяет
@@ -65,7 +66,12 @@ func changed(event events.Event) change {
 		if event.Name == "chat-in-turn" && data.Kind != "ready" {
 			return change{}
 		}
-		return change{ID: data.ChatKey, Activity: true, History: event.Name == "chat-done"}
+		return change{
+			ID:       data.ChatKey,
+			Activity: true,
+			Started:  event.Name == "chat-turn-start" || event.Name == "chat-queued",
+			History:  event.Name == "chat-done",
+		}
 	}
 	return change{}
 }

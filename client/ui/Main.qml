@@ -344,7 +344,6 @@ ApplicationWindow {
             app.failure = (saved ? app.labels.saved + " " : "") + message
         }
         onSettings: section => app.settings(section)
-        onRefreshNavigation: navigator.refresh(false)
         onOpenInbox: target => {
             const entry = navigator.allLeft.concat(navigator.tools).find(item => item.id === "inbox")
             if (!entry) {
@@ -587,6 +586,8 @@ ApplicationWindow {
     function goBack() {
         if (chatArea.imageViewer.visible) {
             chatArea.imageViewer.close()
+        } else if (chatArea.selecting) {
+            chatArea.selection.clear()
         } else if (focusMode) {
             focusMode = false
         } else if (navigator.tool) {
@@ -615,7 +616,7 @@ ApplicationWindow {
         }
     }
     readonly property bool canGoBack: chatArea.imageViewer.visible || focusMode || inWorkspace
-        || (compact && !!selected && !swiped)
+        || chatArea.selecting || (compact && !!selected && !swiped)
     ExitDialog {
         id: exitDialog
         objectName: "exitDialog"
@@ -680,7 +681,7 @@ ApplicationWindow {
     }
     Shortcut {
         sequence: Commands.cancelKey
-        enabled: (chatArea.imageViewer.visible || app.focusMode || app.inWorkspace)
+        enabled: (chatArea.imageViewer.visible || chatArea.selecting || app.focusMode || app.inWorkspace)
             && !app.dialogOpen && !errorBar.visible
         onActivated: app.goBack()
     }

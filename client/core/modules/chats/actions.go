@@ -25,11 +25,20 @@ func randomID() string {
 // Транспорт получает маршрут только из обработчиков Go. Заголовок сессии формируется
 // внутри request, а серверные диагностические объекты не возвращаются наружу.
 func write(ctx context.Context, port int, method, path string, body any, out any) string {
+	return writeJSON(ctx, port, method, path, body, out, nil)
+}
+
+// Дополнительные коды отказа относятся только к выбранной операции.
+// Например, занятость при архивации позволяет продолжить обработку группы.
+func writeJSON(
+	ctx context.Context, port int, method, path string, body, out any, codes map[string]string,
+) string {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return "invalid"
 	}
-	raw, failure := transport.Request(ctx, port, method, path, data, "application/json")
+	options := transport.Options{MIME: "application/json", ErrorCodes: codes}
+	raw, failure := transport.Exchange(ctx, port, method, path, data, options)
 	if failure != "" {
 		return failure
 	}
@@ -69,6 +78,8 @@ func action(ctx context.Context, port int, q Query) Page {
 		return edit(ctx, port, q)
 	case "workspace":
 		return changeWorkspace(ctx, port, q)
+	case "delete":
+		return deleteChat(ctx, port, q.ChatID)
 	case "rename":
 		patch["title"] = strings.TrimSpace(q.Title)
 	case "pin":
@@ -88,19 +99,44 @@ func action(ctx context.Context, port int, q Query) Page {
 	var result struct{ Head chat.Head }
 	path := "/api/chat/store/chat/" + q.ChatID
 	body := object{"patch": patch}
+	var codes map[string]string
+	if q.Kind == "archive" {
+		body["requireIdle"] = true
+		codes = map[string]string{"chat_busy": "chatListBusy"}
+	}
+
 	// Прочтение относится к показанной ревизии. Ответ, записанный между показом
 	// и записью, меняет ревизию: сервер отвечает 409, и окно сначала перечитает ленту.
 	// Ручная отметка «не прочитано» ревизией не связана.
 	if q.Kind == "unread" && !q.Value && q.Revision > 0 {
 		body["expectedRevision"] = q.Revision
 	}
-	if err := write(ctx, port, "PATCH", path, body, &result); err != "" {
+	if err := writeJSON(ctx, port, "PATCH", path, body, &result, codes); err != "" {
 		return Page{Error: err}
 	}
 	if result.Head.ID != q.ChatID {
 		return Page{Error: "invalid"}
 	}
 	return Page{Chat: &result.Head}
+}
+
+// DELETE не содержит тела. Сервер подтверждает и случай, когда другой клиент
+// уже удалил чат. Только после такого ответа можно убрать локальный черновик.
+func deleteChat(ctx context.Context, port int, id string) Page {
+	options := transport.Options{ErrorCodes: map[string]string{"chat_busy": "chatListBusy"}}
+	raw, failure := transport.Exchange(ctx, port, "DELETE", "/api/chat/store/chat/"+id, nil, options)
+	if failure != "" {
+		return Page{Error: failure}
+	}
+
+	var result struct {
+		OK      bool
+		Removed *bool
+	}
+	if json.Unmarshal(raw, &result) != nil || !result.OK || result.Removed == nil {
+		return Page{Error: "invalid"}
+	}
+	return Page{ChatID: id}
 }
 
 // Создание и выбор модели меняют только поля карточки. До смены исполнителя
@@ -115,14 +151,19 @@ func edit(ctx context.Context, port int, q Query) Page {
 	}
 
 	if q.Kind == "new" {
-		data, err := transport.Get(ctx, port, "/api/chat/store/list?page=1&archived=0&limit=1")
-		if err != "" {
-			return Page{Error: err}
+		// До первой страницы и при обрыве потока у окна ещё нет
+		// подтверждения serverHistoryProtocol от текущего подключения.
+		if !q.ListTurnReady {
+			data, err := transport.Get(ctx, port, "/api/chat/store/list?page=1&archived=0&limit=1")
+			if err != "" {
+				return Page{Error: err}
+			}
+			var options struct{ ServerHistoryProtocol int }
+			if json.Unmarshal(data, &options) != nil || options.ServerHistoryProtocol != 1 {
+				return Page{Error: "incompatible"}
+			}
 		}
-		var options struct{ ServerHistoryProtocol int }
-		if json.Unmarshal(data, &options) != nil || options.ServerHistoryProtocol != 1 {
-			return Page{Error: "incompatible"}
-		}
+
 		q.Revision = 0
 		return saveOptions(ctx, port, q)
 	}
@@ -182,6 +223,12 @@ func saveOptions(ctx context.Context, port int, q Query) Page {
 	if result.Head.ID != q.ChatID || result.Head.Revision < 1 {
 		return Page{Error: "invalid"}
 	}
+	// Для вставки нужна именно карточка каталога, включая проект задачи.
+	// Переписку прочитает открывающее чат окно. Неполную шапку уточняем по старой схеме.
+	if q.Kind == "new" && result.Head.Updated > 0 {
+		return Page{Chat: &result.Head}
+	}
+
 	page := Handle(ctx, port, Query{Kind: "history", ChatID: q.ChatID})
 	if q.Kind == "options" && page.Chat != nil && (page.Chat.ModelRef != q.Options.ModelRef ||
 		page.Chat.Mode != q.Options.Mode || page.Chat.Effort != q.Options.Effort ||

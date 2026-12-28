@@ -202,17 +202,24 @@ QtObject {
             }
         }
     }
+    /**
+     * Ручная отметка из шапки или списка защищает только открытую ленту.
+     * Берём отпечаток сразу, даже если сверка шапки ещё не сработала.
+     */
+    function hold(id) {
+        if (id === chatId) {
+            held = id
+            heldReply = fingerprint()
+            reply = heldReply
+        }
+    }
+
     property Connections actions: Connections {
         target: mark.session
         function onActionChanged() {
             const job = mark.session.action
             if (job?.kind === "unread" && job.value) {
-                // Отпечаток берём по показанной ленте прямо сейчас: сверка шапки
-                // могла ещё не сработать, и иначе ручная отметка потерялась бы.
-                const fp = mark.fingerprint()
-                mark.held = job.chatId
-                mark.heldReply = fp
-                mark.reply = fp
+                mark.hold(job.chatId)
             }
         }
     }

@@ -13,6 +13,7 @@ QtObject {
     required property Catalog catalog
     required property bool canSend
     property bool connected: true
+    property bool changingCards: false
     required property int compactWindow
 
     property var selected: null
@@ -26,7 +27,7 @@ QtObject {
     readonly property bool ready: !!selected && !history.failure && !history.loading
     readonly property var clarification: notes.find(note => note.pending?.chatId === chatId)
     readonly property bool checkingNote: !!clarification
-    readonly property bool busy: !!action || checkingNote
+    readonly property bool busy: changingCards || !!action || checkingNote
     readonly property var runningChats: Array.from(new Set(turns.map(item => item.chatId)))
     readonly property var turn: turns.find(item => item.chatId === chatId)
     readonly property bool running: !!turn

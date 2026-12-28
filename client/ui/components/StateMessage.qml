@@ -6,9 +6,10 @@ Caption {
     property string emptyText: labels.noRows
     property string failure: ""
     property bool busy: false
+    property string busyText: labels.loading
     property bool filtered: false
 
-    text: busy ? labels.loading : failure ? labels[failure] || labels.invalid
+    text: busy ? busyText : failure ? labels[failure] || labels.invalid
         : filtered ? labels.noMatch : emptyText
     color: !busy && failure ? Skin.colors.warn : Skin.colors.muted
     horizontalAlignment: Text.AlignHCenter

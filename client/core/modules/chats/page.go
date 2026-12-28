@@ -14,6 +14,9 @@ import (
 )
 
 type Query struct {
+	// Первая страница текущего подключения подтвердила протоколы хода и истории.
+	ListTurnReady bool
+
 	Resume    bool
 	PCM       []byte
 	Kind      string
@@ -132,6 +135,15 @@ func (q Query) path() string {
 	return ""
 }
 
+// Только ответ списка содержит фрагмент поиска и отдельное превью реплики.
+// Признак черновика веб-версии не передаём в модель окна.
+type listHead struct {
+	chat.Head
+	HasDraft       bool   `json:"hasDraft"`
+	MessagePreview string `json:"messagePreview"`
+	Snippet        string `json:"snippetSource"`
+}
+
 // Проверяем номер протокола и направление курсора до замены модели списка.
 // Из ответа уходят в окно только подписи, короткое превью и признаки карточки.
 func decodeList(data []byte, q Query) Page {
@@ -145,8 +157,8 @@ func decodeList(data []byte, q Query) Page {
 		ListProtocol          int
 		HistoryWindowProtocol int
 		FiltersProtocol       int
-		Sessions              []chat.Head
-		Archived              []chat.Head
+		Sessions              []listHead
+		Archived              []listHead
 		Page                  *struct {
 			NextCursor string
 			HasMore    bool
@@ -160,20 +172,27 @@ func decodeList(data []byte, q Query) Page {
 		return Page{Error: "invalid"}
 	}
 
-	rows := result.Sessions
+	heads := result.Sessions
 	if q.Archived {
-		rows = result.Archived
+		heads = result.Archived
 	}
-	if len(rows) > 40 {
+	if len(heads) > 40 {
 		return Page{Error: "invalid"}
 	}
 
-	for i, head := range rows {
+	rows := make([]chat.Head, len(heads))
+	for i, head := range heads {
 		if !chat.ValidID(head.ID) {
 			return Page{Error: "invalid"}
 		}
-		if head.Snippet != "" {
+
+		rows[i] = head.Head
+		switch {
+		case head.Snippet != "":
 			rows[i].Preview = head.Snippet
+		case head.HasDraft:
+			// Старый сервер не отделяет реплику от веб-черновика. Оставляем превью пустым.
+			rows[i].Preview = head.MessagePreview
 		}
 	}
 	return Page{
@@ -249,17 +268,21 @@ func historyPage(head chat.Head, messages []chat.Message, cursor string) Page {
 	return Page{Rows: rows, Cursor: cursor, Chat: &head}
 }
 
-// Timeout задаёт отдельные сроки для длительных операций с памятью и голосом.
-// Остальные действия ограничены обычным временем загрузки страницы.
+// Первая страница списка на старте ждёт общий реестр моделей и проверку файлов чатов.
+// При догрузке по курсору каталог уже готов, оставляем обычный срок чтения.
 func Timeout(q Query) time.Duration {
 	switch q.Kind {
+	case "list":
+		if q.Cursor == "" {
+			return 30 * time.Second
+		}
 	case "compact":
 		return 5 * time.Minute
 	case "transcribe":
 		return 125 * time.Second
-	default:
-		return 15 * time.Second
 	}
+
+	return 15 * time.Second
 }
 
 // Нулевой порт всегда означает изолированный пример. Сбой реального сеанса
@@ -282,7 +305,7 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		return resultMeta(ctx, port, q)
 	case "resultText":
 		return resultText(ctx, port, q)
-	case "compact", "forget", "new", "pin", "archive", "workspace", "rename",
+	case "compact", "forget", "new", "pin", "archive", "delete", "workspace", "rename",
 		"unread", "options", "send", "poll", "stop":
 		return action(ctx, port, q)
 	}

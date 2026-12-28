@@ -10,11 +10,18 @@ QtObject {
     required property Pages history
     readonly property string chatId: history.query.chatId || ""
     readonly property int connection: initialized && active ? port : 0
+    readonly property bool starting: active && port !== 0 && port !== startedPort
+    property int startedPort: 0
     property bool initialized: false
     property int backoff: 1500
     property double pendingRevision: 0
+    property bool creating: false
+    property bool listVerified: false
+    property string earlyCreation: ""
+    property var confirmedCreations: []
 
     signal removed(string id)
+    signal turnScheduled(string id)
     signal activityChangedForChat()
     signal requestsInvalidated()
     // Общая активность подключения: старт, очередь, завершение любого хода
@@ -27,14 +34,30 @@ QtObject {
      */
     function restart() {
         feed.reset()
+        fallback.stop()
         retry.stop()
         cards.stop()
         messages.stop()
         repair.stop()
         backoff = 1500
+        listVerified = false
+        earlyCreation = ""
+        confirmedCreations = []
+
         if (connection) {
+            if (connection !== startedPort) {
+                fallback.start()
+            }
+
             subscribe()
         }
+    }
+
+    // Изменение startedPort разрешает трём очередям начать чтение.
+    // Сверку по реальному событию чата это не отменяет.
+    function startLists() {
+        fallback.stop()
+        startedPort = connection
     }
 
     function subscribe() {
@@ -65,17 +88,49 @@ QtObject {
     }
 
     /**
-     * Сверка после подключения обновляет запросы и активность всех чатов,
-     * а историю и состояние ввода запрашиваем только для видимой переписки.
+     * Первый снимок списка и активности открываем сразу после входа в поток.
+     * Если чтение уже началось до входа, нужна сверка на случай пропуска событий.
      */
     function reconcile() {
-        schedule(cards)
-        requestsInvalidated()
-        activityChanged()
+        if (starting) {
+            startLists()
+        } else {
+            schedule(cards)
+            requestsInvalidated()
+            activityChanged()
+        }
 
         if (chatId && historyVisible) {
             scheduleHistory()
             activityChangedForChat()
+        }
+    }
+
+    /**
+     * Идентификатор из ядра становится известен окну лишь при подтверждении.
+     * Помним последние создания на случай запаздывания потока относительно записи.
+     */
+    function confirmCreation(head) {
+        if (head.revision === 1) {
+            confirmedCreations = confirmedCreations.concat(head.id).slice(-16)
+        }
+    }
+
+    /**
+     * Сессия сначала снимает занятость, затем в том же вызове сообщает результат.
+     * При отказе записи или чужом событии сохраняем обычную сверку списка.
+     */
+    function resolveCreation() {
+        if (earlyCreation && !confirmedCreations.includes(earlyCreation)) {
+            schedule(cards)
+        }
+
+        earlyCreation = ""
+    }
+
+    onCreatingChanged: {
+        if (!creating && earlyCreation) {
+            Qt.callLater(resolveCreation)
         }
     }
 
@@ -88,6 +143,12 @@ QtObject {
             return
         }
         if (event.error || event.end) {
+            listVerified = false
+
+            if (starting) {
+                startLists()
+            }
+
             retry.interval = backoff
             backoff = Math.min(backoff * 2, 15000)
             retry.restart()
@@ -108,10 +169,25 @@ QtObject {
 
             return
         }
+        // Только первая ревизия может быть эхом создания. Следующая правка,
+        // удаление и уже запланированная сверка других карточек независимы.
+        if (event.history && event.id && event.revision === 1 && !event.gone && !event.activity) {
+            if (confirmedCreations.includes(event.id)) {
+                return
+            }
+            if (creating && (!earlyCreation || earlyCreation === event.id)) {
+                earlyCreation = event.id
+
+                return
+            }
+        }
         if (event.history || event.gone || event.activity) {
             schedule(cards)
         }
         // События других разговоров доходят до общего индикатора до отбора по чату.
+        if (event.started && event.id) {
+            turnScheduled(event.id)
+        }
         if (event.activity || event.gone) {
             activityChanged()
         }
@@ -150,9 +226,20 @@ QtObject {
             updates.receive(packet)
         }
     }
-    property Connections listErrors: Connections {
+    property Connections listEvents: Connections {
         target: updates.list
+
+        // turnReady включает проверку протокола истории. После обрыва
+        // используем это подтверждение только с новой первой страницы.
+        function onLoaded(continuation) {
+            if (!continuation) {
+                updates.listVerified = !!updates.connection && !updates.retry.running
+                    && updates.list.turnReady
+            }
+        }
+
         function onRefreshFailed() {
+            updates.listVerified = false
             updates.schedule(updates.repair)
         }
     }
@@ -169,6 +256,11 @@ QtObject {
         }
     }
 
+    // Медленное открытие потока не должно задерживать обычный HTTP-запрос.
+    property Timer fallback: Timer {
+        interval: 450
+        onTriggered: updates.startLists()
+    }
     property Timer cards: Timer {
         interval: 450
         onTriggered: updates.list.refresh()

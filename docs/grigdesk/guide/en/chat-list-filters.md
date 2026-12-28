@@ -6,9 +6,12 @@ In the two-row desktop and tablet layout, search and the new chat button line up
 with the conversation title. The switch and filter icon line up with the model selector.
 Both headers stay in place as you scroll the list or the conversation.
 The filters panel opens below the switch and filter icon.
-In GrigDesk Qt the list search field takes the first row instead of the “Chats” title,
-next to the refresh and new chat buttons. The selected project name appears
-in its own row between the separator and the tabs; without a project that row is absent.
+In GrigDesk Qt, the search field fills the first row up to the New chat button (+).
+As you type, a ring replaces the magnifying glass and “Searching…” appears below the tabs.
+If nothing matches, you’ll see “No results”. Select the × on the right of the field
+to clear the search and keep your filters. You can do this while the search is running.
+The list updates automatically. If it fails to load, select Retry below the list.
+When you select a project, its name appears between the separator and the tabs.
 
 The chat list shows active conversations; the archive is switched by the compact
 "Active / Archive" segment next to the search field. In the full list, the number
@@ -19,6 +22,35 @@ immediately after the tabs.
 Select the double check mark “Mark all as read” to the right of the funnel to mark
 replies as read across all projects, including archived chats. This also covers chats
 hidden by search or filters. Questions and approval requests still await your response.
+
+## Select multiple chats in GrigDesk Qt
+
+Right-click a chat or press and hold its row on a touch screen. The compact menu shows the project
+and model, when available, under the chat title. You can pin or unpin the chat,
+mark it as read or unread, archive, restore or delete it without opening the conversation.
+
+1. Choose **Select**. Click other rows to add them to the selection. Click again to deselect.
+   You can also start with Ctrl+click. Shift+click adds a range from the last row you selected.
+2. Check the count above the list. The circled check mark selects all **currently loaded**
+   chats matching your filters. To include the next page, choose **Load more** and click
+   the check mark again.
+3. Choose **Actions** or right-click a selected row. The menu widens slightly for multiple
+   chats and shows the total at the top. If an action affects only some of them, a number
+   next to it shows how many. For example, if one of three chats is already pinned, **Pin** shows **2**.
+   Right-clicking an unselected row opens a menu for that chat alone.
+
+Review the names before deleting. One confirmation starts deleting messages and drafts.
+You cannot undo deletion. Choose **Archive** to keep the history. Archive, Restore and
+Delete skip busy chats and keep them selected. When some chats are busy, the number
+next to the action shows how many are available. Restoring an open chat keeps it on screen.
+If another operation prevents you from confirming deletion, Qt shows a message and
+keeps your selection so you can try again.
+
+Press Esc once to close the menu or confirmation. Press it again or click the × next to
+the count to clear the selection. Changing the project,
+filter or search text also clears it. Click the square stop button to stop after the current
+chat. Completed changes stay in effect. If you stop the operation or some actions fail,
+check the remaining selection before trying again.
 
 ## Project
 
@@ -92,7 +124,12 @@ loaded depth and scroll position.
 
 The server applies the filters, so "Show more" loads exactly the filtered chats.
 Creating a chat returns to the active list and clears the filters in the panel.
-The selected project and search text are preserved. A search may hide the new row.
+In GrigDesk Qt, if All chats is already open with no filters or search, the new chat
+appears as soon as the server confirms it. The list stays visible and the Active count
+increases by one. Pinned chats and chats waiting for your reply stay above the new chat.
+“Show more” picks up where you left off.
+If you selected a project or entered a search, Qt clears both when you create a chat.
+The web app keeps your selected project and search text. A search may hide the new row.
 Sending a message moves the conversation up in All chats and in its project.
 A draft updates the preview and keeps the conversation in place. New questions
 and run starts and completions update the state filters in connected windows.

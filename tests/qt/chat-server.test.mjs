@@ -78,6 +78,7 @@ function registerWindow(app, devices, requests, scenario) {
       device: device.name,
       method: request.method,
       route,
+      working: request.query.working === '1',
     });
 
     if (route === '/api/events' && (device.name === 'phone' || scenario === 'running')) {
@@ -745,7 +746,10 @@ test('Qt читает открытый чат по ревизии ленты и 
 
   await saveChat(app, 'qt-read', {
     revision: 3,
-    extra: { unread: true },
+    extra: {
+      unread: true,
+      draft: '!!!',
+    },
     messages: [
       { role: 'user', text: 'Вопрос' },
       {
@@ -783,6 +787,7 @@ test('Qt читает открытый чат по ревизии ленты и 
   assert.deepEqual(chat.messages.map(m => m.text), [
     'Вопрос', 'Ответ', 'Сразу после прочтения', 'Итог после прочтения',
   ]);
+  assert.equal(chat.draft, '!!!');
   assert.equal(chat.unread, false);
   assert.equal(control.runs.length, 1);
   // Сервер дописывает подсказку к prompt исполнителя; в истории остаётся исходный текст.
@@ -862,4 +867,89 @@ test('Qt продолжает прерванный сервером ход с п
   assert.equal(messages.length, 4);
   assert.match(messages[2].text, /продолжи работу с места остановки/);
   assert.equal(messages[3].text, 'Работа завершена');
+});
+
+test('Qt добавляет новый чат без повторного чтения списка после записи', {
+  timeout: 30000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+}, async t => {
+  const device = deviceProfile('computer');
+  const requests = [];
+  const { app, root } = await chatAppFixture(t, {
+    executor: controlledExecutor().executor,
+    withSsePlugin: true,
+    beforeChat: server => {
+      registerWindow(server, [device], requests, 'createChat');
+      server.addHook('onSend', async (request, reply, payload) => {
+        if (request.method === 'PATCH') {
+          await new Promise(resolve => setTimeout(resolve, 750));
+        }
+
+        return payload;
+      });
+    },
+  });
+
+  await saveChat(app, 'qt-keep', { workdir: { kind: 'grigdesk' }, extra: { unread: false } });
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  await openWindow(root, app.server.address().port, device, 'createChat', 'createChatServer');
+
+  const writes = requests.filter(r => r.method === 'PATCH');
+
+  assert.equal(writes.length, 1);
+  assert.ok(requests.some(r => r.route === '/api/events'));
+  // При входе RunningChats отдельно читает работающие чаты того же подключения.
+  const lists = requests.filter(r => r.route === '/api/chat/store/list' && !r.working);
+
+  assert.equal(lists.length, 1);
+  assert.ok(requests.indexOf(lists[0]) < requests.indexOf(writes[0]));
+  assert.equal(requests.filter(r => r.method === 'GET' && r.route === writes[0].route).length, 1);
+});
+
+test('Qt отмечает и удаляет только выделенные чаты через общее хранилище', {
+  timeout: 60000,
+  skip: !binary && 'Укажите GRIGDESK_QT_TEST_CHAT с путём к qt_chat_test',
+}, async t => {
+  const device = deviceProfile('computer');
+  const requests = [];
+  const patches = [];
+  const { app, root } = await chatAppFixture(t, {
+    executor: controlledExecutor().executor,
+    withSsePlugin: true,
+    beforeChat: server => {
+      registerWindow(server, [device], requests, 'listActions');
+      server.addHook('preHandler', async request => {
+        if (request.method === 'PATCH') {
+          patches.push(request.body);
+        }
+      });
+    },
+  });
+  const files = [];
+
+  for (const [i, id] of ['qt-keep', 'qt-one', 'qt-two'].entries()) {
+    const { file } = await saveChat(app, id, {
+      revision: 3 + i,
+      updatedAt: Date.UTC(2026, 8, 3 - i),
+      extra: { unread: i > 0 },
+    });
+
+    files.push(file);
+  }
+
+  await app.listen({ host: '127.0.0.1', port: 0 });
+  await openWindow(root, app.server.address().port, device, 'listActions', 'chatListServer');
+
+  const writes = requests.filter(r => ['PATCH', 'DELETE'].includes(r.method));
+
+  assert.deepEqual(writes.map(r => r.method + ' ' + r.route), [
+    'PATCH /api/chat/store/chat/qt-one',
+    'PATCH /api/chat/store/chat/qt-two',
+    'DELETE /api/chat/store/chat/qt-one',
+    'DELETE /api/chat/store/chat/qt-two',
+  ]);
+  assert.deepEqual(patches.map(p => p.expectedRevision), [4, 5]);
+  assert.deepEqual(patches.map(p => p.patch), [{ unread: false }, { unread: false }]);
+  assert.deepEqual(files.map(file => existsSync(file)), [true, false, false]);
+  assert.ok(!requests.some(r => r.method === 'GET' && /\/chat\/(qt-one|qt-two)$/.test(r.route)));
 });

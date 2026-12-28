@@ -143,6 +143,14 @@ func (f *apiFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET /api/chat/store/list":
 		io.WriteString(w, `{"serverHistoryProtocol":1}`)
 	case "PATCH /api/chat/store/chat/" + f.id:
+		if _, ok := body["patch"].(object)["archived"]; ok {
+			if body["requireIdle"] != true {
+				f.t.Error("Не запрошена проверка занятости чата")
+			}
+			w.WriteHeader(http.StatusConflict)
+			io.WriteString(w, `{"error":"chat_busy"}`)
+			return
+		}
 		if body["patch"].(object)["pinned"] != true || len(body["patch"].(object)) != 1 {
 			f.t.Error(body)
 		}
@@ -259,6 +267,12 @@ func TestLocalActions(t *testing.T) {
 	}
 	if p := send(Query{Kind: "pin", ChatID: id, Value: true}); p.Chat == nil || !p.Chat.Pinned {
 		t.Fatal(p)
+	}
+	for _, value := range []bool{false, true} {
+		p := send(Query{Kind: "archive", ChatID: id, Value: value})
+		if p.Error != "chatListBusy" || p.Chat != nil {
+			t.Fatal("Потерян отказ занятого чата", p)
+		}
 	}
 	if send(Query{Kind: "send", ChatID: id, Text: "test", Revision: 4}).Error != "expired" {
 		t.Fatal("Не проверена версия")
@@ -396,6 +410,36 @@ func TestWorktreeChange(t *testing.T) {
 	q.Revision = 7
 	result := Handle(t.Context(), port, q)
 	if result.Error != "" || result.Chat == nil || result.Chat.Workdir != dir || result.Chat.Revision != 8 {
+		t.Fatal(result)
+	}
+}
+
+// Без подтверждённого списка сначала узнаём версию протокола истории.
+// Отсутствие поддержки останавливает создание до попытки записи.
+func TestNewChatBeforeList(t *testing.T) {
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/providers":
+			io.WriteString(w, sampleModels)
+		case "GET /api/chat/store/list":
+			if r.URL.Query().Get("limit") != "1" {
+				t.Error("Для проверки протокола достаточно одной карточки")
+			}
+			io.WriteString(w, `{}`)
+		default:
+			t.Error("Неожиданный запрос", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	})
+
+	result := Handle(t.Context(), port, Query{
+		Kind: "new",
+		Options: chat.Options{
+			ModelRef: chat.ModelRef{Provider: "test", Model: "one"},
+			Mode:     "read",
+		},
+	})
+	if result.Error != "incompatible" {
 		t.Fatal(result)
 	}
 }

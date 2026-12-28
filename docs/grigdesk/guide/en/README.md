@@ -44,7 +44,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Conversations with agents: updating, clearing a chat and recovering replies](chats.md)
 - [Conversation memory and context](chat-context.md)
 - [Conversation working folder and worktree selection in Qt](chat-workdir.md)
-- [Chat list filters: Android project icon, filter panel and reset](chat-list-filters.md)
+- [Chat list filters, project selection and bulk actions in Qt](chat-list-filters.md)
 - [Qwen on DeepSeek Harness: access, models, quotas, and night discounts](qwen.md)
 - [DeepSeek and GLM: Harness installation, updates, rollback, and access](deepseek.md)
 - [Usage forecasts](usage-forecast.md)

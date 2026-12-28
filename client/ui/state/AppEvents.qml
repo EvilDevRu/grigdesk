@@ -9,7 +9,6 @@ QtObject {
     signal editorWorkspace(string project, string repo, string path, var repos)
     signal treesChanged(string project, string repo)
     signal settings(string section)
-    signal refreshNavigation()
     signal viewBrowser()
     signal openInbox(var target)
     signal presentTask(var task)

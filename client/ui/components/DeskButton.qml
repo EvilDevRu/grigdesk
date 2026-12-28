@@ -10,6 +10,7 @@ Button {
     property bool selected: false
     property bool primary: false
     property bool flatStyle: false
+    property color hoverColor: Skin.colors.hover
     property bool dropdown: false
     property bool dropdownOpen: false
     property bool tabStyle: false
@@ -37,6 +38,7 @@ Button {
         control: button
         primary: button.primary
         selected: button.selected && !button.tabStyle
+        hoverColor: button.hoverColor
         idle: button.flatStyle ? "transparent" : Skin.colors.panel
         radius: button.cornerRadius
         Rectangle {

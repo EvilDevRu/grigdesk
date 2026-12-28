@@ -3,9 +3,66 @@ package chats
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"grigdesk.local/tools/client/core/internal/chat"
 )
+
+// Подготовку каталога ждут и видимые карточки, и список работающих чатов.
+// Догрузке по курсору и остальным операциям дополнительное время не нужно.
+func TestListTimeout(t *testing.T) {
+	for _, filter := range []string{"", "working"} {
+		q := Query{Kind: "list", Filter: filter}
+		if Timeout(q) != 30*time.Second {
+			t.Fatal("Недостаточно времени для первой страницы", filter)
+		}
+
+		q.Cursor = "next"
+		if Timeout(q) != 15*time.Second {
+			t.Fatal("Изменился срок догрузки списка")
+		}
+	}
+
+	if Timeout(Query{Kind: "history"}) != 15*time.Second {
+		t.Fatal("Изменился срок чтения переписки")
+	}
+}
+
+// Веб-черновик не должен попасть в Qt даже со старого сервера.
+// При поиске в архиве фрагмент совпадения важнее последней реплики.
+func TestListPreviews(t *testing.T) {
+	data := []byte(`{
+		"listProtocol": 2,
+		"historyWindowProtocol": 1,
+		"page": {"hasMore": false},
+		"sessions": [],
+		"archived": [
+			{"id": "plain", "previewSource": "Ответ"},
+			{"id": "draft", "hasDraft": true, "previewSource": "!!!", "messagePreview": "Вопрос"},
+			{"id": "legacy", "hasDraft": true, "previewSource": "!!!"},
+			{
+				"id": "match",
+				"hasDraft": true,
+				"previewSource": "!!!",
+				"messagePreview": "Вопрос",
+				"snippetSource": "Совпадение"
+			}
+		]
+	}`)
+
+	page := decodeList(data, Query{Archived: true})
+	rows, ok := page.Rows.([]chat.Head)
+	want := []string{"Ответ", "Вопрос", "", "Совпадение"}
+	if !ok || len(rows) != len(want) {
+		t.Fatal("Не прочитаны карточки архива", page.Error)
+	}
+
+	for i, row := range rows {
+		if row.Preview != want[i] {
+			t.Errorf("%s: превью %q, ожидалось %q", row.ID, row.Preview, want[i])
+		}
+	}
+}
 
 // Демо не должно зависеть от наличия приватного профиля или запущенного сервера.
 // Проверяем поиск внутри реплики, порядок порций и отказ от неверного курсора.

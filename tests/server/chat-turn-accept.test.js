@@ -12,6 +12,7 @@ import test from 'node:test';
 
 import { ChatHistoryWriter } from '../../server/src/lib/chat/historyWriter.ts';
 import { ChatTurnLedger } from '../../server/src/lib/chat/turnLedger.ts';
+import { ChatWorkdirTransitions } from '../../server/src/lib/chat/workdirTransition.ts';
 
 import {
   chatAppFixture,
@@ -85,6 +86,172 @@ async function turnsOf(app, ids) {
 
   return response.json().turns;
 }
+
+test('архивирование и восстановление из Qt ждут окончания хода даже при устаревшем списке', async (t) => {
+  const { executor, waitForRuns } = controlledExecutor();
+  const { app, events } = await chatAppFixture(t, { executor });
+  const chatKey = 'archive-busy';
+  const url = '/api/chat/store/chat/' + chatKey;
+  const archive = (archived) => app.inject({
+    method: 'PATCH',
+    url,
+    payload: { patch: { archived, closedAt: archived ? Date.now() : null }, requireIdle: true },
+  });
+
+  await saveChat(app, chatKey);
+
+  const response = await post(app, turnBody(chatKey, 'turn-archive-busy'));
+
+  assert.equal(response.statusCode, 202);
+
+  const [run] = await waitForRuns(1);
+
+  try {
+    const refused = await archive(true);
+
+    assert.equal(refused.statusCode, 409);
+    assert.equal(refused.json().error, 'chat_busy');
+    assert.equal(!!(await app.inject(url)).json().chat.archived, false);
+
+    // Веб сохраняет поля карточки независимо от работы агента. Проверяем
+    // также обратный переход из уже существующего архивного разговора.
+    const legacy = await app.inject({
+      method: 'PATCH',
+      url,
+      payload: { patch: { archived: true } },
+    });
+
+    assert.equal(legacy.statusCode, 200);
+    assert.equal((await archive(false)).statusCode, 409);
+    assert.equal((await app.inject(url)).json().chat.archived, true);
+  } finally {
+    run.release();
+  }
+
+  await waitFor(() => events.some((event) => event.event === 'chat-done'));
+  assert.equal((await archive(false)).statusCode, 200);
+  assert.equal((await archive(true)).json().head.archived, true);
+});
+
+test('архивирование из Qt удерживает приём новых ходов до записи карточки', async (t) => {
+  const { executor, waitForRuns } = controlledExecutor();
+  const { app } = await chatAppFixture(t, { executor });
+  const id = 'archive-atomic';
+  const url = '/api/chat/store/chat/' + id;
+  const { file } = await saveChat(app, id);
+  assert.equal((await app.inject(url)).statusCode, 200);
+  const ready = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const rename = fs.rename;
+
+  t.mock.method(fs, 'rename', async (source, destination) => {
+    if (destination === file) {
+      ready.resolve();
+      await release.promise;
+    }
+
+    return rename(source, destination);
+  });
+
+  const archive = app.inject({
+    method: 'PATCH',
+    url,
+    payload: { patch: { archived: true }, requireIdle: true },
+  }).then((response) => response);
+
+  try {
+    await quick(ready.promise, 'запись карточки');
+
+    // Без маркера приём доходит до записи реплики и ждёт занятую
+    // блокировку истории вместо немедленного отказа.
+    const payload = turnBody(id, 'turn-archive-atomic');
+    const accepted = post(app, payload).then((response) => response);
+
+    try {
+      const refused = await quick(accepted, 'отказ в приёме нового хода', 750);
+
+      assert.equal(refused.statusCode, 409);
+      assert.equal(refused.json().error, 'chat_busy');
+    } finally {
+      release.resolve();
+      if ((await accepted).statusCode === 202) {
+        const [run] = await waitForRuns(1);
+
+        run.release();
+      }
+    }
+  } finally {
+    release.resolve();
+  }
+
+  const saved = await archive;
+
+  assert.equal(saved.statusCode, 200, saved.body);
+  assert.equal(saved.json().head.archived, true);
+});
+
+test('архивирование из Qt сохраняет карточку при принятии хода в очередь', async (t) => {
+  const { executor, waitForRuns } = controlledExecutor();
+  const { app, events } = await chatAppFixture(t, { executor });
+  const id = 'archive-admission';
+  const url = '/api/chat/store/chat/' + id;
+  const admission = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const put = ChatTurnLedger.prototype.put;
+
+  await saveChat(app, id);
+  const before = (await app.inject(url)).json().chat;
+
+  // Приём уже занял чат, но ещё не записал реплику и не начал исполнение.
+  t.mock.method(ChatTurnLedger.prototype, 'put', async function (entry, appendUser) {
+    admission.resolve();
+    await release.promise;
+
+    return put.call(this, entry, appendUser);
+  });
+  const turn = post(app, turnBody(id, 'turn-archive-admission')).then((response) => response);
+
+  try {
+    await quick(admission.promise, 'приём хода');
+    const refused = await app.inject({
+      method: 'PATCH',
+      url,
+      payload: { patch: { archived: true }, requireIdle: true },
+    });
+
+    assert.equal(refused.statusCode, 409);
+    assert.equal(refused.json().error, 'chat_busy');
+    assert.deepEqual((await app.inject(url)).json().chat, before);
+  } finally {
+    release.resolve();
+    if ((await turn).statusCode === 202) {
+      const [run] = await waitForRuns(1);
+
+      run.release();
+      await waitFor(() => events.some((event) => event.event === 'chat-done'));
+    }
+  }
+});
+
+test('архивирование из Qt сохраняет карточку во время смены папки', async (t) => {
+  const { app } = await chatAppFixture(t);
+  const id = 'archive-workdir';
+  const url = '/api/chat/store/chat/' + id;
+
+  await saveChat(app, id);
+  const before = (await app.inject(url)).json().chat;
+
+  t.mock.method(ChatWorkdirTransitions.prototype, 'isBusy', (chatId) => chatId === id);
+  const refused = await app.inject({
+    method: 'PATCH',
+    url,
+    payload: { patch: { archived: true }, requireIdle: true },
+  });
+
+  assert.equal(refused.statusCode, 409);
+  assert.equal(refused.json().error, 'chat_busy');
+  assert.deepEqual((await app.inject(url)).json().chat, before);
+});
 
 test('приём: короткое подтверждение до конца хода, итог в pending под тем же turnId', async (t) => {
   const { executor, runs, waitForRuns } = controlledExecutor();
@@ -540,6 +707,26 @@ async function backgroundFixture(t, options = {}) {
     hooks,
   };
 }
+
+test('архивирование из Qt сохраняет карточку во время фоновой работы', async (t) => {
+  const f = await backgroundFixture(t);
+  const url = '/api/chat/store/chat/bg-chat';
+  const before = (await f.app.inject(url)).json().chat;
+
+  try {
+    const refused = await f.app.inject({
+      method: 'PATCH',
+      url,
+      payload: { patch: { archived: true }, requireIdle: true },
+    });
+
+    assert.equal(refused.statusCode, 409);
+    assert.equal(refused.json().error, 'chat_busy');
+    assert.deepEqual((await f.app.inject(url)).json().chat, before);
+  } finally {
+    await f.hooks.onBackground({ reply: 'Фон готов', steps: [] });
+  }
+});
 
 test('ходы, принятые во время фона, ждут его итога и идут по очереди', async (t) => {
   const f = await backgroundFixture(t);

@@ -68,7 +68,7 @@ func (store *demoStore) page(q Query) Page {
 	summary := &Summary{}
 
 	offset := 0
-	if q.Cursor != "" {
+	if q.Kind == "history" && q.Cursor != "" {
 		value, err := strconv.Atoi(q.Cursor)
 		if err != nil || value < 1 {
 			return Page{Error: "expired"}
@@ -127,7 +127,7 @@ func (store *demoStore) page(q Query) Page {
 		}
 	}
 
-	if q.Kind == "history" || offset > len(rows) {
+	if q.Kind == "history" {
 		return Page{Error: "expired"}
 	}
 
@@ -140,10 +140,21 @@ func (store *demoStore) page(q Query) Page {
 		}
 		return 1
 	})
+	// Новая карточка перед первой порцией сдвигает числовую позицию.
+	// Продолжаем с первой ещё не показанной карточки по её ключу.
+	if q.Cursor != "" {
+		offset = slices.IndexFunc(rows, func(row chat.Head) bool {
+			return row.ID == q.Cursor
+		})
+		if offset < 0 {
+			return Page{Error: "expired"}
+		}
+	}
+
 	end := min(offset+8, len(rows))
 	page := Page{Rows: rows[offset:end], Summary: summary}
 	if end < len(rows) {
-		page.Cursor = strconv.Itoa(end)
+		page.Cursor = rows[end].ID
 	}
 	return page
 }
@@ -173,6 +184,9 @@ func (store *demoStore) edit(q Query) Page {
 			return Page{Error: "expired"}
 		}
 		switch q.Kind {
+		case "delete":
+			store.chats = slices.Delete(store.chats, i, i+1)
+			return Page{ChatID: q.ChatID}
 		case "workspace":
 			c.Workdir, c.TaskID = q.Options.Workdir, q.Options.TaskID
 			c.Project = c.Workdir.ProjectID

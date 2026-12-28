@@ -10,6 +10,7 @@
 #include <QDateTime>
 #include <QFile>
 #include <QFont>
+#include <QPointer>
 #include <QQmlExpression>
 #include <QScreen>
 #include <QtMath>
@@ -3817,16 +3818,16 @@ private slots:
         QTRY_VERIFY(!itemBounds("searchChats").isEmpty());
 
         const auto chats = itemBounds("searchChats");
-        const auto reload = itemBounds("refreshList");
         const auto create = itemBounds("newChat");
 
-        QVERIFY(!reload.isEmpty() && !create.isEmpty());
+        QVERIFY(!create.isEmpty());
+        QVERIFY(!item("refreshList"));
         QVERIFY(itemBounds("chatProjectTitle").isEmpty());
         QVERIFY(qAbs(chats.center().y() - itemBounds("rail-board").center().y()) <= 1);
         QVERIFY(qAbs(chats.center().y() - itemBounds("allProjects").center().y()) <= 1);
-        QVERIFY(qAbs(chats.center().y() - reload.center().y()) <= 1);
         QVERIFY(qAbs(chats.center().y() - create.center().y()) <= 1);
-        QVERIFY(chats.right() <= reload.left() && reload.right() <= create.left());
+        const auto gap = item("searchChats")->parentItem()->property("spacing").toReal();
+        QCOMPARE(create.left() - chats.right(), gap);
         QVERIFY(chats.bottom() <= itemBounds("active").top());
 
         QCOMPARE(itemBounds("projectRailLine").topRight(), itemBounds("chatSearchLine").topLeft());
@@ -5821,10 +5822,6 @@ private slots:
         click("menu-reload");
         QTRY_VERIFY(window->property("ready").toBool());
         QCOMPARE(thread->property("count").toInt(), 5);
-        click("refreshList");
-        QTRY_VERIFY(item("refreshList")->isEnabled());
-        QCOMPARE(list->property("count").toInt(), 8);
-
         QTRY_VERIFY(item("more")->isVisible());
         QTRY_COMPARE(list->property("count").toInt(), 8);
         QVERIFY(QMetaObject::invokeMethod(list, "forceLayout"));
@@ -5857,8 +5854,10 @@ private slots:
         QVERIFY(phoneSearch);
         const auto initialText = phoneSearch->property("text").toString();
         phoneSearch->setProperty("text", QString(120, QChar('X')));
-        QTRY_VERIFY(item("refreshList")->isEnabled());
-        QVERIFY(itemBounds("searchChats").right() <= itemBounds("refreshList").left());
+        auto *state = item("chatListState");
+        QVERIFY(state);
+        QTRY_VERIFY(!state->property("busy").toBool());
+        QVERIFY(itemBounds("searchChats").right() <= itemBounds("newChat").left());
         snapshot("search-390-ru", "sidebar");
         phoneSearch->setProperty("text", initialText);
         QTRY_COMPARE(list->property("count").toInt(), 8);
@@ -5880,7 +5879,7 @@ private slots:
         auto *filter = item("searchChats");
         QVERIFY(filter);
         filter->setProperty("text", "несуществующий запрос");
-        QTRY_VERIFY(item("refreshList")->isEnabled());
+        QTRY_VERIFY(!state->property("busy").toBool());
         QCOMPARE(list->property("count").toInt(), 0);
         filter->setProperty("text", "план");
         filter->setProperty("text", "планшете");
@@ -5908,8 +5907,8 @@ private slots:
         QTRY_VERIFY(!itemBounds("searchChats").isEmpty());
         const auto savedQuery = filter->property("text").toString();
         filter->setProperty("text", QString(120, QChar('W')));
-        QTRY_VERIFY(item("refreshList")->isEnabled());
-        QVERIFY(itemBounds("searchChats").right() <= itemBounds("refreshList").left());
+        QTRY_VERIFY(!state->property("busy").toBool());
+        QVERIFY(itemBounds("searchChats").right() <= itemBounds("newChat").left());
         snapshot("search-320-en", "sidebar");
         filter->setProperty("text", savedQuery);
         QTRY_COMPARE(list->property("count").toInt(), 1);
@@ -6019,8 +6018,26 @@ private slots:
         QTRY_VERIFY(!item("railAvatar-atlas")->property("selected").toBool());
         snapshot("new-chat-created");
 
+        // В общем списке закреплённая карточка остаётся на месте, а предыдущий
+        // чат сдвигается на одну строку. Оба делегата должны пережить вставку.
+        const auto chosenIndex = [this] {
+            for (int i = 0; auto *card = item("card-" + QString::number(i)); ++i) {
+                if (card->parentItem()->property("chosen").toBool()) {
+                    return i;
+                }
+            }
+            return -1;
+        };
+        QTRY_VERIFY(chosenIndex() > 0);
+        const auto index = chosenIndex();
+        const QPointer<QQuickItem> pinned = item("card-0");
+        const QPointer<QQuickItem> previous = item("card-" + QString::number(index));
+
         create();
         QCOMPARE(project(), "atlas");
+        QTRY_COMPARE(chosenIndex(), index);
+        QVERIFY(pinned && item("card-0") == pinned);
+        QVERIFY(previous && item("card-" + QString::number(index + 1)) == previous);
 
         click("railAvatar-north");
         QTRY_VERIFY(item("railAvatar-north")->property("selected").toBool());

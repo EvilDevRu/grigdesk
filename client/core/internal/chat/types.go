@@ -34,7 +34,6 @@ type Head struct {
 	Options
 	Archived          bool   `json:"archived"`
 	Pinned            bool   `json:"pinned"`
-	HasDraft          bool   `json:"hasDraft"`
 	Revision          int64  `json:"revision"`
 	ContextTokens     int64  `json:"contextTokens"`
 	ContextWindow     int64  `json:"contextWindow"`
@@ -45,7 +44,6 @@ type Head struct {
 	Model             string `json:"model"`
 	Project           string `json:"catalogProjectId"`
 	Preview           string `json:"previewSource"`
-	Snippet           string `json:"snippetSource,omitempty"`
 	Updated           int64  `json:"updatedAt"`
 	Unread            bool   `json:"unread"`
 }

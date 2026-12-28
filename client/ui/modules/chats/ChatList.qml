@@ -11,12 +11,30 @@ Rectangle {
     id: sidebar
     required property var desk
     required property Pages pages
+    required property bool waitingForSync
     readonly property var labels: desk.labels
+    readonly property ChatSelection selection: desk.selection
+    readonly property alias menu: actions
+    readonly property bool selecting: selection.count > 0 || !!selection.batch?.group
+    readonly property bool loading: !pages.failure && (waitingForSync || delay.running || pages.loading)
     property bool archived: false
     property string filter: ""
     property string project: ""
     property bool filtersOpen: false
     color: Skin.colors.side
+
+    ChatListMenu {
+        id: actions
+        selection: sidebar.selection
+        archived: sidebar.archived
+    }
+
+    onVisibleChanged: {
+        if (!visible) {
+            actions.dismiss()
+            selection.clear()
+        }
+    }
 
     /**
      * Поиск и фильтры выполняются сервером для всей выборки. При новом запросе
@@ -24,6 +42,13 @@ Rectangle {
      */
     function reload() {
         delay.stop()
+
+        if (waitingForSync) {
+            pages.reset({})
+
+            return
+        }
+
         pages.reset({
             kind: "list",
             archived: archived,
@@ -31,6 +56,23 @@ Rectangle {
             project: project,
             search: search.text
         })
+    }
+
+    /**
+     * В общий список вставляем подтверждённую карточку сразу. При смене
+     * выборки нужен новый курсор, как и при обычном сбросе фильтров.
+     */
+    function afterCreation(head) {
+        if (archived || filter || project || search.text || waitingForSync || pages.query.kind !== "list") {
+            clearScope()
+
+            return
+        }
+
+        filtersOpen = false
+        actions.dismiss()
+        selection.clear()
+        pages.addCreated(head, desk.requests.waitingIds)
     }
 
     /**
@@ -74,6 +116,13 @@ Rectangle {
     }
 
     Component.onCompleted: reload()
+
+    onWaitingForSyncChanged: {
+        if (!waitingForSync) {
+            reload()
+        }
+    }
+
     Timer {
         id: delay
         interval: Skin.motion.search
@@ -86,6 +135,7 @@ Rectangle {
 
         Rectangle {
             visible: sidebar.desk.rail
+            enabled: !sidebar.selection.busy
             color: Skin.colors.rail
             Layout.fillHeight: true
             implicitWidth: sidebar.desk.railWidth
@@ -169,26 +219,18 @@ Rectangle {
                 // строку, а выбранный проект виден отдельной строкой ниже.
                 Search {
                     id: search
+                    enabled: !sidebar.selection.busy
                     objectName: "searchChats"
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     fullHint: sidebar.labels.search
                     shortHint: sidebar.labels.chatSearchShort
                     clearLabel: sidebar.labels.clear
+                    busy: sidebar.loading && !sidebar.pages.count && !!text.trim()
+                    Accessible.description: busy ? sidebar.labels.chatSearching : ""
                     onTextChanged: {
                         sidebar.pages.reset({})
                         delay.restart()
-                    }
-                }
-                DeskButton {
-                    objectName: "refreshList"
-                    description: sidebar.labels.reload
-                    symbol: "refresh"
-                    flatStyle: true
-                    enabled: !sidebar.pages.loading && !delay.running
-                    onClicked: {
-                        sidebar.reload()
-                        sidebar.desk.events.refreshNavigation()
                     }
                 }
                 DeskButton {
@@ -217,6 +259,8 @@ Rectangle {
                 compact: sidebar.desk.workspaceWidth < Skin.limits.phone
             }
             RowLayout {
+                visible: !sidebar.selecting
+                enabled: !sidebar.selection.busy
                 Layout.fillWidth: true
                 Layout.topMargin: Skin.space.md
                 Layout.leftMargin: -Skin.space.compact
@@ -249,8 +293,62 @@ Rectangle {
                     onClicked: sidebar.filtersOpen = !sidebar.filtersOpen
                 }
             }
+            RowLayout {
+                visible: sidebar.selecting
+                Layout.fillWidth: true
+                Layout.topMargin: Skin.space.md
+                Layout.preferredHeight: Skin.sizes.listTabs
+                spacing: Skin.space.xs
+                DeskButton {
+                    objectName: "chat-selection-cancel"
+                    visible: !sidebar.selection.busy
+                    flatStyle: true
+                    symbol: "close"
+                    description: sidebar.labels.chatClearSelection
+                    onClicked: sidebar.selection.clear()
+                }
+                Caption {
+                    objectName: "chat-selection-count"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    color: Skin.colors.accent
+                    font.weight: Skin.text.strong
+                    text: sidebar.selection.busy
+                        ? sidebar.labels.chatProcessing.replace("{done}", sidebar.selection.position)
+                            .replace("{total}", sidebar.selection.total)
+                        : sidebar.labels.chatSelected.replace("{count}", sidebar.selection.count)
+                }
+                DeskButton {
+                    objectName: "chat-selection-stop"
+                    visible: sidebar.selection.position + 1 < sidebar.selection.total
+                    enabled: !sidebar.selection.stopping
+                    symbol: "stop"
+                    flatStyle: true
+                    description: sidebar.labels.chatStopBatch
+                    onClicked: sidebar.selection.stopping = true
+                }
+                DeskButton {
+                    objectName: "chat-selection-all"
+                    visible: !sidebar.selection.busy
+                    flatStyle: true
+                    symbol: "resetDone"
+                    selected: sidebar.selection.count === sidebar.pages.count
+                    description: sidebar.labels.chatSelectLoaded
+                    enabled: !selected
+                    onClicked: sidebar.selection.selectLoaded()
+                }
+                DeskButton {
+                    objectName: "chat-selection-actions"
+                    visible: !sidebar.selection.busy
+                    text: sidebar.labels.actions
+                    dropdown: true
+                    dropdownOpen: actions.visible && actions.group
+                    onClicked: actions.show(this)
+                }
+            }
             ColumnLayout {
                 visible: sidebar.filtersOpen
+                enabled: !sidebar.selection.busy
                 Layout.fillWidth: true
                 Layout.topMargin: Skin.space.sm
                 Layout.bottomMargin: Skin.space.sm
@@ -311,18 +409,18 @@ Rectangle {
                     required property bool interrupted
                     required property bool pinned
                     required property bool unread
-                    required property bool hasDraft
                     required property double updated
 
                     readonly property string key: sidebar.pages.get(index)?.id || ""
                     readonly property var draft: sidebar.desk.drafts.get(key)
                     readonly property bool writing: !!draft.text || !!draft.files.length
                     readonly property bool chosen: key === sidebar.desk.chatId
+                    readonly property bool marked: sidebar.selection.ids.has(key)
                     readonly property string projectName: project ? sidebar.desk.projectTitle(project) : ""
                     readonly property var modelInfo: sidebar.desk.catalog.chatModel(provider, modelName)
                     readonly property string snippet: (writing ? draft.text : preview)
                         .replace(/[*#`\n]+/g, " ").trim()
-                    readonly property string draftLabel: writing || hasDraft ? sidebar.labels.draft : ""
+                    readonly property string draftLabel: writing ? sidebar.labels.draft : ""
                     readonly property string detail: [draftLabel, snippet].filter(Boolean).join(" · ")
                     readonly property string agentId: provider || modelInfo?.provider || ""
                     readonly property string hint: [projectName, agentId, modelName]
@@ -349,20 +447,47 @@ Rectangle {
                     }
                     AbstractButton {
                         id: button
+                        property int modifiers: Qt.NoModifier
                         objectName: "card-" + card.index
                         width: parent.width
                         height: card.prefs.preview ? Skin.sizes.row : Skin.sizes.shortRow
                         Accessible.name: card.label
+                        Accessible.checkable: sidebar.selecting
+                        Accessible.checked: card.marked
                         Accessible.description: [card.unread ? sidebar.labels.unread : "", card.hint]
                             .filter(Boolean).join(" · ")
                         ToolTip.text: Format.tooltip(card.hint)
-                        ToolTip.visible: hovered && !!card.hint
+                        ToolTip.visible: hovered && !!card.hint && !actions.visible
                         ToolTip.delay: Skin.motion.details
-                        onClicked: sidebar.desk.openChat(sidebar.pages.get(card.index))
+                        onClicked: {
+                            if (sidebar.selecting || (modifiers & (Qt.ControlModifier | Qt.ShiftModifier))) {
+                                sidebar.selection.toggle(card.key, !!(modifiers & Qt.ShiftModifier))
+                            } else {
+                                sidebar.desk.openChat(sidebar.pages.get(card.index))
+                            }
+                            modifiers = Qt.NoModifier
+                        }
+                        onPressAndHold: actions.show(button, Qt.point(pressX, pressY), card.key)
+                        Keys.onMenuPressed: actions.show(button, Qt.point(width / 2, height / 2), card.key)
+                        TapHandler {
+                            acceptedButtons: Qt.RightButton
+                            onTapped: point => actions.show(button, point.position, card.key)
+                        }
+                        // Сохраняем модификаторы, а сам жест оставляем кнопке
+                        // и ListView, чтобы не мешать прокрутке и долгому нажатию.
+                        MouseArea {
+                            anchors.fill: parent
+                            onPressed: mouse => {
+                                button.modifiers = mouse.modifiers
+                                mouse.accepted = false
+                            }
+                        }
                         background: ActionSurface {
                             id: surface
                             control: button
-                            selected: card.chosen
+                            selected: sidebar.selecting ? card.marked : card.chosen
+                            highlighted: button.hovered || button.down
+                                || (actions.visible && actions.cardId === card.key)
                             radius: Skin.radius.card
                             SelectionMark {
                                 visible: card.chosen
@@ -370,10 +495,17 @@ Rectangle {
                         }
                         contentItem: RowLayout {
                             spacing: Skin.space.row
+                            Glyph {
+                                objectName: "chat-check-" + card.index
+                                visible: sidebar.selecting
+                                Layout.leftMargin: Skin.space.md
+                                name: card.marked ? "resetDone" : "planned"
+                                ink: card.marked ? Skin.colors.accent : Skin.colors.muted
+                            }
                             ChatTile {
                                 id: agent
                                 objectName: "chatTile-" + card.index
-                                Layout.leftMargin: Skin.space.md
+                                Layout.leftMargin: sidebar.selecting ? 0 : Skin.space.md
                                 Layout.alignment: Qt.AlignVCenter
                                 index: card.index
                                 project: card.project
@@ -445,7 +577,7 @@ Rectangle {
                                         objectName: "chatPreview-" + card.index
                                         Layout.fillWidth: true
                                         font.pixelSize: Skin.text.caption
-                                        color: card.writing || card.hasDraft
+                                        color: card.writing
                                             ? Skin.colors.accent
                                             : card.unread ? Skin.colors.soft : Skin.colors.muted
                                         source: card.interrupted && !card.running && !card.draftLabel
@@ -469,20 +601,23 @@ Rectangle {
                     width: list.width
                     spacing: Skin.space.row
                     StateMessage {
+                        objectName: "chatListState"
                         Layout.fillWidth: true
                         Layout.topMargin: Skin.space.md
                         visible: !!text
                         labels: sidebar.labels
                         failure: sidebar.pages.failure
-                        busy: !failure && (sidebar.pages.loading || delay.running)
-                        filtered: !sidebar.pages.count && !!search.text
+                        busy: sidebar.loading
+                        busyText: search.busy ? sidebar.labels.chatSearching : sidebar.labels.loading
+                        font.weight: search.busy ? Skin.text.strong : Skin.text.regular
+                        filtered: !sidebar.pages.count && !!search.text.trim()
                         emptyText: sidebar.pages.count ? "" : sidebar.labels.noChats
                     }
                     DeskButton {
                         Layout.alignment: Qt.AlignHCenter
                         objectName: "more"
                         visible: !!sidebar.pages.cursor || !!sidebar.pages.failure
-                        enabled: !sidebar.pages.loading
+                        enabled: !sidebar.pages.loading && !sidebar.selection.busy
                         text: sidebar.pages.failure ? sidebar.labels.retry : sidebar.labels.more
                         onClicked: {
                             if (sidebar.pages.failure === "expired") {

@@ -10,6 +10,7 @@ export interface WebChatHead extends Record<string, unknown> {
   interrupted?: boolean;
   catalogProjectId?: string | null;
   previewSource: string;
+  messagePreview?: string;
   hasDraft: boolean;
   hasContent: boolean;
   pendingDelivery: boolean;

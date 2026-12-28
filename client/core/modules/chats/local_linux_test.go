@@ -121,3 +121,41 @@ func TestLocalReader(t *testing.T) {
 		t.Fatal("Отказ авторизации не сбросил cookie")
 	}
 }
+
+// Удаление выполняется только по проверенному адресу и с подтверждением сервера.
+// Отсутствие записи после удаления на другом устройстве тоже является успехом.
+func TestDeleteChat(t *testing.T) {
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "DELETE" || r.Header.Get("Origin") != "http://"+r.Host || r.ContentLength != 0 {
+			t.Error("Ожидался DELETE без тела из окна клиента")
+		}
+		switch r.URL.RequestURI() {
+		case "/api/chat/store/chat/selected":
+			io.WriteString(w, `{"ok":true,"removed":true}`)
+		case "/api/chat/store/chat/gone":
+			io.WriteString(w, `{"ok":true,"removed":false}`)
+		case "/api/chat/store/chat/busy":
+			w.WriteHeader(http.StatusConflict)
+			io.WriteString(w, `{"error":"chat_busy"}`)
+		case "/api/chat/store/chat/unknown":
+			io.WriteString(w, `{"ok":true}`)
+		default:
+			t.Error(r.URL.RequestURI())
+		}
+	})
+
+	for id, reason := range map[string]string{
+		"selected": "",
+		"gone":     "",
+		"busy":     "chatListBusy",
+		"unknown":  "invalid",
+		"../chat":  "invalid",
+		"":         "invalid",
+	} {
+		result := Handle(t.Context(), port, Query{Kind: "delete", ChatID: id})
+		if result.Error != reason || (reason == "" && result.ChatID != id) ||
+			(reason != "" && result.ChatID != "") {
+			t.Fatalf("Удаление %q: %+v", id, result)
+		}
+	}
+}

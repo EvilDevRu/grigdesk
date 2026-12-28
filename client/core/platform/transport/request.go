@@ -88,7 +88,9 @@ func (e endpoint) sendReader(ctx context.Context, method, path string,
 	if opts.MIME != "" {
 		req.Header.Set("Content-Type", opts.MIME)
 	}
-	if path != "/api/client/pair" && (opts.MIME != "" || opts.session && method != "GET") {
+	// У DELETE без тела нет Content-Type, но это такая же запись из окна.
+	if path != "/api/client/pair" && (opts.MIME != "" || method == http.MethodDelete ||
+		opts.session && method != "GET") {
 		req.Header.Set("Origin", e.origin)
 	}
 	if opts.Generation != nil {

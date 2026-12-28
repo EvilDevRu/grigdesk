@@ -198,10 +198,221 @@ TestCase {
         pen.last = null
     }
 
+    /**
+     * Сбрасываем и ожидающий повтор списка, и подписку на события.
+     * Следующий сценарий начинает с уже подтверждённых карточек.
+     */
     function cleanup() {
         sync.active = false
+        sync.creating = false
         session.clear()
+        list.initialList = false
         list.reset({})
+    }
+
+    /**
+     * Вставка сохраняет закрепление, приоритет ожидания и границу серверной страницы.
+     * Повторное подтверждение не должно удвоить строку или счётчик.
+     */
+    function test_createdCard() {
+        const pinned = head("pinned")
+        const created = head("new")
+        const waiting = new Set(["waiting"])
+
+        created.updatedAt = 10
+        created.revision = 1
+        pinned.pinned = true
+        list.reset({kind: "list"})
+        listReader.received({
+            rows: [pinned, head("waiting"), head("old")],
+            summary: {
+                active: 4,
+                archived: 7,
+                unread: 2
+            },
+            cursor: "more"
+        })
+        listReader.calls = 0
+
+        list.addCreated(created, waiting)
+        list.addCreated(created, waiting)
+        compare(listReader.calls, 0)
+        compare(list.count, 4)
+        compare(list.get(2).id, "new")
+        compare(list.get(3).id, "old")
+        compare(list.summary.active, 5)
+        compare(list.summary.archived, 7)
+        compare(list.summary.unread, 2)
+
+        list.fetch(true)
+        compare(listReader.last.cursor, "more")
+        listReader.received({rows: [head("last")]})
+        compare(list.count, 5)
+        compare(list.get(4).id, "last")
+    }
+
+    /**
+     * Следующая фоновая сверка читает прежнее число страниц. Добавленная
+     * локально строка сама по себе не запрашивает следующую порцию.
+     */
+    function test_createdCardDepth() {
+        const created = head("new")
+
+        created.revision = 1
+        list.reset({kind: "list"})
+        listReader.received({
+            rows: [head("old")],
+            cursor: "oldNext"
+        })
+        list.addCreated(created, new Set())
+        listReader.calls = 0
+
+        list.refresh()
+        listReader.received({
+            rows: [created],
+            cursor: "newNext"
+        })
+        compare(listReader.calls, 1)
+        compare(list.cursor, "newNext")
+        compare(list.count, 1)
+    }
+
+    function creation(id, revision = 1) {
+        return {
+            id,
+            history: true,
+            revision
+        }
+    }
+
+    /**
+     * Первая ревизия может прийти до ответа записи или после него.
+     * Следующая ревизия того же разговора требует независимой сверки.
+     */
+    function test_creationEcho() {
+        const event = creation("new")
+
+        sync.creating = true
+        stream.received(event)
+        verify(!sync.cards.running)
+        sync.creating = false
+        sync.confirmCreation(event)
+        wait(0)
+        stream.received(event)
+        verify(!sync.cards.running)
+        compare(listReader.calls, 0)
+
+        stream.received(creation("new", 2))
+        verify(sync.cards.running)
+    }
+
+    /**
+     * Пока окно ждёт запись, чат мог создать другой клиент. При отказе
+     * или подтверждении другого ключа отложенное событие остаётся в силе.
+     */
+    function test_foreignCreation() {
+        sync.creating = true
+        stream.received(creation("other"))
+        sync.creating = false
+        sync.confirmCreation(creation("new"))
+        tryCompare(listReader, "calls", 1)
+        stream.received(creation("new"))
+        verify(!sync.cards.running)
+        stream.received({
+            id: "new",
+            history: true,
+            gone: true
+        })
+        verify(sync.cards.running)
+    }
+
+    /**
+     * При потере подтверждения восстанавливаем карточку через поток.
+     * Проверку протокола прежнего подключения после обрыва не используем.
+     */
+    function test_unconfirmedCreation() {
+        list.reset({kind: "list"})
+        listReader.received({
+            rows: [],
+            turnReady: true
+        })
+        verify(sync.listVerified)
+        sync.creating = true
+        stream.received(creation("new"))
+        sync.creating = false
+        tryVerify(() => sync.cards.running)
+
+        stream.received({error: "offline"})
+        verify(!sync.listVerified)
+    }
+
+    /**
+     * Первый вход в поток запускает выдачу для новой машины. Повторный вход
+     * обязан сверить уже показанные данные, включая события за время обрыва.
+     */
+    function test_firstSync() {
+        sync.port = -3
+        verify(sync.starting)
+        stream.received({sync: true})
+        verify(!sync.starting)
+        verify(!sync.cards.running)
+        stream.received({sync: true})
+        verify(sync.cards.running)
+        sync.port = -4
+        verify(!sync.cards.running && sync.starting)
+        stream.received({error: "offline"})
+        verify(!sync.starting && sync.retry.running)
+        sync.port = -5
+        verify(sync.starting)
+        tryCompare(sync, "starting", false)
+        stream.received({sync: true})
+        verify(sync.cards.running)
+    }
+
+    /**
+     * Первый обрыв не превращает ожидаемый список в пустой или ошибочный.
+     * Повтор подхватывает обновление за время ожидания и показывает реальную ошибку.
+     */
+    function test_firstListRetry() {
+        list.initialList = true
+        list.reset({kind: "list"})
+        listReader.received({error: "offline"})
+        verify(list.loading)
+        compare(list.failure, "")
+        list.refresh()
+        tryCompare(listReader, "calls", 2)
+        listReader.received({error: "offline"})
+        compare(listReader.calls, 2)
+        verify(!list.loading)
+        compare(list.failure, "offline")
+        list.retry()
+        listReader.received({rows: []})
+        compare(list.failure, "")
+        verify(!list.loading && !list.refreshing)
+    }
+
+    /**
+     * Смена выборки отменяет отложенный запрос. Отказ доступа виден сразу,
+     * а фоновая сверка после успешного старта сохраняет карточки.
+     */
+    function test_cancelFirstListRetry() {
+        list.initialList = true
+        list.reset({kind: "list"})
+        listReader.received({error: "offline"})
+        verify(list.loading)
+        list.reset({kind: "list", project: "next"})
+        listReader.received({error: "access"})
+        compare(list.failure, "access")
+        wait(1000)
+        compare(listReader.calls, 2)
+        list.retry()
+        listReader.received({rows: [head("b")]})
+        list.initialList = false
+        list.refresh()
+        listReader.received({error: "offline"})
+        compare(list.failure, "")
+        compare(list.get(0).id, "b")
+        verify(!list.loading)
     }
 
     /**

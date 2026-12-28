@@ -19,6 +19,7 @@
 #include <QRandomGenerator>
 #include <QScopeGuard>
 #include <QSet>
+#include <QSignalBlocker>
 #include <QSignalSpy>
 #include <QTextBlock>
 #include <QTextCursor>
@@ -865,6 +866,140 @@ private slots:
         field->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(item("message-0") && item("message-0")->property("hit").toBool());
+    }
+
+    /**
+     * Оба варианта проходят обычный вход. Во втором случае сервер принимает
+     * соединение, но первая выдача списка ещё недоступна.
+     */
+    void listStartup_data() {
+        QTest::addColumn<bool>("interrupted");
+        QTest::newRow("ready") << false;
+        QTest::newRow("retry") << true;
+    }
+
+    /**
+     * Окно подписывается на события и загружает карточки один раз. При временной
+     * недоступности каталога во время повтора видна загрузка без кнопки ошибки.
+     */
+    void listStartup() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный профиль CTest");
+        }
+
+        QFETCH(bool, interrupted);
+        QTest::failOnWarning(QRegularExpression(".*"));
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        fixture.keepEvents = true;
+
+        const QByteArray route = "/api/chat/store/list";
+        int lists = 0;
+        int working = 0;
+        int waiting = 0;
+
+        if (interrupted) {
+            fixture.respond(route, "{}", "application/json", "503 Service Unavailable");
+        }
+
+        fixture.extra = [&](const QByteArray &path, const QByteArray &request) {
+            if (path == "/api/chat/waiting") {
+                ++waiting;
+            }
+            if (path == route) {
+                if (request.contains("working=1")) {
+                    ++working;
+                } else {
+                    ++lists;
+                    if (interrupted && lists == 1) {
+                        fixture.respond(route, {});
+                    }
+                }
+            }
+
+            return QByteArray();
+        };
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, fixture.port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(fixture.events);
+
+        if (interrupted) {
+            auto *pages = window->findChild<QObject *>("chats");
+            QVERIFY(pages);
+            QTRY_VERIFY(pages->property("retried").toBool());
+            QVERIFY(pages->property("loading").toBool());
+            QVERIFY(pages->property("failure").toString().isEmpty());
+            QVERIFY(!item("more") || !item("more")->isVisible());
+            snapshot("chat-list-loading", "sidebar");
+        }
+
+        QTRY_VERIFY(item("card-0"));
+        QCOMPARE(cardId(0), "release");
+        QTest::qWait(600);
+        QCOMPARE(lists, interrupted ? 2 : 1);
+        QCOMPARE(working, 1);
+        QCOMPARE(waiting, 1);
+    }
+
+    /**
+     * Удерживаем ответ демо-списка, чтобы отдельно увидеть паузу ввода и ожидание сервера.
+     * Даже после прокрутки статус остаётся на экране, а крестик доступен во время поиска.
+     */
+    void listSearch() {
+        QQmlApplicationEngine engine;
+        open(engine);
+        auto *field = item("searchChats");
+        auto *state = item("chatListState");
+        auto *pages = window->findChild<QObject *>("chats");
+        auto *reader = window->property("readers").toMap().value("list").value<PageReader *>();
+        QVERIFY(field && state && pages && reader);
+        window->resize(1370, 480);
+        QTRY_VERIFY(item("list")->property("contentHeight").toReal() > item("list")->height());
+        QVERIFY(QMetaObject::invokeMethod(item("list"), "positionViewAtEnd"));
+        QTRY_VERIFY(!item("list")->property("atYBeginning").toBool());
+
+        click("searchChats");
+        QSignalBlocker hold(reader);
+        field->setProperty("text", "релиз");
+        QCOMPARE(state->property("text").toString(), "Идёт поиск…");
+        QTRY_VERIFY(pages->property("loading").toBool());
+        QCOMPARE(state->property("text").toString(), "Идёт поиск…");
+        QVERIFY(itemBounds("list").contains(itemBounds("chatListState")));
+        auto *icon = item("searchChats-icon");
+        auto *clear = item("searchChats-clear");
+        QVERIFY(icon && clear);
+        QCOMPARE(icon->property("name").toString(), "loader");
+        QTRY_VERIFY(icon->rotation() > 0);
+        // У платформы offscreen наведение по умолчанию может быть выключено.
+        clear->setProperty("hoverEnabled", true);
+        const auto center = itemBounds("searchChats-clear").center().toPoint();
+        QTest::mouseMove(window, center);
+        QTRY_VERIFY(clear->property("hovered").toBool());
+        auto *surface = clear->property("background").value<QObject *>();
+        QVERIFY(surface);
+        QCOMPARE(surface->property("color").value<QColor>().alpha(), 0);
+        snapshot("chat-search-busy", "sidebar");
+
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, center);
+        QVERIFY(clear->property("down").toBool());
+        QVERIFY(!surface->property("highlighted").toBool());
+        hold.unblock();
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, center);
+        QVERIFY(field->property("text").toString().isEmpty());
+        QCOMPARE(icon->property("name").toString(), "search");
+        QCOMPARE(icon->rotation(), 0);
+        QTRY_VERIFY(item("card-0"));
+        field->setProperty("text", "нет такого разговора");
+        QTRY_COMPARE(state->property("text").toString(), "Ничего не найдено");
+        QCOMPARE(icon->property("name").toString(), "search");
+        QVERIFY(itemBounds("list").contains(itemBounds("chatListState")));
     }
 
     /**
@@ -2222,10 +2357,20 @@ private slots:
         // Закрытие Popup может освободить его содержимое, а не только скрыть.
         QTRY_VERIFY(!item("menu-unread") || !item("menu-unread")->isVisible());
 
+        // В веб-версии остался другой черновик. Список Qt следует за полем ввода
+        // до квитанции, затем за отправленной репликой и ответом агента.
+        const auto preview = [this] {
+            auto *caption = item("chatPreview-0");
+            return caption ? caption->property("source").toString() : QString();
+        };
         item("input")->setProperty("text", "Сразу после прочтения");
+        QTRY_COMPARE(preview(), "Черновик · Сразу после прочтения");
         QTRY_VERIFY(item("send")->isEnabled());
         click("send");
         QTRY_VERIFY_WITH_TIMEOUT(item("stopTurn")->isVisible(), 10000);
+        QTRY_VERIFY(item("input")->property("text").toString().isEmpty());
+        QTRY_COMPARE(preview(), "Ты: Сразу после прочтения");
+        snapshot("chat-sent-preview", "sidebar");
         click("rail-projects");
         QTRY_VERIFY(!item("thread")->isVisible());
         QFile marker(QDir(qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT")).filePath("left-chats"));
@@ -2241,6 +2386,8 @@ private slots:
             && !item("chatStamp-0")->property("color").value<QColor>().alpha(), 15000);
         QTRY_VERIFY(item("message-3"));
         QCOMPARE(item("message-3")->property("text").toString(), "Итог после прочтения");
+        QTRY_COMPARE(preview(), "Итог после прочтения");
+        snapshot("chat-reply-preview", "sidebar");
         QTRY_VERIFY(window->property("ready").toBool());
         QCOMPARE(window->property("failure").toString(), "");
     }
@@ -4096,6 +4243,282 @@ private slots:
         window->resize(390, 1080);
         QTRY_VERIFY(item("chatResult-0-0")->isVisible());
         snapshot("result-cards-narrow", "conversation");
+    }
+
+    /**
+     * Сервер задерживает подтверждение дольше таймера сверки. Раннее событие
+     * и ответ должны дать одну строку и одно изменение счётчика.
+     */
+    void createChatServer() {
+        const auto port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_CHAT_PORT");
+        if (!port || !ConnectionFixture::isolated()
+                || qEnvironmentVariable("GRIGDESK_QT_TEST_SCENARIO") != "createChat") {
+            QSKIP("Нужна фикстура tests/qt/chat-server.test.mjs");
+        }
+
+        QQmlApplicationEngine engine;
+        openServer(engine, port, 1370);
+        QCOMPARE(cardId(0), "qt-keep");
+        click("newChat");
+        QTRY_VERIFY(window->property("chatId").toString() != "qt-keep");
+        QTRY_VERIFY(window->property("ready").toBool());
+        QTRY_COMPARE(item("list")->property("count").toInt(), 2);
+        QTRY_COMPARE(cardId(0), window->property("chatId").toString());
+        QTRY_COMPARE(cardId(1), "qt-keep");
+        QTRY_VERIFY(item("active")->property("text").toString().endsWith("  2"));
+        QTest::qWait(750);
+        QCOMPARE(item("list")->property("count").toInt(), 2);
+    }
+
+    /**
+     * Серверный сценарий сохраняет открытый разговор и меняет только две
+     * фоновые карточки. События удаления могут прийти раньше ответа DELETE.
+     */
+    void chatListServer() {
+        const auto port = qEnvironmentVariableIntValue("GRIGDESK_QT_TEST_CHAT_PORT");
+        if (!port || !ConnectionFixture::isolated()
+                || qEnvironmentVariable("GRIGDESK_QT_TEST_SCENARIO") != "listActions") {
+            QSKIP("Нужна фикстура tests/qt/chat-server.test.mjs");
+        }
+
+        QQmlApplicationEngine engine;
+        openServer(engine, port, 1370);
+        QCOMPARE(cardId(0), "qt-keep");
+        QCOMPARE(cardId(1), "qt-one");
+        QCOMPARE(cardId(2), "qt-two");
+        const auto selectPair = [&]() {
+            const auto first = itemBounds("card-1").center().toPoint();
+            QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, first);
+            click("chat-menu-select");
+            click("card-2");
+            click("chat-selection-actions");
+        };
+        selectPair();
+        click("chat-menu-read");
+        QTRY_VERIFY(!item("card-1")->parentItem()->property("unread").toBool());
+        QVERIFY(!item("card-2")->parentItem()->property("unread").toBool());
+        selectPair();
+        click("chat-menu-delete");
+        click("chat-delete-confirm");
+        QTRY_COMPARE(item("list")->property("count").toInt(), 1);
+        QTRY_VERIFY(!item("chat-selection-count")->isVisible());
+        QCOMPARE(cardId(0), "qt-keep");
+        QCOMPARE(window->property("chatId").toString(), "qt-keep");
+        QVERIFY(window->property("failure").toString().isEmpty());
+    }
+
+    /**
+     * Меню одного чата занимает меньше места. Для группы оставляем ширину
+     * под счётчик без переноса команды и сохраняем привязку к правому краю кнопки.
+     */
+    void chatListMenuAppearance() {
+        QQmlApplicationEngine engine;
+        open(engine);
+        QVERIFY(window);
+        activate(window);
+        auto *profile = window->property("profile").value<QObject *>();
+        QVERIFY(profile);
+        const auto initial = profile->property("prefs").toMap();
+        auto prefs = initial;
+        prefs["density"] = 0;
+        prefs["rounding"] = 1;
+        prefs["tint"] = 1;
+        QVERIFY(profile->setProperty("prefs", prefs));
+        QTRY_VERIFY(!itemBounds("card-2").isEmpty());
+        const auto point = itemBounds("card-2").center().toPoint();
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, point);
+        QTRY_VERIFY(!itemBounds("chat-menu-unread").isEmpty());
+        QTRY_COMPARE(item("chat-menu-unread")->height(), item("chat-menu-pin")->height());
+        const auto compact = itemBounds("chatListMenu");
+        QVERIFY(!compact.isEmpty());
+        QVERIFY(compact.width() <= 240 && compact.height() <= 200);
+        snapshot("chat-menu-compact", "chatListMenu");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(itemBounds("chatListMenu").isEmpty());
+
+        prefs = initial;
+        prefs["theme"] = 1;
+        prefs["tint"] = 1;
+        prefs["scale"] = 125;
+        QVERIFY(profile->setProperty("prefs", prefs));
+        QTRY_COMPARE(window->property("zoom").toDouble(), 1.25);
+        QTRY_VERIFY(!itemBounds("card-0").isEmpty());
+
+        const auto pinned = itemBounds("card-0").center().toPoint();
+        QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, pinned);
+        QTRY_VERIFY(!itemBounds("chat-menu-unpin").isEmpty());
+        QCOMPARE(item("chat-menu-detail")->property("text").toString(), "Atlas · GPT-5.3");
+        auto *select = item("chat-menu-select");
+        QTest::mouseMove(window, itemBounds("chat-menu-select").center().toPoint());
+        QTRY_VERIFY(select->property("hovered").toBool());
+        snapshot("chat-menu-light", "chatListMenu");
+        click("chat-menu-select");
+        click("card-1");
+        click("card-2");
+        click("chat-selection-actions");
+
+        QTRY_COMPARE(item("chat-menu-title")->property("text").toString(), "Выбрано 3");
+        QVERIFY(!item("chat-menu-select")->isVisible());
+        QVERIFY(item("chat-menu-pin-hint")->isVisible());
+        QCOMPARE(item("chat-menu-pin-hint")->property("text").toString(), "2");
+        QCOMPARE(item("chat-menu-unpin-hint")->property("text").toString(), "1");
+        QCOMPARE(item("chat-menu-read-hint")->property("text").toString(), "1");
+        QCOMPARE(item("chat-menu-unread-hint")->property("text").toString(), "2");
+        QTRY_COMPARE(item("chat-menu-unread")->height(), item("chat-menu-pin")->height());
+        const auto edge = itemBounds("chat-selection-actions").right();
+        QTRY_VERIFY(qAbs(itemBounds("chatListMenu").right() - edge) <= 1);
+        QVERIFY(window->contentItem()->boundingRect().contains(itemBounds("chatListMenu")));
+        snapshot("chat-group-light", "chatListMenu");
+        QTest::mouseMove(window, itemBounds("chat-menu-delete").center().toPoint());
+        QTRY_VERIFY(item("chat-menu-delete")->property("hovered").toBool());
+        snapshot("chat-delete-hover", "chatListMenu");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(itemBounds("chatListMenu").isEmpty());
+        click("chat-selection-cancel");
+        QVERIFY(profile->setProperty("prefs", initial));
+    }
+
+    /**
+     * Работаем с демо в конце набора. Правый клик и выбор нескольких чатов
+     * не должны открывать их или сбрасывать отметку непрочитанного ответа.
+     */
+    void chatListActions() {
+        QQmlApplicationEngine engine;
+        open(engine);
+        QVERIFY(window);
+        activate(window);
+        const auto opened = window->property("chatId");
+        const auto context = [&](int index) {
+            const auto card = "card-" + QString::number(index);
+            QTRY_VERIFY(!itemBounds(card).isEmpty());
+            QTest::mouseClick(window, Qt::RightButton, Qt::NoModifier, itemBounds(card).center().toPoint());
+            QTRY_VERIFY(!itemBounds("chat-menu-delete").isEmpty());
+        };
+        const auto selected = [&]() {
+            return item("chat-selection-count")->property("text").toString();
+        };
+        const auto modified = [&](int index, Qt::KeyboardModifier modifier) {
+            const auto card = "card-" + QString::number(index);
+            QTest::mouseClick(window, Qt::LeftButton, modifier, itemBounds(card).center().toPoint());
+        };
+
+        context(1);
+        QCOMPARE(window->property("chatId"), opened);
+        QVERIFY(item("chat-menu-read")->isVisible());
+        QCOMPARE(item("chat-menu-detail")->property("text").toString(), "North · Sonnet 4.6");
+        QVERIFY(item("chat-menu-select-hint")->isVisible());
+        QVERIFY(!item("chat-menu-read-hint")->isVisible());
+        snapshot("chat-context-menu", "chatListMenu");
+        click("chat-menu-select");
+        QTRY_COMPARE(selected(), "Выбрано 1");
+        click("card-2");
+        QTRY_COMPARE(selected(), "Выбрано 2");
+        QCOMPARE(window->property("chatId"), opened);
+        snapshot("chat-selection", "sidebar");
+        context(2);
+        QVERIFY(item("chat-menu-read")->isVisible());
+        QVERIFY(item("chat-menu-unread")->isVisible());
+        QCOMPARE(item("chat-menu-title")->property("text").toString(), "Выбрано 2");
+        QCOMPARE(item("chat-menu-detail")->property("text").toString(), "North · Atlas");
+        QVERIFY(!item("chat-menu-select-hint")->isVisible());
+        QVERIFY(item("chat-menu-read-hint")->isVisible());
+        QCOMPARE(item("chat-menu-read-hint")->property("text").toString(), "1");
+        snapshot("chat-group-menu", "chatListMenu");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(selected(), "Выбрано 2");
+        context(2);
+        click("chat-menu-delete");
+        QTRY_VERIFY(item("chat-delete-cancel"));
+        snapshot("chat-delete-question");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        QCOMPARE(cardId(1), "north");
+        QCOMPARE(cardId(2), "motion");
+        QCOMPARE(selected(), "Выбрано 2");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!item("chat-selection-count")->isVisible());
+        modified(1, Qt::ControlModifier);
+        click("card-2");
+        QTRY_COMPARE(selected(), "Выбрано 2");
+
+        click("chat-selection-actions");
+        click("chat-menu-pin");
+        QTRY_VERIFY(item("card-2")->parentItem()->property("pinned").toBool());
+        QVERIFY(item("card-1")->parentItem()->property("pinned").toBool());
+        QCOMPARE(window->property("chatId"), opened);
+        modified(1, Qt::ControlModifier);
+        QTRY_COMPARE(selected(), "Выбрано 1");
+        modified(3, Qt::ShiftModifier);
+        QTRY_COMPARE(selected(), "Выбрано 3");
+        click("chat-selection-all");
+        QTRY_COMPARE(selected(), "Выбрано 8");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!item("chat-selection-count")->isVisible());
+
+        context(0);
+        click("chat-menu-unread");
+        QTRY_VERIFY(window->property("selected").toMap().value("unread").toBool());
+        QTest::qWait(400);
+        QVERIFY(window->property("selected").toMap().value("unread").toBool());
+        modified(1, Qt::ControlModifier);
+        click("card-2");
+        click("chat-selection-actions");
+        click("chat-menu-archive");
+        QTRY_COMPARE(cardId(1), "harbor");
+        QCOMPARE(window->property("chatId"), opened);
+        click("archive");
+        QTRY_COMPARE(cardId(0), "north");
+        QCOMPARE(cardId(1), "motion");
+        context(1);
+        QCOMPARE(item("chat-menu-archive")->property("text").toString(), "Восстановить");
+        click("chat-menu-archive");
+        QTRY_COMPARE(cardId(1), "colors");
+        click("active");
+        QTRY_COMPARE(cardId(1), "motion");
+        click("card-1");
+        QTRY_COMPARE(window->property("chatId").toString(), "motion");
+        QTRY_VERIFY(window->property("ready").toBool());
+        item("input")->setProperty("text", "Черновик");
+        modified(1, Qt::ControlModifier);
+        click("card-2");
+        click("chat-selection-actions");
+        click("chat-menu-delete");
+        click("chat-delete-confirm");
+        QTRY_VERIFY(window->property("chatId").toString().isEmpty());
+        QTRY_COMPARE(cardId(1), "search");
+        QVERIFY(!item("chat-selection-count")->isVisible());
+        window->resize(320, 640);
+        QTest::qWait(100);
+        auto *cards = qobject_cast<QAbstractItemModel *>(
+            item("sidebar")->property("pages").value<QObject *>());
+        QVERIFY(cards);
+        const auto title = cards->roleNames().key("title");
+        const auto name = QStringLiteral("Проверка загрузки списка после подключения к другому компьютеру"
+                                         " и восстановления связи");
+        QVERIFY(cards->setData(cards->index(3, 0), name, title));
+        context(3);
+        QTRY_COMPARE(item("chat-menu-title")->property("lineCount").toInt(), 2);
+        QVERIFY(item("chat-menu-title")->property("truncated").toBool());
+        QVERIFY(window->contentItem()->boundingRect().contains(itemBounds("chatListMenu")));
+        QVERIFY(itemBounds("chatListMenu").contains(itemBounds("chat-menu-delete")));
+        snapshot("chat-menu-phone");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+        const auto point = itemBounds("card-1").center().toPoint();
+        QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, point);
+        QTRY_VERIFY_WITH_TIMEOUT(!itemBounds("chat-menu-select").isEmpty(), 2500);
+        QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, point);
+        QVERIFY(window->property("chatId").toString().isEmpty());
+        click("chat-menu-select");
+        click("card-2");
+        QTRY_COMPARE(selected(), "Выбрано 2");
+        snapshot("chat-selection-phone", "sidebar");
+        click("chat-selection-actions");
+        click("chat-menu-delete");
+        click("chat-delete-cancel");
+        click("chat-selection-cancel");
+        QTRY_VERIFY(!item("chat-selection-count")->isVisible());
     }
 };
 

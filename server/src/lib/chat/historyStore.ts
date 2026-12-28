@@ -951,8 +951,15 @@ export class ChatHistoryStore {
     await this.prepareWeb();
     await this.refreshHeads();
 
-    this.webSnapshot ??= [...this.headCache.values()]
-      .flatMap((entry) => entry.web && entry.web.purpose !== ROUTE_CHAT_PURPOSE ? [entry.web] : []);
+    this.webSnapshot ??= [...this.headCache.values()].flatMap(({ head, web }) => {
+      if (!web || web.purpose === ROUTE_CHAT_PURPOSE) {
+        return [];
+      }
+
+      // Черновик веб-версии занимает previewSource. Для клиентов с местными черновиками
+      // берём реплику из второй шапки той же ревизии без повторного чтения истории.
+      return web.hasDraft ? [{ ...web, messagePreview: head?.preview ?? '' }] : [web];
+    });
 
     return this.webSnapshot;
   }

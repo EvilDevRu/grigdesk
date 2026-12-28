@@ -256,6 +256,7 @@ interface ChatBody extends ChatTurnInput, ChatMeta {
   candidate?: { taskId?: unknown; workdir?: unknown; };
   operationId?: string;
   expectedRevision?: number;
+  requireIdle?: boolean;
   expectedWorkspaceKey?: string;
   transfer?: string;
   sessions?: StoredChat[];
@@ -1021,6 +1022,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   const continueGate = createContinueGate();
   const stoppedQueuedTurns = new Set<string>();
   const clearingOrDeletingChats = new Set<string>();
+  const archivingChats = new Set<string>();
   // Журнал ходов, принятых по turnId: идемпотентность приёма, статус после F5 и итог
   // ходам, которые прошлый процесс не довёл до конца.
   const turnLedger = new ChatTurnLedger({ dir: path.join(config.chatsDir, 'turns') });
@@ -1688,12 +1690,19 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     return result?.compact?.seed || '';
   }
 
+  /**
+   * Учитываем и принятый, но ещё не запущенный ход. Окно другой машины
+   * может отправить изменение до следующего снимка работающих чатов.
+   */
+  function chatBusy(id: string) {
+    return clearingOrDeletingChats.has(id) || archivingChats.has(id) || !!acceptedTurns.get(id)
+      || activeRuns.has(id) || turnLocks.isBusy({ chatKey: id }) || backgroundRuns.has(id);
+  }
+
   const workdirTransitions = new ChatWorkdirTransitions({
     history,
     withReferences: opts.projectsService?.withReferences,
-    busy: (id) => draining || clearingOrDeletingChats.has(id)
-      || !!acceptedTurns.get(id) || activeRuns.has(id) || turnLocks.isBusy({ chatKey: id })
-      || backgroundRuns.has(id),
+    busy: (id) => draining || chatBusy(id),
     lock: (id, job) => turnLocks.run({ chatKey: id }, job),
     resolve: workspaceOf,
     capability: async (record) => {
@@ -2224,7 +2233,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       return reply.code(400).send({ error: 'bad_chat_key' });
     }
     if (workdirTransitions.isBusy(chatKey) || acceptedTurns.get(chatKey)
-      || clearingOrDeletingChats.has(chatKey) || turnLocks.isBusy({ chatKey })
+      || clearingOrDeletingChats.has(chatKey) || archivingChats.has(chatKey) || turnLocks.isBusy({ chatKey })
       || backgroundRuns.has(chatKey)) {
       return reply.code(409).send({ error: 'chat_busy', message: 'Сначала дождитесь окончания хода.' });
     }
@@ -3511,7 +3520,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     if (known) {
       return known;
     }
-    if (clearingOrDeletingChats.has(chatKey) || workdirTransitions.isBusy(chatKey)) {
+    if (clearingOrDeletingChats.has(chatKey) || archivingChats.has(chatKey)
+      || workdirTransitions.isBusy(chatKey)) {
       return {
         status: 409,
         body: {
@@ -3694,9 +3704,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     if (opts.turnId !== undefined && opts.turnId !== null && opts.turnId !== '') {
       return acceptTurn(reply, opts);
     }
-    // DELETE ставит marker до первого filesystem await; новый ход не имеет права
-    // вклиниться между busy-check и удалением durable identity.
-    if (chatKey && (clearingOrDeletingChats.has(chatKey) || workdirTransitions.isBusy(chatKey))) {
+    // Удаление и архивация держат признак записи до её завершения.
+    // Синхронный ход проверяет его до регистрации, как и приём по turnId.
+    if (chatKey && (clearingOrDeletingChats.has(chatKey) || archivingChats.has(chatKey)
+      || workdirTransitions.isBusy(chatKey))) {
       return reply.code(409).send({
         error: 'chat_busy',
         message: 'Чат сейчас меняется; повторите действие после синхронизации истории.',
@@ -3773,7 +3784,8 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const scope = { chatKey, provider: owner.provider, sessionId: owner.sessionId };
 
     if (draining || turnLocks.isBusy(scope) || acceptedTurns.get(chatKey) || backgroundRuns.has(chatKey)
-      || workdirTransitions.isBusy(chatKey) || clearingOrDeletingChats.has(chatKey)) {
+      || workdirTransitions.isBusy(chatKey) || clearingOrDeletingChats.has(chatKey)
+      || archivingChats.has(chatKey)) {
       return;
     }
 
@@ -6582,6 +6594,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       return reply.code(409).send({ error: 'chat_busy' });
     }
 
+    const requireIdle = request.body.requireIdle === true && 'archived' in patch;
+    let reservedArchive = false;
+
     try {
       // Окно может создать пустую карточку до первого сообщения. Писатель проверяет
       // tombstone и текущий выбор папки под той же блокировкой, что и первый POST.
@@ -6600,6 +6615,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         // прочтения не требует предварительного чтения всей истории.
         if (!exists && !initializing) {
           throw new ChatHistoryError('no_chat', 'Чат не найден.', { statusCode: 404 });
+        }
+
+        // Qt архивирует и восстанавливает только свободные чаты. Проверяем
+        // внутри очереди писателя, когда предыдущая запись уже закончилась.
+        // Веб может прислать архив вместе с независимой правкой черновика.
+        if (requireIdle && (workdirTransitions.isBusy(id) || chatBusy(id))) {
+          throw new ChatHistoryError('chat_busy', 'Сначала дождитесь окончания хода.', { statusCode: 409 });
         }
 
         // Настройки Qt относятся к просмотренной ревизии. Для создания ожидается
@@ -6673,6 +6695,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           return null;
         }
 
+        // Резервируем чат под блокировкой писателя до первого await записи.
+        // Иначе приём хода мог бы вклиниться между проверкой и rename.
+        if (requireIdle) {
+          archivingChats.add(id);
+          reservedArchive = true;
+        }
+
         return {
           archived: !!current.archived,
           ...next,
@@ -6706,6 +6735,10 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
 
       throw error;
+    } finally {
+      if (reservedArchive) {
+        archivingChats.delete(id);
+      }
     }
   });
 
@@ -6836,9 +6869,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const id = String(request.params.id);
     // Проверка и marker выполняются без await: ход либо уже принят и блокирует DELETE,
     // либо увидит clearingOrDeletingChats и не сможет стартовать по удаляемой durable identity.
-    if (workdirTransitions.isBusy(id) || (acceptedTurns.get(id) || 0) > 0
-      || clearingOrDeletingChats.has(id)
-      || activeRuns.has(id) || turnLocks.isBusy({ chatKey: id }) || backgroundRuns.has(id)) {
+    if (workdirTransitions.isBusy(id) || chatBusy(id)) {
       return reply.code(409).send({
         error: 'chat_busy',
         message: 'Нельзя удалить чат, пока идёт его сохранение, ожидание или ход.',
@@ -6890,9 +6921,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
   fastify.post<ChatRoute>('/api/chat/store/chat/:id/clear', async (request, reply) => {
     const id = String(request.params.id);
 
-    if (workdirTransitions.isBusy(id) || (acceptedTurns.get(id) || 0) > 0
-      || clearingOrDeletingChats.has(id) || activeRuns.has(id) || turnLocks.isBusy({ chatKey: id })
-      || backgroundRuns.has(id)) {
+    if (workdirTransitions.isBusy(id) || chatBusy(id)) {
       return reply.code(409).send({
         error: 'chat_busy',
         message: 'Нельзя очистить чат, пока идёт его ход или переход папки.',

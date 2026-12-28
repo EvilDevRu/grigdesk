@@ -6,6 +6,35 @@ import (
 	"grigdesk.local/tools/client/core/internal/chat"
 )
 
+// Вставка чата не меняет начало следующей порции. Демо оставляет курсор
+// действительным, как сервер с сохранённой последовательностью ключей.
+func TestDemoListAfterCreation(t *testing.T) {
+	var store demoStore
+	query := Query{Kind: "list"}
+	query.Cursor = store.page(query).Cursor
+	before := store.page(query).Rows.([]chat.Head)
+	if query.Cursor == "" || len(before) == 0 {
+		t.Fatal("Нет продолжения списка")
+	}
+
+	created := store.edit(Query{
+		Kind:   "new",
+		ChatID: "fresh",
+		Options: chat.Options{
+			ModelRef: chat.ModelRef{Provider: "Codex", Model: "GPT-5.3"},
+			Mode:     "read",
+		},
+	})
+	if created.Error != "" {
+		t.Fatal(created.Error)
+	}
+
+	after := store.page(query).Rows.([]chat.Head)
+	if len(after) != len(before) || after[0].ID != before[0].ID {
+		t.Fatal("Вставка сдвинула начало следующей страницы")
+	}
+}
+
 // Тест использует свой набор бесед. Отклонённая команда не должна создавать чат,
 // менять его версию или переносить параметры исполнителя при смене папки.
 func TestDemoCommands(t *testing.T) {

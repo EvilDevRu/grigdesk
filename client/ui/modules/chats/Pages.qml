@@ -12,10 +12,14 @@ ListModel {
     property bool turnReady: false
     property bool inTurnReady: false
     property var summary: ({})
+    // Вставки поверх снимка не должны увеличивать число страниц при следующей сверке.
+    property int localCards: 0
     property string cursor: ""
     property string failure: ""
     property bool loading: false
     property bool extending: false
+    property bool initialList: false
+    property bool retried: false
 
     property bool keepPosition: false
     property int firstOffset: 0
@@ -79,6 +83,8 @@ ListModel {
      */
     function reset(params) {
         beforeChange("reset")
+        listRetry.stop()
+        retried = false
         reader.reset()
         staging = null
         refreshPending = false
@@ -88,6 +94,7 @@ ListModel {
         window = null
         firstOffset = 0
         chat = null
+        localCards = 0
         clear()
         query = params
         cursor = ""
@@ -175,7 +182,7 @@ ListModel {
             rows: [],
             first: null,
             nextEnd: -1,
-            loaded: count,
+            loaded: count - localCards,
             earliest: keepPosition ? firstOffset : -1
         }
         request("")
@@ -192,10 +199,47 @@ ListModel {
             preview: head.previewSource,
             interrupted: !!head.interrupted,
             updated: head.updatedAt,
+            revision: head.revision || 0,
             pinned: head.pinned,
-            unread: head.unread,
-            hasDraft: head.hasDraft
+            unread: head.unread
         }
+    }
+
+    /**
+     * Новый чат без закрепления и запросов идёт после обеих приоритетных групп.
+     * При равном времени порядок ключей тот же, что в compareChatListRows.
+     */
+    function addCreated(head, waitingIds) {
+        if (loading || refreshing || failure || head.archived || head.revision !== 1) {
+            // Снимок в пути может предшествовать записи. После него нужна свежая сверка.
+            refresh()
+
+            return
+        }
+
+        let position = count
+
+        for (let i = 0; i < count; ++i) {
+            const row = get(i)
+
+            if (row.id === head.id) {
+                return
+            }
+
+            if (position === count && !row.pinned && !waitingIds.has(row.id)
+                    && (row.updated < head.updatedAt
+                        || row.updated === head.updatedAt && row.id.localeCompare(head.id) > 0)) {
+                position = i
+            }
+        }
+
+        // Курсор продолжает прежний снимок. Последняя показанная строка
+        // в следующую порцию не войдёт, поэтому её нельзя вытеснять.
+        const active = summary.active ?? count
+
+        insert(position, card(head))
+        ++localCards
+        summary = Object.assign({}, summary, {active: active + 1})
     }
 
     /**
@@ -203,6 +247,7 @@ ListModel {
      * с учётом поиска, фильтра, архивов и закреплённых разговоров.
      */
     function replaceList(rows) {
+        localCards = 0
         for (let i = 0; i < rows.length; ++i) {
             const row = card(rows[i])
             let index = i
@@ -325,6 +370,7 @@ ListModel {
             chat = page.chat || null
             window = page.window || null
             projection.first = null
+            localCards = 0
             clear()
         }
         if (query.kind === "history") {
@@ -341,6 +387,16 @@ ListModel {
         loaded(extending, true)
     }
 
+    // Пока нет первого снимка, один сетевой сбой оставляет статус загрузки.
+    // Повтор уже увидит изменения, накопившиеся до отправки запроса.
+    property Timer listRetry: Timer {
+        interval: 700
+        onTriggered: {
+            pages.refreshPending = false
+            pages.request("")
+        }
+    }
+
     property Connections listener: Connections {
         target: pages.reader
 
@@ -349,6 +405,13 @@ ListModel {
          * В модель попадают только данные текущего запроса.
          */
         function onReceived(page) {
+            if (pages.initialList && pages.loading && !pages.retried && page.error === "offline") {
+                pages.retried = true
+                pages.listRetry.start()
+
+                return
+            }
+
             pages.loading = false
             if (!pages.query.kind || (page.chat && page.chat.id !== pages.query.chatId)) {
                 pages.staging = null
