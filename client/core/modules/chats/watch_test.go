@@ -28,6 +28,7 @@ func TestChatChanges(t *testing.T) {
 		{"chat-command-catalog", `{"chatKey":"../a"}`, change{}},
 		{"chat-question", `{"questions":[{"question":"private"}]}`, change{Requests: true}},
 		{"chat-permission", `{"input":{"command":"private"}}`, change{Requests: true}},
+		{"ssh-permission", `{"pid":"p2"}`, change{Requests: true}},
 		{"chat-permission-done", `{"pid":"p1"}`, change{Requests: true}},
 		{"chat-turn-start", `{"chatKey":"a"}`, change{ID: "a", Activity: true, Started: true}},
 		{"chat-queued", `{"chatKey":"a"}`, change{ID: "a", Activity: true, Started: true}},

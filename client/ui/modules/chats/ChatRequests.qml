@@ -128,7 +128,9 @@ QtObject {
      * ограничен исходными действиями, постоянный допуск не запрашиваем.
      */
     function decide(item, allow) {
-        if (item.kind === "permission") {
+        if (item.kind === "ssh") {
+            send(item, {origin: "ssh", allow})
+        } else if (item.kind === "permission") {
             send(item, {allow})
         } else if (item.kind === "confirmation" && item.actions) {
             const action = allow ? "accept" : item.actions.includes("decline") ? "decline" : "cancel"

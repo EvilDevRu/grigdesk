@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"grigdesk.local/tools/client/core/internal/chat"
@@ -55,11 +57,12 @@ type requestHeader struct {
 
 type waitingRequest struct {
 	requestHeader
-	Details   string          `json:"details"`
-	Directory string          `json:"directory,omitempty"`
-	Reason    string          `json:"reason,omitempty"`
-	Choices   []requestChoice `json:"choices,omitempty"`
-	Kind      string          `json:"kind"`
+	Destination string          `json:"destination,omitempty"`
+	Details     string          `json:"details"`
+	Directory   string          `json:"directory,omitempty"`
+	Reason      string          `json:"reason,omitempty"`
+	Choices     []requestChoice `json:"choices,omitempty"`
+	Kind        string          `json:"kind"`
 }
 
 type requestAnswer struct {
@@ -74,6 +77,7 @@ type requestAnswer struct {
 // RequestReply допускает только разовое решение или ответы анкеты.
 // Версия относится к показанному содержимому, даже если pid уже использован повторно.
 type RequestReply struct {
+	Origin          string          `json:"origin,omitempty"`
 	ExpectedVersion string          `json:"expectedVersion"`
 	Allow           *bool           `json:"allow,omitempty"`
 	Choice          string          `json:"choice,omitempty"`
@@ -114,6 +118,49 @@ func (row *waitingRequest) describeAction(input json.RawMessage) {
 	}
 }
 
+// У SSH нет version. Сервер выделяет одноразовый pid на неизменяемую пару
+// сессии и команды. В карточку не переносим действия и поля обычных анкет.
+func sshRequest(data json.RawMessage, header requestHeader) (waitingRequest, bool) {
+	var target struct {
+		Tab struct {
+			ProjectID string
+			Label     string
+		}
+		Server struct {
+			Host string
+			Port int
+		}
+		User    string
+		Command string
+	}
+
+	if json.Unmarshal(data, &target) != nil || strings.TrimSpace(target.Command) == "" ||
+		target.User == "" || target.Server.Host == "" || target.Server.Port < 1 ||
+		target.Server.Port > 65535 || target.Tab.Label == "" {
+		return waitingRequest{}, false
+	}
+
+	tab := target.Tab.Label
+	if target.Tab.ProjectID != "" {
+		tab = target.Tab.ProjectID + " / " + tab
+	}
+	address := net.JoinHostPort(target.Server.Host, strconv.Itoa(target.Server.Port))
+
+	return waitingRequest{
+		requestHeader: requestHeader{
+			PID:       header.PID,
+			Version:   header.PID,
+			ChatKey:   header.ChatKey,
+			ChatTitle: header.ChatTitle,
+			TaskID:    header.TaskID,
+			Tool:      "SSH",
+		},
+		Kind:        "ssh",
+		Destination: tab + "\n" + target.User + "@" + address,
+		Details:     target.Command,
+	}, true
+}
+
 // У вопроса без полей могут быть собственные команды подтверждения. Обычный
 // allow в этом случае не подходит, сервер ждёт action из исходного списка.
 func decodeRequest(data json.RawMessage) (waitingRequest, bool) {
@@ -124,8 +171,13 @@ func decodeRequest(data json.RawMessage) (waitingRequest, bool) {
 		Prompt string
 	}
 
-	if json.Unmarshal(data, &raw) != nil || raw.Origin != "" || !chat.ValidID(raw.PID) ||
-		!requestVersion.MatchString(raw.Version) {
+	if json.Unmarshal(data, &raw) != nil || !chat.ValidID(raw.PID) {
+		return waitingRequest{}, false
+	}
+	if raw.Origin == "ssh" {
+		return sshRequest(data, raw.requestHeader)
+	}
+	if raw.Origin != "" || !requestVersion.MatchString(raw.Version) {
 		return waitingRequest{}, false
 	}
 
@@ -157,8 +209,8 @@ func decodeRequest(data json.RawMessage) (waitingRequest, bool) {
 	return row, true
 }
 
-// Для чатов не запрашиваем карточки SSH и БД. Их подтверждение привязано
-// к сессии другого инструмента и не проходит через маршрут ответа чата.
+// Читаем обычные запросы и SSH одним снимком для чата и колокольчика.
+// Очередь БД остаётся в своей панели.
 func waitingRequests(ctx context.Context, port int) Page {
 	rows := []waitingRequest{}
 
@@ -166,7 +218,7 @@ func waitingRequests(ctx context.Context, port int) Page {
 		return Page{Rows: rows}
 	}
 
-	data, failure := transport.Get(ctx, port, "/api/chat/waiting")
+	data, failure := transport.Get(ctx, port, "/api/chat/waiting?include=ssh")
 
 	if failure != "" {
 		return Page{Error: failure}
@@ -190,7 +242,18 @@ func waitingRequests(ctx context.Context, port int) Page {
 // POST выполняется один раз. После неоднозначного ответа состояние запроса
 // проверит очередное чтение, повторное решение возможно только по нажатию.
 func replyToRequest(ctx context.Context, port int, pid string, reply *RequestReply) Page {
-	if port == 0 || !chat.ValidID(pid) || reply == nil || !requestVersion.MatchString(reply.ExpectedVersion) {
+	if port == 0 || !chat.ValidID(pid) || reply == nil {
+		return Page{Error: "invalid"}
+	}
+	if reply.Origin == "ssh" {
+		if reply.ExpectedVersion != pid || reply.Allow == nil || reply.Action != "" ||
+			reply.Choice != "" || reply.Answers != nil {
+			return Page{Error: "invalid"}
+		}
+
+		return postDecision(ctx, port, "/api/ssh/approvals/"+pid, object{"allow": *reply.Allow})
+	}
+	if reply.Origin != "" || !requestVersion.MatchString(reply.ExpectedVersion) {
 		return Page{Error: "invalid"}
 	}
 	if reply.Allow != nil {
@@ -201,8 +264,14 @@ func replyToRequest(ctx context.Context, port int, pid string, reply *RequestRep
 		return Page{Error: "invalid"}
 	}
 
+	return postDecision(ctx, port, "/api/chat/permission/"+pid, reply)
+}
+
+// Обе очереди подтверждают принятое решение явным ok. Ошибка чтения
+// квитанции не должна превращаться в повторную отправку команды.
+func postDecision(ctx context.Context, port int, path string, body any) Page {
 	var result struct{ OK bool }
-	failure := write(ctx, port, "POST", "/api/chat/permission/"+pid, reply, &result)
+	failure := write(ctx, port, "POST", path, body, &result)
 
 	if failure != "" {
 		return Page{Error: failure}

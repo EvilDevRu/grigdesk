@@ -81,12 +81,24 @@ ColumnLayout {
                 elide: Text.ElideNone
             }
             Caption {
+                objectName: view.prefix + "requestDestination"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: !!text
+                text: view.entry.destination || ""
+                color: Skin.colors.pending
+                font.weight: Skin.text.strong
+                wrapMode: Text.WrapAnywhere
+                elide: Text.ElideNone
+            }
+            Caption {
                 objectName: view.prefix + "requestBody"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 visible: !!text
                 text: view.entry.details || ""
-                font.family: view.entry.directory ? Skin.text.mono : Skin.text.family
+                font.family: view.entry.directory || view.entry.kind === "ssh"
+                    ? Skin.text.mono : Skin.text.family
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
             }
@@ -110,6 +122,7 @@ ColumnLayout {
                 elide: Text.ElideNone
             }
             ChatRequestButtons {
+                fullDetails: true
                 requests: view.requests
                 labels: view.labels
                 Layout.alignment: Qt.AlignRight

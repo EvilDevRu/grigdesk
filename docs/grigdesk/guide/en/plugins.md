@@ -59,8 +59,8 @@ is reachable, then try signing in again. Other GrigDesk sections remain availabl
 
 If the terminal channel drops while the session is live, choose Restore terminal.
 If the session has ended, choose Reconnect or select another tab. Session files uses
-the open directory for uploads and downloads. To read an agent request in SSH, select
-the pending decision count in the header.
+the open directory for uploads and downloads. In the web interface, select the pending
+decision count in the SSH header to read an agent request.
 
 Catalog searches resemble chat search. Before confirming SSH, check server address and connection tab:
 the card shows the project with its icon and same tab name as SSH. Repeated connections are numbered.
@@ -132,10 +132,14 @@ to go back to the full list. Select + in the server row to start another session
 Use the + button in the header to add a server.
 
 Turn on **Agent commands** below the terminal to let agents in all chats request
-commands in the selected session. Approve each command separately in the main
-GrigDesk app. A shield in the terminal header and the session list marks sessions
+commands in the selected session. A shield in the terminal header and the session list marks sessions
 with access enabled. Turn the switch off to revoke access. Closing the panel keeps
 access active. Each new session starts with access off.
+
+In Qt, the SSH request appears above the message box in the chat that requested the command.
+From another chat, select the notification bell and open the request details.
+Check the connection tab, user, address and full command, then choose **Allow** or **Deny**.
+The decision applies once to the entire command.
 
 You can insert a line from a reply and add terminal output to a draft. If the selection
 toolbar is visible, close it with the × button to bring the switch back.

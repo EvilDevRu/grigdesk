@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"grigdesk.local/tools/client/core/internal/testserver"
 )
@@ -26,10 +27,14 @@ func TestWaitingRequests(t *testing.T) {
 		 "choices":[{"id":"one","label":"A","kind":"allow_once"}]}},
 		{"pid":"p5","version":"VERSION","tool":"SQL","origin":"db"},
 		{"pid":"p6","tool":"No version"},
-		{"pid":"../p7","tool":"bad","version":"VERSION"}
+		{"pid":"../p7","tool":"bad","version":"VERSION"},
+		{"pid":"p8","origin":"ssh","chatKey":"a","chatTitle":"A","command":"pwd && id",
+		 "user":"root","server":{"host":"::1","port":2222},"tab":{"projectId":"dev","label":"web · 2"},
+		 "actions":["accept"],"questions":[],"secret":"private"},
+		{"pid":"p9","origin":"ssh","command":"pwd","user":"root","tab":{"label":"web"}}
 	]}`, "VERSION", version)
 	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.String() != "/api/chat/waiting" {
+		if r.Method != "GET" || r.URL.String() != "/api/chat/waiting?include=ssh" {
 			t.Error(r.URL)
 		}
 		io.WriteString(w, data)
@@ -38,7 +43,7 @@ func TestWaitingRequests(t *testing.T) {
 	page := Handle(t.Context(), port, Query{Kind: "waiting"})
 	rows, ok := page.Rows.([]waitingRequest)
 
-	if !ok || page.Error != "" || len(rows) != 4 {
+	if !ok || page.Error != "" || len(rows) != 5 {
 		t.Fatalf("Снимок очереди: %+v", page)
 	}
 	if rows[0].Kind != "permission" || rows[0].Details != "go test" ||
@@ -50,10 +55,95 @@ func TestWaitingRequests(t *testing.T) {
 		t.Fatal(rows)
 	}
 
+	ssh := rows[4]
+	if ssh.Kind != "ssh" || ssh.PID != "p8" || ssh.Version != ssh.PID || ssh.ChatKey != "a" ||
+		ssh.Destination != "dev / web · 2\nroot@[::1]:2222" || ssh.Details != "pwd && id" ||
+		ssh.Actions != nil || ssh.Questions != nil {
+		t.Fatal(ssh)
+	}
+
 	encoded, err := json.Marshal(rows)
 
 	if err != nil || strings.Contains(string(encoded), "private") {
 		t.Fatal(string(encoded))
+	}
+}
+
+// Проверяем фильтр общего потока после начальной сверки. Новый запрос
+// приходит по ssh-permission без обычного события разрешения чата.
+func TestSSHRequestFeed(t *testing.T) {
+	ready := make(chan struct{})
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/events" {
+			t.Error(r.URL)
+			return
+		}
+
+		sseHeaders(w)
+		select {
+		case <-ready:
+			writeSSE(w, "ssh-permission", `{"pid":"p8"}`)
+		case <-r.Context().Done():
+			return
+		}
+		<-r.Context().Done()
+	})
+	feed := Subscribe(port)
+	defer feed.Stop()
+	timer := time.AfterFunc(5*time.Second, feed.Stop)
+	defer timer.Stop()
+
+	if packet := string(feed.Next()); packet != `{"sync":true}` {
+		t.Fatal(packet)
+	}
+	close(ready)
+	if packet := string(feed.Next()); packet != `{"requests":true}` {
+		t.Fatal(packet)
+	}
+}
+
+// Даже отрицательный ответ должен пройти через очередь SSH. Не отправляем
+// решение для другой карточки или запрос с полями обычного разрешения.
+func TestSSHRequestReply(t *testing.T) {
+	posted := make(chan object, 5)
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.String() != "/api/ssh/approvals/p8" {
+			t.Error(r.URL)
+		}
+
+		var body object
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("Ошибка чтения решения")
+		}
+		posted <- body
+		io.WriteString(w, `{"ok":true}`)
+	})
+
+	send := func(reply RequestReply) string {
+		return Handle(t.Context(), port, Query{Kind: "reply", RequestID: "p8", Reply: &reply}).Error
+	}
+
+	allow := true
+	for _, invalid := range []RequestReply{
+		{Origin: "ssh", ExpectedVersion: "p9", Allow: &allow},
+		{Origin: "ssh", ExpectedVersion: "p8"},
+		{Origin: "ssh", ExpectedVersion: "p8", Allow: &allow, Choice: "remember"},
+		{Origin: "db", ExpectedVersion: strings.Repeat("b", 64), Allow: &allow},
+	} {
+		if send(invalid) != "invalid" {
+			t.Fatal(invalid)
+		}
+	}
+
+	for _, decision := range []bool{false, true} {
+		if err := send(RequestReply{Origin: "ssh", ExpectedVersion: "p8", Allow: &decision}); err != "" {
+			t.Fatal(err)
+		}
+
+		body := <-posted
+		if len(body) != 1 || body["allow"] != decision {
+			t.Fatal(body)
+		}
 	}
 }
 

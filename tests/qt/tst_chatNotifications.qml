@@ -269,6 +269,54 @@ Item {
         }
 
         /**
+         * Короткая карточка SSH ведёт к проверке адреса и команды. В чате
+         * доступно то же решение, повторное нажатие не создаёт второй запрос.
+         */
+        function test_sshApproval() {
+            const destination = "dev / web · 2\nroot@localhost:22"
+            const details = "pwd && echo '<b>test</b>'"
+
+            publish({
+                kind: "ssh",
+                tool: "SSH",
+                version: "a",
+                destination,
+                details
+            })
+
+            const toast = findChild(alerts, "toast-a")
+
+            verify(!findChild(toast, "toast-allow-a").visible)
+            mouseClick(findChild(toast, "toast-inspect-a"))
+            tryCompare(alerts.panel, "visible", true)
+            waitForRendering(alerts.panel.contentItem)
+            compare(control("requestDestination").text, destination)
+            compare(control("requestBody").text, details)
+            verify(control("detail-deny-a").enabled)
+            verify(control("detail-allow-a").enabled)
+
+            mouseClick(control("requestChat"))
+            tryCompare(alerts.panel, "visible", false)
+            waitForRendering(inlinePanel)
+            compare(channel.sent.length, 0)
+            compare(inChat("inline-requestDestination").text, destination)
+            compare(inChat("inline-requestBody").textFormat, Text.PlainText)
+            compare(inChat("inline-requestBody").text, details)
+            mouseClick(inChat("inline-allow-a"))
+            verify(!inChat("inline-deny-a").enabled)
+            compare(channel.sent.length, 1)
+            compare(channel.sent[0].requestId, "a")
+            compare(channel.sent[0].reply, {
+                origin: "ssh",
+                allow: true,
+                expectedVersion: "a"
+            })
+            channel.rows = []
+            channel.received({})
+            tryCompare(inlinePanel, "visible", false)
+        }
+
+        /**
          * Даже в самом узком окне кнопки входят в границы тоста.
          * Раскрытие многострочной команды показывает её целиком без решения.
          */

@@ -628,7 +628,7 @@
   "sshEndHint": "All windows will disconnect from this session. Running processes may stop.",
   "sshAgentCommands": "Agent commands",
   "sshAgentScope": "For all chats",
-  "sshAgentHint": "For all chats. Approve each command in the main GrigDesk app.",
+  "sshAgentHint": "For all chats. Review each command in the chat or via the notification bell.",
   "sshAccessSaving": "Saving…",
   "sshAgentOn": "Agent access on",
   "sshShared": "Agents in all chats can see this session",

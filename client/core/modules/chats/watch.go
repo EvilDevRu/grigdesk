@@ -30,7 +30,7 @@ type change struct {
 // соединение с прогрессом своего хода и не зависит от того, кто начал разговор.
 func Subscribe(port int) *Feed {
 	ctx, cancel := context.WithCancel(context.Background())
-	stream, ready := events.Shared.SubscribeReady(ctx, port, "chat-")
+	stream, ready := events.Shared.SubscribeReady(ctx, port, "chat-", "ssh-permission")
 	return &Feed{ctx: ctx, cancel: cancel, stream: stream, ready: ready}
 }
 
@@ -38,7 +38,7 @@ func Subscribe(port int) *Feed {
 // текст, поля исполнителя и чужие шаги в обход публичной проекции истории.
 func changed(event events.Event) change {
 	switch event.Name {
-	case "chat-permission", "chat-question", "chat-permission-done":
+	case "chat-permission", "chat-question", "chat-permission-done", "ssh-permission":
 		// Завершение содержит только pid. Полный состав очереди и версию
 		// каждого запроса читаем с сервера, в том числе для соседних чатов.
 		return change{Requests: true}

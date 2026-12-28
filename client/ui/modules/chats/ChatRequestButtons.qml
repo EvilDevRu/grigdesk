@@ -10,16 +10,19 @@ RowLayout {
     required property var labels
     required property var entry
     property string prefix: ""
-    readonly property bool simple: entry.kind === "permission" || entry.kind === "confirmation"
+    // В тосте и списке команда может обрезаться. Для SSH решение доступно
+    // только рядом с полным текстом и адресом подключения.
+    property bool fullDetails: false
+    readonly property bool permission: entry.kind === "permission" || (entry.kind === "ssh" && fullDetails)
     readonly property var commands: entry.actions || []
 
-    visible: simple
+    visible: permission || entry.kind === "confirmation"
     enabled: decision.requests.canAnswer
     spacing: Skin.space.sm
 
     DeskButton {
         objectName: decision.prefix + "deny-" + decision.entry.pid
-        visible: decision.entry.kind === "permission"
+        visible: decision.permission
             || decision.commands.includes("decline") || decision.commands.includes("cancel")
         text: decision.labels.requestDeny
         ink: Skin.colors.warn
@@ -27,7 +30,7 @@ RowLayout {
     }
     DeskButton {
         objectName: decision.prefix + "allow-" + decision.entry.pid
-        visible: decision.entry.kind === "permission" || decision.commands.includes("accept")
+        visible: decision.permission || decision.commands.includes("accept")
         text: decision.labels.requestAllow
         primary: true
         onClicked: decision.requests.decide(decision.entry, true)

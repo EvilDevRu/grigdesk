@@ -324,7 +324,8 @@ return to the list and start a new one. To sign out, choose End session and conf
 
 Use **Agent commands** below the terminal to grant or revoke
 [access to the selected session](plugins.md) for agents in all chats.
-Access is off by default. Approve each command in the main GrigDesk app.
+Access is off by default. Review each command above the message box in the agent's
+chat or open the request details from the notification bell.
 
 Choose Insert into SSH below a shell snippet in an agent reply. Review the session and line
 before inserting. Press Enter in the terminal to submit the command. Ctrl+Shift+V shows the
