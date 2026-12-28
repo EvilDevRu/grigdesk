@@ -15,6 +15,7 @@ import (
 )
 
 type Query struct {
+	RouteProfile string
 	SlashCommand string
 	UserCommand  string
 
@@ -218,8 +219,10 @@ func decodeHistory(data []byte, q Query) Page {
 		CommandCatalog *directory.CommandCatalog
 		Chat           struct {
 			chat.Head
-			SessionID string
-			Messages  []chat.Message
+			Purpose         string
+			LogicalIdentity string
+			SessionID       string
+			Messages        []chat.Message
 		}
 		Window *struct {
 			Offset       int
@@ -234,6 +237,13 @@ func decodeHistory(data []byte, q Query) Page {
 
 	if json.Unmarshal(data, &result) != nil {
 		return Page{Error: "invalid"}
+	}
+
+	if q.RouteProfile != "" && (!routeProfile.MatchString(q.RouteProfile) ||
+		result.Chat.Purpose != routePurpose ||
+		result.Chat.LogicalIdentity != routePurpose+":"+q.RouteProfile ||
+		result.Chat.TaskID != nil || result.Chat.Archived) {
+		return Page{Error: "routeChatChanged"}
 	}
 
 	w := result.Window
@@ -298,6 +308,8 @@ func Timeout(q Query) time.Duration {
 // не переключает пользователя на вымышленные чаты.
 func Handle(ctx context.Context, port int, q Query) Page {
 	switch q.Kind {
+	case "routeOpen":
+		return openRouteChat(ctx, port, q)
 	case "waiting":
 		return waitingRequests(ctx, port)
 	case "reply":

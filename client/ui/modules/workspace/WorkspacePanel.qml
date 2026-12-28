@@ -4,18 +4,9 @@ import "../../components"
 
 PanelList {
     id: workspace
-    readonly property var catalog: host.context.catalog
-    readonly property bool remote: ["shelf", "routes"].includes(page)
+    readonly property bool remote: page === "shelf"
     readonly property bool fromChat: page === "terminal"
     readonly property bool card: !remote && !fromChat
-
-    readonly property string routeProject: {
-        if (page !== "routes") {
-            return ""
-        }
-        const wanted = profile || host.context.project
-        return catalog.project(wanted)?.id || catalog.projects[0]?.id || ""
-    }
 
     property var unavailable: []
 
@@ -34,15 +25,7 @@ PanelList {
         }
     }
 
-    query: {
-        if (page === "shelf") {
-            return {module: "board", kind: "shelfList"}
-        }
-        if (!remote || (page === "routes" && !routeProject)) {
-            return null
-        }
-        return {module: "panel", kind: "list", filter: page, project: routeProject}
-    }
+    query: remote ? {module: "board", kind: "shelfList"} : null
     busy: fetching
     problem: failure
     hint: page === "shelf" && unavailable.length ? labels.boardUnavailable + " · " + unavailable.join(", ")
@@ -51,15 +34,11 @@ PanelList {
     emptyLabel: page === "terminal" ? labels.noCommands : labels.noRows
     searchable: !card
     reloadable: !fromChat
-    choice: routeProject
-    choices: catalog.projects.map(p => ({id:p.id, label:p.title || p.id}))
     rows: collect()
 
     onReload: {
         if (card) {
             nav.refresh(false)
-        } else if (page === "routes" && !routeProject) {
-            catalog.refreshWorkspace()
         }
     }
 

@@ -1,23 +1,28 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls.Basic
+import ".."
 import "../../theme"
 
 Flickable {
     id: diagram
 
-    required property var panel
-    required property var pane
-    readonly property var feed: panel.feed
-    readonly property var card: feed.card
-    readonly property var nodes: arrange()
+    required property var card
+    required property var style
+    required property string focusID
+    required property string prefix
+    readonly property var labels: style.labels
+    readonly property var nodes: card?.nodes || []
+    property bool plan: false
+    property bool tight: false
+    property bool returns: true
+    property var preview: null
     readonly property var drawing: layout.drawing
     readonly property int diameter: compact ? Skin.sizes.pipelineDot : Skin.sizes.pipelineNode
     readonly property real insetY: Math.max(0, Math.round((height - drawing.height) / 2))
-    readonly property string focusID: feed.node?.id || ""
     property bool compact: false
     property bool expanded: false
-    signal picked()
+    signal picked(string nodeId)
 
     contentWidth: drawing.width
     contentHeight: Math.max(height, drawing.height)
@@ -29,37 +34,20 @@ Flickable {
 
     RouteLayout {
         id: layout
-        viewport: diagram.expanded ? diagram.width : diagram.pane.width
+        viewport: diagram.width
+        tight: diagram.tight
         compact: diagram.compact
         expanded: diagram.expanded
         stages: diagram.nodes
         edges: diagram.connections()
     }
 
-    // В проекции служебный ромб добавлен в конец словаря, а место
-    // подготовки стенда определяет переход к первому пишущему узлу.
-    function arrange() {
-        const list = Array.from(card?.nodes || [])
-        const link = card?.edges.find(item => item.from === "sandbox")
-        const at = list.findIndex(item => item.id === "sandbox")
-        if (link && at >= 0 && list.some(item => item.id === link.to)) {
-            const item = list.splice(at, 1)[0]
-            list.splice(list.findIndex(node => node.id === link.to), 0, item)
-        }
-        return list
-    }
-
-    // Пунктирная рекомендация существует только до выбора решения.
-    // В полной схеме доступны и те переходы, которые ещё не случались.
+    // Исходы берём только из документа. Арбитр добавляет временную дугу
+    // при выборе предложения, она не меняет список связей модели.
     function connections() {
-        const edges = Array.from(card?.edges || []).filter(edge => !edge.back || expanded || pane?.returns)
-        if (pane?.preview && !compact) {
-            edges.unshift({
-                from: pane.discussion.node,
-                to: pane.destination.node,
-                back: true,
-                proposal: true
-            })
+        const edges = Array.from(card?.edges || []).filter(edge => !edge.back || returns)
+        if (preview && !compact) {
+            edges.unshift(preview)
         }
         return edges
     }
@@ -83,6 +71,7 @@ Flickable {
     }
 
     onFocusIDChanged: Qt.callLater(reveal)
+    onHeightChanged: Qt.callLater(reveal)
     onWidthChanged: Qt.callLater(reveal)
     onContentHeightChanged: Qt.callLater(reveal)
     Component.onCompleted: Qt.callLater(reveal)
@@ -118,10 +107,7 @@ Flickable {
                 required property var modelData
                 graph: diagram
                 stage: modelData
-                onClicked: {
-                    diagram.feed.choose(stage.id)
-                    diagram.picked()
-                }
+                onClicked: diagram.picked(stage.id)
             }
         }
     }

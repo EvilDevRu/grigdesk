@@ -91,10 +91,12 @@ func TestPanelReads(t *testing.T) {
                 "state":"running","command":"private"}],"images":[],"volumes":[],"networks":[]}`)
 		case "/api/sandboxes":
 			io.WriteString(w, `{"sandboxes":[{"task":"12","profile":"project","repos":["private"]}]}`)
-		case "/api/routes/project/revisions":
-			fmt.Fprintf(w, `{"profile":"project","currentCatalogHash":%q}`, hash)
-		case "/api/routes/project/catalog/" + hash:
-			fmt.Fprintf(w, `{"catalogHash":%q,"catalog":{"profile":"project","routes":{"review":%q}}}`, hash, hash)
+		case "/api/routes/project/editor/map":
+			fmt.Fprintf(w, `{"profile":"project","currentCatalogHash":%q,"source":{"mode":"editor"},
+                "rows":[{"id":"review","title":"Review","nodes":[],"edges":[],"transitions":[]}],
+                "prompts":{"body":"private"}}`, hash)
+		case "/api/routes/project/environment":
+			io.WriteString(w, `{"profile":"project","environment":null}`)
 		default:
 			t.Error("Неизвестный путь", path)
 			w.WriteHeader(404)
@@ -115,17 +117,17 @@ func TestPanelReads(t *testing.T) {
 	if !strings.Contains(string(docker), `"name":"F"`) || strings.Contains(string(docker), "private") {
 		t.Fatal(string(docker))
 	}
+	book := Read(Begin(), port, []byte(`{"module":"routes","kind":"list","profile":"project"}`))
+	if !strings.Contains(string(book), `"id":"review"`) || strings.Contains(string(book), "private") {
+		t.Fatal(string(book))
+	}
 	checks := map[string]string{
 		"board": "A", "inbox": "C",
-		"sandboxes": "12", "routes": "review",
+		"sandboxes": "12",
 	}
 	for id, title := range checks {
-		module := "panel"
-		if id == "board" || id == "sandboxes" || id == "inbox" {
-			module = id
-		}
 		args := map[string]any{
-			"module":  module,
+			"module":  id,
 			"kind":    "list",
 			"filter":  id,
 			"project": "project",
@@ -148,7 +150,7 @@ func TestPanelReads(t *testing.T) {
 
 	for _, bad := range []string{
 		`{"module":"panel","kind":"list","filter":"/api/terminal"}`,
-		`{"module":"panel","kind":"list","filter":"routes","project":"../profiles"}`,
+		`{"module":"routes","kind":"list","profile":"../profiles"}`,
 		`{"module":"panel","kind":"list","filter":"board"}`,
 		`{"module":"panel","kind":"list","filter":"inbox"}`,
 		`{"module":"panel","kind":"list","filter":"db"}`,

@@ -31,6 +31,9 @@ type material struct {
 
 type practice struct {
 	catalog.Task
+	Source   string
+	Nodes    []Node
+	Edges    []Edge
 	Attempt  string
 	Work     int64
 	Step     int
@@ -42,6 +45,39 @@ type practice struct {
 
 var demoMu sync.Mutex
 var demo = sync.OnceValue(examplesAtStart)
+var launched []*practice
+
+// StartSample переводит на доску конвейера выбранную демонстрационную задачу.
+// Пример останавливается на приёмке, чтобы можно было проверить решение человека.
+func StartSample(task catalog.Task, source string, nodes []Node, edges []Edge) string {
+	demoMu.Lock()
+	defer demoMu.Unlock()
+
+	if len(nodes) == 0 || slices.ContainsFunc(launched, func(job *practice) bool {
+		return job.ID == task.ID
+	}) {
+		return ""
+	}
+	job := &practice{
+		Task:     task,
+		Source:   source,
+		Nodes:    nodes,
+		Edges:    edges,
+		Attempt:  fmt.Sprintf("a_%032d", len(demo())+len(launched)+1),
+		State:    "running",
+		Revision: 1,
+		At:       time.Now(),
+	}
+	for i, node := range nodes {
+		if node.Kind == "human" {
+			job.Step = i
+			job.State = "waiting"
+			break
+		}
+	}
+	launched = append(launched, job)
+	return job.Attempt
+}
 
 // Список задач и форма чата используют один каталог. Время остановок
 // отсчитывается от запуска процесса, порт рабочего сервера не используется.
@@ -89,8 +125,18 @@ func example(q Query) Page {
 		return Page{Error: "invalid"}
 	}
 
+	if q.Kind == "activity" {
+		marks := map[string]Activity{}
+		for _, job := range launched {
+			row, _ := job.view(data)
+			if !row.Terminal {
+				marks[job.Source+":"+job.ID] = row.Activity
+			}
+		}
+		return Page{Activity: marks}
+	}
 	var rows []Row
-	for _, job := range demo() {
+	for _, job := range slices.Concat(launched, demo()) {
 		if q.Kind != "list" && job.ID != q.Task {
 			continue
 		}
@@ -120,7 +166,9 @@ func example(q Query) Page {
 // добавляем собственные ворота плана, чтобы проверить разную длину схем.
 func (job *practice) view(data fixture) (Row, *Card) {
 	nodes := slices.Clone(data.Stages)
-	if job.ID == "24" {
+	if job.Nodes != nil {
+		nodes = slices.Clone(job.Nodes)
+	} else if job.ID == "24" {
 		nodes = slices.Insert(nodes, 2, Node{
 			ID:    "gate_plan",
 			Key:   "GATE_PLAN",
@@ -174,7 +222,9 @@ func (job *practice) view(data fixture) (Row, *Card) {
 	for i := range nodes {
 		node := &nodes[i]
 		node.Document = documentFor(node.ID)
-		node.Point = [2]float64{float64(i * 300), 0}
+		if job.Nodes == nil {
+			node.Point = [2]float64{float64(i * 300), 0}
+		}
 		node.Status = "pending"
 		if i < job.Step || row.Terminal {
 			node.Status = "done"
@@ -199,12 +249,16 @@ func (job *practice) view(data fixture) (Row, *Card) {
 			}
 		}
 		row.Steps = append(row.Steps, node.Status)
-		if i > 0 {
+		if i > 0 && job.Nodes == nil {
 			card.Edges = append(card.Edges, Edge{
 				From: nodes[i-1].ID,
 				To:   node.ID,
 			})
 		}
+	}
+	if job.Nodes != nil {
+		card.Edges = job.Edges
+		return row, card
 	}
 	count := 0
 	if job.ID == "12" {
@@ -223,6 +277,9 @@ func (job *practice) view(data fixture) (Row, *Card) {
 // искусственно весь маршрут, после него виден новый активный этап.
 func (job *practice) reply(q Query, data fixture, card *Card) Page {
 	sample := data.Materials[job.ID]
+	if job.Nodes != nil {
+		sample = sampleResult(job)
+	}
 	switch q.Kind {
 	case "document":
 		text := sample.Documents[q.Document]
@@ -267,12 +324,12 @@ func (job *practice) reply(q Query, data fixture, card *Card) Page {
 		doc.Messages = append(doc.Messages, job.Messages...)
 		return Page{Discussion: &doc}
 	}
-	return job.apply(q, data, card)
+	return job.apply(q, data, card, sample)
 }
 
 // Предпросмотр решений использует визит и отпечаток прочитанного отчёта.
 // Возврат на исходную вкладку не повторяет подтверждённую команду.
-func (job *practice) apply(q Query, data fixture, card *Card) Page {
+func (job *practice) apply(q Query, data fixture, card *Card, sample material) Page {
 	if !q.validCommand() {
 		return Page{Error: "invalid"}
 	}
@@ -287,11 +344,13 @@ func (job *practice) apply(q Query, data fixture, card *Card) Page {
 	case card.Command == "gate" && (q.Kind == "approve" || q.Kind == "reject"):
 		node := card.Nodes[job.Step]
 		if node.Key != q.Key || node.Document != q.Document ||
-			q.Basis != basisHash(data.Materials[job.ID].Documents[q.Document]) {
+			q.Basis != basisHash(sample.Documents[q.Document]) {
 			return Page{Error: "expired"}
 		}
 		next++
-		if q.Kind == "reject" {
+		if job.Nodes != nil {
+			next, state = sampleDecision(card, node, q.Kind == "reject")
+		} else if q.Kind == "reject" {
 			next = 2
 			if q.Key == "GATE_PLAN" {
 				next = 1
@@ -327,4 +386,30 @@ func (job *practice) apply(q Query, data fixture, card *Card) Page {
 	job.Revision++
 	job.At = time.Now()
 	return Page{Notice: notice}
+}
+
+// Для новой задачи показываем синтетический отчёт. Материалы прежних
+// попыток с совпадающим номером не относятся к этому запуску.
+func sampleResult(job *practice) material {
+	return material{
+		Documents: map[string]string{
+			"report": job.Title + "\n\nПроверки примера пройдены. Изменений в рабочей папке нет.",
+			"plan":   "Проверить постановку и подготовить решение.",
+			"diag":   "Найдена причина ошибки в демонстрационном примере.",
+		},
+	}
+}
+
+// В примере конечное подтверждение может завершать весь маршрут.
+// При отказе выбираем только возврат, заданный у этого этапа.
+func sampleDecision(card *Card, node Node, reject bool) (int, string) {
+	for _, edge := range card.Edges {
+		if edge.From == node.ID && edge.Back == reject {
+			index := slices.IndexFunc(card.Nodes, func(item Node) bool {
+				return item.ID == edge.To
+			})
+			return index, "running"
+		}
+	}
+	return len(card.Nodes) - 1, "completed"
 }

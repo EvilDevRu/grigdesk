@@ -119,10 +119,10 @@ Sheet {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 Layout.minimumWidth: 0
-                sourceComponent: RouteDiagram {
+                sourceComponent: RunDiagram {
                     panel: sheet.panel
                     pane: sheet.pane
-                    expanded: true
+                    fullMap: true
                     onPicked: sheet.close()
                 }
             }

@@ -30,7 +30,11 @@ QtObject {
     readonly property var allRight: group("dock").concat(core.filter(item => item.dock)
         .map(item => entry({id: item.id, system: true, group: "dock"})))
     readonly property var allLeft: core.filter(item => !item.dock)
-        .map(item => entry({id: item.id, system: true, group: "main"}))
+        .map(item => entry({
+            id: item.id,
+            system: true,
+            group: ["pipeline", "routes"].includes(item.id) ? "flow" : "main"
+        }))
         .concat(group("rail"), tools.length ? [entry({id:"tools", system:true, group:"grid"})] : [])
     readonly property var left: arrange("left", desk.appearance, false)
     readonly property var right: arrange("right", desk.appearance, false)

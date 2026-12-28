@@ -18,6 +18,7 @@ import (
 	"grigdesk.local/tools/client/core/modules/pipeline"
 	"grigdesk.local/tools/client/core/modules/projects"
 	"grigdesk.local/tools/client/core/modules/relay"
+	"grigdesk.local/tools/client/core/modules/routes"
 	"grigdesk.local/tools/client/core/modules/sandboxes"
 	"grigdesk.local/tools/client/core/modules/settings"
 	"grigdesk.local/tools/client/core/modules/showcase"
@@ -46,22 +47,26 @@ type registry struct {
 var client = register([]section{
 	{ID: "board", View: "board/BoardPage.qml", handle: api.BindTimed(board.Handle, board.Timeout)},
 	{
-		ID:     "pipeline",
-		View:   "pipeline/PipelinePage.qml",
-		handle: api.BindTimed(pipeline.Handle, pipeline.Timeout),
-	},
-	{
 		ID:     "sandboxes",
 		View:   "sandboxes/SandboxesPage.qml",
 		handle: api.BindTimed(sandboxes.Handle, sandboxes.Timeout),
 	},
 	{ID: "chats", handle: api.BindTimed(chats.Handle, chats.Timeout)},
 	{ID: "editor", View: "editor/EditorPage.qml", handle: api.BindTimed(editor.Handle, editor.Timeout)},
-	{ID: "routes"},
 	{
 		ID:     "projects",
 		View:   "projects/ProjectsPage.qml",
 		handle: api.BindTimed(projects.New(demoGit), projects.Timeout),
+	},
+	{
+		ID:     "pipeline",
+		View:   "pipeline/PipelinePage.qml",
+		handle: api.BindTimed(pipeline.Handle, pipeline.Timeout),
+	},
+	{
+		ID:     "routes",
+		View:   "routes/RoutePage.qml",
+		handle: api.BindTimed(routes.New(checkTask, startSample), routes.Timeout),
 	},
 	{ID: "showcase", Plugin: true, View: "showcase/ShowcasePage.qml",
 		handle: api.BindTimed(showcase.Handle, showcase.Timeout)},
@@ -79,6 +84,26 @@ var client = register([]section{
 		handle: api.BindTimed(telegram.Handle, telegram.Timeout)},
 	{ID: "video", Plugin: true, View: "video/VideoPage.qml", handle: api.BindTimed(video.Handle, video.Timeout)},
 })
+
+// Перед созданием попытки повторно читаем адресную карточку через модуль
+// доски. Другая установка трекера с тем же номером не получит запуск.
+func checkTask(ctx context.Context, port int, ref routes.Task) string {
+	page := board.Handle(ctx, port, board.Query{
+		Kind:       "detail",
+		Driver:     ref.Driver,
+		Source:     ref.Source,
+		Generation: ref.Generation,
+		ID:         ref.ID,
+	})
+	if page.Error != "" {
+		return page.Error
+	}
+	if page.Task == nil || page.Task.Title != ref.Title || page.Task.Description != ref.Description ||
+		page.Task.GroupID != ref.GroupID || page.Task.Kind == "done" {
+		return "routeTaskChanged"
+	}
+	return ""
+}
 
 // В автономном окне счётчик проекта должен меняться после правок в редакторе.
 // Связываем снимок виртуального Git с каталогом только в точке сборки модулей.
@@ -102,7 +127,6 @@ func register(sections []section) registry {
 		"settings":    api.BindTimed(settings.Handle, settings.Timeout),
 		"catalog":     api.BindTimed(catalog.Load, catalog.Timeout),
 		"usage":       api.BindTimed(catalog.Usage, catalog.UsageTimeout),
-		"panel":       api.Bind(workspace.Panel),
 		"resources":   api.Bind(workspace.Resources),
 
 		"resetForecast": api.List(catalog.ResetForecast),
@@ -166,4 +190,38 @@ func dispatch(ctx context.Context, port int, raw []byte) []byte {
 		return []byte(`{"error":"invalid"}`)
 	}
 	return result
+}
+
+// Снимок демонстрационного запуска получает собственные этапы и переходы.
+// Последующее редактирование примера не должно менять уже открытую попытку.
+func startSample(task routes.Task, profile string, plan routes.Route) string {
+	nodes := make([]pipeline.Node, 0, len(plan.Nodes))
+	for _, step := range plan.Nodes {
+		nodes = append(nodes, pipeline.Node{
+			ID:    step.ID,
+			Kind:  step.Kind,
+			Scope: step.Scope,
+			Key:   step.Key,
+			Label: step.Label,
+			Point: [2]float64{step.Point[0], step.Point[1]},
+		})
+	}
+
+	var edges []pipeline.Edge
+	for _, edge := range plan.Edges {
+		edges = append(edges, pipeline.Edge{
+			From:   edge[0],
+			To:     edge[1],
+			Label:  edge[2],
+			Back:   edge[3] == "fail",
+			Layout: edge[4],
+		})
+	}
+	item := catalog.Task{
+		Profile: profile,
+		Route:   plan.Title,
+		ID:      task.ID,
+		Title:   task.Title,
+	}
+	return pipeline.StartSample(item, task.Source, nodes, edges)
 }

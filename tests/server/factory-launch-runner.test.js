@@ -375,11 +375,19 @@ test('SOURCE-LAUNCH-01: expectedLaunch сравнивает snapshot той же
 
       assert.equal(options.statusCode, 200, options.body);
 
+      const stamped = await fx.app.inject(`/api/tasks/42/launch-options?stamp=1&${sourceQuery(source)}`);
+      const { expectedLaunch, ...same } = stamped.json();
+
+      assert.deepEqual(same, options.json());
+      assert.equal(same.source, source);
+      assert.equal(expectedLaunch, factorySnapshotHash(options.json()));
+      assert.equal(stamped.headers['cache-control'], 'no-store');
+
       const { sourceUrl, ...body } = LAUNCH_PAYLOAD;
       const payload = {
         ...body,
         source: fx.sourceFixture.a.source,
-        expectedLaunch: factorySnapshotHash(options.json()),
+        expectedLaunch,
       };
 
       if (!wrongHash) {
@@ -481,6 +489,16 @@ test('SOURCE-RUN-COLLISION-01: A42 не получает already_running от tr
   });
 
   assert.equal(launched.statusCode, 200, launched.body);
+
+  const { sourceQuery } = await import('./helpers/analysisSource.js');
+  const lookup = '/api/tasks/42/launch-options?stamp=1&';
+  const foreign = await fx.app.inject(lookup + sourceQuery(source.a.source));
+  const owner = await fx.app.inject(lookup + sourceQuery(source.b.source));
+
+  assert.equal(foreign.statusCode, 409, foreign.body);
+  assert.equal(foreign.json().error, 'task_source_mismatch');
+  assert.equal(owner.statusCode, 200, owner.body);
+  assert.equal(owner.json().onConveyor, true);
 
   const indexBefore = await readFile(fx.config.factoryTaskSourcesPath, 'utf8');
   const spawnsBefore = await readFile(fx.systemdCalls, 'utf8');

@@ -11,7 +11,7 @@ AbstractButton {
 
     required property var graph
     required property var stage
-    readonly property var fmt: graph.panel.style
+    readonly property var fmt: graph.style
     readonly property var point: graph.drawing.points.get(stage.id)
     readonly property bool compact: graph.compact
     readonly property bool active: graph.card?.current === stage.id
@@ -20,16 +20,17 @@ AbstractButton {
     readonly property bool failed: fmt.failed(stage.status)
     readonly property bool diamond: stage.kind === "code"
     readonly property bool gate: stage.kind === "human"
-    readonly property color tone: fmt.stepTone(stage.status)
+    readonly property color tone: graph.plan ? fmt.roleTone(stage) : fmt.stepTone(stage.status)
     readonly property color rim: done ? Qt.alpha(tone, 0.74) : stage.status === "pending"
         ? Qt.alpha(tone, 0.46) : tone
     readonly property int center: compact ? height / 2 : graph.diameter / 2 + Skin.space.md
     readonly property real diameter: diamond ? graph.diameter * 0.81 : graph.diameter
     readonly property string runner: fmt.runner(stage)
 
-    objectName: (graph.expanded ? "pipeline-map-" : "pipeline-step-") + stage.id
+    objectName: graph.prefix + stage.id
     Accessible.checked: selected
-    Accessible.name: stage.label + " · " + (fmt.statuses[stage.status] || stage.status)
+    Accessible.name: stage.label + " · " + (graph.plan ? fmt.executor(stage)
+        : fmt.statuses[stage.status] || stage.status)
     ToolTip.visible: hovered && (compact || name.truncated || !active)
     ToolTip.text: Format.tooltip(Accessible.name)
     ToolTip.delay: Skin.motion.hint
@@ -131,7 +132,8 @@ AbstractButton {
                 width: Math.min(implicitWidth, button.width - Skin.space.sm
                     - (logo.visible ? logo.width + Skin.space.xs : 0))
                 font.pixelSize: Skin.text.caption
-                text: button.fmt.executor(button.stage)
+                text: (button.graph.plan ? button.stage.order + "  ·  " : "")
+                    + button.fmt.executor(button.stage)
                 color: Skin.colors.muted
             }
         }

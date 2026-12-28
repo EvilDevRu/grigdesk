@@ -72,7 +72,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
     }
-    RouteDiagram {
+    RunDiagram {
         id: diagram
         pane: runView
         panel: runView.panel
@@ -81,7 +81,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Layout.preferredHeight: runView.condensed ? Skin.sizes.shortRow
-            : Math.min(diagram.drawing.height, Skin.sizes.pipelineStrip + 2 * Skin.sizes.usageLine)
+            : Math.min(diagram.drawing.height, (diagram.tight ? 2 * Skin.sizes.pipelineFold
+                : Skin.sizes.pipelineStrip) + 2 * Skin.sizes.usageLine)
     }
     RowLayout {
         visible: runView.condensed

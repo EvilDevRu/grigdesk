@@ -115,6 +115,10 @@ Flickable {
             }
         }
 
+        TaskRoute {
+            Layout.fillWidth: true
+            pane: info.pane
+        }
         Rectangle {
             visible: !!info.pane.caps.timer && (!info.pane.done || !!info.item.running)
             Layout.fillWidth: true

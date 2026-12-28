@@ -172,7 +172,8 @@ func edit(ctx context.Context, port int, q Query) Page {
 	if failure != "" {
 		return Page{Error: failure}
 	}
-	if head.ModelRef.Provider == q.Options.ModelRef.Provider {
+	if head.ModelRef.Provider == q.Options.ModelRef.Provider ||
+		q.RouteProfile != "" && head.ModelRef.Provider == "" && !head.HasSession {
 		return saveOptions(ctx, port, q)
 	}
 	if q.ResetFrom == nil || *q.ResetFrom != head.ModelRef {
@@ -229,7 +230,7 @@ func saveOptions(ctx context.Context, port int, q Query) Page {
 		return Page{Chat: &result.Head}
 	}
 
-	page := Handle(ctx, port, Query{Kind: "history", ChatID: q.ChatID})
+	page := Handle(ctx, port, Query{Kind: "history", ChatID: q.ChatID, RouteProfile: q.RouteProfile})
 	if q.Kind == "options" && page.Chat != nil && (page.Chat.ModelRef != q.Options.ModelRef ||
 		page.Chat.Mode != q.Options.Mode || page.Chat.Effort != q.Options.Effort ||
 		page.Chat.Speed != q.Options.Speed || !page.Chat.CanEdit(result.Head.Revision)) {

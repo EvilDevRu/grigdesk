@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
+import type { RouteEnvironment } from '../../../../shared/pipeline/routesEditorContracts.ts';
 import { buildRouteDef } from '../../lib/routeGraph.ts';
 import { helperModule, nodeExecutable } from '../../lib/runtimePaths.ts';
 import type { CatalogObserver } from './catalogObserver.ts';
@@ -26,7 +27,11 @@ type RoutesRequest = FastifyRequest<{
     catalogHash: string;
   };
   Body: Record<string, unknown> | null;
-  Querystring: { route?: string; c?: string };
+  Querystring: {
+    route?: string;
+    c?: string;
+    task?: string;
+  };
 }>;
 
 export interface RoutesApiOptions {
@@ -150,32 +155,60 @@ function lastMeaningfulLine(text: unknown): string {
   return lines.at(-1) ?? '';
 }
 
-// Режим workspace профиля — trusted executable configuration из profile.sh (тот же
-// подход, что launch contract: source скрипта позиционными аргументами, без интерполяции).
-// Нужен схеме маршрута: shared-профиль рисуется без ромба песочницы, которой у него нет.
-// Любой отказ → null → схема с ромбом (прежнее поведение — fail-safe, а не fail-closed:
-// это просмотровая схема, а не запуск).
-const WORKSPACE_MODE_SCRIPT = String.raw`
+// Читаем только объявленные характеристики доверенного профиля. Номера
+// попадают в позиционные аргументы. Подготовка, health и снос здесь запрещены.
+const ENVIRONMENT_SCRIPT = String.raw`
 source "$1" >/dev/null 2>&1 || exit 1
 declare -F profile_workspace_mode >/dev/null || exit 2
-profile_workspace_mode
+mode=$(profile_workspace_mode) || exit 3
+stand=services
+if declare -F profile_stand_mode >/dev/null; then
+  stand=task
+  if [[ -n "$2" ]]; then
+    stand=$(profile_stand_mode "$2") || exit 4
+  fi
+fi
+printf '%s %s' "$mode" "$stand"
 `;
 
-async function sourceProfileWorkspaceMode(
+/**
+ * Отсутствие профиля или неподдерживаемый ответ означает неизвестную среду.
+ * Динамический режим стенда читаем только с настоящим номером задачи.
+ */
+async function profileEnvironment(
   profilesDir: string | null,
   profile: string,
-): Promise<'shared' | 'isolated' | null> {
-  if (!profilesDir) return null;
+  task = '',
+): Promise<RouteEnvironment | null> {
+  if (!profilesDir) {
+    return null;
+  }
+
   assertProfileId(profile);
+
   const profileFile = path.join(profilesDir, profile, 'profile.sh');
+
   try {
     const { stdout } = await runScript(
       'bash',
-      ['--noprofile', '--norc', '-c', WORKSPACE_MODE_SCRIPT, 'workspace-mode', profileFile],
-      { timeout: 10_000, maxBuffer: 64 * 1024 },
+      ['--noprofile', '--norc', '-c', ENVIRONMENT_SCRIPT, 'route-environment', profileFile, task],
+      {
+        timeout: 10_000,
+        maxBuffer: 64 * 1024,
+      },
     );
-    const mode = String(stdout || '').trim();
-    return mode === 'shared' || mode === 'isolated' ? mode : null;
+    const [workspace, stand, ...other] = stdout.split(' ');
+
+    if (other.length || (workspace !== 'shared' && workspace !== 'isolated')
+      || (stand !== 'services' && stand !== 'none' && stand !== 'task')
+      || (stand === 'none' && workspace !== 'isolated') || (stand === 'task' && task)) {
+      return null;
+    }
+
+    return {
+      workspace,
+      stand,
+    };
   } catch {
     return null;
   }
@@ -284,10 +317,34 @@ export async function registerRoutesApi(
   const workspaceModeByProfile = new Map<string, 'shared' | 'isolated' | null>();
   const profileWorkspaceMode = async (profile: string) => {
     if (!workspaceModeByProfile.has(profile)) {
-      workspaceModeByProfile.set(profile, await sourceProfileWorkspaceMode(profilesDir, profile));
+      const environment = await profileEnvironment(profilesDir, profile);
+
+      workspaceModeByProfile.set(profile, environment?.workspace ?? null);
     }
     return workspaceModeByProfile.get(profile) ?? null;
   };
+
+  // Отдельное чтение держит редактор декларативным. Среда может меняться
+  // между задачами, поэтому её не берём из кеша координат графа.
+  fastify.get('/api/routes/:profile/environment', guarded(fastify, async (request, reply) => {
+    const { profile } = request.params;
+    const { task } = request.query;
+
+    if (Object.keys(request.query).some((key) => key !== 'task')
+      || (task !== undefined && (typeof task !== 'string' || !/^[1-9][0-9]{0,18}$/.test(task)))) {
+      throw requestError('Неверный номер задачи');
+    }
+
+    const current = await store.readCurrent(profile);
+
+    reply.header('cache-control', 'no-store');
+
+    return {
+      profile,
+      task: task ?? null,
+      environment: current ? await profileEnvironment(profilesDir, profile, task) : null,
+    };
+  }));
 
   fastify.get(
     '/api/routes/:profile/current',

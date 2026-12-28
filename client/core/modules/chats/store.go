@@ -25,7 +25,10 @@ func current(ctx context.Context, port int, q Query) (snapshot, chat.Head, strin
 	page := decodeHistory(data, q)
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.UseNumber()
-	if page.Error != "" || decoder.Decode(&s) != nil {
+	if page.Error != "" {
+		return s, chat.Head{}, page.Error
+	}
+	if decoder.Decode(&s) != nil {
 		return s, chat.Head{}, "invalid"
 	}
 	if s.ServerHistoryProtocol != 1 {

@@ -133,6 +133,24 @@ When a connection drops, the last loaded list remains available with a timestamp
 Open Sources and retry the affected board. If you did not receive confirmation
 of a change, check the task before sending it again.
 
+### Preview a route from a task
+
+For an open external tracker task with a numeric ID, select **Preview route** on the overview tab.
+If triage suggests a route, the card shows the recommendation and its reason. Otherwise it uses
+the project default. You can change the project or route, review the diagram and return to the
+same task before starting it.
+
+If the project has no routes yet, select **Open routes**. In the empty catalog or above the
+suggested diagram, select [**New route**](routes.md) and describe your process. After publication,
+Qt returns to the preview for this task. You confirm the launch separately.
+
+An active attempt offers **Open pipeline**. Older servers may omit the suggestion.
+
+Before [starting a task](pipelines.md), you can ask Qt to suggest your choice for similar tasks.
+The preference applies in this window to the same tracker account, task group, project, catalog
+version and initial recommendation. Changing machines or closing the window clears the choice.
+You still confirm each launch.
+
 ### Timer and pipeline indicators
 
 In List and Kanban, a clock shows how long the task timer has been running.

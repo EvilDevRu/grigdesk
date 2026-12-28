@@ -9,6 +9,7 @@ QtObject {
     required property bool expanded
     required property bool compact
     required property real viewport
+    property bool tight: false
 
     readonly property real margin: compact ? Skin.space.md : Skin.space.sidebar
     readonly property real minimum: compact ? Skin.sizes.switchArea : Skin.sizes.pipelineStep
@@ -78,13 +79,13 @@ QtObject {
             const extra = Math.max(0, bands[i].length - 1) * pitch
             height += extra
             if (i === 0) {
-                tracks.push(height + Skin.space.section)
+                tracks.push(height + (tight ? Skin.space.xl : Skin.space.section))
             } else {
                 tracks.push(rows[i - 1] + Skin.sizes.taskPhone + Skin.space.md)
             }
             if (i + 1 < bands.length) {
-                rows.push(height + Skin.sizes.pipelineNode + Skin.space.gutter)
-                height += Skin.sizes.pipelineStrip
+                rows.push(height + Skin.sizes.pipelineNode + (tight ? Skin.space.xl : Skin.space.gutter))
+                height += tight ? Skin.sizes.pipelineFold : Skin.sizes.pipelineStrip
             } else if (bands[i].length) {
                 height += Skin.space.section
             }

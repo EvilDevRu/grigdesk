@@ -2210,6 +2210,29 @@ async function factoryModule(
     return { kind: 'stopped', identity, origin: trusted.origin || null };
   }
 
+  /**
+   * Подсказка на карточке и действие запуска должны совпасть даже при одинаковых
+   * номерах у разных трекеров. Без подтверждённого тикета владельца не угадываем.
+   */
+  async function launchSourceConflict(id: string, requested: TaskSourceId | undefined) {
+    let verified: TaskSourceId | undefined;
+
+    try {
+      const records = await sourceIndex?.read();
+
+      verified = FactoryTaskSources.verified(records?.entries[id],
+        await factoryState.readTrustedTicketProof(id));
+    } catch {
+      // Само наличие номера в реестре не доказывает источник.
+    }
+
+    if (!verified) {
+      return 'run_exists';
+    }
+
+    return verified === requested ? null : 'task_source_mismatch';
+  }
+
   // Единственная стартовая поверхность. Любой существующий route-run продолжаетcя
   // только через resume; legacy registry не конвертируется в скрытый старый запуск.
   async function prepareStartPipeline(
@@ -2321,23 +2344,10 @@ async function factoryModule(
       }
 
       if (opts.source !== undefined) {
-        const requestedSource = taskSource(opts.source);
-        let verified: TaskSourceId | undefined;
+        const conflict = await launchSourceConflict(id, taskSource(opts.source));
 
-        try {
-          const records = await sourceIndex?.read();
-
-          verified = FactoryTaskSources.verified(records?.entries[id],
-            await factoryState.readTrustedTicketProof(id));
-        } catch {
-          // Номер существующего прогона сам по себе не доказывает источник.
-        }
-
-        if (!verified || verified !== requestedSource) {
-          return {
-            status: 409,
-            body: { error: verified ? 'task_source_mismatch' : 'run_exists' },
-          };
+        if (conflict) {
+          return { status: 409, body: { error: conflict } };
         }
       }
       if (factoryState.isDaemonAlive(reg.ORCH_PID, id)) {
@@ -2590,6 +2600,15 @@ async function factoryModule(
         });
       }
     }
+
+    if (registry && source && request.query.stamp === '1') {
+      const conflict = await launchSourceConflict(id, source);
+
+      if (conflict) {
+        return reply.code(409).send({ error: conflict });
+      }
+    }
+
     let trusted = null;
     if (registry && hasRouteProjectionIdentity(registry)
         && typeof factoryState.readTrustedAttempt === 'function') {
@@ -2603,6 +2622,9 @@ async function factoryModule(
     ).primary;
     const body = {
       task: id,
+      // Даже при одинаковых подсказках номер разных трекеров относится
+      // к разным задачам. Включаем владельца в сравниваемый снимок.
+      ...(source ? { source } : {}),
       profile,
       profiles,
       runners,
@@ -2662,7 +2684,7 @@ async function factoryModule(
       && routes.includes(routeGuess)
       ? routeGuess
       : null;
-    return {
+    const options = {
       ...body,
       routes,
       defaultRoute: suggestedRoute || (routes.includes('feature') ? 'feature' : (routes[0] || null)),
@@ -2684,6 +2706,7 @@ async function factoryModule(
         title: catalog.routeOptions?.[routeId]?.title || '',
       }])),
       repositories,
+      taskComment: launchProfile?.deliveryActions.includes('task-comment') === true,
       instrumentationSuggestions: instrumentationSuggestions(
         analysis,
         launchProfile?.repositories || [],
@@ -2691,6 +2714,19 @@ async function factoryModule(
       diagnosisSuggestion: diagnosisSuggestion(analysis),
       profileContractError,
     };
+
+    // Отпечаток считает тот же сервер, который сравнит его под блокировкой.
+    // Нативный клиент не воспроизводит localeCompare и сериализацию JavaScript.
+    if (request.query.stamp === '1') {
+      reply.header('cache-control', 'no-store');
+
+      return {
+        ...options,
+        expectedLaunch: factorySnapshotHash(options),
+      };
+    }
+
+    return options;
   });
 
   // Запуск задачи на конвейер через общий вход фабрики.

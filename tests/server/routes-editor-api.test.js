@@ -280,3 +280,116 @@ test('RE-B4-06: document создаёт локальную копию с нов�
   });
   assert.notEqual(foreign.statusCode, 201);
 });
+
+test('Карта Qt сохраняет реальные развилки, разведку, статусы и возвраты без инструкций', async (t) => {
+  const { app, inject } = await fixture(t);
+  const catalogHash = await publishedCatalog(app);
+  const url = '/api/routes/sample/editor/map';
+  const viewed = await inject({ url: `${url}?catalogHash=${catalogHash}` });
+
+  assert.equal(viewed.statusCode, 200);
+  assert.equal(viewed.headers['cache-control'], 'no-store');
+  assert.equal(viewed.json().currentCatalogHash, catalogHash);
+  assert.equal(viewed.json().draft, null);
+  assert.doesNotMatch(viewed.body, /Создай проверяемый результат|prompts\/|bootstrapPrompts/);
+
+  const [route] = viewed.json().rows;
+
+  assert.deepEqual(route.nodes.map((node) => node.id), ['scout', 'build', 'check', 'gate_accept']);
+  assert.equal(route.entry, 'scout');
+  assert.equal(route.nodes[2].command, 'project-check');
+  assert.ok(route.edges.some(([a, b]) => a === 'build' && b === 'gate_accept'));
+  assert.ok(route.transitions.some((link) => link.action === 'emits' && link.target === 'check_status'));
+  assert.deepEqual(route.transitions.find((link) => link.action === 'rewind').reset,
+    ['build', 'check', 'gate_accept']);
+  assert.equal((await inject({ url: `${url}?catalogHash=${'0'.repeat(64)}` })).statusCode, 409);
+
+  const copied = await inject({
+    method: 'POST',
+    url: DRAFT_BASE,
+    payload: {
+      kind: 'catalog',
+      title: 'Проверка карты',
+      catalogHash,
+    },
+  });
+  const { id, routes } = copied.json();
+
+  routes.quick.route.bootstrap = 'skip';
+  routes.quick.route.entry = 'check';
+  routes.quick.route.nodes[0].description = 'План';
+  routes.quick.route.nodes[0].on.done = null;
+  routes.quick.prompts['prompts/build.base.md'] = 'Новая скрытая инструкция.\n';
+
+  const patched = await inject({
+    method: 'PATCH',
+    url: `${DRAFT_BASE}/${id}`,
+    payload: {
+      expectedRevision: 1,
+      operations: [{
+        kind: 'putRoute',
+        routeId: 'quick',
+        ...routes.quick,
+      }],
+    },
+  });
+
+  assert.equal(patched.statusCode, 200);
+
+  const response = await inject({ url: `${url}?draftId=${id}` });
+  const snapshot = response.json();
+
+  assert.equal(response.statusCode, 200);
+  assert.equal(snapshot.draft.revision, 2);
+  assert.equal(snapshot.latest.id, id);
+  assert.equal(snapshot.rows[0].entry, 'check');
+  assert.deepEqual(snapshot.rows[0].nodes.map((node) => node.id), ['build', 'check', 'gate_accept']);
+  assert.equal(snapshot.rows[0].nodes[0].description, 'План');
+  assert.ok(!snapshot.rows[0].edges.some(([a, b]) => a === 'build' && b === 'check'));
+  assert.ok(snapshot.changes[0].transitions && snapshot.changes[0].instructions);
+  assert.doesNotMatch(response.body, /Новая скрытая инструкция/);
+  assert.equal((await inject({ url: `${url}?draftId=${id}&catalogHash=${catalogHash}` })).statusCode, 400);
+});
+
+test('Среда Qt читает только режимы профиля и никогда не управляет стендом', async (t) => {
+  const { app, config, inject } = await fixture(t);
+  const url = '/api/routes/sample/environment';
+  const profile = path.join(config.profilesDir, 'sample');
+  const touched = path.join(profile, 'touched');
+
+  await fs.mkdir(profile, { recursive: true });
+  await fs.writeFile(path.join(profile, 'profile.sh'), [
+    'profile_workspace_mode() { echo isolated; }',
+    'profile_stand_mode() { if [[ $1 == 31 ]]; then echo none; else echo services; fi; }',
+    `profile_stand_alive() { touch "${touched}"; }`,
+    `profile_stand_start() { touch "${touched}"; }`,
+  ].join('\n'));
+  assert.equal((await inject({ url })).json().environment, null);
+  await publishedCatalog(app);
+  assert.equal((await inject({ url })).json().environment.stand, 'task');
+
+  const task = await inject({ url: `${url}?task=31` });
+
+  assert.deepEqual(task.json().environment, {
+    workspace: 'isolated',
+    stand: 'none',
+  });
+  assert.equal((await inject({ url: `${url}?task=32` })).json().environment.stand, 'services');
+  assert.equal((await inject({ url: `${url}?task=31&task=32` })).statusCode, 400);
+  assert.equal((await inject({ url: `${url}?task=%24%28id%29` })).statusCode, 400);
+  await fs.writeFile(path.join(profile, 'profile.sh'), 'profile_workspace_mode() { echo shared; }');
+  assert.equal((await inject({ url: `${url}?task=31` })).json().environment.workspace, 'shared');
+  await fs.writeFile(path.join(profile, 'profile.sh'), 'profile_workspace_mode() { echo private; }');
+  assert.equal((await inject({ url })).json().environment, null);
+  await assert.rejects(fs.access(touched));
+});
+
+test('Карта и сведения о среде требуют общей авторизации', async (t) => {
+  const { app } = await fixture(t, { authenticated: true });
+
+  for (const resource of ['editor/map', 'environment']) {
+    const response = await app.inject({ url: `/api/routes/sample/${resource}` });
+
+    assert.equal(response.statusCode, 401);
+  }
+});

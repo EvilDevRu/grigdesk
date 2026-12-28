@@ -1,4 +1,5 @@
 import type { DraftMachine } from './routeDefinition.ts';
+import type { RouteGraphDef } from './routeGraphView.ts';
 import { standEnvironmentIssue } from './standEnvironment.ts';
 
 export const ROUTES_EDITOR_LIMITS = {
@@ -226,6 +227,52 @@ export interface RouteEditorInfo {
     retryStrategies: string[];
   };
   issues: RouteEditorIssue[];
+}
+
+// Сведения об окружении отделены от исполняемого графа. Без номера задачи
+// динамический профиль возвращает task, а неизвестная среда передаётся как null.
+export interface RouteEnvironment {
+  workspace: 'shared' | 'isolated';
+  stand: 'services' | 'none' | 'task';
+}
+
+export interface RouteMapStep {
+  id: string;
+  origin: string;
+  scope: 'route' | 'bootstrap';
+  kind: string;
+  key: string;
+  label: string;
+  description: string;
+  command: string;
+  browser: boolean;
+  filesystem: string;
+  point: [number, number];
+}
+
+export interface RouteMapRow extends Pick<RouteGraphDef, 'edges' | 'transitions' | 'loop'> {
+  id: string;
+  title: string;
+  entry: string;
+  nodes: RouteMapStep[];
+}
+
+// Схема для просмотра и подтверждения не переносит файлы промптов,
+// произвольные поля метаданных или исполняемое содержимое профиля.
+export interface RouteMap extends Omit<RouteEditorInfo, 'capabilities'> {
+  commands: Array<{ id: string; label: string }>;
+  latest: RouteDraftSummary | null;
+  draft: Pick<RouteDraft, 'id' | 'revision' | 'baseCatalogHash' | 'baseSourceRevision'> | null;
+  changes: Array<{
+    id: string;
+    title: string;
+    kind: RouteCompareChange['kind'];
+    added: string[];
+    removed: string[];
+    instructions: boolean;
+    transitions: boolean;
+  }>;
+  rows: RouteMapRow[];
 }
 
 export interface RouteEffectivePolicy {

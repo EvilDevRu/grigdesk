@@ -16,13 +16,13 @@ Item {
     readonly property bool proposed: edge.proposal === true
     readonly property bool arc: link.track !== undefined
     readonly property color tone: edge.back ? Skin.colors.accent
-        : b.status === "run" ? graph.panel.style.live : a.status === "done"
+        : b.status === "run" ? graph.style.live : a.status === "done"
         ? Skin.colors.ok : Skin.colors.muted
     readonly property real gap: graph.diameter / 2 + (compact ? Skin.space.micro : Skin.space.sm)
     readonly property real underLabel: graph.diameter + Skin.sizes.shortRow
-    readonly property string caption: proposed ? graph.panel.labels.pipeArbiter
-        : edge.count ? graph.panel.labels.pipeRework + " · " + edge.count
-        : edge.back && ["reject", "✗ reject"].includes(edge.label) ? graph.panel.labels.pipeRework
+    readonly property string caption: proposed ? graph.labels.pipeArbiter
+        : edge.count ? graph.labels.pipeRework + " · " + edge.count
+        : edge.back && ["reject", "✗ reject"].includes(edge.label) ? graph.labels.pipeRework
         : edge.label || ""
     readonly property var pathData: arc ? detour() : direct()
     width: graph.contentWidth
@@ -110,6 +110,7 @@ Item {
     }
     Rectangle {
         visible: !wire.compact && !!wire.caption && (wire.arc || wire.graph.expanded)
+            && wire.pathData.span >= Skin.sizes.icon
         x: Math.round(wire.pathData.cx - width / 2)
         y: Math.round(wire.pathData.cy - height / 2)
         width: Math.min(text.implicitWidth + Skin.space.xl, Math.max(0, wire.pathData.span))
@@ -118,7 +119,7 @@ Item {
         Caption {
             id: text
             anchors.centerIn: parent
-            width: parent.width - Skin.space.md
+            width: Math.max(0, parent.width - Skin.space.md)
             text: wire.caption
             horizontalAlignment: Text.AlignHCenter
             color: wire.tone

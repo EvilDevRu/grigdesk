@@ -4,6 +4,7 @@ import QtTest
 import "../../client/ui/state" as State
 import "../../client/ui/shell" as Shell
 import "../../client/ui/modules/board" as Board
+import "../../client/ui/modules/routes" as Routes
 import "../../client/ui/modules/sandboxes" as Sandboxes
 
 Item {
@@ -34,6 +35,19 @@ Item {
     Channel { id: watcher }
     Channel { id: runs }
     Channel { id: runWatch }
+    Channel { id: routeOptions }
+    Channel { id: routeWrite }
+    Routes.RouteSession {
+        id: routes
+        registry: jobs
+        desk: navigation.desk
+        agent: QtObject {
+            signal sent(string profile, string key)
+            signal finished(string profile, var request)
+            function clear() {}
+        }
+    }
+    readonly property var routeSession: routes
     State.Operations { id: jobs }
     Board.BoardWriter {
         id: writer
@@ -91,6 +105,8 @@ Item {
             }, {get: (values, key) => values[key] || String(key)})
             readonly property bool dialogOpen: !!panel.dialog
             readonly property var boardWriter: writer
+            readonly property var routes: screen.routeSession
+            readonly property bool connected: true
             readonly property var sandboxes: sandboxSession
             readonly property var operations: jobs
             readonly property var appearance: ({
@@ -104,6 +120,8 @@ Item {
                 boardWatch: menuChannel,
                 boardRuns: runs,
                 pipeWatch: runWatch,
+                routeOptions: routeOptions,
+                routeWrite: routeWrite,
                 boardDetail: detail,
                 boardExtra: extra,
                 boardGroups: groups,
@@ -158,6 +176,8 @@ Item {
             navigation.desk.canRefresh = true
             bus.connectionChanged()
             detail.reset()
+            routeOptions.reset()
+            routes.clear()
             write.reset()
             sandboxWrite.reset()
             sandboxRepos.reset()
@@ -637,6 +657,14 @@ Item {
             page.openTask(view.rows[0])
             compare(detail.last.source, "a@1")
             detail.received({task: dataFor("a").rows[0], capabilities: {complete: true}})
+            tryVerify(() => !!routeOptions.last)
+            compare(routeOptions.last.task.source, "a@1")
+            const hint = findChild(page, "task-route-preview")
+            verify(hint)
+            routeOptions.received({options: {task: "7", source: "b@1", defaultRoute: "other"}})
+            verify(!hint.visible)
+            routeOptions.received({options: {task: "7", source: "a@1", defaultRoute: "main"}})
+            tryVerify(() => hint.visible && hint.enabled)
             verify(page.writable(view.selected))
             page.feed.retry("a")
             compare(branch.last.driver, "a")

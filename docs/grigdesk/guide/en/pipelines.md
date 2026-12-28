@@ -80,10 +80,28 @@ stopped attempt from its card if the pinned catalog and route were moved.
 If the pinned Go version still requires the old path, select Rebind runtime in the
 stage dialog and retry closing the attempt.
 
+## Start a task in the Qt client
+
+1. Open a [board task](tasks.md) and select **Preview route**. Check the project, stages and
+   decision points. Choose another route if needed.
+2. Select **Review setup**. Check the working directory, test site, project checks, target branches
+   and possible tracker comments. Provide diagnostic files if required.
+3. If the setup is unknown or a stage can use a browser but there is no test site, choose how
+   to verify the result. Enter an existing address without credentials or query parameters,
+   offer to start the site yourself, choose a command from the route, work without a running
+   site or describe another method. The answer becomes a criterion for this task.
+   It leaves the project startup procedure unchanged and does not create a sandbox on its own.
+4. Review the acceptance criteria. The additional fields let you select a runner for this attempt.
+   Select **Start task**. With automatic start off, **Add to pipeline** creates an attempt
+   that you can start later.
+
+If the task or project changed, refresh the card and review the new setup. If you did not
+receive confirmation, check the queue before trying again. To change the process for future
+tasks, open [Routes](routes.md).
+
 ## Following an attempt in the Qt client
 
-Open **Pipeline** in the sections menu to see existing attempts. Use the main application
-to create an attempt or change runner settings.
+Open **Pipeline** in the sections menu to see existing attempts.
 
 1. Choose a project or search by task title or number. Tasks awaiting you come first,
    followed by stopped, running and finished tasks. Scroll the filters sideways on a

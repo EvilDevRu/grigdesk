@@ -87,6 +87,8 @@ export interface RouteGraphDef {
 export interface RouteGraphOptions {
   // `shared` убирает ромб песочницы: стенд там чужой и постоянный.
   workspaceMode?: string;
+  // В схеме определения подготовку среды показываем отдельно от исполняемых узлов.
+  includeSandbox?: boolean;
   // Разведка каталога, если маршрут её запускает.
   bootstrap?: RouteMachine;
   // Подпись узла без label; сервер берёт её из каталога стадий GrigDesk.
@@ -479,7 +481,7 @@ export function buildRouteGraph(
   // Shared-профилю рисовать ромб нельзя: песочницы там нет вовсе — стенд чужой,
   // постоянный и никем не поднимается, а lease/health происходят до старта разведки.
   const rows = Math.ceil(drawn.length / PER_ROW);
-  const withSandbox = options.workspaceMode !== 'shared';
+  const withSandbox = options.includeSandbox !== false && options.workspaceMode !== 'shared';
   const firstWriteId = machine.sequence.main.find((id) => {
     const policy = routeNodes.get(id)?.policy?.filesystem;
 

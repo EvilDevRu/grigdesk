@@ -171,11 +171,16 @@ QtObject {
     readonly property int taskFooter: 38 + step * 4
     readonly property int taskEditor: 112
 
+    readonly property int routesShelf: 316
+    readonly property int routesPreview: 960
+    readonly property int routeContent: 720
+    readonly property int routePrompt: 118 + step * 6
     readonly property int pipelineQueue: 352
     readonly property int pipelineRow: 80 + step * 6
     readonly property int pipelineNode: 46 + step * 2
     readonly property int pipelineDot: 24 + step * 2
     readonly property int pipelineStep: 116 + step * 6
+    readonly property int pipelineFold: 152 + step * 8
     readonly property int pipelineStrip: 182 + step * 8
     readonly property int pipelineSheet: 1160
     readonly property int pipelineMap: 765

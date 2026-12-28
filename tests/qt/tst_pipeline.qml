@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtTest
+import "../../client/ui/components/route" as Route
 import "../../client/ui/state" as State
 import "../../client/ui/modules/pipeline" as Pipeline
 
@@ -32,7 +33,7 @@ Item {
     Channel { id: conversation }
     Channel { id: write }
 
-    Pipeline.RouteLayout {
+    Route.RouteLayout {
         id: diagram
         stages: []
         edges: []

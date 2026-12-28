@@ -3167,6 +3167,8 @@ private slots:
         click("section-row-0");
         QTRY_VERIFY(item("board-timer") && item("board-timer")->isEnabled());
         QTRY_VERIFY(item("board-field-pipeline") && item("board-field-pipeline")->isVisible());
+        QTRY_VERIFY(item("task-route-preview") && item("task-route-preview")->isVisible());
+        QCOMPARE(item("task-route-preview")->property("text").toString(), "Открыть конвейер");
         QCOMPARE(item("board-field-pipeline")->property("text").toString(), "В работе · Проверки");
         snapshot("board-activity-detail");
         click("board-detail-close");
@@ -5319,7 +5321,9 @@ private slots:
         click("section-sidebars");
         snapshot("settings-menu");
         click("down-board");
-        QTRY_VERIFY(item("rail-board")->mapToScene({}).y() > item("rail-pipeline")->mapToScene({}).y());
+        QTRY_VERIFY(item("rail-board")->mapToScene({}).y() > item("rail-sandboxes")->mapToScene({}).y());
+        QTRY_VERIFY(item("rail-projects")->mapToScene({}).y() < item("rail-pipeline")->mapToScene({}).y());
+        QTRY_VERIFY(item("rail-pipeline")->mapToScene({}).y() < item("rail-routes")->mapToScene({}).y());
         click("toggle-board");
         QTRY_VERIFY(!item("rail-board"));
         click("customize-right");
@@ -7134,9 +7138,23 @@ private slots:
         QTRY_COMPARE(item("section-list")->property("count").toInt(), 12);
         click("section-row-0");
         QTRY_VERIFY(item("board-check-3") && item("board-check-3")->isEnabled());
+        QTRY_VERIFY(item("task-route-preview") && item("task-route-preview")->isVisible());
+
+        // У подсказки маршрута переменная высота. Прокручиваем содержимое
+        // карточки до последнего пункта и проверяем клик в видимой области.
+        auto *overview = item("board-overview");
+
+        QVERIFY(overview);
+        const auto end = [&] {
+            return std::max(0., overview->property("contentHeight").toDouble() - overview->height());
+        };
+        QTRY_VERIFY(overview->height() > 0);
+        overview->setProperty("contentY", end());
+        QTRY_VERIFY(itemBounds("board-overview").contains(itemBounds("board-check-3").center()));
         click("board-check-3");
         QTRY_VERIFY(item("board-check-3") && item("board-check-3")->property("checked").toBool());
         QTRY_COMPARE(item("board-check-progress")->property("text").toString(), "3 из 3");
+        overview->setProperty("contentY", 0);
         QTRY_VERIFY(item("board-timer")->isEnabled());
         click("board-timer");
         QTRY_COMPARE(item("board-timer")->property("text").toString(), "Запустить");

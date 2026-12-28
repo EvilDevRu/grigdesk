@@ -12,6 +12,10 @@ import (
 	"grigdesk.local/tools/client/core/platform/api"
 )
 
+type Query struct {
+	Kind string
+}
+
 //go:embed resources.json
 var demoResources []byte
 

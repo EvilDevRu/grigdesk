@@ -13,6 +13,7 @@ import "modules/chats"
 import "modules/board"
 import "modules/sandboxes"
 import "modules/pipeline"
+import "modules/routes"
 import "modules/db"
 import "modules/browser"
 import "modules/ssh"
@@ -47,6 +48,7 @@ ApplicationWindow {
     readonly property alias dockerWriter: containerWriter
     readonly property alias channelWriter: channelWriter
     readonly property alias pipelineWriter: runWriter
+    readonly property alias routes: routesSession
     readonly property Profile profile: DeviceProfile
     readonly property alias catalog: directory
     readonly property alias usageFeed: limits
@@ -295,10 +297,57 @@ ApplicationWindow {
             worktreeDialog.close()
             filmSetup.clear()
             films.clear()
+            routesSession.clear()
         }
 
         function onPresentTask(task) {
             films.start(task)
+        }
+    }
+    RouteAgent {
+        id: routeAgent
+        registry: jobs
+        desk: app
+        requests: chatArea.requests
+        imageViewer: chatArea.imageViewer
+        onOpenChat: row => {
+            navigator.home()
+            chatArea.openChat(row)
+        }
+    }
+    RouteSession {
+        id: routesSession
+        registry: jobs
+        desk: app
+        agent: routeAgent
+
+        // В конвейере выбираем только подтверждённую попытку. Если сервер
+        // пока начал фоновую подготовку, показываем отфильтрованную очередь.
+        onNavigate: (section, target) => {
+            const item = navigator.allLeft.find(row => row.id === section)
+            if (!item) {
+                return
+            }
+            if (section === "pipeline") {
+                const state = sectionHost.memories.get(section) || {}
+                sectionHost.memories.set(section, Object.assign({}, state, {
+                    project: target.profile,
+                    choice: target.attempt ? JSON.stringify([target.id, target.profile, target.attempt]) : "",
+                    search: target.attempt ? "" : target.id,
+                    group: "all",
+                    offset: 0,
+                    opened: !!target.attempt
+                }))
+            }
+            navigator.choose(item)
+            if (section === "board" && target) {
+                sectionHost.board?.showTimers(target)
+            }
+        }
+        onReceived: (query, reply) => {
+            if (navigator.section !== "routes" && reply.error) {
+                bus.problem(reply.error, false)
+            }
         }
     }
     PipelineWriter {

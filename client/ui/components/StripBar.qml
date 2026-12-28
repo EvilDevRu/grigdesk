@@ -1,6 +1,6 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import "../../theme"
+import "../theme"
 
 ScrollBar {
     policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff

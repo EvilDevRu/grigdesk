@@ -21,6 +21,7 @@ import {
 import { RoutesError } from './schema.ts';
 import { RoutesStore } from './store.ts';
 import { validateDraft } from './validation.ts';
+import { readRouteMap } from './routeMap.ts';
 import { compareCatalogDocuments, comparePresentation } from './compare.ts';
 import {
   decodeRouteTransfer, exportRouteTransfer, rebindRouteTransfer,
@@ -174,6 +175,12 @@ export async function registerRoutesEditorApi(
     const info = await service.info(request.params.profile);
     await options.observer?.register(request.params.profile);
     return info;
+  }));
+
+  fastify.get('/api/routes/:profile/editor/map', guarded(fastify, async (request, reply) => {
+    reply.header('cache-control', 'no-store');
+
+    return readRouteMap(service, request.params.profile, request.query);
   }));
 
   fastify.get('/api/routes/:profile/editor/policy/:runKey', guarded(fastify,

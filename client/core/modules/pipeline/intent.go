@@ -1,20 +1,10 @@
 package pipeline
 
 import (
-	"crypto/rand"
-	"fmt"
 	"strings"
-)
 
-// Идентификатор выдаётся отдельному подтверждению, а не каждому
-// обновлению страницы или смене выбранного предложения.
-func requestID() string {
-	var data [16]byte
-	rand.Read(data[:])
-	data[6] = data[6]&0x0f | 0x40
-	data[8] = data[8]&0x3f | 0x80
-	return fmt.Sprintf("%x-%x-%x-%x-%x", data[:4], data[4:6], data[6:8], data[8:10], data[10:])
-}
+	"grigdesk.local/tools/client/core/platform/api"
+)
 
 // В обсуждении допустим только вопрос или ответ. Отдельная команда
 // изменения требует номера решения, цели либо ровно одного предложения.
@@ -47,7 +37,7 @@ func (q Query) validIntent() bool {
 // Для повтора команды даже пустое поле instruction недопустимо.
 func (q Query) intentBody(identity stop, caps Capabilities) (string, payload) {
 	body := payload{
-		"requestId":    requestID(),
+		"requestId":    api.OperationID(),
 		"expectedStop": identity,
 	}
 	if q.Kind == "start" {
