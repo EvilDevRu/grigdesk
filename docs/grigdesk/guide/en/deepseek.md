@@ -25,6 +25,10 @@ Qwen uses the same Harness.
 
 ## Result
 
+During [task triage](tasks.md), GLM and DeepSeek receive only the tools allowed
+for the assessment. They can read code and save the result in a dedicated folder.
+Regular chat tools and shell commands are unavailable in this mode.
+
 ### Choose a DeepSeek model
 
 Choose Flash (`deepseek-flash`) for text and images. GrigDesk offers it when you first

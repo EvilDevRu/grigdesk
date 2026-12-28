@@ -19,7 +19,7 @@ import { startKimiServer } from '../../server/src/lib/kimi/serverRuntime.ts';
 import { startDeepSeekServer } from '../../server/src/lib/deepseek/serverRuntime.ts';
 import { ensureGlmTestRuntime } from '../helpers/glmTestRuntime.mts';
 import { startGlmLoopback } from '../helpers/glmLoopback.mts';
-import { startDeepSeekLoopback } from '../helpers/deepseekLoopback.mts';
+import { deepSeekUsesMessages, startDeepSeekLoopback } from '../helpers/deepseekLoopback.mts';
 import { glmTextReply, glmToolCall } from '../helpers/glmProductionFixture.mts';
 import { writeGlmEgressGuard } from '../helpers/glmEgressGuard.mts';
 import { sendAnthropicMessage } from '../helpers/anthropicLoopback.mts';
@@ -62,6 +62,8 @@ for (const provider of ['deepseek', 'glm'] as const) {
     timeout: 90_000,
   }, async (t) => {
     const selection = await ensureGlmTestRuntime();
+    const messages = provider === 'deepseek' && deepSeekUsesMessages(selection.runtimeVersion);
+    const flash = messages ? 'deepseek-flash' : 'deepseek-v4-flash';
     const f = await workspace(t);
     /**
      * Ответчик пробует скрытый shell, затем задаёт чтение → запись → завершение runtime.
@@ -133,7 +135,7 @@ for (const provider of ['deepseek', 'glm'] as const) {
       const result = await deepseek.run({
         config,
         cwd: f.output,
-        model: '["deepseek-official","deepseek-v4-flash"]',
+        model: JSON.stringify(['deepseek-official', flash]),
         effort: 'high',
         message: 'Оцени код и запиши результат.',
         workspaceAccess: f.scope,
@@ -145,7 +147,9 @@ for (const provider of ['deepseek', 'glm'] as const) {
         signal: AbortSignal.timeout(60_000),
         startServer: async (input) => {
           const rows = JSON.parse(await fs.readFile(input.overlayPath, 'utf8'));
+          const gateway = rows.find((row: { id: string }) => row.id === 'typert-gateway');
 
+          assert.equal(gateway?.config.websocketHeartbeatIntervalMs, 10_000);
           rows.push({ id: 'llm-deepseek', config: { baseURL: mock.endpoint } });
           rows.find((row: { insert?: unknown }) => row.insert).insert.push({
             id: 'loopback-only', name: pathToFileURL(guard).href,
@@ -168,12 +172,13 @@ for (const provider of ['deepseek', 'glm'] as const) {
 
     for (const payload of payloads) {
       assert.ok(isRecord(payload) && Array.isArray(payload.tools));
-      assert.equal(payload.model, provider === 'glm' ? 'glm-5.3' : 'deepseek-v4-flash');
+      assert.equal(payload.model, provider === 'glm' ? 'glm-5.3' : flash);
 
-      const names = payload.tools.map((tool) => String(tool.function?.name));
+      const names = payload.tools.map((tool) => String(messages ? tool.name : tool.function?.name));
 
-      assert.equal(names.length, 5);
-      assert.ok(names.every((name) => name.startsWith(TOOL_PREFIX)));
+      assert.deepEqual(names.sort(), [
+        'list_files', 'read_file', 'read_image', 'search_files', 'write_file',
+      ].map((name) => TOOL_PREFIX + name));
     }
   });
 }

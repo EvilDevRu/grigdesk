@@ -285,9 +285,9 @@ async function runIsolatedDsh(
     const overlayPath = path.join(directory, 'overlay.json');
     const nonce = randomUUID();
     const allowed = (tools?.descriptors ?? []).map((tool) => glmMcpToolName('grigdesk-work', tool.name));
-    // Закрытая сборка GLM принимает единственный preset `grigdesk-glm` и отвергает
-    // пользовательские корни. Для неё персона подменяется в его же строке.
-    const closedGlmPreset = modelOnly && route.runtime.metadata?.capabilities.glmNativeGate === true;
+    // Закрытая сборка DSH принимает только preset grigdesk-glm для обоих маршрутов.
+    // Триаж оставляет его пустым, вызов модели без инструментов задаёт только персону.
+    const closedGlmPreset = route.runtime.metadata?.capabilities.glmNativeGate === true;
     const personaRow = {
       id: 'persona',
       name: '@deepseek-ai/dsh-persona',
@@ -297,11 +297,12 @@ async function runIsolatedDsh(
         includeRuntimeContext: false,
       },
     };
+    const presetPlugins = modelOnly ? [personaRow] : [];
 
     await Promise.all([fs.mkdir(home), fs.mkdir(preset, { recursive: true })]);
     await Promise.all([
       fs.writeFile(path.join(preset, 'agent.cordis.yml'),
-        JSON.stringify(modelOnly ? [personaRow] : []) + '\n', { mode: 0o600 }),
+        JSON.stringify(presetPlugins) + '\n', { mode: 0o600 }),
       fs.writeFile(guardPath, modelOnly ? MODEL_ONLY_GUARD : GUARD_SOURCE, { mode: 0o600 }),
       fs.writeFile(overlayPath, JSON.stringify([
         DSH_WEB_GATEWAY,
@@ -320,8 +321,11 @@ async function runIsolatedDsh(
         ...(closedGlmPreset ? [{ id: 'preset-grigdesk-glm', config: {
           id: 'grigdesk-glm',
           order: 1,
-          plugins: [personaRow],
+          plugins: presetPlugins,
         } }] : []),
+        // При подключении MCP эта сборка сама добавляет три инструмента чтения ресурсов.
+        // В триаже модель должна видеть только файловые инструменты, переданные владельцем.
+        ...(closedGlmPreset && ipc ? [{ id: 'mcp-resources', disabled: true }] : []),
         { id: 'session-title-llm', disabled: true },
         { id: 'agent-instructions', disabled: true },
         { id: 'sandbox-policy', config: { mode: 'read-only', workspaceRoot: cwd } },
