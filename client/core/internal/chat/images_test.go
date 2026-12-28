@@ -71,3 +71,27 @@ func TestInlineActionImages(t *testing.T) {
 		}
 	}
 }
+
+// Переносы строк и скобки в имени не должны менять границы ссылок.
+// Команды, экранированные примеры и внешние адреса сохраняются как текст.
+func TestQuestionPictures(t *testing.T) {
+	plain := "Верно? [описание](doc.md)\r\n" +
+		"`![образец](example.png)`\r\n" +
+		"~~~md\r\n![пример](skip.png)\r\n~~~\r\n" +
+		"\\![образец](example.png) ![URL](https://example.test/a.jpg) ![вверх](../pic.png)"
+	text := plain + "\r\n\r\n![До](</run/Мой файл (1).png>)\n![После](art/shot(2).webp)"
+
+	caption, pictures := QuestionPictures(text)
+	if caption != plain || len(pictures) != 2 {
+		t.Fatalf("Подпись %q, иллюстрации %+v", caption, pictures)
+	}
+	if pictures[0].Alt != "До" || pictures[0].Path != "/run/Мой файл (1).png" ||
+		pictures[1].Alt != "После" || pictures[1].Path != "art/shot(2).webp" {
+		t.Fatal(pictures)
+	}
+
+	caption, pictures = QuestionPictures(strings.Repeat("![](/api/chat/attachment/id-a.png)\n", 5))
+	if caption != "" || len(pictures) != 5 || pictures[3].Deferred || !pictures[4].Deferred {
+		t.Fatal(caption, pictures)
+	}
+}

@@ -145,7 +145,7 @@ Item {
         transformOrigin: Popup.TopLeft
         width: Math.min(Skin.sizes.notificationWidth, alerts.width - alerts.edge * 2)
         height: Math.min(alerts.height - alerts.topInset - alerts.edge,
-            layout.implicitHeight + 2 * padding)
+            viewer.frame ? alerts.height : layout.implicitHeight + 2 * padding)
         x: (alerts.width - width - alerts.edge) * scale
         y: alerts.topInset * scale
         background: PopupSurface {}
@@ -158,6 +158,12 @@ Item {
         contentItem: ColumnLayout {
             id: layout
             objectName: "notificationsPanel"
+            Keys.onEscapePressed: event => {
+                event.accepted = !!viewer.frame
+                if (viewer.frame) {
+                    viewer.close()
+                }
+            }
             spacing: Skin.space.md
             RowLayout {
                 spacing: Skin.space.xs
@@ -250,7 +256,15 @@ Item {
                     requests: alerts.requests
                     labels: alerts.labels
                     entry: modelData
+                    visible: !viewer.frame
+                    imageViewer: viewer
                 }
+            }
+            ChatImageViewer {
+                id: viewer
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                labels: alerts.labels
             }
         }
     }

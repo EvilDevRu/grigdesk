@@ -11,6 +11,7 @@ ColumnLayout {
     required property ChatRequests requests
     required property var labels
     required property var entry
+    required property ChatImageViewer imageViewer
     property string prefix: ""
 
     readonly property bool question: entry.kind === "question"
@@ -138,6 +139,7 @@ ColumnLayout {
                 prefix: view.prefix
                 labels: view.labels
                 request: view.entry
+                imageViewer: view.imageViewer
                 enabled: view.requests.canAnswer
                 onReveal: control => {
                     scroll.target = control

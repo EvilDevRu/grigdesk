@@ -921,6 +921,7 @@ component Cell: Item {
             Layout.maximumHeight: conversation.height * 0.53
             Layout.bottomMargin: Skin.space.xs
             requests: conversation.desk.requests
+            imageViewer: viewer
             chatId: conversation.desk.chatId
             labels: conversation.labels
             conversationVisible: panel.visible && conversation.visible && conversation.desk.visible

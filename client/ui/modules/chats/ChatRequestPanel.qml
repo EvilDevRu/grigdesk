@@ -19,6 +19,7 @@ Rectangle {
     readonly property bool question: current?.kind === "question"
     readonly property color tone: question ? Skin.colors.accent : Skin.colors.pending
     readonly property bool presenting: visible && conversationVisible
+    property ChatImageViewer imageViewer
     property var current: null
     property bool folded: false
 
@@ -146,6 +147,7 @@ Rectangle {
                 required property var modelData
                 requests: panel.requests
                 entry: modelData
+                imageViewer: panel.imageViewer
                 labels: panel.labels
                 prefix: "inline-"
             }

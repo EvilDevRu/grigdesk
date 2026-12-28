@@ -203,10 +203,14 @@ func trimLinkTitle(value string) string {
 
 // scanLinks проходит ответ построчно и пропускает ограждённые блоки кода.
 // Возвращает все ссылки в порядке появления, включая дубли для дедупликации.
-func scanLinks(text string, visit func(label, destination string)) {
+func scanLinks(text string, images bool, visit func(start, end int, label, destination string)) {
 	fenced := false
 	fence := ""
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+	position := 0
+	for raw := range strings.SplitAfterSeq(text, "\n") {
+		base := position
+		position += len(raw)
+		line := strings.TrimRight(raw, "\r\n")
 		trimmed := strings.TrimLeft(line, " ")
 		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
 			marker := trimmed[:3]
@@ -223,8 +227,21 @@ func scanLinks(text string, visit func(label, destination string)) {
 			continue
 		}
 		for offset := 0; offset < len(line); offset++ {
-			if line[offset] != '[' || offset > 0 && line[offset-1] == '\\' ||
-				offset > 0 && line[offset-1] == '!' {
+			// Пример синтаксиса внутри строки кода не запрашивает файл.
+			if images && line[offset] == '`' {
+				if end := strings.IndexByte(line[offset+1:], '`'); end >= 0 {
+					offset += end + 1
+				}
+				continue
+			}
+			if line[offset] != '[' || images != (offset > 0 && line[offset-1] == '!') {
+				continue
+			}
+			start := offset
+			if images {
+				start--
+			}
+			if start > 0 && line[start-1] == '\\' {
 				continue
 			}
 			close := strings.IndexByte(line[offset+1:], ']')
@@ -239,7 +256,13 @@ func scanLinks(text string, visit func(label, destination string)) {
 			if end < 0 {
 				continue
 			}
-			visit(strings.TrimSpace(line[offset+1:close]), trimLinkTitle(destination))
+			if images && line[close+2] == '<' {
+				if end >= len(line) || line[end] != ')' {
+					continue
+				}
+				end++
+			}
+			visit(base+start, base+end, strings.TrimSpace(line[offset+1:close]), trimLinkTitle(destination))
 			offset = end - 1
 		}
 	}
@@ -266,7 +289,7 @@ func extractResults(text string) []ResultLink {
 	}
 	seen := map[string]bool{}
 	links := make([]ResultLink, 0, 4)
-	scanLinks(text, func(label, destination string) {
+	scanLinks(text, false, func(_, _ int, label, destination string) {
 		if len(links) >= maxResults {
 			return
 		}

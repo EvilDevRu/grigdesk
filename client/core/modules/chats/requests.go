@@ -20,15 +20,17 @@ type requestOption struct {
 }
 
 type requestField struct {
-	Key           string          `json:"key,omitempty"`
-	Header        string          `json:"header,omitempty"`
-	Question      string          `json:"question"`
-	Hint          string          `json:"hint,omitempty"`
-	InputType     string          `json:"inputType,omitempty"`
-	Required      bool            `json:"required,omitempty"`
-	MultiSelect   bool            `json:"multiSelect,omitempty"`
-	AllowFreeText *bool           `json:"allowFreeText,omitempty"`
-	Options       []requestOption `json:"options,omitempty"`
+	Key           string               `json:"key,omitempty"`
+	Header        string               `json:"header,omitempty"`
+	Question      string               `json:"question"`
+	Caption       string               `json:"caption,omitempty"`
+	Pictures      []chat.QuestionImage `json:"pictures,omitempty"`
+	Hint          string               `json:"hint,omitempty"`
+	InputType     string               `json:"inputType,omitempty"`
+	Required      bool                 `json:"required,omitempty"`
+	MultiSelect   bool                 `json:"multiSelect,omitempty"`
+	AllowFreeText *bool                `json:"allowFreeText,omitempty"`
+	Options       []requestOption      `json:"options,omitempty"`
 }
 
 type requestChoice struct {
@@ -132,6 +134,13 @@ func decodeRequest(data json.RawMessage) (waitingRequest, bool) {
 	if row.Questions != nil {
 		row.Kind = "question"
 		row.Details = raw.Prompt
+
+		// Только представление для окна. В обычном ответе сервер сверяет
+		// исходный текст вопроса, включая ссылки на картинки.
+		for i := range row.Questions {
+			field := &row.Questions[i]
+			field.Caption, field.Pictures = chat.QuestionPictures(field.Question)
+		}
 
 		if len(row.Questions) == 0 && row.Structured {
 			row.Kind = "confirmation"

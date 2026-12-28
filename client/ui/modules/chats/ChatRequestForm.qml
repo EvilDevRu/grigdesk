@@ -11,6 +11,16 @@ ColumnLayout {
     required property var labels
     required property ChatRequests requests
     property string prefix: ""
+    required property ChatImageViewer imageViewer
+
+    // Уведомление может открыться поверх другого чата. Источник картинки
+    // определяет сама анкета, независимо от выбранной строки в списке.
+    readonly property var imageDesk: ({
+        chatId: request.chatKey || "",
+        labels: form.labels,
+        readers: {history: requests.reader},
+        imageViewer: form.imageViewer
+    })
 
     readonly property bool structured: !!request.structured
     readonly property var questions: request.questions || []
@@ -51,6 +61,9 @@ ColumnLayout {
             required property int index
             required property var modelData
 
+            readonly property var pictures: modelData.pictures || []
+            readonly property string title: pictures.length ? modelData.caption || ""
+                : modelData.question || modelData.header || modelData.key || ""
             readonly property string type: modelData.inputType || ""
             readonly property bool many: type === "multi-choice" || !!modelData.multiSelect
             readonly property bool numeric: type === "integer" || type === "number"
@@ -156,8 +169,8 @@ ColumnLayout {
                     font.weight: Skin.text.strong
                     wrapMode: Text.Wrap
                     elide: Text.ElideNone
-                    text: (field.modelData.question || field.modelData.header || field.modelData.key || "")
-                        + (form.structured && field.modelData.required ? " *" : "")
+                    objectName: form.prefix + "requestTitle-" + field.index
+                    text: field.title + (form.structured && field.modelData.required ? " *" : "")
                 }
             }
             Caption {
@@ -168,6 +181,17 @@ ColumnLayout {
                 elide: Text.ElideNone
                 color: Skin.colors.soft
                 text: field.modelData.hint || ""
+            }
+            Repeater {
+                model: field.pictures
+                delegate: MessageImage {
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    desk: form.imageDesk
+                    part: modelData
+                }
             }
             Repeater {
                 model: field.options

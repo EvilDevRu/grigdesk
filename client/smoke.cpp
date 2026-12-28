@@ -2349,7 +2349,7 @@ private slots:
                 "description": "Проверить сборку перед выпуском"
             }
         })";
-        const QByteArray question = R"({
+        const QByteArray question = R"json({
             "pid": "p2",
             "version": "VERSION",
             "chatKey": "release",
@@ -2359,7 +2359,7 @@ private slots:
             "source": "Codex",
             "questions": [{
                 "key": "build",
-                "question": "Какую сборку подготовить?",
+                "question": "Какую сборку подготовить?\n\n![Пример](</run/Мой файл.png>)",
                 "required": true,
                 "inputType": "choice-or-text",
                 "options": [
@@ -2367,7 +2367,7 @@ private slots:
                     {"value":"release", "label":"Для выпуска"}
                 ]
             }]
-        })";
+        })json";
 
         const QByteArray survey = R"({
             "pid": "p3",
@@ -2400,9 +2400,17 @@ private slots:
             }]
         })";
 
+        QBuffer png;
+        QVERIFY(png.open(QIODevice::WriteOnly));
+        QVERIFY(QImage(":/icon.png").scaled(64, 64).save(&png, "PNG"));
+        fixture.respond("/api/chat/release/image", png.data(), "image/png");
+        int images = 0;
         QByteArrayList pending{command};
         QList<QJsonObject> decisions;
         fixture.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
+            if (path == "/api/chat/release/image") {
+                ++images;
+            }
             if (path == "/api/chat/waiting") {
                 return R"({"waiting":[)" + pending.join(',').replace("VERSION", version) + "]}";
             }
@@ -2453,6 +2461,13 @@ private slots:
 
         click("notice-inspect-p2");
         QTRY_VERIFY(item("requestSubmit") && !item("requestSubmit")->isEnabled());
+        QTRY_VERIFY(!itemBounds("chatOpenImage").isEmpty());
+        QCOMPARE(item("requestTitle-0")->property("text").toString(), "Какую сборку подготовить? *");
+        click("chatOpenImage");
+        QTRY_VERIFY(itemBounds("requestSubmit").isEmpty());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!itemBounds("requestSubmit").isEmpty());
+        QCOMPARE(images, 1);
         click("requestOption-0-1");
         snapshot("chat-question", "notificationsPanel");
         click("requestSubmit");
@@ -2505,6 +2520,7 @@ private slots:
         QTRY_VERIFY(itemBounds("toast-p2").isEmpty());
         click("card-0");
         QTRY_VERIFY(!itemBounds("inline-requestOption-0-1").isEmpty());
+        QTRY_VERIFY(!itemBounds("chatOpenImage").isEmpty());
         QTRY_VERIFY(itemBounds("chatRequestPanel").contains(itemBounds("inline-requestSubmit")));
         QVERIFY(itemBounds("requestScroll").bottom() <= itemBounds("inline-requestSubmit").top());
         snapshot("chat-question-inline-phone", "chatRequestPanel");
@@ -2512,6 +2528,12 @@ private slots:
         QTRY_VERIFY(!itemBounds("input").isEmpty());
         item("input")->setProperty("text", "Черновик");
         click("inline-requestOption-0-1");
+        click("chatOpenImage");
+        QTRY_VERIFY(!itemBounds("chatCloseImage").isEmpty());
+        click("chatCloseImage");
+        QTRY_VERIFY(!itemBounds("inline-requestSubmit").isEmpty());
+        QCOMPARE(item("input")->property("text").toString(), "Черновик");
+        QCOMPARE(images, 2);
         snapshot("chat-question-inline", "chatRequestPanel");
         QCOMPARE(decisions.size(), 3);
         click("inline-requestSubmit");

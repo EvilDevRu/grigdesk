@@ -72,6 +72,12 @@ func actionImage(step Step) string {
 	if encodedImage(source) {
 		return inlineImage(source)
 	}
+	return imageFile(source)
+}
+
+// Для шагов и вопросов допустимы только локальные пути и токены вложений.
+// Схема file тоже обозначает файл на стороне сервера разговора.
+func imageFile(source string) string {
 	if source == "" {
 		return ""
 	}
@@ -98,4 +104,47 @@ func imageTool(name string) bool {
 		return true
 	}
 	return false
+}
+
+// QuestionImage хранит только данные превью. Адрес проверяется повторно
+// при запросе через маршрут изображений чата.
+type QuestionImage struct {
+	Path     string `json:"path"`
+	Alt      string `json:"alt"`
+	Deferred bool   `json:"deferred,omitempty"`
+}
+
+// QuestionPictures отделяет изображения от подписи для показа анкеты.
+// Без картинок отдельная подпись не нужна, окно покажет исходный вопрос.
+func QuestionPictures(text string) (string, []QuestionImage) {
+	if len(text) > 256*1024 || !strings.Contains(text, "![") {
+		return "", nil
+	}
+
+	var caption strings.Builder
+	var pictures []QuestionImage
+	last := 0
+	scanLinks(text, true, func(start, end int, label, destination string) {
+		if len(pictures) >= maxResults {
+			return
+		}
+		source := imageFile(destination)
+		if source == "" {
+			return
+		}
+
+		caption.WriteString(text[last:start])
+		last = end
+		pictures = append(pictures, QuestionImage{
+			Path:     source,
+			Alt:      label,
+			Deferred: len(pictures) >= 4,
+		})
+	})
+	if len(pictures) == 0 {
+		return "", nil
+	}
+
+	caption.WriteString(text[last:])
+	return strings.TrimSpace(caption.String()), pictures
 }
