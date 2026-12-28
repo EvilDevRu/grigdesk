@@ -316,7 +316,10 @@ Demo mode simulates commands without a password or access to a server.
 Expand the panel to see the list alongside the terminal. Closing the panel keeps sessions
 open. If the connection drops, choose Reconnect. Input is never replayed. If a session ends,
 return to the list and start a new one. To sign out, choose End session and confirm.
-Use the main GrigDesk app to grant agents access. You can revoke access in Qt.
+
+Use **Agent commands** below the terminal to grant or revoke
+[access to the selected session](plugins.md) for agents in all chats.
+Access is off by default. Approve each command in the main GrigDesk app.
 
 Choose Insert into SSH below a shell snippet in an agent reply. Review the session and line
 before inserting. Press Enter in the terminal to submit the command. Ctrl+Shift+V shows the

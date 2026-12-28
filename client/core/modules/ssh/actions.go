@@ -53,7 +53,7 @@ func (q Query) valid() bool {
 		return q.Profile.valid()
 	case "save":
 		return q.Profile.Target.valid() && (q.Profile.ID == "" || validID.MatchString(q.Profile.ID))
-	case "close", "revoke":
+	case "close", "grant", "revoke":
 		return validID.MatchString(q.ID)
 	case "trust", "replace":
 		return q.Check.valid(q.Profile) && ((q.Kind == "trust" && q.Check.Status == "unknown") ||
@@ -135,7 +135,7 @@ func save(ctx context.Context, port int, profile Profile) Reply {
 }
 
 // Для подключений и сессий пути заданы модулем, QML передаёт только данные.
-// В клиенте доступен отзыв уже выданного допуска, но нет выдачи глобального допуска.
+// Доступ меняется только по идентификатору сессии и явному решению человека.
 func Handle(ctx context.Context, port int, q Query) Reply {
 	if !q.valid() {
 		return Reply{Error: "invalid"}
@@ -150,16 +150,20 @@ func Handle(ctx context.Context, port int, q Query) Reply {
 		return verify(ctx, port, q)
 	case "save":
 		return save(ctx, port, q.Profile)
-	case "revoke":
+	case "grant", "revoke":
 		var updated Session
+		allowed := q.Kind == "grant"
 		path := sessions + "/" + q.ID + "/agent-access"
-		body := map[string]bool{"allowed": false}
+		body := map[string]bool{"allowed": allowed}
+
 		if err := write(ctx, port, "PUT", path, body, &updated); err != "" {
 			return Reply{Error: err}
 		}
-		if !updated.valid() || updated.ID != q.ID || *updated.Allowed {
+
+		if !updated.valid() || updated.ID != q.ID || *updated.Allowed != allowed {
 			return Reply{Error: "expired"}
 		}
+
 		return Reply{Session: &updated}
 	case "remove", "close":
 		path := sessions + "/" + q.ID

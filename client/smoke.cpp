@@ -3634,6 +3634,75 @@ private slots:
     }
 
     /**
+     * Доступ меняется только у выбранной сессии. Проверяем ответ через
+     * мост Go, отметку в списке и неизменный размер экрана при переключении.
+     */
+    void sshAgentAccess() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-ssh");
+        QTRY_VERIFY(item("ssh-session-demo-1"));
+
+        const auto initialSize = window->size();
+
+        window->resize(340, 620);
+        click("ssh-session-demo-1");
+
+        auto *screen = qobject_cast<TerminalView *>(item("ssh-screen"));
+        auto *access = item("ssh-agent-access");
+
+        QVERIFY(screen);
+        QTRY_COMPARE(screen->phase(), "online");
+        QVERIFY(access && access->isVisible());
+        QVERIFY(!access->property("checked").toBool());
+
+        const auto size = screen->size();
+
+        snapshot("ssh-access-off", "toolPanel");
+        click("ssh-agent-access");
+        QTRY_VERIFY(access->property("checked").toBool());
+        QTRY_VERIFY(item("ssh-reload")->isEnabled());
+        QVERIFY(item("ssh-shared") && item("ssh-shared")->isVisible());
+        QCOMPARE(screen->size(), size);
+        QCOMPARE(screen->phase(), "online");
+        snapshot("ssh-access-on", "toolPanel");
+
+        QTRY_VERIFY(screen->findNext("deploy@api"));
+        QVERIFY(!access->isVisible());
+        QVERIFY(item("ssh-shared")->isVisible());
+        click("ssh-clear-selection");
+        QTRY_VERIFY(access->isVisible());
+        QCOMPARE(screen->size(), size);
+        click("ssh-back");
+        QTRY_VERIFY(item("ssh-session-demo-1") && item("ssh-session-demo-1")->property("shared").toBool());
+        QTRY_VERIFY(item("ssh-session-demo-2") && !item("ssh-session-demo-2")->property("shared").toBool());
+        snapshot("ssh-access-list", "toolPanel");
+        click("ssh-session-demo-2");
+        QTRY_COMPARE(screen->phase(), "online");
+        QVERIFY(!access->property("checked").toBool());
+        QVERIFY(!item("ssh-shared")->isVisible());
+        click("ssh-back");
+        click("ssh-session-demo-1");
+        QTRY_VERIFY(access->property("checked").toBool());
+
+        window->resize(initialSize);
+        QTRY_VERIFY(item("dock-expand") && item("dock-expand")->isVisible());
+        click("dock-expand");
+        QTRY_VERIFY(item("dock-list")->isVisible());
+        snapshot("ssh-access-wide", "toolPanel");
+        click("ssh-agent-access");
+        QTRY_VERIFY(!access->property("checked").toBool());
+        QTRY_VERIFY(item("ssh-reload")->isEnabled());
+        QTRY_VERIFY(item("ssh-session-demo-1") && !item("ssh-session-demo-1")->property("shared").toBool());
+        QCOMPARE(screen->phase(), "online");
+    }
+
+    /**
      * При отделении панели сохраняется тот же терминал. Повторный вход
      * создаёт другую сессию. Её удалённое завершение оставляет доступ к выводу.
      */
@@ -3693,6 +3762,7 @@ private slots:
         QTest::keyClick(window, Qt::Key_T);
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(item("ssh-status")->property("text").toString(), QStringLiteral("Сессия завершена"));
+        QVERIFY(!item("ssh-agent-access")->isVisible());
         QVERIFY(!screen->insert("pwd"));
         QVERIFY(screen->findNext("exit"));
         screen->clearSelection();
@@ -6492,8 +6562,10 @@ private slots:
         QTRY_VERIFY(pickerVisible());
         click("workspace-repo-api");
         QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
+        // Под полем сообщения нет кнопок. Правый нижний угол открывает терминал
+        // и при следующем сужении окна заменяет собой ленту разговора.
         QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier,
-            QPoint(window->width() - 24, window->height() - 24));
+            QPoint(window->width() / 2, window->height() - 12));
         QTRY_VERIFY(!pickerVisible());
         QCOMPARE(revision(), currentRevision);
 

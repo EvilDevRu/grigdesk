@@ -95,6 +95,19 @@ func (e *example) handle(q Query) Reply {
 	switch q.Kind {
 	case "list":
 		return Reply{Directory: &Directory{slices.Clone(e.Profiles), slices.Clone(e.Sessions)}}
+	case "grant", "revoke":
+		for i, session := range e.Sessions {
+			if session.ID == q.ID {
+				// У предыдущего снимка остаётся собственное значение флага.
+				session.Allowed = new(q.Kind == "grant")
+				session.Generation++
+				e.Sessions[i] = session
+
+				return Reply{Session: &session}
+			}
+		}
+
+		return Reply{Error: "expired"}
 	case "save":
 		for _, other := range e.Profiles {
 			if p.ID != other.ID && p.Project == other.Project && p.Label == other.Label && p.Role == other.Role {

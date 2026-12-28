@@ -21,6 +21,7 @@ QtObject {
     property var request: null
     property string failure: ""
     property string issue: ""
+    property string accessError: ""
     property bool loading: false
     property bool ready: false
     property bool initialized: false
@@ -29,11 +30,15 @@ QtObject {
     property string recipient: ""
     readonly property bool busy: !!request
     readonly property bool probing: request?.kind === "probe"
-    readonly property var live: selected ? sessions.find(s => s.id === selected.id) : null
+    readonly property bool writingAccess: request?.kind === "grant" || request?.kind === "revoke"
+    readonly property string sessionId: selected?.id || ""
+    readonly property var live: sessionId ? sessions.find(s => s.id === sessionId) : null
     readonly property bool lost: !!selected && !live && ready
     signal saved()
     signal opened(bool userChoice)
     signal reviewing()
+
+    onSessionIdChanged: accessError = ""
 
     property Operation operation: Operation {
         registry: ssh.operations
@@ -117,21 +122,67 @@ QtObject {
         if (busy || !available) {
             return false
         }
+
         const query = Object.assign({module: "ssh", kind: kind}, fields)
+
         readers.sshList.reset()
         loading = false
-        issue = ""
         request = query
+
+        if (writingAccess) {
+            accessError = ""
+        } else {
+            issue = ""
+        }
+
         if (kind === "open") {
             if (!readers.sshAction.login(query, password)) {
                 request = null
                 issue = "sshOpenFailed"
+
                 return false
             }
         } else {
             readers.sshAction.fetch(query)
         }
+
         return true
+    }
+
+    /**
+     * Между нажатием и отпусканием тумблера другое окно могло изменить доступ.
+     * Устаревший клик не должен выдать допуск вместо ожидаемого отзыва.
+     */
+    function toggleAccess(shown) {
+        if (!shown || !live || shown.id !== live.id || shown.generation !== live.generation
+            || shown.agentAllowed !== live.agentAllowed || typeof shown.agentAllowed !== "boolean"
+            || (!shown.agentAllowed && failure)) {
+            return
+        }
+
+        perform(shown.agentAllowed ? "revoke" : "grant", {id: shown.id})
+    }
+
+    /**
+     * Ответ меняет только исходную сессию. При ошибке сохраняем последнее
+     * подтверждённое положение тумблера и повторно читаем серверный список.
+     */
+    function completeAccess(job, page) {
+        const updated = page.session
+
+        if (page.error || updated?.id !== job.id || updated.agentAllowed !== (job.kind === "grant")) {
+            if (sessionId === job.id) {
+                accessError = page.error || "invalid"
+            }
+        } else {
+            sessions = sessions.map(s => s.id === job.id ? updated : s)
+
+            if (sessionId === job.id && live) {
+                selected = live
+            }
+        }
+
+        refresh()
     }
 
     /**
@@ -140,16 +191,29 @@ QtObject {
      */
     function complete(page) {
         const job = request
+        const access = writingAccess
+
         request = null
+
         if (!job) {
             return
         }
+
+        if (access) {
+            completeAccess(job, page)
+
+            return
+        }
+
         issue = page.error || ""
+
         if (issue) {
             if (job.kind !== "open" || issue !== "sshOpenFailed") {
                 check = null
             }
+
             refresh()
+
             return
         }
 
@@ -167,8 +231,6 @@ QtObject {
             if (selected?.id === job.id) {
                 browse()
             }
-        } else if (job.kind === "revoke") {
-            sessions = sessions.map(s => s.id === job.id ? page.session : s)
         } else if (job.kind === "save" || job.kind === "remove") {
             if (job.kind === "remove" && selected?.connectionId === job.profile.id) {
                 browse()

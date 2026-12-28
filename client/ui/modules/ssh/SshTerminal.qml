@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import GrigDesk.Terminal
 import "../../components"
@@ -12,7 +13,7 @@ Rectangle {
     readonly property var labels: pane.labels
     readonly property var ssh: pane.ssh
     readonly property var session: ssh.selected
-    readonly property string sessionId: session?.id || ""
+    readonly property string sessionId: ssh.sessionId
     readonly property bool online: emulator.phase === "online" && !ssh.lost
     readonly property bool offline: emulator.phase === "offline" && !ssh.lost
     readonly property bool preview: !!ssh.proposal && !!sessionId && ssh.recipient === sessionId
@@ -135,32 +136,60 @@ Rectangle {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 spacing: Skin.space.xs
+                ToolTip.visible: hover.hovered && !shieldHover.hovered
+                    && (title.truncated || badge.truncated || address.truncated)
+                ToolTip.text: Format.tooltip(title.text + " · " + badge.role + " · " + address.text)
+                ToolTip.delay: Skin.motion.hint
+                HoverHandler {
+                    id: hover
+                }
                 RowLayout {
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 0
                     spacing: Skin.space.md
                     Caption {
+                        id: title
                         objectName: "ssh-title"
+                        Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        Layout.preferredWidth: Math.ceil(implicitWidth) + Skin.space.hairline
+                        Layout.maximumWidth: Math.ceil(implicitWidth) + Skin.space.hairline
                         text: consoleArea.session ? consoleArea.pane.title(consoleArea.session) : ""
                         font.weight: Skin.text.strong
                         font.pixelSize: Skin.text.label
+                        elide: Text.ElideMiddle
                     }
                     RoleBadge {
+                        id: badge
                         Layout.maximumWidth: consoleArea.width * 0.3
                         role: consoleArea.session?.role || ""
                     }
                     Item {
                         Layout.fillWidth: true
                     }
+                    Glyph {
+                        objectName: "ssh-shared"
+                        visible: !!consoleArea.ssh.live?.agentAllowed
+                        name: "shield"
+                        size: Skin.sizes.iconSmall
+                        ink: Skin.colors.pending
+                        Accessible.name: consoleArea.labels.sshShared
+                        ToolTip.visible: shieldHover.hovered
+                        ToolTip.text: Format.tooltip(consoleArea.labels.sshShared)
+                        ToolTip.delay: Skin.motion.hint
+                        HoverHandler {
+                            id: shieldHover
+                        }
+                    }
                 }
                 Caption {
+                    id: address
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: consoleArea.session ? consoleArea.pane.address(consoleArea.session)
                         + "  ·  " + Format.time(consoleArea.session.openedAt) : ""
                     color: Skin.colors.muted
                     font.pixelSize: Skin.text.caption
+                    elide: Text.ElideMiddle
                 }
             }
             DeskButton {
@@ -169,7 +198,10 @@ Rectangle {
                 flatStyle: true
                 description: consoleArea.labels.reload
                 enabled: !consoleArea.ssh.loading && !consoleArea.ssh.busy
-                onClicked: consoleArea.ssh.refresh()
+                onClicked: {
+                    consoleArea.ssh.accessError = ""
+                    consoleArea.ssh.refresh()
+                }
             }
         }
         RowLayout {
@@ -205,35 +237,15 @@ Rectangle {
                 onClicked: consoleArea.toggleSearch()
             }
         }
-        RowLayout {
-            visible: !!consoleArea.ssh.live?.agentAllowed
-            Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.lg
-            Layout.rightMargin: Skin.space.md
-            Layout.bottomMargin: Skin.space.md
-            Caption {
-                Layout.fillWidth: true
-                text: consoleArea.labels.sshShared
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
-                color: Skin.colors.pending
-                font.pixelSize: Skin.text.caption
-            }
-            DeskButton {
-                objectName: "ssh-revoke"
-                text: consoleArea.labels.sshRevoke
-                enabled: !consoleArea.ssh.busy
-                onClicked: consoleArea.ssh.perform("revoke", {id: consoleArea.sessionId})
-            }
-        }
         StateMessage {
             Layout.fillWidth: true
             Layout.leftMargin: Skin.space.md
             Layout.rightMargin: Skin.space.md
             Layout.bottomMargin: Skin.space.md
-            visible: !consoleArea.pane.split && !!failure && !consoleArea.ending
+            visible: !!failure && !consoleArea.ending
             labels: consoleArea.labels
-            failure: consoleArea.ssh.failure || consoleArea.ssh.issue
+            failure: (!consoleArea.ssh.lost && consoleArea.ssh.accessError)
+                || (consoleArea.pane.split ? "" : consoleArea.ssh.failure || consoleArea.ssh.issue)
         }
         Separator {
             Layout.fillWidth: true
@@ -301,24 +313,13 @@ Rectangle {
                 anchors.leftMargin: Skin.space.lg
                 anchors.rightMargin: Skin.space.sm
                 spacing: Skin.space.sm
-                Glyph {
-                    name: consoleArea.ssh.lost || consoleArea.offline ? "info" : "shield"
-                    size: Skin.sizes.iconSmall
-                    ink: consoleArea.ssh.lost || consoleArea.offline ? Skin.colors.warn : Skin.colors.muted
-                }
-                Caption {
-                    objectName: "ssh-status"
+                SshAccess {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: consoleArea.ssh.lost ? consoleArea.labels.sshEnded
-                        : consoleArea.offline ? consoleArea.labels.sshOffline
-                        : consoleArea.ssh.failure ? consoleArea.labels.sshAccessUnknown
-                        : consoleArea.ssh.live?.agentAllowed ? consoleArea.labels.sshAgentOn
-                        : consoleArea.labels.sshAgentOff
-                    font.pixelSize: Skin.text.caption
-                    color: consoleArea.ssh.lost || consoleArea.offline ? Skin.colors.warn : Skin.colors.muted
-                    wrapMode: Text.Wrap
-                    elide: Text.ElideNone
+                    enabled: !consoleArea.blocked
+                    ssh: consoleArea.ssh
+                    labels: consoleArea.labels
+                    offline: consoleArea.offline
                 }
                 DeskButton {
                     objectName: "ssh-session-action"

@@ -115,7 +115,13 @@ In demo mode select Show sample request after granting access to try both steps 
 
 ### SSH in the separate GrigDesk Qt client
 
-In the [Qt client](installation.md), select a server and sign in. You can switch servers
+In the [Qt client](installation.md), open sessions appear at the top. Each project below
+shows its server count. Select a project name to collapse or expand the group. Open sessions
+stay available. Search by project, server name, role or address to see matches even in
+collapsed groups. Clear the search to restore the previous view.
+
+If servers share a name, compare their roles and addresses. In a narrow list, the address
+appears below the name. Select a server and sign in. You can switch servers
 while the key check is running. The terminal opens after sign-in. In a narrow panel,
 select **SSH servers** above the terminal to see the full list again. Switching keeps
 your sessions open. A wide panel shows the list next to the terminal.
@@ -125,9 +131,15 @@ with a green terminal icon. If several sessions match, choose a number. Select A
 to go back to the full list. Select + in the server row to start another session.
 Use the + button in the header to add a server.
 
-You can insert a line from a reply and add terminal output to a draft. New sessions have agent
-access off. If access was granted in the main GrigDesk app, Qt shows a warning and a Revoke
-button. Use the main app to manage files and approve agent commands.
+Turn on **Agent commands** below the terminal to let agents in all chats request
+commands in the selected session. Approve each command separately in the main
+GrigDesk app. A shield in the terminal header and the session list marks sessions
+with access enabled. Turn the switch off to revoke access. Closing the panel keeps
+access active. Each new session starts with access off.
+
+You can insert a line from a reply and add terminal output to a draft. If the selection
+toolbar is visible, close it with the × button to bring the switch back.
+Use the main app to manage files.
 
 ## Result
 

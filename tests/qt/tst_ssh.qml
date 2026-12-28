@@ -6,9 +6,20 @@ import "../../client/ui/modules/ssh" as Remote
 import "../../client/ui/components" as Controls
 
 TestCase {
+    id: test
+
     name: "SshSessions"
+    width: 720
+    height: 720
+    visible: true
+    when: windowShown
+
     readonly property var first: ({id: "first"})
     readonly property var second: ({id: "second"})
+    readonly property var runtime: ssh
+    readonly property var strings: new Proxy({}, {
+        get: (values, key) => String(key)
+    })
 
     component Channel: QtObject {
         property var pending: null
@@ -47,10 +58,310 @@ TestCase {
         onPicked: session => ssh.show(session)
     }
 
+    Component {
+        id: accessBar
+
+        Remote.SshAccess {
+            width: 240
+            height: 62
+            labels: test.strings
+            ssh: test.runtime
+            offline: false
+        }
+    }
+
+    Component {
+        id: catalog
+
+        Remote.SshDirectory {
+            width: test.width
+            height: test.height
+
+            pane: QtObject {
+                readonly property var ssh: test.runtime
+                readonly property var memory: ({})
+                readonly property var catalog: ({project: id => ({title: id})})
+                readonly property var labels: test.strings
+                readonly property QtObject host: QtObject {
+                    readonly property var context: ({project: "atlas"})
+                    signal leaving()
+                }
+
+                function project(id) {
+                    return id
+                }
+
+                function address(item) {
+                    return item.user + "@" + item.host
+                }
+
+                function title(session) {
+                    return session.projectId + " / " + session.label
+                }
+            }
+        }
+    }
+
     function init() {
         failOnWarning(/.*/)
         ssh.reset()
         directory.received({directory: {connections: [first, second], sessions: []}})
+    }
+
+    /**
+     * Два входа в одно подключение различаются только идентификатором сессии.
+     * Тумблер должен отслеживать состояние того входа, который открыт сейчас.
+     */
+    function openAccess(allowed) {
+        ssh.sessions = [first, second].map(item => ({
+            id: item.id,
+            connectionId: "api",
+            generation: 1,
+            agentAllowed: allowed
+        }))
+        ssh.show(ssh.sessions[0])
+
+        const view = createTemporaryObject(accessBar, test)
+
+        verify(waitForPolish(view.Window.window))
+
+        return view
+    }
+
+    /**
+     * Пока сервер не ответил, тумблер сохраняет прежнее положение. Поздний
+     * ответ обновляет строку исходной сессии, не переключая активный терминал.
+     */
+    function test_agentAccess() {
+        const view = openAccess(false)
+        const toggle = findChild(view, "ssh-agent-access")
+        const granted = Object.assign({}, ssh.live, {generation: 2, agentAllowed: true})
+
+        verify(!toggle.checked && toggle.enabled)
+        mouseClick(toggle)
+        compare(actions.pending.kind, "grant")
+        compare(actions.pending.id, first.id)
+        verify(!toggle.checked && !toggle.enabled)
+        ssh.show(ssh.sessions[1])
+        actions.received({session: granted})
+        compare(ssh.selected.id, second.id)
+        verify(!toggle.checked && ssh.sessions[0].agentAllowed)
+        compare(directory.pending.kind, "list")
+
+        ssh.show(ssh.sessions[0])
+        verify(toggle.checked)
+        toggle.forceActiveFocus()
+        keyClick(Qt.Key_Space)
+        compare(actions.pending.kind, "revoke")
+        compare(actions.pending.id, first.id)
+        verify(toggle.checked && !toggle.enabled)
+        actions.received({error: "offline"})
+        verify(toggle.checked && toggle.enabled)
+        compare(ssh.accessError, "offline")
+        verify(ssh.loading)
+
+        mouseClick(toggle)
+        compare(ssh.accessError, "")
+        actions.received({session: Object.assign({}, granted, {generation: 3, agentAllowed: false})})
+        verify(!toggle.checked && !ssh.selected.agentAllowed)
+    }
+
+    /**
+     * Если доступ отозван в другом окне между нажатием и отпусканием,
+     * устаревший клик не должен снова открыть сессию для агентов.
+     */
+    function test_agentAccessChangesDuringPress() {
+        const view = openAccess(true)
+        const toggle = findChild(view, "ssh-agent-access")
+        const updated = Object.assign({}, ssh.live, {generation: 2, agentAllowed: false})
+
+        mousePress(toggle)
+        directory.received({directory: {connections: [], sessions: [updated]}})
+        mouseRelease(toggle)
+        compare(actions.pending, null)
+        verify(!toggle.checked)
+
+        directory.received({error: "offline"})
+        verify(!toggle.enabled)
+        directory.received({directory: {connections: [], sessions: []}})
+        verify(!toggle.visible)
+        compare(findChild(view, "ssh-status").text, "sshEnded")
+    }
+
+    /**
+     * При непроверенном ответе выдачу доступа блокируем до чтения списка.
+     * Отзыв остаётся доступен, даже если канал терминала потерял связь.
+     */
+    function test_agentAccessRecovery() {
+        const view = openAccess(false)
+        const toggle = findChild(view, "ssh-agent-access")
+        const granted = Object.assign({}, ssh.live, {generation: 2, agentAllowed: true})
+        const other = Object.assign({}, granted, {id: second.id})
+
+        mouseClick(toggle)
+        actions.received({session: other})
+        compare(ssh.accessError, "invalid")
+        verify(!toggle.checked && !toggle.enabled)
+        verify(ssh.loading)
+
+        view.offline = true
+        directory.received({directory: {connections: [], sessions: [granted]}})
+        verify(toggle.checked && toggle.enabled)
+        mouseClick(toggle)
+        compare(actions.pending.kind, "revoke")
+        actions.received({session: Object.assign({}, granted, {generation: 3, agentAllowed: false})})
+        verify(!toggle.checked && !toggle.enabled)
+        view.offline = false
+        verify(toggle.enabled)
+    }
+
+    /**
+     * У двух серверов совпадает имя, но различаются роль и адрес. Сессию
+     * первого показываем и вверху, и через значок у связанного профиля.
+     */
+    function openCatalog() {
+        const api = {
+            id: "api",
+            label: "production",
+            projectId: "atlas",
+            role: "backend",
+            user: "deploy",
+            host: "api.example.org",
+            port: 22
+        }
+        const db = Object.assign({}, api, {
+            id: "db",
+            role: "db",
+            host: "db.example.org"
+        })
+        const other = Object.assign({}, api, {
+            id: "edge",
+            projectId: "north",
+            label: "gateway-with-a-very-long-name",
+            role: "long-role-for-a-narrow-panel",
+            host: "gateway.north.example.org"
+        })
+        const live = Object.assign({}, api, {
+            id: "open",
+            connectionId: api.id,
+            agentAllowed: true,
+            openedAt: "2026-01-01T00:00:00Z"
+        })
+
+        ssh.profiles = [other, api, db]
+        ssh.sessions = [live]
+
+        const view = createTemporaryObject(catalog, test)
+
+        tryVerify(() => !!findChild(view, "ssh-profile-edge"))
+        verify(waitForPolish(view.Window.window))
+
+        return view
+    }
+
+    /**
+     * Поиск временно раскрывает совпадения и пересчитывает число серверов.
+     * Свёрнутая группа не скрывает живой терминал и не оставляет пустого места.
+     */
+    function test_projectGroups() {
+        const view = openCatalog()
+        const search = findChild(view, "dock-search")
+        const group = findChild(view, "ssh-group-atlas")
+        const next = findChild(view, "ssh-group-north")
+        const api = findChild(view, "ssh-profile-api")
+        const db = findChild(view, "ssh-profile-db")
+        const before = next.mapToItem(view, 0, 0).y
+        const folded = before - api.height - db.height
+
+        compare(group.count, 2)
+        verify(group.current)
+        verify(group.mapToItem(view, 0, 0).y < before)
+        mouseClick(group)
+        tryVerify(() => next.mapToItem(view, 0, 0).y === folded)
+        verify(!api.visible && !db.visible)
+        verify(findChild(view, "ssh-session-open").visible)
+
+        search.text = "DB"
+        tryCompare(findChild(view, "dock-list"), "count", 1)
+        tryVerify(() => findChild(view, "ssh-profile-db")?.visible)
+        compare(findChild(view, "ssh-group-atlas").count, 1)
+        verify(!findChild(view, "ssh-group-atlas").enabled)
+        search.forceActiveFocus()
+        keyClick(Qt.Key_Escape)
+        compare(search.text, "")
+        tryVerify(() => findChild(view, "ssh-group-atlas")?.collapsed)
+        findChild(view, "ssh-group-atlas").forceActiveFocus()
+        keyClick(Qt.Key_Space)
+        tryVerify(() => findChild(view, "ssh-profile-db")?.visible)
+        tryVerify(() => findChild(view, "ssh-group-north")?.mapToItem(view, 0, 0).y === before)
+    }
+
+    /**
+     * Переход на две строки не должен сдвинуть кнопку нового входа
+     * под адрес или вывести длинную роль за правый край.
+     */
+    function test_directoryColumns() {
+        const view = openCatalog()
+        const api = findChild(view, "ssh-profile-api")
+        const edge = findChild(view, "ssh-profile-edge")
+        const label = findChild(api, "ssh-row-name")
+        const address = findChild(api, "ssh-row-address")
+        const role = findChild(edge, "ssh-row-role")
+        const name = findChild(edge, "ssh-row-name")
+        const add = findChild(api, "ssh-new-session-api")
+
+        verify(api.inlineAddress)
+        compare(findChild(api, "ssh-row-role").mapToItem(view, 0, 0).x, role.mapToItem(view, 0, 0).x)
+        compare(findChild(edge, "ssh-row-address").mapToItem(view, 0, 0).x, address.mapToItem(view, 0, 0).x)
+
+        view.width = 280
+        tryVerify(() => address.mapToItem(api, 0, 0).y >= label.mapToItem(api, 0, label.height).y)
+        verify(address.mapToItem(api, address.width, 0).x <= add.mapToItem(api, 0, 0).x)
+        verify(name.truncated && role.truncated)
+        verify(name.mapToItem(edge, name.width, 0).x < role.mapToItem(edge, 0, 0).x)
+        verify(role.mapToItem(edge, role.width, 0).x < edge.width)
+    }
+
+    /**
+     * Соседний проект можно скрыть без потери формы. Сворачивание
+     * своего проекта снимает проверку ключа и не принимает поздний ответ.
+     */
+    function test_collapseDuringProbe() {
+        const view = openCatalog()
+
+        mouseClick(findChild(view, "ssh-profile-db"))
+        tryVerify(() => ssh.probing)
+        verify(waitForPolish(view.Window.window))
+        mouseClick(findChild(view, "ssh-group-north"))
+        verify(findChild(view, "ssh-group-north").collapsed)
+        compare(ssh.target.id, "db")
+        verify(ssh.probing)
+
+        mouseClick(findChild(view, "ssh-group-atlas"))
+        compare(ssh.target, null)
+        compare(actions.pending, null)
+        actions.received({check: {status: "trusted"}})
+        compare(ssh.check, null)
+    }
+
+    /**
+     * Во время записи решения о доверии группу нельзя закрыть. После
+     * ответа форма входа остаётся на месте и её снова можно свернуть.
+     */
+    function test_groupWhileWriting() {
+        const view = openCatalog()
+        const group = findChild(view, "ssh-group-atlas")
+
+        mouseClick(findChild(view, "ssh-profile-db"))
+        actions.received({check: {status: "unknown"}})
+        verify(waitForPolish(view.Window.window))
+        mouseClick(findChild(view, "ssh-trust"))
+        compare(actions.pending.kind, "trust")
+        verify(!group.enabled)
+
+        actions.received({check: {status: "trusted"}})
+        verify(group.enabled && !group.collapsed)
+        verify(findChild(view, "ssh-password").visible)
     }
 
     /**

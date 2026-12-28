@@ -88,10 +88,13 @@ func TestSessionProtocol(t *testing.T) {
 			}
 			out.Encode(map[string]any{"ok": true, "hostKey": check.Current})
 		case "PUT " + sessions + "/" + s.ID + "/agent-access":
-			if string(body) != `{"allowed":false}` {
-				t.Error("Клиент может только отозвать доступ")
+			if string(body) != `{"allowed":true}` && string(body) != `{"allowed":false}` {
+				t.Error("Ожидалось только явное решение о доступе")
 			}
-			out.Encode(s)
+			updated := s
+			updated.Allowed = new(string(body) == `{"allowed":true}`)
+			updated.Generation++
+			out.Encode(updated)
 		case "DELETE " + sessions + "/" + s.ID:
 			io.WriteString(w, `{"ok":true}`)
 		default:
@@ -123,9 +126,49 @@ func TestSessionProtocol(t *testing.T) {
 	if reply := Open(ctx, port, q, []byte(fake)); reply.Error != "sshProfileChanged" {
 		t.Fatal(reply)
 	}
-	for _, kind := range []string{"revoke", "close"} {
-		if reply := Handle(ctx, port, Query{Kind: kind, ID: s.ID}); reply.Error != "" {
-			t.Fatal(reply)
+
+	for _, kind := range []string{"grant", "revoke"} {
+		reply := Handle(ctx, port, Query{Kind: kind, ID: s.ID})
+
+		if reply.Session == nil || reply.Session.ID != s.ID || *reply.Session.Allowed != (kind == "grant") {
+			t.Fatal(kind, reply)
+		}
+	}
+
+	if reply := Handle(ctx, port, Query{Kind: "close", ID: s.ID}); reply.Error != "" {
+		t.Fatal(reply)
+	}
+}
+
+// Состояние тумблера подтверждает ответ именно по запрошенной сессии.
+// Нельзя принять чужой ответ, пропущенный флаг или противоположное решение.
+func TestAccessReply(t *testing.T) {
+	s := newExample().Sessions[0]
+	port := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		updated := s
+
+		switch r.URL.Path {
+		case sessions + "/other/agent-access":
+			updated.Allowed = new(true)
+		case sessions + "/missing/agent-access":
+			updated.ID = "missing"
+			updated.Allowed = nil
+		case sessions + "/enabled/agent-access":
+			updated.ID = "enabled"
+			updated.Allowed = new(true)
+		}
+
+		json.NewEncoder(w).Encode(updated)
+	})
+
+	for _, q := range []Query{
+		{Kind: "grant", ID: "other"},
+		{Kind: "grant", ID: "missing"},
+		{Kind: "grant", ID: s.ID},
+		{Kind: "revoke", ID: "enabled"},
+	} {
+		if result := Handle(t.Context(), port, q); result.Error != "expired" || result.Session != nil {
+			t.Fatal(q, result)
 		}
 	}
 }

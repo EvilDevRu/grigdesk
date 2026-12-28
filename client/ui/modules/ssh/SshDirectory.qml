@@ -3,12 +3,15 @@ import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import "../../components"
-import "../../services"
 import "../../theme"
 
 ColumnLayout {
     id: directory
+
     required property var pane
+
+    property var collapsed: []
+
     readonly property var labels: pane.labels
     readonly property var ssh: pane.ssh
     readonly property var rows: collect()
@@ -21,6 +24,7 @@ ColumnLayout {
     function matches(item) {
         const words = [item.label, pane.address(item), item.projectId,
             pane.project(item.projectId), item.role]
+
         return words.join(" ").toLowerCase().includes(filter)
     }
 
@@ -35,33 +39,58 @@ ColumnLayout {
     }
 
     /**
+     * Сворачивание не пересобирает модель и не сбрасывает форму в соседней группе.
+     * Проверку ключа внутри скрываемой группы отменяем как при закрытии строки.
+     */
+    function toggle(projectId) {
+        if (ssh.target?.projectId === projectId) {
+            ssh.cancelLogin()
+        }
+
+        collapsed = collapsed.includes(projectId)
+            ? collapsed.filter(id => id !== projectId) : collapsed.concat(projectId)
+    }
+
+    /**
      * Открытые сессии отделены от сохранённых профилей. Профили текущего
      * проекта идут первыми. Поиск сохраняет заголовок каждой непустой группы.
      */
     function collect() {
         const live = picker.profile ? picker.choices : ssh.sessions.filter(matches)
         const rows = live.map((item, index) => ({
-            item: item,
+            item,
             live: true,
             heading: index === 0,
             count: live.length
         }))
+
         if (picker.profile) {
             return rows
         }
 
         const groups = new Map()
+
         groups.set(current, [])
+
         for (const profile of ssh.profiles.filter(matches)) {
             const id = profile.projectId
+
             if (!groups.has(id)) {
                 groups.set(id, [])
             }
+
             groups.get(id).push(profile)
         }
+
         for (const group of groups.values()) {
-            group.forEach((item, i) => rows.push({item: item, live: false, heading: i === 0}))
+            group.forEach((item, index) => rows.push({
+                item,
+                live: false,
+                heading: index === 0,
+                count: group.length
+            }))
         }
+
         return rows
     }
 
@@ -73,7 +102,9 @@ ColumnLayout {
         if (!ssh.target) {
             return
         }
+
         const index = rows.findIndex(row => !row.live && row.item.id === ssh.target.id)
+
         if (index >= 0) {
             list.forceLayout()
             list.positionViewAtIndex(index, ListView.Contain)
@@ -102,11 +133,12 @@ ColumnLayout {
             visible: !picker.profile
             Layout.fillWidth: true
             Layout.minimumWidth: 0
+            implicitWidth: Skin.sizes.choiceWidth
             text: directory.pane.memory.search || ""
-            placeholderText: directory.labels.sshSearch
+            fullHint: directory.labels.sshSearch
+            shortHint: directory.labels.searchRows
             clearLabel: directory.labels.clear
-            onTextEdited: directory.ssh.cancelLogin()
-            onCleared: directory.ssh.cancelLogin()
+            onTextChanged: directory.ssh.cancelLogin()
         }
         DeskButton {
             objectName: "dock-refresh"
@@ -161,6 +193,8 @@ ColumnLayout {
             required property int index
             readonly property var record: modelData.item
             readonly property bool live: modelData.live
+            readonly property bool collapsed: !live && !directory.filter
+                && directory.collapsed.includes(record.projectId)
             readonly property bool expanded: !live && directory.ssh.target?.id === record.id
             readonly property bool selected: live ? directory.ssh.selected?.id === record.id : expanded
 
@@ -171,41 +205,28 @@ ColumnLayout {
                 }
             }
 
-            Separator {
-                visible: entry.modelData.heading && !entry.live && entry.index > 0
-                x: Skin.space.sidebar
-                width: parent.width - 2 * x
+            Item {
+                visible: entry.index > 0 && (entry.live || entry.modelData.heading)
+                width: parent.width
+                height: entry.live ? Skin.space.xs : Skin.space.lg
             }
-            RowLayout {
-                visible: entry.modelData.heading
-                x: Skin.space.sidebar
+            Loader {
+                active: entry.modelData.heading
+                visible: active
+                x: Skin.space.md
                 width: parent.width - 2 * x
-                height: Skin.sizes.panelGroup
-                spacing: Skin.space.md
-                Avatar {
-                    visible: !entry.live
-                    project: entry.record.projectId
-                    title: directory.pane.project(project)
-                    size: Skin.sizes.avatarGroup
-                }
-                Caption {
-                    Layout.fillWidth: true
-                    Layout.minimumWidth: 0
-                    text: entry.live ? directory.labels.sshSessions.toUpperCase()
-                        + "   " + entry.modelData.count : directory.pane.project(entry.record.projectId)
-                    font.weight: Skin.text.strong
-                    font.pixelSize: entry.live ? Skin.text.meta : Skin.text.body
-                    font.letterSpacing: entry.live ? Skin.text.tracking : 0
-                    color: entry.live ? Skin.colors.muted : Skin.colors.soft
-                }
-                Caption {
-                    visible: !entry.live && directory.current === entry.record.projectId
-                    text: directory.labels.sshCurrent
-                    font.pixelSize: Skin.text.meta
-                    color: Skin.colors.muted
+                sourceComponent: SshGroup {
+                    pane: directory.pane
+                    projectId: entry.live ? "" : entry.record.projectId
+                    count: entry.modelData.count
+                    collapsed: entry.collapsed
+                    enabled: !entry.live && !directory.filter
+                        && (!directory.ssh.busy || directory.ssh.probing)
+                    onClicked: directory.toggle(projectId)
                 }
             }
             SshRow {
+                visible: !entry.collapsed
                 width: parent.width - 2 * x
                 x: Skin.space.md
                 pane: directory.pane

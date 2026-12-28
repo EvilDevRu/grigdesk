@@ -63,9 +63,50 @@ func TestHostKeyBoundary(t *testing.T) {
 	}
 
 	for _, id := range []string{"", "../safe", "a?b", "s#1", "s%2fother", "x/y"} {
-		if NewChannel(0, id) != nil || (Query{Kind: "close", ID: id}).valid() {
+		if NewChannel(0, id) != nil {
 			t.Fatal("Некорректный идентификатор", id)
 		}
+
+		for _, kind := range []string{"close", "grant", "revoke"} {
+			if (Query{Kind: kind, ID: id}).valid() {
+				t.Fatal("Операция приняла некорректный идентификатор", kind, id)
+			}
+		}
+	}
+}
+
+// Два входа в один профиль не делят допуск. Смена доступа в деморежиме
+// должна оставлять неизменными уже выданные снимки и соседние терминалы.
+func TestSampleAccess(t *testing.T) {
+	ex := newExample()
+	ex.open(ex.Profiles[0])
+	before := ex.handle(Query{Kind: "list"}).Directory.Sessions[0]
+	grant := ex.handle(Query{Kind: "grant", ID: before.ID})
+
+	if grant.Session == nil || !*grant.Session.Allowed || grant.Session.Generation != before.Generation+1 {
+		t.Fatal(grant)
+	}
+
+	for _, current := range ex.Sessions {
+		if *current.Allowed != (current.ID == before.ID) {
+			t.Fatal("Допуск должен измениться только у выбранной сессии")
+		}
+	}
+
+	revoke := ex.handle(Query{Kind: "revoke", ID: before.ID})
+
+	if revoke.Session == nil || *revoke.Session.Allowed || *ex.Sessions[0].Allowed {
+		t.Fatal(revoke)
+	}
+
+	if *before.Allowed || !*grant.Session.Allowed {
+		t.Fatal("Смена доступа изменила предыдущие снимки")
+	}
+
+	ex.handle(Query{Kind: "close", ID: before.ID})
+
+	if reply := ex.handle(Query{Kind: "grant", ID: before.ID}); reply.Error != "expired" {
+		t.Fatal("Закрытая сессия получила допуск", reply)
 	}
 }
 
