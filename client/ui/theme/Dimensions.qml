@@ -136,15 +136,16 @@ QtObject {
     readonly property int replyWidth: 532
     readonly property int accessWidth: 502
     readonly property int optionHeader: 58 + step * 4
-    // Компактный выбор рабочей области: ширина на компьютере и предел списка
-    // на 6–8 видимых строк. Высота строки зависит от второй строки подписи.
-    readonly property int workspacePickerWidth: 404
-    readonly property int workspaceList: 356
+    // В проекте с несколькими репозиториями папки и ветки стоят рядом.
+    // Для списка оставляем целое число строк при любой плотности.
+    readonly property int workspacePickerWidth: 464
+    readonly property int workspaceFoldersWidth: 656
+    readonly property int workspaceRepoWidth: 256
+    readonly property int workspaceRow: touch ? 48 : 40 + step * 4
+    readonly property int workspaceList: workspaceRow * 9
     readonly property int workspaceEmpty: 112
-    readonly property int workspaceHeader: 28
-    readonly property int workspaceRow: 46 + step * 4
-    readonly property int workspaceProjectRow: 54 + step * 6
-    readonly property int workspaceTreeRow: 58 + step * 6
+    readonly property int workspaceHeader: 34
+    readonly property int workspaceProjectRow: touch ? 56 : 54 + step * 4
 
     readonly property int taskRow: 70 + step * 6
     readonly property int taskPhone: 102 + step * 8

@@ -105,9 +105,9 @@ Check the permissions using the shield below the message field. If the agents ar
 the conversation opens as soon as they are ready. If no model is available, you
 see a message and no conversation is created. Change the project, folder, and task in the
 conversation header: the project, folder, and task buttons (or the line below the title on a
-narrow screen) open their own list right away. A simple project or repository change applies
-in two clicks, while a worktree, a task, and replacing a saved path need one confirmation at the
-bottom of the list. See Working folder for details.
+narrow screen) open the corresponding tab. Changing a project or repository usually takes
+two clicks. Choosing a worktree or task and replacing a saved path each require one confirmation.
+See [Working folder](chat-workdir.md) for details.
 
 ## What to do
 
@@ -135,13 +135,11 @@ The working folder menu beside it lists the selected project’s repositories. W
 filter is active on the left, a new chat starts with that project selected.
 On phones, both fields are in the Workspace section of the conversation options.
 
-In **GrigDesk Qt**, the project, folder, and task are chosen in one compact popup in the header
-under the buttons or the line below the conversation title. Its top switch shows one list at a
-time: projects with avatars, folders with repositories and worktrees, or catalog tasks. Search
-and filtering write nothing; Escape, clicking outside, and Android Back cancel the choice. A
-simple project or registered repository change applies immediately, while entering a worktree,
-choosing a task, and replacing a saved path need one confirmation at the bottom of the same
-popup. Qt has no manual arbitrary path input: a saved path is only shown as a separate row.
+In **GrigDesk Qt**, open the **Project**, **Folder**, or **Task** tab in the popup below
+the conversation header. On the **Folder** tab, one search filters repositories and worktrees.
+A check mark identifies the current folder. Check the branch and full path before switching
+to a worktree. Searching leaves the chat unchanged. Escape, clicking outside, and Android Back
+cancel the choice. Qt shows a saved custom path in a separate row and has no manual path input.
 
 In **GrigDesk Qt**, each chat row shows the project avatar on the left: the uploaded
 icon or the first letter of the project name on a colored tile, or a folder for a chat

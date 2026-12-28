@@ -9,8 +9,8 @@ import "../../theme"
 
 /**
  * Один компактный выбор рабочей области разговора: проект, папка или задача.
- * В каждый момент виден один список, а запись в чат уходит только после
- * конечного выбора (или одного точечного подтверждения внизу списка).
+ * У репозиториев и ворктри общий поиск. В чат записывается только конечное
+ * назначение после выбора или подтверждения внизу окна.
  */
 Popup {
     id: picker
@@ -27,10 +27,10 @@ Popup {
     readonly property bool revisionMatches: (desk.selected?.revision || 0) === revision
     readonly property bool interactive: allowed && revisionMatches && !writing && !checking
     readonly property bool busy: writing || checking
-    readonly property var overlay: desk.Overlay.overlay
+    readonly property Item overlay: desk.Overlay.overlay
     readonly property real edge: Skin.space.md
-    readonly property real roomWidth: overlay.width / scale
-    readonly property real roomHeight: overlay.height / scale
+    readonly property real roomWidth: overlay?.width ? overlay.width / scale : Skin.limits.minimum
+    readonly property real roomHeight: overlay?.height ? overlay.height / scale : Skin.limits.minimumHeight
 
     readonly property string currentProject: currentWorkdir.kind === "project"
         ? currentWorkdir.projectId : ""
@@ -54,9 +54,39 @@ Popup {
     readonly property bool searchVisible: mode !== "project" || (catalog.projects || []).length > 3
     readonly property string searchPlaceholder: mode === "project" ? labels.workspaceProjectSearch
         : mode === "folder" ? labels.workspaceFolderSearch : labels.workspaceTaskSearch
-    readonly property bool showTaskPriority: hasTask && (mode === "project" || mode === "folder")
+    readonly property bool showTaskPriority: hasTask && mode !== "task" && !pending
     readonly property bool folderMode: mode === "folder"
-    readonly property bool showCreate: folderMode && !pending && !checking
+    readonly property string returnRepo: {
+        if (!visible || !folderMode || hasTask || !currentWorkdir.worktreePath
+                || !currentProject || viewProject !== currentProject) {
+            return ""
+        }
+
+        const key = workspaceModel.effectiveRepo(currentWorkdir, catalog.primaryRepo(currentProject))
+
+        return viewRepos.includes(key) ? key : ""
+    }
+    readonly property string returnDestination: returnBranch ? returnRepo + " · " + returnBranch : returnRepo
+    readonly property bool confirmingReturn: !!returnRepo && pending?.key === "repo:" + returnRepo
+    readonly property bool split: folderMode && multipleRepos && roomWidth >= Skin.limits.phone
+    readonly property bool shortWindow: roomHeight < Skin.limits.shortSheet
+    // В самом низком окне кнопка возврата и ошибки делят место над списками.
+    // Если заголовки вытеснят строки, объединяем группы и даём прокрутить ошибки.
+    readonly property bool combined: folderMode && shortWindow
+        && (!split || (!!returnRepo && roomHeight - messageHeight < Skin.limits.minimumHeight))
+    readonly property real messageHeight: {
+        const room = roomHeight * 0.2
+        const limit = returnRepo && roomHeight < Skin.limits.sheet
+            ? Math.max(Skin.sizes.button, room - Skin.sizes.button - Skin.space.md) : room
+
+        return Math.min(notices.implicitHeight, limit)
+    }
+
+    // В узком окне для двух групп нужна дополнительная строка заголовка.
+    // При нехватке места подтверждение временно заменяет поиск и списки.
+    readonly property bool reviewOnly: !!pending && roomHeight - messageHeight
+        < (folderMode && !split ? Skin.limits.sheet : Skin.limits.shortSheet)
+    readonly property bool showCreate: folderMode && !pending && !busy && !hasTask && !!viewRepos.length
     readonly property bool canCreate: interactive && !hasTask && !!viewProject
         && !!targetRepo && viewRepos.includes(targetRepo)
     readonly property string blockedHint: !desk.connected ? labels.offline
@@ -73,6 +103,7 @@ Popup {
     property string mode: "project"
     property string viewProject: ""
     property string targetRepo: ""
+    property string returnBranch: ""
     property bool folderFromProject: false
     property string projectQuery: ""
     property string folderQuery: ""
@@ -93,23 +124,21 @@ Popup {
     property bool held: false
     property bool rowsDirty: false
     property bool reconcileQueued: false
+    property bool resetRequested: false
     property bool revealRequested: false
 
-    readonly property var rows: mode === "project" ? buildProjectRows()
-        : mode === "folder" ? buildFolderRows() : buildTaskRows()
-    readonly property real listHeight: {
-        if (!rows.length) {
-            return Skin.sizes.workspaceEmpty
-        }
-        let total = 0
-        for (const row of rows) {
-            total += rowHeight(row.rowType)
-        }
-        return Math.min(total, Skin.sizes.workspaceList)
+    readonly property var groups: folderMode ? buildFolderRows() : ({
+        main: mode === "project" ? buildProjectRows() : buildTaskRows(),
+        trees: []
+    })
+    readonly property string treeOwner: {
+        const key = groups.trees[0]?.rowRepoKey
+
+        return multipleRepos && key && groups.trees.every(row => row.rowRepoKey === key) ? key : ""
     }
-    readonly property bool listBusy: rows.length === 0
-        && (catalog.workspaceFetching || (folderMode && treesLoading))
-    readonly property bool listFiltered: rows.length === 0 && !!activeQuery.trim()
+    readonly property int rowCount: groups.main.length + groups.trees.length
+    readonly property bool listBusy: catalog.workspaceFetching || (folderMode && treesLoading)
+    readonly property bool moving: primaryList.moving || treeList.moving
     readonly property string listEmptyText: mode === "project" ? labels.projectEmpty
         : mode === "folder" ? labels.workspaceNoFolders : labels.workspaceNoTasks
     readonly property bool catalogError: !!catalog.workspaceError
@@ -131,6 +160,10 @@ Popup {
         id: channel
         reader: picker.desk.readers.chatTrees
     }
+    Channel {
+        id: returnTree
+        reader: picker.desk.readers.chatReturnTree
+    }
 
     parent: overlay
     modal: false
@@ -138,10 +171,23 @@ Popup {
     focus: true
     scale: Skin.zoom
     transformOrigin: Popup.TopLeft
-    padding: Skin.space.sm
-    width: Math.min(Skin.sizes.workspacePickerWidth, roomWidth - edge * 2)
-    height: Math.min(contents.implicitHeight + padding * 2, roomHeight - edge * 2)
-    closePolicy: (busy || desk.newTree?.visible) ? Popup.CloseOnEscape
+    padding: Skin.space.md
+    width: Math.min(split ? Skin.sizes.workspaceFoldersWidth : Skin.sizes.workspacePickerWidth,
+        roomWidth - edge * 2)
+    height: {
+        const limit = roomHeight - edge * 2
+        const ideal = contents.implicitHeight + padding * 2
+
+        if (ideal <= limit || reviewOnly) {
+            return Math.min(ideal, limit)
+        }
+
+        // На низком экране не оставляем полстроки у края панели действий.
+        const space = limit - ideal + results.implicitHeight - results.headings
+
+        return space >= results.itemHeight ? limit - space % results.itemHeight : limit
+    }
+    closePolicy: (busy || desk.newTree?.visible || createTarget.popup.visible) ? Popup.CloseOnEscape
         : Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: PopupSurface {
         radius: Skin.radius.menu
@@ -208,19 +254,14 @@ Popup {
         ++createGeneration
         channel.reset()
         mode = next
-        if (mode === "folder") {
-            let project = currentProject
-            if (!(catalog.project(project)?.repos?.length || 0)) {
-                project = folderTabProject
-            }
-            viewProject = project
-            targetRepo = currentWorkdir.kind === "project" && currentWorkdir.projectId === project
-                ? workspaceModel.effectiveRepo(currentWorkdir, catalog.primaryRepo(project))
-                : catalog.primaryRepo(project)
-        } else {
-            viewProject = currentProject || folderTabProject
-            targetRepo = catalog.primaryRepo(viewProject)
+        viewProject = currentProject || folderTabProject
+
+        if (folderMode && !viewRepos.length) {
+            viewProject = folderTabProject
         }
+
+        targetRepo = ""
+        ensureProjectState()
         syncSearch()
         open()
         position()
@@ -326,12 +367,8 @@ Popup {
         }
         viewProject = id
         folderFromProject = true
-        targetRepo = currentWorkdir.kind === "project" && currentWorkdir.projectId === id
-            ? workspaceModel.effectiveRepo(currentWorkdir, catalog.primaryRepo(id))
-            : catalog.primaryRepo(id)
-        if (!viewRepos.includes(targetRepo)) {
-            targetRepo = catalog.primaryRepo(id) || viewRepos[0] || ""
-        }
+        targetRepo = ""
+        ensureProjectState()
         createCheck = null
         mode = "folder"
         pending = null
@@ -359,13 +396,7 @@ Popup {
         }
         pending = null
         failure = ""
-        list.currentIndex = -1
         activateRows(false)
-        Qt.callLater(() => {
-            if (picker.visible && !picker.busy && list.currentIndex < 0) {
-                list.currentIndex = picker.firstSelectableIndex()
-            }
-        })
     }
 
     /**
@@ -381,21 +412,31 @@ Popup {
         failure = ""
     }
 
+    /**
+     * Вписываем окно в доступную область с учётом масштаба. В узком окне
+     * ширина меняется сразу при переходе между вкладками и повороте экрана.
+     */
     function position() {
-        if (!overlay) {
+        if (!visible || !overlay) {
             return
         }
+
         let left = (roomWidth - width) / 2
         let top = (roomHeight - height) / 2
+
         if (owner && owner.visible && !Skin.touch) {
-            const offset = owner.mapToItem(overlay, 0, 0)
-            left = offset.x / scale
-            top = offset.y / scale + owner.height / scale + edge
+            const below = owner.mapToItem(overlay, 0, owner.height)
+
+            left = below.x / scale
+            top = below.y / scale + edge
+
             if (top + height > roomHeight - edge) {
-                const above = offset.y / scale - height - edge
+                const above = owner.mapToItem(overlay, 0, 0).y / scale - height - edge
+
                 top = above >= edge ? above : Math.max(edge, roomHeight - edge - height)
             }
         }
+
         x = Math.round(Math.max(edge, Math.min(left, roomWidth - edge - width)) * scale)
         y = Math.round(Math.max(edge, Math.min(top, roomHeight - edge - height)) * scale)
     }
@@ -412,26 +453,12 @@ Popup {
             if (picker.searchVisible && !Skin.touch) {
                 search.forceActiveFocus()
             } else {
-                list.forceActiveFocus()
+                const start = picker.folderMode && picker.currentWorkdir.worktreePath
+                    && treeList.count ? treeList : primaryList
+
+                start.view.forceActiveFocus()
             }
         })
-    }
-
-    /**
-     * Высота строки зависит от её вида, чтобы список проекта, папки и задачи
-     * договаривался о видимой области и не прыгал при обновлении.
-     */
-    function rowHeight(type) {
-        if (type === "header") {
-            return Skin.sizes.workspaceHeader
-        }
-        if (type === "project" || type === "currentPath") {
-            return Skin.sizes.workspaceProjectRow
-        }
-        if (type === "tree" || type === "missingTree") {
-            return Skin.sizes.workspaceTreeRow
-        }
-        return Skin.sizes.workspaceRow
     }
 
     /**
@@ -439,9 +466,6 @@ Popup {
      * ветки или задачи, а не по текущему индексу видимого списка.
      */
     function objectNameFor(type, id, repoKey, path) {
-        if (type === "header") {
-            return "workspace-header-" + id
-        }
         if (type === "empty") {
             return "workspace-empty"
         }
@@ -548,7 +572,6 @@ Popup {
      * пока Git ещё не ответил или каталог неполон.
      */
     function buildFolderRows() {
-        const result = []
         const projectId = viewProject
         const info = catalog.project(projectId)
         const primary = catalog.primaryRepo(projectId)
@@ -633,21 +656,10 @@ Popup {
             }
         }
 
-        if (repoRows.length) {
-            result.push(rowData({
-                rowKey: "header:repos", rowType: "header", rowId: "repos",
-                rowTitle: labels.workspaceRepos
-            }))
-            result.push(...repoRows)
+        return {
+            main: combined ? repoRows.concat(treeRows) : repoRows,
+            trees: combined ? [] : treeRows
         }
-        if (treeRows.length) {
-            result.push(rowData({
-                rowKey: "header:trees", rowType: "header", rowId: "trees",
-                rowTitle: labels.worktrees
-            }))
-            result.push(...treeRows)
-        }
-        return result
     }
 
     /**
@@ -706,13 +718,16 @@ Popup {
      */
     function scheduleReconcile() {
         rowsDirty = true
-        if (held || list.moving || list.dragging || reconcileQueued) {
+
+        if (held || moving || reconcileQueued) {
             return
         }
+
         reconcileQueued = true
         Qt.callLater(() => {
             reconcileQueued = false
-            if (picker.rowsDirty && !picker.held && !list.moving && !list.dragging) {
+
+            if (picker.rowsDirty && !picker.held && !picker.moving) {
                 picker.reconcileNow()
             }
         })
@@ -723,129 +738,81 @@ Popup {
      * если ответ каталога пришёл во время взаимодействия.
      */
     function resumeReconcile() {
-        if (rowsDirty && !held && !list.moving && !list.dragging) {
+        if (rowsDirty && !held && !moving) {
             scheduleReconcile()
         }
     }
 
     /**
-     * Обновляем строки по устойчивому ключу вместо замены модели целиком:
-     * пришедший ответ Git не сбрасывает прокрутку и не перестраивает клик.
+     * Обе группы переключаются вместе. При обновлении Git каждый список
+     * сохраняет свою позицию, а при смене режима показывает текущую папку.
      */
     function reconcileNow() {
         rowsDirty = false
-        const desired = rows
-        for (let i = 0; i < desired.length; ++i) {
-            const entry = desired[i]
-            let index = i
-            while (index < rowModel.count && rowModel.get(index).rowKey !== entry.rowKey) {
-                ++index
-            }
-            if (index === rowModel.count) {
-                rowModel.insert(i, entry)
-            } else {
-                if (index !== i) {
-                    rowModel.move(index, i, 1)
-                }
-                rowModel.set(i, entry)
-            }
-        }
-        if (rowModel.count > desired.length) {
-            rowModel.remove(desired.length, rowModel.count - desired.length)
-        }
-        if (list.currentIndex >= rowModel.count) {
-            list.currentIndex = rowModel.count ? rowModel.count - 1 : -1
-        }
-        if (list.currentIndex < 0 && rowModel.count) {
-            list.currentIndex = firstSelectableIndex()
-        }
-        if (revealRequested) {
-            revealRequested = false
-            revealCurrent()
-        }
+        primaryList.reconcile(resetRequested, revealRequested)
+        treeList.reconcile(resetRequested, revealRequested)
+        resetRequested = false
+        revealRequested = false
     }
 
-    /**
-     * Перестройка списка режима с прокруткой к текущей строке только по
-     * явному действию пользователя, без автопрыжка при ответе Git.
-     */
     function activateRows(reveal) {
+        resetRequested = true
         revealRequested = reveal
         scheduleReconcile()
-        Qt.callLater(() => {
-            if (!picker.visible) {
-                return
-            }
-            if (picker.rowsDirty && !picker.held && !list.moving && !list.dragging) {
-                picker.reconcileNow()
-            }
-            if (reveal && picker.revealRequested) {
-                picker.revealRequested = false
-                picker.revealCurrent()
-            }
-        })
-    }
-
-    function isSelectable(index) {
-        if (index < 0 || index >= rowModel.count) {
-            return false
-        }
-        const row = rowModel.get(index)
-        return row.rowType !== "header" && row.rowType !== "empty" && row.rowEnabled
     }
 
     /**
-     * Первая доступная строка пропускает заголовки групп и пустые
-     * сообщения поиска, чтобы Enter сразу выбирал конечный вариант.
+     * На краю списка продолжаем навигацию в другой группе. Пустая группа
+     * и недоступные при привязанной задаче ворктри не перехватывают фокус.
      */
-    function firstSelectableIndex() {
-        for (let i = 0; i < rowModel.count; ++i) {
-            if (isSelectable(i)) {
-                return i
-            }
-        }
-        return rowModel.count ? 0 : -1
-    }
-
-    /**
-     * Стрелки ходят только по доступным строкам, пропуская заголовки,
-     * и удерживают выбранную строку в видимой части списка.
-     */
-    function moveSelection(delta) {
-        const count = rowModel.count
-        if (!count) {
+    function moveSelection(source, delta) {
+        if (source && source.focusIndex(source.nextIndex(source.view.currentIndex, delta))) {
             return
         }
-        let index = list.currentIndex < 0 ? (delta > 0 ? -1 : count) : list.currentIndex
-        for (let step = 0; step < count; ++step) {
-            index = (index + delta + count) % count
-            if (isSelectable(index)) {
-                list.currentIndex = index
-                list.positionViewAtIndex(index, ListView.Contain)
+
+        const primaryFirst = source ? source === treeList : delta > 0
+        const order = primaryFirst ? [primaryList, treeList] : [treeList, primaryList]
+
+        for (const section of order) {
+            const start = delta > 0 ? -1 : section.count
+
+            if (section.focusIndex(section.nextIndex(start, delta))) {
                 return
             }
         }
     }
 
     /**
-     * Начальная прокрутка находит отмеченную текущую строку; если её нет,
-     * список остаётся на начале и не меняет навигационное выделение.
+     * Стрелки влево и вправо возвращают фокус к последней строке колонки.
+     * При вертикальном расположении групп навигация идёт вверх и вниз.
      */
-    function revealCurrent() {
-        for (let i = 0; i < rowModel.count; ++i) {
-            if (rowModel.get(i).rowCurrent) {
-                list.currentIndex = i
-                list.positionViewAtIndex(i, ListView.Contain)
-                return true
-            }
+    function focusColumn(delta) {
+        if (split) {
+            const section = delta > 0 ? treeList : primaryList
+
+            section.focusIndex(section.view.currentIndex)
         }
-        return false
     }
 
+    /**
+     * Enter может прийти до отложенной отрисовки фильтра. В этом случае
+     * сначала обновляем обе группы, иначе сработает строка прошлого запроса.
+     */
     function activateFirst() {
-        const index = firstSelectableIndex()
-        if (index >= 0) {
-            activateIndex(index)
+        if (held || moving) {
+            return
+        }
+
+        if (rowsDirty) {
+            reconcileNow()
+        }
+
+        const first = primaryList.nextIndex(-1, 1)
+
+        if (first >= 0) {
+            primaryList.choose(first)
+        } else {
+            treeList.choose(treeList.nextIndex(-1, 1))
         }
     }
 
@@ -853,16 +820,13 @@ Popup {
      * Клик или Enter по строке либо закрывает окно для текущего значения,
      * либо строит конечное назначение и передаёт его правилу подтверждения.
      */
-    function activateIndex(index) {
-        if (!interactive || index < 0 || index >= rowModel.count) {
+    function activateRow(row) {
+        if (!interactive || !row || !row.rowEnabled || row.rowType === "empty") {
             return
         }
-        const row = rowModel.get(index)
-        if (!row || !row.rowEnabled || row.rowType === "header" || row.rowType === "empty") {
-            return
-        }
-        list.currentIndex = index
+
         failure = ""
+
         if (row.rowCurrent) {
             close()
             return
@@ -872,13 +836,12 @@ Popup {
         } else if (row.rowType === "project") {
             selectWorkdir(workspaceModel.destinationProject(row.rowId), row)
         } else if (row.rowType === "repo") {
-            const primary = catalog.primaryRepo(viewProject)
-            selectWorkdir(workspaceModel.destinationRepo(viewProject, row.rowId,
-                row.rowId !== primary), row)
+            chooseRepo(row.rowId)
         } else if (row.rowType === "tree") {
             if (hasTask) {
                 return
             }
+
             selectWorkdir(workspaceModel.destinationTree(viewProject, row.rowRepoKey,
                 row.rowPath), row)
         } else if (row.rowType === "unlink") {
@@ -888,8 +851,20 @@ Popup {
                 close()
                 return
             }
+
             selectTask(row.rowId, row)
         }
+    }
+
+    /**
+     * Строка репозитория и быстрый возврат выбирают одну и ту же папку.
+     * Для основного репозитория сохраняем следование настройке проекта.
+     */
+    function chooseRepo(key) {
+        const explicit = key !== catalog.primaryRepo(viewProject)
+        const target = workspaceModel.destinationRepo(viewProject, key, explicit)
+
+        selectWorkdir(target, {rowKey: "repo:" + key})
     }
 
     /**
@@ -903,19 +878,6 @@ Popup {
         const primary = catalog.primaryRepo(viewProject)
         const explicitPrimary = row.rowPinned
         selectWorkdir(workspaceModel.destinationRepo(viewProject, primary, !explicitPrimary), row)
-    }
-
-    /**
-     * Находит строку по устойчивому ключу для проверок и отложенных
-     * действий, не полагаясь на индекс после обновления каталога.
-     */
-    function activateRowKey(key) {
-        for (let i = 0; i < rowModel.count; ++i) {
-            if (rowModel.get(i).rowKey === key) {
-                activateIndex(i)
-                return
-            }
-        }
     }
 
     /**
@@ -933,54 +895,35 @@ Popup {
         const pathReplacement = currentWorkdir.kind === "path"
         const fromTree = workspaceModel.hasWorktree(currentWorkdir)
         const toTree = workspaceModel.hasWorktree(target)
-        const projectId = target.kind === "project" ? target.projectId : ""
-        const targetRepos = projectId ? (catalog.project(projectId)?.repos?.length || 0) : 0
-        const folder = workspaceModel.folderLabel(target, catalog, branchForTarget(target, row), labels)
-        const destination = workspaceModel.destinationLabel(target, catalog, labels)
-        const notes = []
-        let actionLabel = ""
-        let title = destination
-        if (hasTask) {
-            notes.push(labels.workspaceTaskPriority)
-            actionLabel = labels.workspaceApplyAfterUnlink
-            title = labels.workspaceTaskAfterUnlink.replace("{folder}", destination)
-        }
-        if (pathReplacement) {
-            notes.push(labels.workspacePathReplacement.replace("{folder}", destination))
-            if (!hasTask) {
-                actionLabel = labels.workspaceGoTo.replace("{folder}", folder)
-            }
-        }
-        if (fromTree || toTree) {
-            if (toTree && targetRepos > 1) {
-                notes.push(labels.treeChatSingle)
-            } else if (!toTree && fromTree && targetRepos > 1) {
-                notes.push(labels.treeChatProject)
-            }
-            if (!hasTask && !pathReplacement) {
-                actionLabel = labels.workspaceGoTo.replace("{folder}", folder)
-                title = labels.workspaceGoTo.replace("{folder}", folder)
-            }
-        }
-        if (!title) {
-            title = destination
-        }
-        if (!actionLabel) {
-            actionLabel = labels.workspaceGoTo.replace("{folder}", folder)
-        }
+        const key = row?.rowKey || ""
+
         if (!hasTask && !pathReplacement && !fromTree && !toTree) {
             pending = null
-            startWrite(target, "", row?.rowKey || "")
+            startWrite(target, "", key)
             return
         }
-        propose(target, hasTask ? taskId : "", row?.rowKey || "", title, notes, actionLabel)
-    }
 
-    function branchForTarget(target, row) {
-        if (row?.rowType === "tree" || row?.rowType === "missingTree") {
-            return row.rowBranch || ""
+        const destination = workspaceModel.destinationLabel(target, catalog, labels)
+        const project = workspaceModel.projectId(target)
+        const multiple = (catalog.project(project)?.repos?.length || 0) > 1
+        const notes = []
+        let title = toTree ? workspaceModel.folderLabel(target, catalog, row?.rowBranch, labels)
+            : destination
+
+        if (hasTask) {
+            notes.push(labels.workspaceTaskPriority)
+            title = labels.workspaceTaskAfterUnlink.replace("{folder}", () => destination)
         }
-        return ""
+        if (pathReplacement) {
+            notes.push(labels.workspacePathReplacement.replace("{folder}", () => destination))
+        }
+        if (multiple && (fromTree || toTree)) {
+            notes.push(toTree ? labels.treeChatSingle : labels.treeChatProject)
+        }
+
+        const action = hasTask ? labels.workspaceApplyAfterUnlink : labels.workspaceGoTo
+
+        propose(target, taskId, key, title, notes, action)
     }
 
     /**
@@ -1288,6 +1231,7 @@ Popup {
         if (busy) {
             return
         }
+
         failure = ""
         reloadTrees(true)
     }
@@ -1349,27 +1293,15 @@ Popup {
         if (workspaceModel.treeCurrent(currentWorkdir, projectId, tree.repoKey, tree.path)) {
             return
         }
-        const subject = tree.branch || tree.name || workspaceModel.baseName(tree.path)
-        const notes = []
-        if ((catalog.project(projectId)?.repos?.length || 0) > 1) {
-            notes.push(labels.treeChatSingle)
+        if (hasTask || !interactive) {
+            return
         }
-        pending = {
-            key: "tree:" + tree.repoKey + ":" + tree.path,
-            target: workspaceModel.copy(workspaceModel.destinationTree(projectId,
-                tree.repoKey, tree.path)),
-            taskId: hasTask ? taskId : null,
-            title: labels.workspaceGoTo.replace("{folder}", subject),
-            notes: notes,
-            actionLabel: labels.workspaceGoTo.replace("{folder}", subject),
-            mode: "folder",
-            fromCreate: true
-        }
-        failure = ""
-        Qt.callLater(() => {
-            if (picker.visible && picker.pending) {
-                confirmButton.forceActiveFocus()
-            }
+
+        const destination = workspaceModel.destinationTree(projectId, tree.repoKey, tree.path)
+
+        selectWorkdir(destination, {
+            rowKey: "tree:" + tree.repoKey + ":" + tree.path,
+            rowBranch: tree.branch || tree.name
         })
     }
 
@@ -1410,20 +1342,44 @@ Popup {
 
     property bool searchGuard: false
 
+    // В каталоге чата есть только дополнительные ворктри. Ветку берём
+    // у зарегистрированной папки, даже если Git считает основной другую.
+    // При недоступном плагине «Код» возврат работает по ключу репозитория.
+    onReturnRepoChanged: {
+        returnBranch = ""
+
+        if (returnTree.busy) {
+            returnTree.reset()
+        }
+
+        if (returnRepo) {
+            returnTree.start({
+                module: "editor",
+                kind: "worktrees",
+                project: currentProject,
+                repo: returnRepo
+            }, data => {
+                const registered = data.trees.find(tree => tree.registered)
+
+                picker.returnBranch = registered?.branch || ""
+            }, null)
+        }
+    }
+
     onOpened: {
         position()
         reconcileNow()
-        if (revealRequested) {
-            revealRequested = false
-            revealCurrent()
-        }
         focusInitial()
     }
-    onRowsChanged: scheduleReconcile()
-    onHeightChanged: position()
-    onWidthChanged: position()
-    onRoomWidthChanged: position()
-    onRoomHeightChanged: position()
+    onHeldChanged: resumeReconcile()
+    onGroupsChanged: scheduleReconcile()
+    onCombinedChanged: activateRows(true)
+    // При смене масштаба размеры окна и его содержимого обновляются по очереди.
+    // Привязываем меню к кнопке по итоговым размерам за один проход.
+    onHeightChanged: Qt.callLater(position)
+    onWidthChanged: Qt.callLater(position)
+    onRoomWidthChanged: Qt.callLater(position)
+    onRoomHeightChanged: Qt.callLater(position)
     onSearchVisibleChanged: {
         if (!searchVisible && projectQuery) {
             projectQuery = ""
@@ -1432,16 +1388,16 @@ Popup {
         }
     }
     onClosed: {
+        const trigger = owner
+
+        createTarget.popup.close()
         channel.reset()
         ++treesGeneration
         ++createGeneration
         clearState()
-        if (owner && owner.visible) {
-            const target = owner
-            owner = null
-            target.forceActiveFocus()
-        } else {
-            owner = null
+
+        if (trigger && trigger.visible) {
+            trigger.forceActiveFocus()
         }
     }
 
@@ -1531,7 +1487,7 @@ Popup {
         readonly property bool pickerPending: !!picker.pending
         readonly property bool pickerWriting: picker.writing
         readonly property string pickerViewProject: picker.viewProject
-        readonly property int pickerRowCount: picker.rows.length
+        readonly property int pickerRowCount: picker.rowCount
         readonly property string pickerNoteText: picker.pending?.notes?.join("\n") || ""
         readonly property string pickerFailure: picker.failure
         readonly property bool pickerTreesLoading: picker.treesLoading
@@ -1549,29 +1505,27 @@ Popup {
 
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.md
-            Layout.rightMargin: Skin.space.xs
-            Layout.topMargin: Skin.space.xs
-            spacing: Skin.space.micro
+            Layout.leftMargin: Skin.space.hairline
+            spacing: Skin.space.xs
+
             Repeater {
                 model: ["project", "folder", "task"]
+
                 DeskButton {
-                    id: modeButton
                     required property string modelData
                     objectName: "workspace-mode-" + modelData
-                    readonly property string modeLabel: modelData === "folder"
-                        ? picker.labels.workspaceFolder : picker.labels[modelData]
-                    text: modeLabel
+                    text: modelData === "folder" ? picker.labels.workspaceFolder : picker.labels[modelData]
                     tabStyle: true
                     flatStyle: true
                     selected: picker.mode === modelData
-                    font.pixelSize: Skin.text.caption
-                    labelWeight: Skin.text.medium
+                    font.pixelSize: Skin.text.label
                     enabled: !picker.busy && (modelData !== "folder" || !!picker.folderTabProject)
                     onClicked: picker.setMode(modelData)
                 }
             }
-            Item { Layout.fillWidth: true }
+            Item {
+                Layout.fillWidth: true
+            }
             DeskButton {
                 objectName: "workspace-close"
                 description: picker.labels.close
@@ -1581,464 +1535,327 @@ Popup {
             }
         }
 
-        RowLayout {
-            visible: picker.folderMode
+        Separator {
             Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.md
-            Layout.rightMargin: Skin.space.md
-            spacing: Skin.space.sm
-            DeskButton {
-                objectName: "workspace-back-projects"
-                visible: picker.folderFromProject
-                description: picker.labels.projectBack
-                symbol: "back"
-                flatStyle: true
-                onClicked: picker.returnToProjects()
-            }
-            Glyph {
-                name: "folder"
-                size: Skin.sizes.iconSmall
-                ink: Skin.colors.muted
-            }
-            Caption {
-                objectName: "workspace-project-title"
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                text: picker.catalog.project(picker.viewProject)?.title || picker.viewProject
-                font.weight: Skin.text.strong
-                elide: Text.ElideRight
-            }
+            Layout.topMargin: -contents.spacing
+            Layout.leftMargin: -picker.padding + Skin.sizes.border
+            Layout.rightMargin: Layout.leftMargin
+            Layout.bottomMargin: Skin.space.md
         }
 
-        Search {
-            id: search
-            objectName: "workspace-search"
-            visible: picker.searchVisible
+        GridLayout {
             Layout.fillWidth: true
             Layout.leftMargin: Skin.space.md
             Layout.rightMargin: Skin.space.md
-            placeholderText: picker.searchPlaceholder
-            clearLabel: picker.labels.clear
-            clearOnEscape: false
-            font.pixelSize: Skin.text.label
-            enabled: !picker.busy
-            onTextChanged: {
-                if (!picker.searchGuard && !picker.busy) {
-                    picker.selectQuery(text)
+            Layout.bottomMargin: Skin.space.xs
+            visible: !picker.reviewOnly && (picker.folderMode || picker.searchVisible)
+            columns: picker.split || picker.shortWindow ? 2 : 1
+            columnSpacing: Skin.space.xl
+            rowSpacing: Skin.space.md
+
+            RowLayout {
+                visible: picker.folderMode
+                Layout.fillWidth: !picker.split && !picker.shortWindow
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: picker.split ? results.repoWidth
+                    : picker.shortWindow ? Math.round(results.width * 0.36) : -1
+                spacing: Skin.space.md
+
+                DeskButton {
+                    objectName: "workspace-back-projects"
+                    visible: picker.folderFromProject
+                    description: picker.labels.projectBack
+                    symbol: "back"
+                    flatStyle: true
+                    enabled: !picker.busy
+                    onClicked: picker.returnToProjects()
+                }
+                Avatar {
+                    visible: !picker.combined || !picker.folderFromProject
+                    project: picker.viewProject
+                    title: projectTitle.text
+                    icon: picker.catalog.project(picker.viewProject)?.icon || ""
+                    size: Skin.sizes.avatarSmall
+                }
+                Caption {
+                    id: projectTitle
+                    objectName: "workspace-project-title"
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: picker.catalog.project(picker.viewProject)?.title || picker.viewProject
+                    font.weight: Skin.text.strong
+                    font.pixelSize: Skin.text.label
+                    ToolTip.visible: truncated && projectHover.hovered
+                    ToolTip.text: Format.tooltip(text)
+                    ToolTip.delay: Skin.motion.hint
+                    HoverHandler {
+                        id: projectHover
+                    }
                 }
             }
-            onAccepted: picker.activateFirst()
-            Keys.onDownPressed: event => {
-                event.accepted = true
-                picker.moveSelection(1)
-                list.forceActiveFocus()
-            }
-            Keys.onUpPressed: event => {
-                event.accepted = true
-                picker.moveSelection(-1)
-                list.forceActiveFocus()
+
+            Search {
+                id: search
+                objectName: "workspace-search"
+                visible: picker.searchVisible
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                implicitWidth: Skin.sizes.choiceWidth
+                fullHint: picker.searchPlaceholder
+                shortHint: picker.labels.searchRows
+                clearLabel: picker.labels.clear
+                clearOnEscape: false
+                busy: picker.listBusy
+                font.pixelSize: Skin.text.label
+                enabled: !picker.busy
+                onTextChanged: {
+                    if (!picker.searchGuard && !picker.busy) {
+                        picker.selectQuery(text)
+                    }
+                }
+                onAccepted: picker.activateFirst()
+                onCleared: picker.focusInitial()
+                Keys.onDownPressed: picker.moveSelection(null, 1)
+                Keys.onUpPressed: picker.moveSelection(null, -1)
             }
         }
 
-        Caption {
-            objectName: "workspace-loading"
-            visible: picker.catalog.workspaceFetching
+        AbstractButton {
+            id: returnButton
+            objectName: "workspace-return"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             Layout.leftMargin: Skin.space.md
             Layout.rightMargin: Skin.space.md
-            text: picker.labels.loading
-            color: Skin.colors.muted
-            font.pixelSize: Skin.text.caption
+            Layout.bottomMargin: Skin.space.xs
+            implicitHeight: Skin.sizes.button
+            horizontalPadding: Skin.space.lg
+            visible: !!picker.returnRepo && !picker.pending && !picker.busy
+            enabled: picker.interactive
+            hoverEnabled: true
+            text: picker.labels.workspaceReturnToMain + " · " + picker.returnDestination
+            Accessible.name: text
+            ToolTip.visible: hovered && (returnFolder.truncated || width < Skin.limits.form)
+            ToolTip.text: Format.tooltip(text)
+            ToolTip.delay: Skin.motion.hint
+            onClicked: picker.chooseRepo(picker.returnRepo)
+
+            background: ActionSurface {
+                control: returnButton
+                idle: Skin.colors.active
+            }
+            contentItem: RowLayout {
+                spacing: Skin.space.md
+
+                Glyph {
+                    name: "back"
+                    ink: Skin.colors.accent
+                    size: Skin.sizes.iconSmall
+                }
+                Caption {
+                    text: returnButton.width < Skin.limits.form
+                        ? picker.labels.workspaceReturn : picker.labels.workspaceReturnToMain
+                    color: Skin.colors.accent
+                    font.weight: Skin.text.strong
+                }
+                Caption {
+                    id: returnFolder
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    horizontalAlignment: Text.AlignRight
+                    text: picker.returnDestination
+                    color: Skin.colors.ink
+                    elide: Text.ElideMiddle
+                }
+            }
         }
-        Caption {
-            objectName: "workspace-task-priority"
-            visible: picker.showTaskPriority
+
+        // Ошибки двух каталогов могут прийти одновременно. На низком экране
+        // оставляем место для самих репозиториев и прокручиваем сообщения.
+        Flickable {
+            id: messages
             Layout.fillWidth: true
             Layout.leftMargin: Skin.space.md
             Layout.rightMargin: Skin.space.md
-            text: picker.labels.workspaceTaskPriority
-            color: Skin.colors.muted
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            font.pixelSize: Skin.text.caption
-            lineHeight: Skin.text.reading
-        }
-        Caption {
-            objectName: "workspace-blocked"
-            visible: !!picker.blockedHint && !picker.busy
-            Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.md
-            Layout.rightMargin: Skin.space.md
-            text: picker.blockedHint
-            color: Skin.colors.warn
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            font.pixelSize: Skin.text.caption
-            lineHeight: Skin.text.reading
-        }
-        RowLayout {
-            objectName: "workspace-catalog-error"
-            visible: picker.catalogError
-            Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.md
-            Layout.rightMargin: Skin.space.md
-            spacing: Skin.space.sm
-            Caption {
+            Layout.preferredHeight: picker.messageHeight
+            Layout.minimumHeight: Layout.preferredHeight
+            visible: !picker.reviewOnly && notices.implicitHeight > 0
+            contentHeight: notices.implicitHeight
+            contentWidth: width
+            clip: true
+            interactive: contentHeight > height
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {
+                policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+            }
+
+            component Message: RowLayout {
+                property alias text: caption.text
+                property bool warning: false
+                property string retryName: ""
+                signal retry()
+
+                visible: !!text
                 Layout.fillWidth: true
-                text: picker.labels.workspaceCatalogError
-                color: Skin.colors.warn
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
-                font.pixelSize: Skin.text.caption
-                lineHeight: Skin.text.reading
+                spacing: Skin.space.sm
+
+                Caption {
+                    id: caption
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    color: parent.warning ? Skin.colors.warn : Skin.colors.muted
+                    wrapMode: Text.Wrap
+                    elide: Text.ElideNone
+                    font.pixelSize: Skin.text.caption
+                    lineHeight: Skin.text.reading
+                }
+                DeskButton {
+                    objectName: parent.retryName
+                    visible: !!objectName
+                    text: picker.labels.retry
+                    flatStyle: true
+                    enabled: !picker.busy
+                    onClicked: parent.retry()
+                }
             }
-            DeskButton {
-                objectName: "workspace-catalog-retry"
-                text: picker.labels.retry
-                flatStyle: true
-                onClicked: picker.catalog.refreshWorkspace()
+
+            ColumnLayout {
+                id: notices
+                width: Math.max(0, messages.width - Skin.space.md)
+                spacing: Skin.space.xs
+
+                Message {
+                    objectName: "workspace-error"
+                    text: picker.checking ? "" : picker.failure
+                    warning: true
+                    onTextChanged: messages.contentY = 0
+                }
+                Message {
+                    objectName: "workspace-checking"
+                    text: picker.checking ? picker.labels.workspaceChecking : ""
+                }
+                Message {
+                    objectName: "workspace-blocked"
+                    text: picker.busy ? "" : picker.blockedHint
+                    warning: true
+                }
+                Message {
+                    objectName: "workspace-catalog-error"
+                    text: picker.catalogError ? picker.labels.workspaceCatalogError : ""
+                    warning: true
+                    retryName: "workspace-catalog-retry"
+                    onRetry: picker.catalog.refreshWorkspace()
+                }
+                Message {
+                    objectName: "workspace-trees-error"
+                    text: picker.treeError ? picker.treeRetryText : ""
+                    warning: true
+                    retryName: "workspace-trees-retry"
+                    onRetry: picker.retryTrees()
+                }
+                Message {
+                    objectName: "workspace-tree-missing"
+                    text: picker.currentTreeMissing ? picker.labels.treeNotFound : ""
+                    warning: true
+                }
+                Message {
+                    objectName: "workspace-loading"
+                    text: !picker.searchVisible && picker.catalog.workspaceFetching
+                        ? picker.labels.loading : ""
+                }
+                Message {
+                    objectName: "workspace-task-priority"
+                    text: picker.showTaskPriority ? picker.labels.workspaceTaskPriority : ""
+                }
             }
-        }
-        RowLayout {
-            objectName: "workspace-trees-error"
-            visible: picker.treeError
-            Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.md
-            Layout.rightMargin: Skin.space.md
-            spacing: Skin.space.sm
-            Caption {
-                Layout.fillWidth: true
-                text: picker.treeRetryText
-                color: Skin.colors.warn
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
-                font.pixelSize: Skin.text.caption
-                lineHeight: Skin.text.reading
-            }
-            DeskButton {
-                objectName: "workspace-trees-retry"
-                text: picker.labels.retry
-                flatStyle: true
-                enabled: !picker.busy
-                onClicked: picker.retryTrees()
-            }
-        }
-        Caption {
-            objectName: "workspace-tree-missing"
-            visible: picker.currentTreeMissing
-            Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.md
-            Layout.rightMargin: Skin.space.md
-            text: picker.labels.treeNotFound
-            color: Skin.colors.warn
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            font.pixelSize: Skin.text.caption
-            lineHeight: Skin.text.reading
-        }
-        Caption {
-            objectName: "workspace-trees-loading"
-            visible: picker.folderMode && picker.treesLoading
-            Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.md
-            Layout.rightMargin: Skin.space.md
-            text: picker.labels.workspaceTreesLoading
-            color: Skin.colors.muted
-            font.pixelSize: Skin.text.caption
         }
 
         Item {
+            id: results
+
+            readonly property int repoWidth: Math.min(Skin.sizes.workspaceRepoWidth,
+                Math.round(width * 0.41))
+            readonly property int gap: Skin.space.xl
+            readonly property bool both: primaryList.visible && treeList.visible
+            readonly property int itemHeight: picker.mode === "project"
+                ? Skin.sizes.workspaceProjectRow : Skin.sizes.workspaceRow
+
+            // Список сохраняет высоту при поиске. В узком окне короткая группа
+            // отдаёт остаток второй, чтобы обе можно было листать с первого экрана.
+            readonly property int mainRows: picker.folderMode
+                ? picker.viewRepos.length + (picker.combined ? picker.trees.length : 0)
+                : picker.mode === "project" ? (picker.catalog.projects || []).length + 1
+                : (picker.catalog.tasks || []).length + (picker.hasTask ? 1 : 0)
+            readonly property int repoRows: Math.max(mainRows, picker.groups.main.length)
+            readonly property int treeRows: picker.folderMode && !picker.combined
+                ? Math.max(picker.trees.length, picker.groups.trees.length) : 0
+            readonly property int header: picker.folderMode && !picker.combined
+                ? Skin.sizes.workspaceHeader : 0
+            readonly property int headings: !picker.split && treeRows ? 2 * header + gap : header
+            readonly property int totalRows: picker.split ? Math.max(repoRows, treeRows) : repoRows + treeRows
+            readonly property int maxRows: Math.floor(Skin.sizes.workspaceList / itemHeight)
+            readonly property int slots: Math.max(0, Math.floor((height - headings) / itemHeight))
+            readonly property int upperRows: Math.min(primaryList.count,
+                Math.max(Math.floor(slots / 2), slots - treeList.count))
+
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredHeight: picker.listHeight
             Layout.minimumHeight: 0
-            implicitHeight: picker.listHeight
+            visible: !picker.reviewOnly
+            implicitHeight: Math.max(Skin.sizes.workspaceEmpty,
+                headings + Math.min(totalRows, maxRows) * itemHeight)
 
-            ListView {
-                id: list
-                objectName: "workspace-list"
-                anchors.fill: parent
-                visible: picker.rows.length > 0
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                activeFocusOnTab: true
-                ScrollBar.vertical: ScrollBar {}
-                model: ListModel {
-                    id: rowModel
-                }
-                Keys.onDownPressed: event => {
-                    event.accepted = true
-                    picker.moveSelection(1)
-                }
-                Keys.onUpPressed: event => {
-                    event.accepted = true
-                    picker.moveSelection(-1)
-                }
-                Keys.onReturnPressed: event => {
-                    event.accepted = true
-                    picker.activateIndex(list.currentIndex)
-                }
-                Keys.onEnterPressed: event => {
-                    event.accepted = true
-                    picker.activateIndex(list.currentIndex)
-                }
-                Keys.onEscapePressed: event => {
-                    event.accepted = true
-                    picker.close()
-                }
-                onMovingChanged: {
-                    if (!moving) {
-                        picker.resumeReconcile()
-                    }
-                }
-                onDraggingChanged: {
-                    if (!dragging) {
-                        picker.resumeReconcile()
-                    }
-                }
-                delegate: Item {
-                    id: rowItem
-                    required property int index
-                    required property string rowKey
-                    required property string rowType
-                    required property string rowId
-                    required property string rowTitle
-                    required property string rowSubtitle
-                    required property string rowPath
-                    required property string rowRepoKey
-                    required property string rowBranch
-                    required property string rowBadge
-                    required property string rowProfile
-                    required property string rowPinLabel
-                    required property string rowDescription
-                    required property bool rowCurrent
-                    required property bool rowEnabled
-                    required property bool rowArrow
-                    required property bool rowPin
-                    required property bool rowPinned
-                    required property bool rowMissing
-
-                    readonly property bool header: rowType === "header"
-                    readonly property bool emptyRow: rowType === "empty"
-                    readonly property bool selectable: !header && !emptyRow
-                    readonly property bool navigated: list.activeFocus && list.currentIndex === index
-                    readonly property bool pendingTarget: !!picker.pending
-                        && picker.pending.key === rowKey
-                    readonly property bool rowWriting: picker.writing && !!picker.attempt
-                        && picker.attempt.rowKey === rowKey
-                    readonly property bool isTree: rowType === "tree" || rowType === "missingTree"
-                    readonly property bool isProject: rowType === "project"
-                    readonly property bool projectHasArrow: isProject && rowArrow
-                    readonly property bool repoHasPin: rowType === "repo" && rowPin
-                    readonly property bool checkCurrent: rowCurrent
-                    readonly property bool trailing: projectHasArrow || repoHasPin
-
-                    objectName: picker.objectNameFor(rowType, rowId, rowRepoKey, rowPath)
-                    width: list.width
-                    height: picker.rowHeight(rowType)
-                    Accessible.role: Accessible.ListItem
-                    Accessible.name: rowDescription || rowTitle
-                    Accessible.checked: rowCurrent
-
-                    Caption {
-                        visible: rowItem.header || rowItem.emptyRow
-                        anchors.fill: parent
-                        anchors.leftMargin: Skin.space.md
-                        anchors.rightMargin: Skin.space.md
-                        verticalAlignment: Text.AlignVCenter
-                        horizontalAlignment: rowItem.emptyRow ? Text.AlignHCenter : Text.AlignLeft
-                        text: rowItem.rowTitle
-                        color: Skin.colors.muted
-                        font.pixelSize: Skin.text.caption
-                        font.weight: rowItem.header ? Skin.text.strong : Skin.text.regular
-                        elide: Text.ElideRight
-                    }
-
-                    AbstractButton {
-                        id: main
-                        readonly property string type: rowItem.rowType
-                        visible: rowItem.selectable
-                        anchors.left: parent.left
-                        anchors.top: parent.top
-                        anchors.bottom: parent.bottom
-                        anchors.right: trailingRow.visible ? trailingRow.left : parent.right
-                        enabled: rowItem.rowEnabled && picker.interactive
-                        hoverEnabled: true
-                        focusPolicy: Qt.NoFocus
-                        activeFocusOnTab: false
-                        Accessible.name: rowItem.rowDescription || rowItem.rowTitle
-                        Accessible.checked: rowItem.rowCurrent
-                        Accessible.selected: rowItem.pendingTarget
-                        ToolTip.visible: hovered && (rowItem.isTree
-                            || rowItem.rowDescription !== rowItem.rowTitle)
-                        ToolTip.text: Format.tooltip(rowItem.rowDescription || rowItem.rowTitle)
-                        ToolTip.delay: Skin.motion.hint
-                        onPressed: picker.held = true
-                        onReleased: {
-                            picker.held = false
-                            picker.resumeReconcile()
-                        }
-                        onCanceled: {
-                            picker.held = false
-                            picker.resumeReconcile()
-                        }
-                        onClicked: picker.activateIndex(rowItem.index)
-                        background: ActionSurface {
-                            control: main
-                            selected: rowItem.pendingTarget
-                            focused: rowItem.navigated
-                        }
-                        contentItem: RowLayout {
-                            spacing: Skin.space.row
-                            Avatar {
-                                visible: rowItem.isProject
-                                Layout.leftMargin: Skin.space.xs
-                                Layout.alignment: Qt.AlignVCenter
-                                project: rowItem.rowId
-                                title: rowItem.rowTitle
-                                icon: picker.catalog.project(rowItem.rowId)?.icon || ""
-                                size: Skin.sizes.avatarSmall
-                            }
-                            Glyph {
-                                visible: !rowItem.isProject
-                                name: rowItem.rowCurrent ? "check"
-                                    : rowItem.rowType === "noProject" || rowItem.rowType === "repo"
-                                        || rowItem.rowType === "currentPath" ? "folder"
-                                    : rowItem.rowType === "unlink" ? "close"
-                                    : rowItem.isTree ? "branch" : "task"
-                                ink: rowItem.rowCurrent ? (rowItem.rowMissing
-                                    ? Skin.colors.warn : Skin.colors.accent) : Skin.colors.muted
-                                size: Skin.sizes.iconSmall
-                            }
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                Layout.minimumWidth: 0
-                                spacing: Skin.space.micro
-                                RowLayout {
-                                    Layout.fillWidth: true
-                                    spacing: Skin.space.sm
-                                    Caption {
-                                        Layout.fillWidth: true
-                                        Layout.minimumWidth: 0
-                                        text: rowItem.rowTitle
-                                        color: rowItem.rowCurrent ? Skin.colors.accent : Skin.colors.ink
-                                        font.pixelSize: Skin.text.label
-                                        font.weight: rowItem.rowCurrent ? Skin.text.strong
-                                            : Skin.text.regular
-                                        elide: rowItem.rowType === "currentPath"
-                                            ? Text.ElideMiddle : Text.ElideRight
-                                    }
-                                    Caption {
-                                        visible: rowItem.isTree && !!rowItem.rowSubtitle
-                                        text: rowItem.rowSubtitle
-                                        color: Skin.colors.muted
-                                        font.pixelSize: Skin.text.caption
-                                        elide: Text.ElideRight
-                                    }
-                                    Badge {
-                                        visible: !!rowItem.rowBadge
-                                        labelText: rowItem.rowBadge
-                                        tone: Skin.colors.muted
-                                        subtle: true
-                                    }
-                                    Glyph {
-                                        visible: rowItem.isProject && rowItem.rowCurrent
-                                        name: "check"
-                                        ink: Skin.colors.accent
-                                        size: Skin.sizes.iconSmall
-                                    }
-                                }
-                                Caption {
-                                    Layout.fillWidth: true
-                                    Layout.minimumWidth: 0
-                                    visible: rowItem.isTree ? true : !!rowItem.rowSubtitle
-                                    text: rowItem.isTree ? rowItem.rowPath : rowItem.rowSubtitle
-                                    color: rowItem.rowMissing ? Skin.colors.warn : Skin.colors.muted
-                                    font.pixelSize: Skin.text.caption
-                                    elide: Text.ElideMiddle
-                                }
-                            }
-                            Glyph {
-                                visible: rowItem.rowWriting
-                                name: "loader"
-                                ink: Skin.colors.accent
-                                size: Skin.sizes.iconSmall
-                                RotationAnimation on rotation {
-                                    running: rowItem.rowWriting && Skin.motion.spin > 0
-                                    loops: Animation.Infinite
-                                    from: 0
-                                    to: 360
-                                    duration: Skin.motion.spin
-                                }
-                            }
-                        }
-                    }
-
-                    Row {
-                        id: trailingRow
-                        visible: rowItem.trailing
-                        anchors.right: parent.right
-                        anchors.rightMargin: Skin.space.xs
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: 0
-                        DeskButton {
-                            objectName: "workspace-project-folder-" + rowItem.rowId
-                            visible: rowItem.projectHasArrow
-                            symbol: "right"
-                            description: picker.labels.workspaceChooseFolderIn
-                            flatStyle: true
-                            enabled: picker.interactive
-                            onClicked: picker.openProjectFolder(rowItem.rowId)
-                        }
-                        DeskButton {
-                            objectName: "workspace-repo-pin-" + rowItem.rowId
-                            visible: rowItem.repoHasPin
-                            symbol: rowItem.rowPinned ? "refresh" : "pin"
-                            description: rowItem.rowPinLabel
-                            flatStyle: true
-                            enabled: picker.interactive
-                            onClicked: picker.activatePin(rowItem)
-                        }
-                    }
-                }
-            }
-            StateMessage {
-                objectName: "workspace-state"
-                anchors.centerIn: parent
-                width: parent.width - Skin.space.xl * 2
-                visible: picker.rows.length === 0
-                labels: picker.labels
-                busy: picker.listBusy
-                filtered: picker.listFiltered
+            WorkspaceList {
+                id: primaryList
+                listName: "workspace-list"
+                picker: picker
+                rowHeight: results.itemHeight
+                title: results.header && count ? picker.labels.workspaceRepos : ""
+                entries: picker.groups.main
+                visible: !treeList.visible || count > 0
+                width: results.both && picker.split ? results.repoWidth : results.width
+                height: results.both && !picker.split
+                    ? results.header + results.upperRows * rowHeight : results.height
+                loading: picker.listBusy
                 emptyText: picker.listEmptyText
             }
+
+            Separator {
+                visible: results.both
+                vertical: picker.split
+                x: vertical ? primaryList.width + results.gap / 2 : 0
+                y: vertical ? Skin.space.md : primaryList.height + results.gap / 2
+                width: vertical ? Skin.sizes.border : results.width
+                height: vertical ? Math.max(0, results.height - Skin.space.md) : Skin.sizes.border
+            }
+
+            WorkspaceList {
+                id: treeList
+                listName: "workspace-trees"
+                picker: picker
+                rowHeight: results.itemHeight
+                ownerLabel: picker.treeOwner
+                title: picker.labels.worktrees
+                entries: picker.groups.trees
+                visible: picker.folderMode && !picker.combined && (count > 0
+                    || (picker.split && !picker.folderQuery.trim() && !picker.treeError))
+                x: picker.split && results.both ? primaryList.width + results.gap : 0
+                y: !picker.split && results.both ? primaryList.height + results.gap : 0
+                width: Math.max(0, results.width - x)
+                height: Math.max(0, results.height - y)
+                loading: picker.treesLoading
+                busyText: picker.labels.workspaceTreesLoading
+                emptyText: picker.labels.workspaceNoTrees
+            }
         }
 
-        Caption {
-            objectName: "workspace-error"
-            visible: !!picker.failure
+        Separator {
             Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.md
-            Layout.rightMargin: Skin.space.md
-            text: picker.failure
-            color: Skin.colors.warn
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            font.pixelSize: Skin.text.caption
-            lineHeight: Skin.text.reading
-        }
-        Caption {
-            objectName: "workspace-checking"
-            visible: picker.checking
-            Layout.fillWidth: true
-            Layout.leftMargin: Skin.space.md
-            Layout.rightMargin: Skin.space.md
-            text: picker.labels.workspaceChecking
-            color: Skin.colors.muted
-            wrapMode: Text.Wrap
-            elide: Text.ElideNone
-            font.pixelSize: Skin.text.caption
-            lineHeight: Skin.text.reading
+            Layout.topMargin: Skin.space.xs
+            Layout.bottomMargin: Skin.space.md
+            Layout.leftMargin: -picker.padding + Skin.sizes.border
+            Layout.rightMargin: Layout.leftMargin
+            visible: !picker.reviewOnly && (!!picker.pending || picker.showCreate)
         }
 
         ColumnLayout {
@@ -2047,95 +1864,159 @@ Popup {
             Layout.fillWidth: true
             Layout.leftMargin: Skin.space.md
             Layout.rightMargin: Skin.space.md
-            Layout.bottomMargin: Skin.space.sm
-            spacing: Skin.space.sm
-            Caption {
-                objectName: "workspace-confirm-title"
+            Layout.bottomMargin: Skin.space.md
+            spacing: Skin.space.md
+
+            Flickable {
+                id: details
                 Layout.fillWidth: true
-                text: picker.pending?.title || ""
-                font.weight: Skin.text.strong
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
-                lineHeight: Skin.text.reading
-            }
-            Repeater {
-                model: picker.pending?.notes || []
-                Caption {
-                    required property string modelData
-                    Layout.fillWidth: true
-                    text: modelData
-                    color: Skin.colors.muted
-                    font.pixelSize: Skin.text.caption
-                    wrapMode: Text.Wrap
-                    elide: Text.ElideNone
-                    lineHeight: Skin.text.reading
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: Math.min(summary.implicitHeight,
+                    picker.roomHeight * (picker.reviewOnly ? 0.5 : 0.28))
+                Layout.minimumHeight: Layout.preferredHeight
+                clip: true
+                contentWidth: width
+                contentHeight: summary.implicitHeight
+                interactive: contentHeight > height
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {
+                    policy: size < 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                }
+
+                ColumnLayout {
+                    id: summary
+                    width: Math.max(0, details.width - Skin.space.md)
+                    spacing: Skin.space.xs
+
+                    Caption {
+                        objectName: "workspace-confirm-title"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: picker.confirmingReturn
+                            ? picker.labels.workspaceMainCopy + " · " + picker.returnDestination
+                            : picker.pending?.title || ""
+                        font.weight: Skin.text.strong
+                        font.pixelSize: Skin.text.label
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                        onTextChanged: details.contentY = 0
+                    }
+                    Caption {
+                        objectName: "workspace-confirm-path"
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        visible: !!text
+                        text: picker.pending?.mode === "folder"
+                            ? picker.pending.target.worktreePath || "" : ""
+                        font.pixelSize: Skin.text.caption
+                        color: Skin.colors.soft
+                        wrapMode: Text.Wrap
+                        elide: Text.ElideNone
+                    }
+                    Repeater {
+                        model: picker.pending?.notes || []
+                        Caption {
+                            required property string modelData
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: modelData
+                            color: Skin.colors.muted
+                            font.pixelSize: Skin.text.caption
+                            wrapMode: Text.Wrap
+                            elide: Text.ElideNone
+                        }
+                    }
                 }
             }
+
             RowLayout {
                 Layout.fillWidth: true
-                Item { Layout.fillWidth: true }
+                spacing: Skin.space.md
+
+                Item {
+                    Layout.fillWidth: true
+                }
+                DeskButton {
+                    objectName: "workspace-cancel"
+                    text: picker.labels.cancel
+                    flatStyle: true
+                    onClicked: {
+                        picker.pending = null
+                        picker.focusInitial()
+                    }
+                }
                 DeskButton {
                     id: confirmButton
                     objectName: "workspace-confirm"
+                    Layout.minimumWidth: 0
                     primary: true
-                    text: picker.pending?.actionLabel || ""
-                    enabled: picker.interactive && !picker.writing && !picker.checking
+                    text: picker.confirmingReturn ? picker.labels.workspaceReturn
+                        : picker.pending?.actionLabel || ""
+                    enabled: picker.interactive
                     onClicked: picker.confirmPending()
                 }
             }
         }
 
-        ColumnLayout {
+        RowLayout {
             objectName: "workspace-create-panel"
             visible: picker.showCreate
             Layout.fillWidth: true
             Layout.leftMargin: Skin.space.md
             Layout.rightMargin: Skin.space.md
-            Layout.bottomMargin: Skin.space.sm
-            spacing: Skin.space.xs
+            Layout.bottomMargin: Skin.space.md
+            spacing: Skin.space.md
+
             Caption {
-                visible: picker.multipleRepos
-                Layout.fillWidth: true
+                visible: createTarget.visible && picker.split
                 text: picker.labels.workspaceCreateTarget
-                color: Skin.colors.muted
-                font.pixelSize: Skin.text.caption
+                color: Skin.colors.soft
             }
-            Flickable {
-                visible: picker.multipleRepos && picker.viewRepos.length > 0
+            Choice {
+                id: createTarget
+                objectName: "workspace-create-target"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Skin.sizes.button
-                clip: true
-                contentWidth: repoTargets.implicitWidth
-                contentHeight: repoTargets.implicitHeight
-                boundsBehavior: Flickable.StopAtBounds
-                Row {
-                    id: repoTargets
-                    spacing: Skin.space.xs
-                    Repeater {
-                        model: picker.viewRepos
-                        DeskButton {
-                            required property string modelData
-                            objectName: "workspace-create-repo-" + modelData
-                            text: modelData
-                            flatStyle: true
-                            selected: picker.targetRepo === modelData
-                            font.pixelSize: Skin.text.caption
-                            enabled: !picker.busy
-                            onClicked: picker.chooseCreateRepo(modelData)
-                        }
-                    }
+                Layout.minimumWidth: 0
+                visible: picker.multipleRepos
+                label: picker.labels.workspaceCreateTarget
+                value: picker.targetRepo
+                items: picker.viewRepos.map(key => ({
+                    id: key,
+                    label: key
+                }))
+                // Поле находится внизу. Открываем список вверх в координатах
+                // поля, чтобы Qt при развороте меню не применял масштаб дважды.
+                popup.y: -createTarget.popup.height - Skin.space.xs
+                popup.width: Math.max(createTarget.width, Skin.sizes.choiceWidth)
+                popup.height: {
+                    const inset = createTarget.popup.padding * 2
+                    const limit = Math.floor((Skin.sizes.choicePopupMaxHeight - inset) / createTarget.height)
+
+                    return Math.min(createTarget.count, limit) * createTarget.height + inset
                 }
+                popup.scale: picker.scale
+                popup.transformOrigin: Popup.TopLeft
+                popup.modal: true
+                popup.dim: false
+                popup.closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+                enabled: picker.interactive
+                ToolTip.visible: hovered && !popup.visible
+                ToolTip.text: Format.tooltip(label + " · " + value)
+                ToolTip.delay: Skin.motion.hint
+                onPicked: key => picker.chooseCreateRepo(key)
+            }
+            Item {
+                visible: !createTarget.visible
+                Layout.fillWidth: true
             }
             DeskButton {
                 objectName: "workspace-create"
-                Layout.fillWidth: true
                 text: picker.labels.workspaceCreateTree
                 symbol: "plus"
-                alignLeft: true
-                primary: true
+                ink: Skin.colors.accent
                 enabled: picker.canCreate
                 description: picker.hasTask ? picker.labels.treeWorkdirTask
-                    : picker.labels.workspaceCreateTree
+                    : picker.labels.workspaceCreateTree + " · " + picker.targetRepo
                 onClicked: picker.createTree()
             }
         }

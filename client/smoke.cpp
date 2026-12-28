@@ -6386,13 +6386,31 @@ private slots:
         QTRY_VERIFY(pickerVisible());
         QCOMPARE(picker()->property("pickerMode").toString(), "folder");
         QTRY_VERIFY(item("workspace-repo-mobile") && item("workspace-create"));
-        QVERIFY(item("workspace-create-repo-mobile") && item("workspace-create-repo-api"));
+        QTRY_VERIFY(item("workspace-create-target") && item("workspace-create-target")->isVisible());
+
+        auto *target = item("workspace-create-target");
+        const auto beforeTarget = revision();
+
+        QCOMPARE(target->property("count").toInt(), 2);
+        QCOMPARE(target->property("value").toString(), "mobile");
+        click("workspace-create-target");
+        QTest::keyClick(window, Qt::Key_Down);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(target->property("value").toString(), "api");
+        QCOMPARE(revision(), beforeTarget);
+        click("workspace-create-target");
+        QTest::keyClick(window, Qt::Key_Up);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(target->property("value").toString(), "mobile");
+        QCOMPARE(revision(), beforeTarget);
+
         click("workspace-create");
         QTRY_VERIFY(item("worktree-name") && item("worktree-name")->isVisible());
         item("worktree-name")->setProperty("text", "test/chat-tree");
         click("worktree-submit");
         QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
-        QVERIFY(item("workspace-confirm")->property("text").toString().contains("test/chat-tree"));
+        QVERIFY(item("workspace-confirm-title")->property("text").toString().contains("test/chat-tree"));
+        QCOMPARE(item("workspace-confirm")->property("text").toString(), "Перейти");
         QVERIFY(pickerVisible());
         snapshot("workspace-created");
         click("workspace-confirm");
@@ -6409,11 +6427,22 @@ private slots:
         QTRY_VERIFY(item("workspace-repo-mobile"));
         click("workspace-repo-mobile");
         QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
-        QVERIFY(item("workspace-confirm")->property("text").toString().contains("mobile"));
+        QVERIFY(item("workspace-confirm-title")->property("text").toString().contains("mobile"));
+        click("workspace-cancel");
+        QTRY_VERIFY(item("workspace-return") && item("workspace-return")->isVisible());
+        QTRY_VERIFY(item("workspace-return")->property("text").toString().contains("feature/discount"));
+        snapshot("workspace-return", "workspacePicker");
+        click("workspace-return");
+        QTRY_VERIFY(item("workspace-confirm")->isVisible());
+        QCOMPARE(item("workspace-confirm")->property("text").toString(), "Вернуться");
+        QVERIFY(item("workspace-confirm-title")->property("text").toString().contains("feature/discount"));
+        QCOMPARE(revision(), beforeExit);
         QVERIFY(picker()->property("pickerNoteText").toString().contains("репозитории проекта"));
+        snapshot("workspace-return-confirm", "workspacePicker");
         click("workspace-confirm");
         QTRY_VERIFY(!pickerVisible());
         QTRY_VERIFY(workdir().value("worktreePath").toString().isEmpty());
+        QVERIFY(workdir().value("repoKey").toString().isEmpty());
         QVERIFY(revision() > beforeExit);
         QVERIFY(item("chat-task") && item("chat-task")->isVisible());
 
@@ -6426,7 +6455,15 @@ private slots:
         QVERIFY(!treeRow->property("rowCurrent").toBool());
         click("workspace-tree-mobile-/demo/atlas/mobile-test-chat-tree");
         QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
-        snapshot("workspace-tree-confirm");
+        QCOMPARE(item("workspace-confirm-path")->property("text").toString(),
+            "/demo/atlas/mobile-test-chat-tree");
+        snapshot("workspace-tree-confirm", "workspacePicker");
+        click("workspace-cancel");
+        QTRY_VERIFY(!item("workspace-confirm")->isVisible());
+        QVERIFY(pickerVisible());
+        QVERIFY(workdir().value("worktreePath").toString().isEmpty());
+        click("workspace-tree-mobile-/demo/atlas/mobile-test-chat-tree");
+        QTRY_VERIFY(item("workspace-confirm")->isVisible());
         click("workspace-confirm");
         QTRY_VERIFY(!pickerVisible());
         QTRY_COMPARE(workdir().value("worktreePath").toString(),
@@ -6470,7 +6507,8 @@ private slots:
         click("chat-root-compact");
         QTRY_VERIFY(pickerVisible());
         QCOMPARE(picker()->property("pickerMode").toString(), "folder");
-        snapshot("workspace-900x700");
+        QTRY_VERIFY(itemBounds("workspace-list").right() < itemBounds("workspace-trees").left());
+        snapshot("workspace-900x700", "workspacePicker");
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!pickerVisible());
 
@@ -6480,7 +6518,8 @@ private slots:
         click("chat-root-compact");
         QTRY_VERIFY(pickerVisible());
         QCOMPARE(picker()->property("pickerMode").toString(), "folder");
-        snapshot("workspace-390x844");
+        QTRY_VERIFY(itemBounds("workspace-list").bottom() < itemBounds("workspace-trees").top());
+        snapshot("workspace-390x844", "workspacePicker");
         window->resize(320, 640);
         QTRY_COMPARE(window->width(), 320);
         QTRY_VERIFY(pickerVisible());
@@ -6537,7 +6576,7 @@ private slots:
         item("worktree-name")->setProperty("text", "other/tree");
         click("worktree-submit");
         QTRY_VERIFY(item("workspace-confirm") && item("workspace-confirm")->isVisible());
-        QVERIFY(item("workspace-confirm")->property("text").toString().contains("other/tree"));
+        QVERIFY(item("workspace-confirm-title")->property("text").toString().contains("other/tree"));
         const auto beforeCross = revision();
         click("workspace-confirm");
         QTRY_VERIFY(!pickerVisible());

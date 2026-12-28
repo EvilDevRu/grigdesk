@@ -46,6 +46,7 @@ QtObject {
         shield: "m12 2 8 3v7q0 6-8 10-8-4-8-10V5zM8 12l3 3 5-6",
         tools: "M4 4h5v5H4zM15 4h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z",
         code: "m8 6-6 6 6 6m8-12 6 6-6 6M14 4l-4 16",
+        repository: "M5 18V5q0-2 2-2h12v13H7a2.5 2.5 0 0 0 0 5h1m8 0h3v-5M9 6v3m2 7v6l1.5-1.5L14 22v-6",
         branch: "M6 3v12M9 18a3 3 0 1 1-6 0 3 3 0 1 1 6 0M21 6a3 3 0 1 1-6 0 3 3 0 1 1 6 0"
             + "M18 9c0 6-4 9-9 9",
         save: "M4 3h12l5 5v13H3V3zm3 0v7h9V3m-9 18v-7h10v7",

@@ -40,20 +40,31 @@ Clicking another project immediately selects its main repository. A project with
 chat, and going back keeps the search. A saved arbitrary path is shown as a separate row; Qt
 has no manual path editor.
 
-The folder list shows registered repositories and existing worktrees. Search matches the key,
-branch, and path. The default repository row shows its actual key and **Default**: choosing the
-row follows the project setting, while the pin action next to it explicitly pins the main
-repository or returns to the automatic choice. Entering a worktree, switching between worktrees,
-and returning to a repository each need one confirmation at the bottom of the list; with several
-repositories it warns that only the chosen copy or all project repositories are available.
-Clicking the current row again only closes the list. Editor tabs keep their current copy.
+On the **Folder** tab, projects with several repositories show **Repositories** on the left
+and **Worktrees** on the right. The lists scroll independently. In a narrow window they stack,
+and in a short, narrow window they share one list. A check mark identifies the current folder.
+Search both groups by repository key, branch, or path. Use Left and Right to switch columns,
+Up and Down to move between rows, and Enter to choose one.
 
-**+ Create worktree…** at the bottom of folder mode opens [worktree creation](qt-editor.md#worktrees).
-With one repository the dialog opens right away; with several, the target repository is visible
-and selectable in the list. Check the branch name and path. After creation the client re-reads
-the chat catalog, verifies the copy, and offers the move once; cancelling keeps the created
-folder, chat, and editor. A new conversation started from the editor is created right away in
-the open copy; pick a separate branch for it in the header of the new conversation.
+The **Default** row follows the project setting. Use the pin beside it to keep the current
+main repository or switch back to automatic selection. Clicking the current folder closes the
+popup. Hover over a branch or select it to see the full worktree path. Check the repository
+and path, then click **Switch**. When space is limited, the confirmation replaces the lists.
+**Cancel** returns to the search results.
+
+To leave a worktree, open **Folder** and click **Return to main working copy** above
+the lists (**Return** in a narrow window). The button shows the repository and, if known,
+the branch checked out in its registered folder. Click **Return** to confirm. The chat
+moves back to that folder in the same repository. The worktree and its changes stay on disk.
+The Git branch and the editor's folder stay unchanged.
+
+To [create a worktree](qt-editor.md#worktrees), pick a repository from the dropdown beside
+**+ Create worktree…** and click the button. With a single repository, click the button
+directly. The dropdown only affects the new worktree. Check the branch name and path.
+After creation, the client verifies the new copy in the chat catalog and offers to switch to
+it. Cancelling leaves the new copy on disk and keeps the current chat and editor folders.
+A new conversation started from the editor uses the open copy. To choose another branch,
+use the new conversation's header.
 
 A linked worktree gives the chat a single working root. Returning to the project folder
 restores the other project repositories. Creation requires an updated server with the Code

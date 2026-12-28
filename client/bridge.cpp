@@ -556,7 +556,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "settingsRead", "settingsWrite", "settingsAction", "providerInstall",
                              "devicePairing", "relay",
                              "editorRepos", "editorList", "editorFile", "editorSave", "editorGit",
-                             "editorDiff", "editorTrees", "worktreeRefs", "worktreeAdd", "chatTrees",
+                             "editorDiff", "editorTrees", "worktreeRefs", "worktreeAdd", "chatTrees", "chatReturnTree",
                              "editorSearch", "editorHistory", "editorCheck", "editorPartial",
                              "editorAction", "editorAnnotate", "editorPalette",
                              "editorMarks", "editorTurn"}) {
