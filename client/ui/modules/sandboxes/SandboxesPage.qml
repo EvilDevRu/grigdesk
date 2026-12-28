@@ -177,6 +177,7 @@ Rectangle {
                 onClicked: root.goBack()
             }
             PanelTitle {
+                Layout.fillWidth: root.detailOnly
                 Layout.minimumWidth: 0
                 title: root.detailOnly ? "#" + (projection.current?.task || "") : root.labels.sandboxes
                 symbol: root.detailOnly ? "" : "sandboxes"
@@ -198,6 +199,7 @@ Rectangle {
             }
             Item {
                 Layout.fillWidth: true
+                visible: !root.detailOnly
             }
             Caption {
                 visible: root.split && root.session.updated > 0

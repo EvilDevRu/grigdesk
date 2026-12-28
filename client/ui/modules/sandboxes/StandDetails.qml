@@ -36,8 +36,12 @@ Flickable {
         removing = false
     }
 
+    // На низком экране прокручиваем ровно до вариантов удаления.
+    // Длинный журнал под ними не должен уводить их за край карточки.
     function showRemoval() {
-        contentY = Math.max(0, contentHeight - height)
+        const bottom = body.y + removalOptions.y + removalOptions.height + inset
+
+        contentY = Math.max(contentY, bottom - height)
     }
 
     component Meta: RowLayout {
@@ -65,11 +69,14 @@ Flickable {
         y: detail.inset
         spacing: Skin.space.xl
 
-        ColumnLayout {
+        GridLayout {
             Layout.fillWidth: true
-            spacing: Skin.space.sm
+            columns: 2
+            rowSpacing: Skin.space.sm
+            columnSpacing: Skin.space.md
             RowLayout {
                 Layout.fillWidth: true
+                Layout.columnSpan: 2
                 spacing: Skin.space.md
                 Caption {
                     objectName: "sandbox-title"
@@ -117,7 +124,9 @@ Flickable {
             }
 
             Flow {
+                Layout.columnSpan: detail.compact || !detail.canRemove ? 2 : 1
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
                 Layout.preferredHeight: childrenRect.height
                 spacing: detail.compact ? Skin.space.md : Skin.space.xl
                 RowLayout {
@@ -165,6 +174,56 @@ Flickable {
                     iconName: "browser"
                     label: detail.view.availability(detail.entry)
                     ink: detail.liveColor
+                }
+            }
+            DeskButton {
+                objectName: "sandbox-removal"
+                visible: detail.canRemove
+                Layout.alignment: detail.compact ? Qt.AlignLeft : Qt.AlignRight
+                Layout.columnSpan: detail.compact ? 2 : 1
+                symbol: "trash"
+                dropdown: true
+                dropdownOpen: detail.removing
+                hoverColor: Qt.alpha(Skin.colors.warn, 0.12)
+                text: detail.labels.sandboxRemove
+                ink: Skin.colors.warn
+                enabled: detail.editable
+                onClicked: {
+                    detail.removing = !detail.removing
+                    if (detail.removing) {
+                        Qt.callLater(detail.showRemoval)
+                    }
+                }
+            }
+        }
+        ColumnLayout {
+            id: removalOptions
+            Layout.fillWidth: true
+            visible: detail.canRemove && detail.removing && !detail.row.running
+            spacing: Skin.space.lg
+            Caption {
+                Layout.fillWidth: true
+                text: detail.unknown ? detail.labels.sandboxOwnerHint : detail.labels.sandboxRemovalHint
+                wrapMode: Text.Wrap
+                elide: Text.ElideNone
+                color: Skin.colors.soft
+            }
+            Flow {
+                Layout.fillWidth: true
+                Layout.preferredHeight: childrenRect.height
+                spacing: Skin.space.md
+                DeskButton {
+                    objectName: "sandbox-keep"
+                    text: detail.labels.sandboxKeep
+                    enabled: detail.editable
+                    onClicked: detail.pane.form.removeStand(detail.row, false)
+                }
+                DeskButton {
+                    objectName: "sandbox-force"
+                    text: detail.labels.sandboxForce
+                    ink: Skin.colors.warn
+                    enabled: detail.editable
+                    onClicked: detail.pane.form.removeStand(detail.row, true)
                 }
             }
         }
@@ -257,9 +316,10 @@ Flickable {
         }
         Separator {
             Layout.fillWidth: true
-            visible: !!detail.entry
+            visible: lockReason.visible
         }
         RowLayout {
+            id: lockReason
             Layout.fillWidth: true
             visible: detail.row.pipeline || (!!detail.entry && !detail.canRemove)
             spacing: Skin.space.md
@@ -289,50 +349,6 @@ Flickable {
                 wrapMode: Text.Wrap
                 elide: Text.ElideNone
                 font.pixelSize: Skin.text.caption
-            }
-        }
-        Disclosure {
-            objectName: "sandbox-removal"
-            visible: detail.canRemove
-            expanded: detail.removing
-            text: detail.labels.sandboxRemove
-            ink: Skin.colors.warn
-            enabled: detail.editable
-            onClicked: {
-                detail.removing = !detail.removing
-                if (detail.removing) {
-                    Qt.callLater(detail.showRemoval)
-                }
-            }
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            visible: detail.canRemove && detail.removing && !detail.row.running
-            spacing: Skin.space.lg
-            Caption {
-                Layout.fillWidth: true
-                text: detail.unknown ? detail.labels.sandboxOwnerHint : detail.labels.sandboxRemovalHint
-                wrapMode: Text.Wrap
-                elide: Text.ElideNone
-                color: Skin.colors.soft
-            }
-            Flow {
-                Layout.fillWidth: true
-                Layout.preferredHeight: childrenRect.height
-                spacing: Skin.space.md
-                DeskButton {
-                    objectName: "sandbox-keep"
-                    text: detail.labels.sandboxKeep
-                    enabled: detail.editable
-                    onClicked: detail.pane.form.removeStand(detail.row, false)
-                }
-                DeskButton {
-                    objectName: "sandbox-force"
-                    text: detail.labels.sandboxForce
-                    ink: Skin.colors.warn
-                    enabled: detail.editable
-                    onClicked: detail.pane.form.removeStand(detail.row, true)
-                }
             }
         }
     }

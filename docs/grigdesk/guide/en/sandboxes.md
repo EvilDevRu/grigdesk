@@ -53,10 +53,10 @@ or a list filtered by task number. Select Remove sandbox at the top of the [run 
 For a shared environment, only Close pipeline is available. The arrow icon next to
 Go to pipeline opens the web card on the local machine.
 
-For a manual environment, expand Remove sandbox. Select Keep changes or Discard changes,
-then verify the number and profile before confirming. Forced removal can permanently delete
-uncommitted changes. If you did not receive confirmation, refresh the list and check the log
-before retrying.
+For a manual environment, select Remove sandbox below the title. Choose Keep changes
+or Discard changes, then verify the number and profile before confirming. Forced removal can
+permanently delete uncommitted changes. If you did not receive confirmation, refresh the list
+and check the log before retrying.
 If removal is blocked, read the message next to the lock. When a job is running
 for the sandbox, wait for it to finish before removing the sandbox.
 
