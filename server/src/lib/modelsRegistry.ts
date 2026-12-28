@@ -90,6 +90,7 @@ interface RegistryCacheEntry {
 
 const registryCache = new Map<string, RegistryCacheEntry>();
 const CACHE_MS = 60_000;
+const CATALOG_CONCURRENCY = 3;
 
 /**
  * Смена доступа отзывает готовый каталог и публикацию уже идущей сборки.
@@ -622,14 +623,32 @@ async function buildModelsRegistry(
 
   let dirty = false;
   const meta = file._meta as Record<string, Record<string, unknown>> | undefined;
-  // Каталог установленного CLI (обновляется при смене его версии; refresh — принудительно).
-  for (const ex of executors.values()) {
-    if (refresh) delete meta?.[ex.id]?.catalogVersion;
-    if (await mergeCatalog(file, ex.id, ex, config)) dirty = true;
-  }
-  // Автообнаружение новых моделей у исполнителей, которые это умеют (API вендора).
-  for (const ex of executors.values()) {
-    if (await mergeDiscovered(file, ex.id, ex, config)) dirty = true;
+
+  // Первая выдача чатов ждёт этот реестр. Независимые CLI проверяем параллельно,
+  // но обе операции с моделями и метаданными одного исполнителя идут по порядку.
+  const pending = executors.values();
+  const length = Math.min(CATALOG_CONCURRENCY, executors.size);
+  const checks = await Promise.allSettled(Array.from({ length }, async () => {
+    for (const ex of pending) {
+      if (refresh) {
+        delete meta?.[ex.id]?.catalogVersion;
+      }
+
+      const catalogChanged = await mergeCatalog(file, ex.id, ex, config);
+      const discovered = await mergeDiscovered(file, ex.id, ex, config);
+
+      if (catalogChanged || discovered) {
+        dirty = true;
+      }
+    }
+  }));
+
+  // Очередь файла не должна пускать следующую сборку, пока ещё работает
+  // хотя бы одна проверка предыдущей. Частичный результат не публикуем.
+  const failure = checks.find((check) => check.status === 'rejected');
+
+  if (failure) {
+    throw failure.reason;
   }
 
   if (dirty && isCurrent()) {

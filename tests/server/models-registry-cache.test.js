@@ -177,6 +177,93 @@ async function registryFixture(t) {
   };
 }
 
+test('при старте чатов независимые каталоги читаются параллельно с ограничением', async (t) => {
+  const f = await registryFixture(t);
+  const executors = await getExecutors();
+  const gate = deferred();
+  const started = [];
+  const providers = [PROVIDER, 'second', 'third', 'fourth'];
+
+  for (const id of providers) {
+    executors.set(id, {
+      id,
+      probe: async () => ({ version: '1' }),
+      seedModels: () => [],
+      async catalog() {
+        started.push(id);
+        await gate.promise;
+
+        return [{ id: id + '-model' }];
+      },
+    });
+  }
+
+  const store = new ChatHistoryStore({
+    chatsDir: path.join(f.root, 'chats'),
+    registryProvider: () => getModelsRegistry(f.config),
+  });
+
+  t.after(() => store.closeCatalog());
+
+  const first = store.webCatalog();
+  const registry = getModelsRegistry(f.config);
+
+  try {
+    await waitFor(() => started.length >= 3);
+    assert.deepEqual(started, providers.slice(0, 3));
+  } finally {
+    gate.resolve();
+    await first;
+  }
+
+  assert.deepEqual(started, providers);
+  assert.deepEqual(Object.keys(await registry), providers);
+
+  const saved = JSON.parse(await fs.readFile(f.config.modelsPath, 'utf8'));
+
+  for (const id of providers) {
+    assert.equal(saved[id][0].id, id + '-model');
+    assert.equal(saved._meta[id].catalogVersion, '1');
+  }
+});
+
+test('ошибка каталога не освобождает очередь файла до окончания параллельной проверки', async (t) => {
+  const f = await registryFixture(t);
+  const executors = await getExecutors();
+  const gate = f.blockNextBuild();
+  const failed = deferred();
+
+  executors.set('broken', {
+    id: 'broken',
+    probe: async () => ({ version: '1' }),
+    catalog: async () => [],
+    catalogAccessScope() {
+      failed.resolve();
+
+      throw new Error('недоступен профиль');
+    },
+  });
+
+  const first = getModelsRegistry(f.config);
+  const rejection = assert.rejects(first, /недоступен профиль/);
+
+  try {
+    assert.equal(await settle(Promise.all([gate.started, failed.promise]), WAIT_MS), 'resolved');
+    executors.delete('broken');
+
+    const refresh = getModelsRegistry(f.config, { refresh: true });
+
+    assert.equal(await settle(first), 'pending');
+    assert.equal(f.state.builds, 1);
+    gate.release();
+    await rejection;
+    assert.deepEqual(ids(await refresh), ['a']);
+    assert.equal(f.state.builds, 2);
+  } finally {
+    gate.release();
+  }
+});
+
 test('свежий реестр отдаётся из памяти без повторной сборки', async (t) => {
   const f = await registryFixture(t);
   const first = await getModelsRegistry(f.config, { refresh: true });
