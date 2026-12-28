@@ -81,9 +81,30 @@ function withTransitionNote(messages: StoredChat['messages'], note: {
 
   return [...list, {
     role: 'note',
-    text: `📁 Папка: ${route}${note.suffix}`,
+    text: `Папка: ${route}${note.suffix}`,
     operationId: note.operationId,
   }];
+}
+
+/**
+ * Прежние версии записывали значок папки прямо в служебную строку перехода.
+ * Меняем только представление этой строки, сохраняя исходные объекты истории.
+ */
+export function displayWorkdirNotes(chat: StoredChat): StoredChat {
+  if (!chat.messages) {
+    return chat;
+  }
+
+  const messages = chat.messages.map((message) => {
+    if (message?.role === 'note' && message.operationId
+      && typeof message.text === 'string' && message.text.startsWith('📁 Папка: ')) {
+      return { ...message, text: message.text.slice('📁 '.length) };
+    }
+
+    return message;
+  });
+
+  return { ...chat, messages };
 }
 
 export const EMPTY_WORKDIR_MEMORY = {

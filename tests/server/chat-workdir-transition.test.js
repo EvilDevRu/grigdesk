@@ -585,6 +585,12 @@ async function withConversation(f) {
   });
 }
 
+function historyFile(app, chat) {
+  const month = new Date(chat.createdAt).toISOString().slice(0, 7);
+
+  return path.join(app.chatConfig.chatsDir, month, `${chat.id}.json`);
+}
+
 function notesOf(chat) {
   return (chat.messages || []).filter((message) => message.role === 'note').map((message) => message.text);
 }
@@ -597,9 +603,46 @@ test('плашка перехода называет исходную папку
   const moved = await change(f, f.second, 'resume', 'operation-named');
 
   assert.equal(moved.response.statusCode, 200, moved.response.body);
-  assert.deepEqual(notesOf(await read(f.app)), [
-    `📁 Папка: ${await fs.realpath(f.first)} → ${await fs.realpath(f.second)}`,
-  ]);
+
+  const chat = await read(f.app);
+  const stored = JSON.parse(await fs.readFile(historyFile(f.app, chat), 'utf8'));
+  const expected = [`Папка: ${await fs.realpath(f.first)} → ${await fs.realpath(f.second)}`];
+
+  assert.deepEqual(notesOf(stored), expected);
+  assert.deepEqual(notesOf(chat), expected);
+});
+
+test('история скрывает старый значок только у служебного перехода и сохраняет файл', async (t) => {
+  const f = await fixture(t);
+  const current = await read(f.app);
+  const route = 'Папка: /old → /new/📁';
+  const text = `📁 ${route}`;
+  const messages = [
+    { role: 'user', text },
+    { role: 'assistant', text },
+    { role: 'note', text },
+    {
+      role: 'note',
+      text,
+      operationId: 'operation-old',
+    },
+  ];
+  const { chat } = await seedChatFile(f.app, {
+    ...current,
+    revision: current.revision + 1,
+    messages,
+  });
+  const file = historyFile(f.app, chat);
+  const original = await fs.readFile(file, 'utf8');
+
+  for (const query of ['', '?window=1']) {
+    const response = await f.app.inject(`/api/chat/store/chat/moving-chat${query}`);
+
+    assert.equal(response.statusCode, 200, response.body);
+    assert.deepEqual(response.json().chat.messages.map((row) => row.text), [text, text, text, route]);
+  }
+
+  assert.equal(await fs.readFile(file, 'utf8'), original);
 });
 
 test('пустой чат и выбор той же папки меняют выбор без плашки в истории', async (t) => {

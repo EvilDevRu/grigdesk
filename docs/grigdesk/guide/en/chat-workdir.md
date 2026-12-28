@@ -85,6 +85,8 @@ app.
 
 ## Result
 
+If the chat already has messages, changing the folder adds a system message showing the old and new paths.
+
 The next ordinary turn starts in the confirmed folder. Selected task working copies take priority;
 clearing the task restores the saved selection.
 Choosing a worktree keeps the project and sets that folder as the conversation's only working root.

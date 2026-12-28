@@ -159,7 +159,7 @@ import {
 } from '../../lib/chat/workdir.ts';
 import type { ResolvedWorkdir } from '../../lib/chat/workdir.ts';
 import {
-  ChatWorkdirTransitions, EMPTY_WORKDIR_MEMORY, workdirTaskId,
+  ChatWorkdirTransitions, displayWorkdirNotes, EMPTY_WORKDIR_MEMORY, workdirTaskId,
 } from '../../lib/chat/workdirTransition.ts';
 import { PROFILE_RE, listProjects } from '../../lib/profiles.ts';
 import { normalizeSpeechSettings, speechSettingsRevision } from '../../lib/speechSettings.ts';
@@ -1885,11 +1885,21 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     }
   });
 
+  /**
+   * Старый префикс убираем только в ответе клиенту, после расчёта курсора по исходной истории.
+   * Реплики и другие заметки сохраняют свой текст, включая эмодзи в самих путях.
+   */
+  function clientHistory(chat: StoredChat, windowed: boolean, before = '', limit = 40) {
+    const page = windowed ? historyWindow(chat, before, limit) : { chat };
+
+    return { ...page, chat: displayWorkdirNotes(page.chat) };
+  }
+
   fastify.post<ChatRoute>('/api/chat/workdir/change', async (request, reply) => {
     try {
       const chat = await workdirTransitions.change(String(request.body?.chatKey || ''), request.body);
 
-      return request.query.window === '1' ? historyWindow(chat) : { chat };
+      return clientHistory(chat, request.query.window === '1');
     } catch (error) {
       return workdirFailure(reply, error);
     }
@@ -6837,7 +6847,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       }
 
       return {
-        ...(request.query.window === '1' ? historyWindow(result.chat!) : { chat: result.chat }),
+        ...(result.chat ? clientHistory(result.chat, request.query.window === '1') : { chat: result.chat }),
         created: result.created,
         restored: result.restored,
       };
@@ -6889,6 +6899,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
             serverHistoryProtocol: 1,
             commandCatalog: commandCatalogs.get(page.chat),
             ...page,
+            chat: displayWorkdirNotes(page.chat),
           } : reply.code(404).send({ error: 'no_chat' });
         }
 
@@ -6901,7 +6912,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
         return {
           serverHistoryProtocol: 1,
           commandCatalog: commandCatalogs.get(entry.chat),
-          ...historyWindow(entry.chat, before, limit),
+          ...clientHistory(entry.chat, true, before, limit),
           version: history.versionOf(entry.json),
         };
       } catch (error) {
@@ -6912,7 +6923,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     const entry = await readWebChat(id);
 
     return entry
-      ? { chat: entry.chat, version: history.versionOf(entry.json) }
+      ? { chat: displayWorkdirNotes(entry.chat), version: history.versionOf(entry.json) }
       : reply.code(404).send({ error: 'no_chat' });
   });
 
