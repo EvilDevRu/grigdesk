@@ -5,6 +5,13 @@ QtObject {
     property var first: null
     property var remembered: ({})
 
+    // У последнего запуска ещё нет итога. Пока хронология свёрнута,
+    // его реплики показываем обычными строками, при раскрытии — среди вызовов.
+    property var pending: []
+    property string expandedRun: ""
+    readonly property var liveRows: expandedRun && pending[0]?.answer.runId === expandedRun
+        ? pending.map(group => Object.assign({}, group.answer, {searchPosition: group.position})) : null
+
     function toolInfo(label, icon, direct = false) {
         return {
             label,
@@ -86,9 +93,20 @@ QtObject {
      * одной сводкой. Существующие строки обновляются на месте.
      */
     function live(target, turn) {
+        const rows = turn?.rows || []
+        let updates = rows
+
+        if (liveRows && turn?.runId === expandedRun) {
+            // Сохранённое пояснение заменяет текстовый шаг с тем же ключом.
+            // У одинаковых по тексту уточнений разные позиции в истории.
+            const blocks = new Set(liveRows.map(row => row.blockId).filter(Boolean))
+
+            updates = liveRows.concat(rows.filter(row => !blocks.has(row.blockId)))
+        }
+
         const summary = timeline({
             answer: {actions: turn?.actions || []},
-            updates: turn?.rows || []
+            updates
         })
         syncSteps(target, summary.progress)
         return summary
@@ -140,6 +158,50 @@ QtObject {
         }
     }
 
+    function reset() {
+        first = null
+        pending = []
+    }
+
+    /**
+     * Только непрерывный хвост без итога можно перенести в живой ход.
+     * При догрузке добавляем к нему более ранние реплики до первой границы.
+     */
+    function visibleGroups(groups, suffix = []) {
+        const runId = (suffix[0] || groups[groups.length - 1])?.answer.runId
+        let end = groups.length
+
+        while (runId && end > 0) {
+            const row = groups[end - 1].answer
+
+            if (row.runId !== runId || !(row.intermediate || row.inTurn)) {
+                break
+            }
+
+            --end
+        }
+
+        pending = groups.slice(end).concat(suffix)
+
+        return liveRows ? groups.slice(0, end) : groups
+    }
+
+    /**
+     * Переключаем представление уже полученных реплик без запроса истории.
+     * Строки до начала хода, курсор и абсолютные позиции остаются прежними.
+     */
+    function expandLive(target, runId) {
+        const wasLive = !!liveRows
+
+        expandedRun = runId
+
+        if (wasLive && !liveRows) {
+            target.append(pending.map(group => project(group, false)))
+        } else if (!wasLive && liveRows) {
+            trimTail(target, target.count - pending.length)
+        }
+    }
+
     /**
      * Собираем группы ответов снизу вверх, вычисляя абсолютную position по offset.
      * Уточнение пользователя внутри запуска и промежуточные реплики агента
@@ -152,13 +214,14 @@ QtObject {
             const answer = next?.answer
             const sameRun = !!row.runId && row.runId === answer?.runId
             const finalAnswer = answer && answer.role === "assistant" && !answer.intermediate
-            if (sameRun && finalAnswer && (row.intermediate || row.inTurn || row.role === "user")) {
-                if (row.intermediate || row.inTurn) {
-                    // Абсолютное место пояснения сохраняется при догрузке начала хода.
-                    next.updates.unshift(Object.assign({}, row, {searchPosition: offset + i}))
-                    continue
-                }
+
+            if (sameRun && finalAnswer && (row.intermediate || row.inTurn)) {
+                // Абсолютное место пояснения сохраняется при догрузке начала хода.
+                next.updates.unshift(Object.assign({}, row, {searchPosition: offset + i}))
+
+                continue
             }
+
             next = {
                 answer: row,
                 position: offset + i,
@@ -181,7 +244,12 @@ QtObject {
             updateRow(target, 0, first)
         }
         if (groups.length) {
-            target.insert(0, groups.map(group => project(group, false)))
+            const visible = !first || first === pending[0] ? visibleGroups(groups, pending) : groups
+
+            if (visible.length) {
+                target.insert(0, visible.map(group => project(group, false)))
+            }
+
             first = groups[0]
         }
     }
@@ -209,8 +277,11 @@ QtObject {
      * строки и раскрытые шаги тех же ответов, в том числе на границе страниц.
      */
     function replace(target, rows, offset) {
-        const groups = groupsOf(rows, offset, null)
-        first = groups[0] || null
+        const all = groupsOf(rows, offset, null)
+        const groups = visibleGroups(all)
+
+        first = all[0] || null
+
         for (let i = 0; i < groups.length; ++i) {
             const group = groups[i]
             while (i < target.count && target.get(i).position < group.position) {
@@ -242,6 +313,8 @@ QtObject {
             explanation: false,
             commandPolicy: "",
             user: false,
+            messageId: "",
+            attachments: [],
             changeKind: "",
             changesJson: "",
             filesJson: "",
@@ -262,6 +335,17 @@ QtObject {
         step.explanation = !user
         step.user = user
         return step
+    }
+
+    /**
+     * Уточнение может состоять только из картинки. Внутри хода и в отдельной
+     * реплике имена вложений остаются теми же, включая запятые в имени.
+     */
+    function attachments(row) {
+        return Array.from(row.files || [], (name, index) => ({
+            fileName: name,
+            mediaFile: row.mediaFiles?.[index] || ""
+        }))
     }
 
     function listOf(value) {
@@ -383,8 +467,17 @@ QtObject {
             const anchor = item.boundary < events.length ? events[item.boundary] : null
             const at = item.row.sentAt || item.row.startedAt || anchor?.at || 0
             const step = textStep(item.row.text, at, item.user)
-            step.searchKey = item.row.searchPosition === undefined && item.row.blockId
-                ? "block:" + item.row.blockId : "message:" + (item.row.searchPosition ?? item.index)
+
+            if (item.user) {
+                step.messageId = item.row.messageId || ""
+                step.attachments = attachments(item.row)
+            }
+
+            // Блок пояснения опознаём по идентификатору и в живой строке, и в
+            // сохранённой истории: замена на месте не пересоздаёт делегат.
+            // Позиция различает лишь одинаковые реплики без блока.
+            step.searchKey = item.row.blockId ? "block:" + item.row.blockId
+                : "message:" + (item.row.searchPosition ?? item.index)
             steps.push(step)
         }
         for (let k = 0; k <= events.length; ++k) {
@@ -430,10 +523,6 @@ QtObject {
      */
     function project(group, opened) {
         const answer = group.answer
-        const files = Array.from(answer.files || [], (name, index) => ({
-            fileName: name,
-            mediaFile: answer.mediaFiles?.[index] || ""
-        }))
         const results = Array.from(answer.results || [], item => ({
             path: item?.path || "",
             label: item?.label || "",
@@ -457,7 +546,7 @@ QtObject {
             modelName: answer.modelName,
             actualModel: answer.actualModel,
             changed: answer.changed,
-            files: files,
+            files: attachments(answer),
             results: results,
             opened: opened || (!!answer.runId && history.remembered[answer.runId] === true)
         }, timeline(group))

@@ -53,7 +53,9 @@ ListModel {
                 const step = row.progress.get(j)
                 const label = labels && !step.explanation && !step.user
                     ? projection.action(step.title, step.detail, labels, step.changeKind) : step.detail
-                if (contains(step.title) || contains(label || "")) {
+
+                if (contains(step.title) || contains(label || "")
+                        || matchesFile(step.attachments, contains)) {
                     found.push({
                         index: i,
                         step: j,
@@ -62,11 +64,7 @@ ListModel {
                 }
             }
 
-            let matched = contains(row.text)
-            for (let j = 0; !matched && j < row.files.count; ++j) {
-                matched = contains(row.files.get(j).fileName)
-            }
-            if (matched) {
+            if (contains(row.text) || matchesFile(row.files, contains)) {
                 found.push({
                     index: i,
                     step: -1,
@@ -75,6 +73,20 @@ ListModel {
             }
         }
         return found
+    }
+
+    /**
+     * Вложения видны как у отдельной реплики, так и у уточнения среди шагов.
+     * Несколько подходящих имён дают одно совпадение в пределах сообщения.
+     */
+    function matchesFile(files, contains) {
+        for (let j = 0; j < files.count; ++j) {
+            if (contains(files.get(j).fileName)) {
+                return true
+            }
+        }
+
+        return false
     }
 
     /**
@@ -88,9 +100,9 @@ ListModel {
         reader.reset()
         staging = null
         refreshPending = false
+        projection.reset()
         openedRuns = ({})
         diffRuns = ({})
-        projection.first = null
         window = null
         firstOffset = 0
         chat = null
@@ -366,10 +378,11 @@ ListModel {
             return
         }
         beforeChange(extending ? "prepend" : "reset")
+
         if (!extending) {
             chat = page.chat || null
             window = page.window || null
-            projection.first = null
+            projection.reset()
             localCards = 0
             clear()
         }

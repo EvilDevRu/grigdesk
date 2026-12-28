@@ -15,7 +15,6 @@ Column {
     property string current: ""
     property string path: ""
     property string clock: ""
-    property bool opened: false
     property Component trailing: null
     readonly property var labels: message.desk.labels
     property bool suppressed: false
@@ -24,7 +23,8 @@ Column {
     property var localDiffs: ({})
     readonly property var openDiffs: message.runId
         ? message.pages.diffRuns[message.runId] || ({}) : localDiffs
-    readonly property bool expanded: live ? opened : message.opened || message.stepHit >= 0 && !suppressed
+    readonly property bool expanded: live ? !!message.pages.openedRuns[message.runId]
+        : message.opened || message.stepHit >= 0 && !suppressed
     readonly property int stepCount: message.progress?.count || 0
     readonly property bool hasHistory: !!stepCount || !!message.dropped
     readonly property int duration: message.startedAt && message.sentAt > message.startedAt
@@ -142,16 +142,14 @@ Column {
     }
 
     /**
-     * Раскрытие меняет только модель ответа или собственное состояние живой строки.
-     * Выбранное состояние запоминается для хода, чтобы обновление и завершение
-     * не сворачивали раскрытую хронологию сами.
+     * В живой строке раскрытие принадлежит запуску. При смене чата или старте
+     * следующего хода его нельзя наследовать от прежнего содержимого подвала.
      */
     function flip(open) {
         activity.message.interacted()
         activity.suppressed = !open && activity.message.stepHit >= 0
-        if (activity.live) {
-            activity.opened = open
-        } else {
+
+        if (!activity.live) {
             activity.message.pages.setProperty(activity.message.index, "opened", open)
         }
         if (activity.message.pages?.rememberOpened) {
@@ -286,6 +284,8 @@ Column {
                     required property bool explanation
                     required property string commandPolicy
                     required property bool user
+                    required property string messageId
+                    required property var attachments
                     required property string changeKind
                     required property string changesJson
                     required property string filesJson
@@ -301,24 +301,26 @@ Column {
                         : status === "running" ? Skin.colors.accent : Skin.colors.muted
                     // При удалении Qt меняет индекс на −1. В живой строке это признак отсутствия поиска.
                     readonly property bool matched: index >= 0 && activity.message.stepHit === index
+                    readonly property bool requested: matched || (activity.live && !!messageId
+                        && activity.message.pendingNote === messageId)
                     readonly property string searchTerm: matched ? activity.message.searchTerm : ""
                     objectName: matched ? "matchedStep" : ""
                     width: parent.width
                     height: Math.max(Skin.sizes.avatarGroup, content.implicitHeight)
 
                     function reveal() {
-                        if (matched && activity.expanded) {
+                        if (requested && activity.expanded) {
                             activity.message.reveal(step)
                         }
                     }
 
-                    onMatchedChanged: {
-                        if (matched) {
+                    onRequestedChanged: {
+                        if (requested) {
                             Qt.callLater(reveal)
                         }
                     }
                     onYChanged: {
-                        if (matched) {
+                        if (requested) {
                             Qt.callLater(reveal)
                         }
                     }
@@ -379,6 +381,8 @@ Column {
                                 Caption {
                                     visible: step.user
                                     text: activity.labels.chatClarification
+                                        + (step.at && activity.message.prefs.time
+                                            ? "   ·   " + Format.time(step.at) : "")
                                     color: Skin.colors.accent
                                     font.pixelSize: Skin.text.caption
                                     font.weight: Skin.text.strong
@@ -386,6 +390,7 @@ Column {
                                 MessageBody {
                                     Layout.fillWidth: true
                                     Layout.minimumWidth: 0
+                                    visible: !!step.title
                                     desk: activity.message.desk
                                     source: step.title
                                     searchTerm: step.searchTerm
@@ -394,9 +399,17 @@ Column {
                                     onInteracted: activity.message.interacted()
                                     onResultRequested: path => activity.resultRequested(path)
                                 }
+                                MessageFiles {
+                                    Layout.fillWidth: true
+                                    Layout.minimumWidth: 0
+                                    visible: !!step.attachments?.count
+                                    files: step.attachments
+                                    desk: activity.message.desk
+                                    searchTerm: step.searchTerm
+                                }
                             }
                             MessageCopy {
-                                visible: !step.user
+                                visible: !!step.title
                                 Layout.alignment: Qt.AlignTop
                                 desk: activity.message.desk
                                 source: step.title

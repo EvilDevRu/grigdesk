@@ -61,7 +61,8 @@ type HistoryRow struct {
 }
 
 // Public передаёт автора этой реплики независимо от текущих настроек чата.
-// Существующий массив шагов, даже пустой, отличает дополненный финал от пояснения.
+// В серверной истории appendSteps прикладывает текущие шаги к пояснениям.
+// Только appendFinal снимает kind блока. У старых записей шаги сами отмечали итог.
 func (m Message) Public() HistoryRow {
 	row := HistoryRow{
 		Role:    m.Role,
@@ -111,8 +112,9 @@ func (m Message) Public() HistoryRow {
 	if m.Role == "assistant" {
 		row.Changed = changedFiles(m.Steps)
 		row.Results = extractResults(m.Text)
-		row.Intermediate = m.Kind == "assistant-block" && m.FinalID == "" && m.Steps == nil &&
-			!m.Stopped && len(m.Attachments) == 0
+		snapshot := m.ServerCanonical && m.BlockID != "" && m.TurnID == "" && len(m.Steps) > 0
+		row.Intermediate = m.Kind == "assistant-block" && m.FinalID == "" && !m.Stopped &&
+			len(m.Attachments) == 0 && (m.Steps == nil || snapshot)
 	}
 	return row
 }

@@ -23,7 +23,7 @@ Item {
     readonly property int gutter: width < Skin.limits.conversation ? Skin.space.lg : Skin.space.gutter
     readonly property int measure: Math.max(0, Math.min(width - gutter * 2, desk.appearance.measure || width))
     // Уже показаны строки: продолжение истории не меняет высоту области прокрутки.
-    readonly property bool continuation: !!pages.count
+    readonly property bool continuation: !!pages.count || !!pages.projection.liveRows
     // Расстояние от начала ленты, ближе которого движение вверх читает раннюю порцию.
     readonly property int olderThreshold: 240
     property bool searching: false
@@ -162,6 +162,29 @@ Item {
     }
 
     /**
+     * После подтверждения своей отправки возвращаемся к ходу, если уточнение
+     * за экраном. У длинной реплики оставляем видимым начало текста.
+     */
+    function revealClarification(target) {
+        const top = target.mapToItem(thread, 0, 0).y
+
+        if (thread.moving || searching || (top >= 0 && top + target.height <= thread.height)) {
+            return
+        }
+
+        scrollToLast()
+
+        const offset = target.mapToItem(thread, 0, 0).y
+
+        if (offset < 0) {
+            thread.follow = false
+            positionThread(() => {
+                thread.contentY = boundedY(thread.contentY + offset - Skin.space.xxl)
+            })
+        }
+    }
+
+    /**
      * Фоновая замена при слежении за концом: смена высоты могла сбросить follow,
      * но движение человека после снятия якоря важнее возврата к концу.
      */
@@ -183,7 +206,7 @@ Item {
      */
     function keepLast(token) {
         if (token === generation && thread.follow && !thread.moving
-                && thread.count && !thread.atYEnd && !search.text) {
+                && continuation && !thread.atYEnd && !search.text) {
             scrollToLast()
         }
     }
@@ -726,6 +749,8 @@ component Cell: Item {
                             visible: conversation.desk.session.working
                             desk: conversation.desk
                             pages: conversation.pages
+                            searching: conversation.searching
+                            onReveal: target => conversation.revealClarification(target)
                             // У нижней границы раскрывшиеся действия остаются над полем ввода.
                             onInteracted: thread.follow = thread.atYEnd
                         }

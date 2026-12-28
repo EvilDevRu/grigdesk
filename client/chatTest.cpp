@@ -2680,8 +2680,44 @@ private slots:
         click("actionClick--1-2");
         QTRY_VERIFY(item("actionCommand--1-2"));
         QCOMPARE(item("actionCommand--1-2")->property("text").toString(), "npm test");
+        QPointer<QQuickItem> command = item("actionCommand--1-2");
+
+        // Пока исполнитель ждёт, меняется только история. Уточнение должно
+        // встать под первой командой и показаться даже после прокрутки вверх.
+        wheel(overThread(0.5, 0.5), 10);
+        QTRY_VERIFY(!item("thread")->property("follow").toBool());
+        QVERIFY(itemBounds("actionCommand--1-2").bottom() > itemBounds("thread").bottom());
+
+        const QString note = "Проверь ещё пробелы в изменениях.";
+
+        item("input")->setProperty("text", note);
+        QTRY_VERIFY(item("composer")->property("immediate").toBool());
+        QTRY_VERIFY(item("send")->isEnabled());
+        click("send");
+        QTRY_VERIFY(item("input")->property("text").toString().isEmpty());
+        QTRY_VERIFY(findCaption(item("turnIndicator"), note));
+        QTRY_VERIFY(itemBounds("turnIndicator").bottom() <= itemBounds("thread").bottom());
+        QCOMPARE(item("thread")->property("count").toInt(), 1);
+        QCOMPARE(item("turnIndicator")->property("stepCount").toInt(), 4);
+        QCOMPARE(item("turnIndicator")->property("actionCount").toInt(), 2);
+
+        QFile clarified(qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT") + "/turn-clarified");
+        QVERIFY(clarified.open(QFile::WriteOnly));
+        clarified.close();
+        QTRY_VERIFY(item("actionStep--1-4"));
+        QTRY_COMPARE(item("turnIndicator")->property("actionCount").toInt(), 3);
+        QCOMPARE(item("turnIndicator")->property("stepCount").toInt(), 5);
+        QVERIFY(command && command == item("actionCommand--1-2"));
+        QPointer<QQuickItem> text = findCaption(item("turnIndicator"), note);
+        QVERIFY(text && text->isVisible());
+        QTRY_VERIFY(text && itemBounds("actionCommand--1-2").bottom() < text->mapToScene({}).y());
+        QTRY_VERIFY(text && text->mapToScene({}).y() + text->height() < itemBounds("actionStep--1-4").top());
+        QTRY_VERIFY(itemBounds("thread").contains(itemBounds("actionStep--1-4")));
+        snapshot("turn-clarified", "turnIndicator");
+
         click("progress--1");
         QTRY_COMPARE(item("turnIndicator")->height(), collapsed);
+        QTRY_VERIFY(item("message-2") && item("message-2")->property("text").toString() == note);
 
         QFile marker(qEnvironmentVariable("GRIGDESK_QT_TEST_ROOT") + "/turn-active");
         QVERIFY(marker.open(QFile::WriteOnly));
@@ -2695,7 +2731,7 @@ private slots:
         QTRY_COMPARE(item("thread")->property("count").toInt(), 2);
         QCOMPARE(item("message-1")->property("text").toString(), "Структура изучена, реализация проверена.");
         const auto done = item("progress-1")->property("description").toString();
-        QVERIFY2(done.startsWith("Ход работы") && done.contains("2 действия") && done.contains("00:"),
+        QVERIFY2(done.startsWith("Ход работы") && done.contains("3 действия") && done.contains("00:"),
                  qPrintable(done));
         QCOMPARE(itemBounds("progress-1").left(), indicator.left());
         QCOMPARE(item("composer")->height(), composerHeight);
@@ -2704,8 +2740,8 @@ private slots:
         QTRY_VERIFY(findCaption(item("message-1"), "Читает файл Conversation.qml"));
         QTRY_VERIFY(findCaption(item("message-1"), "Выполняет команду npm test"));
         snapshot("turn-done-open", "conversation");
-        // Пояснение может остаться только в живом ходе. Ищем раскрытый текст
-        // команды независимо от итогового номера действия.
+        QTRY_VERIFY(findCaption(item("message-1"), note));
+        QTRY_VERIFY(item("actionStep-1-4"));
         QTRY_VERIFY(findCaption(item("message-1"), "npm test"));
     }
 

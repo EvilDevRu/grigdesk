@@ -527,6 +527,139 @@ TestCase {
     }
 
     /**
+     * История и снимок одного запуска могут прийти в любом порядке.
+     * Повторная сверка не дублирует пояснение и не склеивает одинаковые отправки.
+     */
+    function test_liveClarifications() {
+        failOnWarning(/.*/)
+
+        const intro = row("assistant", "пояснение", "A", "block", {sentAt: 12})
+        const first = row("user", "ещё", "A", "", {
+            inTurn: true,
+            messageId: "first",
+            sentAt: 15
+        })
+        const second = Object.assign({}, first, {messageId: "second"})
+        const photo = row("user", "", "A", "", {
+            inTurn: true,
+            messageId: "photo",
+            files: ["снимок, 2.png"],
+            sentAt: 25
+        })
+        const rows = [row("user", "задача"), intro, first, second, photo]
+        const turn = {
+            runId: "A",
+            rows: [intro],
+            actions: [
+                {dropped: 10},
+                {
+                    title: "Read",
+                    key: "a",
+                    at: 10
+                },
+                {anchor: "block", at: 12},
+                {
+                    title: "Edit",
+                    key: "b",
+                    at: 20
+                },
+                {
+                    title: "Bash",
+                    key: "c",
+                    at: 30
+                }
+            ]
+        }
+        const projection = pages.projection
+
+        page(rows)
+        projection.expandLive(pages, "B")
+        compare(pages.count, 5)
+        projection.expandLive(pages, "A")
+        compare(pages.count, 1)
+
+        const summary = projection.live(steps, turn)
+
+        compare(summary.dropped, 10)
+        compare(summary.actionCount, 3)
+        compare(steps.count, 7)
+        compare(steps.get(0).title, "Read")
+        compare(steps.get(1).title, "пояснение")
+        // Сохранённое пояснение получает тот же ключ, что живая строка:
+        // syncSteps обновляет делегат на месте, не пересоздавая его.
+        compare(steps.get(1).searchKey, "block:block")
+        compare(steps.get(2).title, "ещё")
+        compare(steps.get(3).title, "ещё")
+        verify(steps.get(2).searchKey !== steps.get(3).searchKey)
+        compare(steps.get(4).title, "Edit")
+        compare(steps.get(5).attachments.get(0).fileName, "снимок, 2.png")
+        compare(steps.get(6).title, "Bash")
+
+        pages.refresh()
+        page(rows)
+        projection.live(steps, turn)
+        compare(steps.count, 7)
+        compare(pages.count, 1)
+        projection.expandLive(pages, "")
+        compare(pages.count, 5)
+        compare(pages.matches("ещё").length, 2)
+        compare(pages.matches("2.png")[0].index, 4)
+
+        projection.expandLive(pages, "A")
+        pages.rememberOpened("A", true)
+        pages.refresh()
+        page(rows.concat(row("assistant", "итог", "A", "", {actions: turn.actions})))
+        compare(projection.liveRows, null)
+        compare(pages.count, 2)
+        verify(pages.get(1).opened)
+        compare(pages.get(1).progress.count, steps.count)
+        compare(pages.matches("ещё").length, 2)
+        compare(pages.matches("2.png")[0].step, 5)
+        projection.expandLive(pages, "")
+        compare(pages.count, 2)
+        steps.clear()
+    }
+
+    /**
+     * Последнее окно длинного хода может целиком состоять из уточнений.
+     * Возвращаем их по исходным позициям, не переходя через системную запись.
+     */
+    function test_liveClarificationPages() {
+        failOnWarning(/.*/)
+
+        const projection = pages.projection
+        const first = row("user", "первое", "A", "", {inTurn: true})
+        const last = row("user", "последнее", "A", "", {inTurn: true})
+
+        projection.expandLive(pages, "A")
+        source.received({
+            rows: [last],
+            cursor: "older",
+            window: {offset: 3}
+        })
+        compare(pages.count, 0)
+        compare(projection.liveRows.length, 1)
+
+        pages.fetch(true)
+        page([row("user", "раньше", "A", "", {inTurn: true}), row("system", "граница"), first])
+        compare(pages.count, 2)
+        compare(pages.get(0).text, "раньше")
+        compare(projection.liveRows.length, 2)
+        compare(projection.liveRows[0].searchPosition, 2)
+        compare(projection.liveRows[1].searchPosition, 3)
+        projection.expandLive(pages, "")
+        compare(pages.count, 4)
+        compare(pages.get(2).text, "первое")
+        compare(pages.get(3).text, "последнее")
+        projection.expandLive(pages, "A")
+        pages.reset({kind: "history"})
+        page([row("user", "другой чат")])
+        projection.expandLive(pages, "")
+        compare(pages.count, 1)
+        compare(pages.get(0).text, "другой чат")
+    }
+
+    /**
      * Раскрытый ход не закрывается при обновлении ленты и после перехода
      * от живой строки к сохранённому ответу.
      */

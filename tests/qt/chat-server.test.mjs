@@ -530,8 +530,8 @@ test('Qt показывает пять работающих чатов подк�
 
 /**
  * Ход с известными шагами. Окно показывает текущее действие и таймер, раскрывает
- * хронологию посреди хода и оставляет свёрнутую строку над итогом. Исполнитель
- * ждёт метки окна после снимка активного состояния, затем отвечает.
+ * хронологию посреди хода и оставляет свёрнутую строку над итогом. Следующую
+ * команду публикуем лишь после того, как окно покажет уточнение.
  */
 test('Qt называет текущее действие хода, держит таймер и сворачивает хронологию после итога', {
   timeout: 50000,
@@ -571,6 +571,10 @@ test('Qt называет текущее действие хода, держит
       exitCode: 0,
     },
   ];
+  let clarified;
+  const received = new Promise(resolve => {
+    clarified = resolve;
+  });
   let proceed;
   const held = new Promise(resolve => {
     proceed = resolve;
@@ -605,8 +609,29 @@ test('Qt называет текущее действие хода, держит
         emit(step);
       }
 
-      await held;
+      await options.onAssistantMessage({
+        assistantMessageId: 'intro',
+        text: steps[0].text,
+        complete: true,
+        sourceRevision: 1,
+      });
+
+      await received;
       emit(steps[4]);
+      emit({
+        k: 'tool',
+        id: 'check',
+        name: 'Bash',
+        title: 'git diff --check',
+        command: 'git diff --check',
+      });
+      await held;
+      emit({
+        k: 'res',
+        id: 'check',
+        ok: true,
+        exitCode: 0,
+      });
 
       return {
         reply: 'Структура изучена, реализация проверена.',
@@ -632,6 +657,11 @@ test('Qt называет текущее действие хода, держит
   });
 
   try {
+    await Promise.race([client, waitFor(() => existsSync(path.join(root, device.name, 'turn-clarified')), {
+      timeoutMs: 20000,
+      what: 'окно показало уточнение между командами',
+    })]);
+    clarified();
     await Promise.race([client, waitFor(() => existsSync(marker), {
       timeoutMs: 20000,
       what: 'окно показало активный ход',
@@ -639,6 +669,7 @@ test('Qt называет текущее действие хода, держит
     proceed();
     await client;
   } finally {
+    clarified();
     proceed();
     await client.catch(() => {});
   }

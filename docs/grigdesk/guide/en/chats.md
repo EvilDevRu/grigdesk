@@ -239,8 +239,13 @@ line counts and an arrow: select the action row to expand its diff. On a wide wi
 is shown in two columns, “Before” and “After”; on a narrow one it is shown as sequential
 lines. Green background and “+” mark added lines, red and “−” mark removed lines, and
 grey marks context. If the agent did not provide a patch, the file name and “Diff
-unavailable” are shown. A clarification sent while the turn is running stays in the
-chronology between the actions before and after it.
+unavailable” are shown.
+
+If you send a clarification with **Activity** expanded, it appears just below the
+current action. An expanded command stays open, and new actions appear below your
+message. If you collapse **Activity** while the agent is working, the clarification
+appears in the chat. After the agent replies, expand **Activity** to see the same
+sequence of events.
 
 If a warning appears next to the progress summary, expand the timeline. A blocked
 command shows the reason for the restriction. If the agent ran a command without

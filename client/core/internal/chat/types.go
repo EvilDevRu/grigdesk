@@ -84,6 +84,8 @@ type Step struct {
 }
 
 type Message struct {
+	ServerCanonical bool `json:"serverCanonical,omitempty"`
+
 	InterruptedBy string       `json:"interruptedBy,omitempty"`
 	Steps         []Step       `json:"steps,omitempty"`
 	Attachments   []Attachment `json:"attachments,omitempty"`

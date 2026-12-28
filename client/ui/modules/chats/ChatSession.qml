@@ -75,6 +75,7 @@ QtObject {
     signal started()
     signal failed(string reason, bool saved)
     signal committed(string kind)
+    signal clarified(string runId, string messageId)
     signal created(var row)
     signal archived()
     signal refreshList()
@@ -368,6 +369,10 @@ QtObject {
                 } else {
                     session.drafts.acknowledge(job)
                     session.committed(job.kind)
+
+                    if (session.chatId === job.chatId) {
+                        session.clarified(job.runId, job.messageId)
+                    }
                 }
                 session.refresh(job.chatId)
                 note.destroy()

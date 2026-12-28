@@ -34,14 +34,20 @@ Column {
     property string frozen: ""
     property string built: ""
     readonly property string elapsed: offline ? frozen : ticking()
-    readonly property string key: (run?.turnId || run?.runId || "") + ":" + (turn?.steps ?? -1)
     readonly property string runId: run?.turn?.runId || run?.runId || ""
+    readonly property string key: (runId || run?.turnId || "") + ":" + (turn?.steps ?? -1)
+    // В поиске нужны исходные строки с их индексами. За пределами поиска
+    // раскрытый ход показывает реплики на своих местах между вызовами.
+    property bool searching: false
+    readonly property string expandedRun: details.expanded && !searching ? turn?.runId || "" : ""
+    readonly property var liveRows: pages.projection.liveRows
     // Счётчики хронологии нужны проверкам окна и описанию строки для доступности.
     readonly property int stepCount: live.progress.count
     readonly property int actionCount: live.actionCount
     spacing: Skin.space.sm
 
     signal interacted()
+    signal reveal(Item target)
 
     function ticking() {
         return startedAt ? Format.elapsed({running: true, started: startedAt / 1000}, now)
@@ -49,8 +55,8 @@ Column {
     }
 
     /**
-     * Модель хронологии заполняется той же сводкой, что окно истории, и только
-     * после нового шага: иначе раскрытые ряды пересоздавались бы при каждом опросе.
+     * Уточнение приходит из истории независимо от счётчика шагов исполнителя.
+     * Обновляем обе части через одну сводку, сохраняя раскрытые вызовы.
      */
     function rebuild() {
         const summary = pages.projection.live(steps, turn)
@@ -60,6 +66,11 @@ Column {
         built = key
     }
 
+    onExpandedRunChanged: {
+        live.pendingNote = ""
+        pages.projection.expandLive(pages, expandedRun)
+    }
+    onLiveRowsChanged: rebuild()
     onKeyChanged: {
         if (key !== built) {
             rebuild()
@@ -71,6 +82,17 @@ Column {
         }
     }
     Component.onCompleted: rebuild()
+
+    // Квитанция и запись в истории могут прийти в любом порядке.
+    // К репликам с другого устройства и из предыдущего хода не переходим.
+    Connections {
+        target: indicator.session
+        function onClarified(runId, messageId) {
+            if (runId === indicator.expandedRun) {
+                live.pendingNote = messageId
+            }
+        }
+    }
 
     property Timer clock: Timer {
         interval: 1000
@@ -87,6 +109,7 @@ Column {
         readonly property var prefs: desk.appearance
         readonly property int index: -1
         readonly property int stepHit: -1
+        property string pendingNote: ""
         readonly property string runId: indicator.runId
         property ListModel progress: ListModel {
             id: steps
@@ -101,8 +124,10 @@ Column {
             indicator.interacted()
         }
 
-        // Живая строка не участвует в поиске по ленте, раскрывать в ней нечего.
         function reveal(target) {
+            pendingNote = ""
+            details.prepareLayout()
+            indicator.reveal(target)
         }
     }
 
@@ -121,6 +146,7 @@ Column {
     }
 
     MessageProgress {
+        id: details
         width: parent.width
         live: true
         message: live

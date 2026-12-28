@@ -51,6 +51,19 @@ func TestHistoryIdentity(t *testing.T) {
 	if m.Public().Intermediate {
 		t.Fatal("Финал с пустым списком шагов сворачивается как пояснение")
 	}
+	m.Steps = []Step{{Kind: "tool", ID: "first", Name: "Bash"}}
+	if m.Public().Intermediate {
+		t.Fatal("Старая запись с шагами должна оставаться самостоятельной")
+	}
+	m.ServerCanonical = true
+	if row := m.Public(); !row.Intermediate || len(row.Actions) != 1 {
+		t.Fatal("Снимок шагов до итога не должен завершать ход", row)
+	}
+	m.Kind = ""
+	if m.Public().Intermediate {
+		t.Fatal("Сервер уже объединил этот блок с итогом")
+	}
+	m.Kind = "assistant-block"
 	m.Steps = nil
 	m.FinalID = m.BlockID
 	if m.Public().Intermediate {
