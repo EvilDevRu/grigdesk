@@ -6755,9 +6755,9 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           archived: !!current.archived,
           ...next,
         };
-      }, { keepOrder: true });
+      }, { keepOrder: true, metadataOnly: true });
 
-      if (initializing && !await history.readEntry(id)) {
+      if (initializing && !await history.readHead(id)) {
         await history.withNewChatGuard(async () => {
           if ('workdir' in patch || taskId) {
             await workspaceOf({ modelRef: requestedRef }, { taskId, workdir });
@@ -6951,11 +6951,13 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       // Sidecar сохраняется до retention deadline: удаление истории не должно неожиданно
       // удалять vendor session, а случайно удалённый чат остаётся recoverable.
       if (removed) {
-        const activeChatKeys = [...(await history.scan()).keys()];
+        try {
+          const activeChatKeys = await history.storedChatIds();
 
-        await bindingStore.cleanup({ activeChatKeys }).catch((error) => {
-          fastify.log.warn({ err: error.message }, 'cleanup session bindings не выполнен');
-        });
+          await bindingStore.cleanup({ activeChatKeys });
+        } catch (error) {
+          fastify.log.warn({ err: (error as Error).message }, 'cleanup session bindings не выполнен');
+        }
       }
 
       return { ok: true, removed };

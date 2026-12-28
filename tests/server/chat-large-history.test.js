@@ -231,3 +231,40 @@ for (const [field, title] of [['autoTitle', 'Автотема'], ['manualTitle',
     assert.equal(reads.mock.calls.some((call) => call.arguments[0] === file), false);
   });
 }
+
+test('правка метаданных сохраняет исходный массив без полного разбора и потери шагов', async (t) => {
+  const { writer, file, chat } = await fixture(t);
+  const pretty = JSON.stringify(chat, null, 2);
+  const start = pretty.indexOf('"messages": [\n    {');
+  const end = pretty.indexOf('\n  ]', start) + 4;
+
+  assert.ok(start > 0 && end > start);
+  await fs.writeFile(file, pretty);
+
+  const parse = JSON.parse;
+  let largest = 0;
+  const mock = t.mock.method(JSON, 'parse', (source, ...args) => {
+    largest = Math.max(largest, source.length);
+
+    return parse(source, ...args);
+  });
+  const result = await writer.patchMeta(chat.id, { unread: false, title: 'Проверка' });
+
+  mock.mock.restore();
+  assert.ok(largest < 1024 * 1024);
+
+  const saved = await fs.readFile(file, 'utf8');
+  const restored = JSON.parse(saved);
+
+  assert.ok(saved.includes(pretty.slice(pretty.indexOf('[', start), end)));
+  assert.equal(sha256(saved), result.version);
+  assert.equal(restored.title, 'Проверка');
+  assert.equal(restored.revision, chat.revision + 1);
+  assert.deepEqual(restored.messages, chat.messages);
+  assert.deepEqual(restored.extra, chat.extra);
+
+  await assert.rejects(writer.mutateChat(chat.id, () => ({ messages: [] }), {
+    metadataOnly: true,
+  }), /не может заменить сообщения/);
+  assert.equal(sha256(await fs.readFile(file)), result.version);
+});

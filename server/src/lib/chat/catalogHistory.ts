@@ -15,7 +15,7 @@ const MESSAGE_FIELDS = new Set([
  * разбираем штатным JSON.parse, сохраняя порядок полей и вложенные messages.
  * Этот снимок нельзя записывать обратно в историю.
  */
-export function catalogHistory(source: string): StoredChat {
+export function catalogSnapshot(source: string): { chat: StoredChat; rawMessages?: string } {
   const messages: ChatMessage[] = [];
   let start = -1;
   let end = -1;
@@ -95,10 +95,21 @@ export function catalogHistory(source: string): StoredChat {
   }, { disallowComments: true });
 
   if (start < 0) {
-    return JSON.parse(source);
+    return { chat: JSON.parse(source) };
   }
 
   const metadata = JSON.parse(source.slice(0, start + 1) + source.slice(end));
 
-  return { ...metadata, messages };
+  return {
+    chat: { ...metadata, messages },
+    rawMessages: source.slice(start, end + 1),
+  };
+}
+
+/**
+ * Поиск и каталог получают только поля для чтения. Срез исходного массива
+ * нужен исключительно писателю при переносе неизменённых сообщений.
+ */
+export function catalogHistory(source: string): StoredChat {
+  return catalogSnapshot(source).chat;
 }

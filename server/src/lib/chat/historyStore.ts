@@ -32,8 +32,9 @@ import { normalizeChatWorkdir, normalizeRecentWorkdirs, sameChatWorkdir }
   from '../../../../shared/chat/chatWorkdir.ts';
 import type { WorkdirState } from './workdirTransition.ts';
 
+import { HistoryMigration } from './historyMigration.ts';
 import { serializeHistoryChat } from './historySerialization.ts';
-import { catalogHistory, LARGE_HISTORY_BYTES } from './catalogHistory.ts';
+import { catalogHistory, catalogSnapshot, LARGE_HISTORY_BYTES } from './catalogHistory.ts';
 import { HistoryFileWindows } from './historyFileWindows.ts';
 import type { ModelRegistry } from './modelRef.ts';
 import {
@@ -406,9 +407,36 @@ export class ChatHistoryStore {
    * читаются заново, чтобы запись под блокировкой видела свежую копию.
    */
   async readEntry(id: unknown): Promise<ChatEntry | null> {
+    return this.readSnapshot(id, false);
+  }
+
+  /**
+   * Этот снимок разрешён только при изменении метаданных. Писатель переносит
+   * исходный массив сообщений целиком, не сериализуя его краткую проекцию.
+   */
+  async readForMetadata(id: string) {
+    return this.readSnapshot(id, true);
+  }
+
+  /**
+   * Для нестандартной структуры сохраняем обычный разбор. Ошибка оптимизации
+   * не должна превращать существующую ленту в отсутствующую запись.
+   */
+  private async readSnapshot(id: unknown, metadataOnly: boolean) {
     return this.findEntry(id, async (file, chatId) => {
-      const json = (await fs.readFile(file)).toString('utf8');
-      const chat = JSON.parse(json);
+      const bytes = await fs.readFile(file);
+      const json = bytes.toString('utf8');
+      let snapshot: { chat: StoredChat; rawMessages?: string } | undefined;
+
+      if (metadataOnly && bytes.length >= LARGE_HISTORY_BYTES) {
+        try {
+          snapshot = catalogSnapshot(json);
+        } catch {
+          // Нестандартные старые сообщения всё ещё может прочитать обычный JSON.parse.
+        }
+      }
+
+      const chat: StoredChat = snapshot?.chat ?? JSON.parse(json);
 
       if (chat?.id !== chatId) {
         return null;
@@ -420,13 +448,14 @@ export class ChatHistoryStore {
         path: file,
         chat,
         json,
+        ...(snapshot?.rawMessages ? { rawMessages: snapshot.rawMessages } : {}),
       };
     });
   }
 
   /**
    * Порционное чтение использует индекс только для выдачи сообщений.
-   * Писатель по-прежнему получает полную свежую запись через readEntry.
+   * Для изменения сообщений писатель получает полную свежую запись через readEntry.
    */
   async readWindow(id: string, before = '', limit = 40) {
     return this.findEntry(id, (file, chatId) =>
@@ -487,8 +516,31 @@ export class ChatHistoryStore {
   }
 
   /**
-   * Скан всех чат-файлов: Map id → { path, chat, json }.
-   * Нечитаемый файл пропускаем — теряется один чат, не вся история.
+   * Для сбора старых привязок достаточно имён, включая архив и повреждённые файлы.
+   * При неполном обходе прерываем уборку, чтобы не потерять действующую привязку.
+   */
+  async storedChatIds(): Promise<Set<string>> {
+    const ids = new Set<string>();
+
+    for await (const file of this.catalogFiles()) {
+      const id = path.basename(file, '.json');
+      const known = this.headCache.get(file)?.head?.id;
+
+      if (isChatId(id)) {
+        ids.add(id);
+      }
+
+      if (known) {
+        ids.add(known);
+      }
+    }
+
+    return ids;
+  }
+
+  /**
+   * Полный снимок для совместимого read() и проверок хранилища. Держит в памяти
+   * все ленты и их JSON, поэтому рабочие маршруты используют шапки или storedChatIds().
    */
   async scan(): Promise<Map<string, ChatEntry>> {
     const map = new Map<string, ChatEntry>();
@@ -545,7 +597,7 @@ export class ChatHistoryStore {
       this.catalogChanges.watchRoot();
     }
 
-    const months = await fs.readdir(this.dir).catch(() => [] as string[]);
+    const months = await fs.readdir(this.dir);
 
     for (const month of months) {
       if (!CHAT_MONTH_PATTERN.test(month)) {
@@ -898,14 +950,14 @@ export class ChatHistoryStore {
 
     await this.ensureMigrated();
 
-    return (await this.findHead(id))?.head ?? null;
+    return (await this.findHead(id))?.entry.head ?? null;
   }
 
   /**
    * Обе адресные проекции ищут один и тот же файл по порядку путей хранилища.
    * При переносе запись обнаруживается в следующей подходящей папке.
    */
-  private async findHead(id: string): Promise<CatalogHead | null> {
+  private async findHead(id: string) {
     for await (const file of this.pathsForId(id)) {
       try {
         await this.headOf(file);
@@ -913,7 +965,7 @@ export class ChatHistoryStore {
         const entry = this.headCache.get(file);
 
         if (entry?.head?.id === id) {
-          return entry;
+          return { path: file, entry };
         }
       } catch {
         // Файл мог исчезнуть при переносе; продолжаем по остальным месяцам.
@@ -938,7 +990,7 @@ export class ChatHistoryStore {
       return entry ? this.catalogHead(projectWebChatHead(entry.chat, this.versionOf(entry.json))) : null;
     }
 
-    const head = (await this.findHead(id))?.web;
+    const head = (await this.findHead(id))?.entry.web;
 
     return head ? this.catalogHead(head) : null;
   }
@@ -1086,7 +1138,7 @@ export class ChatHistoryStore {
    * Запись через tmp+rename: оборванная запись не оставляет полуфайл.
    * При durable приёме сообщения fsync завершается до ответа об успешной записи.
    */
-  async writeAtomic(p: string, data: string, durable = false, chat?: StoredChat): Promise<void> {
+  async writeAtomic(p: string, data: string | Buffer, durable = false, chat?: StoredChat): Promise<void> {
     if (durable) {
       await writeDurableFile(p, data);
       this.catalogChanges.record(p);
@@ -1095,7 +1147,7 @@ export class ChatHistoryStore {
     }
 
     if (chat && Buffer.byteLength(data) >= LARGE_HISTORY_BYTES) {
-      const bytes = Buffer.from(data);
+      const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data);
 
       return this.withHeadLock(p, () => this.publishFile(p, bytes, chat));
     }
@@ -1164,55 +1216,6 @@ export class ChatHistoryStore {
   }
 
   /**
-   * Исходные байты того, что сейчас будет перезаписано. История чатов нигде больше
-   * не хранится (папка под самогитигнором), а мигратор переписывает файлы сам при
-   * старте — без копии ошибка в нём стёрла бы переписку молча и безвозвратно.
-   *
-   * Копируются ТОЛЬКО перезаписываемые файлы. Прежняя полная копия всей истории на
-   * каждое расхождение защиты не добавляла (нетронутые файлы и так лежат целыми,
-   * а откат возвращает ровно затёртое), зато набрала 268 МБ за три недели: рутинный
-   * перерезолв моделей после обновления каталога стоил 7,5 МБ на каждый перезапуск.
-   * Настоящая смена схемы трогает все файлы и поэтому копируется целиком сама собой.
-   *
-   * `sources` — файлы и их байты ДО записи, `meta` — прежняя мета, если её тоже
-   * перезаписывают.
-   */
-  async backupMigration(
-    sources: Array<{ path: string; json: string }>,
-    meta: ChatMeta | null,
-    label = 'chat-schema-v2',
-  ): Promise<string> {
-    const backupDir = path.join(
-      this.dir,
-      '.migration-backups',
-      `${this.now()}-${label}-${randomUUID()}`,
-    );
-    await fs.mkdir(backupDir, { recursive: true, mode: 0o700 });
-    let chats = 0;
-    for (const { path: source, json } of sources) {
-      const rel = path.relative(this.dir, source);
-      const target = path.join(backupDir, rel);
-      await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
-      await fs.writeFile(target, json, { mode: 0o600, flag: 'wx' });
-      chats += 1;
-    }
-    if (meta && Object.keys(meta).length) {
-      await fs.writeFile(
-        path.join(backupDir, 'meta.json'),
-        stableJson(meta),
-        { mode: 0o600, flag: 'wx' },
-      );
-    }
-    await fs.writeFile(path.join(backupDir, 'manifest.json'), `${JSON.stringify({
-      schema: 1,
-      targetSchema: CHAT_SCHEMA,
-      createdAt: new Date(this.now()).toISOString(),
-      chats,
-    }, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
-    return backupDir;
-  }
-
-  /**
    * Мигратор меняет только поля верхнего уровня и разделяет с оригиналом сообщения.
    * Сравнение объектов пропускает общие ссылки и сохраняет байты нормализованных чатов.
    */
@@ -1225,6 +1228,61 @@ export class ChatHistoryStore {
     next.sessionBindingState = legacySessionState(chat);
 
     return isDeepStrictEqual(chat, next) ? null : next;
+  }
+
+  /**
+   * Держим исходные байты и новую ленту только на время обработки одного пути.
+   * Битую историю пропускаем, а ошибка записи копии обязана прервать миграцию.
+   */
+  private async prepareMigrationFile(file: string, registry: ModelRegistry, pending: HistoryMigration) {
+    let stat: Stats;
+    let bytes: Buffer;
+    let migrated: StoredChat | null;
+
+    try {
+      stat = await fs.stat(file);
+
+      const cached = this.headCache.get(file);
+
+      if (cached?.migrationChecked && sameFileStat(cached, stat)) {
+        return;
+      }
+
+      bytes = await fs.readFile(file);
+
+      const source = bytes.toString('utf8');
+      const large = bytes.length >= LARGE_HISTORY_BYTES;
+      const chat: StoredChat = large ? catalogHistory(source) : JSON.parse(source);
+
+      if (!chat?.id) {
+        this.forgetHead(file);
+
+        return;
+      }
+
+      migrated = this.chatMigration(chat, registry);
+
+      if (migrated && large) {
+        migrated = this.chatMigration(JSON.parse(source), registry);
+      }
+
+      if (!migrated) {
+        this.cacheHead(file, chat, bytes, stat, true);
+
+        return;
+      }
+    } catch (error) {
+      this.forgetHead(file);
+      this.log?.warn?.({ file, err: (error as Error).message }, 'чат-файл не читается, пропущен');
+
+      return;
+    }
+
+    const serialized = await serializeHistoryChat(migrated);
+    const next = await serialized.forWrite();
+
+    await pending.stage(file, stat, bytes, next);
+    this.cacheHead(file, migrated, next, stat, true);
   }
 
   /**
@@ -1271,79 +1329,41 @@ export class ChatHistoryStore {
       }
     }
 
-    const changes: Array<{
-      path: string;
-      migrated: StoredChat;
-      json: string;
-      originalJson: string;
-    }> = [];
+    const pending = new HistoryMigration(this.dir, this.now());
     const seen = new Set<string>();
+    const { meta: migratedMeta } = migrateDefaultModel(meta, registry);
 
-    for await (const file of this.catalogFiles(true)) {
-      seen.add(file);
+    migratedMeta.schema = CHAT_SCHEMA;
 
-      try {
-        const stat = await fs.stat(file);
+    const metaChanged = stableJson(migratedMeta) !== stableJson(meta);
+    let backupDir: string | null;
+
+    try {
+      for await (const file of this.catalogFiles(true)) {
+        seen.add(file);
+        await this.prepareMigrationFile(file, registry, pending);
+      }
+
+      backupDir = await pending.publish(metaChanged ? meta : null, this.now(), (file, stat) => {
         const cached = this.headCache.get(file);
 
-        if (cached?.migrationChecked && sameFileStat(cached, stat)) {
-          continue;
+        if (cached) {
+          cached.ino = stat.ino;
+          cached.size = stat.size;
+          cached.ctimeMs = stat.ctimeMs;
+          cached.mtimeMs = stat.mtimeMs;
         }
 
-        const bytes = await fs.readFile(file);
-        const originalJson = bytes.toString('utf8');
-        const large = bytes.length >= LARGE_HISTORY_BYTES;
-        const chat: StoredChat = large ? catalogHistory(originalJson) : JSON.parse(originalJson);
-
-        if (!chat?.id) {
-          this.forgetHead(file);
-          continue;
-        }
-
-        // Облегчённая проекция допустима только для проверки полей схемы.
-        // Реальное обновление всегда получает исходные сообщения целиком.
-        let migrated = this.chatMigration(chat, registry);
-
-        if (migrated && large) {
-          migrated = this.chatMigration(JSON.parse(originalJson), registry);
-        }
-
-        if (migrated) {
-          changes.push({
-            path: file,
-            migrated,
-            json: (await serializeHistoryChat(migrated)).json,
-            originalJson,
-          });
-        } else {
-          this.cacheHead(file, chat, bytes, stat, true);
-        }
-      } catch (error) {
-        this.forgetHead(file);
-        this.log?.warn?.({ file, err: (error as Error).message }, 'чат-файл не читается, пропущен');
-      }
+        this.catalogChanges.record(file);
+      });
+    } finally {
+      await pending.discardPending();
     }
+
     for (const file of this.headCache.keys()) {
       if (!seen.has(file)) {
         this.forgetHead(file);
       }
-    }
-
-    const { meta: migratedMeta } = migrateDefaultModel(meta, registry);
-    migratedMeta.schema = CHAT_SCHEMA;
-    const metaChanged = stableJson(migratedMeta) !== stableJson(meta);
-    const backupDir = changes.length || metaChanged ? await this.backupMigration(
-      changes.map((change) => ({ path: change.path, json: change.originalJson })),
-      metaChanged ? meta : null,
-    ) : null;
-
-    for (const change of changes) {
-      await this.writeAtomic(change.path, change.json);
-
-      const stat = await fs.stat(change.path);
-
-      this.cacheHead(change.path, change.migrated, change.json, stat, true);
-      await yieldToLoop();
     }
 
     if (metaChanged) {
@@ -1352,7 +1372,7 @@ export class ChatHistoryStore {
 
     await this.catalogCache.save(this.headCache);
 
-    return { changed: !!changes.length || metaChanged, backupDir };
+    return { changed: backupDir !== null, backupDir };
   }
 
   async ensureMigrated(): Promise<{ changed: boolean; backupDir: string | null }> {
@@ -1508,7 +1528,7 @@ export class ChatHistoryStore {
       }
 
       c.revision = currentRevision + 1;
-      await this.writeAtomic(target, serialized.withRevision(c.revision), false, c);
+      await this.writeAtomic(target, await serialized.forWrite(c.revision), false, c);
 
       if (prev && prev.path !== target) {
         await fs.rm(prev.path, { force: true });
@@ -1541,7 +1561,14 @@ export class ChatHistoryStore {
         throw new ChatHistoryError('unknown_chat', 'Чат не найден.', { statusCode: 404 });
       }
 
-      const before = options.skipUnchanged ? (await serializeHistoryChat(entry.chat)).json : '';
+      let before = '';
+
+      if (options.skipUnchanged) {
+        const previous = await serializeHistoryChat(entry.chat);
+
+        before = previous.matches(entry.json) ? entry.json : previous.json;
+      }
+
       const next = {
         ...entry.chat,
         ...await patch(entry.chat),
@@ -1559,7 +1586,7 @@ export class ChatHistoryStore {
 
       next.revision = Number(entry.chat.revision || 0) + 1;
 
-      await this.writeAtomic(entry.path, serialized.withRevision(next.revision), options.durable, next);
+      await this.writeAtomic(entry.path, await serialized.forWrite(next.revision), options.durable, next);
 
       return next;
     });
@@ -1623,11 +1650,11 @@ export class ChatHistoryStore {
     }
 
     await this.ensureMigrated();
+
     return this.withLogicalLock<EnsuredChat>(key, async () => {
       await this.ensureDir();
-      const entries = await this.scan();
-      const candidates = [...entries.values()]
-        .map((entry) => entry.chat)
+
+      const candidates = (await this.heads())
         .filter((chat) => {
           if (chat?.purpose !== purpose) {
             return false;
@@ -1635,19 +1662,34 @@ export class ChatHistoryStore {
           // Берём объединение canonical scope и уже объявленного key. Иначе запись
           // `{taskId: 2, logicalIdentity: task:1}` была бы невидима ensure(task:1),
           // и сервер создал бы второй файл с тем же logical identity.
-          if (chat.logicalIdentity === key) return true;
+          if (chat.logicalIdentity === key) {
+            return true;
+          }
+
           if (routeEditor) {
             return false;
           }
-          try { return normalizeCompanionTaskId(chat.taskId) === canonicalTaskId; }
-          catch { return false; }
-        });
-      if (candidates.length !== 1 && candidates.length !== 0) throw identityConflict(candidates);
-      const current = candidates.length === 1 ? candidates[0] : null;
 
-      if (current) {
+          try {
+            return normalizeCompanionTaskId(chat.taskId) === canonicalTaskId;
+          } catch {
+            return false;
+          }
+        });
+
+      if (candidates.length > 1) {
+        throw identityConflict(candidates);
+      }
+
+      const candidate = candidates[0];
+
+      if (candidate) {
+        const current = await this.peek(candidate.id);
         const identity = ownedIdentity(current);
-        if (!identity?.valid || identity.key !== key) throw identityConflict(candidates);
+
+        if (!current || current.purpose !== purpose || !identity?.valid || identity.key !== key) {
+          throw identityConflict(candidates);
+        }
         if (!current.archived) {
           return { chat: current, created: false, restored: false, written: false };
         }
@@ -1761,27 +1803,36 @@ export class ChatHistoryStore {
     return this.tombstones.has(id);
   }
 
-  /** Удаление чата (человек стёр его в списке). Файла нет — значит уже удалён. */
+  /**
+   * Для удаления нужны путь и логическая принадлежность. Свежесть карточки проверяем
+   * по признакам файла до захвата очереди и ещё раз после возможной записи в ней.
+   */
   async remove(id: unknown): Promise<boolean> {
-    if (!id) return false;
+    if (!isChatId(id)) {
+      return false;
+    }
+
     await this.ensureMigrated();
-    const chatId = String(id);
+
+    const chatId = id;
     // Companion ensure держит logical lock, а внутри него берёт per-id lock. DELETE
     // соблюдает тот же порядок, чтобы конкурентный ensure был линейным и без deadlock.
-    const initial = await this.readEntry(chatId);
-    const identity = companionIdentity(initial?.chat);
+    const initial = await this.findHead(chatId);
+    const identity = ownedIdentity(initial?.entry.head);
     const removeUnderChatLock = () => this.withChatLock(chatId, async () => {
-      // Перечитываем файл уже под тем же per-id lock, что использует saveOne. DELETE,
-      // начавшийся во время atomic PUT, удалит его результат, а не позволит позднему
-      // rename воскресить durable companion identity.
-      const prev = await this.readEntry(chatId);
-      if (!prev) return false;
+      const prev = await this.findHead(chatId);
+
+      if (!prev) {
+        return false;
+      }
+
       // Памятка пишется до удаления файла: отказ её записи откатывает удаление
       // целиком, а обратный порядок оставлял окно, в котором рестарт сервера
       // снимал защиту уже после исчезновения файла.
       await this.rememberDeleted(chatId, this.now());
       await fs.rm(prev.path, { force: true });
       this.windows.forget(prev.path);
+      this.forgetHead(prev.path);
       this.catalogChanges.record(prev.path);
 
       return true;

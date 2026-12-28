@@ -476,6 +476,9 @@ your question was not sent, check the updated history and send the draft if it i
 relevant. If delivery is unconfirmed, wait for the check and review the conversation
 before sending again.
 
+When you delete a conversation, the server checks the filenames of the other chats.
+Even if your archive contains thousands of conversations, it can leave their messages on disk.
+
 Opening a card loads the last 40 messages. The list highlights the open conversation.
 On desktops and tablets, the colored GrigDesk icon sits near the left edge of the top bar.
 On phones, the logo, the CPU/RAM row, and chat search share the same left alignment.

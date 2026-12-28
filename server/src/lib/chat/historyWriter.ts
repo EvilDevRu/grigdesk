@@ -190,6 +190,7 @@ type EntrySnapshot = {
   chat: StoredChat;
   json: string;
   path: string;
+  rawMessages?: string;
 };
 
 type ChangeListener = (event: ChangeEvent) => void;
@@ -623,7 +624,7 @@ export class ChatHistoryWriter {
   mutateChat(
     chatId: ChatId,
     update: (current: StoredChat, exists: boolean) => Partial<StoredChat> | null,
-    { keepOrder = false } = {},
+    { keepOrder = false, metadataOnly = false } = {},
   ): Promise<AppendReceipt> {
     return this.mutate(chatId, (current, entry) => {
       const patch = update(current, !!entry);
@@ -638,7 +639,7 @@ export class ChatHistoryWriter {
         // последней реплики и место чата на границе страниц каталога.
         at: keepOrder && current.updatedAt ? current.updatedAt : this.now(),
       };
-    });
+    }, metadataOnly);
   }
 
   /**
@@ -676,7 +677,7 @@ export class ChatHistoryWriter {
         chat: next as StoredChat,
         at: this.now(),
       };
-    });
+    }, true);
   }
 
   /** Счётчики расхода: память, fire-and-forget — add не блокирует поток хода. */
@@ -764,13 +765,16 @@ export class ChatHistoryWriter {
   private async mutate(
     chatId: ChatId,
     build: (current: StoredChat, entry: EntrySnapshot | null) => BuildResult,
+    metadataOnly = false,
   ): Promise<AppendReceipt> {
     if (!isChatId(chatId)) {
       throw new ChatHistoryError('bad_chat_id', 'Недопустимый идентификатор чата.', { statusCode: 400 });
     }
 
     return this.store.withChatLock(chatId, async () => {
-      const entry = await this.store.readEntry(chatId);
+      const entry: EntrySnapshot | null = metadataOnly
+        ? await this.store.readForMetadata(chatId)
+        : await this.store.readEntry(chatId);
 
       // Tombstone удалённого разговора запрещает воскрешение любой новой записью.
       if (!entry && await this.store.isDeletedChat(chatId)) {
@@ -804,13 +808,17 @@ export class ChatHistoryWriter {
         next.revision = revision;
       }
 
-      const serialized = await serializeHistoryChat(next);
+      if (entry?.rawMessages && next.messages !== entry.chat.messages) {
+        throw new Error('Обновление метаданных не может заменить сообщения');
+      }
+
+      const serialized = await serializeHistoryChat(next, entry?.rawMessages);
 
       if (entry && serialized.matches(entry.json)) {
         return this.receipt(entry);
       }
 
-      const json = serialized.withRevision(revision + 1);
+      const json = await serialized.forWrite(revision + 1);
       const target = entry?.path || this.store.fileOf(next);
 
       next.revision = revision + 1;
@@ -822,7 +830,8 @@ export class ChatHistoryWriter {
 
       this.emit({
         id: chatId,
-        head,
+        // Срез текста для превью иначе может удерживать весь исходный JSON.
+        head: entry?.rawMessages ? structuredClone(head) : head,
         version,
         at,
       });
