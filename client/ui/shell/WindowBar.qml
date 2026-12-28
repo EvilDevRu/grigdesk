@@ -101,9 +101,11 @@ Rectangle {
     RowLayout {
         id: actions
         anchors.fill: parent
-        anchors.leftMargin: bar.nav.phone || bar.crowded ? Skin.space.md : 0
+        anchors.leftMargin: bar.crowded ? Skin.space.xs : bar.nav.phone ? Skin.space.md : 0
         anchors.rightMargin: bar.frameInset + (bar.small ? Skin.space.xs : Skin.space.md)
-        spacing: bar.small ? Skin.space.micro : Skin.space.tool
+        // При нескольких одновременных операциях уменьшаем промежутки,
+        // сохраняя ширину кнопок и отдельную область рамки окна.
+        spacing: bar.crowded ? Skin.space.hairline : bar.small ? Skin.space.micro : Skin.space.tool
         GrigDeskMark {
             id: mark
             objectName: "windowMark"

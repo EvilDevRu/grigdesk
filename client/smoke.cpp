@@ -2204,6 +2204,7 @@ private slots:
                 QTRY_COMPARE(item("mainBar")->width(), width);
                 auto *settings = item("settings");
                 auto *controls = item("windowControls");
+                snapshot("resources-jobs-" + QString::number(width), "mainBar");
                 QTRY_VERIFY(settings->mapToScene({settings->width(), 0}).x() <= controls->mapToScene({}).x());
                 QVERIFY(button->width() >= 24);
             }
