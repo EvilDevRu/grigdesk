@@ -34,7 +34,7 @@ QtObject {
         const handled = opened
         if (confirmation.visible) {
             confirmation.close()
-        } else if (dialog?.visible && !busy) {
+        } else if (dialog?.visible && (!busy || dialog.dismissWhileBusy)) {
             dialog.dismiss()
         }
         return handled

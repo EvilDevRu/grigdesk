@@ -105,7 +105,7 @@ function compileShell() {
       '../../stores/settings.ts': 'export const useSettingsStore = () => ({ isOpen: false });',
       '../settingsNavigation.ts': 'export const openSettings = () => {};',
       '../apiClient.ts': `export const api = { get: async () => ({}) };
-        export { failureText } from ${JSON.stringify(webFile('src/shared/apiClient.ts'))};`,
+        export { ApiError, failureText } from ${JSON.stringify(webFile('src/shared/apiClient.ts'))};`,
       '../../composables/useSse.ts': `
         export const reconnectSse = () => {};
         export const sseRecovering = { value: false };
@@ -162,7 +162,9 @@ test('типы исполнителей в настоящих настройка
     '../../web/node_modules/@vue/test-utils/dist/vue-test-utils.esm-bundler.mjs'
   );
 
-  setActivePinia(createPinia());
+  const pinia = createPinia();
+
+  setActivePinia(pinia);
 
   globalThis.__typesApi = { get: async () => ({}), post: async () => ({}) };
 
@@ -218,7 +220,10 @@ test('типы исполнителей в настоящих настройка
       const Shell = await compileShell();
       const wrapper = mount(Shell, {
         attachTo: browser.document.querySelector('#mount'),
-        global: { stubs: { RouterLink: { template: '<a><slot /></a>' } } },
+        global: {
+          plugins: [pinia],
+          stubs: { RouterLink: { template: '<a><slot /></a>' } },
+        },
       });
 
       s.after(() => wrapper.unmount());
@@ -260,7 +265,7 @@ test('типы исполнителей в настоящих настройка
       assert.equal(wrapper.find('.prov.tripo').exists(), false);
 
       prov.providers.push({
-        ...card('qwen', 'universal'),
+        ...card('qwen', 'universal', false),
         distribution: {
           managed: true,
           label: 'DeepSeek Harness',
@@ -273,6 +278,12 @@ test('типы исполнителей в настоящих настройка
       });
       prov.updateResults.qwen = { type: 'err', text: 'Прежняя ошибка npm' };
       await nextTick();
+      assert.ok(wrapper.get('.prov.qwen').classes().includes('off'));
+
+      prov.providers.at(-1).available = true;
+      await nextTick();
+      assert.equal(wrapper.findAll('.prov.qwen').length, 1);
+      assert.equal(wrapper.get('.prov.qwen').classes().includes('off'), false);
       await wrapper.get('.prov.qwen').trigger('click');
 
       const lastTurn = '[data-testid="provider-last-turn-tokens"]';

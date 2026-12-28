@@ -135,9 +135,45 @@ TestCase {
         catalog.retry.stop()
     }
 
+    // Список панели не ограничен моделями чата. При ошибке сохраняем оба
+    // списка, смена машины сбрасывает значки и разрешённые обновления.
+    function test_topbar() {
+        catalog.refresh(true)
+        const topbar = [
+            {id: "qwen", name: "Qwen", updateAvailable: true},
+            {id: "tripo", name: "Tripo"}
+        ]
+        const updates = [{id: "qwen", installation: {canUpdate: true}}]
+        models.received({rows: {topbar, updates}})
+        compare(catalog.choices.length, 0)
+        compare(catalog.chatProviders.length, 0)
+        compare(catalog.providers.map(p => p.id), ["qwen", "tripo"])
+        verify(catalog.providers[0].installation.canUpdate)
+        verify(catalog.providers[0].updateAvailable)
+
+        catalog.refreshModels()
+        models.received({error: "offline"})
+        compare(catalog.providers.length, 2)
+        catalog.refreshModels()
+        models.received({rows: {topbar, models: [{provider: "qwen", id: "one"}]}})
+        compare(catalog.choices.length, 1)
+        compare(catalog.chatProviders.map(p => p.id), ["qwen"])
+        compare(catalog.providers.length, 2)
+        verify(!catalog.providers[0].installation)
+
+        catalog.refreshModels()
+        models.received({rows: {topbar: []}})
+        compare(catalog.providers.length, 0)
+        models.received({rows: {topbar, updates}})
+        catalog.refresh(true)
+        compare(catalog.providers.length, 0)
+        compare(catalog.upgradeTargets.size, 0)
+        compare(stub.sent.length, 0)
+    }
+
     /**
      * Ключ исполнителя отделён от подписи и идентификатора модели.
-     * Порядок иконок определяется первым появлением в каталоге чата.
+     * В деморежиме порядок иконок определяется первым появлением в каталоге чата.
      */
     function test_providers() {
         catalog.models = [

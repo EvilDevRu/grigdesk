@@ -294,7 +294,9 @@ QtObject {
 
             if (job.check) {
                 verifyWrite(job, values)
-            } else if (job.resource === "providers" && job.action === "check") {
+            } else if (job.resource === "providers" && job.action !== "sync") {
+                // Обзор может первым узнать о восстановлении доступа. После его чтения
+                // сверяем каталог окна. При событии SSE окно уже запросило этот снимок.
                 updated(job.resource)
             }
         }

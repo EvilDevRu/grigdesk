@@ -218,9 +218,9 @@
   шлюз, [паспортные лимиты и бюджет запроса](qwen-integration-boundaries.md#окно-контекста-и-лимит-ответа).
 - [Сбои моделей Qwen: повторы Harness, автопродолжение таймаута вложений и журнал шлюза](qwen-turn-failures.md)
 - [Песочница Qwen передаёт чату CLI установки и адрес сервера](qwen-sandbox-cli.md)
-- [Подключение QwenCloud Individual, действия со ссылкой входа и выбор ключа модели](qwencloud-browser-connection.md)
+- [Подключение QwenCloud Individual, выбор ключа, опрос и отмена повторного входа из Qt](qwencloud-browser-connection.md)
 - [Подключение Qwen, региональные API и восстановление каталога после временного отказа](qwen-integration-policy.md) — включая обрыв чтения ответа.
-- [Квоты QwenCloud, Alibaba и OpenRouter](qwen-token-plan-usage.md)
+- [Квоты QwenCloud, распознавание ConsoleNeedLogin, Alibaba и OpenRouter](qwen-token-plan-usage.md)
 - [Ночные акции QwenCloud Token Plan](qwen-token-plan-discounts.md)
 - [Архив поставки Qwen Code Preview.2](qwen-preview-runtime.md)
 - [Исполнитель GLM (Z.ai): допуск, живая проверка, model-only и ограничения чата](glm-executor.md)
@@ -284,7 +284,7 @@
 - [Окно установки поверх настроек, сохранение отказа запуска и совместимость со старым сервером](provider-install-window-recovery.md)
 - [Новые модели Anthropic обнаруживаются сами](anthropic-model-discovery.md)
 - [Контракт адаптера ИИ и проверка синхронных и асинхронных списков режимов](executor-adapter-boundary.md)
-- [Типы исполнителей, Tripo API и смена аккаунта без прежнего счёта](executor-types.md)
+- [Типы исполнителей, значки в веб-клиенте и Qt, Tripo API и смена аккаунта](executor-types.md)
 - [Codex: недоверенный ход исключает декларации встроенных инструментов](codex-untrusted-namespaces.md)
 - [Свои настройки исполнителя объявляет сам executor](executor-settings.md)
 - [Тумблер Co-Authored-By у Claude: includeCoAuthoredBy через --settings и почему ручка только одна](coauthor-attribution-toggle.md)

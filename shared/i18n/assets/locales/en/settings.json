@@ -1523,6 +1523,7 @@
       "harnessPermissionsMissing": "Update the DeepSeek binary to a version that supports tool confirmations.",
       "sandboxUnsupported": "Qwen requires Linux with the bwrap sandbox.",
       "sandboxUnavailable": "The bwrap sandbox is unavailable. Check its installation on the Linux server.",
+      "quotaLogin": "Sign in to QwenCloud again on the Access tab to check your quota.",
       "quotaUnsupported": "This connection’s quota is available in the provider console."
     }
   },

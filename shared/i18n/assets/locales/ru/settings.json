@@ -1523,6 +1523,7 @@
       "harnessPermissionsMissing": "Обновите бинарник DeepSeek: установленная версия не поддерживает подтверждение действий.",
       "sandboxUnsupported": "Qwen требует Linux с песочницей bwrap.",
       "sandboxUnavailable": "Песочница bwrap недоступна. Проверьте её установку на сервере Linux.",
+      "quotaLogin": "Для замера квоты снова войдите в QwenCloud на вкладке «Доступ».",
       "quotaUnsupported": "Квота этого подключения доступна в кабинете сервиса."
     }
   },

@@ -59,6 +59,11 @@ Popup {
         desk.agentInstaller.begin(provider, "update")
     }
 
+    function openAccess(id) {
+        close()
+        desk.showAgentAccess(id)
+    }
+
     onOpened: {
         view.contentY = 0
         closeButton.forceActiveFocus()

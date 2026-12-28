@@ -173,7 +173,8 @@ Item {
             verify(!summary.recent)
             verify(summary.report.stale)
             liveChannel.received({resetSync: true})
-            forecast.received({rows: {resetAt: Date.now() - 86400001, forecast: {}}})
+            const yesterday = strip.desk.usageFeed.now - 86400001
+            forecast.received({rows: {resetAt: yesterday, forecast: {}}})
             verify(!summary.recent)
             compare(named(content, "resetChance").length, 2)
             strip.panel.close()
@@ -333,10 +334,29 @@ Item {
             const content = strip.panel.contentItem
             const timer = findChild(content, "resetCountdown")
             const score = findChild(content, "resetScore")
+            const label = findChild(content, "resetCountdownLabel")
+
             tryCompare(timer, "visible", true)
+            compare(label.text, "resetDeadline")
             compare(timer.text, "16:35:58")
             compare(score.text, "93%")
+
+            const observation = {
+                observationOnly: true,
+                deadlineAt: now + 36392000,
+                deadlineScore: 83
+            }
+
+            liveChannel.received({resetReport: Object.assign({}, report, observation)})
+            compare(label.text, "resetObservationEnd")
+            compare(timer.text, "10:06:32")
+            compare(score.text, "83%")
             strip.desk.profile.resetDetails = true
+            verify(label.visible && timer.visible)
+            feed.now = observation.deadlineAt
+            verify(!label.visible && !timer.visible && !score.visible)
+            liveChannel.received({resetReport: report})
+            compare(label.text, "resetDeadline")
             feed.now = report.deadlineAt - 400
             compare(timer.text, "00:00:01")
             liveChannel.received({resetReport: Object.assign({}, report, {deadlineScore: null})})
@@ -383,6 +403,19 @@ Item {
         function open() {
             mouseClick(findChild(strip, "providerLimits"))
             tryCompare(strip.panel, "opened", true)
+        }
+
+        /**
+         * У значков рядом с именем меняется только цвет штриха.
+         * Проверяем фон и после завершения анимации наведения.
+         */
+        function checkInlineHover(action) {
+            action.hoverEnabled = true
+            mouseMove(action, action.width / 2, action.height / 2)
+            tryCompare(action, "hovered", true)
+            wait(Skin.motion.feedback)
+            compare(action.background.color.a, 0)
+            compare(action.ink, Skin.colors.accent)
         }
 
         /**
@@ -464,6 +497,7 @@ Item {
             strip.width = strip.compactWidth
             verify(strip.panel.opened && action.enabled)
             waitForRendering(action)
+            checkInlineHover(action)
             mouseClick(action)
             tryCompare(strip.panel, "visible", false)
             compare(installation.sent.length, 1)
@@ -690,13 +724,20 @@ Item {
                     {
                         amount: 0,
                         currency: "EUR"
+                    },
+                    {
+                        credits: "7 кредитов · 2 в резерве"
+                    },
+                    {
+                        credits: "0 кредитов",
+                        depleted: true
                     }
                 ]
             }}})
 
             const content = strip.panel.contentItem
 
-            tryVerify(() => named(content, "usageBalance").length === 2)
+            tryVerify(() => named(content, "usageBalance").length === 4)
 
             const balances = named(content, "usageBalance")
             const amounts = named(content, "usageBalanceAmount")
@@ -719,6 +760,10 @@ Item {
             compare(amounts[0].color, Skin.colors.ink)
             compare(amounts[1].text, "0.00 EUR")
             compare(amounts[1].color, Skin.colors.warn)
+            compare(amounts[2].text, "7 кредитов · 2 в резерве")
+            compare(amounts[2].color, Skin.colors.ink)
+            compare(amounts[3].text, "0 кредитов")
+            compare(amounts[3].color, Skin.colors.warn)
             verify(balances[0].height < Skin.sizes.row)
         }
 
@@ -882,6 +927,50 @@ Item {
                 lines: [{amount: 5, currency: "USD"}]
             }}})
             tryCompare(first, "visible", true)
+            compare(channel.sent.length, 1)
+        }
+
+        /**
+         * Кабинет может запросить повторный вход при наличии старого замера.
+         * Причина остаётся видна до получения новой квоты по общему потоку.
+         */
+        function test_quotaSignIn() {
+            strip.desk.catalog.providers = [{
+                id: "qwen",
+                name: "Qwen",
+                color: "",
+                quotaLogin: "QwenCloud"
+            }]
+            open()
+            channel.received({rows: {qwen: {state: "unavailable"}}})
+
+            const content = strip.panel.contentItem
+            const row = findChild(content, "usage-qwen")
+            const access = findChild(content, "usageAccess-qwen")
+            const reading = {
+                state: "auth_required",
+                stale: true,
+                measuredAt: Date.now() - 60000,
+                lines: [{period: "month", remaining: 65}]
+            }
+
+            compare(row.status, strip.desk.labels.usageFailed)
+            verify(access.visible)
+            checkInlineHover(access)
+            liveChannel.received({rows: {qwen: {state: "auth_required"}}})
+            compare(row.status, strip.desk.labels.usageAuth)
+            verify(row.missing)
+            liveChannel.received({rows: {qwen: reading}})
+            verify(row.stale && !row.missing)
+            compare(row.status, strip.desk.labels.usageAuth + " · " + row.stamp(reading.measuredAt))
+
+            liveChannel.received({rows: {qwen: {
+                state: "ok",
+                measuredAt: Date.now(),
+                lines: reading.lines
+            }}})
+            verify(!row.stale && !row.status.includes(strip.desk.labels.usageAuth))
+            verify(!access.visible)
             compare(channel.sent.length, 1)
         }
 

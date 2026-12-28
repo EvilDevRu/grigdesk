@@ -407,6 +407,29 @@ TestCase {
         compare(form.edits.length, 1)
     }
 
+    // Успешное чтение обзора и ручная перепроверка сообщают об изменении
+    // каталога. Ответ на событие и сетевой отказ не запускают повторную сверку.
+    function test_providerRefresh() {
+        read("providers", {})
+        compare(updated.count, 1)
+        compare(updated.signalArguments[0][0], "providers")
+
+        form.load("providers", "", true)
+        compare(reads.calls[1].action, "refresh")
+        reads.received({error: "offline"})
+        compare(updated.count, 1)
+
+        form.retry("providers")
+        compare(reads.calls[2].action, "refresh")
+        reads.received({items: [{id: "qwen", available: true}]})
+        compare(updated.count, 2)
+        compare(updated.signalArguments[1][0], "providers")
+        form.syncProviders()
+        compare(reads.calls[3].action, "sync")
+        reads.received({items: []})
+        compare(updated.count, 2)
+    }
+
     // При повторе проверки версий не подменяем её обнаружением моделей.
     // Оповещение каталога приходит один раз, черновик остаётся на месте.
     function test_versionCheck() {
@@ -415,6 +438,7 @@ TestCase {
         read("prefs", {showAllModels: false})
         form.put(book.field("showAllModels", "prefs"), true)
         read("providers", {})
+        updated.clear()
         form.load("providers", "", true, "check")
         form.load("providers", "", true, "check")
         form.syncProviders()

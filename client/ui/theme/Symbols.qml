@@ -19,7 +19,8 @@ QtObject {
         tree: "M3 3v13q0 2 2 2h5M3 7h7M10 4h11v6H10zM10 15h11v6H10z",
         reply: "m10 5-7 7 7 7v-4h3q5 0 8 4 0-10-11-10z",
         lock: "M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3",
-        key: "M10 15a5 5 0 1 1-2-2L18 3h3v3h-3v3h-3v2Z",
+        key: "M9.5 10a6.25 6.25 0 1 1 4.5 4.5l-1.25 1.25h-3v3h-3v3h-4.5v-4.5Z"
+            + "M18 7a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z",
         tableGrid: "M3 4h18v16H3zM3 10h18M3 15h18M10 10v10",
         timer: "M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Z",
         play: "M6 4v16l14-8z",

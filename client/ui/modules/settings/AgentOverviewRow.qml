@@ -204,7 +204,7 @@ AbstractButton {
             Layout.row: row.compact ? 1 : 0
             Layout.column: row.compact ? 2 : 4
             Layout.preferredWidth: row.full ? Skin.sizes.agentAccess : Skin.sizes.button
-            enabled: !!row.card.accessProfiles?.supported
+            enabled: !!row.card.accessProfiles?.supported || !!row.card.quotaLogin
             Accessible.ignored: !enabled
             opacity: enabled ? 1 : 0
             text: row.full ? row.labels.prefAccess : ""

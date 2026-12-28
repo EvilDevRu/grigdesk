@@ -159,6 +159,8 @@ func action(ctx context.Context, port int, q Query) Reply {
 		return deviceAction(ctx, port, q)
 	case "access":
 		return accessAction(ctx, port, q)
+	case "quotaLogin":
+		return quotaLogin(ctx, port, q)
 	case "installation":
 		return install(ctx, port, q)
 	case "version":

@@ -4524,8 +4524,145 @@ private slots:
     }
 
     /**
+     * Во время сбоя каталога Qwen уже установлен. Открытие обзора первым видит
+     * восстановленный доступ, а ручное обновление замечает отключение Tripo без SSE.
+     */
+    void providerRecovery() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        AgentInstallFixture fixture;
+        fixture.kimiInstalled = false;
+        fixture.qwenReady = false;
+        fixture.tripoReady = true;
+        fixture.server.install();
+        fixture.server.listen();
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 920);
+
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        const auto modelCount = [catalog]() {
+            return catalog->property("models").value<QJSValue>().toVariant().toList().size();
+        };
+        QTRY_COMPARE(modelCount(), 6);
+        QTRY_VERIFY(item("providerUpdate-qwen") && item("providerUpdate-tripo"));
+        QVERIFY(!item("providerUpdate-claude") && !item("providerUpdate-kimi"));
+        QVERIFY(!item("providerOverflow")->isVisible());
+
+        fixture.qwenReady = true;
+        click("settings");
+        click("section-agents");
+        QTRY_VERIFY(item("settingsAgent-qwen") && item("settingsAgent-qwen")->isVisible());
+        QTRY_COMPARE(modelCount(), 8);
+        click("settingsAgent-qwen");
+        snapshot("provider-recovery");
+        fixture.tripoReady = false;
+        click("settingsAgentRefresh");
+        QTRY_COMPARE(fixture.discoveries, 1);
+        QTRY_VERIFY(!item("providerUpdate-tripo"));
+        QVERIFY(item("providerUpdate-qwen"));
+        click("closeSettings");
+        QTRY_VERIFY(!window->property("dialogOpen").toBool());
+
+        fixture.tripoReady = true;
+        QTRY_VERIFY(fixture.server.events);
+        fixture.server.events->write("event: providers-update\ndata: {}\n\n");
+        QTRY_VERIFY(item("providerUpdate-tripo"));
+        QCOMPARE(modelCount(), 8);
+        snapshot("provider-strip", "mainBar");
+        click("providerLimits");
+        QTRY_VERIFY(item("usage-qwen") && !item("usage-qwen")->property("missing").toBool());
+        QTRY_VERIFY(item("usage-tripo") && !item("usage-tripo")->property("missing").toBool());
+        QVERIFY(!item("usage-kimi") && !item("usage-claude"));
+        snapshot("provider-quotas", "usagePanel");
+        QCOMPARE(fixture.quota, 0);
+        QCOMPARE(fixture.checks, 0);
+        QCOMPARE(fixture.discoveries, 1);
+    }
+
+    /**
+     * Вход из панели лимитов не запускается без нажатия. Отмена сохраняет
+     * прежний доступ, после подтверждения запрашиваем только выбранную квоту.
+     */
+    void quotaLogin() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        AgentInstallFixture fixture;
+        fixture.loginNeeded = true;
+        fixture.server.install();
+        fixture.server.listen();
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 920);
+
+        QTRY_VERIFY(item("providerUpdate-qwen"));
+        click("providerLimits");
+        QTRY_VERIFY(item("usageAccess-qwen") && item("usageAccess-qwen")->isVisible());
+        QTRY_COMPARE(item("usage-qwen")->property("status").toString(), QStringLiteral("Требуется вход"));
+        snapshot("quota-login", "usagePanel");
+        click("usageAccess-qwen");
+        QTRY_VERIFY(item("settingsQuotaLogin") && item("settingsQuotaLogin")->isEnabled());
+        QCOMPARE(fixture.attempts, 0);
+        click("settingsQuotaLogin");
+        QTRY_VERIFY(item("quotaLoginOpen") && item("quotaLoginOpen")->isVisible());
+        snapshot("quota-sign-in", "settingsSurface");
+        click("settingsDialogCancel");
+        QTRY_COMPARE(fixture.cancelled, 1);
+        QCOMPARE(fixture.quota, 0);
+        QVERIFY(fixture.loginNeeded);
+
+        click("settingsQuotaLogin");
+        QTRY_VERIFY(item("settingsDialogProceed") && item("settingsDialogProceed")->isVisible());
+        snapshot("quota-confirm", "settingsSurface");
+        QVERIFY(fixture.loginNeeded);
+        click("settingsDialogProceed");
+        QTRY_VERIFY(!fixture.loginNeeded);
+        QTRY_COMPARE(fixture.quota, 1);
+        QCOMPARE(fixture.measured, QStringLiteral("qwen"));
+
+        // «Обзор» и «Лимиты» выгружают панель. При возврате на «Доступ»
+        // кнопка должна снова вмещать значок и имя без изменения ширины окна.
+        for (const int tab : {2, 3, 4, 5, 6, 0, 1}) {
+            settingsTab(tab);
+        }
+        QTRY_VERIFY(item("settingsQuotaLogin") && item("settingsQuotaLogin")->isVisible());
+        snapshot("quota-access-return", "settingsSurface");
+        for (const auto *id : {"claude", "codex", "kimi", "deepseek", "glm", "qwen", "tripo"}) {
+            auto *button = item(QString("settingsAgent-%1").arg(id));
+
+            QVERIFY2(button && button->isVisible(), id);
+            const auto content = button->property("implicitContentWidth").toReal();
+
+            QVERIFY(content > 0);
+            QTRY_COMPARE(button->property("availableWidth").toReal(), content);
+        }
+
+        click("closeSettings");
+        click("providerLimits");
+        QTRY_VERIFY(item("usage-qwen") && !item("usage-qwen")->property("missing").toBool());
+        QVERIFY(!item("usageAccess-qwen")->isVisible());
+    }
+
+    /**
      * Строка лимитов запрашивает план только своего исполнителя, даже если
-     * устарели две программы. Отмена не запускает команду, замер квот независим.
+     * устарело несколько программ. Отмена не запускает команду, замер квот независим.
      */
     void agentUpdates() {
         if (!ConnectionFixture::isolated()) {
@@ -4550,7 +4687,8 @@ private slots:
         click("providerLimits");
         QTRY_VERIFY(item("usageUpgrade-codex") && item("usageUpgrade-codex")->isVisible());
         QTRY_VERIFY(!item("usage-codex")->property("missing").toBool());
-        QVERIFY(!item("usageUpgrade-kimi"));
+        QVERIFY(item("usageUpgrade-kimi") && !item("usageUpgrade-kimi")->isVisible());
+        QVERIFY(!item("usage-tripo"));
         QVERIFY(!item("usageUpgrade-glm")->isVisible());
         QVERIFY(!item("usageUpdate-codex")->isVisible());
         const auto title = itemBounds("usageName-codex");
@@ -4570,7 +4708,7 @@ private slots:
         QTRY_VERIFY(!window->property("dialogOpen").toBool());
 
         // Событие меняет доступность прямо в открытом списке. Подготовка
-        // второй строки не должна предлагать выбор или подставлять первую.
+        // выбранной строки не должна предлагать выбор или подставлять первую.
         click("providerLimits");
         QTRY_VERIFY(item("usageUpgrade-deepseek") && !item("usageUpgrade-deepseek")->isVisible());
         const auto bounds = itemBounds("usagePanel");
@@ -4580,7 +4718,7 @@ private slots:
         QTRY_VERIFY(item("usageUpgrade-deepseek") && item("usageUpgrade-deepseek")->isVisible());
         QCOMPARE(itemBounds("usagePanel"), bounds);
         QCOMPARE(itemBounds("usageUpgrade-codex"), arrow);
-        QVERIFY(!item("usageUpgrade-kimi"));
+        QVERIFY(item("usageUpgrade-kimi")->isVisible());
         QVERIFY(!item("providerUpgrade"));
         QCOMPARE(fixture.prepared, 1);
         snapshot("agent-update-multiple", "usagePanel");

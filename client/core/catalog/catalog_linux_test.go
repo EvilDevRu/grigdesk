@@ -45,6 +45,77 @@ func TestLoadColdModels(t *testing.T) {
 	}
 }
 
+// Шапка остаётся доступной при сбое обнаружения моделей и до входа в CLI.
+// Наличие знака у API-сервиса не должно включать команды или модели чата.
+func TestTopbarProviders(t *testing.T) {
+	const cards = `{"providers":[
+		{"id":"claude","installed":false,"models":[{"id":"old"}]},
+		{"id":"codex","available":true,"models":[{"id":"one"},{"id":"two"}]},
+		{"id":"kimi","installed":true,"available":false,"updateAvailable":true},
+		{"id":"deepseek","available":true,"models":[]},
+		{"id":"glm","available":true,"models":[{"id":"other","hidden":true}]},
+		{"id":"qwen","name":"Qwen","type":"universal","installed":true,"available":false,
+		 "color":"#6153d9","models":[{"id":"cached"}],"commands":[{"cmd":"/test","run":"prompt"}]},
+		{"id":"tripo","type":" 3d ","available":true,"chatEnabled":false,"authLabel":"HIDDEN"},
+		{"id":"studio","type":"3d","available":false,"installed":true},
+		{"id":"setup","type":"unknown","available":true,"chatEnabled":false},
+		{"id":"other","type":"3d","available":true,"models":[{"id":"invalid"}],
+		 "commands":[{"cmd":"/test","run":"prompt"}]},
+		{"id":"qwen","installed":true},
+		{"id":"","available":true}
+	]}`
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		io.WriteString(w, cards)
+	})
+	page := Load(t.Context(), port, Query{Kind: "list"})
+	rows := page.Rows
+	encoded, err := json.Marshal(rows)
+	if err != nil || page.Error != "" || bytes.Contains(encoded, []byte("HIDDEN")) {
+		t.Fatal("Недопустимый ответ каталога", page.Error, err)
+	}
+
+	var ids []string
+	for _, mark := range rows.Topbar {
+		ids = append(ids, mark.ID)
+	}
+	if strings.Join(ids, ",") != "codex,kimi,deepseek,glm,qwen,tripo,other" {
+		t.Fatal(ids)
+	}
+	if rows.Topbar[1].Name != "kimi" || !rows.Topbar[1].UpdateAvailable ||
+		rows.Topbar[4].Name != "Qwen" || rows.Topbar[4].Color != "#6153d9" {
+		t.Fatal(rows.Topbar)
+	}
+	if len(rows.Models) != 2 || len(rows.Commands) != 0 {
+		t.Fatal("Лишние модели или команды чата", rows)
+	}
+}
+
+// Команды могут меняться независимо от моделей. Ошибка отдельного пункта
+// не должна скрывать исполнителя или передавать путь к файлу в окно.
+func TestExecutorCommands(t *testing.T) {
+	const cards = `{"providers":[
+		{"id":"one","available":true,"models":[{"id":"a"},{"id":"b"}],"commands":[
+			{"cmd":"/plan","desc":"План","run":"prompt","args":true,"userMessage":true},
+			{"cmd":"$Review","run":"prompt","path":"HIDDEN"},
+			{"cmd":"/test","run":"none","hint":"Только в CLI"},
+			{"cmd":"/bad/path","run":"prompt"},{"cmd":"/bad","run":"other"},null
+		]},
+		{"id":"two","available":false,"commands":[{"cmd":"/status","run":"prompt"}]},
+		{"id":"three","available":true,"commands":"wrong"}
+	]}`
+	port := testserver.ReadOnly(t, func(w http.ResponseWriter, path string) {
+		io.WriteString(w, cards)
+	})
+	page := Load(t.Context(), port, Query{Kind: "list"})
+	commands := page.Rows.Commands["one"]
+	encoded, err := json.Marshal(page)
+	if err != nil || page.Error != "" || len(page.Rows.Models) != 2 || len(page.Rows.Commands) != 1 ||
+		len(commands) != 3 || !commands[0].Args || !commands[0].UserMessage || commands[1].Cmd != "$Review" ||
+		commands[2].Hint != "Только в CLI" || bytes.Contains(encoded, []byte("HIDDEN")) {
+		t.Fatal(page, err)
+	}
+}
+
 // Шапке нужна одна цель на исполнителя, а не на модель. Чужие поля установки
 // не должны попасть в ответ, даже если сервер прислал сведения об окружении.
 func TestUpdateTargets(t *testing.T) {

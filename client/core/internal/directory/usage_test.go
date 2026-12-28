@@ -2,6 +2,7 @@ package directory
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 )
@@ -51,6 +52,30 @@ func TestUsageLines(t *testing.T) {
 	if lines[5].Currency != "USD" || *lines[5].Amount != 0 ||
 		lines[6].Currency != "CNY" || *lines[6].Amount != -0.42 {
 		t.Fatal(lines)
+	}
+}
+
+// Кредиты Tripo приходят готовой строкой, включая резерв. Не передаём
+// ссылку пополнения, произвольные сведения об аккаунте и чужие ресурсы.
+func TestUsageCredits(t *testing.T) {
+	const summary = "0 кредитов · 2 в резерве"
+	data := json.RawMessage(`{"state":"ok","resources":[
+		{"key":"credits","summary":"0 кредитов · 2 в резерве","tone":"bad",
+		 "controls":[{"kind":"link","href":"private"}]},
+		{"key":"account","summary":"private"},
+		{"key":"credits","summary":"  "}
+	]}`)
+	row := ReadUsage("tripo", data)
+	encoded, err := json.Marshal(row)
+	if err != nil || strings.Contains(string(encoded), "private") || len(row.Lines) != 1 {
+		t.Fatal("Недопустимый состав сведений о кредитах")
+	}
+	line := row.Lines[0]
+	if line.Credits != summary || !line.Depleted || line.Amount != nil || line.Remaining != nil {
+		t.Fatal(line)
+	}
+	if len(ReadUsage("other", data).Lines) != 0 {
+		t.Fatal("Заголовок ресурса не определяет формат другого исполнителя")
 	}
 }
 

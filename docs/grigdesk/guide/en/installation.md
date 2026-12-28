@@ -239,14 +239,17 @@ Click + to choose a model and workspace. You can write, pin, archive and restore
 When you reopen the same chat on the same connection, Qt restores your
 [draft text](chats.md) on this device. Attach any files again.
 
-After you connect, icons for available providers appear automatically in the top bar.
+After you connect, the top bar shows installed or available chat providers. Installed
+providers stay visible before sign-in and during a temporary model catalog outage.
+Tripo appears once you configure its key, even though it has no chat models.
 While the server checks models, you can open New chat and enter a title.
 The model list fills in automatically when loading finishes. If it stays empty,
-select Refresh in the model picker.
+select Refresh in the model picker. To check access and models again after an outage,
+select ↻ in **Settings → Agents → Overview**. The top bar and model picker update automatically.
 
 Select the group of provider icons next to the connection in the top bar to see
 [provider limits](usage-forecast.md#limits-in-grigdesk-qt). The “+N” count shows how many
-icons did not fit. The panel includes all providers available for chat. Demo mode uses sample values.
+icons did not fit. The panel includes those providers too. Demo mode uses sample values.
 If a download arrow appears next to an agent's name in the panel, select it to
 [update an agent](settings.md#update-an-agent-in-grigdesk-qt) without opening Settings.
 

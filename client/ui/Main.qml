@@ -511,6 +511,11 @@ ApplicationWindow {
         preferences.show(section || 'appearance')
     }
 
+    function showAgentAccess(id) {
+        preferences.show("agents")
+        preferences.go("agents", 1, "", id)
+    }
+
     function agentPaneWidth(value) {
         return Math.max(Skin.limits.minimum, Math.min(innerWidth - Skin.sizes.editorWithChat, value))
     }

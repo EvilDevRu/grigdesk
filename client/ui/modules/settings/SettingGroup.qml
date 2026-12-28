@@ -51,7 +51,7 @@ ColumnLayout {
         }
     }
     Repeater {
-        model: group.modelField ? [] : group.catalog.providers
+        model: group.modelField ? [] : group.catalog.chatProviders
         RowLayout {
             id: entry
             required property var modelData

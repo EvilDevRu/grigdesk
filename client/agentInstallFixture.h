@@ -23,7 +23,7 @@ class AgentInstallFixture final {
              "models":[{"id":"standard"},{"id":"fast"},{"id":"mini"},{"id":"hidden","hidden":true}],
              "installation":{"canUpdate":true,"canReinstall":true,"canUninstall":true,
                  "lifecycleProtocol":2,"inventory":{"selectedId":"%3"}}},
-            {"id":"kimi","name":"Kimi Code","version":"1.4.0","installed":true,
+            {"id":"kimi","name":"Kimi Code","version":"1.4.0","installed":%5,
              "updateAvailable":%4,"latest":"1.4.1",
              "accessProfiles":{"supported":true},"installation":{"canUpdate":true},"mcp":true},
             {"id":"deepseek","name":"DeepSeek","version":"0.2.4","available":true,
@@ -33,20 +33,29 @@ class AgentInstallFixture final {
             {"id":"glm","name":"GLM (Z.ai)","version":"0.2.4","available":true,
              "installed":true,"accessProfiles":{"supported":true},"authLabel":"Coding Plan",
              "installation":{"canUpdate":true},"models":[{"id":"chat"}]},
-            {"id":"qwen","name":"Qwen","version":"0.2.4","available":true,
-             "installed":true,"accessProfiles":{"supported":true},"authLabel":"Token Plan",
+            {"id":"qwen","name":"Qwen","version":"0.2.4","available":%6,
+             "installed":true,"authLabel":"Token Plan",
+             "browserCredentials":{"origin":"https://account.qwencloud.com","name":"QwenCloud"},
+             "credentials":[{"env":"GRIGDESK_QWEN_SERVICE","value":"qwencloud-token"},
+                            {"env":"DASHSCOPE_API_KEY","set":true}],
              "installation":{"canUpdate":true},"models":[{"id":"plus"},{"id":"max"}]},
-            {"id":"tripo","name":"Tripo","installed":true,"authLabel":"Ключ не задан",
+            {"id":"tripo","name":"Tripo","installed":true,"type":"3d","available":%7,
              "chatEnabled":false,"models":[]}
         ]})json").replace("%1", finished ? "1.12.0" : "1.11.0")
             .replace("%2", finished ? "false" : "true").replace("%3", copy)
-            .replace("%4", moreUpdates ? "true" : "false");
+            .replace("%4", moreUpdates ? "true" : "false")
+            .replace("%5", kimiInstalled ? "true" : "false")
+            .replace("%6", qwenReady ? "true" : "false")
+            .replace("%7", tripoReady ? "true" : "false");
     }
 
-    // На стенде в шапке четыре исполнителя. Проверка квоты — отдельный
-    // маршрут, чтобы не спутать его с кнопкой загрузки новой версии.
-    static QByteArray usage() {
+    // Наличие замера в кэше не определяет видимость значка. Проверка квоты
+    // идёт отдельным маршрутом, чтобы не спутать её со сменой версии.
+    QByteArray usage() const {
         const auto now = QDateTime::currentDateTimeUtc();
+        const auto qwen = loginNeeded ? QByteArray(R"({"state":"auth_required","bars":[]})")
+            : QByteArray(R"({"state":"ok","checkedAt":%1,"bars":[
+                {"key":"qwencloud-month","pct":44.63,"resetsAt":"%2"}]})");
         return QByteArray(R"({"usage":{
             "codex":{"state":"ok","checkedAt":%1,"bars":[{"windowMinutes":10080,"pct":29,"resetsAt":"%2"}]},
             "deepseek":{"state":"ok","checkedAt":%1,"resources":[
@@ -54,9 +63,10 @@ class AgentInstallFixture final {
             "glm":{"state":"ok","checkedAt":%1,"bars":[
                 {"key":"zai:five","windowMinutes":300,"pct":12,"resetsAt":"%3"},
                 {"key":"zai:week","windowMinutes":10080,"pct":1,"resetsAt":"%2"}]},
-            "qwen":{"state":"ok","checkedAt":%1,"bars":[
-                {"key":"qwencloud-month","pct":44.63,"resetsAt":"%2"}]}
-        }})").replace("%1", QByteArray::number(now.toMSecsSinceEpoch()))
+            "qwen":%4,
+            "tripo":{"state":"ok","checkedAt":%1,"resources":[
+                {"key":"credits","summary":"7 кредитов · 2 в резерве","tone":"ok"}]}
+        }})").replace("%4", qwen).replace("%1", QByteArray::number(now.toMSecsSinceEpoch()))
             .replace("%2", now.addDays(6).toString(Qt::ISODate).toUtf8())
             .replace("%3", now.addSecs(12000).toString(Qt::ISODate).toUtf8());
     }
@@ -76,7 +86,27 @@ class AgentInstallFixture final {
         }
         if (path == "/api/providers/usage/refresh") {
             ++quota;
+            measured = body.value("providerId").toString();
             return usage();
+        }
+        if (path == "/api/providers/qwen/browser-credentials") {
+            const auto action = body.value("action").toString();
+            if (action == "start") {
+                ++attempts;
+                return R"({"state":"open","attemptId":"00000000-0000-4000-8000-000000000001",
+                    "url":"https://account.qwencloud.com/synthetic","retryMs":600})";
+            }
+            if (action == "cancel") {
+                ++cancelled;
+                return R"({"state":"cancelled"})";
+            }
+            if (action == "poll") {
+                return R"({"state":"ready","keys":[{"id":"current","current":true}]})";
+            }
+            if (action == "save" && body.size() == 3 && body.value("keyId") == "current") {
+                loginNeeded = false;
+                return R"({"state":"saved"})";
+            }
         }
         if (path == "/api/providers/check-updates" && request.startsWith("POST ")) {
             ++checks;
@@ -127,12 +157,19 @@ class AgentInstallFixture final {
 public:
     ConnectionFixture server;
     int quota = 0;
+    QString measured;
+    bool loginNeeded = false;
+    int attempts = 0;
+    int cancelled = 0;
     int checks = 0;
     int discoveries = 0;
     int prepared = 0;
     int started = 0;
     bool finished = false;
     bool moreUpdates = false;
+    bool kimiInstalled = true;
+    bool qwenReady = true;
+    bool tripoReady = false;
 
     AgentInstallFixture() {
         server.keepEvents = true;

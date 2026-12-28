@@ -14,6 +14,7 @@ Sheet {
     property string verb: ""
     property string reject: pane.labels.cancel
     property bool allowed: true
+    property bool dismissWhileBusy: false
     readonly property var actions: pane.actions
     readonly property var labels: pane.labels
     signal proceed()
@@ -38,7 +39,8 @@ Sheet {
 
     Shortcut {
         sequences: Commands.back.concat([Commands.cancelKey])
-        enabled: popup.visible && !popup.actions.busy && !popup.actions.confirmation.visible
+        enabled: popup.visible && (!popup.actions.busy || popup.dismissWhileBusy)
+            && !popup.actions.confirmation.visible
         onActivated: popup.dismiss()
     }
     contentItem: ColumnLayout {
@@ -80,13 +82,13 @@ Sheet {
         RowLayout {
             Layout.fillWidth: true
             spacing: Skin.space.md
-            enabled: !popup.actions.busy
             Item {
                 Layout.fillWidth: true
             }
             DeskButton {
                 objectName: "settingsDialogCancel"
                 visible: !!popup.reject
+                enabled: !popup.actions.busy || popup.dismissWhileBusy
                 text: popup.reject
                 onClicked: popup.dismiss()
             }
@@ -95,7 +97,7 @@ Sheet {
                 visible: !!popup.verb
                 Layout.maximumWidth: popup.availableWidth - Skin.sizes.narrowField
                 primary: true
-                enabled: popup.allowed
+                enabled: popup.allowed && !popup.actions.busy
                 text: popup.actions.busy ? popup.labels.prefBusy : popup.verb
                 onClicked: popup.proceed()
             }

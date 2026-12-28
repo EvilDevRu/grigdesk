@@ -40,10 +40,20 @@ In the [GrigDesk Qt client](installation.md#grigdesk-qt-client), select the grou
 provider icons in the top bar to compare how much of each quota is used and the time to reset.
 For prepaid accounts, “Balance” appears in place of the period. The amount in the account
 currency lines up with the start of the bars.
+For Tripo, this row shows available credits and any reserved credits.
+The available amount already excludes the reserve.
+
+If [Qwen](qwen.md) temporarily fails to load its models, its icon stays in the top bar
+while it is installed. To refresh the model list, select ↻ in **Settings → Agents → Overview**.
+Quota checks run separately.
+If QwenCloud Individual shows “Sign in required”, select the key icon and
+[sign in again with your current model key](qwen.md#sign-in-again-in-grigdesk-qt).
+Dimmed values are from the previous check.
 
 The small download arrow immediately after a name opens the [update confirmation
 for that agent](settings.md#update-an-agent-in-grigdesk-qt). You can use it even if
 limits fail to load. Select ↻ on the right to measure the quota.
+Hover over the arrow or key to see a tooltip. The icon changes color.
 
 The percentage to the right of each bar in the “Used” column shows how much you have spent.
 If 2% remains, the bar shows 98% used. In very narrow windows, the bar moves below the number.
@@ -66,6 +76,12 @@ When a global reset deadline is announced, the panel shows its local date and
 time, a countdown and the source’s estimate if available. The reset may happen
 earlier. This estimate is separate from your personal quota schedule and the
 24- and 48-hour forecasts. The countdown stays visible with the forecast collapsed.
+
+If no reset deadline is available, Codex Reset may report how long the site
+will watch for confirmation. In that case, “Observation window ends” appears
+below your banked resets. Reaching zero does not confirm a reset. The timer
+stays hidden without fresh data for either time. The ↻ button refreshes only
+your personal quota.
 
 The window receives updates even when the panel is closed. Disabling the plugin or hiding its placement hides the global reset and
 forecast. Your banked reset count stays in the Codex row.

@@ -31,6 +31,10 @@ ColumnLayout {
         desk.agentInstaller.begin(provider, "update")
     }
 
+    function openAccess(id) {
+        pane.go("agents", 1, "", id)
+    }
+
     Caption {
         Layout.fillWidth: true
         Layout.bottomMargin: Skin.space.md

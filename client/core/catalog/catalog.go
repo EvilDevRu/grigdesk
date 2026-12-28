@@ -84,6 +84,7 @@ type Task struct {
 type Catalog struct {
 	ShowAllModels bool              `json:"showAllModels,omitempty"`
 	Models        []directory.Model `json:"models,omitempty"`
+	Topbar        []providerMark    `json:"topbar"`
 	Updates       []updateTarget    `json:"updates,omitempty"`
 	Projects      []Project         `json:"projects,omitempty"`
 	Tasks         []Task            `json:"tasks,omitempty"`
@@ -96,6 +97,40 @@ type Query struct {
 type providerList struct {
 	ShowAllModels bool
 	Providers     []directory.Provider
+}
+
+type providerMark struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Color           string `json:"color"`
+	QuotaLogin      string `json:"quotaLogin,omitempty"`
+	UpdateAvailable bool   `json:"updateAvailable"`
+}
+
+// Состав панели задают карточки исполнителей. Список моделей и наличие
+// замера не влияют на порядок знаков и доступ к строке лимитов.
+func (list providerList) topbar() []providerMark {
+	marks := make([]providerMark, 0, len(list.Providers))
+	seen := make(map[string]bool)
+	for _, item := range list.Providers {
+		if !item.InTopbar() || seen[item.ID] {
+			continue
+		}
+
+		seen[item.ID] = true
+		name, color := item.Identity()
+		if name == "" {
+			name = item.ID
+		}
+		marks = append(marks, providerMark{
+			ID:              item.ID,
+			Name:            name,
+			Color:           color,
+			QuotaLogin:      item.QuotaLogin(item.ID),
+			UpdateAvailable: item.UpdateAvailable,
+		})
+	}
+	return marks
 }
 
 type updateTarget struct {
@@ -184,6 +219,7 @@ func Load(ctx context.Context, port int, query Query) api.Page[Catalog] {
 	return api.Page[Catalog]{Rows: Catalog{
 		ShowAllModels: reply.ShowAllModels,
 		Models:        directory.AvailableModels(reply.Providers),
+		Topbar:        reply.topbar(),
 		Updates:       reply.updates(),
 	}}
 }

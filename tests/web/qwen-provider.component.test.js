@@ -159,6 +159,13 @@ test('qwen-quota-message-describes-integration-support-in-both-languages', () =>
   assert.equal(view.message, messages.en.settings.builtinProviderText.qwen.quotaUnsupported);
   assert.deepEqual(view.bars, []);
   assert.doesNotMatch(view.message, /CLI/);
+
+  const prompt = providerUsageView({
+    state: 'auth_required',
+    message: messages.ru.settings.builtinProviderText.qwen.quotaLogin,
+  }, { id: 'qwen' }, 'en');
+
+  assert.equal(prompt.message, messages.en.settings.builtinProviderText.qwen.quotaLogin);
 });
 
 test('Qwen скрывает старое npm-обновление в карточке общего Harness', async (t) => {

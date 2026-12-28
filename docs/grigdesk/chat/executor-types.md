@@ -28,6 +28,12 @@
 ключа, а не доказательство принятой авторизации. Ошибка ключа и нулевой баланс
 сохраняют иконку и видимую причину. API-карточка не обещает установку CLI или будущий чат.
 
+В [Qt](../overview/qt-client.md#лимиты-исполнителей) это правило реализует метод
+`Provider.InTopbar` в `client/core/internal/directory/models.go`. Панель лимитов остаётся
+доступной при временном сбое загрузки моделей. `TestTopbarProviders` проверяет отбор
+карточек отдельно от допуска моделей и команд. Сценарий `providerRecovery` в `qt_smoke`
+проверяет восстановление Qwen и смену доступности Tripo.
+
 ## Tripo: чтение счёта
 
 `server/src/lib/executors/tripo.ts` объявляет `type: '3d'`, `kind: 'api'` и
@@ -108,9 +114,10 @@ SSE перечитывает снимки; отключённой вкладке
 исходный путь, revision и полный MIT notice лежат в
 `web/public/third-party-notices.txt` и копируются стандартной сборкой в web/dist.
 
-Проверки: `executor-types.test.js`, `tripo-provider.test.js`, тесты общего usage
-и credentials на сервере; `executor-types.component.test.js`, проверки иконок,
-credentials и `providers-model-ref.test.js` в окне. Новый web со старым server
+На сервере отбор проверяют `executor-types.test.js`, `tripo-provider.test.js` и тесты
+общего usage и credentials. В веб-окне `executor-types.component.test.js` проверяет
+значок Qwen до и после восстановления доступа, а также подключение и отключение Tripo.
+Есть отдельные проверки иконок, credentials и `providers-model-ref.test.js`. Новый web со старым server
 проверяет те же поля `available` и `installed`; старый web не гарантирует новый UX
 и очистку снимков после смены credentials.
 

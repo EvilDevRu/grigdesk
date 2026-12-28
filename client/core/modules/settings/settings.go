@@ -65,11 +65,16 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 			return nil, "invalid"
 		}
 	}
-	return transport.Exchange(ctx, port, method, path, data, transport.Options{
+	options := transport.Options{
 		MIME: "application/json",
 		ErrorCodes: map[string]string{
 			"no_mcp":                  "settingsNoMcp",
 			"access_busy":             "settingsBusy",
+			"expired_token":           "prefQuotaExpired",
+			"access_denied":           "prefQuotaDenied",
+			"key_account_conflict":    "prefQuotaAccount",
+			"invalid_key":             "prefQuotaAccount",
+			"conflict":                "settingsConflict",
 			"profile_in_use":          "settingsBusy",
 			"tracker_context_changed": "settingsConflict",
 			"tracker_token_invalid":   "prefTokenInvalid",
@@ -111,7 +116,19 @@ func exchange(ctx context.Context, port int, method, path string, body any) ([]b
 			"bad_network":             "settingsAddressRequired",
 			"client_bind_failed":      "prefBindFailed",
 		},
-	})
+	}
+	if path == quotaLoginPath {
+		options.ErrorCodes["unavailable"] = "prefQuotaUnavailable"
+		options.ErrorCodes["unsupported"] = "prefQuotaUnavailable"
+	}
+
+	raw, reason := transport.Exchange(ctx, port, method, path, data, options)
+	// У старого сервера маршрут может отсутствовать и не иметь машинного кода.
+	// Только явный expired_token означает истечение ссылки на вход.
+	if path == quotaLoginPath && reason == "expired" {
+		reason = "prefQuotaUnavailable"
+	}
+	return raw, reason
 }
 
 // Если транспорт не получил достоверный отказ, сначала потребуется новое чтение.

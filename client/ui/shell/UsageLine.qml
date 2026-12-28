@@ -13,6 +13,7 @@ Item {
     readonly property var labels: panel.labels
     readonly property var locale: Qt.locale(panel.desk.language)
     readonly property bool money: typeof entry.amount === "number"
+    readonly property bool balance: money || !!entry.credits
     readonly property bool known: typeof entry.remaining === "number"
     readonly property int start: panel.barStart - panel.first
     readonly property int end: panel.barEnd - panel.first
@@ -35,6 +36,7 @@ Item {
     readonly property bool stacked: known && percent.x - start < Skin.space.section
 
     height: Math.max(Skin.sizes.usageLine, period.implicitHeight + Skin.space.xs,
+        balance ? amount.implicitHeight + Skin.space.xs : 0,
         stacked ? percent.implicitHeight + bar.height + Skin.space.md : 0)
 
     /**
@@ -103,10 +105,10 @@ Item {
 
     Caption {
         id: period
-        objectName: line.money ? "usageBalance" : "usagePeriodLabel"
+        objectName: line.balance ? "usageBalance" : "usagePeriodLabel"
         width: line.start - Skin.space.sm
         anchors.verticalCenter: parent.verticalCenter
-        text: line.money ? line.labels.usageBalance : line.periodText()
+        text: line.balance ? line.labels.usageBalance : line.periodText()
         color: line.stale ? Skin.colors.muted : Skin.colors.soft
         font.pixelSize: Skin.text.caption
         wrapMode: Text.Wrap
@@ -114,15 +116,17 @@ Item {
     }
 
     Caption {
+        id: amount
         objectName: "usageBalanceAmount"
-        visible: line.money
+        visible: line.balance
         x: line.start
         width: line.width - x
         anchors.verticalCenter: parent.verticalCenter
-        text: line.money ? line.amountText() : ""
+        text: line.money ? line.amountText() : line.entry.credits || ""
+        wrapMode: Text.Wrap
         font.weight: Skin.text.strong
         color: line.stale ? Skin.colors.muted
-            : line.entry.amount <= 0 ? Skin.colors.warn : Skin.colors.ink
+            : line.entry.depleted || line.entry.amount <= 0 ? Skin.colors.warn : Skin.colors.ink
     }
 
     // Одинаковый запас под число сохраняет длину полос при смене замеров.
@@ -166,7 +170,7 @@ Item {
 
     Caption {
         objectName: "usageUnknown"
-        visible: !line.known && !line.money
+        visible: !line.known && !line.balance
         x: line.start
         anchors.verticalCenter: parent.verticalCenter
         text: "—"
@@ -180,7 +184,7 @@ Item {
             line.stacked ? percent.x + percent.width + Skin.space.sm : 0)
         width: line.width - x
         height: parent.height
-        visible: !line.money
+        visible: !line.balance
         text: line.countdown()
         horizontalAlignment: Text.AlignRight
         color: line.stale ? Skin.colors.muted : Skin.colors.soft

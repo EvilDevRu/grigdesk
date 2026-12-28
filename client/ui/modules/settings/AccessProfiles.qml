@@ -80,7 +80,25 @@ ColumnLayout {
         requested: view.supported
     }
     SettingsHint {
-        visible: !view.supported || !!view.pending
+        visible: !!view.agent?.quotaLogin
+        text: view.labels.prefQuotaHint.replace("{provider}", view.agent?.quotaLogin || "")
+    }
+    DeskButton {
+        objectName: "settingsQuotaLogin"
+        visible: !!view.agent?.quotaLogin
+        enabled: view.pane.desk.localMode && !view.pane.busy && !view.pane.desk.usageFeed.busy
+        Layout.maximumWidth: view.width
+        text: view.labels.prefProfileLogin + " · " + (view.agent?.quotaLogin || "")
+        symbol: "key"
+        primary: true
+        onClicked: quota.start(view.provider, view.agent.quotaLogin)
+    }
+    QuotaLogin {
+        id: quota
+        pane: view.pane
+    }
+    SettingsHint {
+        visible: !view.supported && !view.agent?.quotaLogin || !!view.pending
         text: view.pending ? view.labels.settingsUnknown : view.labels.prefProfileMissing
         ink: view.pending ? Skin.colors.pending : Skin.colors.accent
     }

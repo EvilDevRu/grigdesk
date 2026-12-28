@@ -18,6 +18,12 @@ type UsageQuery struct {
 
 type readings = map[string]directory.Usage
 
+// В запросе замера и в событии смены профиля ожидается один исполнитель.
+// Пробелы по краям означают ошибку, а не повод подменить идентификатор.
+func validProviderID(id string) bool {
+	return id != "" && strings.TrimSpace(id) == id && len(id) <= 128
+}
+
 // Время старта локального CLI при ручной проверке может превышать
 // общий срок чтения страницы. Кэш при открытии не требует такого ожидания.
 // Стартовая проверка тоже будит CLI, поэтому живёт по тому же сроку.
@@ -41,7 +47,7 @@ func Usage(ctx context.Context, port int, query UsageQuery) api.Page[readings] {
 			return api.Page[readings]{Error: "invalid"}
 		}
 	case "refresh":
-		if id == "" || strings.TrimSpace(id) != id || len(id) > 128 {
+		if !validProviderID(id) {
 			return api.Page[readings]{Error: "invalid"}
 		}
 	default:

@@ -23,7 +23,7 @@ Flow {
             readonly property var labels: picker.agents.labels
 
             objectName: "settingsAgent-" + modelData.id
-            width: Math.min(picker.width, contentItem.implicitWidth + leftPadding + rightPadding)
+            width: Math.min(picker.width, implicitContentWidth + leftPadding + rightPadding)
             leftPadding: Skin.space.row
             rightPadding: leftPadding
             implicitHeight: Skin.sizes.button + Skin.space.sm

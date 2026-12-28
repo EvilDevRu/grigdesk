@@ -48,7 +48,8 @@ Demo mode does not connect accounts or install software.
 - Under Agents → Overview, compare availability and versions for all agents.
   Select a name to use that agent on other tabs. Select the key for Access, the model count
   for Models or the version for Installation. Use the named buttons above the form
-  to switch agents on individual tabs.
+  to switch agents on individual tabs. The buttons wrap to the next line when space is
+  limited. Switching tabs keeps the same agent selected.
 - Under Access, select Add profile and follow the sign-in steps.
   Select Activate to use the new profile.
   On the MCP tab, wait for the selected agent's server list. A message tells you if

@@ -15,16 +15,17 @@ type odds struct {
 }
 
 type resetReport struct {
-	Source        string `json:"source,omitempty"`
-	Homepage      string `json:"homepage,omitempty"`
-	DeadlineAt    int64  `json:"deadlineAt,omitempty"`
-	DeadlineScore *int   `json:"deadlineScore,omitempty"`
-	ResetAt       int64  `json:"resetAt,omitempty"`
-	GrantAt       int64  `json:"grantAt,omitempty"`
-	Stale         bool   `json:"stale"`
-	GrantStale    bool   `json:"grantStale"`
-	Forecast      odds   `json:"forecast"`
-	Combined      *odds  `json:"combined,omitempty"`
+	Source          string `json:"source,omitempty"`
+	Homepage        string `json:"homepage,omitempty"`
+	DeadlineAt      int64  `json:"deadlineAt,omitempty"`
+	DeadlineScore   *int   `json:"deadlineScore,omitempty"`
+	ObservationOnly bool   `json:"observationOnly,omitempty"`
+	ResetAt         int64  `json:"resetAt,omitempty"`
+	GrantAt         int64  `json:"grantAt,omitempty"`
+	Stale           bool   `json:"stale"`
+	GrantStale      bool   `json:"grantStale"`
+	Forecast        odds   `json:"forecast"`
+	Combined        *odds  `json:"combined,omitempty"`
 }
 
 // Отключённое размещение скрывает статистику даже у работающего плагина.
@@ -119,8 +120,12 @@ type resetSnapshot struct {
 	ProviderID    string
 	DeadlineAt    string
 	DeadlineScore *int
-	LastReset     struct{ At string }
-	Stale         bool
+	Observation   struct {
+		EndsAt string
+		Score  *int
+	}
+	LastReset struct{ At string }
+	Stale     bool
 	odds
 	Combined *odds
 	Banked   struct {
@@ -149,15 +154,27 @@ func (snapshot resetSnapshot) project() *resetReport {
 		Forecast:   snapshot.odds,
 		Combined:   snapshot.Combined,
 	}
-	// Срок анонса независим от последнего сброса и вероятностей на 24 и 48 часов.
-	// Ошибка оценки не отменяет действующий срок.
-	deadline, err := time.Parse(time.RFC3339, snapshot.DeadlineAt)
+
+	// У таймера одно основание. Конец наблюдения с собственной оценкой
+	// берём только при отсутствии объявленного срока общего сброса.
+	at, score := snapshot.DeadlineAt, snapshot.DeadlineScore
+	observing := at == "" && snapshot.Observation.EndsAt != ""
+
+	if observing {
+		at, score = snapshot.Observation.EndsAt, snapshot.Observation.Score
+	}
+
+	deadline, err := time.Parse(time.RFC3339, at)
+
 	if !snapshot.Stale && err == nil && deadline.After(now) {
 		report.DeadlineAt = deadline.UnixMilli()
-		if score := snapshot.DeadlineScore; score != nil && *score >= 0 && *score <= 100 {
+		report.ObservationOnly = observing
+
+		if score != nil && *score >= 0 && *score <= 100 {
 			report.DeadlineScore = score
 		}
 	}
+
 	if len(snapshot.Source) <= 253 && sourceDomain.MatchString(snapshot.Source) &&
 		snapshot.Homepage == "https://"+snapshot.Source+"/" {
 		report.Source = snapshot.Source

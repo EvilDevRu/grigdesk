@@ -6,6 +6,7 @@ QtObject {
     required property var workspaceReader
     property var watcher: null
     property var models: []
+    property var topbar: null
     property var upgradeTargets: new Map()
     property bool showAllModels: false
     property string error: ""
@@ -18,26 +19,29 @@ QtObject {
 
     signal providersInvalidated()
 
-    // Собираем по одной иконке из уже отобранных для чата моделей.
-    // Порядок задаёт каталог, появление или пропажа замеров его не меняет.
-    readonly property var providers: {
+    // В настройках плагинов выбор по-прежнему ограничен моделями чата.
+    // Этот же список используется в деморежиме, где нет серверных карточек.
+    readonly property var chatProviders: {
         const result = new Map()
         for (const model of models) {
             if (model.provider && !result.has(model.provider)) {
-                const update = upgradeTargets.get(model.provider)
                 result.set(model.provider, {
                     id: model.provider,
                     name: model.providerName || model.provider,
                     color: model.providerColor || "",
-                    version: update?.version || "",
-                    latest: update?.latest || "",
-                    installation: update?.installation,
                     updateAvailable: !!model.providerUpdate
                 })
             }
         }
         return Array.from(result.values())
     }
+
+    // Панель и обе таблицы лимитов берут один список. Пустой ответ сервера
+    // очищает панель даже при наличии моделей в предыдущем снимке.
+    readonly property var providers: (topbar ?? chatProviders).map(provider => {
+        const update = upgradeTargets.get(provider.id)
+        return update ? Object.assign({}, update, provider) : provider
+    })
 
     /**
      * В выбранном чате и в каталоге имя модели хранится под разными ключами.
@@ -117,6 +121,7 @@ QtObject {
             showAllModels = false
             upgradeTargets = new Map()
             models = []
+            topbar = null
             projects = []
             tasks = []
             error = ""
@@ -194,6 +199,7 @@ QtObject {
 
                 catalog.upgradeTargets = new Map(changes.map(item => [item.id, item]))
                 catalog.models = Array.from(page.rows.models || [])
+                catalog.topbar = page.rows.topbar ?? null
             }
             catalog.fetching = false
         }

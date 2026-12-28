@@ -43,7 +43,15 @@ async function request(fetcher: Fetcher, url: string | URL, options: RequestInit
       : result.status === 429 ? 'rate_limited' : 'unavailable');
   }
 
-  return record(await result.json());
+  const response = record(await result.json());
+
+  // При HTTP 200 и обмен сессии, и шлюз квот могут потребовать нового входа.
+  // Остальные ошибки сервиса не должны отправлять пользователя за новым токеном.
+  if (response.code === 'ConsoleNeedLogin') {
+    throw new QuotaError('auth_required');
+  }
+
+  return response;
 }
 
 /**
@@ -438,7 +446,13 @@ export async function qwenUsage(config: unknown, {
           message: 'Кабинет QwenCloud не вернул окно квоты Individual.',
         };
       } catch (error) {
-        return { ...unavailable(error), resources };
+        const failure = unavailable(error);
+
+        if (failure.state === 'auth_required') {
+          failure.message = 'Для замера квоты снова войдите в QwenCloud на вкладке «Доступ».';
+        }
+
+        return { ...failure, resources };
       }
     }
 

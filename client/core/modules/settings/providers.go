@@ -26,6 +26,7 @@ type provider struct {
 	Version        string `json:"version"`
 	Latest         string `json:"latest"`
 	AuthLabel      string `json:"authLabel"`
+	QuotaLogin     string `json:"quotaLogin,omitempty"`
 	Available      bool   `json:"available"`
 	Installed      bool   `json:"installed"`
 	MCP            bool   `json:"mcp"`
@@ -40,6 +41,7 @@ type provider struct {
 
 type providerRecord struct {
 	provider
+	directory.QuotaAccess
 	Controls []setting `json:"settings"`
 }
 
@@ -47,6 +49,7 @@ type providerRecord struct {
 // Редактор общих настроек принимает только объявленные переключатели и числа.
 func (p providerRecord) card(values fields) provider {
 	card := p.provider
+	card.QuotaLogin = p.QuotaAccess.QuotaLogin(p.ID)
 	card.Settings = nil
 	for _, control := range p.Controls {
 		if !identifier.MatchString(control.ID) || control.ID == "nativeSettings" ||

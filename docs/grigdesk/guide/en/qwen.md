@@ -28,7 +28,7 @@ Qwen becomes unavailable. Quota is checked separately.
 
 ## Connect QwenCloud Individual
 
-1. In **Access**, select **Connect QwenCloud**.
+1. In the web interface, select **Connect QwenCloud** on the **Access** tab.
 2. Select **Copy link** or **Open link**, then approve sign-in in your browser.
 3. Choose a saved model key for that account or select **Enter a new key**
    and paste the full Token Plan key from the QwenCloud console.
@@ -36,6 +36,24 @@ Qwen becomes unavailable. Quota is checked separately.
 
 If OAuth expires, sign in again and choose the same saved key. The manual
 connection fields remain available in **Access**.
+
+### Sign in again in GrigDesk Qt
+
+Your model key and the sign-in used to check your quota work independently.
+If Qwen shows “Sign in required” under Limits, you can still chat with available models.
+
+1. Select the key icon next to Qwen in the limits panel. You can also open
+   **Settings → Agents → Access** and select **Qwen**.
+2. Select **Sign in again · QwenCloud**, then **Open sign-in page**. Confirm sign-in
+   with the same QwenCloud account. You can also copy the link.
+3. Return to Qt and select **Connect and check**. GrigDesk uses your current model
+   key and requests your Qwen quota. Check the result in the limits panel.
+
+This option is available for an existing Individual connection. If the current key
+is missing, check which account you signed in to. The ↻ button checks your quota
+using the existing session and cannot renew it.
+Once the link appears, **Cancel** closes the dialog immediately during polling or a settings save.
+Qt shows separate messages for an unavailable sign-in service and an expired link.
 
 ## Quotas in the dropdown
 

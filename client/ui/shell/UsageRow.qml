@@ -66,7 +66,8 @@ Item {
         const measured = record.measuredAt
         const time = measured ? stamp(measured) : ""
         if (stale) {
-            const state = record.state === "failed" ? labels.usageFailed : labels.usageStale
+            const state = record.state === "failed" ? labels.usageFailed
+                : record.state === "auth_required" ? labels.usageAuth : labels.usageStale
             return time ? state + " · " + time : state
         }
 
@@ -86,6 +87,7 @@ Item {
     Item {
         id: heading
         readonly property real room: width - (upgrade.visible ? upgrade.width : 0)
+            - (login.visible ? login.width : 0)
         x: row.panel.inset
         width: (row.panel.small ? refreshAction.x : row.panel.first) - x - Skin.space.sm
         height: row.panel.small ? row.head : row.baseHeight
@@ -116,27 +118,48 @@ Item {
             anchors.verticalCenterOffset: row.statusBelow && detail.visible ? -Skin.space.row : 0
         }
 
-        DeskButton {
-            id: upgrade
-            objectName: "usageUpgrade-" + row.provider.id
-            anchors.left: title.right
+        component InlineAction: DeskButton {
+            id: action
+
             anchors.verticalCenter: title.verticalCenter
-            implicitHeight: Skin.touch ? Skin.sizes.button : iconSize + Skin.space.sm * 2
-            alignLeft: true
+            implicitHeight: Skin.touch ? Skin.sizes.button : Skin.sizes.iconArrow + Skin.space.sm * 2
             leftPadding: Skin.space.sm
             rightPadding: 0
-            visible: row.panel.desk.agentInstaller.canUpdate(row.provider)
-            enabled: !row.panel.desk.agentInstaller.busy
-            description: visible ? row.panel.desk.agentInstaller.updateLabel(row.provider) : ""
-            symbol: "download"
-            iconSize: Skin.sizes.iconArrow
-            flatStyle: true
-            onClicked: row.panel.updateAgent(row.provider)
+            ink: hovered || down ? Skin.colors.accent : Skin.colors.muted
+            background: ActionSurface {
+                control: action
+                highlighted: false
+            }
+
             onVisualFocusChanged: {
                 if (visualFocus) {
                     row.panel.reveal(row)
                 }
             }
+        }
+
+        InlineAction {
+            id: upgrade
+            objectName: "usageUpgrade-" + row.provider.id
+            anchors.left: title.right
+            alignLeft: true
+            visible: row.panel.desk.agentInstaller.canUpdate(row.provider)
+            enabled: !row.panel.desk.agentInstaller.busy
+            description: visible ? row.panel.desk.agentInstaller.updateLabel(row.provider) : ""
+            symbol: "download"
+            iconSize: Skin.sizes.iconArrow
+            onClicked: row.panel.updateAgent(row.provider)
+        }
+
+        InlineAction {
+            id: login
+            objectName: "usageAccess-" + row.provider.id
+            visible: !!row.provider.quotaLogin && (row.missing || row.record?.state === "auth_required")
+            anchors.left: upgrade.visible ? upgrade.right : title.right
+            description: visible ? row.labels.prefProfileManage + " · " + row.provider.quotaLogin : ""
+            symbol: "key"
+            iconSize: Skin.sizes.iconSmall
+            onClicked: row.panel.openAccess(row.provider.id)
         }
 
         TextMetrics {

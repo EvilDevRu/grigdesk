@@ -18,7 +18,7 @@ Rectangle {
     readonly property double now: panel.feed.now
     readonly property bool expanded: !!report && card.panel.desk.profile.resetDetails
     readonly property bool narrow: width < Skin.limits.usageStack - Skin.space.xxl
-    readonly property bool announced: !report?.stale && report?.deadlineAt > now
+    readonly property bool showCountdown: !report?.stale && report?.deadlineAt > now
     readonly property bool recent: !!report?.resetAt && !report.stale
         && now >= report.resetAt && now - report.resetAt < 86400000
     readonly property string banks: !Number.isFinite(count) ? labels.resetUnknown
@@ -190,20 +190,29 @@ Rectangle {
         }
 
         GridLayout {
-            visible: card.announced
+            visible: card.showCountdown
             Layout.fillWidth: true
             columns: card.narrow ? 1 : 2
             columnSpacing: Skin.space.md
             rowSpacing: Skin.space.xs
 
             Caption {
+                objectName: "resetCountdownLabel"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 font.pixelSize: Skin.text.caption
                 color: Skin.colors.soft
                 wrapMode: Text.Wrap
-                text: card.announced
-                    ? card.labels.resetDeadline.replace("{time}", card.stamp(card.report.deadlineAt)) : ""
+                text: {
+                    if (!card.showCountdown) {
+                        return ""
+                    }
+
+                    const label = card.report.observationOnly
+                        ? card.labels.resetObservationEnd : card.labels.resetDeadline
+
+                    return label.replace("{time}", card.stamp(card.report.deadlineAt))
+                }
             }
 
             RowLayout {
@@ -223,7 +232,7 @@ Rectangle {
                     font.pixelSize: Skin.text.label
                     font.weight: Skin.text.strong
                     color: Skin.colors.pending
-                    text: card.announced
+                    text: card.showCountdown
                         ? Format.duration(Math.ceil((card.report.deadlineAt - card.now) / 1000)) : ""
                 }
             }

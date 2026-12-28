@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// В оболочку передаём только цифры замера и подписи окон. Сведения об аккаунте,
+// В оболочку передаём значения замера и подписи окон. Сведения об аккаунте,
 // команды входа, ссылки и управление подпиской остаются на сервере.
 type Usage struct {
 	AvailableResets *int        `json:"availableResets,omitempty"`
@@ -27,6 +27,8 @@ type UsageLine struct {
 	ResetsAt  int64    `json:"resetsAt,omitempty"`
 	Amount    *float64 `json:"amount,omitempty"`
 	Currency  string   `json:"currency,omitempty"`
+	Credits   string   `json:"credits,omitempty"`
+	Depleted  bool     `json:"depleted,omitempty"`
 }
 
 type usageBar struct {
@@ -38,7 +40,10 @@ type usageBar struct {
 }
 
 type usageResource struct {
+	Key     string
 	Kind    string
+	Summary string
+	Tone    string
 	Balance struct {
 		Amount   *float64
 		Currency string
@@ -180,6 +185,16 @@ func ReadUsage(id string, data json.RawMessage) Usage {
 	}
 
 	for _, resource := range source.Resources {
+		// Tripo возвращает готовую подпись с резервом. Не разбираем текст как деньги
+		// и не передаём в окно другие ресурсы, ссылки или действия из кабинета.
+		if id == "tripo" && resource.Key == "credits" && strings.TrimSpace(resource.Summary) != "" {
+			result.Lines = append(result.Lines, UsageLine{
+				Credits:  resource.Summary,
+				Depleted: resource.Tone == "bad",
+			})
+			continue
+		}
+
 		balance := resource.Balance
 		if resource.Kind == "balance" && balance.Amount != nil && currencyCode.MatchString(balance.Currency) {
 			result.Lines = append(result.Lines, UsageLine{

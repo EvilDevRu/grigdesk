@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 )
 
 var taskPattern = regexp.MustCompile("^[0-9]{1,19}$")
@@ -87,6 +88,8 @@ type Installation struct {
 }
 
 type Provider struct {
+	QuotaAccess
+
 	InTurn struct {
 		Protocol     int
 		Text         bool
@@ -98,18 +101,43 @@ type Provider struct {
 		UntrustedText   bool
 	}
 	ID                                        string
+	Type                                      any
 	Name                                      any
 	Color                                     any
 	Version                                   string
 	Latest                                    string
 	Installation                              *Installation
 	UpdateAvailable                           bool
+	Installed                                 bool
 	Available                                 bool
 	ChatEnabled                               *bool
 	Models                                    []Model
 	Modes                                     []Mode
 	PermissionModesRequiringExplicitSelection []string
 	ChatSpeed                                 struct{ Modes []string }
+}
+
+// Специализированный исполнитель не участвует в чатах даже с сохранёнными моделями.
+// Как в shared/chat/executorTypes.ts, неизвестный тип считаем универсальным.
+func (p Provider) specialized() bool {
+	kind, _ := p.Type.(string)
+	return strings.TrimSpace(kind) == "3d"
+}
+
+// Допуск моделей и команд общий. Установленная программа без доступа
+// может показывать квоты, но не должна предлагать новый разговор.
+func (p Provider) ChatAvailable() bool {
+	return p.ID != "" && p.Available && !p.specialized() && (p.ChatEnabled == nil || *p.ChatEnabled)
+}
+
+// Повторяет isTopbarProvider из shared/chat/executorTypes.ts. Временный отказ
+// каталога не скрывает установленный CLI, а API-сервису нужен настроенный доступ.
+func (p Provider) InTopbar() bool {
+	if p.specialized() {
+		return p.ID != "" && p.Available
+	}
+
+	return p.ID != "" && (p.Available || p.Installed) && (p.ChatEnabled == nil || *p.ChatEnabled)
 }
 
 // Identity оставляет только строковую подпись и цвет значка. Необязательные
@@ -129,7 +157,7 @@ func (p Provider) Identity() (string, string) {
 func AvailableModels(providers []Provider) []Model {
 	var out []Model
 	for _, p := range providers {
-		if !p.Available || p.ID == "" || (p.ChatEnabled != nil && !*p.ChatEnabled) {
+		if !p.ChatAvailable() {
 			continue
 		}
 

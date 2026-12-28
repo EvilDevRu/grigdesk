@@ -147,6 +147,63 @@ func TestResetDeadline(t *testing.T) {
 	}
 }
 
+// Наблюдение сайта использует тот же таймер, но свою подпись и оценку.
+// Явный срок из анонса важнее, даже если пришли сразу оба поля.
+func TestResetObservation(t *testing.T) {
+	end := time.Now().Add(time.Hour).Truncate(time.Second)
+	data := `{"pluginId":"codex-reset","event":"signal","data":{
+		"providerId":"codex","deadlineAt":null,"deadlineScore":null,
+		"observation":{"endsAt":"` + end.Format(time.RFC3339) + `","score":83}
+	}}`
+	var page struct{ ResetReport *resetReport }
+	packet := resetPacket([]byte(data))
+
+	if json.Unmarshal(packet, &page) != nil || page.ResetReport == nil {
+		t.Fatal(string(packet))
+	}
+
+	row := page.ResetReport
+
+	if !row.ObservationOnly || row.DeadlineAt != end.UnixMilli() ||
+		row.DeadlineScore == nil || *row.DeadlineScore != 83 {
+		t.Fatal(string(packet))
+	}
+
+	var snapshot resetSnapshot
+
+	snapshot.Observation.EndsAt = end.Format(time.RFC3339)
+	snapshot.Observation.Score = new(101)
+
+	if row := snapshot.project(); !row.ObservationOnly || row.DeadlineScore != nil {
+		t.Fatal(row)
+	}
+
+	snapshot.Observation.Score = new(83)
+	snapshot.DeadlineAt = end.Add(time.Minute).Format(time.RFC3339)
+
+	if row := snapshot.project(); row.ObservationOnly || row.DeadlineAt != end.Add(time.Minute).UnixMilli() ||
+		row.DeadlineScore != nil {
+		t.Fatal(row)
+	}
+
+	snapshot.DeadlineAt = ""
+	snapshot.Stale = true
+
+	if row := snapshot.project(); row.ObservationOnly || row.DeadlineAt != 0 || row.DeadlineScore != nil {
+		t.Fatal(row)
+	}
+
+	snapshot.Stale = false
+
+	for _, value := range []string{"", "bad", time.Now().Add(-time.Hour).Format(time.RFC3339)} {
+		snapshot.Observation.EndsAt = value
+
+		if row := snapshot.project(); row.ObservationOnly || row.DeadlineAt != 0 || row.DeadlineScore != nil {
+			t.Fatal(row)
+		}
+	}
+}
+
 // Источник задаёт только HTTPS-корень с совпадающим именем.
 // Ошибку адреса изолируем от корректной статистики.
 func TestResetSource(t *testing.T) {
