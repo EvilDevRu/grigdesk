@@ -7157,10 +7157,12 @@ private slots:
         overview->setProperty("contentY", 0);
         QTRY_VERIFY(item("board-timer")->isEnabled());
         click("board-timer");
-        QTRY_COMPARE(item("board-timer")->property("text").toString(), "Запустить");
+        QTRY_COMPARE(item("board-timer")->property("text").toString(), "Запустить таймер");
+        QTRY_COMPARE(item("board-time-label")->property("text").toString(), "Учтено");
         QTRY_VERIFY(item("board-timer")->isEnabled());
         click("board-timer");
         QTRY_COMPARE(item("board-timer")->property("text").toString(), "Пауза");
+        QTRY_COMPARE(item("board-time-label")->property("text").toString(), "Сессия");
         QTRY_VERIFY(item("board-detail-star")->isEnabled());
         click("board-detail-star");
         QTRY_VERIFY(!item("board-detail-star")->property("marked").toBool());

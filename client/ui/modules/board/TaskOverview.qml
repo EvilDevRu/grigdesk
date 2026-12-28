@@ -122,45 +122,74 @@ Flickable {
         Rectangle {
             visible: !!info.pane.caps.timer && (!info.pane.done || !!info.item.running)
             Layout.fillWidth: true
-            implicitHeight: Skin.sizes.heading
+            implicitHeight: Math.max(Skin.sizes.heading, timerGrid.implicitHeight + 2 * Skin.space.sm)
             color: Skin.colors.base
             border.color: Skin.colors.line
             radius: Skin.radius.card
-            RowLayout {
+            GridLayout {
+                id: timerGrid
                 anchors.fill: parent
                 anchors.leftMargin: Skin.space.lg
                 anchors.rightMargin: Skin.space.sm
-                spacing: Skin.space.sm
-                Glyph {
-                    name: "clock"
-                    size: Skin.sizes.iconSmall
-                    ink: info.item.running ? Skin.colors.ok : Skin.colors.muted
-                }
-                Caption {
+                columns: clock.implicitWidth + actions.implicitWidth + columnSpacing <= width ? 2 : 1
+                columnSpacing: Skin.space.sm
+                rowSpacing: Skin.space.xs
+                RowLayout {
+                    id: clock
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: info.item.timerKnown ? Format.elapsed(info.item, info.board.now)
-                        : info.labels.boardTimerUnknown
-                    font.pixelSize: info.item.timerKnown ? Skin.text.compactTitle : Skin.text.caption
-                    font.weight: Skin.text.strong
-                    color: info.item.running ? Skin.colors.ok : Skin.colors.soft
+                    spacing: Skin.space.sm
+                    Glyph {
+                        name: "clock"
+                        size: Skin.sizes.iconSmall
+                        ink: info.item.running ? Skin.colors.ok : Skin.colors.muted
+                    }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        spacing: Skin.space.micro
+                        Caption {
+                            objectName: "board-time-label"
+                            visible: !!info.item.timerKnown
+                            text: !info.item.running ? info.labels.boardTracked
+                                : info.item.started ? info.labels.boardSession : info.labels.boardTimer
+                            color: Skin.colors.muted
+                            font.pixelSize: Skin.text.caption
+                        }
+                        Caption {
+                            objectName: "board-time-value"
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            text: info.item.timerKnown ? Format.elapsed(info.item, info.board.now)
+                                : info.labels.boardTimerUnknown
+                            font.pixelSize: info.item.timerKnown ? Skin.text.compactTitle : Skin.text.caption
+                            font.weight: Skin.text.strong
+                            color: info.item.running ? Skin.colors.ok : Skin.colors.soft
+                            wrapMode: Text.WordWrap
+                        }
+                    }
                 }
-                DeskButton {
-                    objectName: "board-timer"
+                RowLayout {
+                    id: actions
                     visible: !!info.item.timerKnown && !info.pane.readonlyMode
-                    enabled: info.pane.writable
-                    symbol: info.item.running ? "pause" : "play"
-                    text: info.item.running ? info.labels.boardPause : info.labels.boardStart
-                    onClicked: info.board.act(info.task, info.item.running ? "pause" : "start")
-                }
-                DeskButton {
-                    objectName: "board-stop"
-                    visible: !!info.item.timerKnown && !!info.item.running && !info.pane.readonlyMode
-                    enabled: info.pane.writable
-                    symbol: "stop"
-                    flatStyle: true
-                    description: info.labels.boardStop
-                    onClicked: info.board.act(info.task, "stop")
+                    Layout.alignment: Qt.AlignRight
+                    spacing: Skin.space.sm
+                    DeskButton {
+                        objectName: "board-timer"
+                        enabled: info.pane.writable
+                        symbol: info.item.running ? "pause" : "play"
+                        text: info.item.running ? info.labels.boardPause : info.labels.boardStart
+                        onClicked: info.board.act(info.task, info.item.running ? "pause" : "start")
+                    }
+                    DeskButton {
+                        objectName: "board-stop"
+                        visible: !!info.item.running
+                        enabled: info.pane.writable
+                        symbol: "stop"
+                        flatStyle: true
+                        description: info.labels.boardStop
+                        onClicked: info.board.act(info.task, "stop")
+                    }
                 }
             }
         }

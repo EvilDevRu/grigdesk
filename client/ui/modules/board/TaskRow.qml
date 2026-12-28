@@ -180,6 +180,8 @@ AbstractButton {
             anchors.rightMargin: tile.inset
             spacing: 0
             TaskLine {
+                objectName: "board-row-status"
+                lines: 2
                 Layout.preferredWidth: tile.statusWidth - Skin.space.md
                 Layout.rightMargin: Skin.space.md
                 symbol: tile.lane.symbol

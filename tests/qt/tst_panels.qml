@@ -100,6 +100,9 @@ Item {
             readonly property var labels: new Proxy({
                 clear: "x", reload: "refresh", close: "close", searchRows: "search",
                 detach: "detach", expandDock: "expand", panelBack: "back",
+                boardStart: "Запустить таймер",
+                boardTracked: "Учтено",
+                boardSession: "Сессия",
                 noRows: "empty", copy: "copy", loading: "loading", project: "project",
                 noMatch: "none", board: "board", sandboxes: "sandboxes"
             }, {get: (values, key) => values[key] || String(key)})
@@ -347,6 +350,93 @@ Item {
                 {id: "b", name: "Beta", generation: 1},
                 {id: "c", name: "Gamma", generation: 1}
             ], default: "a"})
+        }
+
+        // Статус трекера не меняется при переходе от накопленного времени
+        // к текущей сессии. Неизвестное состояние не разрешает запуск.
+        function test_taskTimer_data() {
+            return [
+                {
+                    tag: "paused",
+                    width: 1400
+                },
+                {
+                    tag: "phone",
+                    width: 320
+                },
+                {
+                    tag: "running",
+                    width: 320,
+                    running: true
+                },
+                {
+                    tag: "unknown",
+                    width: 320,
+                    unknown: true
+                }
+            ]
+        }
+
+        // Проверяем реальную раскладку карточки, включая узкий экран.
+        // Время свыше суток должно помещаться рядом с действием или над ним.
+        function test_taskTimer(data) {
+            failOnWarning(/.*/)
+            screen.width = data.width
+            navigation.section = "board"
+
+            const page = panel.board
+            const snapshot = dataFor("a", "in_progress")
+            const task = snapshot.rows[0]
+            const driver = {
+                id: "a",
+                name: "Alpha",
+                generation: 1
+            }
+
+            snapshot.capabilities.timer = true
+            task.status = data.running || data.unknown ? "В работе" : "В работе (таймер не идёт)"
+            task.elapsed = 292154
+            task.timerKnown = !data.unknown
+            task.running = !!data.running
+            task.started = data.running ? Math.floor(page.now / 1000) - 60 : 0
+            channel.received({rows: [driver]})
+            branch.received(snapshot)
+
+            if (data.width > 1000) {
+                const status = findChild(page, "board-row-status")
+
+                tryVerify(() => !!status && status.visible && !status.truncated)
+            }
+
+            page.openTask(page.view.rows[0])
+            detail.received({
+                task,
+                capabilities: snapshot.capabilities
+            })
+
+            const action = findChild(page, "board-timer")
+            const label = findChild(page, "board-time-label")
+            const value = findChild(page, "board-time-value")
+
+            tryVerify(() => value.visible && value.width > 0 && !value.truncated)
+            compare(action.visible, !data.unknown)
+            compare(findChild(page, "board-stop").visible, !!data.running)
+            compare(label.visible, !data.unknown)
+
+            if (data.unknown) {
+                compare(value.text, page.labels.boardTimerUnknown)
+
+                return
+            }
+
+            compare(label.text, data.running ? "Сессия" : "Учтено")
+            compare(action.text, data.running ? page.labels.boardPause : "Запустить таймер")
+
+            if (data.running) {
+                verify(value.text.startsWith("00:01:"))
+            } else {
+                compare(value.text, "81:09:14")
+            }
         }
 
         // У разных досок один номер. Пока меняется попытка, не сбрасываем

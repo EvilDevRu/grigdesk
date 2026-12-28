@@ -156,6 +156,10 @@ You still confirm each launch.
 In List and Kanban, a clock shows how long the task timer has been running.
 The seconds update in place. Pausing the timer hides the clock on that task.
 
+A task can stay “In progress” while its timer is stopped. In Overview, “Time logged”
+shows the time the tracker has already recorded for the task. Select **Start timer**
+to begin tracking. “Session” shows the time since the last start.
+
 The [pipeline](pipelines.md) icon shows the current stage or a status such as
 “Awaiting you” or “Stopped”. Hover over the indicator or open Overview for details.
 The tracker status still determines the Kanban column. The indicator appears only
