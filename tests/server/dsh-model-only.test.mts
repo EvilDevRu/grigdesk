@@ -618,7 +618,9 @@ test('DSH-MODEL: закрытая сборка GLM получает единст
   });
 
   const presets = overlay.find((row) => row.id === 'agent-presets');
+  const gateway = overlay.find((row) => row.id === 'typert-gateway');
 
+  assert.equal(gateway?.config.websocketHeartbeatIntervalMs, 10_000);
   assert.deepEqual(presets.config, {
     default: 'grigdesk-glm',
     includeUserRoot: false

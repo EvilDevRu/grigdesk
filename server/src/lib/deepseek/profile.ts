@@ -11,6 +11,7 @@ import {
   DEEPSEEK_BASH_COMMAND_FIELD,
   DEEPSEEK_BASH_TOOL,
   DEEPSEEK_PIN,
+  DSH_WEB_GATEWAY,
 } from './contract.ts';
 
 export interface DeepSeekLaunchFilesOptions {
@@ -311,6 +312,7 @@ export async function buildLaunchFiles(
     } },
   ] : [];
   const overlay = serializeOverlay([
+    ...(options.transport === 'web' ? [DSH_WEB_GATEWAY] : []),
     ...(options.nativeSettingsDocument
       ? [{ id: 'settings', config: { path: options.nativeSettingsDocument } }]
       : []),

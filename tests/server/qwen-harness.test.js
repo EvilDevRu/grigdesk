@@ -1211,7 +1211,9 @@ test('«Голый» листинг qwen4-max получает image в overlay 
   const rows = runtimeYaml.load(await readFile(files.overlayPath, 'utf8'));
   const plugin = rows.find((row) => Array.isArray(row.insert))
     ?.insert.find((row) => row.id === 'llm-pi-ai');
+  const gateway = rows.find((row) => row.id === 'typert-gateway');
 
+  assert.equal(gateway?.config.websocketHeartbeatIntervalMs, 10_000);
   assert.deepEqual(plugin.config.providers['grigdesk-qwen-fixture'].models[0].input,
     ['text', 'image']);
   assert.deepEqual(plugin.config.providers['grigdesk-qwen-fixture'].retryPolicy,

@@ -114,6 +114,8 @@ test('tree: поздняя страница >50, seed, duplicate suffix и до�
 
   const follow = f.streams[0];
 
+  assert.equal(follow.stream, 'subagent');
+
   follow.onItem({
     type: 'snapshot',
     header: { id: 'child' },

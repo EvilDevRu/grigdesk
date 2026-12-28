@@ -5,6 +5,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { AUTO_CONTINUE_PROMPT, continueAfterFailures } from '../../server/src/lib/chat/autoContinue.ts';
+import { streamDiagnostics } from '../../server/src/lib/chat/streamDiagnostics.ts';
 import { classifyTurnFailure } from '../../server/src/lib/chat/turnFailures.ts';
 import { spawnDeepSeekBinary } from '../../server/src/lib/deepseek/binaryProcess.ts';
 import { DeepSeekWebClient } from '../../server/src/lib/deepseek/serverClient.ts';
@@ -92,7 +93,8 @@ async function runWire(t, mode, { code = 'TRANSPORT', unknown = false, aborted =
         }));
 
         if (unknown) {
-          follow.socket.close();
+          follow.socket.ping('private-ping');
+          follow.socket.close(1001, 'private-close-reason');
 
           return;
         }
@@ -242,6 +244,14 @@ for (const mode of ['0', '75']) {
     assert.equal(wire.result.turnFailure, undefined);
     assert.equal(wire.prompts.length, 1);
 
+    const diagnostics = streamDiagnostics(wire.result);
+
+    assert.equal(diagnostics.streamFailure, 'ws_close');
+    assert.equal(diagnostics.stream, 'session');
+    assert.equal(diagnostics.wsCloseCode, 1001);
+    assert.ok(Number.isInteger(diagnostics.lastPingAgoMs) && diagnostics.lastPingAgoMs >= 0);
+    assert.doesNotMatch(JSON.stringify(diagnostics), /private|fixture/u);
+
     if (mode === '75') {
       assert.match(wire.result.cause.message, /WebSocket/u);
       assert.match(wire.result.message, /WebSocket/u);
@@ -310,37 +320,36 @@ for (const mode of ['0', '75']) {
         throw wire.result;
       },
     };
-    const { app } = await chatAppFixture(t, { executor });
+    const { app, events } = await chatAppFixture(t, { executor });
     const chatKey = `stop-${mode}`;
+    const turnId = `turn-stop-cleanup-${mode}`;
 
     await saveChat(app, chatKey);
 
     const accepted = await app.inject({
       method: 'POST',
       url: '/api/chat',
-      payload: turnBody(chatKey, `turn-stop-cleanup-${mode}`, 'Останови работу.'),
+      payload: turnBody(chatKey, turnId, 'Останови работу.'),
     });
 
     assert.equal(accepted.statusCode, 202);
 
-    const pending = await waitFor(async () => {
-      const reply = await app.inject({ method: 'GET', url: `/api/chat/pending?chatKey=${chatKey}` });
-      const items = reply.json().pending;
+    await waitFor(() => events.some((event) => event.event === 'chat-done' && event.data.turnId === turnId));
 
-      return items?.length ? items : null;
-    });
+    const { chat } = (await app.inject(`/api/chat/store/chat/${chatKey}?window=1`)).json();
+    const finals = chat.messages.filter((entry) => entry.turnId === turnId && entry.role !== 'user');
 
     assert.equal(runs, 1);
-    assert.equal(pending.length, 1);
+    assert.equal(finals.length, 1);
 
     if (mode === '75') {
-      assert.match(pending[0].reply, /cleanup/u, 'Человек должен видеть отказ остановки runtime');
-      assert.equal(pending[0].role, 'error');
+      assert.match(finals[0].text, /cleanup/u, 'Человек должен видеть отказ остановки runtime');
+      assert.equal(finals[0].role, 'error');
       assert.equal(wire.result.cause.stopped, true);
       assert.equal(wire.result.stopped, undefined);
     } else {
-      assert.equal(pending[0].stopped, true);
-      assert.match(pending[0].reply, /Ход остановлен/u);
+      assert.equal(finals[0].stopped, true);
+      assert.match(finals[0].text, /Ход остановлен/u);
     }
   });
 }

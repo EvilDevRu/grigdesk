@@ -12,6 +12,8 @@ import deepseek from '../../server/src/lib/executors/deepseek.ts';
 import { deepSeekSeedModels } from '../../server/src/lib/deepseek/catalog.ts';
 import chatModule from '../../server/src/modules/chat/index.ts';
 import { withChatImageHint } from '../../server/src/lib/chat/imageHint.ts';
+import { captureOperationalEvents } from './helpers/operational-logs.js';
+import { seedChatFile } from './helpers/chat-turns.js';
 
 const requireFromServer = createRequire(new URL('../../server/package.json', import.meta.url));
 const Fastify = requireFromServer('fastify');
@@ -32,7 +34,11 @@ async function waitFor(probe, attempts = 300) {
   throw new Error('ожидаемое состояние не наступило');
 }
 
-async function fixture(t) {
+/**
+ * Настоящий модуль чата и адаптер используют локальную имитацию DSH.
+ * Включаем диагностику только в проверке причин обрыва подписки.
+ */
+async function fixture(t, { diagnostics = false } = {}) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'grigdesk-deepseek-chat-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
   const scenarioFile = path.join(root, 'scenario.json');
@@ -64,6 +70,8 @@ async function fixture(t) {
     port: 18142,
   };
   const beforeKey = process.env.DEEPSEEK_API_KEY;
+
+  app.chatConfig = config;
   process.env.DEEPSEEK_API_KEY = 'synthetic-chat-key';
   t.after(() => {
     if (beforeKey === undefined) delete process.env.DEEPSEEK_API_KEY;
@@ -71,6 +79,7 @@ async function fixture(t) {
   });
   await app.register(chatModule, {
     config,
+    diagnosticLogging: { enabled: () => diagnostics },
     factoryState: { async readEnv() { return {}; } },
     prefs: {
       read() {
@@ -86,19 +95,18 @@ async function fixture(t) {
   });
   t.after(() => app.close());
 
-  const saved = await app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
-      id: 'deepseek-chat',
-      // Загружаем ссылку старого чата. Дальше клиент использует ответ хранилища.
-      modelRef: { provider: 'deepseek', model: '["deepseek-official","deepseek-v4-flash"]' },
-      messages: [],
-      revision: 0,
-    } },
+  // Читаем ссылку старого чата через действующий API истории.
+  // Прямая запись фикстуры оставляет серверу нормализацию прежнего id модели.
+  await seedChatFile(app, {
+    id: 'deepseek-chat',
+    modelRef: { provider: 'deepseek', model: '["deepseek-official","deepseek-v4-flash"]' },
+    messages: [],
   });
+
+  const saved = await app.inject({ url: '/api/chat/store/chat/deepseek-chat' });
+
   assert.equal(saved.statusCode, 200);
-  assert.deepEqual(saved.json().modelRef, { provider: 'deepseek', model: MODEL });
+  assert.deepEqual(saved.json().chat.modelRef, { provider: 'deepseek', model: MODEL });
   await fs.writeFile(scenarioFile, JSON.stringify({ updates: [] }));
   return {
     app,
@@ -120,7 +128,7 @@ async function entries(file) {
   }
 }
 
-function turn(app, message = 'synthetic prompt') {
+function turn(app, message = 'synthetic prompt', turnId) {
   return app.inject({
     method: 'POST',
     url: '/api/chat',
@@ -131,6 +139,7 @@ function turn(app, message = 'synthetic prompt') {
       effort: 'high',
       mode: 'default',
       message,
+      turnId,
     },
   });
 }
@@ -219,6 +228,29 @@ test('полный fake-чат: permission → binding → resume, шаги ви
     await fs.readdir(path.join(f.root, 'deepseek-runtime', 'chats', chatDirs[0], 'turns')),
     [],
   );
+});
+
+test('DeepSeek: обрыв локального потока после prompt фиксируется один раз без повтора', async (t) => {
+  const f = await fixture(t, { diagnostics: true });
+  const logged = captureOperationalEvents(t, 'chat.turn.failure');
+  const turnId = 'turn-deepseek-socket-1';
+
+  await f.scenario({ closeAfterPrompt: true });
+
+  const response = await turn(f.app, 'synthetic', turnId);
+
+  assert.equal(response.statusCode, 202, response.body);
+  await waitFor(() => f.events.some((event) => event.event === 'chat-done' && event.data.turnId === turnId));
+
+  const duplicate = await turn(f.app, 'synthetic', turnId);
+  const prompts = (await entries(f.logFile)).filter((entry) => entry.message?.method === 'session/prompt');
+
+  assert.equal(duplicate.json().duplicate, true);
+  assert.equal(prompts.length, 1);
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].stream, 'session');
+  assert.equal(logged[0].streamFailure, 'ws_close');
+  assert.equal(logged[0].wsCloseCode, 1005);
 });
 
 test('обрыв хода harness-ом доходит до окна как прерывание с кнопкой продолжения', async (t) => {
@@ -324,28 +356,23 @@ test('досье прерванного хода доезжает до DeepSeek,
   });
   // Остановленный ход уже в истории, а binding пуст (empty-run инвалидация/новый чат):
   // resume невозможен, и запасной памятью остаётся только досье.
-  const saved = await f.app.inject({
-    method: 'PUT',
-    url: '/api/chat/store/chat',
-    payload: { chat: {
-      id: 'deepseek-chat',
-      modelRef: { provider: 'deepseek', model: MODEL },
-      createdAt: Date.UTC(2026, 8, 1),
-      updatedAt: Date.now(),
-      revision: 1,
-      messages: [
-        { role: 'user', text: 'сделай' },
-        {
-          role: 'assistant', text: '⏹ Ход остановлен.', stopped: true,
-          steps: [
-            { k: 'tool', name: 'Edit', title: 'chat.js' },
-            { k: 'res', ok: false, text: '1 failing test' },
-          ],
-        },
-      ],
-    } },
+  await seedChatFile(f.app, {
+    id: 'deepseek-chat',
+    modelRef: { provider: 'deepseek', model: MODEL },
+    updatedAt: Date.now(),
+    messages: [
+      { role: 'user', text: 'сделай' },
+      {
+        role: 'assistant',
+        text: '⏹ Ход остановлен.',
+        stopped: true,
+        steps: [
+          { k: 'tool', name: 'Edit', title: 'chat.js' },
+          { k: 'res', ok: false, text: '1 failing test' },
+        ],
+      },
+    ],
   });
-  assert.equal(saved.statusCode, 200, saved.body);
 
   const response = await turn(f.app, 'продолжай');
   assert.equal(response.statusCode, 200, response.body);

@@ -104,6 +104,22 @@ function assistantMessages(payload) {
   return payload.messages.filter((message) => message.role === 'assistant');
 }
 
+test('GLM сохраняет ход при паузе клиента дольше трёх штатных интервалов Ping', async (t) => {
+  const f = await fixture(t, {
+    respond: () => {
+      // Останавливаем только цикл событий тестового клиента, пока отдельный процесс
+      // Harness ждёт ответ модели. При интервале 2 с успевают пройти три такта.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 6_500);
+
+      return glmTextReply('done');
+    },
+  });
+  const result = await f.run({ permissionMode: 'auto' });
+
+  assert.equal(result.reply, 'done');
+  assert.equal(f.mock.requests.length, 1);
+});
+
 test('GLM показывает пользовательский /diff-review и передаёт модели инструкции навыка', async (t) => {
   const f = await fixture(t, { respond: () => glmTextReply('done') });
   const skill = path.join(f.home, '.agents', 'skills', 'diff-review');

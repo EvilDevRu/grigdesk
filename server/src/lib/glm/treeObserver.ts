@@ -126,6 +126,7 @@ export function createGlmTreeObserver(options: NativeGateIdentity & {
       const stream = (options.openStream ?? openDeepSeekStream)({
         client: options.client,
         endpoint: 'session/follow',
+        stream: 'subagent',
         args: { request: { address: state.address, assistantStream: true } },
         onItem: (item) => enqueue(state, item),
         onClose: (error) => {

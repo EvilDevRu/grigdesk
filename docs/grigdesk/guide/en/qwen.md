@@ -70,6 +70,10 @@ If the console rejects your token, reconnect in **Access**. Select ↻ to refres
 
 ## Chat behavior
 
+GrigDesk keeps the Harness connection open through brief server pauses. If updates
+stop for a few seconds, wait for the reply. If the turn ends unexpectedly, check
+which actions completed before you continue.
+
 Harness retries temporary service failures, and the chat shows a pause and
 automatically resumes the turn in the same session when needed. If retries run out
 and the session is still available, the error card offers **Continue turn**.

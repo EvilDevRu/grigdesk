@@ -97,6 +97,8 @@ import {
 } from '../../lib/chat/autoContinue.ts';
 import type { AutoContinueResult, ContinueSummary } from '../../lib/chat/autoContinue.ts';
 import { AUTO_CONTINUE_DELAYS_MS, classifyTurnFailure } from '../../lib/chat/turnFailures.ts';
+import { streamDiagnostics } from '../../lib/chat/streamDiagnostics.ts';
+import type { StreamDiagnostics } from '../../lib/chat/streamDiagnostics.ts';
 import { writeOperationalEvent } from '../../lib/operationalLog.ts';
 import type { DiagnosticLoggingPolicy } from '../../lib/diagnosticLogging.ts';
 import type { ContinuableKind } from '../../lib/chat/turnFailures.ts';
@@ -558,18 +560,20 @@ function safeTurnFailureCode(value: unknown): string {
  * для сопоставления с chat.turn.end. Текст ошибки и данные разговора сюда не попадают.
  */
 function logTurnFailure({
-  provider, model, code, startedAt,
+  provider, model, code, startedAt, stream,
 }: {
   provider: string;
   model: string;
   code: string;
   startedAt: number;
+  stream?: StreamDiagnostics;
 }): void {
   writeOperationalEvent('chat.turn.failure', 40, {
     provider,
     model,
     code,
     startedAt,
+    ...stream,
   });
 }
 
@@ -4581,6 +4585,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
     let failureKind: string | undefined;
     // Исходный код последнего сбоя: адаптер объявляет его в turnFailure или в ошибке хода.
     let failureCode = 'unknown';
+    let failedStream: StreamDiagnostics | undefined;
 
     channel.runId = runId;
 
@@ -5424,6 +5429,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
       failureCode = outcome === 'failed'
         ? safeTurnFailureCode(turnFailure?.code ?? err?.code)
         : 'unknown';
+      failedStream = streamDiagnostics(err);
 
       if (scheduledOwner && !scheduleDispatchAttempted) {
         return channel.settled();
@@ -5601,6 +5607,7 @@ async function chatModule(instance: FastifyInstance, opts: ChatModuleOptions) {
           model,
           code: failureCode,
           startedAt: runRec.startedAt,
+          stream: failedStream,
         });
       }
 

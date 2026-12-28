@@ -9,6 +9,7 @@ import { createScopedWorkspaceTools } from './scopedWorkspace.ts';
 import { createWorkIpc } from './workIpc.ts';
 import type { WorkToolsPort } from './workIpc.ts';
 import { waitForDshOperation } from '../deepseek/abortableOperation.ts';
+import { DSH_WEB_GATEWAY } from '../deepseek/contract.ts';
 import { runDeepSeekServerTurn } from '../deepseek/serverTurn.ts';
 import type { DeepSeekServerTurnOptions, DeepSeekTurnVariant } from '../deepseek/serverTurn.ts';
 import type { DeepSeekPromptImage } from '../deepseek/serverClient.ts';
@@ -303,6 +304,7 @@ async function runIsolatedDsh(
         JSON.stringify(modelOnly ? [personaRow] : []) + '\n', { mode: 0o600 }),
       fs.writeFile(guardPath, modelOnly ? MODEL_ONLY_GUARD : GUARD_SOURCE, { mode: 0o600 }),
       fs.writeFile(overlayPath, JSON.stringify([
+        DSH_WEB_GATEWAY,
         { id: 'agent-presets', config: closedGlmPreset ? {
           default: 'grigdesk-glm',
           includeUserRoot: false,

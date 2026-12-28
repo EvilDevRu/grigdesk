@@ -89,6 +89,10 @@ test('overlay выключает llm-deepseek и session-title-llm и назна
     const byId = new Map(rows.filter((row) => row.id).map((row) => [row.id, row]));
     const modelRow = transport === 'web' ? 'agent-default-model' : 'acp';
 
+    assert.deepEqual(rows.filter((row) => row.id === 'typert-gateway'), transport === 'web' ? [{
+      id: 'typert-gateway',
+      config: { websocketHeartbeatIntervalMs: 10_000 },
+    }] : []);
     assert.equal(byId.get('llm-deepseek')?.disabled, true);
     assert.equal(byId.get('session-title-llm')?.disabled, true);
     assert.deepEqual(byId.get(modelRow)?.config, { provider: 'zai', model: 'glm-5.3' });
@@ -282,7 +286,7 @@ test(PROJECT_MCP_TEST, async (t) => {
   assert.ok(warnings.every((warning) => /не подключён к GLM/u.test(warning)));
 });
 
-test('buildLaunchFiles DeepSeek после параметризации даёт прежний overlay байт в байт', async (t) => {
+test('buildLaunchFiles DeepSeek сохраняет точные overlay и hooks для web и ACP', async (t) => {
   const golden = JSON.parse(await fs.readFile(GOLDEN, 'utf8'));
 
   for (const [name, options] of Object.entries({

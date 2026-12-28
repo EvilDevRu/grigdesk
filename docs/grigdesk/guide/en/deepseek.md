@@ -18,7 +18,10 @@ Qwen uses the same Harness.
    and public-page reading need no separate permission in any of its three modes.
 4. Check DeepSeek balance, plan information and forecast in its popover.
    Follow the provider link for current terms.
-5. After interruption, review completed work and use the offered continuation in the same session.
+5. If updates pause for a few seconds, wait for the result. GrigDesk keeps the Harness
+   connection open through brief server pauses. You do not need to resend the task.
+   If GLM reports a lost connection after sending, check the last actions and file changes.
+   The operation may have completed. Resume in the same chat at the first unfinished step.
 
 ## Result
 

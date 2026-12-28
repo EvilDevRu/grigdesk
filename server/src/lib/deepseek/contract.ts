@@ -4,6 +4,14 @@ export const DEEPSEEK_PIN = Object.freeze({
 });
 
 export const DEEPSEEK_DIALECT = 'deepseek-harness-jsonl-v1';
+
+// После двух пропущенных Pong Harness закрывает локальный WebSocket. Штатные 2 с
+// приводили к обрыву при паузе сервера в 6 с, даже когда модель продолжала отвечать.
+export const DSH_WEB_GATEWAY = Object.freeze({
+  id: 'typert-gateway',
+  config: Object.freeze({ websocketHeartbeatIntervalMs: 10_000 }),
+});
+
 export const DEEPSEEK_FLASH = '["deepseek-official","deepseek-flash"]';
 export const DEEPSEEK_FLASH_ALIASES = Object.freeze([
   '["deepseek-official","deepseek-v4-flash"]',

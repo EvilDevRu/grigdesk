@@ -267,6 +267,7 @@
 - [Этап GLM: каталог выбранного Harness, native gate и решения человека](glm-factory-stage.md)
 - [Представление этапа GLM: модель, инструменты и причина отказа](../pipeline/glm-runner-display.md)
 - [Замена DeepSeek сохраняет heartbeat живого WebSocket](deepseek-publication-event-loop.md)
+- [Паузы сервера и локальные WebSocket DeepSeek, GLM и Qwen](dsh-websocket-heartbeat.md)
 - [Приватный settings-мост DeepSeek: web, ACP и изоляция профиля alpha.2](deepseek-private-settings-bridge.md)
 - [Собранный DeepSeek: чат, поток, настройки и файловые границы](deepseek-compiled-chat-parity.md)
 - [Смена upstream Harness и прежний серверный маршрут возврата выпуска](deepseek-upstream-update-rollback.md)

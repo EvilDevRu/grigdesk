@@ -18,6 +18,7 @@ export function writeDeepSeekMessagesReply(response, model, { deltas, finishReas
 
   let index = -1;
   let open;
+  let toolIndex;
 
   /**
    * Дельты текста и reasoning продолжают открытый блок.
@@ -49,11 +50,17 @@ export function writeDeepSeekMessagesReply(response, model, { deltas, finishReas
     }
 
     for (const call of delta.tool_calls ?? []) {
-      start('tool_use', {
-        id: call.id,
-        name: call.function.name,
-        input: {},
-      });
+      // Аргументы одного вызова могут быть разбиты на несколько дельт.
+      // У продолжения есть индекс, а имя и id приходят только с началом блока.
+      if (open !== 'tool_use' || call.id !== undefined || call.index !== toolIndex) {
+        start('tool_use', {
+          id: call.id,
+          name: call.function.name,
+          input: {},
+        });
+        toolIndex = call.index;
+      }
+
       send('content_block_delta', {
         index, delta: { type: 'input_json_delta', partial_json: call.function.arguments },
       });

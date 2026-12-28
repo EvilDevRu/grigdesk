@@ -10,6 +10,7 @@ import providersModule from '../../server/src/modules/providers/index.ts';
 import authPlugin, { SESSION_COOKIE } from '../../server/src/plugins/auth.ts';
 import { PrefsStore } from '../../server/src/lib/prefsStore.ts';
 import { seedChatFile } from './helpers/chat-turns.js';
+import { captureOperationalEvents } from './helpers/operational-logs.js';
 import { createGlmFakeRuntime } from '../helpers/glmFakeRuntime.mts';
 
 const requireServer = createRequire(new URL('../../server/package.json', import.meta.url));
@@ -22,7 +23,7 @@ const TEXT = { updates: [{ sessionUpdate: 'agent_message_chunk', content: { text
  * Временный Fastify с общим auth guard, карточками исполнителей и модулем чата.
  * GLM — DI-адаптер на фейковом DSH web; каждый запуск хода виден тесту.
  */
-async function fixture(t, scenario = TEXT, { isolatedWorkdir = false } = {}) {
+async function fixture(t, scenario = TEXT, { isolatedWorkdir = false, diagnostics = false } = {}) {
   const runtime = await createGlmFakeRuntime(t, scenario);
   const app = Fastify({ logger: false });
   const events = [];
@@ -62,6 +63,7 @@ async function fixture(t, scenario = TEXT, { isolatedWorkdir = false } = {}) {
   });
   await app.register(chatModule, {
     config,
+    diagnosticLogging: { enabled: () => diagnostics },
     factoryState: { readEnv: async () => ({}) },
     prefs: { read: () => ({ providerSettings: {} }) },
     claudeAuth: null,
@@ -233,7 +235,8 @@ test('glm_ambiguous_outcome и полученные steps видны после 
       title: 'read',
       rawInput: { file_path: 'a' },
     }],
-  });
+  }, { diagnostics: true });
+  const logged = captureOperationalEvents(t, 'chat.turn.failure');
   const { accepted, records } = await deliver(f, 'turn-glm-0002');
   const repeated = await f.chat({ turnId: 'turn-glm-0002' });
   const steps = records[0]?.steps ?? [];
@@ -245,6 +248,14 @@ test('glm_ambiguous_outcome и полученные steps видны после 
   assert.ok(steps.some((step) => step.k === 'tool' && step.id === 'call-1'), JSON.stringify(records[0]));
   assert.equal(repeated.json().duplicate, true);
   assert.equal(await f.prompts(), 1);
+  assert.equal(logged.length, 1);
+  assert.equal(logged[0].code, 'glm_ambiguous_outcome');
+  assert.equal(logged[0].stream, 'session');
+  assert.equal(logged[0].streamFailure, 'ws_close');
+  assert.equal(logged[0].wsCloseCode, 1005);
+  assert.equal(logged[0].lastPingAgoMs, undefined);
+  assert.equal(logged[0].maxPingGapMs, undefined);
+  assert.doesNotMatch(JSON.stringify(logged), /glm-chat|call-1|turn-glm|synthetic/u);
 });
 
 test('режим по умолчанию после allowedMode; внешний путь и MCP в auto — человеку', async (t) => {
