@@ -16,6 +16,7 @@ type pipelineTask struct {
 	Task        any
 	Title       string
 	Profile     string
+	Attempt     string
 	DaemonAlive bool
 	ReadOnly    bool
 	ManualStop  string
@@ -30,10 +31,11 @@ type pipelineTask struct {
 
 type state struct {
 	Stand
-	Title  string `json:"title"`
-	Status string `json:"status"`
-	Gate   string `json:"gate,omitempty"`
-	Detail string `json:"detail,omitempty"`
+	Attempt string `json:"attempt,omitempty"`
+	Title   string `json:"title"`
+	Status  string `json:"status"`
+	Gate    string `json:"gate,omitempty"`
+	Detail  string `json:"detail,omitempty"`
 }
 
 // Go не сохраняет порядок ключей в map. Для двух одновременно ожидающих ворот
@@ -95,8 +97,9 @@ func (t pipelineTask) describe(ctx context.Context, port int, id string, window 
 			Task:    id,
 			Profile: t.Profile,
 		},
-		Title:  t.Title,
-		Status: "unknown",
+		Title:   t.Title,
+		Attempt: t.Attempt,
+		Status:  "unknown",
 	}
 	switch {
 	case t.ReadOnly:
@@ -136,16 +139,17 @@ func tasks(ctx context.Context, port int, selected []Stand) Reply {
 	}
 	if port == 0 {
 		rows := []state{}
-		for _, t := range catalog.Sample().Tasks {
+		for i, t := range catalog.Sample().Tasks {
 			if profile, exists := wanted[t.ID]; exists && (profile == "" || profile == t.Profile) {
 				rows = append(rows, state{
 					Stand: Stand{
 						Task:    t.ID,
 						Profile: t.Profile,
 					},
-					Title:  t.Title,
-					Status: "waiting",
-					Gate:   "gate_accept",
+					Title:   t.Title,
+					Attempt: catalog.SampleAttempt(i),
+					Status:  "waiting",
+					Gate:    "gate_accept",
 				})
 			}
 		}

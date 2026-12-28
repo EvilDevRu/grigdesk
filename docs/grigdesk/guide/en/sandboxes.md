@@ -43,11 +43,15 @@ Demo mode, including Android, changes only the sample data in app memory.
    To grant access to this folder, open the same project in [Projects](projects.md).
    Select Working copies → Add, paste the path and check it. Add the folder, select Save
    and try opening it from the sandbox again. The folder stays registered in the project.
-   For a pipeline environment, Open task opens the task card in the web app.
 5. Select a profile action, enter its parameters and review the confirmation.
    Expand Job log to see the output. If the sandbox never appeared or has been removed,
    open Recent jobs below the list. In a short window, use the history icon to the right
    of the search field. Use the arrow in its place to return to the list of sandboxes.
+
+For a pipeline environment, select Go to pipeline next to its status. This opens the attempt
+or a list filtered by task number. Select Remove sandbox at the top of the [run card](pipelines.md).
+For a shared environment, only Close pipeline is available. The arrow icon next to
+Go to pipeline opens the web card on the local machine.
 
 For a manual environment, expand Remove sandbox. Select Keep changes or Discard changes,
 then verify the number and profile before confirming. Forced removal can permanently delete

@@ -5,6 +5,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sync"
 	"time"
@@ -57,6 +58,12 @@ func Sample() Catalog {
 	}
 
 	return c
+}
+
+// SampleAttempt даёт очереди и карточке стенда один адрес примера.
+// Нумерация следует исходному каталогу до фильтрации и сортировки.
+func SampleAttempt(index int) string {
+	return fmt.Sprintf("a_%032d", index+1)
 }
 
 type Project struct {

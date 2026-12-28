@@ -13,6 +13,7 @@ QtObject {
     property bool recent: memory.recent ?? true
     property string choice: memory.choice || ""
     property bool opened: memory.opened || false
+    property bool fromStand: !!memory.fromStand
 
     readonly property var groups: ["waiting", "stopped", "running", "finished"]
     readonly property var projects: choices()
@@ -20,7 +21,7 @@ QtObject {
     readonly property var visible: group === "all"
         ? groups.reduce((items, name) => items.concat(buckets[name]), []) : buckets[group]
     readonly property var preferred: visible.find(item => key(item) === choice) || null
-    readonly property var selected: preferred || visible[0] || null
+    readonly property var selected: preferred || (fromStand ? null : visible[0] || null)
     readonly property bool filtered: group !== "all" || !!search || !!project
 
     function key(row) {
@@ -73,15 +74,21 @@ QtObject {
         return result
     }
 
-    // Если открытая попытка больше не входит в выборку, возвращаем
-    // телефон к очереди. Новая попытка того же номера требует нового выбора.
+    // При входе из стенда разрешаем обычный выбор только после совпадения
+    // попытки. На телефоне при исчезновении выбранной строки открываем очередь.
     function reconcile(split) {
+        if (preferred) {
+            fromStand = false
+        }
         if (opened && !preferred && !split) {
             opened = false
         }
     }
 
+    // Явный сброс позволяет выбрать любую задачу, даже когда
+    // попытки из карточки стенда уже нет в очереди.
     function reset() {
+        fromStand = false
         project = ""
         group = "all"
         search = ""
@@ -95,6 +102,7 @@ QtObject {
             project,
             group,
             recent,
+            fromStand,
             choice: key(selected),
             opened
         })

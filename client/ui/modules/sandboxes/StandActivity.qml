@@ -77,14 +77,30 @@ Rectangle {
                 }
             }
         }
-        DeskButton {
-            objectName: "sandbox-task"
+        RowLayout {
             Layout.alignment: Qt.AlignRight
-            visible: box.row.pipeline && box.pane.desk.localMode && !box.row.ambiguous
-            text: box.labels.sandboxOpenTask
-            symbol: "task"
-            onClicked: box.pane.openLink("http://127.0.0.1:" + box.pane.desk.port
-                + "/#/sandboxes?openTask=" + box.row.task)
+            visible: box.row.pipeline && !box.row.ambiguous
+            spacing: Skin.space.sm
+            DeskButton {
+                objectName: "sandbox-pipeline"
+                text: box.labels.sandboxOpenPipeline
+                symbol: "pipeline"
+                onClicked: box.pane.desk.routes.navigate("pipeline", {
+                    id: box.row.task,
+                    fromStand: true,
+                    profile: box.row.state?.profile || box.row.profile,
+                    attempt: box.row.state?.attempt || ""
+                })
+            }
+            DeskButton {
+                objectName: "sandbox-task"
+                visible: box.pane.desk.localMode
+                description: box.labels.sandboxOpenTask
+                symbol: "detach"
+                flatStyle: true
+                onClicked: box.pane.openLink("http://127.0.0.1:" + box.pane.desk.port
+                    + "/#/sandboxes?openTask=" + box.row.task)
+            }
         }
     }
 }

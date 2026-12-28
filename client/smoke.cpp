@@ -3415,6 +3415,12 @@ private slots:
         QTRY_VERIFY(item("sandbox-editor-1") && item("sandbox-editor-1")->isVisible());
         QVERIFY(!item("sandbox-removal")->isVisible());
         snapshot("sandbox-desktop");
+        click("sandbox-pipeline");
+        QTRY_VERIFY(item("pipeline-action-down") && item("pipeline-action-down")->isEnabled());
+        QTRY_COMPARE(item("pipeline-title")->property("text").toString(), "Мобильная версия");
+        click("rail-sandboxes");
+        QTRY_VERIFY(item("sandbox-log-output") && item("sandbox-log-output")->property("text")
+            .toString().contains("#12"));
 
         click("sandbox-copy-site");
         QCOMPARE(QGuiApplication::clipboard()->text(), "http://127.0.0.1:4303");

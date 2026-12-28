@@ -366,6 +366,21 @@ Item {
             compare(questions.combine(""), "")
         }
 
+        // Запись стенда может устареть за время перехода. Даже на большом
+        // экране не подставляем первый попавшийся прогон вместо запрошенного.
+        function test_standLink() {
+            const row = view.selected
+
+            view.fromStand = true
+            view.choice = view.key(Object.assign({}, row, {attempt: "missing"}))
+            view.reconcile(true)
+            compare(view.selected, null)
+            view.choice = view.key(row)
+            view.reconcile(true)
+            compare(view.selected.id, row.id)
+            verify(!view.fromStand)
+        }
+
         // Замена попытки сохраняет номер, но сбрасывает открытие
         // карточки. Возврат прежней строки не открывает её автоматически.
         function test_attemptDisappeared() {

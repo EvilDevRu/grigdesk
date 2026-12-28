@@ -147,7 +147,8 @@ func TestPipeline(t *testing.T) {
 		switch path {
 		case "/api/tasks?sources=1":
 			io.WriteString(w, `{"silenceWindow":60,"tasks":[
-				{"task":9223372036854775808,"profile":"a","daemonAlive":true},
+				{"task":9223372036854775808,"profile":"a","daemonAlive":true,
+				"attempt":"a_11111111111111111111111111111111"},
 				{"task":2,"profile":"other"},{"task":3,"readOnly":true},
 				{"task":4,"stall":{"title":"Error"}},
 				{"task":5,"daemonAlive":true,"silence":{"sec":61}},
@@ -176,7 +177,8 @@ func TestPipeline(t *testing.T) {
 	page := Handle(t.Context(), port, q)
 	elapsed := time.Since(start)
 	rows, ok := page.Rows.([]state)
-	if !ok || len(rows) != 8 || rows[0].Gate != "gate_accept" || rows[0].Detail != "Accept" {
+	if !ok || len(rows) != 8 || rows[0].Gate != "gate_accept" || rows[0].Detail != "Accept" ||
+		rows[0].Attempt != "a_11111111111111111111111111111111" {
 		t.Fatal(page)
 	}
 

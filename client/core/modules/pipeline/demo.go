@@ -3,7 +3,6 @@ package pipeline
 import (
 	_ "embed"
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strconv"
 	"sync"
@@ -63,7 +62,7 @@ func StartSample(task catalog.Task, source string, nodes []Node, edges []Edge) s
 		Source:   source,
 		Nodes:    nodes,
 		Edges:    edges,
-		Attempt:  fmt.Sprintf("a_%032d", len(demo())+len(launched)+1),
+		Attempt:  catalog.SampleAttempt(len(demo()) + len(launched)),
 		State:    "running",
 		Revision: 1,
 		At:       time.Now(),
@@ -87,7 +86,7 @@ func examplesAtStart() []*practice {
 	for _, task := range catalog.Sample().Tasks {
 		job := &practice{
 			Task:     task,
-			Attempt:  fmt.Sprintf("a_%032d", len(jobs)+1),
+			Attempt:  catalog.SampleAttempt(len(jobs)),
 			State:    "running",
 			Revision: 1,
 		}

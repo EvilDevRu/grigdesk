@@ -333,7 +333,8 @@ ApplicationWindow {
                 sectionHost.memories.set(section, Object.assign({}, state, {
                     project: target.profile,
                     choice: target.attempt ? JSON.stringify([target.id, target.profile, target.attempt]) : "",
-                    search: target.attempt ? "" : target.id,
+                    search: target.fromStand ? "#" + target.id : target.attempt ? "" : target.id,
+                    fromStand: !!target.fromStand,
                     group: "all",
                     offset: 0,
                     opened: !!target.attempt

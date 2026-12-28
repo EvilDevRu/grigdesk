@@ -79,8 +79,11 @@ Rectangle {
         }
     }
 
+    // Явный выбор снимает ограничение перехода из песочницы.
+    // Карточку привязываем к полному ключу новой попытки.
     function select(row) {
         view.choice = view.key(row)
+        view.fromStand = false
         view.opened = true
         sync()
     }
