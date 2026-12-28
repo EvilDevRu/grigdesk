@@ -363,6 +363,29 @@ Item {
             compare(diagram.drawing.links.length, 0)
         }
 
+        // У последней дуги подпись центрируется на линии. Вся её нижняя
+        // половина должна войти в схему даже при плотном размещении рядов.
+        function test_returnBelowRoute() {
+            diagram.compact = false
+            diagram.expanded = true
+            diagram.tight = true
+            diagram.stages = [[0, 0], [1, 0], [1, 1], [0, 1]].map((point, id) => ({
+                point,
+                id
+            }))
+            diagram.edges = [{
+                from: 3,
+                to: 2,
+                back: true,
+                layout: "arc_down"
+            }]
+
+            const map = diagram.drawing
+
+            verify(map.height >= map.links[0].track + diagram.pitch / 2)
+            diagram.tight = false
+        }
+
         // Чтение принадлежит разделу, а команда — всему окну.
         // Возвращение ответа не перезапускает закрытую подписку.
         function test_leaveDuringWrite() {

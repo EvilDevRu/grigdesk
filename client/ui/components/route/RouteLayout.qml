@@ -87,7 +87,8 @@ QtObject {
                 rows.push(height + Skin.sizes.pipelineNode + (tight ? Skin.space.xl : Skin.space.gutter))
                 height += tight ? Skin.sizes.pipelineFold : Skin.sizes.pipelineStrip
             } else if (bands[i].length) {
-                height += Skin.space.section
+                const bottom = tracks[i] + extra + pitch / 2 + Skin.space.md
+                height = Math.max(height + Skin.space.section, bottom)
             }
         }
 
