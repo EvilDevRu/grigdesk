@@ -25,7 +25,11 @@ Open **Inbox** to review requests from Telegram and GitHub Issues.
 Use **Telegram** to configure the bot, manage rules or read a specific chat or topic.
 Demo mode is read-only.
 
-1. Under **To review**, search by request title, source, channel or project.
+1. Under **To review**, open **All chats** below the search field. Choose a Telegram
+   chat or topic, or select **GitHub**. The list includes sources from loaded requests
+   on both tabs. Chats and topics with the same name share one entry.
+   Search by request title, source, channel or project within that group. The selection
+   carries over to **History**. Choose **All chats** to clear the filter.
    Tab counts include all loaded requests before filtering. A warning appears if only
    part of the queue is available.
 2. Open a request. In a wide window the conversation appears on the right. In a narrow

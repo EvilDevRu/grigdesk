@@ -16,7 +16,10 @@ QtObject {
     readonly property var queue: rows.filter(row => row.remaining > 0)
     readonly property var past: rows.filter(row => row.remaining === 0)
     readonly property string query: search.trim().toLowerCase()
-    readonly property var matches: (history ? past : queue).filter(row => matchesSearch(row))
+    readonly property var chatOptions: collectChats()
+    readonly property bool filtered: !!query || !!chatFilter
+    readonly property var matches: (history ? past : queue).filter(row =>
+        (!chatFilter || chatKey(row) === chatFilter) && matchesSearch(row))
     readonly property var pending: (card?.messages || []).filter(m => !m.decision).map(m => m.messageRef)
     readonly property bool locked: !card || readOnly || !writer.available || writer.running
         || failure === "inboxUncertain" || failure === "inboxChanged"
@@ -28,6 +31,7 @@ QtObject {
     property bool mounted: false
     property bool history: false
     property string search: ""
+    property string chatFilter: ""
     property var feed: []
     property var target: null
     property var pinned: null
@@ -58,6 +62,34 @@ QtObject {
     function matchesSearch(row) {
         return !query || [row.title, row.source, row.label, row.project, projectTitle(row.project)]
             .join(" ").toLowerCase().includes(query)
+    }
+
+    function chatKey(row) {
+        return row.channel === "telegram" ? "telegram:" + row.source : row.channel
+    }
+
+    // Обе вкладки дают общий набор чатов и тем. В публичной строке есть только
+    // подпись источника. У GitHub это отдельный issue, поэтому группируем весь канал.
+    function collectChats() {
+        const keys = new Set(rows.map(row => chatKey(row)))
+
+        if (chatFilter) {
+            keys.add(chatFilter)
+        }
+
+        const options = Array.from(keys, id => ({
+            id,
+            label: id.startsWith("telegram:") ? id.slice("telegram:".length) || labels.telegram
+                : id === "github" ? labels.github : id
+        }))
+
+        options.sort((a, b) => a.label.localeCompare(b.label))
+        options.unshift({
+            id: "",
+            label: labels.all
+        })
+
+        return options
     }
 
     // Запрос Telegram ограничен чатом и темой. Он может вернуть обращение,
@@ -111,7 +143,7 @@ QtObject {
             module: "inbox",
             kind: "list",
             ref: source ? "" : target?.ref || "",
-            preview: !single && !target && !query,
+            preview: !single && !target && !filtered,
             history
         })
     }
@@ -178,14 +210,33 @@ QtObject {
         reload()
     }
 
-    // Для широкого окна сразу открываем первую подходящую строку.
-    // На телефоне вкладка остаётся списком до нажатия человеком.
     function tab(value) {
-        if (history === value) {
+        if (history !== value) {
+            history = value
+            selectFirst()
+        }
+    }
+
+    // Если открытая карточка осталась в выборке, сохраняем отмеченные
+    // сообщения и пояснение. Иначе убираем её вместе с прежними действиями.
+    function filterChat(value) {
+        if (chatFilter === value) {
             return
         }
+
+        chatFilter = value
+
+        if (target && matches.some(row => row.ref === target.ref)) {
+            locate(target.ref)
+        } else {
+            selectFirst()
+        }
+    }
+
+    // Для широкого окна сразу открываем первую подходящую строку.
+    // На телефоне вкладка остаётся списком до нажатия человеком.
+    function selectFirst() {
         clearCard()
-        history = value
         if (!single && matches.length) {
             open(matches[0])
         } else if (loading) {
@@ -279,6 +330,7 @@ QtObject {
         memory.target = null
         history = !direct && !!memory.history
         search = direct ? "" : memory.search || ""
+        chatFilter = direct ? "" : memory.chatFilter || ""
         target = direct || memory.selected || null
         mounted = true
         // Loader назначает ширину после создания страницы. Первое чтение
@@ -300,6 +352,7 @@ QtObject {
             inbox.cancelConfirmation()
             inbox.memory.history = inbox.history
             inbox.memory.search = inbox.search
+            inbox.memory.chatFilter = inbox.chatFilter
             inbox.memory.selected = inbox.single ? null : inbox.target
         }
     }

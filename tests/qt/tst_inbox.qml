@@ -67,6 +67,22 @@ TestCase {
     }
 
     Component {
+        id: directory
+        Window {
+            id: window
+            readonly property var app: fixture.createObject(window, {single: true})
+            width: 320
+            height: 560
+            visible: true
+
+            InboxDirectory {
+                anchors.fill: parent
+                controller: window.app.model
+            }
+        }
+    }
+
+    Component {
         id: conversation
         Window {
             id: window
@@ -102,6 +118,8 @@ TestCase {
             label: "Telegram",
             project: "shop",
             title: "Товар",
+            files: false,
+            lastAt: 0,
             total: 2,
             remaining
         }
@@ -129,6 +147,95 @@ TestCase {
         }
     }
 
+    // Проверяем настоящий делегат выпадающего списка. При открытии
+    // окна Qt создаёт делегаты только после назначения модели.
+    function pickChat(choice, index) {
+        mouseClick(choice)
+        tryCompare(choice.popup, "opened", true)
+        tryVerify(() => !!choice.popup.contentItem.itemAtIndex(index))
+        mouseClick(choice.popup.contentItem.itemAtIndex(index))
+        tryCompare(choice.popup, "visible", false)
+        compare(choice.currentIndex, index)
+    }
+
+    // У обращений могут совпасть названия источников и части заголовков.
+    // Выбор в списке должен совпасть с подписью Telegram целиком.
+    function test_filterChat() {
+        failOnWarning(/.*/)
+
+        const window = createTemporaryObject(directory, test)
+        const app = window.app
+        const model = app.model
+        const other = Object.assign(row("other"), {source: "Каталог товаров"})
+        const issue = Object.assign(row("issue"), {channel: "github"})
+        const extra = Object.assign(row("extra"), {title: "Цена"})
+
+        tryVerify(() => app.reader.sent.length > 0)
+        app.reader.received({rows: [row("one"), extra, other, issue, row("done", 0)]})
+
+        const choice = findChild(window.contentItem, "inbox-chat-filter")
+
+        verify(choice && choice.visible)
+        compare(choice.count, 4)
+        compare(choice.currentIndex, 0)
+
+        const index = choice.items.findIndex(item => item.label === "Каталог")
+
+        verify(index > 0)
+        pickChat(choice, index)
+        compare(model.matches.map(item => item.ref).join(), "one,extra")
+        compare(model.queue.length, 4)
+        verify(!model.target)
+
+        model.search = "товар"
+        compare(model.matches.length, 1)
+        model.tab(true)
+        compare(model.matches[0].ref, "done")
+        compare(choice.count, 4)
+
+        model.tab(false)
+        pickChat(choice, 0)
+        compare(model.search, "товар")
+        compare(model.matches.length, 3)
+        compare(app.reader.sent.length, 1)
+    }
+
+    // Сохраняем подготовленную карточку при совпадении, при смене чата
+    // открываем подходящую строку. Пустая выборка не разрешает общий preview.
+    function test_filterCardAndMemory() {
+        const app = start()
+        const model = app.model
+        const reply = page("one")
+        const other = Object.assign(row("other"), {source: "Оплата"})
+
+        reply.rows.push(other)
+        app.reader.received(reply)
+        model.toggle("a")
+        model.filterChat(model.chatKey(reply.rows[0]))
+        compare(model.selection.join(), "b")
+        compare(app.reader.sent.length, 1)
+
+        model.filterChat(model.chatKey(other))
+        compare(app.reader.sent[1].ref, "other")
+        verify(!model.card)
+        reply.item.ref = "other"
+        app.reader.received(reply)
+        compare(model.card.ref, "other")
+        model.tab(true)
+        verify(!model.target)
+        compare(model.matches.length, 0)
+        app.leaving()
+
+        const next = start({initial: app.memory})
+
+        verify(!next.reader.sent[0].preview)
+        next.reader.received({rows: [row("elsewhere", 0)]})
+        compare(next.model.matches.length, 0)
+        verify(next.model.chatOptions.some(item => item.label === "Оплата"))
+        next.model.filterChat("")
+        compare(next.reader.sent[1].ref, "elsewhere")
+    }
+
     // Одинаковое название в общем списке не подменяет адрес темы.
     // После ошибки источника запрещён автоматический переход к соседу.
     function test_outsideFirstPage() {
@@ -140,11 +247,13 @@ TestCase {
         const initial = {
             target,
             search: "старый поиск",
+            chatFilter: "telegram:Оплата",
             history: true
         }
         const app = start({initial})
         const model = app.model
         compare(model.search, "")
+        compare(model.chatFilter, "")
         compare(app.memory.target, null)
         compare(app.source.sent[0].chatId, -42)
         compare(app.source.sent[0].threadId, 7)

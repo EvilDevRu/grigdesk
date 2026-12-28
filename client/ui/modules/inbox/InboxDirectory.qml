@@ -72,7 +72,7 @@ Rectangle {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             Layout.margins: Skin.space.xl
-            Layout.bottomMargin: Skin.space.panel
+            Layout.bottomMargin: Skin.space.md
             placeholderText: view.labels.inboxSearch
             clearLabel: view.labels.clear
             text: view.controller.search
@@ -83,8 +83,20 @@ Rectangle {
                 }
             }
         }
+        Choice {
+            objectName: "inbox-chat-filter"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.leftMargin: Skin.space.xl
+            Layout.rightMargin: Skin.space.xl
+            Layout.bottomMargin: Skin.space.panel
+            label: view.labels.tgChats
+            items: view.controller.chatOptions
+            value: view.controller.chatFilter
+            onPicked: id => view.controller.filterChat(id)
+        }
         Caption {
-            visible: !!view.problem && (list.count > 0 || !!view.controller.query)
+            visible: !!view.problem && (list.count > 0 || view.controller.filtered)
             Layout.fillWidth: true
             Layout.leftMargin: Skin.space.xl
             Layout.rightMargin: Skin.space.xl
@@ -116,7 +128,7 @@ Rectangle {
                 failure: view.controller.listFailure
                 busy: view.controller.listing
                 labels: view.labels
-                filtered: !!view.controller.query
+                filtered: view.controller.filtered
                 emptyText: view.problem || (view.controller.history
                     ? labels.inboxNoHistory : labels.inboxEmpty)
             }

@@ -15,7 +15,7 @@ ColumnLayout {
     readonly property bool shortView: height < Skin.limits.shortSheet
     readonly property int inset: compact ? Skin.space.panel : Skin.space.section
     readonly property string url: Format.incomingLink(card)
-    readonly property bool showCard: !!controller.target && (controller.single || !controller.query
+    readonly property bool showCard: !!controller.target && (controller.single || !controller.filtered
         || controller.matches.some(row => row.ref === controller.target.ref))
     readonly property bool finished: !!card && !controller.pending.length
     readonly property string warning: controller.failure || controller.notice
