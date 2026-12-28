@@ -59,7 +59,7 @@ FocusScope {
         : workspacePicker.visible ? workspacePicker
         : memory.prompt.visible ? memory.prompt
         : memory.visible ? memory
-        : controlPanel.visible ? controlPanel : editor
+        : controlPanel
     readonly property alias contextDialog: memory
     readonly property alias workspace: workspacePicker
     readonly property alias controls: controlPanel
@@ -164,12 +164,7 @@ FocusScope {
             workspacePicker.failed(reason, saved)
             area.events.problem(reason, saved)
         }
-        onCommitted: kind => {
-            workspacePicker.committed(kind)
-            if (editor.section === kind) {
-                editor.close()
-            }
-        }
+        onCommitted: kind => workspacePicker.committed(kind)
         onCreated: row => {
             updates.confirmCreation(row)
             browser.afterCreation(row)
@@ -332,16 +327,8 @@ FocusScope {
         return catalog.project(id)?.title || id || labels.noProject
     }
 
-    function options(section, trigger) {
-        if (section === "new") {
-            newChat()
-        } else if (section === "options") {
-            controlPanel.show(room.field.modelButton, "model", room.field)
-        } else if (section === "workspace") {
-            openWorkspace(trigger || null, "smart")
-        } else {
-            editor.show(section)
-        }
+    function openModelPicker() {
+        controlPanel.show(room.field.modelButton, "model", room.field)
     }
 
     /**
@@ -482,10 +469,6 @@ FocusScope {
 
     ContextDialog {
         id: memory
-        desk: area
-    }
-    ChatOptions {
-        id: editor
         desk: area
     }
     // Отложенный новый чат создаётся, как только каталог исполнителей готов.

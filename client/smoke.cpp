@@ -4271,6 +4271,11 @@ private slots:
         QTRY_VERIFY(item("kit-rounding"));
         QTest::qWait(150);
         snapshot("ui-kit");
+        click("kit-rename");
+        QTRY_VERIFY(item("kit-title")->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_A);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(item("kit-rename")->property("text").toString(), "a");
         choose("kit-rounding", Qt::Key_Home);
         QTRY_COMPARE(item("composer")->property("radius").toInt(), 0);
         QCOMPARE(window->property("prefs").toMap().value("rounding").toInt(), 2);
@@ -5458,7 +5463,7 @@ private slots:
         QVERIFY(catalog->setProperty("fetching", true));
 
         click("newChat");
-        QVERIFY(!item("chatTitle"));
+        QVERIFY(itemBounds("chatTitle").isEmpty());
         QTest::qWait(200);
         QCOMPARE(window->property("chatId"), before);
         QVERIFY(window->property("failure").toString().isEmpty());
@@ -5658,19 +5663,36 @@ private slots:
         QTRY_COMPARE(selected("speed"), "fast");
         click("closeResponse");
 
+        // У обеих целевых моделей остаётся только «Авто». Смена исполнителя
+        // по-прежнему требует согласия на сброс памяти, смена модели внутри Codex — нет.
+        auto *catalog = window->property("catalog").value<QObject *>();
+        QVERIFY(catalog);
+        auto models = catalog->property("models").value<QJSValue>().toVariant().toList();
+        for (auto &entry : models) {
+            auto model = entry.toMap();
+            if (model.value("id") == "Mini" || model.value("id") == "Sonnet 4.6") {
+                model["modes"] = QVariantList{
+                    QVariantMap{{"id", "auto"}, {"label", "auto"}},
+                    QVariantMap{{"id", "full"}, {"requiresExplicitSelection", true}}
+                };
+                entry = model;
+            }
+        }
+        QVERIFY(catalog->setProperty("models", models));
+
         click("options");
         click("modelGroup-provider:Claude");
         click("pickModel-Claude/Sonnet 4.6");
         QTRY_VERIFY(item("modelReplyReset")->isVisible());
+        QVERIFY(item("modelMemory")->isVisible());
+        QVERIFY(item("confirmAccess")->isEnabled());
         QCOMPARE(item("modelReplyReset")->property("text").toString(),
                  QStringLiteral("Скорость изменится на «Обычная»."));
         click("backToModels");
         click("modelGroup-provider:Codex");
         click("pickModel-Codex/Mini");
-        QTRY_VERIFY(!item("modelReplyReset")->isVisible());
-        click("chatMode-read");
-        click("confirmAccess");
         QTRY_COMPARE(selected("model"), "Mini");
+        QCOMPARE(selected("mode"), "auto");
         QCOMPARE(selected("effort"), "high");
         QCOMPARE(selected("speed"), "fast");
         QTRY_VERIFY(!opened());
@@ -5678,9 +5700,9 @@ private slots:
         click("options");
         click("modelGroup-provider:Claude");
         click("pickModel-Claude/Sonnet 4.6");
-        click("chatMode-read");
         click("confirmAccess");
         QTRY_COMPARE(selected("model"), "Sonnet 4.6");
+        QCOMPARE(selected("mode"), "auto");
         QCOMPARE(selected("effort"), "high");
         QCOMPARE(selected("speed"), "standard");
         QTRY_VERIFY(!opened());
@@ -5693,6 +5715,84 @@ private slots:
         click("confirmAccess");
         QTRY_COMPARE(selected("model"), "GPT-5.3");
         QTRY_VERIFY(!opened());
+    }
+
+    /**
+     * Оба входа в переименование оставляют ленту доступной. Проверяем
+     * выделение текста, отмену, смену чата и подтверждение в узкой шапке.
+     */
+    void inlineChatTitle() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1360, 860);
+        QTRY_VERIFY(window->property("ready").toBool());
+
+        auto *field = item("chatTitle");
+        auto *label = item("rename");
+        QVERIFY(field && label && label->isVisible() && !field->isVisible());
+        const auto chat = window->property("chatId");
+        const auto original = window->property("selected").toMap().value("title").toString();
+        QVERIFY(!original.isEmpty());
+        const auto initialLeft = itemBounds("rename").left();
+
+        click("focusMode");
+        QTRY_VERIFY(itemBounds("rename").left() < initialLeft);
+        const auto position = itemBounds("rename").center();
+        click("rename");
+        QTRY_VERIFY(field->isVisible() && field->hasActiveFocus());
+        QTRY_VERIFY(itemBounds("chatTitle").contains(position));
+        QVERIFY(!window->property("dialogOpen").toBool());
+        QVERIFY(!label->isVisible());
+        QCOMPARE(field->property("selectedText").toString(), original);
+        QTest::keyClick(window, Qt::Key_A);
+        QCOMPARE(field->property("text").toString(), "a");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(label->isVisible() && !field->isVisible());
+        QCOMPARE(label->property("text").toString(), original);
+        QVERIFY(window->property("focusMode").toBool());
+        click("focusMode");
+        QTRY_VERIFY(item("sidebar")->isVisible());
+
+        click("rename");
+        field->setProperty("text", QStringLiteral("План выпуска"));
+        snapshot("rename-desktop");
+        click("card-1");
+        QTRY_VERIFY(window->property("chatId") != chat && window->property("ready").toBool());
+        QVERIFY(!field->isVisible());
+        click("card-0");
+        QTRY_COMPARE(window->property("chatId"), chat);
+        QTRY_VERIFY(window->property("ready").toBool());
+        QCOMPARE(label->property("text").toString(), original);
+
+        window->resize(320, 568);
+        QTRY_VERIFY(item("back")->isVisible());
+        click("actions");
+        click("menu-rename");
+        QTRY_VERIFY(field->isVisible() && field->hasActiveFocus());
+        QCOMPARE(field->property("selectedText").toString(), original);
+        QTRY_VERIFY(itemBounds("chatTitle").width() > window->width() / 2);
+        QVERIFY(itemBounds("back").right() <= itemBounds("chatTitle").left());
+        QVERIFY(itemBounds("chatTitle").right() <= itemBounds("chatTitle-apply").left());
+        QVERIFY(itemBounds("chatTitle-apply").right() <= window->width());
+        field->setProperty("text", QStringLiteral("  План выпуска  "));
+        snapshot("rename-phone");
+        click("chatTitle-apply");
+        QTRY_COMPARE(label->property("text").toString(), QStringLiteral("План выпуска"));
+        QVERIFY(label->isVisible() && !field->isVisible());
+        QVERIFY(item("find")->isVisible() && item("actions")->isVisible());
+
+        click("rename");
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(label->property("text").toString(), QStringLiteral("Новый чат"));
+        click("rename");
+        QVERIFY(field->property("text").toString().isEmpty());
+        field->setProperty("text", original);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(label->property("text").toString(), original);
     }
 
     /**
@@ -5928,8 +6028,9 @@ private slots:
         QTRY_COMPARE(thread->property("count").toInt(), 1);
         QCOMPARE(input->property("text").toString(), "");
         click("rename");
+        QTRY_VERIFY(item("chatTitle")->hasActiveFocus());
         item("chatTitle")->setProperty("text", "Renamed");
-        click("saveOptions");
+        QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(window->property("selected").toMap().value("title").toString(), "Renamed");
         click("actions");
         snapshot("actions");

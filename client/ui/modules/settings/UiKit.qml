@@ -17,6 +17,7 @@ ColumnLayout {
     property int progress: 65
     property bool accented: true
     property string notification: ""
+    property string exampleTitle: labels.kitExample
 
     spacing: compact ? Skin.space.md : Skin.space.lg
 
@@ -173,6 +174,18 @@ ColumnLayout {
         rowSpacing: Skin.space.lg
         Card {
             Heading { text: kit.labels.kitActions }
+            EditableCaption {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                labels: kit.labels
+                actionName: "kit-rename"
+                fieldName: "kit-title"
+                value: kit.exampleTitle
+                onSubmitted: next => {
+                    kit.exampleTitle = next || kit.labels.kitExample
+                    finish()
+                }
+            }
             Search {
                 id: example
                 objectName: "kit-input"
@@ -192,7 +205,7 @@ ColumnLayout {
                     symbol: "info"
                     text: kit.labels.kitShow
                     onClicked: {
-                        kit.notification = example.text.trim() || kit.labels.kitExample
+                        kit.notification = example.text.trim() || kit.exampleTitle
                         kit.reveal(notice)
                     }
                 }

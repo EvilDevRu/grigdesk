@@ -13,7 +13,9 @@ Item {
     required property var chat
     required property bool searching
     readonly property bool small: width < Skin.limits.header
+    readonly property bool compactEdit: small && title.editing
     readonly property bool editable: desk.session.editable
+    readonly property bool cardReady: desk.connected && desk.ready
     readonly property var folder: chat.workdir
     readonly property string taskId: chat.taskId == null || chat.taskId === ""
         ? "" : String(chat.taskId)
@@ -57,13 +59,32 @@ Item {
         id: workspaceModel
     }
 
+    Connections {
+        target: header.desk.session
+
+        function onChatIdChanged() {
+            title.finish()
+        }
+
+        function onCommitted(kind) {
+            if (kind === "rename") {
+                title.finish()
+            }
+        }
+    }
+
     /**
-     * Имена действий общие для меню и формы, флаги переписки
-     * меняются только через явное действие с текущей версией чата.
+     * Сначала закрываем меню, чтобы оно вернуло фокус в шапку.
+     * Затем передаём его полю переименования или выбранной панели.
      */
     function execute(action) {
         menu.close()
-        if (action === "reload") {
+
+        if (action === "rename") {
+            title.edit()
+        } else if (action === "options") {
+            desk.openModelPicker()
+        } else if (action === "reload") {
             pages.fetch(false)
         } else if (action === "settings") {
             desk.events.settings("appearance")
@@ -74,8 +95,6 @@ Item {
         } else if (["pin", "unread", "archive"].includes(action)) {
             const field = { pin: "pinned", unread: "unread", archive: "archived" }[action]
             desk.session.perform(action, {value: !chat[field]})
-        } else {
-            desk.options(action)
         }
     }
 
@@ -92,34 +111,30 @@ Item {
         }
         ColumnLayout {
             Layout.fillWidth: header.small
-            Layout.minimumWidth: 0
-            Layout.maximumWidth: header.small ? header.width
+            Layout.minimumWidth: title.editing && !header.small ? Skin.sizes.formField : 0
+            Layout.maximumWidth: header.small || title.editing ? header.width
                 : Math.max(90, header.width * (header.hasFolder ? 0.28 : 0.42))
             spacing: Skin.space.hairline
-            AbstractButton {
+            EditableCaption {
                 id: title
-                objectName: "rename"
+                actionName: "rename"
+                fieldName: "chatTitle"
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                clip: true
-                Accessible.name: header.labels.rename
-                ToolTip.visible: hovered
-                ToolTip.text: header.labels.rename
-                ToolTip.delay: Skin.motion.hint
-                enabled: header.desk.connected && header.desk.ready && !header.desk.session.busy
-                onClicked: header.desk.options("rename")
-                contentItem: Caption {
-                    text: header.desk.catalog.chatLabel(header.chat, header.labels.newChat)
-                    color: title.hovered || title.visualFocus ? Skin.colors.accent : Skin.colors.ink
-                    font.pixelSize: header.small ? Skin.text.compactTitle : Skin.text.title
-                    font.weight: Skin.text.strong
-                }
+                labels: header.labels
+                text: header.desk.catalog.chatLabel(header.chat, header.labels.newChat)
+                value: header.chat.title || ""
+                placeholderText: header.labels.title
+                pixelSize: header.small ? Skin.text.compactTitle : Skin.text.title
+                enabled: header.cardReady
+                saving: header.desk.session.busy
+                onSubmitted: next => header.desk.session.perform("rename", {title: next})
             }
             AbstractButton {
                 id: location
                 objectName: "chat-root-compact"
                 readonly property string currentBranch: header.hasTask ? "" : header.branchTitle
-                visible: header.small
+                visible: header.small && !title.editing
                 Layout.fillWidth: true
                 Layout.preferredHeight: 20
                 enabled: header.editable
@@ -214,6 +229,7 @@ Item {
         }
         DeskButton {
             objectName: "find"
+            visible: !header.compactEdit
             description: header.labels.find
             symbol: "search"
             flatStyle: true
@@ -223,6 +239,7 @@ Item {
         DeskButton {
             id: actionsButton
             objectName: "actions"
+            visible: !header.compactEdit
             description: header.labels.actions
             symbol: "more"
             flatStyle: true
@@ -264,7 +281,7 @@ Item {
                                     : modelData === "compact" ? header.desk.contextDialog.canChange
                                     : modelData === "settings" ? true
                                     : modelData === "reload" ? !header.pages.loading
-                                    : header.desk.connected && header.desk.ready && !header.desk.session.busy
+                                    : header.cardReady && !header.desk.session.busy
                                         && !(modelData === "archive" && header.desk.session.running)
                                 symbol: ["edit","options","folder","context","pin","unread","archive",
                                     "refresh","settings"][index]

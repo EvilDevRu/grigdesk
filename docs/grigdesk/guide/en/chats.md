@@ -86,10 +86,12 @@ on a phone; the scrollbar is shown only when the text overflows.
 - **Response settings.** Select the effort and speed for future messages. Use the
   ellipsis to see additional levels when available. Once the change is saved, select
   Undo to restore the previous value. You can undo changes one at a time while the panel is open.
-- **Access mode.** Choose the permissions and select Change mode. When selecting a different
-  model, choose access again if the agent offers a choice. Use the back arrow to return
-  to the search results. Confirming a switch to another agent resets the agent’s memory.
-  Your messages stay in the chat.
+- **Access mode.** Choose the permissions and select Change mode. If the new model has
+  only one available access mode, Qt selects it automatically and switches models
+  immediately within the same agent. If several modes are available, choose one and
+  confirm the change. Use the back arrow to return to the search results.
+  Switching to another agent always requires confirmation. This resets the agent’s
+  memory and keeps your messages in the chat.
 
 A new conversation starts immediately: use the plus button in the list, **New chat** on the
 empty screen or the keyboard shortcut. No creation dialog opens. If a project is selected
@@ -334,9 +336,14 @@ still labelled “New chat” get a title from their first request.
 When you link a task, the list and header show its number and title. Only the number
 appears while the board loads. Unlinking the task restores the conversation topic.
 
-A custom name takes priority and stays in place when you change tasks. Click the title
-in Qt or the pencil in the web header to rename the chat. Clear the field and save
-to use the automatic title again.
+A custom name takes priority and stays in place when you change tasks.
+
+In Qt, click the chat title in the header or choose **Rename** from the **…** menu.
+Type a new name in the field that replaces the title, then press Enter or click the checkmark.
+To cancel, press Esc or move focus to the message box.
+
+On the web, click the pencil next to the title. In either client, clear the field
+and save it empty to restore the automatic title.
 
 For GrigDesk work, agents are instructed to read help and use available built-in tools and commands.
 External tasks use `tracker`. Viewing pipelines and changing settings do not require Vite or an application build.

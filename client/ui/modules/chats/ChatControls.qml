@@ -14,7 +14,6 @@ Popup {
     property Item owner: null
     property Item anchorItem: null
     property real bottom: 0
-    property ChatForm creation: null
     readonly property alias selection: form
     readonly property bool models: section === "model"
     readonly property bool tuning: section === "tuning"
@@ -28,7 +27,6 @@ Popup {
         : tuning ? response.naturalHeight : access.naturalHeight
 
     parent: owner || overlay
-    modal: !!creation
     dim: false
     focus: true
     scale: Skin.zoom
@@ -66,7 +64,6 @@ Popup {
     onClosed: {
         owner = null
         anchorItem = null
-        creation = null
     }
     Connections {
         target: pane.overlay.Window.window
@@ -77,23 +74,22 @@ Popup {
     }
 
     /**
-     * Окно нового чата передаёт собственную форму. Выбор вернётся в неё
-     * без команды серверу и без изменения открытого разговора.
+     * Меню шапки и кнопки редактора используют параметры открытого чата.
+     * Запоминаем модель и ревизию до выбора новых настроек.
      */
-    function show(trigger, kind, anchor, draft = null) {
+    function show(trigger, kind, anchor) {
         if (visible && owner === trigger) {
             close()
             return
         }
+
         owner = trigger
         anchorItem = anchor
-        creation = draft
-        if (!creation) {
-            form.prepare("options", null, "")
-        }
-        currentKey = creation ? creation.modelKey : form.modelKey
+        form.prepare("options", null, "")
+        currentKey = form.modelKey
         revision = desk.selected?.revision || 0
         section = kind
+
         if (models) {
             picker.reset()
         } else if (tuning) {
@@ -107,20 +103,35 @@ Popup {
     }
 
     /**
-     * Выбор модели в текущем чате всегда начинается с проверки прав.
-     * Повторное нажатие на текущую модель закрывает список без записи.
+     * Единственный доступный режим применяем вместе с моделью.
+     * Смена исполнителя всё равно требует согласия на сброс памяти.
      */
     function choose(key) {
         if (key === currentKey) {
             close()
-        } else if (creation) {
-            creation.choose(key)
-            close()
-        } else {
-            form.choose(key)
-            section = "access"
-            access.forceActiveFocus()
+
+            return
         }
+
+        // После ошибки записи заново берём параметры из чата.
+        if (form.modelKey !== currentKey) {
+            form.prepare("options", null, "")
+        }
+
+        form.choose(key)
+
+        if (form.selectableModes.length === 1) {
+            form.mode = form.selectableModes[0].id
+
+            if (!access.switching) {
+                confirm(false)
+
+                return
+            }
+        }
+
+        section = "access"
+        access.forceActiveFocus()
     }
 
     function backToModels() {
@@ -147,11 +158,11 @@ Popup {
 
     Connections {
         target: pane.desk
+
         function onChatIdChanged() {
-            if (!pane.creation) {
-                pane.close()
-            }
+            pane.close()
         }
+
         function onConnectedChanged() {
             if (!pane.desk.connected) {
                 pane.close()
@@ -160,19 +171,27 @@ Popup {
     }
     Connections {
         target: pane.desk.session
+
+        /**
+         * При быстрой настройке обновляем ревизию после своей записи.
+         * Остальные изменения разговора требуют заново выбрать параметры.
+         */
         function onSelectedChanged() {
-            if (!pane.visible || pane.creation) {
+            if (!pane.visible) {
                 return
             }
+
             const version = pane.desk.selected?.revision
+
             if (pane.desk.session.tuning) {
                 pane.revision = version || 0
             } else if (version !== pane.revision) {
                 pane.close()
             }
         }
+
         function onCommitted(kind) {
-            if (kind === "options" && !pane.creation) {
+            if (kind === "options") {
                 pane.close()
             }
         }
@@ -190,6 +209,7 @@ Popup {
             id: picker
             anchors.fill: parent
             visible: pane.models
+            enabled: !pane.desk.writing
             desk: pane.desk
             currentKey: pane.currentKey
             onSelected: key => pane.choose(key)
