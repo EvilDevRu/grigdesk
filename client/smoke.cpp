@@ -832,6 +832,11 @@ private slots:
         auto *splash = window;
         QTRY_COMPARE(fixture.launches(), 1);
         QTRY_VERIFY(item("splash")->isVisible());
+        QVERIFY(item("startupMark") && !item("startupMark")->isVisible());
+        const auto *name = findItem(item("splash"), "wordmark");
+        QVERIFY(name && name->isVisible());
+        QCOMPARE(name->property("source").toUrl(), QUrl("qrc:/splash/grigdesk-wordmark-light.svg"));
+        QCOMPARE(name->x(), name->parentItem()->width() * 0.06);
         QVERIFY(window->flags().testFlag(Qt::FramelessWindowHint));
         QVERIFY(!item("windowControls")->isVisible());
         QVERIFY(!item("windowDrag")->isVisible());
@@ -1798,6 +1803,25 @@ private slots:
     }
 
     /**
+     * Проверяем упакованный ресурс окна, чтобы подмена файла при сборке была видна тесту.
+     * В просвете между крыльями фон темнее дуги внизу, а углы иконки прозрачные.
+     */
+    void applicationIcon() {
+        const QImage icon(":/icon.png");
+        const QColor wing("#bbaaff");
+
+        QCOMPARE(icon.size(), QSize(512, 512));
+        QCOMPARE(icon.pixelColor(160, 140), wing);
+        QCOMPARE(icon.pixelColor(256, 280), wing);
+        const QColor sky = icon.pixelColor(236, 228);
+        const QColor arc = icon.pixelColor(350, 430);
+        QCOMPARE(sky.alpha(), 255);
+        QVERIFY(sky.lightness() < wing.lightness() / 2);
+        QVERIFY(arc.blue() > sky.blue() + 100);
+        QCOMPARE(icon.pixelColor(0, 0).alpha(), 0);
+    }
+
+    /**
      * Проверяем доступность всех восьми захватов и крайние размеры с открытой перепиской.
      * Пустое место между кнопками должно работать так же, как системный заголовок.
      */
@@ -1828,7 +1852,7 @@ private slots:
         QTRY_VERIFY(!itemBounds("railAvatar-atlas").isEmpty());
         QTRY_COMPARE(itemBounds("collapseList").center().x(), itemBounds("railAvatar-atlas").center().x());
 
-        // Область градиента должна пропускать двойной щелчок в рамку окна.
+        // Свободная часть шапки передаёт двойной щелчок рамке окна.
         const QPoint title(182, 20);
 
         QTest::mouseDClick(window, Qt::LeftButton, Qt::NoModifier, title);

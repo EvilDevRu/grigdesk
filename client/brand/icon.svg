@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 256 256">
+  <title>GrigDesk — Стриж</title>
+  <defs>
+    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="10" y1="-5" x2="238" y2="238">
+      <stop offset="0" stop-color="#3A3678"/>
+      <stop offset="0.47" stop-color="#17193F"/>
+      <stop offset="1" stop-color="#26205C"/>
+    </linearGradient>
+    <radialGradient id="dawn" gradientUnits="userSpaceOnUse" cx="-14" cy="-34" r="202">
+      <stop offset="0" stop-color="#AB9EFF"/>
+      <stop offset="0.46" stop-color="#7569ED" stop-opacity="0.59"/>
+      <stop offset="1" stop-color="#5547AB" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blue" gradientUnits="userSpaceOnUse" cx="5" cy="263" r="153">
+      <stop offset="0" stop-color="#6EBCFF" stop-opacity="0.96"/>
+      <stop offset="0.51" stop-color="#4465E5" stop-opacity="0.45"/>
+      <stop offset="1" stop-color="#365AF3" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="haze" gradientUnits="userSpaceOnUse" cx="206" cy="282" r="172">
+      <stop offset="0" stop-color="#83C2FF"/>
+      <stop offset="0.39" stop-color="#5E60F9" stop-opacity="0.91"/>
+      <stop offset="0.75" stop-color="#622CED" stop-opacity="0.42"/>
+      <stop offset="1" stop-color="#482DBA" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ribbon" gradientUnits="userSpaceOnUse" x1="13" y1="210" x2="258" y2="155">
+      <stop offset="0" stop-color="#5345ED" stop-opacity="0.05"/>
+      <stop offset="0.41" stop-color="#5F49F8" stop-opacity="0.59"/>
+      <stop offset="0.75" stop-color="#6C67FF"/>
+      <stop offset="1" stop-color="#73D4FF"/>
+    </linearGradient>
+    <linearGradient id="glint" gradientUnits="userSpaceOnUse" x1="175" y1="174" x2="217" y2="248">
+      <stop offset="0" stop-color="#482DE2" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#5247D7" stop-opacity="0.81"/>
+      <stop offset="1" stop-color="#BAA2FF" stop-opacity="0.83"/>
+    </linearGradient>
+    <clipPath id="tile">
+      <rect width="256" height="256" rx="57"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="-64" y="-64" width="384" height="384" fill="url(#sky)"/>
+    <rect x="-64" y="-64" width="384" height="384" fill="url(#dawn)"/>
+    <rect x="-64" y="-64" width="384" height="384" fill="url(#blue)"/>
+    <rect x="-64" y="-64" width="384" height="384" fill="url(#haze)"/>
+    <path fill="url(#ribbon)" d="M-64 263C106 247 232 224 320 -10V320H-64Z"/>
+    <path fill="url(#glint)" d="M-64 294C116 265 231 247 320 75V320H-64Z"/>
+  </g>
+  <path fill="#BBAAFF" fill-rule="evenodd"
+        transform="translate(128 128) scale(.888888889) translate(-128 -128)"
+        d="M16 40H79Q127 40 163 73.90L91.30 115.30Z M26 214L107.5 132.5L240 56L156.08 201.35L102 170.12Z"/>
+</svg>

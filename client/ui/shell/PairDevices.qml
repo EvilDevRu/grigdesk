@@ -5,7 +5,7 @@ import "../components"
 import "../theme"
 
 // На компьютере показан декоративный узор без данных приглашения.
-// Знак на втором экране использует ту же грань, что и при запуске.
+// Экран второго устройства остаётся тёмным при любом оформлении окна.
 Item {
     id: art
     required property bool tablet
@@ -16,9 +16,9 @@ Item {
     implicitHeight: Skin.sizes.pairingArtHeight
 
     readonly property color accent: Skin.colors.accent
-    readonly property color shine: Qt.tint(accent, Qt.alpha(MarkGeometry.letterColor, 0.66))
-    readonly property color glass: Qt.darker(MarkGeometry.faceColor, 1.65)
-    readonly property color metal: Qt.tint(MarkGeometry.faceColor, Qt.alpha(accent, 0.66))
+    readonly property color shine: Qt.tint(accent, Qt.alpha(Skin.colors.splashText, 0.66))
+    readonly property color glass: Qt.darker(Skin.colors.splashBase, 1.65)
+    readonly property color metal: Qt.tint(Skin.colors.splashBase, Qt.alpha(accent, 0.66))
 
     component Orbit: Shape {
         id: orbit
@@ -72,7 +72,7 @@ Item {
             gradient: Gradient {
                 GradientStop {
                     position: 0
-                    color: Qt.tint(MarkGeometry.faceColor, Qt.alpha(art.accent, 0.17))
+                    color: Qt.tint(Skin.colors.splashBase, Qt.alpha(art.accent, 0.17))
                 }
                 GradientStop {
                     position: 0.64
@@ -143,14 +143,14 @@ Item {
                 anchors.centerIn: parent
                 width: 82
                 height: width
-                color: Qt.tint(MarkGeometry.letterColor, Qt.alpha(art.accent, 0.17))
+                color: Qt.tint(Skin.colors.splashText, Qt.alpha(art.accent, 0.17))
                 radius: width / 8
 
                 Glyph {
                     anchors.centerIn: parent
                     size: 63
                     viewBox: "0 0 21 21"
-                    ink: MarkGeometry.faceColor
+                    ink: Skin.colors.splashBase
                     strokeWidth: 0
                     pathData: "M0 0h7v7H0zM1 1h5v5H1zM2 2h3v3H2zM14 0h7v7h-7zM15 1h5v5h-5z"
                         + "M16 2h3v3h-3zM0 14h7v7H0zM1 15h5v5H1zM2 16h3v3H2z"
@@ -203,7 +203,7 @@ Item {
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: 50
                 height: 5
-                color: MarkGeometry.faceColor
+                color: Skin.colors.splashBase
                 bottomLeftRadius: height
                 bottomRightRadius: height
             }
@@ -218,6 +218,7 @@ Item {
 
             GrigDeskMark {
                 anchors.centerIn: parent
+                lightSurface: false
                 width: art.tablet ? 50 : 40
                 height: width
             }

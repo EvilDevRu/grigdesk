@@ -1,4 +1,3 @@
 singleton Skin 1.0 Skin.qml
-singleton MarkGeometry 1.0 MarkGeometry.qml
 singleton Symbols 1.0 Symbols.qml
 singleton ProviderMarks 1.0 ProviderMarks.qml

@@ -51,6 +51,8 @@ QtObject {
     property Window landing: Window {
         id: landing
         property bool mobile: Skin.touch
+        readonly property url wordmark: Skin.colors.light ? "qrc:/splash/grigdesk-wordmark-graphite.svg"
+            : "qrc:/splash/grigdesk-wordmark-light.svg"
         objectName: "startupWindow"
         title: Qt.application.displayName
         width: Skin.touch ? Screen.width : Skin.sizes.startupWidth
@@ -69,8 +71,7 @@ QtObject {
             MobileStartup {
                 machines: startup.machines
                 labels: startup.welcomeLabels
-                wordmark: Skin.colors.light ? "qrc:/splash/grigdesk-wordmark-graphite.svg"
-                    : "qrc:/splash/wordmark.svg"
+                wordmark: landing.wordmark
             }
         }
         Component {
@@ -79,6 +80,7 @@ QtObject {
                 frame: landing
                 machines: startup.machines
                 labels: startup.welcomeLabels
+                wordmark: landing.wordmark
             }
         }
         onClosing: event => {

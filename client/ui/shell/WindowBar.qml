@@ -41,40 +41,6 @@ Rectangle {
         }
     }
 
-    // Растягиваем градиент вдоль шапки. В узком окне ограничиваем его
-    // левой половиной панели, чтобы сохранить фон кнопок управления окном.
-    Canvas {
-        readonly property color glow: Skin.colors.windowGlow
-
-        anchors.left: parent.left
-        anchors.top: parent.top
-        height: parent.height
-        width: Math.min(bar.width / 2, height * 7)
-        visible: mark.visible
-        Accessible.ignored: true
-
-        onGlowChanged: requestPaint()
-        onWidthChanged: requestPaint()
-        onHeightChanged: requestPaint()
-        onVisibleChanged: requestPaint()
-
-        onPaint: {
-            const ctx = getContext("2d")
-
-            ctx.reset()
-            ctx.scale(width / height, 1.52)
-
-            const wash = ctx.createRadialGradient(0, 0, 0, 0, 0, height)
-
-            wash.addColorStop(0, glow)
-            wash.addColorStop(0.48, Qt.alpha(glow, glow.a * 0.47))
-            wash.addColorStop(0.82, Qt.alpha(glow, glow.a * 0.1))
-            wash.addColorStop(1, Qt.alpha(glow, 0))
-            ctx.fillStyle = wash
-            ctx.fillRect(0, 0, height, height)
-        }
-    }
-
     ResourceMonitor {
         id: readings
         reader: bar.desk.readers.resources
@@ -104,7 +70,6 @@ Rectangle {
         anchors.rightMargin: bar.frameInset + (bar.small ? Skin.space.xs : Skin.space.md)
         spacing: bar.small ? Skin.space.micro : Skin.space.tool
         GrigDeskMark {
-            id: mark
             objectName: "windowMark"
             visible: !bar.crowded
             Layout.preferredWidth: bar.nav.phone ? 23 : bar.navigationWidth

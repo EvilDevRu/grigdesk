@@ -56,7 +56,8 @@ add_custom_target(go_core DEPENDS "${core}")
 
 set(catalogs ../shared/i18n/assets/locales)
 file(GLOB_RECURSE qml_files RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}" CONFIGURE_DEPENDS ui/*.qml)
-list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.jpg)
+list(APPEND qml_files ui/theme/qmldir ui/services/qmldir ui/modules/video/demo.jpg
+    brand/swift.svg brand/swift-ink.svg)
 
 add_library(client_bridge STATIC
     bridge.cpp bridge.h film.cpp vault.cpp notifications.cpp feedReader.cpp feedReader.h
@@ -96,15 +97,14 @@ function(add_client name entry)
     qt_add_resources(${name} client_assets PREFIX "/" FILES ${qml_files})
     qt_add_resources(${name} locales PREFIX "/languages" BASE "${catalogs}"
         FILES "${catalogs}/ru/qt.json" "${catalogs}/en/qt.json")
-    qt_add_resources(${name} wordmark PREFIX "/splash" BASE "../desktop/assets/splash"
-        FILES ../desktop/assets/splash/wordmark.svg)
-    qt_add_resources(${name} mobile_brand PREFIX "/splash" BASE "../docs/images/brand"
-        FILES ../docs/images/brand/grigdesk-wordmark-graphite.svg)
+    qt_add_resources(${name} wordmark PREFIX "/splash" BASE "../docs/images/brand"
+        FILES ../docs/images/brand/grigdesk-wordmark-light.svg
+              ../docs/images/brand/grigdesk-wordmark-graphite.svg)
     if(NOT ANDROID)
         qt_add_resources(${name} splash PREFIX "/splash" BASE "../desktop/assets/splash"
             FILES ../desktop/assets/splash/background.png)
     endif()
-    qt_add_resources(${name} brand PREFIX "/" BASE "../desktop/build" FILES ../desktop/build/icon.png)
+    qt_add_resources(${name} brand PREFIX "/" BASE "brand" FILES brand/icon.png)
 endfunction()
 
 add_client(grigdesk-qt main.cpp)
@@ -113,7 +113,6 @@ if(ANDROID)
     target_link_libraries(client_bridge PRIVATE Qt6::CorePrivate)
     target_sources(client_bridge PRIVATE android/scanPairing.cpp)
     set(android_package "${CMAKE_CURRENT_BINARY_DIR}/package")
-    file(MAKE_DIRECTORY "${android_package}/res/drawable-nodpi")
     configure_file(android/src/local/grigdesk/qtpreview/DeviceVault.java
         "${android_package}/src/local/grigdesk/qtpreview/DeviceVault.java" COPYONLY)
     configure_file(android/src/local/grigdesk/qtpreview/Notifications.java
@@ -131,7 +130,12 @@ if(ANDROID)
         "    implementation 'com.journeyapps:zxing-android-embedded:${zxing}'\n}\n")
     file(CONFIGURE OUTPUT "${android_package}/build.gradle" CONTENT "${gradle}" @ONLY)
     configure_file(android/AndroidManifest.xml "${android_package}/AndroidManifest.xml" COPYONLY)
-    configure_file(../desktop/build/icon.png "${android_package}/res/drawable-nodpi/icon.png" COPYONLY)
+    foreach(icon IN ITEMS
+        drawable/ic_swift.xml
+        drawable-nodpi/ic_sky.png
+        mipmap-anydpi-v26/ic_launcher.xml)
+        configure_file("android/res/${icon}" "${android_package}/res/${icon}" COPYONLY)
+    endforeach()
     # До введения счётчика последний APK имел код 4. Новые коды идут с 5 по порядку.
     math(EXPR android_version_code "4 + ${GRIGDESK_QT_BUILD}")
     set_target_properties(grigdesk-qt PROPERTIES
@@ -139,7 +143,7 @@ if(ANDROID)
         QT_ANDROID_VERSION_CODE "${android_version_code}"
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
         QT_ANDROID_APP_NAME "${client_name}"
-        QT_ANDROID_APP_ICON "@drawable/icon"
+        QT_ANDROID_APP_ICON "@mipmap/ic_launcher"
         QT_ANDROID_PACKAGE_SOURCE_DIR "${android_package}"
         QT_ANDROID_MIN_SDK_VERSION 30
         QT_ANDROID_TARGET_SDK_VERSION 36

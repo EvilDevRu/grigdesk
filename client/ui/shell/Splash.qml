@@ -10,8 +10,8 @@ Rectangle {
     objectName: "splash"
     color: Skin.colors.splashBase
 
-    // Фон и надпись повторяют холст desktop/assets/splash. При изменении
-    // пропорций окна надпись и индикатор остаются внутри изображения.
+    // Сохраняем пропорции фонового изображения при изменении размера окна.
+    // Надпись и индикатор остаются внутри изображения.
     Item {
         id: stage
         anchors.centerIn: parent
@@ -23,16 +23,13 @@ Rectangle {
             source: "qrc:/splash/background.png"
             mipmap: true
         }
-        Image {
-            id: wordmark
-            objectName: "wordmark"
+        StartupWordmark {
             x: stage.width * 0.06
             y: stage.height * 0.12 + (1 - opacity) * Skin.space.sm
             width: stage.width * 0.4
-            height: width * 256 / 2488
-            source: "qrc:/splash/wordmark.svg"
-            mipmap: true
+            source: "qrc:/splash/grigdesk-wordmark-light.svg"
             sourceSize.width: Math.ceil(3 * width * Screen.devicePixelRatio)
+
             NumberAnimation on opacity {
                 from: 0
                 to: 1

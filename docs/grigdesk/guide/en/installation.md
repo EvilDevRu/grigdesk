@@ -207,7 +207,9 @@ The regular Android client connects to the selected host.
 
 This build is distributed separately. Run `bin/grigdesk-qt` from the extracted Linux package.
 The `--lang ru|en` option sets the language for the current launch only and leaves the saved profile language intact.
-Install the APK alongside GrigDesk on ARM64 devices with Android 11 or later.
+Install the APK alongside the main app on ARM64 devices with Android 11 or later.
+If you see two GrigDesk icons, choose the lavender swift on a blue and purple background
+with a bright arc. Your Android launcher determines the shape of the icon.
 
 Find the Qt technical build number (`0.3.x`) under Settings → About.
 On Linux, run `bin/grigdesk-qt --version` to see the same number. The main app

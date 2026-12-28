@@ -30,7 +30,7 @@ The workspace then opens. Errors and long waits show a reason and let you choose
 On Linux, GrigDesk Qt centers the splash screen and hides the window controls during startup.
 On Wayland, the system chooses the window position.
 
-On Android, GrigDesk Qt starts with the G logo in the center of the screen.
+On Android, GrigDesk Qt starts with the swift logo in the center of the screen.
 If the connection takes more than half a second, the GrigDesk name, waves in your
 [device theme](settings.md) and connection status appear. The workspace opens as soon
 as you connect. Returning to the open app skips the splash. If your phone or tablet
@@ -45,9 +45,8 @@ On a wide screen, section icons are on the left. Unselected icons share a muted 
 the numbers below them show each section's state. Menus use flat rows: hover and keyboard focus
 highlight a row, dangerous actions stay red, and a thin border surrounds the whole panel.
 
-In GrigDesk Qt, the upper-left corner shows the logo without the app name.
-The edge of the logo and the glow behind it follow the accent color you choose in [Settings](settings.md).
-When space is tight, the logo and gradient disappear to make room for the controls.
+In GrigDesk Qt, the swift at the top left is lavender on dark backgrounds and charcoal on light ones.
+When space is tight, the logo disappears to make room for the controls.
 Search for tasks, projects and chats just below the list heading.
 In a narrow window, open Sections and Tools at the bottom. In a wide window, expand
 a tool on the right and use the same button to bring it back alongside the chat.

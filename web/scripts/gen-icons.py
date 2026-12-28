@@ -7,7 +7,6 @@
 """
 import argparse
 import base64
-import json
 import re
 import shutil
 import xml.etree.ElementTree as ET
@@ -117,44 +116,6 @@ def icon_transform(node: ET.Element) -> tuple[str, str, str]:
     return match.groups(default='1')
 
 
-def qt_geometry() -> str:
-    """Переносит в Qt общую форму двух граней и исходную букву G.
-    Цвет торца выбирает палитра открытого окна, остальные заливки заданы мастером.
-    """
-    svg = ET.parse(BRAND / 'grigdesk-app-icon.svg').getroot()
-    side, face, letter = svg.findall('./{http://www.w3.org/2000/svg}path')
-    left, top, width, height = map(int, svg.attrib['viewBox'].split())
-    dx, dy, scale = icon_transform(side)
-    x, y, letter_scale = icon_transform(letter)
-
-    if left or top or width != height or scale != '1' or face.get('transform'):
-        raise ValueError('Изменилась система координат знака GrigDesk')
-    if side.attrib['d'] != face.attrib['d'] or letter.get('data-brand') != 'original-g':
-        raise ValueError('Изменилась структура слоёв знака GrigDesk')
-
-    def contour(node: ET.Element) -> str:
-        data = node.attrib['d']
-
-        return '\n        + '.join(json.dumps(data[i:i + 64]) for i in range(0, len(data), 64))
-
-    return f'''// Создано web/scripts/gen-icons.py из grigdesk-app-icon.svg.
-pragma Singleton
-import QtQuick
-
-QtObject {{
-    readonly property int size: {width}
-    readonly property point offset: Qt.point({dx}, {dy})
-    readonly property color faceColor: {json.dumps(face.attrib['fill'])}
-    readonly property string plate: {contour(face)}
-
-    readonly property point letterOrigin: Qt.point({x}, {y})
-    readonly property real letterScale: {letter_scale}
-    readonly property color letterColor: {json.dumps(letter.attrib['fill'])}
-    readonly property string letter: {contour(letter)}
-}}
-'''
-
-
 def android_foreground() -> str:
     """Помещает полный знак в центральный круг диаметром 66 dp adaptive-иконки.
     Вложенные группы сохраняют исходные переносы и равномерный масштаб буквы.
@@ -238,7 +199,6 @@ def generate() -> None:
     write(index, html)
 
     write(ROOT / 'web/src/shared/GrigDeskMark.vue', component('grigdesk-mark'))
-    write(ROOT / 'client/ui/theme/MarkGeometry.qml', qt_geometry())
     client = ROOT / 'mobile/android/client/src/main/res'
     shutil.copyfile(ROOT / 'web/public/icon-512.png', client / 'drawable-nodpi/client_icon.png')
     write(client / 'drawable/ic_launcher_foreground.xml', android_foreground())

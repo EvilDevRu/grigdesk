@@ -81,8 +81,10 @@
 и карточки над полем сообщения. В обоих местах `ChatRequestForm` использует
 `ChatRequestOption` для выбора ответа. `ChatRequestFooter` закрепляет прогресс и действия
 под прокручиваемыми вопросами. Черновики ответов хранятся в `ChatRequests`.
-`GrigDeskMark.qml` в том же каталоге рисует [знак в цвет акцента](qt-client.md#окно)
-по общим контурам из `ui/theme/MarkGeometry.qml`.
+`components/GrigDeskMark.qml` выбирает [вариант «Стрижа»](qt-client.md#окно) для светлого
+или тёмного фона. В шапке подключения `shell/DesktopLogo.qml` он соседствует с надписью
+`StartupWordmark.qml`. На заставке Linux используется только `StartupWordmark.qml`.
+Мастер `client/brand/icon.svg` задаёт фон для Linux и Android отдельно от силуэта.
 В заголовках и разделе «О клиенте» используйте `Qt.application.displayName`.
 Разделы [Telegram и Входящие](qt-client.md#telegram-и-входящие) используют общую проекцию
 `core/incoming`, подписку `state/InboxWatch.qml` и запись через `state/ChannelWriter.qml`.

@@ -11,6 +11,7 @@ Item {
     required property Window frame
     required property Computers machines
     required property var labels
+    required property url wordmark
 
     WindowChrome {
         frame: page.frame
@@ -29,21 +30,12 @@ Item {
             implicitHeight: Skin.sizes.bar
             color: Skin.colors.rail
 
-            RowLayout {
+            DesktopLogo {
+                objectName: "startupMark"
                 anchors.verticalCenter: parent.verticalCenter
                 anchors.left: parent.left
                 anchors.leftMargin: Skin.space.xl
-                spacing: Skin.space.lg
-                GrigDeskMark {
-                    objectName: "startupMark"
-                    Layout.preferredWidth: Skin.sizes.iconAction
-                    Layout.preferredHeight: Skin.sizes.iconAction
-                }
-                Caption {
-                    text: "GrigDesk"
-                    font.pixelSize: Skin.text.brand
-                    font.weight: Skin.text.bold
-                }
+                wordmark: page.wordmark
             }
         }
         Separator {

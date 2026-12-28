@@ -10,25 +10,7 @@ Rectangle {
     required property url wordmark
 
     readonly property bool loading: machines.loading || !!machines.current
-    readonly property color accent: Skin.colors.accent
-    readonly property color base: Skin.colors.base
-    readonly property color glow: Qt.hsla(Math.max(0, accent.hslHue), accent.hslSaturation, 0.58,
-        Skin.colors.oled ? 0.045 : 0.14)
-
-    gradient: Gradient {
-        GradientStop {
-            position: 0
-            color: page.base
-        }
-        GradientStop {
-            position: 0.47
-            color: Qt.tint(page.base, page.glow)
-        }
-        GradientStop {
-            position: 1
-            color: page.base
-        }
-    }
+    color: Skin.colors.base
 
     // У кромки экрана остаётся только фон. При повороте или в разделённом
     // окне Android обновляет отступы без пересоздания формы и предпросмотра.

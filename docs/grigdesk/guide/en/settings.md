@@ -19,10 +19,11 @@ conversation. It stays open or closed as you switch tabs within the section. In 
 window, the preview starts collapsed.
 
 **Device.** Under Appearance, preview a theme, accent, density and scale throughout the
-window. The edge of the logo and the glow behind it follow the accent color.
+window. The swift logo in the title bar keeps its color when you change the accent.
 Cancel restores the previous color. The next time you open GrigDesk Qt on Android, the waves,
 indicator and primary connection button use your saved accent. Turning off animations keeps
-the waves and indicator still. The system app icon keeps its original colors.
+the waves and indicator still. The lavender swift and the blue and purple background
+of the GrigDesk app icon keep their colors when you change the app theme or accent.
 The language changes when you apply your preferences. Under Chats, pick a model
 and its options for new conversations. Existing conversations keep their own settings.
 Modes that require explicit selection are never inherited. Under Editor, set

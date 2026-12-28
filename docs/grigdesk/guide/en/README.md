@@ -3,7 +3,7 @@
 This guide covers the released GrigDesk application, from installation to tasks and recovery.
 The version appears below the contents. When connected remotely, the guide belongs to the selected server.
 
-For the separate GrigDesk Qt client, see [installation](installation.md)
+For the separate Qt client, see [installation and the GrigDesk icon](installation.md#grigdesk-qt-client)
 and [computer selection and connection recovery](connections.md).
 
 ## Before you begin
@@ -37,7 +37,7 @@ An older server that only provides Russian articles displays a language notice i
 
 ## Related articles
 
-- [Getting started on desktop and Android, navigation icons and menus](getting-started.md)
+- [Getting started on desktop and Android, the swift logo in Qt, navigation and menus](getting-started.md)
 - [Installing the application](installation.md)
 - [Updates and rollback](updates.md)
 - [Data, data folder layout, backups and cleanup without blocking young data](data-and-backups.md)

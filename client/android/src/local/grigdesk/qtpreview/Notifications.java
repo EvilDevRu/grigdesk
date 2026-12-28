@@ -59,7 +59,7 @@ public final class Notifications {
         intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
         Notification notification = new Notification.Builder(context, id)
-            .setSmallIcon(context.getApplicationInfo().icon)
+            .setSmallIcon(R.drawable.ic_swift)
             .setContentTitle(name)
             .setContentText(message)
             .setContentIntent(open)

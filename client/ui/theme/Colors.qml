@@ -26,7 +26,6 @@ QtObject {
     readonly property var avatars: ["#ef91b2", "#80b9fc", "#f5b477", "#71d0c0", "#afa6ff"]
     readonly property color picked: customAccent || accents[tint] || accents[0]
     readonly property color accent: customAccent ? readable(picked) : picked
-    readonly property color windowGlow: Qt.alpha(accent, light ? 0.26 : oled ? 0.31 : 0.49)
     readonly property color active: Qt.alpha(accent, light ? 0.1 : 0.13)
     readonly property color bubble: Qt.alpha(accent, light ? 0.11 : 0.16)
     readonly property color accentInk: light ? "#ffffff" : "#111323"

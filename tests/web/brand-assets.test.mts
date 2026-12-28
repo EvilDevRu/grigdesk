@@ -21,7 +21,6 @@ const files = [
   'web/public/icon-maskable-512.png',
   'web/src/shared/notificationIcon.ts', 'web/index.html',
   'web/src/shared/GrigDeskMark.vue',
-  'client/ui/theme/MarkGeometry.qml',
   'mobile/android/client/src/main/res/drawable-nodpi/client_icon.png',
   'mobile/android/client/src/main/res/drawable/ic_launcher_foreground.xml',
   'mobile/android/client/src/main/res/values/ic_launcher_background.xml',
@@ -161,22 +160,6 @@ test('GI-05: иконки приложения сохраняют полный L
   }
 
   assert.match(text(`${client}/res/values/ic_launcher_background.xml`), /#0B0D11/);
-});
-
-test('GI-Qt: торец и лицевая часть используют один контур мастера, а буква сохраняет масштаб', () => {
-  const [side, face, letter] = paths(`${brand}/grigdesk-app-icon.svg`);
-  const geometry = text('client/ui/theme/MarkGeometry.qml');
-  const joined = geometry.replace(/"\s*\+\s*"/g, '');
-  const contours = [...joined.matchAll(/property string \w+: "([^"]+)"/g)].map((match) => match[1]);
-
-  assert.equal(side, face);
-  assert.deepEqual(contours, [face, letter]);
-  assert.match(geometry, /Qt\.point\(24, 12\)/);
-  assert.match(geometry, /Qt\.point\(35\.264, 54\.763\)/);
-  assert.match(geometry, /letterScale: 0\.51/);
-  assert.match(geometry, /faceColor: "#292C46"/);
-  assert.match(geometry, /letterColor: "#FFFFFF"/);
-  assert.doesNotMatch(geometry, /#9A7DF5/i);
 });
 
 test('Общая верхняя панель показывает знак L8 с кнопкой обновления и без неё', () => {

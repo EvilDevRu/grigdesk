@@ -101,21 +101,6 @@ TestCase {
     }
 
     /**
-     * Свечение шапки следует за акцентом при смене цвета без перезапуска.
-     * Прозрачность зависит от темы, включая текущий режим системы.
-     */
-    function test_windowGlow() {
-        const colors = Skin.colors
-        for (const theme of [0, 1, 2, 3]) {
-            for (let tint = 0; tint < Skin.options.tints.length; ++tint) {
-                preview({theme, tint})
-                const opacity = colors.light ? 0.26 : colors.oled ? 0.31 : 0.49
-                compare(colors.windowGlow, Qt.alpha(colors.accents[tint], opacity))
-            }
-        }
-    }
-
-    /**
      * Ввод неконтрастного цвета меняет только визуальный акцент.
      * Смена темы заново рассчитывает его по исходному RGB.
      */
@@ -124,7 +109,6 @@ TestCase {
             for (const hex of ["#000000", "#FFFFFF", "#123456", "#ff2200", "#00ff88"]) {
                 preview({theme, customAccent: hex})
                 const colors = Skin.colors
-                compare(Qt.alpha(colors.windowGlow, 1), colors.accent)
                 const ink = colors.luminance(colors.accent)
                 for (const surface of [colors.accentInk, colors.hover]) {
                     const base = colors.luminance(surface)

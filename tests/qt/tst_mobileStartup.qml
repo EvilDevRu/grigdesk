@@ -44,7 +44,7 @@ Item {
             }
             wordmark: Skin.colors.light
                 ? Qt.resolvedUrl("../../docs/images/brand/grigdesk-wordmark-graphite.svg")
-                : Qt.resolvedUrl("../../desktop/assets/splash/wordmark.svg")
+                : Qt.resolvedUrl("../../docs/images/brand/grigdesk-wordmark-light.svg")
             labels: ({
                 serverCheck: "Проверка…",
                 connectingNow: "Подключаемся…",
@@ -173,7 +173,7 @@ Item {
             compare(spinner.rotation, 0)
 
             Skin.appearance = Object.assign({}, Skin.options.defaults, {customAccent: "#999999"})
-            compare(page.glow.hslSaturation, 0)
+            compare(page.color, Skin.colors.base)
             compare(waves.accent, Skin.colors.accent)
 
             Skin.appearance = Object.assign({}, Skin.options.defaults, {
