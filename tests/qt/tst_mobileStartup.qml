@@ -68,6 +68,12 @@ Item {
                 mobileOfflineHint: "Проверьте сеть.",
                 accessError: "Нет доступа",
                 revoked: "Доступ отозван",
+                disconnectComputer: "Отключиться",
+                removeComputer: "Удалить из списка",
+                removeComputerTitle: "Удалить {name}?",
+                removeRemoteHint: "Потребуется новый код.",
+                connectAnother: "Добавить машину",
+                chooseComputer: "Выберите машину",
                 otherComputer: "Другой компьютер",
                 retry: "Повторить",
                 detailsToggle: "Подробности",
@@ -121,6 +127,28 @@ Item {
             compare(queue.task, "discover")
         }
 
+        // Даже после отзыва доступа сохранённую машину можно оставить
+        // без автоподключения, а затем убрать из списка без входа.
+        function test_disconnectUnavailable() {
+            queue.received({
+                target: -1,
+                computers: [computer]
+            })
+            queue.received({error: "revoked"})
+            item("stopRecovery").clicked()
+            compare(queue.task, "disconnect")
+            queue.received({computers: [computer]})
+            compare(item("savedComputer--1").text, "Orion")
+            item("forgetSaved--1").clicked()
+            compare(page.machines.removing, -1)
+            compare(queue.task, "disconnect")
+            item("removeComputer-confirm").clicked()
+            compare(queue.task, "remove")
+            queue.received({})
+            verify(item("scanPairing").visible)
+            verify(!item("savedComputer--1"))
+        }
+
         // Имя происходит из результата обнаружения. На повороте размеры
         // меняются, но индикатор не прячется и запрос не начинается заново.
         function test_slowStart() {
@@ -167,6 +195,7 @@ Item {
             const spinner = item("startupSpinner")
 
             verify(!waves.animated)
+            compare(item("startupMark").ink, Skin.colors.accent)
             compare(waves.accent, Skin.colors.accent)
             compare(spinner.ink, Skin.colors.accent)
             verify(waves.accent !== Skin.colors.picked)
@@ -181,6 +210,7 @@ Item {
                 tint: 2
             })
             tryCompare(item("wordmark"), "status", Image.Ready)
+            compare(item("startupMark").ink, Skin.colors.accent)
             compare(waves.accent, Skin.colors.accent)
             compare(spinner.ink, Skin.colors.accent)
             queue.received({computers: []})

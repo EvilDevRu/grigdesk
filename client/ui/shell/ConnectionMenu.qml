@@ -85,6 +85,12 @@ Popup {
         }
     }
 
+    RemoveComputer {
+        id: removal
+        machines: popup.machines
+        labels: popup.labels
+    }
+
     DeviceInvitation {
         id: invite
         reader: popup.reader
@@ -413,6 +419,26 @@ Popup {
                     onClicked: popup.machines.choose(popup.machines.current)
                 }
                 DeskButton {
+                    objectName: "disconnectComputer"
+                    Layout.fillWidth: true
+                    symbol: "disconnect"
+                    flatStyle: true
+                    alignLeft: true
+                    enabled: popup.machines.canChange
+                    text: popup.labels.disconnectComputer
+                    onClicked: popup.machines.disconnectComputer()
+                }
+                DeskButton {
+                    objectName: "removeCurrentComputer"
+                    Layout.fillWidth: true
+                    symbol: "trash"
+                    flatStyle: true
+                    alignLeft: true
+                    enabled: popup.machines.canChange
+                    text: popup.labels.removeComputer
+                    onClicked: removal.ask(popup.machines.current)
+                }
+                DeskButton {
                     objectName: "connectionInfo"
                     Layout.fillWidth: true
                     flatStyle: true
@@ -445,9 +471,23 @@ Popup {
                 }
                 Repeater {
                     model: popup.machines.computers.filter(item => item.id !== popup.machines.current)
-                    MachineEntry {
+                    RowLayout {
+                        id: row
                         required property var modelData
-                        number: modelData.id
+                        Layout.fillWidth: true
+                        spacing: Skin.space.sm
+
+                        MachineEntry {
+                            number: row.modelData.id
+                        }
+                        DeskButton {
+                            objectName: "removeComputer-" + row.modelData.id
+                            symbol: "trash"
+                            flatStyle: true
+                            enabled: popup.machines.canChange
+                            description: popup.labels.removeComputer
+                            onClicked: removal.ask(row.modelData.id)
+                        }
                     }
                 }
                 DeskButton {

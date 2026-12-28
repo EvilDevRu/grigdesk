@@ -12,6 +12,7 @@ import (
 )
 
 const localID = "local"
+const disconnected = "none"
 const profileFile = "computers.json"
 const profileLimit = 1 << 20
 
@@ -22,19 +23,9 @@ type profile struct {
 }
 
 type profiles struct {
-	Selected string    `json:"selected"`
-	Remotes  []profile `json:"remotes"`
-}
-
-// Номера нужны только внутри процесса. Добавление машины не меняет номер
-// уже открытого транспорта, а повторная привязка узнаётся по пину.
-func (p profiles) find(id string) (profile, int) {
-	for index, item := range p.Remotes {
-		if item.Pin == id {
-			return item, -index - 1
-		}
-	}
-	return profile{}, -len(p.Remotes) - 1
+	Selected    string    `json:"selected"`
+	HiddenLocal bool      `json:"hiddenLocal,omitempty"`
+	Remotes     []profile `json:"remotes"`
 }
 
 // Помимо публичных полей допустим зашифрованный маршрут. Повреждение файла
@@ -61,7 +52,7 @@ func readProfiles(dir string) (profiles, error) {
 		return profiles{}, os.ErrInvalid
 	}
 
-	seen := map[string]bool{localID: true}
+	seen := map[string]bool{localID: !saved.HiddenLocal, disconnected: true}
 	for _, entry := range saved.Remotes {
 		if seen[entry.Pin] || !entry.Valid() || !transport.ValidName(entry.Name) {
 			return profiles{}, os.ErrInvalid

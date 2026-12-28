@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -34,16 +35,17 @@ type computer struct {
 }
 
 type Reply struct {
-	OwnsServer bool       `json:"ownsServer,omitempty"`
-	Computers  []computer `json:"computers,omitempty"`
-	Target     int        `json:"target,omitempty"`
-	Port       int        `json:"port,omitempty"`
-	Waiting    bool       `json:"waiting,omitempty"`
-	Preview    string     `json:"preview,omitempty"`
-	Direct     []string   `json:"direct,omitempty"`
-	Relay      string     `json:"relay,omitempty"`
-	Computer   string     `json:"computer,omitempty"`
-	Error      string     `json:"error,omitempty"`
+	HiddenLocal bool       `json:"hiddenLocal,omitempty"`
+	OwnsServer  bool       `json:"ownsServer,omitempty"`
+	Computers   []computer `json:"computers,omitempty"`
+	Target      int        `json:"target,omitempty"`
+	Port        int        `json:"port,omitempty"`
+	Waiting     bool       `json:"waiting,omitempty"`
+	Preview     string     `json:"preview,omitempty"`
+	Direct      []string   `json:"direct,omitempty"`
+	Relay       string     `json:"relay,omitempty"`
+	Computer    string     `json:"computer,omitempty"`
+	Error       string     `json:"error,omitempty"`
 }
 
 type installation struct {
@@ -59,17 +61,19 @@ type manager struct {
 	discover func() installation
 	check    func(context.Context, int) string
 
-	local      installation
-	saved      profiles
-	current    int
-	activePort int
-	remote     *transport.Remote
-	cert       tls.Certificate
-	pending    pairing
-	expires    time.Time
-	deadline   time.Time
-	child      *Child
-	loaded     bool
+	local        installation
+	saved        profiles
+	numbers      map[string]int
+	manualChoice bool
+	current      int
+	activePort   int
+	remote       *transport.Remote
+	cert         tls.Certificate
+	pending      pairing
+	expires      time.Time
+	deadline     time.Time
+	child        *Child
+	loaded       bool
 }
 
 var localStartTimeout = 30 * time.Second
@@ -141,9 +145,11 @@ func (m *manager) request(ctx context.Context, q Query) Reply {
 		if q.Target == here {
 			return m.openLocal(ctx, q.Kind == "connect")
 		}
-		if q.Target < 0 && q.Target >= -len(m.saved.Remotes) {
-			return m.openRemote(ctx, m.saved.Remotes[-q.Target-1], pairing{})
+		if i := m.index(q.Target); i >= 0 {
+			return m.openRemote(ctx, m.saved.Remotes[i], pairing{})
 		}
+	case "disconnect", "remove":
+		return m.leave(q)
 	case "wait":
 		if !m.deadline.IsZero() {
 			return m.openLocal(ctx, false)
@@ -195,16 +201,78 @@ func (m *manager) load() Reply {
 		return Reply{Error: "profilesUnavailable"}
 	}
 	m.saved = saved
+	m.manualChoice = false
 	m.loaded = true
 	m.local = m.detect()
 
 	target := 0
+	if m.explicit == 0 && saved.Selected == disconnected {
+		return m.snapshot(0, 0)
+	}
 	if m.explicit == 0 && saved.Selected != "" && saved.Selected != localID {
-		_, target = saved.find(saved.Selected)
+		target = m.number(saved.Selected)
 	} else if m.local.port != 0 || m.local.failure != "" || saved.Selected == localID {
 		target = here
 	}
 	return m.snapshot(target, 0)
+}
+
+// Номер транспорта живёт до конца процесса. После удаления записи её
+// номер нельзя отдать соседней машине даже для запоздалого запроса.
+func (m *manager) number(pin string) int {
+	if m.numbers == nil {
+		m.numbers = make(map[string]int)
+	}
+	if m.numbers[pin] == 0 {
+		m.numbers[pin] = -len(m.numbers) - 1
+	}
+	return m.numbers[pin]
+}
+
+func (m *manager) index(id int) int {
+	return slices.IndexFunc(m.saved.Remotes, func(entry profile) bool {
+		return m.number(entry.Pin) == id
+	})
+}
+
+// Удаление касается только списка этого клиента. До успешной записи
+// не меняем транспорт, а чужой профиль удаляем без разрыва текущей связи.
+func (m *manager) leave(q Query) Reply {
+	saved := m.saved
+	selected := localID
+	if i := m.index(q.Target); i >= 0 {
+		selected = saved.Remotes[i].Pin
+		if q.Kind == "remove" {
+			saved.Remotes = slices.Delete(slices.Clone(saved.Remotes), i, i+1)
+		}
+	} else if q.Target != here {
+		return Reply{Error: "invalid"}
+	} else if q.Kind == "remove" {
+		saved.HiddenLocal = true
+	}
+
+	leaving := m.current == q.Target || m.current == 0
+	if q.Kind == "disconnect" && !leaving {
+		return Reply{Error: "invalid"}
+	}
+	if leaving || saved.Selected == selected {
+		saved.Selected = disconnected
+	}
+	if err := saveProfiles(m.dir, saved); err != nil {
+		return Reply{Error: "profilesUnavailable"}
+	}
+
+	m.saved = saved
+	if leaving {
+		m.manualChoice = true
+		m.deadline = time.Time{}
+		m.pending = pairing{}
+		m.current = 0
+		m.activePort = 0
+		m.remote = nil
+		transport.Select(nil)
+	}
+	return m.snapshot(m.current, m.activePort)
 }
 
 // Для ручного повтора заново читаем описание. При открытии через ctl
@@ -221,15 +289,17 @@ func (m *manager) detect() installation {
 // появляется только в ответе на успешное подключение.
 func (m *manager) snapshot(target, port int) Reply {
 	reply := Reply{Target: target, Port: port}
-	if m.local.port != 0 || m.local.failure != "" || m.saved.Selected == localID {
+	hasLocal := m.local.port != 0 || m.local.failure != "" || m.saved.Selected == localID
+	reply.HiddenLocal = hasLocal && m.saved.HiddenLocal && target != here && m.current != here
+	if hasLocal && !reply.HiddenLocal {
 		var address string
 		if m.local.port > 0 {
 			address = net.JoinHostPort("127.0.0.1", strconv.Itoa(m.local.port))
 		}
 		reply.Computers = append(reply.Computers, computer{ID: here, Address: address})
 	}
-	for i, entry := range m.saved.Remotes {
-		id := -i - 1
+	for _, entry := range m.saved.Remotes {
+		id := m.number(entry.Pin)
 		// Номер профиля действует в процессе. Для локальных черновиков нужен
 		// стабильный ключ машины без передачи самого отпечатка в окно.
 		reply.Computers = append(reply.Computers, computer{
@@ -355,7 +425,7 @@ func (m *manager) openRemote(ctx context.Context, next profile, pending pairing)
 		defer cancel()
 	}
 
-	_, id := m.saved.find(next.Pin)
+	id := m.number(next.Pin)
 	remote := transport.NewRoutedRemote(id, next.Server, cert, routes)
 	if remote == nil {
 		return Reply{Error: "invalidPairing"}
@@ -384,19 +454,21 @@ func (m *manager) commit(id int, next profile, remote *transport.Remote) Reply {
 	saved := m.saved
 	saved.Selected = localID
 	port := m.local.port
-	remember := m.explicit == 0 || m.current < 0
-	change := remember && len(saved.Remotes) != 0 && saved.Selected != m.saved.Selected
+	remember := m.explicit == 0 || m.current < 0 || m.manualChoice
+	change := remember && m.saved.Selected != "" && saved.Selected != m.saved.Selected
 	if remote != nil {
 		port = id
 		saved.Selected = next.Pin
-		previous, _ := saved.find(next.Pin)
-		change = saved.Selected != m.saved.Selected || previous != next
-		saved.Remotes = append([]profile(nil), saved.Remotes...)
-		if previous.Pin == "" {
+		i := m.index(id)
+		change = saved.Selected != m.saved.Selected || i < 0 || saved.Remotes[i] != next
+		saved.Remotes = slices.Clone(saved.Remotes)
+		if i < 0 {
 			saved.Remotes = append(saved.Remotes, next)
 		} else {
-			saved.Remotes[-id-1] = next
+			saved.Remotes[i] = next
 		}
+	} else if change {
+		saved.HiddenLocal = false
 	}
 	if change {
 		if err := saveProfiles(m.dir, saved); err != nil {

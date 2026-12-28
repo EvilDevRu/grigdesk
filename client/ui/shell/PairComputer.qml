@@ -13,6 +13,8 @@ ColumnLayout {
     property bool mobile: false
     property real buttonGap: Skin.space.md
     readonly property bool confirming: !!machines.preview
+    readonly property bool choosing: !compact && !confirming && !machines.target
+        && machines.computers.length > 0
     spacing: Skin.space.lg
 
     Shortcut {
@@ -46,7 +48,8 @@ ColumnLayout {
     }
     Caption {
         Layout.fillWidth: true
-        text: pane.confirming ? pane.labels.pairVerify
+        text: pane.choosing ? pane.labels.chooseComputer
+            : pane.confirming ? pane.labels.pairVerify
             : pane.mobile ? pane.labels.mobilePairTitle : pane.labels.connectTitle
         font.pixelSize: pane.mobile ? Skin.text.startupTitle(pane.width)
             : pane.compact ? Skin.text.title : Skin.text.dialogTitle
@@ -54,6 +57,55 @@ ColumnLayout {
         font.weight: Skin.text.bold
         elide: Text.ElideNone
         wrapMode: Text.Wrap
+    }
+    RemoveComputer {
+        id: removal
+        machines: pane.machines
+        labels: pane.labels
+    }
+    Repeater {
+        model: pane.choosing ? pane.machines.computers : []
+        RowLayout {
+            id: row
+            required property var modelData
+            Layout.fillWidth: true
+            spacing: Skin.space.sm
+
+            DeskButton {
+                objectName: "savedComputer-" + row.modelData.id
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: pane.mobile ? Skin.sizes.startupAction : Skin.sizes.menuItem
+                symbol: row.modelData.id === 1 ? "server" : "rack"
+                alignLeft: true
+                text: pane.machines.title(row.modelData.id, pane.labels)
+                description: row.modelData.address
+                enabled: pane.machines.canChange
+                onClicked: pane.machines.choose(row.modelData.id)
+            }
+            DeskButton {
+                objectName: "forgetSaved-" + row.modelData.id
+                symbol: "trash"
+                flatStyle: true
+                description: pane.labels.removeComputer
+                enabled: pane.machines.canChange
+                onClicked: removal.ask(row.modelData.id)
+            }
+        }
+    }
+    DeskButton {
+        objectName: "restoreLocal"
+        visible: pane.machines.hiddenLocal && !pane.confirming
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        text: visible ? pane.labels.restoreLocal : ""
+        symbol: "server"
+        enabled: pane.machines.canChange
+        onClicked: pane.machines.choose(1)
+    }
+    Separator {
+        Layout.fillWidth: true
+        visible: pane.choosing || (pane.machines.hiddenLocal && !pane.confirming)
     }
     Rectangle {
         Layout.fillWidth: true
@@ -105,7 +157,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.alignment: pane.mobile ? Qt.AlignHCenter : Qt.AlignLeft
         Layout.maximumWidth: pane.mobile && !pane.confirming ? Skin.sizes.startupHint : Infinity
-        text: pane.confirming ? pane.labels.pairVerifyHint
+        text: pane.choosing ? pane.labels.connectAnother
+            : pane.confirming ? pane.labels.pairVerifyHint
             : pane.mobile && pane.machines.hasScanner ? pane.labels.mobilePairHint
             : pane.machines.hasScanner ? pane.labels.pairScanInstruction : pane.labels.pairInstruction
         color: Skin.colors.soft
@@ -137,7 +190,7 @@ ColumnLayout {
         PairButton {
             objectName: "scanPairing"
             visible: pane.machines.hasScanner && !pane.confirming
-            primary: true
+            primary: !pane.choosing
             symbol: "qr"
             text: pane.labels.pairScan
             onClicked: pane.machines.scan(pane.labels.pairScanPrompt)
@@ -145,7 +198,7 @@ ColumnLayout {
         PairButton {
             objectName: "pastePairing"
             visible: !pane.confirming
-            primary: !pane.machines.hasScanner
+            primary: !pane.choosing && !pane.machines.hasScanner
             symbol: "paste"
             text: pane.labels.pairPaste
             onClicked: pane.machines.paste()

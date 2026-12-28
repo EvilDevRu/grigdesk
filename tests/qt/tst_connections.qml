@@ -44,6 +44,7 @@ TestCase {
         State.Computers {
             reader: queue
             onActivated: port => test.activePort = port
+            onDisconnected: test.activePort = 0
             onRestored: test.restored++
         }
     }
@@ -53,6 +54,7 @@ TestCase {
         Shell.StartupProblem {
             width: 460
             labels: ({
+                cancel: "Отмена",
                 thisComputer: "Этот компьютер",
                 computerOffline: "Недоступен {name}",
                 offline: "Нет связи",
@@ -60,6 +62,9 @@ TestCase {
                 launchError: "Ошибка запуска",
                 connectionError: "Ошибка подключения",
                 accessError: "Нет доступа",
+                disconnectComputer: "Отключиться",
+                removeComputer: "Удалить из списка",
+                chooseComputer: "Выберите машину",
                 otherComputer: "Другой компьютер",
                 detailsToggle: "Подробнее",
                 retry: "Повторить",
@@ -169,6 +174,58 @@ TestCase {
         labels.computerOffline = "Недоступен {name}"
         machines.computers = [{id: -1, name: "Имя $& $'"}]
         compare(machines.explanation("offline", -1, labels), "Недоступен Имя $& $'")
+    }
+
+    // До ответа записи рабочее окно сохраняется. Ошибка не меняет связь,
+    // а успешное отключение отменяет даже запоздавший ответ опроса.
+    function test_disconnect() {
+        enter()
+        machines.disconnectComputer()
+        compare(queue.last.kind, "disconnect")
+        compare(queue.last.target, 1)
+        compare(activePort, 8140)
+        queue.received({error: "profilesUnavailable"})
+        verify(machines.online)
+        compare(machines.problem, "profilesUnavailable")
+
+        machines.request("ping")
+
+        const previous = queue.generation
+
+        machines.disconnectComputer()
+        queue.received({computers: computers})
+        queue.answer(previous, {error: "offline"})
+        compare(activePort, 0)
+        compare(machines.port, 0)
+        compare(machines.current, 0)
+        compare(machines.target, 0)
+        verify(machines.pairing && !machines.outage)
+        machines.choose(-1)
+        compare(queue.last.kind, "connect")
+        compare(queue.last.target, -1)
+    }
+
+    // Удаление соседней машины сохраняет текущую. Удаление последней
+    // очищает список, даже если в ответе нет поля computers.
+    function test_removeComputer() {
+        enter()
+        machines.removeComputer(-1)
+        compare(queue.last.kind, "remove")
+        compare(queue.last.target, -1)
+        queue.received({
+            computers: [computers[0]],
+            port: 8140,
+            target: 1
+        })
+        compare(activePort, 8140)
+        compare(machines.computers.length, 1)
+        verify(machines.online)
+
+        machines.removeComputer(1)
+        queue.received({hiddenLocal: true})
+        compare(activePort, 0)
+        compare(machines.computers.length, 0)
+        verify(machines.pairing && machines.hiddenLocal)
     }
 
     // Сохранённая удалённая машина важнее присутствующей локальной.
@@ -292,6 +349,8 @@ TestCase {
         enter()
         queue.reset()
         machines.blocked = true
+        machines.disconnectComputer()
+        machines.removeComputer(1)
         machines.choose(-1)
         machines.add()
         compare(queue.last, null)
@@ -315,6 +374,8 @@ TestCase {
         enter()
         queue.reset()
         machines.dictating = true
+        machines.disconnectComputer()
+        machines.removeComputer(1)
         machines.choose(1)
         machines.choose(-1)
         machines.add()

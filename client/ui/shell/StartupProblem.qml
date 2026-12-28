@@ -90,6 +90,40 @@ ColumnLayout {
             onClicked: pane.machines.add()
         }
     }
+    RemoveComputer {
+        id: removal
+        machines: pane.machines
+        labels: pane.labels
+    }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: pane.mobile ? 1 : 2
+        visible: !!pane.machines.computer(pane.target)
+        enabled: pane.machines.canChange
+        columnSpacing: Skin.space.md
+        rowSpacing: Skin.space.xs
+
+        DeskButton {
+            objectName: "stopRecovery"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredHeight: pane.mobile ? Skin.sizes.menuItem : implicitHeight
+            flatStyle: true
+            symbol: "disconnect"
+            text: pane.labels.disconnectComputer
+            onClicked: pane.machines.disconnectComputer()
+        }
+        DeskButton {
+            objectName: "removeUnavailable"
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            Layout.preferredHeight: pane.mobile ? Skin.sizes.menuItem : implicitHeight
+            flatStyle: true
+            symbol: "trash"
+            text: pane.labels.removeComputer
+            onClicked: removal.ask(pane.target)
+        }
+    }
     DeskButton {
         objectName: "showStartupDetails"
         Layout.alignment: pane.mobile ? Qt.AlignHCenter : Qt.AlignLeft

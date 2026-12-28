@@ -43,9 +43,24 @@ QtObject {
     property Computers machines: Computers {
         id: machines
         reader: startup.reader
-        blocked: !!startup.workspace?.switchingBlocked
+        blocked: !!startup.workspace?.switchingBlocked || !!exitDialog.phase
         dictating: !!startup.workspace?.dictating
         onActivated: port => startup.enter(port)
+
+        // Окно запуска остаётся в том же движке. Отзываем и обычные чтения,
+        // и подписки, чтобы старый сервер не обновлял новый сеанс.
+        onDisconnected: {
+            landing.show()
+            startup.workspace.hide()
+            startup.workspace.destroy()
+            startup.workspace = null
+
+            for (const queue of Object.values(startup.options.readers)) {
+                queue.reset()
+            }
+
+            landing.requestActivate()
+        }
     }
 
     property Window landing: Window {
@@ -83,7 +98,24 @@ QtObject {
                 wordmark: landing.wordmark
             }
         }
+        // Даже после отключения сервер, запущенный окном, остаётся под его
+        // управлением. При выходе сохраняем проверку незавершённых операций.
+        property bool exitApproved: false
+        ExitDialog {
+            id: exitDialog
+            reader: startup.workspace ? null : startup.options.exitReader
+            labels: startup.welcomeLabels
+            onAccepted: {
+                landing.exitApproved = true
+                landing.close()
+            }
+        }
         onClosing: event => {
+            if (!landing.exitApproved && machines.ownsServer && Qt.platform.os === "linux") {
+                event.accepted = false
+                exitDialog.begin()
+                return
+            }
             if (landing.mobile && machines.pairing && (machines.target || machines.preview)) {
                 event.accepted = false
                 machines.cancel()

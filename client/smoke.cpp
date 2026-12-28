@@ -13,6 +13,8 @@
 #include <QPointer>
 #include <QQmlExpression>
 #include <QScreen>
+#include <QScopeGuard>
+#include <QStandardPaths>
 #include <QtMath>
 #include <QtTest/qtestwheel.h>
 
@@ -888,6 +890,68 @@ private slots:
         QCOMPARE(item("input")->property("text").toString(), "Проверить первый запуск");
         QCOMPARE(window->property("chatId").toString(), "release");
         QCOMPARE(fixture.launches(), 1);
+    }
+
+    /**
+     * Отключение возвращает выбор без запуска сервера. Проверяем отмену
+     * удаления, скрытие локальной установки и возврат через окно запуска.
+     */
+    void disconnectComputer() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QCoreApplication::setOrganizationName("GrigDesk");
+        const auto dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+        const auto profiles = dir + "/computers.json";
+        QVERIFY(!QFile::exists(profiles));
+        const auto cleanup = qScopeGuard([profiles]() {
+            QFile::remove(profiles);
+        });
+
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.listen();
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", true);
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *root = engine.rootObjects().first();
+        auto *landing = root->property("landing").value<QQuickWindow *>();
+        const auto workspace = [root]() {
+            return root->property("workspace").value<QQuickWindow *>();
+        };
+
+        QTRY_VERIFY(workspace());
+        activate(workspace());
+        window->resize(1200, 800);
+        QTRY_VERIFY(item("card-0"));
+        click("connectionStatus");
+        click("disconnectComputer");
+        QTRY_VERIFY(!workspace());
+        activate(landing);
+        QTRY_VERIFY(item("savedComputer-1") && item("savedComputer-1")->isVisible());
+        snapshot("saved-computers");
+        click("savedComputer-1");
+
+        QTRY_VERIFY(workspace());
+        activate(workspace());
+        window->resize(1200, 800);
+        QTRY_VERIFY(item("card-0"));
+        click("connectionStatus");
+        click("removeCurrentComputer");
+        click("removeComputer-cancel");
+        QVERIFY(workspace());
+        click("removeCurrentComputer");
+        snapshot("remove-computer");
+        click("removeComputer-confirm");
+        QTRY_VERIFY(!workspace());
+        activate(landing);
+        QTRY_VERIFY(item("restoreLocal") && item("restoreLocal")->isVisible());
+        QVERIFY(!item("savedComputer-1"));
+        click("restoreLocal");
+        QTRY_VERIFY(workspace());
+        QCOMPARE(workspace()->property("port").toInt(), fixture.port);
+        QCOMPARE(fixture.launches(), 0);
     }
 
     /**

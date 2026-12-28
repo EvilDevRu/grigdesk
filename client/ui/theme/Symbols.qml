@@ -61,6 +61,7 @@ QtObject {
         collapse: "M6 3l6 6 6-6M6 21l6-6 6 6",
         commit: "M2 12h5m10 0h5M7 12a5 5 0 1 1 10 0 5 5 0 1 1-10 0",
         shelf: "M4 4v16M20 4v16M4 10h16M4 17h16M8 7v3m4-4v4m4 4v3",
+        disconnect: "M10 3H4v18h6M9 12h12m-5-5 5 5-5 5",
         ssh: "M12 9V3h9v18h-9v-6M3 12h13m-4-4 4 4-4 4M16 6h1m-1 12h1",
         db: "M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0",
         layers: "M12 3 2 8l10 5 10-5zM2 12l10 5 10-5M2 16l10 5 10-5",

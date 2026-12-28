@@ -144,6 +144,25 @@ a new server process while the window is open. Startup output goes to
 `state/grigdesk-server.log` in the data folder or to the path set in `GRIGDESK_LOG`.
 Window controls appear if the pairing form or a startup error is shown.
 
+### Disconnecting or removing a computer in Qt
+
+Click the machine name in the top bar. The same actions are available if sign-in fails.
+If the buttons are disabled, finish any active operation or dictation and save your edits.
+
+- **Disconnect** closes the workspace and returns to the computer list. Select the saved
+  computer to reconnect. On the next normal launch, the client waits for your choice.
+  Starting with `--local` explicitly opens the local server.
+- **Remove from list** removes the computer from this client. For another computer,
+  click the trash icon next to its name. Check the name and address and confirm.
+  Removing the current computer returns you to the selection screen. Other profiles stay saved.
+
+To add a remote computer again, get a new pairing code. To restore This computer,
+choose **Connect to local server** on the pairing screen. From another computer’s
+menu, choose **Add machine** to open that screen.
+
+Both actions leave the server running and keep its data intact. To revoke device
+access, open Settings → Connections → Devices on the server.
+
 ## Remote access and replacing a VPS
 
 On the home server, open Settings → Connections → Server access → Remote access

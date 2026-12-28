@@ -6,6 +6,8 @@ QtObject {
     property bool blocked: false
     property bool dictating: false
     property var computers: []
+    property bool hiddenLocal: false
+    property int removing: 0
     property int current: 0
     property int target: 0
     property int port: 0
@@ -23,13 +25,14 @@ QtObject {
     readonly property bool online: !!current && !outage
     readonly property bool checking: task === "ping" || task === "recover"
     readonly property bool busy: waiting || (!!task && !checking)
-    readonly property bool switching: busy && !["preview", "cancel"].includes(task)
+    readonly property bool switching: busy && !["preview", "cancel", "remove"].includes(task)
     readonly property bool loading: !pairing && !problem && !current
     readonly property bool canChange: !blocked && !dictating && !busy
     readonly property bool hasScanner: typeof reader.scanPairing === "function"
 
     signal activated(int port)
     signal restored()
+    signal disconnected()
 
     function computer(id) {
         return computers.find(row => row.id === id)
@@ -71,16 +74,17 @@ QtObject {
 
     // Маршрут ответа и текущая задача меняются вместе, чтобы поздний
     // ответ проверки не принялся за ответ на новое действие.
-    function request(kind) {
+    function request(kind, id = target) {
         cancelCheck()
         task = kind
+
         if (kind === "preview") {
             reader.previewPairing()
         } else {
             reader.fetch({
                 module: "connection",
                 kind: kind,
-                target: target
+                target: id
             })
         }
     }
@@ -102,6 +106,47 @@ QtObject {
         problem = ""
         pairing = false
         request(blocked ? "ping" : "connect")
+    }
+
+    // В меню выбранная машина может отличаться от цели неудачного перехода.
+    // На экране запуска уход прерывает восстановление недоступной машины.
+    function disconnectComputer() {
+        const id = current || target
+
+        if (canChange && id) {
+            request("disconnect", id)
+        }
+    }
+
+    function removeComputer(id) {
+        if (canChange && computer(id)) {
+            request("remove", id)
+        }
+    }
+
+    // Сначала закрываем рабочую область со старым ключом черновиков.
+    // Удаление другой записи обновляет только список доступных компьютеров.
+    function updateSelection(page) {
+        if (page.error) {
+            problem = page.error
+            return
+        }
+
+        if (!page.port) {
+            if (current) {
+                disconnected()
+            }
+
+            pairing = true
+            current = 0
+            port = 0
+            outage = ""
+        }
+
+        target = current
+        problem = ""
+        computers = page.computers || []
+        hiddenLocal = !!page.hiddenLocal
     }
 
     function add() {
@@ -185,6 +230,11 @@ QtObject {
         const command = task
         task = ""
         const failure = page.error || ""
+
+        if (command === "disconnect" || command === "remove") {
+            updateSelection(page)
+            return
+        }
         if (command === "ping") {
             if (failure !== "offline" || outage !== "startTimeout") {
                 health(failure)
@@ -206,8 +256,9 @@ QtObject {
                 return
             }
         }
-        if (page.computers) {
-            computers = page.computers
+        if (page.computers || command === "discover") {
+            hiddenLocal = !!page.hiddenLocal
+            computers = page.computers || []
         }
         waiting = !!page.waiting
         if (waiting) {
@@ -267,7 +318,7 @@ QtObject {
     // восстанавливаем только ту машину, которую выбрал человек.
     property Timer monitor: Timer {
         interval: 5000
-        running: !machines.task && !machines.waiting && !machines.pairing
+        running: !machines.removing && !machines.task && !machines.waiting && !machines.pairing
             && ((machines.current && ["", "offline", "startTimeout"].includes(machines.outage))
                 || (!machines.current && ["offline", "startTimeout"].includes(machines.problem)))
         onTriggered: machines.request(machines.current ? "ping" : "recover")

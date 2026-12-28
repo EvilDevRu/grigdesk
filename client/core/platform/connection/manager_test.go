@@ -268,3 +268,121 @@ func TestAccessErrorSurvivesDeadline(t *testing.T) {
 		t.Fatal(reply)
 	}
 }
+
+// Явный выход отменяет и автоматический выбор при следующем запуске.
+// Скрытую локальную установку можно вернуть тем же обычным подключением.
+func TestDisconnectLocal(t *testing.T) {
+	ctx := t.Context()
+	m := testManager(t)
+	m.discover = func() installation {
+		return installation{port: 8140}
+	}
+	m.check = func(context.Context, int) string {
+		return ""
+	}
+	m.load()
+	connect := Query{Kind: "connect", Target: here}
+	if result := m.request(ctx, connect); result.Port != 8140 {
+		t.Fatal(result)
+	}
+
+	m.child = &Child{port: 8140}
+	if r := m.request(ctx, Query{Kind: "disconnect", Target: here}); r.Error != "" || r.Port != 0 {
+		t.Fatal(r)
+	}
+	if r := m.load(); r.Target != 0 || len(r.Computers) != 1 || m.child == nil {
+		t.Fatal(r)
+	}
+	if r := m.request(ctx, Query{Kind: "remove", Target: here}); r.Error != "" {
+		t.Fatal(r)
+	}
+	if r := m.load(); r.Target != 0 || !r.HiddenLocal || len(r.Computers) != 0 {
+		t.Fatal(r)
+	}
+	if r := m.request(ctx, connect); r.Port != 8140 || r.HiddenLocal || m.load().Target != here {
+		t.Fatal(r)
+	}
+}
+
+// Разовый запуск с портом не отменяет прежнее отключение. После
+// возврата к выбору кнопка локального входа снова сохраняет решение.
+func TestExplicitPortAfterDisconnect(t *testing.T) {
+	ctx := t.Context()
+	m := testManager(t)
+	m.explicit = 8140
+	m.check = func(context.Context, int) string {
+		return ""
+	}
+	if err := saveProfiles(m.dir, profiles{Selected: disconnected}); err != nil {
+		t.Fatal(err)
+	}
+	connect := Query{Kind: "connect", Target: here}
+	if m.load().Target != here || m.request(ctx, connect).Port != 8140 || m.saved.Selected != disconnected {
+		t.Fatal("Разовый порт изменил сохранённый выбор")
+	}
+
+	m.request(ctx, Query{Kind: "remove", Target: here})
+	if r := m.request(ctx, connect); r.Port != 8140 || m.saved.HiddenLocal || m.saved.Selected != localID {
+		t.Fatal(r)
+	}
+}
+
+// Удаляем профиль перед выбранным, пока доступен настоящий тестовый TLS-канал.
+// Отказ записи не меняет ни список, ни канал. После удаления вход по старому номеру закрыт.
+func TestRemoveComputer(t *testing.T) {
+	ctx := t.Context()
+	m := testManager(t)
+	p := newPeer(t)
+	m.vault = func(input string) (string, bool) {
+		return input, true
+	}
+	m.load()
+	m.saved.Remotes = []profile{{
+		Name: "Другая машина",
+		Server: transport.Server{
+			Host: "example.org",
+			Port: 8140,
+			Pin:  strings.Repeat("a", 64),
+		},
+	}}
+	m.snapshot(0, 0)
+	m.request(ctx, Query{Kind: "preview", Text: p.payload})
+	if r := m.request(ctx, Query{Kind: "pair"}); r.Port != -2 {
+		t.Fatal(r)
+	}
+
+	remove := Query{Kind: "remove", Target: -1}
+	r := m.request(ctx, remove)
+	if r.Port != -2 || len(r.Computers) != 1 || r.Computers[0].ID != -2 || !transport.Valid(-2) {
+		t.Fatal(r)
+	}
+	if r := m.request(ctx, remove); r.Error != "invalid" {
+		t.Fatal(r)
+	}
+	dir := m.dir
+	m.dir = filepath.Join(dir, profileFile)
+	remove.Target = -2
+	r = m.request(ctx, remove)
+	if r.Error != "profilesUnavailable" || !transport.Valid(-2) || len(m.saved.Remotes) != 1 {
+		t.Fatal(r)
+	}
+	m.dir = dir
+	r = m.request(ctx, Query{Kind: "disconnect", Target: -2})
+	if r.Error != "" || transport.Valid(-2) || m.load().Target != 0 {
+		t.Fatal(r)
+	}
+	if r := m.request(ctx, Query{Kind: "connect", Target: -2}); r.Port != -2 {
+		t.Fatal(r)
+	}
+	calls := p.calls.Load()
+	r = m.request(ctx, remove)
+	if r.Error != "" || r.Port != 0 || transport.Valid(-2) || p.calls.Load() != calls {
+		t.Fatal(r)
+	}
+	if r := m.load(); r.Error != "" || r.Target != 0 || len(r.Computers) != 0 {
+		t.Fatal(r)
+	}
+	if r := m.request(ctx, Query{Kind: "connect", Target: -2}); r.Error != "invalid" {
+		t.Fatal(r)
+	}
+}
