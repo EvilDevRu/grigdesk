@@ -52,7 +52,7 @@ QtObject {
         id: landing
         property bool mobile: Skin.touch
         objectName: "startupWindow"
-        title: "GrigDesk"
+        title: Qt.application.displayName
         width: Skin.touch ? Screen.width : Skin.sizes.startupWidth
         height: Skin.touch ? Screen.height : Skin.sizes.startupHeight
         minimumWidth: Skin.touch ? 0 : Skin.limits.minimum

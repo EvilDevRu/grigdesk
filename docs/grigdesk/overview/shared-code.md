@@ -83,6 +83,7 @@
 под прокручиваемыми вопросами. Черновики ответов хранятся в `ChatRequests`.
 `GrigDeskMark.qml` в том же каталоге рисует [знак в цвет акцента](qt-client.md#окно)
 по общим контурам из `ui/theme/MarkGeometry.qml`.
+В заголовках и разделе «О клиенте» используйте `Qt.application.displayName`.
 Разделы [Telegram и Входящие](qt-client.md#telegram-и-входящие) используют общую проекцию
 `core/incoming`, подписку `state/InboxWatch.qml` и запись через `state/ChannelWriter.qml`.
 В обоих разделах работают `components/IncomingMessage.qml`, `components/TelegramMark.qml`

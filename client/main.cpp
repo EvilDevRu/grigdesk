@@ -11,7 +11,6 @@
  */
 int main(int argc, char **argv) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("GrigDesk Qt");
     app.setApplicationVersion(QStringLiteral(GRIGDESK_CLIENT_VERSION));
     app.setWindowIcon(QIcon(":/icon.png"));
 
@@ -21,6 +20,8 @@ int main(int argc, char **argv) {
     bool forceLanguage = false;
     bool demo = false;
 #ifndef Q_OS_ANDROID
+    // Для --version парсер читает applicationName, а не подпись окна.
+    app.setApplicationName(QStringLiteral(GRIGDESK_APP_NAME));
     QCommandLineParser parser;
     parser.addOption({QStringLiteral("demo"), QStringLiteral("Offline example")});
     parser.addOption({QStringLiteral("local"), QStringLiteral("127.0.0.1"), QStringLiteral("port")});
@@ -44,6 +45,9 @@ int main(int argc, char **argv) {
     }
 #endif
 
+    // Это имя определяет пути QSettings, черновиков и сохранённых машин.
+    // Для окна задаём отдельное видимое имя при загрузке клиента.
+    app.setApplicationName("GrigDesk Qt");
     QQmlApplicationEngine engine;
     loadClient(engine, port, language, forceLanguage, demo);
     if (engine.rootObjects().isEmpty()) {

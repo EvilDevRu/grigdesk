@@ -515,6 +515,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
         QStringLiteral("Доступны только виды уведомлений"));
     Q_UNUSED(notificationType)
     QCoreApplication::setOrganizationName("GrigDesk");
+    QGuiApplication::setApplicationDisplayName(QStringLiteral(GRIGDESK_APP_NAME));
     const auto &catalogs = clientCatalogs();
     if (catalogs.isEmpty()) {
         return;

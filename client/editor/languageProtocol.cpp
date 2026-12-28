@@ -49,7 +49,7 @@ void LanguageClient::announce() {
     const QJsonObject capabilities{{"general", general}, {"textDocument", editor}};
     const QJsonObject params{
         {"processId", QJsonValue::Null},
-        {"clientInfo", QJsonObject{{"name", "GrigDesk Qt"}}},
+        {"clientInfo", QJsonObject{{"name", GRIGDESK_APP_NAME}}},
         {"rootUri", folder().value("uri")},
         {"rootPath", root},
         {"workspaceFolders", QJsonArray{folder()}},

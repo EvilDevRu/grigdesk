@@ -150,7 +150,7 @@ ColumnLayout {
                 Caption {
                     objectName: "clientVersion"
                     Layout.fillWidth: true
-                    text: "GrigDesk Qt  " + Qt.application.version
+                    text: Qt.application.displayName + "  " + Qt.application.version
                     font.pixelSize: Skin.text.panelTitle
                     font.weight: Skin.text.strong
                     wrapMode: Text.Wrap

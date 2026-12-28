@@ -115,7 +115,7 @@ ApplicationWindow {
     height: 860
     minimumWidth: Skin.limits.minimum
     minimumHeight: Skin.limits.minimumHeight
-    title: "GrigDesk Qt"
+    title: Qt.application.displayName
     color: Skin.colors.base
     font.pixelSize: Skin.text.body
     font.family: Skin.text.family
@@ -942,7 +942,7 @@ ApplicationWindow {
     Window {
         id: separate
         objectName: "toolWindow"
-        title: (navigator.activeTool?.title || "") + " · GrigDesk"
+        title: (navigator.activeTool?.title || "") + " · " + Qt.application.displayName
         visible: navigator.detached && app.visible && !app.focusMode
         width: 420
         height: 660

@@ -58,7 +58,8 @@ static QByteArray accessVault(const char *input) {
     void *error = nullptr;
     QByteArray value;
     if (*input) {
-        if (save(schema, nullptr, "GrigDesk Qt", input, nullptr, &error, attribute, application, nullptr)) {
+        if (save(schema, nullptr, GRIGDESK_APP_NAME, input, nullptr, &error,
+                 attribute, application, nullptr)) {
             value = input;
         }
     } else {

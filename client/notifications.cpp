@@ -76,7 +76,8 @@ void PageReader::postNotification(const QString &message, bool sound, bool test)
     if (sound) {
         hints.insert("sound-name", "message-new-instant");
     }
-    call << QStringLiteral("GrigDesk Qt") << uint(0) << QString() << QStringLiteral("GrigDesk")
+    const auto name = QStringLiteral(GRIGDESK_APP_NAME);
+    call << name << uint(0) << QString() << name
          << message.toHtmlEscaped() << QStringList() << hints << -1;
     auto pending = QDBusConnection::sessionBus().asyncCall(call, 5000);
     if (test) {

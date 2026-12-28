@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 # Меняется только номер технической сборки отдельного Qt-клиента.
 set(GRIGDESK_QT_BUILD 17)
 project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
+set(client_name "GrigDesk")
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
 find_package(Qt6Multimedia 6.9 QUIET)
@@ -68,6 +69,7 @@ add_library(client_bridge STATIC
     editor/highlight.cpp editor/highlight.h
     editor/languageClient.h editor/languageProtocol.cpp editor/languageProcess.cpp)
 set_target_properties(client_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_definitions(client_bridge PUBLIC GRIGDESK_APP_NAME="${client_name}")
 add_dependencies(client_bridge go_core)
 target_include_directories(client_bridge PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(client_bridge PUBLIC Qt6::Quick Qt6::Concurrent "${core}" grigdesk_vterm)
@@ -136,7 +138,7 @@ if(ANDROID)
         QT_ANDROID_PACKAGE_NAME local.grigdesk.qtpreview
         QT_ANDROID_VERSION_CODE "${android_version_code}"
         QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"
-        QT_ANDROID_APP_NAME "GrigDesk Qt"
+        QT_ANDROID_APP_NAME "${client_name}"
         QT_ANDROID_APP_ICON "@drawable/icon"
         QT_ANDROID_PACKAGE_SOURCE_DIR "${android_package}"
         QT_ANDROID_MIN_SDK_VERSION 30
@@ -164,6 +166,8 @@ else()
     include(CTest)
     if(BUILD_TESTING)
         find_package(Qt6 REQUIRED COMPONENTS Test Network)
+        add_test(NAME client_version COMMAND grigdesk-qt --version)
+        set_tests_properties(client_version PROPERTIES PASS_REGULAR_EXPRESSION "^GrigDesk [0-9]")
         add_client(qt_smoke smoke.cpp)
         target_sources(qt_smoke PRIVATE windowTest.h)
         target_link_libraries(qt_smoke PRIVATE Qt6::Test Qt6::Network)
@@ -199,13 +203,15 @@ else()
         set_tests_properties(chats chat_history docker projects video showcase relay
             PROPERTIES RESOURCE_LOCK test_home)
         add_test(NAME state COMMAND Qt6::qmltestrunner -input "${CMAKE_CURRENT_SOURCE_DIR}/../tests/qt")
-        set_tests_properties(chats chat_history editor docker projects video showcase relay state PROPERTIES
+        set_tests_properties(client_version chats chat_history editor docker projects video showcase relay state
+            PROPERTIES
             ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
         # Даже при ошибке стенда клиент не должен обнаружить установку пользователя.
         set(fixture "${CMAKE_CURRENT_BINARY_DIR}/test-home")
         file(MAKE_DIRECTORY "${fixture}/runtime")
         file(CHMOD "${fixture}/runtime" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-        set_property(TEST chats chat_history docker projects video showcase relay APPEND PROPERTY ENVIRONMENT
+        set_property(TEST client_version chats chat_history docker projects video showcase relay
+            APPEND PROPERTY ENVIRONMENT
             "HOME=${fixture}" "XDG_DATA_HOME=${fixture}/data" "XDG_CONFIG_HOME=${fixture}/config"
             "GRIGDESK_QT_TEST_ROOT=${fixture}" "XDG_RUNTIME_DIR=${fixture}/runtime"
             "GRIGDESK_WINDOW_KEY_PATH=${fixture}/runtime/key" "GRIGDESK_PORT=" "GRIGDESK_ENV_FILE=")

@@ -42,7 +42,8 @@ public final class Notifications {
 
         String id = sound ? "events" : "silent";
         int importance = sound ? NotificationManager.IMPORTANCE_DEFAULT : NotificationManager.IMPORTANCE_LOW;
-        NotificationChannel channel = new NotificationChannel(id, "GrigDesk Qt", importance);
+        CharSequence name = context.getApplicationInfo().loadLabel(context.getPackageManager());
+        NotificationChannel channel = new NotificationChannel(id, name, importance);
         if (!sound) {
             channel.setSound(null, null);
         }
@@ -59,7 +60,7 @@ public final class Notifications {
         PendingIntent open = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE);
         Notification notification = new Notification.Builder(context, id)
             .setSmallIcon(context.getApplicationInfo().icon)
-            .setContentTitle("GrigDesk")
+            .setContentTitle(name)
             .setContentText(message)
             .setContentIntent(open)
             .setAutoCancel(true)

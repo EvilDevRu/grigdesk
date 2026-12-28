@@ -382,6 +382,7 @@ private slots:
         QQmlApplicationEngine engine;
         startup(engine);
         QTRY_VERIFY(item("pastePairing") && item("pastePairing")->isVisible());
+        QCOMPARE(window->title(), QStringLiteral("GrigDesk"));
         QVERIFY(item("startupMark") && item("startupMark")->isVisible());
         QVERIFY(item("windowControls")->isVisible());
         QVERIFY(item("windowDrag")->isVisible());
@@ -6104,8 +6105,9 @@ private slots:
         snapshot("settings-messages");
         QVERIFY(item("section-connection"));
         click("section-about");
+        QCOMPARE(window->title(), QStringLiteral("GrigDesk"));
         QCOMPARE(item("clientVersion")->property("text").toString(),
-                 QStringLiteral("GrigDesk Qt  ") + QCoreApplication::applicationVersion());
+                 QStringLiteral("GrigDesk  ") + QCoreApplication::applicationVersion());
         snapshot("about");
         click("section-agents");
         snapshot("agents");
