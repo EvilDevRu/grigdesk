@@ -275,6 +275,10 @@ QString listMarker(const QTextBlock &block) {
     return list->itemText(block).toHtmlEscaped();
 }
 
+int headingSize(int base, int level) {
+    return base + qMax(1, 7 - level * 2);
+}
+
 /**
  * Соседние абзацы остаются одним выделяемым документом. Заголовки подчиняются
  * выбранному размеру шрифта, интервалы зависят от плотности интерфейса.
@@ -291,7 +295,7 @@ QString paragraph(const QTextBlock &block, const Style &style, bool first) {
     QString text = inlineText(block, style);
     QString css;
     if (level) {
-        const auto size = style.size + qMax(1, 7 - level * 2);
+        const auto size = headingSize(style.size, level);
         css = QString("font-size:%1px;font-weight:700;").arg(size);
         gap += style.space;
     }
@@ -507,7 +511,7 @@ QVariantList PageReader::markdown(const QString &source, const QVariantMap &opti
  * Документы конвейера используют HTML в одном выделяемом поле. Сохраняем
  * их форматирование и заменяем изображения подписями перед выводом.
  */
-QString PageReader::markdown(const QString &source, int size, const QColor &link) {
+QString PageReader::markdown(const QString &source, int size, const QColor &link, qreal leading) {
     OfflineDocument document;
     auto font = QGuiApplication::font();
     font.setPixelSize(size);
@@ -515,39 +519,65 @@ QString PageReader::markdown(const QString &source, int size, const QColor &link
     const QTextDocument::MarkdownFeatures github(QTextDocument::MarkdownDialectGitHub);
     document.setMarkdown(source, github | QTextDocument::MarkdownNoHTML);
 
-    QList<QTextFragment> links;
+    struct Span {
+        int start;
+        int end;
+        int level;
+        QTextCharFormat style;
+    };
+    QList<Span> styled;
     QList<QTextFragment> images;
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
-        if (link.isValid() && !block.textList()) {
-            QTextBlockFormat spacing;
-            spacing.setTopMargin(block.blockFormat().headingLevel() > 0 ? size : size * 0.45);
-            spacing.setBottomMargin(size * 0.45);
-            QTextCursor(block).mergeBlockFormat(spacing);
+        const auto level = block.blockFormat().headingLevel();
+        QTextBlockFormat spacing;
+        if (link.isValid() || leading > 0 || block.textList()) {
+            spacing.setTopMargin(level ? size : size * (block.textList() ? 0.4 : 0.45));
+            spacing.setBottomMargin(size * (block.textList() ? 0.2 : 0.45));
         }
-        if (block.textList()) {
-            QTextBlockFormat listStyle;
-            listStyle.setTopMargin(size * 0.4);
-            listStyle.setBottomMargin(size * 0.2);
-            QTextCursor(block).mergeBlockFormat(listStyle);
+        if (leading > 0) {
+            spacing.setLineHeight(leading * 100, QTextBlockFormat::ProportionalHeight);
+            if (!block.position()) {
+                spacing.setTopMargin(0);
+            }
+            if (level) {
+                spacing.setHeadingLevel(0);
+            }
         }
+        QTextCursor(block).mergeBlockFormat(spacing);
         for (auto it = block.begin(); !it.atEnd(); ++it) {
-            if (it.fragment().charFormat().isImageFormat()) {
-                images.prepend(it.fragment());
-            } else if (link.isValid() && it.fragment().charFormat().isAnchor()) {
-                links.append(it.fragment());
+            const auto part = it.fragment();
+            const auto style = part.charFormat();
+            if (style.isImageFormat()) {
+                images.prepend(part);
+            } else if ((leading > 0 && level) || (link.isValid() && style.isAnchor())) {
+                styled.append({
+                    part.position(),
+                    part.position() + part.length(),
+                    leading > 0 ? level : 0,
+                    style
+                });
             }
         }
     }
 
     // Стандартный синий цвет ссылок Qt почти неразличим на тёмной теме.
-    // Сначала меняем оформление, пока замена картинок не сдвинула позиции.
-    for (const auto &fragment : links) {
+    // После смены формата Qt может слить соседние фрагменты. Их позиции
+    // сохраняются до замены картинок, поэтому применяем стили по диапазонам.
+    for (auto &[start, end, level, style] : styled) {
         QTextCursor cursor(&document);
-        cursor.setPosition(fragment.position());
-        cursor.setPosition(fragment.position() + fragment.length(), QTextCursor::KeepAnchor);
-        QTextCharFormat style;
-        style.setForeground(link);
-        cursor.mergeCharFormat(style);
+        cursor.setPosition(start);
+        cursor.setPosition(end, QTextCursor::KeepAnchor);
+        if (link.isValid() && style.isAnchor()) {
+            style.setForeground(link);
+        }
+        if (level) {
+            // При экспорте Qt предпочитает xx-large явному размеру.
+            // Снимаем его у фрагмента, сохраняя ссылки и выделение.
+            style.clearProperty(QTextFormat::FontSizeAdjustment);
+            style.setProperty(QTextFormat::FontPixelSize, headingSize(size, level));
+            style.setFontWeight(QFont::Bold);
+        }
+        cursor.setCharFormat(style);
     }
 
     for (const auto &image : images) {

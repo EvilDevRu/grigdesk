@@ -18,7 +18,10 @@ ColumnLayout {
     readonly property var bodyView: body.item
     readonly property var dialog: bodyView?.dialog || null
     readonly property bool small: width < Skin.limits.phone
-    readonly property bool shortView: height < Skin.limits.pipelineShort
+    // Под полным графом на невысоком экране видна только модель.
+    // Для настроек раньше переходим на ленту с выбором этапа.
+    readonly property bool shortView: height < (feed.tab === "runners"
+        ? Skin.sizes.pipelineMap : Skin.limits.pipelineShort)
     readonly property bool tiny: height < Skin.limits.pipelineTiny
     readonly property bool condensed: small || shortView
     readonly property int inset: small ? Skin.space.xl : Skin.space.section

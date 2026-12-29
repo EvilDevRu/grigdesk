@@ -8,12 +8,17 @@ Operation {
 
     required property var reader
     property var pending: null
+    property var runnerRetries: []
     signal finished(var query, var result)
 
     running: !!pending
 
     function reason(code) {
         return code === "expired" ? "pipeExpired" : code === "rejected" ? "pipeRejected" : code
+    }
+
+    function forget(requestId) {
+        runnerRetries = runnerRetries.filter(item => item.change.requestId !== requestId)
     }
 
     // До ответа остаётся ровно одна отправленная команда. Даже
@@ -34,6 +39,13 @@ Operation {
         // сможет сразу запросить новый снимок этой попытки.
         function onReceived(reply) {
             const query = writer.pending
+            if (query?.kind === "runnerSave") {
+                writer.forget(query.change.requestId)
+                if (reply.retry) {
+                    const retry = Object.assign({}, query, {change: reply.retry})
+                    writer.runnerRetries = writer.runnerRetries.concat(retry)
+                }
+            }
             writer.pending = null
             if (query) {
                 writer.finished(query, reply)

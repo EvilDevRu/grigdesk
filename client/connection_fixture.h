@@ -61,7 +61,7 @@ class ConnectionFixture final {
         }
         socket->readAll();
         const auto path = request.split(' ').value(1).split('?').first();
-        if (holdOlder && path == history && request.contains("before=")) {
+        if ((holdOlder && path == history && request.contains("before=")) || path == holdPath) {
             held.append({socket, request});
             return;
         }
@@ -202,6 +202,7 @@ public:
     // Запрос ранней страницы задерживается до release(): удержанные сокеты
     // хранят исходный запрос, ответ строится по нему в момент выпуска.
     bool holdOlder = false;
+    QByteArray holdPath;
     QList<QPair<QPointer<QTcpSocket>, QByteArray>> held;
 
     static bool isolated() {
@@ -261,7 +262,7 @@ public:
         while (sent < count && !held.isEmpty()) {
             const auto next = held.takeFirst();
             if (next.first) {
-                respond(next.first, next.second, history);
+                respond(next.first, next.second, next.second.split(' ').value(1).split('?').first());
                 next.first->disconnectFromHost();
                 ++sent;
             }

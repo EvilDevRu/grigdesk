@@ -11,6 +11,7 @@ type Problem struct {
 // Параметры формирует только Go. Передать произвольный заголовок из QML нельзя.
 type Options struct {
 	MIME       string
+	Accept     string
 	Generation *int64
 	Background bool
 

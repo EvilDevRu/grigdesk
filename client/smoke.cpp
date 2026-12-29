@@ -2666,6 +2666,87 @@ private slots:
     }
 
     /**
+     * С ворот открываем выбор этапа, с узла агента сразу настройки.
+     * Сохранение выбора не перезапускает работающий процесс без подтверждения.
+     */
+    void pipelineRunners() {
+        QTest::failOnWarning(QRegularExpression(".*"));
+        QQmlApplicationEngine engine;
+        loadClient(engine, 0, "ru", false, true);
+        window = qobject_cast<QQuickWindow *>(engine.rootObjects().value(0));
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1600, 980);
+        QTRY_VERIFY(window->property("ready").toBool());
+        click("rail-pipeline");
+        QTRY_VERIFY(item("pipeline-search"));
+        item("pipeline-search")->setProperty("text", "#12");
+        QTRY_VERIFY(item("pipeline-action-approve"));
+        click("pipeline-tab-runners");
+        QTRY_VERIFY(item("pipeline-runner-stage-ship"));
+        QVERIFY(!item("pipeline-runner-stage-tests"));
+        snapshot("pipeline-agent-list");
+        click("pipeline-runner-stage-ship");
+        QTRY_VERIFY(item("pipeline-provider-claude") && item("pipeline-provider-claude")->isEnabled());
+        click("pipeline-provider-claude");
+        QTRY_VERIFY(item("pipeline-provider-claude")->property("selected").toBool());
+        QTRY_VERIFY(item("pipeline-runner-model")->property("displayText").toString().contains("Sonnet"));
+        QTRY_VERIFY(item("pipeline-runner-speed")->isEnabled());
+        choose("pipeline-runner-speed", Qt::Key_End);
+        QTRY_COMPARE(item("pipeline-runner-speed")->property("value").toString(), "=fast");
+        QTRY_VERIFY(item("pipeline-runner-effort")->isEnabled());
+        choose("pipeline-runner-effort", Qt::Key_End);
+        QTRY_COMPARE(item("pipeline-runner-effort")->property("value").toString(), "=high");
+        QTRY_VERIFY(item("pipeline-runner-effort")->isEnabled());
+        click("pipeline-step-plan");
+        QTRY_VERIFY(item("pipeline-runner-speed")->isEnabled());
+        QCOMPARE(item("pipeline-runner-speed")->property("value").toString(), "");
+        click("pipeline-step-ship");
+        QTRY_COMPARE(item("pipeline-runner-speed")->property("value").toString(), "=fast");
+        QCOMPARE(item("pipeline-runner-effort")->property("value").toString(), "=high");
+        snapshot("pipeline-next-runner");
+        click("section-row-0");
+        window->resize(360, 760);
+        QTRY_VERIFY(item("pipeline-back") && item("pipeline-back")->isVisible());
+        QTRY_VERIFY(QRectF(0, 0, 360, 760).contains(itemBounds("pipeline-tab-runners")));
+        QTRY_VERIFY(itemBounds("pipeline-runners").contains(itemBounds("pipeline-runner-speed")));
+        snapshot("pipeline-runner-phone");
+        window->resize(1600, 980);
+        QTRY_VERIFY(item("pipeline-search")->isVisible());
+        item("pipeline-search")->setProperty("text", "#51");
+        QTRY_VERIFY(item("pipeline-action-stop") && item("pipeline-action-stop")->isVisible());
+        click("pipeline-open-runner");
+        QTRY_VERIFY(item("pipeline-runner-model") && item("pipeline-runner-model")->isEnabled());
+        choose("pipeline-runner-model", Qt::Key_End);
+        QTRY_COMPARE(item("pipeline-runner-model")->property("value").toString(), "=Mini");
+        QTRY_VERIFY(item("pipeline-runner-restart")->isEnabled());
+        QCOMPARE(item("pipeline-runner-actual-model")->property("value").toString(), "GPT-5.3");
+        snapshot("pipeline-runner-active");
+        window->resize(1366, 768);
+        QTRY_VERIFY(itemBounds("pipeline-runners").contains(itemBounds("pipeline-runner-speed")));
+        snapshot("pipeline-runner-laptop");
+        window->resize(1600, 980);
+        QTRY_VERIFY(itemBounds("pipeline-runners").contains(itemBounds("pipeline-runner-restart")));
+        click("pipeline-runner-restart");
+        QTRY_VERIFY(item("confirm-accept"));
+        snapshot("pipeline-runner-confirm");
+        click("confirm-cancel");
+        QTRY_VERIFY(!item("confirm-accept") || !item("confirm-accept")->isVisible());
+        QCOMPARE(item("pipeline-runner-actual-model")->property("value").toString(), "GPT-5.3");
+        click("pipeline-runner-restart");
+        click("confirm-accept");
+        QTRY_COMPARE(item("pipeline-runner-actual-model")->property("value").toString(), "Mini");
+        QTRY_VERIFY(item("pipeline-runner-restart")->isEnabled());
+        snapshot("pipeline-runner-restarted");
+        item("pipeline-search")->setProperty("text", "#29");
+        QTRY_VERIFY(item("pipeline-action-close") && !item("pipeline-action-stop"));
+        click("pipeline-tab-runners");
+        QTRY_VERIFY(item("pipeline-runners"));
+        QVERIFY(!item("pipeline-runner-model")->isVisible());
+        QVERIFY(!item("pipeline-runner-refresh")->isVisible());
+        snapshot("pipeline-runner-closed");
+    }
+
+    /**
      * Все записи ограничены демонстрационными задачами. После решения
      * у того же номера должны смениться действие и активный этап.
      */
@@ -3198,6 +3279,220 @@ private slots:
         QCOMPARE(removals, 1);
         QCOMPARE(decisions, 1);
         snapshot("pipeline-removed");
+    }
+
+    /**
+     * Проверяем реальный путь от меню скорости до HTTP и квитанции.
+     * После завершения доступна история, а удаление ещё живого стенда
+     * на время ожидания меняет контур именно его узла.
+     */
+    void pipelineDelivery() {
+        if (!ConnectionFixture::isolated()) {
+            QSKIP("Нужен изолированный HOME из CTest");
+        }
+
+        QTest::failOnWarning(QRegularExpression(".*"));
+        ConnectionFixture fixture;
+        fixture.install();
+        fixture.keepEvents = true;
+
+        QHash<QByteArray, QByteArray> reads;
+        reads["/api/tasks"] = R"({
+            "tasks": [{
+                "task": "145",
+                "title": "Экспорт отчёта о расходах",
+                "profile": "atlas",
+                "attempt": "a_11111111111111111111111111111111",
+                "result": "human-rewind",
+                "stages": ["PLAN", "TESTS", "REVIEW", "GATE_ACCEPT", "SHIP"],
+                "stageMap": {"PLAN":{"status":"done"}, "TESTS":{"status":"done"},
+                    "REVIEW":{"status":"done"}, "GATE_ACCEPT":{"status":"done"}, "SHIP":{"status":"done"}}
+            }]
+        })";
+        const QByteArray base = "/api/tasks/145/";
+        const QByteArray state = base + "mobile-state";
+        reads[state] = R"({
+            "running": false,
+            "identity": {
+                "profile": "atlas",
+                "attempt": "a_11111111111111111111111111111111",
+                "sequence": 21,
+                "headEventHash": "1111111111111111111111111111111111111111111111111111111111111111",
+                "node": "ship",
+                "state": "paused",
+                "orchPid": 0,
+                "terminal": null,
+                "stop": null
+            }
+        })";
+        reads[base + "graph"] = R"({
+            "task": "145",
+            "profile": "atlas",
+            "route": "feature",
+            "readOnly": false,
+            "workspaceMode": "isolated",
+            "fePort": "4303",
+            "nodes": {
+                "plan": ["agent", "План"],
+                "tests": ["code", "Тесты на стенде"],
+                "review": ["agent", "Ревью"],
+                "gate_accept": ["human", "Приёмка"],
+                "ship": ["agent", "Публикация"],
+                "sandbox": ["code", "Песочница"]
+            },
+            "keys": {"ship": "SHIP"},
+            "nodeOrigins": {"ship": {"scope":"route", "executable":true, "originId":"ship"}},
+            "nodeMeta": {
+                "plan": {"runner":{"actual":"claude"}},
+                "review": {"runner":{"actual":"codex"}},
+                "ship": {"runner":{"actual":"codex","primary":"codex","model":"Mini",
+                    "attempts":[{"runner":"codex","model":"Mini","effort":"high","epoch":2}]}}
+            },
+            "progress": {"current": "ship"},
+            "pos": {
+                "plan": [0,0], "tests": [1,0], "review": [2,0],
+                "gate_accept": [3,0], "ship": [4,0], "sandbox": [2,1]
+            },
+            "statuses": {
+                "plan":"done", "tests":"done", "review":"done", "gate_accept":"done",
+                "ship":"done", "sandbox":"done"
+            },
+            "edges": [
+                ["plan","tests","","plain","h"],
+                ["tests","review","","plain","h"],
+                ["review","gate_accept","","plain","h"],
+                ["gate_accept","ship","","plain","h"],
+                ["sandbox","tests","стенд готов","plain","arc_down"]
+            ]
+        })";
+        const auto report = QStringLiteral(
+            "# Публикация **отчёта** подтверждена\n\n"
+            "Сверили [изменения](https://example.org/review) и результаты проверок "
+            "для ветки `feature/export`. Замечания ревью учтены.\n\n"
+            "## Что проверили\n\n"
+            "Все суммы в отчёте совпадают с данными в приложении. "
+            "Формат чисел соответствует выбранному языку.\n\n"
+            "- Выгрузка большого отчёта\n- Пустая выборка\n- Повторная загрузка файла\n\n"
+            "## Решение\n\nОтчёт доступен в разделе **Расходы**.");
+        reads[base + "doc/ship"] = QJsonDocument(QJsonObject{{"text", report}}).toJson();
+        reads["/api/factory/runners"] = R"({"runners":["codex","claude"]})";
+        auto settings = QJsonDocument::fromJson(R"({
+            "schema":1, "revision":4, "catalogRevision":"current",
+            "identity":{"task":"145","profile":"atlas","attempt":"a_11111111111111111111111111111111",
+                "node":"ship","stage":"SHIP"},
+            "actual":null, "receipt":null, "chain":["codex"],
+            "selection":{"primary":null,"parametersFor":"codex","model":null,"effort":"high"},
+            "inherited":{"primary":"codex","model":"Mini","effort":"medium","speed":"standard"},
+            "effective":{"primary":"codex","model":"Mini","effort":"high","speed":"standard"},
+            "sources":{"primary":"profile","model":"profile","effort":"node","speed":"profile"},
+            "models":[{"id":"Mini","label":"GPT Mini","efforts":["medium","high"],
+                "speedModes":["standard","fast","ultrafast"]}]
+        })").object();
+
+        int saves = 0;
+        int removals = 0;
+        const auto save = [&](const QByteArray &request) {
+            const auto body = QJsonDocument::fromJson(request.mid(request.indexOf("\r\n\r\n") + 4)).object();
+            QVERIFY(request.startsWith("POST "));
+            QVERIFY(request.contains("Accept: application/json; grigdesk-stage-speed=1"));
+            QCOMPARE(body["identity"], settings["identity"]);
+            QCOMPARE(body["mode"].toString(), "next");
+            QCOMPARE(body["expectedRevision"].toInt(), 4);
+            QVERIFY(body["expectedRun"].isNull());
+            QCOMPARE(body["catalogRevision"].toString(), "current");
+            const auto selection = body["selection"].toObject();
+            QCOMPARE(selection["speed"].toString(), "ultrafast");
+            QCOMPARE(selection["effort"].toString(), "high");
+            QVERIFY(selection["primary"].isNull());
+            QVERIFY(selection["model"].isNull());
+            auto effective = settings["effective"].toObject();
+            effective["speed"] = selection["speed"];
+            settings["effective"] = effective;
+            settings["selection"] = selection;
+            settings["revision"] = 5;
+            settings["receipt"] = QJsonObject{
+                {"requestId", body["requestId"]},
+                {"state", "saved"}
+            };
+            ++saves;
+        };
+        fixture.extra = [&](const QByteArray &path, const QByteArray &request) -> QByteArray {
+            if (path == base + "runner/options") {
+                return QJsonDocument(settings).toJson();
+            }
+            if (path == base + "runner/settings") {
+                save(request);
+                return QJsonDocument(settings).toJson();
+            }
+            if (path == base + "sandbox/down") {
+                ++removals;
+                reads["/api/tasks"] = R"({"tasks":[]})";
+                return R"({"ok":true,"archived":["pipeline"],"attempt":"completed"})";
+            }
+            return reads.value(path);
+        };
+        fixture.listen();
+
+        QQmlApplicationEngine engine;
+        loadClient(engine, fixture.port, "ru", true);
+        auto *root = engine.rootObjects().value(0);
+        QVERIFY(root);
+        QTRY_VERIFY(root->property("workspace").value<QObject *>());
+        window = root->property("workspace").value<QQuickWindow *>();
+        QVERIFY(window && QTest::qWaitForWindowExposed(window));
+        window->resize(1680, 1050);
+        QTRY_VERIFY(item("rail-pipeline") && item("rail-pipeline")->isEnabled());
+        click("rail-pipeline");
+        QTRY_VERIFY(item("pipeline-action-resume") && item("pipeline-action-resume")->isEnabled());
+        QTRY_COMPARE(item("pipeline-report")->property("source").toString(), report);
+        const auto html = item("pipeline-report")->property("text").toString();
+        QVERIFY(html.contains("line-height:124%"));
+        QVERIFY(html.contains("font-size:19px"));
+        QVERIFY(!html.contains("xx-large"));
+        QVERIFY(html.contains("https://example.org/review"));
+        QVERIFY(!html.contains("#0000ff"));
+
+        click("pipeline-open-runner");
+        QTRY_VERIFY(item("pipeline-runner-speed") && item("pipeline-runner-speed")->isEnabled());
+        fixture.holdPath = base + "runner/settings";
+        choose("pipeline-runner-speed", Qt::Key_End);
+        QTRY_COMPARE(fixture.held.size(), 1);
+        QVERIFY(!item("pipeline-runner-speed")->isEnabled());
+        QCOMPARE(fixture.release(), 1);
+        QTRY_COMPARE(saves, 1);
+        QTRY_VERIFY(item("pipeline-runner-speed")->isEnabled());
+        QCOMPARE(item("pipeline-runner-speed")->property("value").toString(), "=ultrafast");
+        snapshot("pipeline-speed");
+
+        reads[state].replace("\"terminal\": null", "\"terminal\": \"completed\"");
+        reads["/api/tasks"].replace("human-rewind", "completed");
+        QTRY_VERIFY(fixture.events);
+        fixture.events->write("event: state-change\ndata: {}\n\n");
+        QTRY_VERIFY(!item("pipeline-runner-model")->isVisible());
+        click("pipeline-tab-result");
+        QTRY_COMPARE(item("pipeline-report")->property("source").toString(), report);
+        snapshot("pipeline-delivery");
+        click("pipeline-action-down");
+        QTRY_VERIFY(item("pipeline-confirm") && item("pipeline-confirm")->isEnabled());
+        fixture.holdPath = base + "sandbox/down";
+        click("pipeline-confirm");
+        QTRY_COMPARE(fixture.held.size(), 1);
+        auto *spinner = item("pipeline-closure-spinner");
+        QVERIFY(spinner && spinner->isVisible());
+        QVERIFY(!item("pipeline-action-down")->isEnabled());
+        QVERIFY(!item("pipeline-stand")->isEnabled());
+        QVERIFY(item("pipeline-step-sandbox")->property("working").toBool());
+        QVERIFY(!item("pipeline-step-ship")->property("working").toBool());
+        QCOMPARE(item("pipeline-action-down")->property("text").toString(), "Сносим стенд…");
+        QVERIFY(item("pipeline-write-progress")->isVisible());
+        const auto angle = spinner->rotation();
+        QTRY_VERIFY(spinner->rotation() != angle);
+        snapshot("pipeline-removing");
+        QCOMPARE(fixture.release(), 1);
+        QTRY_COMPARE(item("section-list")->property("count").toInt(), 0);
+        QTRY_VERIFY(!item("pipeline-detail"));
+        QCOMPARE(removals, 1);
+        QCOMPARE(saves, 1);
     }
 
     /**

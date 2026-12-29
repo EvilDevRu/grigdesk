@@ -394,6 +394,7 @@ ApplicationWindow {
     State.AppEvents {
         id: bus
         onConnectionChanged: {
+            runWriter.runnerRetries = []
             database.clear()
             containerWriter.result = null
             stands.clear()

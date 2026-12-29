@@ -50,7 +50,8 @@ Rectangle {
         onWritten: (query, result) => {
             const code = writer.reason(result.error || result.notice)
             const message = root.labels[code] || root.labels.invalid
-            root.notify("#" + query.task + " · " + message, !!result.error || code === "pipeSavedPaused")
+            const title = ["#" + query.task, query.stageLabel, message].filter(Boolean).join(" · ")
+            root.notify(title, !!result.error || code === "pipeSavedPaused")
         }
     }
 

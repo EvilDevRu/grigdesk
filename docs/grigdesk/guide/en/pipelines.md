@@ -116,8 +116,11 @@ Open **Pipeline** in the sections menu to see existing attempts.
 4. At acceptance, check the report, checks and files. Select a file or open **Changes**
    to compare lines. **Log** shows recent events and current activity. When timing data
    is available, **Stage time** includes the current run. Waiting time is shown separately.
-   **Runners** appears when runner details are available for the stage.
+   In **Result**, select and copy report text or open a link in your browser.
    An underline marks the selected tab.
+5. To change the runner, select **Runners** on the right below the diagram. On a narrow
+   screen, look for the gear icon. If a check or a gate is selected, pick an agent stage
+   from the list. You can also configure a stage that has never run.
 
 The queue refreshes automatically. A task created without starting it offers **Start**
 once preparation is complete. Stopping and resuming require confirmation. Archived attempts
@@ -139,8 +142,11 @@ the run manually, find it under **Stopped**. You can close it without restarting
 
 If the run is active, confirm Stop first. Wait for it to stop and select the button
 at the top again. Check the project, task number, attempt and sandbox address if shown.
-Confirm the action. The archived run disappears from the queue. You cannot resume this
-attempt. The task status in the tracker stays the same.
+Confirm the action. While the button reads **Removing sandbox…**, a progress bar moves
+at the bottom and the **Sandbox** diamond lights up if present. This also applies to a
+completed run. Opening the sandbox and removing it again are disabled while you wait.
+The archived run disappears from the queue. You cannot resume this attempt.
+The task status in the tracker stays the same.
 
 If the card changes, open the confirmation again. If removal fails, check the sandbox
 and log before retrying. Remove manual environments in [Sandboxes](sandboxes.md).
@@ -155,7 +161,7 @@ pipeline" button then creates the pipeline without running any node, including s
    exists; while the stand provisions, the card shows "creating".
 2. Open Pipeline: the card is "awaiting start", the route graph is visible, no node
    has run yet. The stand and slot stay reserved until start.
-3. Open the nodes and assign executors, models and effort on the Executors tab.
+3. Open the nodes and assign runners, models and effort on the **Runners** tab.
    Choices save immediately and apply from the first node after start.
 4. Press "▶ start run" on the card and confirm. The pipeline runs scouting and
    follows the route with the assigned parameters.
@@ -191,11 +197,16 @@ attempt retries the node. If channel cleanup remains unconfirmed, check the laun
 The node stops advancing if its stand control channel fails to close.
 The launch log shows the profile hook error.
 
-Open a node's Executors tab and select an executor tile. Choose a model and compatible effort
-in the fields below the tiles.
-Choices save immediately. From profile restores current project inheritance independently
-for model, effort and speed. The app explains which selection needs correction, and each
-field label has a tooltip for its source.
+In an open run, select an agent stage and open **Runners**. You can also click the runner
+name in the stage details under **Result**. Completed runs and archived runs are read-only.
+
+1. Under **Next run of this stage**, select a runner to load its models and defaults.
+2. Choose **Model**, **Effort** and, when available, **Speed**. Select **Inherit** to
+   restore the project setting for one field at a time. Hover over the label to see
+   where the value comes from.
+3. Compatible choices save immediately. If a combination is unavailable, adjust the
+   indicated field. The last saved settings remain in effect until then.
+
 [MiniMax Code](minimax.md) uses bubblewrap on a Linux server or Docker Desktop with the
 `grigdesk-minimax:1` image on macOS and Windows. Use a supported `mcode` version and
 sign in to your subscription account. Commands run without network access. M4 and
@@ -206,7 +217,7 @@ service default. `none` disables reasoning.
 GLM loads models and effort levels from the Harness
 selected for the attempt. A `default` profile setting selects the newest base model in that catalog.
 When the profile names a family (`FAMILY`) without an exact ID, the node dialog shows the exact
-catalog ID that the launch will use; From profile returns the same resolution.
+catalog ID that the launch will use. **Inherit** returns the same resolution.
 Codex and Claude support a separate speed choice.
 Standard disables acceleration. Fast and Ultrafast require a confirmed exact model ID and can
 increase limit or credit usage. Aliases remain available for the model and effort settings.
@@ -214,25 +225,25 @@ When no speed is set anywhere, a Codex stage launches with an explicit standard 
 read `service_tier` from the personal config.toml.
 For Codex, you can select these speeds before the working directory is ready if the CLI
 already advertises them for the model. The pipeline checks them again in the stage's working directory.
-You may close the dialog or open another node while saving continues.
-Reopening shows the choice and pending status; failures name the original task and stage.
+You may open another stage while saving continues. The pipeline notification then
+identifies the original task and stage.
 
 Settings apply only to that stage of this run. Resume a stopped run normally.
-An unstarted node immediately shows the saved executor/model. Profiles, other stages and new runs retain their settings.
+An unstarted stage shows the saved runner. Profiles, other stages and new runs retain their settings.
 During execution, new choices apply to the next launch. Restart with these settings asks to stop the current launch
 and creates a new one, including for an effort-only change.
 A speed-only restart also creates a new epoch. Requested speed shows the mode sent to the
 CLI for the current launch. An unavailable inherited mode falls back to standard on the same
 model and shows a warning. If an explicit mode loses support, that candidate stops before
-launch and any allowed fallback uses its own policy. Older engine pins show the previous editor.
+launch and any allowed fallback uses its own policy.
 If a restart stops the current process and the new launch is refused because of its speed,
 correct the speed and resume the same run.
-The next-launch summary updates after a successful save. The header and log show actual running settings.
+The next-launch summary updates after a successful save. **Running now** shows the current settings.
 Confirmed choices survive reload. After restart, an open dialog follows the new launch and preserves unsaved input
 so you can apply subsequent settings there.
 
-Catalog changes preserve drafts and show the reason. Reload and choose an available pair.
-Use Retry save after a write failure. If you reopen the node while saving and the response is lost,
+Catalog changes preserve drafts and show the reason. Reload, check the selection and use
+**Retry save**. If you reopen the node while saving and the response is lost,
 the button repeats the same request. If restart was accepted but process startup failed, the message distinguishes
 saved settings from startup failure. While the selected executor catalog is unavailable, fields and application
 are blocked; the saved local model, effort and speed remain visible without another executor's models being substituted.
@@ -241,11 +252,8 @@ The editor opens when the pinned engine supports saving settings and restarting 
 The Go factory in the Linux x64 and macOS Apple Silicon packages supports both actions.
 Go stage speed settings are available on Linux x64. Settings saved
 during a launch take effect the next time that stage runs.
-History remains available when the editor is unavailable.
-
-Offline checks cover native launch parameters and the new epoch. Browser checks with an offline
-executor covered saved speed selections, the older pin and catalog recovery. Account eligibility
-is set by the provider.
+The speed field is hidden if the engine only supports model and effort settings. History
+remains available when the editor is unavailable. The provider sets account eligibility.
 
 ## Result
 

@@ -66,6 +66,7 @@ type graph struct {
 	Edges                [][]string
 	Statuses             map[string]string
 	Keys                 map[string]string
+	RunnerKeys           map[string]string
 	Loops                map[string]int
 	Loop                 *Loop
 	LoopProgress         *LoopProgress
@@ -110,6 +111,7 @@ type Node struct {
 	Document string     `json:"document"`
 	Point    [2]float64 `json:"point"`
 	Rewind   bool       `json:"rewind"`
+	Stage    string     `json:"stage,omitempty"`
 	Metadata
 }
 
@@ -208,6 +210,21 @@ func (g graph) node(pos position) (Node, bool) {
 	node.Document = documentFor(id)
 	if source.Scope == "bootstrap" && source.OriginID == "scout" {
 		node.Document = "recon"
+	}
+	// У составного шага ключ политики исполнителя может отличаться
+	// от ключа перехода. Синтетическим узлам редактор недоступен.
+	if node.Kind == "agent" && source.Executable && (source.Scope == "route" ||
+		source.Scope == "bootstrap") && source.OriginID == id && len(id) <= 41 && symbolPattern.MatchString(id) {
+		stage := g.RunnerKeys[id]
+		if node.Runner != nil && node.Runner.Stage != "" {
+			stage = node.Runner.Stage
+		}
+		if stage == "" {
+			stage = node.Key
+		}
+		if keyPattern.MatchString(stage) {
+			node.Stage = stage
+		}
 	}
 
 	node.Rewind = source.Executable && source.Scope == "route" && source.OriginID == id &&

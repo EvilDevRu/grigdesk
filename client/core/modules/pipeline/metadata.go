@@ -27,6 +27,7 @@ type Finding struct {
 }
 
 type Runner struct {
+	Stage    string   `json:"stage"`
 	Primary  string   `json:"primary"`
 	Actual   string   `json:"actual"`
 	Model    string   `json:"model"`
@@ -37,12 +38,14 @@ type Runner struct {
 }
 
 type Run struct {
-	Runner string `json:"runner"`
-	Model  string `json:"model"`
-	Effort string `json:"effort"`
-	Result string `json:"result"`
-	Reason string `json:"reason"`
-	RC     *int   `json:"rc"`
+	ID     string  `json:"id"`
+	Epoch  *int64  `json:"epoch"`
+	Runner string  `json:"runner"`
+	Model  string  `json:"model"`
+	Effort *string `json:"effort"`
+	Result string  `json:"result"`
+	Reason string  `json:"reason"`
+	RC     *int    `json:"rc"`
 }
 
 type History struct {

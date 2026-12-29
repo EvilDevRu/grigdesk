@@ -40,6 +40,7 @@ type practice struct {
 	At       time.Time
 	Revision int
 	Messages []Message
+	Settings map[string]RunnerOptions
 }
 
 var demoMu sync.Mutex
@@ -259,6 +260,10 @@ func (job *practice) view(data fixture) (Row, *Card) {
 				node.Comment = ""
 			}
 		}
+		if node.Kind == "agent" {
+			node.Stage = node.Key
+			job.sampleRunner(node)
+		}
 		row.Steps = append(row.Steps, node.Status)
 		if i > 0 && job.Nodes == nil {
 			card.Edges = append(card.Edges, Edge{
@@ -292,6 +297,8 @@ func (job *practice) reply(q Query, data fixture, card *Card) Page {
 		sample = sampleResult(job)
 	}
 	switch q.Kind {
+	case "runnerOptions", "runnerSave":
+		return job.runnerExample(q, card)
 	case "document":
 		text := sample.Documents[q.Document]
 		return Page{

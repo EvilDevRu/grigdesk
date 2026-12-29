@@ -10,13 +10,14 @@ Flickable {
     readonly property var labels: pane.labels
     readonly property var fmt: pane.fmt
     readonly property real inset: pane.small ? Skin.space.xl : Skin.space.section
+    property real verticalInset: inset
     readonly property string stage: feed.node?.id || ""
     default property alias contents: body.data
 
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     flickableDirection: Flickable.VerticalFlick
-    contentHeight: body.implicitHeight + 2 * inset
+    contentHeight: body.implicitHeight + 2 * verticalInset
     contentWidth: width
     ScrollBar.vertical: ScrollBar {}
     onStageChanged: contentY = 0
@@ -25,7 +26,7 @@ Flickable {
         id: body
         width: Math.max(0, scroll.width - 2 * scroll.inset)
         x: scroll.inset
-        y: scroll.inset
+        y: scroll.verticalInset
         spacing: Skin.space.lg
     }
 }

@@ -15,7 +15,7 @@ RouteDiagram {
     card: orderedCard(feed.card)
     // При потере связи на экране остаётся последний снимок. Состояние
     // выполнения должны подтверждать и сводка, и граф той же попытки.
-    live: feed.online && !feed.queue.error && !feed.graph.error && !feed.rechecking
+    live: feed.removing || feed.online && !feed.queue.error && !feed.graph.error && !feed.rechecking
         && !!feed.owner?.live && !feed.owner.terminal
         && !!card?.live && !card.stall && !card.terminal && !card.readOnly
     focusID: feed.node?.id || ""
@@ -34,7 +34,8 @@ RouteDiagram {
     // Сохраняем место для результата и панели принятия решения. В коротком
     // окне и у длинного графа остаются лента и отдельное раскрытие всей схемы.
     function roomForRows() {
-        if (!pane || pane.height < Skin.sizes.pipelineMap - Skin.space.xl || !nodes.length) {
+        const reserve = feed.tab === "runners" ? Skin.sizes.pipelineDecision : 0
+        if (!pane || pane.height < Skin.sizes.pipelineMap - Skin.space.xl + reserve || !nodes.length) {
             return false
         }
         const xs = new Set(nodes.map(item => item.point[0]))
@@ -45,6 +46,20 @@ RouteDiagram {
     // В проекции служебный ромб добавлен в конец словаря, а место
     // подготовки стенда определяет переход к первому пишущему узлу.
     function orderedCard(value) {
+        // Снос может идти уже после завершения прогона. Подпись готовности
+        // исходящей связи скрываем вместе с галочкой до ответа фабрики.
+        if (feed.removing && value) {
+            const removing = {
+                status: "run",
+                label: labels.pipeRemoving
+            }
+            value = Object.assign({}, value, {
+                nodes: value.nodes.map(node => node.id === "sandbox"
+                    ? Object.assign({}, node, removing) : node),
+                edges: value.edges.map(edge => edge.from === "sandbox"
+                    ? Object.assign({}, edge, {label: ""}) : edge)
+            })
+        }
         const link = value?.edges.find(item => item.from === "sandbox")
         if (!link || link.to === "sandbox") {
             return value

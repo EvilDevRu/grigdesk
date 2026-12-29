@@ -8,11 +8,14 @@ QtObject {
     readonly property var desk: host.nav.desk
     readonly property var readers: desk.readers
     readonly property var writer: desk.pipelineWriter
+    readonly property string writing: owns(writer.pending) ? writer.pending.kind : ""
+    readonly property bool removing: writing === "down"
     readonly property bool online: desk.connected
     readonly property var rows: queue.reply?.rows || []
     readonly property var card: graph.reply?.card || null
     readonly property var current: card?.nodes.find(item => item.id === card.current) || null
     readonly property var node: card?.nodes.find(item => item.id === chosen) || current
+    readonly property var agents: card?.nodes.filter(item => item.kind === "agent") || []
     readonly property bool following: !chosen || chosen === current?.id
     readonly property var doc: document.reply
     readonly property var diff: changes.reply?.changes
@@ -44,7 +47,7 @@ QtObject {
             names.push("arbiter")
         }
         names.push("changes", "journal")
-        if (node?.runner) {
+        if (agents.length) {
             names.push("runners")
         }
         return names
@@ -66,6 +69,7 @@ QtObject {
     // Результат решения обрабатывает один долгоживущий PipelineWriter.
     function select(row) {
         rechecking = false
+        editor.reset()
         owner = row
         graph.reset()
         clearExtras()
@@ -101,6 +105,11 @@ QtObject {
             attempt: owner.attempt,
             revision
         }
+    }
+
+    function owns(request) {
+        return !!owner && request?.task === owner.id && request.profile === owner.profile
+            && request.attempt === owner.attempt
     }
 
     // На каждом канале одновременно выполняется максимум одно чтение.
@@ -187,6 +196,9 @@ QtObject {
         if (tab === "arbiter" && (!history || force || !discussion || conversation.error)) {
             loadDiscussion()
         }
+        if (tab === "runners") {
+            editor.load(force)
+        }
     }
 
     // Повторное чтение истории сохраняет её адрес, текущий же
@@ -201,10 +213,11 @@ QtObject {
 
     // Переход на активный узел возобновляет слежение за курсором.
     // Если материал другой, отзыв старого запроса предшествует загрузке.
-    function choose(id) {
+    function choose(id, settings = tab === "runners") {
         const old = docName
-        chosen = current?.id === id ? "" : id
-        selectedTab = ""
+        const keepEditor = settings && agents.some(item => item.id === id)
+        chosen = !keepEditor && current?.id === id ? "" : id
+        selectedTab = keepEditor ? "runners" : ""
         if (old !== docName) {
             document.reset()
         }
@@ -228,6 +241,13 @@ QtObject {
             conversation.reset()
             history = ""
         }
+        // Пока открыты настройки, смена текущего этапа по SSE не должна
+        // переносить редактирование на следующего исполнителя.
+        if (name === "runners" && node?.kind === "agent") {
+            chosen = node.id
+        } else if (chosen === current?.id) {
+            chosen = ""
+        }
         selectedTab = name
         loadExtras()
     }
@@ -238,16 +258,21 @@ QtObject {
         if (!active) {
             return
         }
-        written(query, result)
-        if (query.task === owner?.id && query.profile === owner.profile && query.attempt === owner.attempt) {
+        const settings = query.kind === "runnerSave"
+        if (!settings || !editor.acceptWrite(query, result) || tab !== "runners") {
+            written(query, result)
+        }
+        if (owns(query)) {
             rechecking = true
             queue.cancel()
             graph.cancel()
-            for (const extra of [document, changes, activity, conversation]) {
-                extra.reset()
+            if (!settings) {
+                for (const extra of [document, changes, activity, conversation]) {
+                    extra.reset()
+                }
             }
         }
-        refresh(true)
+        refresh(!settings)
     }
 
     // При обрыве связи сохраняем карточку и введённый текст, снимаем
@@ -258,6 +283,7 @@ QtObject {
         }
         if (!online) {
             rechecking = !!owner
+            editor.cancel()
             for (const channel of [queue, graph, document, changes, activity, conversation]) {
                 channel.cancel()
             }
@@ -302,6 +328,7 @@ QtObject {
     property RunRead changes: RunRead { reader: feed.readers.pipeDiff }
     property RunRead activity: RunRead { reader: feed.readers.pipeLog }
     property RunRead conversation: RunRead { reader: feed.readers.pipeDiscussion }
+    property RunnerEditor editor: RunnerEditor { feed: feed }
 
     property Connections actions: Connections {
         target: feed.writer

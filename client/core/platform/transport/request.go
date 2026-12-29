@@ -101,6 +101,8 @@ func (e endpoint) sendReader(ctx context.Context, method, path string,
 	}
 	if path == "/api/events" {
 		req.Header.Set("Accept", "text/event-stream")
+	} else if opts.Accept != "" {
+		req.Header.Set("Accept", opts.Accept)
 	}
 	if e.cookie != nil {
 		req.AddCookie(e.cookie)

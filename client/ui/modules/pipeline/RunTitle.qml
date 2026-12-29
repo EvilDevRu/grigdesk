@@ -122,6 +122,7 @@ GridLayout {
         DeskButton {
             objectName: "pipeline-stand"
             visible: !!heading.card?.stand
+            enabled: !heading.feed.removing
             symbol: "detach"
             text: heading.wide ? (heading.closure?.shared ? heading.labels.pipeSharedStand
                 : heading.labels.pipeStand) : ""
@@ -235,18 +236,41 @@ GridLayout {
             visible: !!heading.closure && !heading.pane.small
         }
         DeskButton {
+            id: closeAction
             readonly property bool downStand: heading.closure?.kind === "down"
             readonly property string verb: downStand ? heading.labels.pipeDown : heading.labels.pipeClose
+            readonly property bool pending: !!heading.closure && heading.feed.writing === heading.closure.kind
             objectName: "pipeline-action-" + (heading.closure?.kind || "unavailable")
             visible: !!heading.closure
             enabled: heading.feed.canClose || heading.feed.canStopFirst
-            symbol: downStand ? "trash" : "archive"
-            text: verb
-            description: heading.feed.canStopFirst ? verb + " · " + heading.labels.pipeStopFirst
+            symbol: pending ? "" : downStand ? "trash" : "archive"
+            text: pending ? (downStand ? heading.labels.pipeRemoving : heading.labels.pipeClosing) : verb
+            description: pending ? text
+                : heading.feed.canStopFirst ? verb + " · " + heading.labels.pipeStopFirst
                 : downStand ? heading.labels.pipeDownQuestion : heading.labels.pipeCloseQuestion
-            ink: downStand ? Skin.colors.warn : Skin.colors.soft
+            ink: pending ? Skin.colors.accent : downStand ? Skin.colors.warn : Skin.colors.soft
+            opacity: pending || enabled ? 1 : Skin.sizes.disabled
+            leftPadding: Skin.space.lg + (pending ? iconSize + Skin.space.sm : 0)
+            rightPadding: Skin.space.lg
             hoverColor: downStand ? Qt.alpha(Skin.colors.warn, 0.12) : Skin.colors.hover
             onClicked: heading.panel.askClosure()
+            Glyph {
+                id: spinner
+                objectName: "pipeline-closure-spinner"
+                visible: closeAction.pending
+                x: Skin.space.lg
+                anchors.verticalCenter: parent.verticalCenter
+                name: "loader"
+                size: closeAction.iconSize
+                ink: closeAction.ink
+                RotationAnimation on rotation {
+                    running: spinner.visible && Skin.motion.spin > 0
+                    from: 0
+                    to: 360
+                    duration: Skin.motion.spin
+                    loops: Animation.Infinite
+                }
+            }
         }
     }
 

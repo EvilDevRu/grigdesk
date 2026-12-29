@@ -18,6 +18,7 @@ Item {
             working: "В работе",
             pipePending: "Впереди",
             pipePassed: "Пройден",
+            pipeRemoving: "Сносим стенд…",
             agent: "Агент"
         })
     }
@@ -56,6 +57,7 @@ Item {
     Channel { id: diff }
     Channel { id: activity }
     Channel { id: conversation }
+    Channel { id: runners }
     Channel { id: write }
 
     Route.RouteLayout {
@@ -108,6 +110,7 @@ Item {
                         pipeDoc: document,
                         pipeLog: activity,
                         pipeDiscussion: conversation,
+                        pipeRunners: runners,
                         pipeDiff: diff
                     })
                 }
@@ -199,6 +202,7 @@ Item {
                 write.received({error: "offline"})
             }
 
+            writer.runnerRetries = []
             compare(jobs.busy, false)
             compare(watch.last, null)
         }
@@ -267,6 +271,81 @@ Item {
             verify(feed.canClose)
             feed.desk.connected = false
             verify(!feed.canClose)
+        }
+
+        // У завершённого прогона во время сноса работает один ромб.
+        // Исходный граф и зелёные статусы пройденных шагов не переписываются.
+        function test_removalAfterCompletion() {
+            const row = Object.assign({}, feed.owner, {
+                terminal: true,
+                state: "completed"
+            })
+            const closed = {
+                terminal: "completed",
+                closure: {kind: "down"},
+                command: "",
+                revision: "finished",
+                live: false,
+                current: "ship",
+                nodes: [{
+                    id: "sandbox",
+                    kind: "code",
+                    point: [0, 0],
+                    label: "Песочница",
+                    status: "done"
+                }, {
+                    id: "ship",
+                    kind: "agent",
+                    stage: "SHIP",
+                    point: [1, 0],
+                    label: "Публикация",
+                    status: "done"
+                }],
+                edges: [{
+                    from: "sandbox",
+                    to: "ship",
+                    label: "готов"
+                }]
+            }
+
+            feed.select(row)
+            card.received({card: closed})
+            feed.show("runners")
+            verify(feed.editor.closed)
+            verify(!runners.last)
+            verify(feed.canClose)
+            const graph = createTemporaryObject(runDiagram, screen, {
+                panel: {
+                    feed,
+                    style: fmt
+                }
+            })
+
+            verify(writer.submit(feed.address("down")))
+            verify(!writer.submit(feed.address("down")))
+            verify(feed.removing)
+            verify(!feed.canClose)
+            compare(graph.nodes[0].label, fmt.labels.pipeRemoving)
+            compare(graph.card.edges[0].label, "")
+            compare(closed.nodes[0].status, "done")
+            verify(findChild(graph, "pipeline-step-sandbox").working)
+            verify(!findChild(graph, "pipeline-step-ship").working)
+            checkMotion(true)
+            Skin.appearance = Object.assign({}, Skin.options.defaults, {motion: 0})
+            checkMotion(false)
+
+            feed.select(Object.assign({}, row, {attempt: "another"}))
+            card.received({card: closed})
+            verify(!feed.removing)
+            verify(!findChild(graph, "pipeline-step-sandbox").working)
+            feed.select(row)
+            card.received({card: closed})
+            verify(feed.removing)
+            write.received({error: "offline"})
+            verify(!feed.removing)
+            compare(graph.nodes[0].label, "Песочница")
+            compare(graph.card.edges[0].label, "готов")
+            verify(!findChild(graph, "pipeline-step-sandbox").working)
         }
 
         // Пока исполнитель работает, разрешена только остановка.
@@ -450,6 +529,274 @@ Item {
             verify(feed.writable)
             verify(!feed.doc)
             compare(document.last.revision, "updated")
+        }
+
+        // Ворота, прошедший и будущий узлы живут в одной попытке.
+        // Каталог не должен открываться до выбора конкретного агента.
+        function runnerCard() {
+            const state = gate()
+            state.card.nodes.push({
+                id: "plan",
+                label: "План",
+                stage: "PLAN_AGENT",
+                kind: "agent",
+                status: "done"
+            }, {
+                id: "ship",
+                label: "Публикация",
+                stage: "SHIP",
+                kind: "agent",
+                status: "pending"
+            })
+            feed.refresh()
+            queue.received({rows: jobsList()})
+            card.received(state)
+            feed.show("runners")
+            verify(!runners.last)
+            feed.choose("plan", true)
+            compare(runners.last.target, "plan")
+            compare(runners.last.key, "PLAN_AGENT")
+            return state
+        }
+
+        function settings(revision = 3) {
+            return {
+                revision,
+                provider: "worker",
+                catalogRevision: "catalog",
+                nextId: "save-" + revision,
+                withSpeed: true,
+                inherited: {
+                    primary: "worker",
+                    model: "full",
+                    effort: "high",
+                    speed: "standard"
+                },
+                models: [{
+                    id: "full",
+                    aliases: ["stable"],
+                    efforts: ["", "high"],
+                    speedModes: ["standard", "fast"]
+                }, {
+                    id: "small",
+                    efforts: ["", "low"],
+                    speedModes: ["standard"]
+                }],
+                selection: {
+                    parametersFor: "worker",
+                    primary: null,
+                    model: null,
+                    effort: null,
+                    speed: "fast"
+                }
+            }
+        }
+
+        // Поля профиля независимы. Не отдаём несовместимую связку
+        // и не превращаем явное пустое усилие в наследование.
+        function test_runnerCompatibility() {
+            const state = runnerCard()
+            const editor = feed.editor
+            const count = write.count
+            runners.received({
+                settings: settings(),
+                runners: ["worker"]
+            })
+            verify(editor.editable)
+            editor.update("model", "small")
+            compare(editor.conflict, "pipeRunnerBadEffort")
+            editor.update("effort", "")
+            compare(editor.conflict, "pipeRunnerBadSpeed")
+            compare(write.count, count)
+            const calls = runners.count
+            feed.refresh()
+            queue.received({rows: jobsList()})
+            card.received(state)
+            compare(runners.count, calls)
+            compare(editor.draft.model, "small")
+
+            editor.update("speed", null)
+            compare(write.count, count + 1)
+            const change = write.last.change
+            compare(change.mode, "next")
+            compare(change.selection.model, "small")
+            compare(change.selection.effort, "")
+            compare(change.selection.speed, null)
+            compare(change.expectedRevision, 3)
+            verify(!editor.editable)
+            feed.choose("ship")
+            compare(feed.tab, "runners")
+            verify(!editor.draft)
+            write.received({error: "pipeRunnerChanged"})
+            verify(!editor.error)
+            queue.received({rows: jobsList()})
+            card.received(state)
+            compare(runners.last.target, "ship")
+            runners.received({settings: settings()})
+            compare(editor.draft.model, null)
+        }
+
+        // Недоступный каталог оставляет сохранённые значения в форме.
+        // Другой исполнитель получает свои параметры без переноса чужой скорости.
+        function test_runnerMissingCatalog() {
+            runnerCard()
+            const editor = feed.editor
+            const original = settings()
+            original.models = null
+            original.selection.model = "former"
+            runners.received({
+                settings: original,
+                runners: ["worker", "other"],
+                error: "pipeRunnerNoCatalog"
+            })
+            verify(editor.canPick)
+            verify(!editor.editable)
+            compare(editor.draft.model, "former")
+            compare(editor.models.length, 0)
+            editor.pick("other")
+            compare(write.last.target, "plan")
+            const selection = write.last.change.selection
+            compare(selection.primary, "other")
+            compare(selection.parametersFor, "other")
+            compare(selection.effort, null)
+            compare(selection.model, null)
+            compare(selection.speed, null)
+            compare(write.last.change.catalogRevision, "")
+            verify(!editor.catalog)
+        }
+
+        // Алиас разрешает модель и усилие. Ускорение требует точного
+        // идентификатора модели и поддержки нового протокола.
+        function test_runnerSpeedModes() {
+            runnerCard()
+            const editor = feed.editor
+            const alias = settings()
+            alias.selection.model = "stable"
+            runners.received({settings: alias})
+            compare(editor.entry.id, "full")
+            compare(editor.speeds, ["standard"])
+            compare(editor.conflict, "pipeRunnerBadSpeed")
+
+            editor.load(true)
+            const legacy = settings()
+            legacy.withSpeed = false
+            legacy.selection.speed = null
+            runners.received({settings: legacy})
+            compare(editor.speeds.length, 0)
+            verify(editor.editable)
+            editor.update("effort", "")
+            compare(write.last.change.withSpeed, false)
+        }
+
+        // Запоздалое чтение не возвращает в форму параметры уже
+        // остановленного процесса и не разрешает его перезапуск.
+        function test_runnerEpoch() {
+            const state = runnerCard()
+            const row = Object.assign({}, feed.owner, {live: true})
+            const editor = feed.editor
+            const count = write.count
+            const current = {
+                id: "running",
+                epoch: 5
+            }
+            const plan = {
+                status: "run",
+                runner: {attempts: [current, {id: "legacy"}]}
+            }
+            const live = Object.assign({}, state.card, {
+                live: true,
+                command: "stop",
+                nodes: state.card.nodes.map(item => item.id === "plan" ? Object.assign({}, item, plan) : item)
+            })
+            feed.loadCard(row)
+            card.received({card: live})
+            const previous = settings()
+            previous.actual = {
+                run: {
+                    id: "old",
+                    epoch: 4
+                }
+            }
+            runners.received({settings: previous})
+            compare(editor.latest.epoch, 5)
+            verify(editor.outdated)
+            verify(!editor.restartable)
+            editor.save("restart")
+            compare(write.count, count)
+
+            editor.load(true)
+            const fresh = settings(4)
+            fresh.actual = {run: current}
+            runners.received({settings: fresh})
+            verify(editor.restartable)
+            editor.save("restart")
+            compare(write.count, count + 1)
+            compare(write.last.change.expectedRun, current)
+        }
+
+        // Новый снимок не является согласием на повтор. Человек
+        // должен явно отправить сохранённый черновик с новой ревизией.
+        function test_runnerConflict() {
+            const state = runnerCard()
+            const editor = feed.editor
+            const count = write.count
+            runners.received({settings: settings()})
+            editor.update("speed", "standard")
+            write.received({error: "pipeRunnerChanged"})
+            queue.received({rows: jobsList()})
+            card.received(state)
+            verify(!editor.editable)
+            editor.retry()
+            compare(runners.last.provider, "worker")
+            runners.received({settings: settings(5)})
+            compare(write.count, count + 1)
+            verify(editor.dirty)
+            compare(editor.draft.speed, "standard")
+            editor.retry()
+            compare(write.count, count + 2)
+            compare(write.last.change.expectedRevision, 5)
+            compare(write.last.change.requestId, "save-5")
+        }
+
+        // Если подтверждение не прочитано, повтор не получает новый
+        // идентификатор даже после ухода на соседний узел и обратно.
+        function test_runnerReceipt() {
+            const state = runnerCard()
+            const editor = feed.editor
+            runners.received({settings: settings()})
+            editor.update("effort", "")
+            const change = write.last.change
+            const count = write.count
+            write.received({
+                error: "pipeRunnerUnknown",
+                retry: change
+            })
+            queue.received({rows: jobsList()})
+            card.received(state)
+            verify(editor.uncertain)
+            verify(!editor.canPick)
+            feed.choose("ship")
+            verify(!editor.uncertain)
+            feed.choose("plan")
+            compare(runners.last.change, change)
+            runners.received({
+                settings: settings(),
+                error: "pipeRunnerUnknown",
+                retry: change
+            })
+            verify(editor.uncertain)
+            compare(write.count, count)
+            editor.retry()
+            compare(write.count, count + 1)
+            compare(write.last.change, change)
+            const saved = settings(4)
+            saved.selection = change.selection
+            write.received({
+                settings: saved,
+                notice: "pipeRunnerSaved"
+            })
+            verify(!editor.uncertain)
+            verify(!editor.dirty)
         }
 
         // Первому кадру даём время на раскладку и подсветку выбора. Дальше

@@ -52,7 +52,7 @@ Rectangle {
 
     visible: !!main || !!secondary || !!title
     color: Skin.colors.side
-    implicitHeight: pane.tiny ? Skin.sizes.button + Skin.space.md * 2
+    implicitHeight: pane.tiny || busy ? Skin.sizes.button + Skin.space.md * 2
         : Math.max(Skin.sizes.pipelineDecision, layout.implicitHeight + Skin.space.xl * 2)
 
     // Действие всегда относится к показанной остановке. Если человек
@@ -113,11 +113,14 @@ Rectangle {
     function heading() {
         if (busy) {
             const pending = feed.writer.pending
+            if (pending?.kind === "runnerSave") {
+                return labels.replySaving + " · " + pending.stageLabel
+            }
 
             if (pending?.kind === "down" || pending?.kind === "close") {
                 const action = pending.kind === "down" ? labels.pipeRemoving : labels.pipeClosing
 
-                return "#" + pending.task + " · " + action
+                return action + " · #" + pending.task
             }
 
             return labels.pipeBusy
@@ -176,7 +179,7 @@ Rectangle {
     // адресом попытки, исходным вариантом и последствиями перехода.
     function invoke(kind) {
         if (kind === "current") {
-            feed.choose(card.current)
+            feed.choose(card.current, false)
         } else if (kind === "result" || kind === "arbiter") {
             feed.show(kind)
         } else if (kind === "reload") {
@@ -188,6 +191,14 @@ Rectangle {
 
     Separator {
         width: parent.width
+    }
+    ProgressTrack {
+        objectName: "pipeline-write-progress"
+        width: parent.width
+        visible: bar.busy
+        value: 0
+        indeterminate: visible
+        description: bar.title
     }
     GridLayout {
         id: layout
@@ -204,7 +215,7 @@ Rectangle {
             Layout.minimumWidth: 0
             spacing: Skin.space.lg
             Rectangle {
-                visible: !bar.compact
+                visible: !bar.compact && !bar.busy
                 implicitWidth: Skin.sizes.panelGroup
                 implicitHeight: width
                 radius: width / 2
@@ -225,6 +236,7 @@ Rectangle {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: bar.title
+                    color: bar.busy ? Skin.colors.accent : Skin.colors.ink
                     font.weight: Skin.text.strong
                     font.pixelSize: Skin.text.label
                 }

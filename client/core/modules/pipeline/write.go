@@ -64,6 +64,9 @@ func (c connection) write() Page {
 	if (card.Command == "" && !c.closing()) || card.Revision != c.Revision {
 		return Page{Error: "expired"}
 	}
+	if c.Kind == "runnerSave" {
+		return c.saveRunner(card)
+	}
 
 	var request mutation
 	if slices.Contains([]string{"start", "discuss", "apply", "custom", "retry", "diagnose"}, c.Kind) {
@@ -90,6 +93,8 @@ func (q Query) validCommand() bool {
 		return false
 	}
 	switch q.Kind {
+	case "runnerSave":
+		return q.runnerTarget() && q.Change.valid()
 	case "approve", "reject":
 		return keyPattern.MatchString(q.Key) && strings.HasPrefix(q.Key, "GATE_") &&
 			(q.Text == "" || q.Kind == "reject" && validText(q.Text, 20000))

@@ -29,7 +29,7 @@ RowLayout {
             height: parent.height
             spacing: bar.pane.small ? Skin.space.xs : Skin.space.lg
             Repeater {
-                model: bar.feed.available
+                model: bar.feed.available.filter(name => name !== "runners")
                 DeskButton {
                     id: tab
                     required property string modelData
@@ -56,5 +56,20 @@ RowLayout {
                 }
             }
         }
+    }
+    DeskButton {
+        objectName: "pipeline-tab-runners"
+        visible: bar.feed.available.includes("runners")
+        Layout.rightMargin: bar.pane.inset - Skin.space.md
+        Layout.preferredHeight: Skin.sizes.shortRow
+        symbol: "settings"
+        text: bar.width >= Skin.limits.form ? bar.labels.pipeRunners : ""
+        description: bar.labels.pipeRunnerTab
+        selected: bar.feed.tab === "runners"
+        tabStyle: true
+        flatStyle: true
+        hoverColor: "transparent"
+        font.pixelSize: bar.pane.small ? Skin.text.body : Skin.text.label
+        onClicked: bar.feed.show("runners")
     }
 }

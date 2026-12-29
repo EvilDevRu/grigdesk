@@ -29,6 +29,8 @@ type Query struct {
 	Target       string
 	Question     string
 	Option       string
+	Provider     string
+	Change       *RunnerChange
 }
 
 type Page struct {
@@ -42,6 +44,9 @@ type Page struct {
 	Journal    *Journal            `json:"journal,omitempty"`
 	Discussion *Discussion         `json:"discussion,omitempty"`
 	Notice     string              `json:"notice,omitempty"`
+	Settings   *RunnerOptions      `json:"settings,omitempty"`
+	Runners    []string            `json:"runners,omitempty"`
+	Retry      *RunnerChange       `json:"retry,omitempty"`
 }
 
 var (
@@ -102,9 +107,11 @@ func Handle(ctx context.Context, port int, q Query) Page {
 		return client.list()
 	case "card":
 		return client.card()
+	case "runnerOptions":
+		return client.runnerSettings()
 	case "document", "journal", "changes", "discussion":
 		return client.extra()
-	case "approve", "reject", "stop", "resume", "close", "down", "answer", "goto",
+	case "approve", "reject", "stop", "resume", "close", "down", "answer", "goto", "runnerSave",
 		"start", "discuss", "diagnose", "apply", "custom", "retry":
 		return client.write()
 	default:

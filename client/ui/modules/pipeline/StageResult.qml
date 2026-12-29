@@ -260,8 +260,30 @@ RunScroll {
                     tone: page.fmt.stepTone(page.node?.status)
                 }
                 RunFact {
+                    visible: page.node?.kind !== "agent"
                     label: page.labels.usageProvider
                     value: page.fmt.executor(page.node)
+                }
+                RowLayout {
+                    visible: page.node?.kind === "agent"
+                    width: parent.width
+                    spacing: Skin.space.md
+                    Caption {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: page.labels.usageProvider
+                        color: Skin.colors.muted
+                    }
+                    DeskButton {
+                        objectName: "pipeline-open-runner"
+                        Layout.maximumWidth: parent.width * 0.62
+                        text: page.fmt.executor(page.node)
+                        description: page.labels.pipeRunnerTab
+                        symbol: page.feed.editor.closed ? "history" : "settings"
+                        ink: Skin.colors.accent
+                        flatStyle: true
+                        onClicked: page.feed.show("runners")
+                    }
                 }
                 RunFact {
                     label: page.labels.pipeDuration

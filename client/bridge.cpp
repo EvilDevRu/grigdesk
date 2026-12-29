@@ -526,7 +526,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "boardFirst", "boardSecond", "boardWatch", "boardWrite", "boardTimers",
                              "boardRuns",
                              "pipeCard", "pipeDoc", "pipeDiff", "pipeLog", "pipeDiscussion",
-                             "pipeWatch", "pipeWrite",
+                             "pipeWatch", "pipeWrite", "pipeRunners",
                              "routeWatch", "routeWrite", "routeOptions", "routeAgent",
                              "boardDetail", "boardExtra", "boardGroups", "dbWrite", "dbWatch", "dbQuery",
                              "sshList", "sshAction", "dockerWrite", "dockerInspect", "dockerUsage",
