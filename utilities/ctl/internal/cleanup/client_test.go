@@ -167,3 +167,25 @@ func TestStorageUnknownOutcome(t *testing.T) {
 		t.Fatalf("Неизвестный результат: %v %s %s", err, output, diagnostics)
 	}
 }
+
+// При потере нового фильтра на старом сервере обычный снимок нельзя
+// ни показывать как список прерванных, ни принимать к подтверждению.
+func TestInterruptedPreview(t *testing.T) {
+	rules, err := parse([]string{"--chat-runs", "--interrupted", "--json"})
+	if err != nil || rules.request()["interrupted"] != true {
+		t.Fatalf("Фильтр не передан: %v", err)
+	}
+	for _, response := range []string{
+		``,
+		`,"olderThanMs":3600000`,
+		`,"interrupted":true,"olderThanMs":120000`,
+	} {
+		client, _, _ := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"operation":{"id":%q,"kind":"preview","scope":"runs","status":"done"%s},"rows":[]}`,
+				previewID, response)
+		})
+		if _, err := client.read(t.Context(), previewID, "preview", rules); err != invalidReply {
+			t.Fatalf("Принята неверная область %q: %v", response, err)
+		}
+	}
+}

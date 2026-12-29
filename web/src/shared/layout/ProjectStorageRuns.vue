@@ -1,13 +1,14 @@
 <template>
   <div class="runs" data-runs-list>
-    <div class="toolbar">
+    <h3 v-if="interrupted">{{ t('core.storeInterruptedRuns') }}</h3>
+    <div v-else class="toolbar">
       <UiButton v-for="key in actions" :key="key" size="compact" :pressed="action === key"
                 :tone="action === key ? 'accent' : 'neutral'" :disabled="disabled"
                 :data-action="key" @click="emit('action', key)">
         {{ actionLabels[key] }}
       </UiButton>
     </div>
-    <p>{{ actionHints[action] }}</p>
+    <p>{{ interrupted ? t('core.storeInterruptedHint') : actionHints[action] }}</p>
     <div class="toolbar">
       <UiButton v-if="available.length" size="compact" variant="text"
                 :disabled="disabled" data-all-shown @click="mark(available)">
@@ -44,7 +45,7 @@
                         @update:checked="emit('toggle', row, $event)" />
             <div class="info">
               <div class="toolbar">
-                <strong v-if="row.run.finishedAt !== null">{{ time(row.run.finishedAt) }}</strong>
+                <strong>{{ runTime(row.run) }}</strong>
                 <span v-if="row.run.pinned" class="pin">{{ t('core.storageRowPinned') }}</span>
                 <code class="subtle" v-tooltip="row.path">{{ shortName(row.path) }}</code>
               </div>
@@ -99,13 +100,14 @@ import {
 } from '../../../../shared/runtime/storageCleanup.ts';
 import { t, UiButton, UiCheckbox, UiInlineMessage, vTooltip } from '../../ui.ts';
 import StorageRunBrowser from './StorageRunBrowser.vue';
-import { actionHints, actionLabels, number, reasonText, size, time } from './storageLabels.ts';
+import { actionHints, actionLabels, number, reasonText, runTime, size } from './storageLabels.ts';
 
 type RunRow = StorageRow & { run: StorageRun };
 
 const props = defineProps<{
   projectId: string;
   previewId: string;
+  interrupted?: boolean;
   rows: StorageRow[];
   picked: Map<number, StorageRow>;
   action: StorageRunAction;
@@ -211,7 +213,7 @@ function mark(rows: RunRow[]) {
   gap: 12px;
 }
 
-ul, p {
+ul, p, h3 {
   margin: 0;
   padding: 0;
 }

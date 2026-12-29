@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { link, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { link, readFile, stat, symlink, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 
+import { ChatArtifactRuns } from '../../server/src/lib/chat/artifactRuns.ts';
 import { acquireDirectoryLock } from '../../shared/node/directoryLock.ts';
+import type { StorageRow } from '../../shared/runtime/storageCleanup.ts';
 import { DAY, oldTree } from '../helpers/deepseekRetentionFixture.mts';
 import { down, menuTitle, up } from './helpers/menuFixture.mts';
 import { assertRestored, startPty } from './helpers/pty.mts';
@@ -37,7 +39,7 @@ test('CTL-GO-04: по умолчанию только расчёт, при пр�
     assert.equal(full.dryRun, true);
     assert.equal(full.olderThanMs, 7 * DAY);
     assert.equal(full.keepGenerations, 3);
-    assert.equal(full.entries.find((item) => item.path === 'locked').reason, 'locked');
+    assert.equal(full.entries.find((item: StorageRow) => item.path === 'locked')?.reason, 'locked');
     assert.equal(full.selected, 2);
     assert.ok(!calls.some((url) => url.endsWith('/cleanups')));
     await stat(deletable);
@@ -90,7 +92,8 @@ test('CTL-GO: явный выбор с двух страниц не расшир
 
     const result = JSON.parse(review.stdout);
 
-    assert.deepEqual(result.entries.map((row) => row.path).sort(), ['build-000', 'build-102']);
+    assert.deepEqual(result.entries.map((row: StorageRow) => row.path).sort(),
+      ['build-000', 'build-102']);
     assert.equal(result.selected, 2);
 
     const refused = await invoke(...flags, '--older-than', '6d', '--apply', result.confirmation);
@@ -121,7 +124,7 @@ test('CTL-GO: удаление не работает без сервера и п
 
   assert.equal(inventory.code, 0);
   assert.equal(JSON.parse(inventory.stdout).entries[0].path, 'preserved');
-  assert.deepEqual(calls, []);
+  assert.equal(calls.length, 0);
 
   const result = await box.run(['artifacts-cleanup', '--json'], {
     ...env, GRIGDESK_ARTIFACTS_DIR: box.home,
@@ -166,9 +169,9 @@ test('CTL-GO: чат сохраняет результаты, старые за�
 
     assert.equal(full.selected, 2);
     assert.ok(full.wouldDeleteBytes >= 8192);
-    assert.ok(full.entries.some((item) => item.reason === 'active'));
-    assert.ok(full.entries.some((item) => item.run?.title === 'Пробный чат'));
-    assert.equal(full.entries.find((item) => item.path.endsWith(id)).run.projectId, 'alpha');
+    assert.ok(full.entries.some((item: StorageRow) => item.reason === 'active'));
+    assert.ok(full.entries.some((item: StorageRow) => item.run?.title === 'Пробный чат'));
+    assert.equal(full.entries.find((item: StorageRow) => item.path.endsWith(id))?.run?.projectId, 'alpha');
 
     const flags = ['--chat-runs', '--temporary', '--project', 'alpha', '--older-than', '24h',
       '--run', id, '--json'];
@@ -330,3 +333,105 @@ test('CTL-GO: мастер выбирает проект, чат и отдель
     await stat(path.join(first.directory, 'results'));
     await stat(keep);
   });
+
+/**
+ * Предыдущий процесс успел записать только начало запуска. Новая служба
+ * видит итог хода, пока тест не меняет его отпечаток между двумя расчётами.
+ */
+async function interruptedRun(t: TestContext) {
+  const box = await storageFixture(t);
+  const registry = path.join(path.dirname(box.artifacts), 'state', 'chat-artifact-runs');
+  const previous = new ChatArtifactRuns(registry, box.artifacts);
+  const id = newRun();
+  const item = await previous.begin('past', id, 'alpha');
+  const file = path.join(item.directory, 'work');
+  const date = new Date(Date.now() - 3 * DAY);
+  const outcome = { at: date.getTime(), stamp: 'original' };
+
+  await writeFile(file, 'прерванный запуск');
+  await utimes(file, date, date);
+  await utimes(item.directory, date, date);
+  box.runs.chatCatalog = async () => [{ id: 'past', title: 'Пробный ход' }];
+  box.runs.runOutcome = async (chat, run) => chat === 'past' && run === id ? outcome : null;
+
+  return {
+    ...box,
+    file,
+    id,
+    outcome,
+  };
+}
+
+test('CTL-GO: прерванные запуски требуют своего кода и неизменного итога', linux, async (t) => {
+  const { runs, invoke, file, id, outcome, calls } = await interruptedRun(t);
+  const completed = await runs.begin('past', newRun(), 'alpha');
+  const flags = ['--chat-runs', '--interrupted', '--project', 'alpha', '--older-than', '1d', '--json'];
+
+  await completed.finish(outcome.at);
+
+  const preview = await invoke(...flags, '--dry-run');
+
+  assert.equal(preview.code, 0, preview.stderr);
+
+  const plan = JSON.parse(preview.stdout);
+
+  assert.equal(plan.interrupted, true);
+  assert.equal(plan.olderThanMs, DAY);
+  assert.equal(plan.selected, 1);
+  assert.equal(plan.entries.length, 1);
+  assert.ok(plan.entries[0].path.endsWith(id));
+  assert.equal(plan.entries[0].run.outcomeAt, outcome.at);
+  assert.equal(plan.entries[0].run.finishedAt, null);
+  assert.deepEqual(plan.entries[0].run.actions, ['remove']);
+  assert.doesNotMatch(preview.stdout, /original/u);
+
+  outcome.stamp = 'different';
+
+  const refused = await invoke(...flags, '--apply', plan.confirmation);
+
+  assert.equal(refused.code, 1);
+  assert.ok(!calls.some((url) => url.endsWith('/cleanups')));
+  await stat(file);
+
+  const revised = await invoke(...flags);
+  const approved = await invoke(...flags, '--apply', JSON.parse(revised.stdout).confirmation);
+
+  assert.equal(approved.code, 0, approved.stderr);
+  assert.equal(JSON.parse(approved.stdout).interrupted, true);
+  await assert.rejects(() => stat(file), { code: 'ENOENT' });
+  await stat(completed.directory);
+});
+
+test('CTL-GO: мастер показывает итог прерванного запуска и ждёт отдельного согласия', linux, async (t) => {
+  const { box, file, env, calls } = await interruptedRun(t);
+  const session = startPty(t, {
+    argv: box.argv(),
+    env: {
+      ...box.environment,
+      ...env,
+      TERM: 'xterm-256color',
+    },
+    columns: 112,
+    rows: 25,
+  });
+
+  await session.wait(menuTitle);
+  await step(session, enterCleanup, /Прерванные запуски чатов/u);
+  await step(session, down.repeat(3) + '\r', /Пробный проект/u);
+  await step(session, '\r', /Пробный ход/u);
+  await step(session, '\r', /Итог хода/u);
+  await step(session, '\r', /Проверить выбор \(1\)/u);
+  await step(session, 'v', /› Отмена/u);
+  await stat(file);
+  assert.ok(!calls.some((url) => url.endsWith('/cleanups')));
+  await step(session, down + '\r', /Освобождено/u);
+  await session.wait(/Enter или Esc/u);
+  await step(session, '\r', menuTitle);
+  session.write('\x1b');
+
+  const result = await session.done;
+
+  assert.equal(result.code, 0);
+  assertRestored(result, session.output());
+  await assert.rejects(() => stat(file), { code: 'ENOENT' });
+});

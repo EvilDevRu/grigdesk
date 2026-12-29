@@ -42,19 +42,20 @@ type folderClient struct {
 }
 
 type operation struct {
-	ID        string `json:"id"`
-	Scope     string `json:"scope"`
-	Action    string `json:"action"`
-	Kind      string `json:"kind"`
-	Status    string `json:"status"`
-	Current   string `json:"current"`
-	Processed int    `json:"processed"`
-	Scanned   int    `json:"scannedFiles"`
-	Skipped   int    `json:"skipped"`
-	Errors    int    `json:"errors"`
-	Bytes     int64  `json:"bytes"`
-	Age       int64  `json:"olderThanMs"`
-	Keep      int64  `json:"keepGenerations"`
+	ID          string `json:"id"`
+	Scope       string `json:"scope"`
+	Action      string `json:"action"`
+	Kind        string `json:"kind"`
+	Status      string `json:"status"`
+	Current     string `json:"current"`
+	Processed   int    `json:"processed"`
+	Scanned     int    `json:"scannedFiles"`
+	Skipped     int    `json:"skipped"`
+	Errors      int    `json:"errors"`
+	Bytes       int64  `json:"bytes"`
+	Age         int64  `json:"olderThanMs"`
+	Interrupted bool   `json:"interrupted"`
+	Keep        int64  `json:"keepGenerations"`
 }
 
 type page struct {
@@ -196,6 +197,8 @@ func (client *folderClient) read(ctx context.Context, id, kind string, rules opt
 		}
 		op := part.Operation
 		if op.ID != id || op.Kind != kind || op.Scope != rules.scope || part.Rows == nil ||
+			op.Interrupted != rules.interrupted ||
+			rules.interrupted && op.Age != max(interruptedMinMS, rules.age) ||
 			kind == "cleanup" && op.Action != rules.action {
 			return page{}, invalidReply
 		}

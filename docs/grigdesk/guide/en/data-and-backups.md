@@ -165,6 +165,21 @@ can delete an expired folder. Manual deletion requires a new preview.
 GrigDesk skips folders that contain a working copy of another project or a linked Git
 worktree's `.git` file. A dependency list such as `yarn.lock` by itself does not block cleanup.
 
+### If a run was interrupted
+
+After a crash, the chat may already contain a reply or an error even though the run
+folder has no completion time. Regular and automatic cleanup skip these folders.
+
+1. In **Artifacts**, select **Interrupted runs**. The server looks for a recorded
+   turn outcome in the same chat. Both the outcome and the last change in the folder
+   must be at least one hour old. If the button is missing, check the server version.
+2. Check the turn outcome time and open the folder. Save any important files elsewhere.
+   This action deletes **the entire folder, including results**. Links to the deleted
+   files in chat messages will stop working.
+3. Mark folders, select **Review selection**, check the estimate and confirm deletion.
+   The server rechecks the outcome and the files. Active, pinned and unconfirmed runs
+   stay on disk. Chat messages are preserved.
+
 ### By file
 
 1. Select **Sizes only**. The report groups data by type and
@@ -245,6 +260,7 @@ history, but links to deleted files will stop working.
 1. Run `grigdesk-ctl` and choose **Artifacts cleanup**.
 2. Choose **Chat runs**, then a project, an action and a chat. Start with **Delete
    temporary files** to keep results. For builds, choose **Old builds and other folders**.
+   After a crash, choose **Interrupted chat runs**, then a project and a chat.
 3. Press Enter to toggle individual folders. You can select up to 5,000 folders
    at once. Press V or choose **Review selection**.
 4. Check the action, artifacts folder, paths and space estimate. Scroll through details
@@ -259,6 +275,7 @@ In this version, commands without `--apply` only preview the selection. Keep the
 ```bash
 grigdesk-ctl artifacts-cleanup --chat-runs --project <id> --temporary --dry-run
 grigdesk-ctl artifacts-cleanup --dry-run --older-than 7d --json
+grigdesk-ctl artifacts-cleanup --chat-runs --interrupted --dry-run
 ```
 
 - In the first command, `--temporary` selects only `tmp/` in new runs. Replace it with
@@ -271,8 +288,11 @@ grigdesk-ctl artifacts-cleanup --dry-run --older-than 7d --json
 - The second command previews old builds and other folders outside `chat-runs`.
   To select one folder, use `--artifact <relative path from the report>`. Repeat
   `--artifact` or `--run` with different names in the corresponding mode to select several.
+- The third command previews interrupted runs only. The default and minimum age is
+  one hour. Add `--older-than 7d` to limit the preview to older runs. Only entire
+  run folders can be deleted. Shared project caches are excluded.
 - `--older-than` accepts whole minutes `m`, hours `h` or days `d`. The defaults include
-  all finished runs and builds older than 7 days. `--keep-generations 3` keeps the three
+  all finished runs in regular cleanup and builds older than 7 days. `--keep-generations 3` keeps the three
   most recent test cache generations.
 
 To apply your selection, repeat the same command with the same filters and replace

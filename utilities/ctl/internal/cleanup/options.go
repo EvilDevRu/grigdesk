@@ -10,18 +10,21 @@ import (
 	"strings"
 )
 
+const interruptedMinMS int64 = 3_600_000
+
 type options struct {
-	json       bool
-	inventory  bool
-	topic      string
-	scope      string
-	action     string
-	project    string
-	unassigned bool
-	names      map[string]bool
-	age        int64
-	keep       int64
-	apply      string
+	json        bool
+	inventory   bool
+	interrupted bool
+	topic       string
+	scope       string
+	action      string
+	project     string
+	unassigned  bool
+	names       map[string]bool
+	age         int64
+	keep        int64
+	apply       string
 }
 
 var duration = regexp.MustCompile(`^([1-9][0-9]*)([mhd])$`)
@@ -50,6 +53,8 @@ func parse(argv []string) (options, error) {
 			result.inventory = true
 		case "--chat-runs":
 			result.scope = "runs"
+		case "--interrupted":
+			result.interrupted = true
 		case "--no-project":
 			result.unassigned = true
 		case "--temporary", "--cache", "--pin", "--unpin":
@@ -81,6 +86,16 @@ func parse(argv []string) (options, error) {
 		result.scope == "topics" && (seen["--run"] || result.action != "remove" ||
 			seen["--project"] || result.unassigned) {
 		return result, invalidOptions
+	}
+	if result.interrupted {
+		if result.scope != "runs" || result.action != "remove" || result.age > 0 && result.age < interruptedMinMS {
+			return result, invalidOptions
+		}
+		for name := range result.names {
+			if !strings.HasPrefix(name, "run-") {
+				return result, invalidOptions
+			}
+		}
 	}
 	return result, nil
 }
@@ -139,6 +154,9 @@ func (rules *options) value(flag, value string) error {
 // включает все проекты, явный null ограничивает выбор отдельными чатами.
 func (rules options) request() map[string]any {
 	body := map[string]any{"scope": rules.scope}
+	if rules.interrupted {
+		body["interrupted"] = true
+	}
 	if rules.scope == "runs" && len(rules.names) > 0 {
 		body["runNames"] = slices.Sorted(maps.Keys(rules.names))
 	}

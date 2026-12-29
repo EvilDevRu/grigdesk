@@ -41,6 +41,7 @@ function apiFixture(grouped = false) {
     disk: { freeBytes: 12 * gib },
     reservedBytes: gib,
     projectReservedBytes: 0,
+    interruptedRuns: grouped,
     limits: {
       ...grouped ? { policy: { ...DEFAULT_STORAGE_POLICY } } : {},
       revision: 3,
@@ -65,6 +66,7 @@ function apiFixture(grouped = false) {
   };
   const operation = {
     id: 'preview-1',
+    interrupted: false,
     kind: 'preview',
     status: 'done',
     project: usage,
@@ -216,7 +218,15 @@ function apiFixture(grouped = false) {
       if (usage.grouped) {
         return {
           operation,
-          rows: folders,
+          rows: operation.interrupted ? folders.map((row) => ({
+            ...row,
+            run: {
+              ...row.run,
+              actions: ['remove'],
+              outcomeAt: row.run.finishedAt,
+              finishedAt: null,
+            },
+          })) : folders,
           next: null,
         };
       }
@@ -240,6 +250,7 @@ function apiFixture(grouped = false) {
       calls.push({ url, data });
 
       if (url === project + '/previews') {
+        operation.interrupted = data.interrupted === true;
         usage.grouped = !!data.grouped;
         usage.compared = data.compare !== false && !usage.grouped;
         usage.copiedFiles = usage.compared ? 1 : 0;
@@ -557,4 +568,43 @@ test('порог очистки требует более низкой цели 
     lowGiB: 55,
     enabled: false,
   });
+});
+
+test('прерванные запуски открываются отдельно, при смене режима выбор сбрасывается', async (t) => {
+  const { click, calls, dialog, get } = await setup(t, true);
+
+  await click('[data-runs]');
+  await click('[data-action="temporary"]');
+  await click('[data-all-shown]');
+  await click('[data-interrupted]');
+  assert.deepEqual(calls[1], { url: project + '/previews', data: { grouped: true, interrupted: true } });
+  assert.equal(get('[data-action="temporary"]'), null);
+  assert.equal(get('[data-action="pin"]'), null);
+  assert.equal(get('[data-next]').disabled, true);
+  assert.match(dialog.textContent, /Итог хода/u);
+  assert.match(dialog.textContent, /не меньше часа/u);
+  assert.doesNotMatch(dialog.textContent, /1970|завершённых запусков/u);
+
+  await click('[data-run="31"]');
+  await click('[data-next]');
+  assert.equal(get('[data-delete]').disabled, true);
+  assert.match(get('[data-confirmation]').textContent, /прерванных запусков/u);
+  await click('[data-accept-loss]');
+  await click('[data-delete]');
+  assert.deepEqual(calls[3], {
+    url: project + '/cleanups',
+    data: {
+      mode: 'runs',
+      previewId: 'preview-1',
+      action: 'remove',
+      runIds: [31],
+      acceptLoss: true,
+    },
+  });
+});
+
+test('без поддержки прерванных запусков видны только штатные действия', async (t) => {
+  const { get } = await setup(t);
+
+  assert.equal(get('[data-interrupted]'), null);
 });

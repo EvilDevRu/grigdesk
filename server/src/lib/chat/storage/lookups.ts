@@ -1,3 +1,4 @@
+import { sha256 } from '../../../../../shared/node/hash.ts';
 import { stableMessageKey } from '../../../../../shared/chat/chatMessageIdentity.ts';
 import type { InTurnAssistantBlock } from '../../../../../shared/chat/chatInTurnContracts.ts';
 import type { ChatMessage } from '../historyStore.ts';
@@ -64,6 +65,47 @@ export function turnEvidence(db: HistoryDatabase, id: string, turnId: string) {
   }
 
   return { ...chat, messages };
+}
+
+/**
+ * Незакрытый реестр можно связать только с одним итогом и его вопросом
+ * в действующей ленте. В основной поток не возвращаются тексты и шаги.
+ */
+export function artifactOutcome(db: HistoryDatabase, id: string, runId: string) {
+  const finals = db.all<{
+    tape: number;
+    pos: number;
+    turn: string;
+    sending: number;
+    digest: string;
+    at: number;
+  }>(`SELECT m.tape, m.pos, m.turn, m.sending, m.digest, json_extract(m.content,'$.at') AS at
+    FROM chats c JOIN messages m ON m.tape=c.tape
+    WHERE c.id=? AND m.run=? AND m.role IN ('assistant','error','note')
+    AND m.kind NOT IN ('in-turn','assistant-block') LIMIT 2`, id, indexKey(runId));
+  const final = finals[0];
+
+  if (finals.length !== 1 || !final?.turn || final.sending || !final.digest
+    || !Number.isSafeInteger(final.at) || final.at <= 0) {
+    return null;
+  }
+
+  const pair = db.all<Pick<MessageRow, 'pos' | 'role' | 'digest'>>(`SELECT pos,role,digest FROM messages
+    WHERE tape=? AND turn=? AND role IN ('user','assistant','error','note')
+    AND kind NOT IN ('in-turn','assistant-block') ORDER BY pos LIMIT 3`, final.tape, final.turn);
+
+  if (pair.length !== 2 || pair[0]?.role !== 'user' || pair[1]?.pos !== final.pos) {
+    return null;
+  }
+
+  const turnId: string = JSON.parse(final.turn);
+  const stamp = sha256(JSON.stringify([id, runId, final.tape, pair[0].digest, final.digest]));
+
+  return {
+    turnId,
+    at: final.at,
+    stamp,
+  };
 }
 
 /**

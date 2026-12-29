@@ -153,6 +153,14 @@ func validPreview(rows []row, rules options) bool {
 				rules.unassigned && item.Run.ProjectID != "" {
 				return false
 			}
+			if rules.interrupted {
+				if item.Run.OutcomeAt <= 0 || item.Run.FinishedAt != nil || item.Run.SharedCache ||
+					item.Run.Pinned || !slices.Equal(item.Run.Actions, []string{"remove"}) {
+					return false
+				}
+			} else if item.Run.OutcomeAt != 0 {
+				return false
+			}
 			id = item.Run.ID
 		} else if item.Run != nil {
 			return false

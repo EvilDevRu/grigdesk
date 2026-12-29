@@ -45,8 +45,11 @@
         <ul v-if="mode === 'selective' || byRun" class="storage-files">
           <li v-for="row in selectionRows" :key="row.file?.id ?? row.path">
             <div class="storage-file">
-              <strong v-if="row.run">{{ row.run.title || time(row.run.finishedAt!) }}</strong>
+              <strong v-if="row.run">{{ row.run.title || runTime(row.run) }}</strong>
               <strong v-else>{{ row.file?.name || t('core.storeEmptyRun') }}</strong>
+              <span v-if="row.run?.title && row.run.outcomeAt" class="storage-meta">
+                {{ runTime(row.run) }}
+              </span>
               <span class="storage-meta">{{ selectedPath(row) }}</span>
             </div>
             <b v-if="!byRun" class="storage-size">{{ size(row.bytes) }}</b>
@@ -87,6 +90,7 @@
         <ProjectStorageRuns v-else-if="preview && byRun" :key="preview.id"
                             :project-id="projectId" :preview-id="preview.id" :rows="rows"
                             :picked="picked" :action="action" :disabled="disabled"
+                            :interrupted="preview.interrupted"
                             @action="chooseAction" @toggle="toggle" />
         <template v-else-if="preview && preview.project">
           <div class="storage-info">
@@ -209,9 +213,13 @@
                   :disabled="disabled" data-scan @click="scan">
           {{ preview && !quick ? t('core.storageRecalculate') : t('core.storeCompare') }}
         </UiButton>
+        <UiButton v-if="settings.interruptedRuns" :disabled="disabled" data-interrupted
+                  :pressed="!!preview?.interrupted" @click="interruptedScan">
+          {{ preview?.interrupted ? t('core.storageRecalculate') : t('core.storeInterruptedRuns') }}
+        </UiButton>
         <UiButton v-if="settings.limits.policy" :disabled="disabled" data-runs @click="runScan"
                   :variant="preview ? 'outline' : 'solid'" :tone="preview ? 'neutral' : 'accent'">
-          {{ byRun ? t('core.storageRecalculate') : t('core.storeByRun') }}
+          {{ byRun && !preview?.interrupted ? t('core.storageRecalculate') : t('core.storeByRun') }}
         </UiButton>
         <UiButton v-if="preview?.candidates" tone="accent" variant="solid"
                   :disabled="disabled || !selected.count || !!failure" data-next @click="reviewSelection(true)">
@@ -233,7 +241,7 @@ import ProjectStorageLimits from './ProjectStorageLimits.vue';
 import ProjectStorageRuns from './ProjectStorageRuns.vue';
 import ProjectStorageUsage from './ProjectStorageUsage.vue';
 import {
-  actionHints, actionLabels, number, reasonText, size, storageResult, storageRowResult, time,
+  actionHints, actionLabels, number, reasonText, runTime, size, storageResult, storageRowResult, time,
 } from './storageLabels.ts';
 import { useProjectStorage } from './useProjectStorage.ts';
 
@@ -250,7 +258,7 @@ const {
   settings, machine, usage, measuredAt, operation, rows, next, view, pending, failure, preview,
   working, mode, picked, action, estimate, chooseAction,
   selected, risky, confirming, reviewSelection, acceptLoss, canDelete, toggle, choose, open, load,
-  scan, quickScan, runScan, confirm, save,
+  scan, quickScan, runScan, interruptedScan, confirm, save,
 } = useProjectStorage(props.projectId, () => emit('changed'));
 const body = ref<HTMLElement | null>(null);
 const limitsOpen = ref(false);
@@ -277,7 +285,7 @@ const modes = computed(() => [
   { id: 'full', title: t('core.storeFull') },
 ] as const);
 const modeHint = computed(() => ({
-  runs: actionHints.value[action.value],
+  runs: preview.value?.interrupted ? t('core.storeInterruptedHint') : actionHints.value[action.value],
   safe: t('core.storeSafeHint'),
   selective: t('core.storeSelectiveHint'),
   full: t('core.storeFullHint'),

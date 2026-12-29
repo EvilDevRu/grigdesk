@@ -40,6 +40,10 @@ interface FolderContext {
 export function canChooseFolder(folder: Folder, action: StorageRunAction) {
   const { row, snapshot } = folder;
 
+  if (row.outcomeAt !== undefined) {
+    return action === 'remove' && !row.pinned && !row.sharedCache;
+  }
+
   if (row.pinned || action === 'unpin') {
     return row.pinned && action === 'unpin';
   }
@@ -180,7 +184,9 @@ async function erasePart(
     await child.remove(async (source) => {
       await rejectMarker(ctx.anchor.path);
       ctx.onEffect();
-      ctx.row.bytes = await eraseStorageFolder(source, stat, child.mount!, proof, changed);
+      ctx.row.bytes = await eraseStorageFolder(source, stat, child.mount!, proof, changed, {
+        allowOwnerWrite: !ctx.input.automatic,
+      });
     });
   } finally {
     await child.close();
@@ -244,7 +250,9 @@ async function applyFolder(ctx: FolderContext, snapshot: FolderSnapshot, proof: 
   } else {
     await anchor.remove(async (source) => {
       ctx.onEffect();
-      row.bytes = await eraseStorageFolder(source, snapshot.root, anchor.mount!, proof, changed);
+      row.bytes = await eraseStorageFolder(source, snapshot.root, anchor.mount!, proof, changed, {
+        allowOwnerWrite: !input.automatic,
+      });
     });
     await fs.rm(entry.file, { force: true });
   }
@@ -281,6 +289,14 @@ export async function inspectFolder(ctx: FolderContext): Promise<ArtifactRunStor
   if (snapshot.blocked) {
     return { ...row, reason: snapshot.blocked };
   }
+  if (input.interrupted) {
+    if (snapshot.marker) {
+      return { ...row, reason: 'pinned' };
+    }
+    if (!entry.outcome || snapshot.newest > input.cutoff) {
+      return { ...row, reason: entry.outcome ? 'young' : 'unfinished' };
+    }
+  }
 
   if (approved) {
     if (snapshot.marker && approved.folder?.action !== 'unpin') {
@@ -306,6 +322,7 @@ export async function inspectFolder(ctx: FolderContext): Promise<ArtifactRunStor
     actions: [],
     title: entry.title,
     finishedAt: entry.record.finishedAt,
+    ...(entry.outcome ? { outcomeAt: entry.outcome.at } : {}),
     sharedCache,
     managed,
     pinned: !!snapshot.marker,
