@@ -7,162 +7,76 @@
   </a>
 </p>
 
-<p align="center">
-  <a href="https://github.com/EvilDevRu/grigdesk/releases/latest">
-    <img align="center" src="https://img.shields.io/github/v/release/EvilDevRu/grigdesk?label=version&amp;color=30363d" alt="Latest stable release">
-  </a>
-  <a href="LICENSE">
-    <img align="center" src="https://img.shields.io/badge/license-MIT-30363d" alt="MIT license">
-  </a>
-</p>
+**GrigDesk 0.3** is an open-source workspace for AI coding agents.
+Run agents on your own Linux, Windows, or macOS computer.
+[Connect from Android or another computer](docs/grigdesk/guide/en/connections.md)
+to follow tasks and review changes.
+
+[**Install**](#install) · [English guide](docs/grigdesk/guide/en/README.md) ·
+[На русском](docs/grigdesk/guide/ru/README.md)
+
+## Working with agents
+
+- **[Chat](docs/grigdesk/guide/en/chats.md).** Ask an agent to trace a bug, fix it, and run the
+  relevant tests. [Review the diff](docs/grigdesk/guide/en/code.md) in GrigDesk.
+- **[Pipelines](docs/grigdesk/guide/en/pipelines.md).** Set up a reusable [route](docs/grigdesk/guide/en/routes.md)
+  for planning, implementation, and review. Assign agents to stages, add tests, and choose where to
+  [pause for approval](docs/grigdesk/guide/en/gates.md).
+- **Agent ensembles (in development).** You set a goal. A coordinator will split the work
+  among agents and adjust their assignments as they investigate in parallel.
+  A separate agent will review the findings or patch before you give final approval.
 
 <p align="center">
-  <strong><a href="#install">Install</a></strong> &nbsp; / &nbsp;
-  <a href="#documentation">Docs</a> &nbsp; / &nbsp;
-  <a href="#plugins">Plugins</a> &nbsp; / &nbsp;
-  <a href="https://grigdesk.com">Website</a>
+  <picture>
+    <source media="(max-width: 640px)" srcset="docs/images/readme/pipeline-mobile.png">
+    <img src="docs/images/readme/pipeline.png" width="1440" alt="The pipeline has passed tests and code review and is waiting for approval before publishing.">
+  </picture>
 </p>
 
-<p align="center">
-  An open-source workspace for building software with AI agents.<br>
-  Chat, run pipelines, and review the result — on your own machine.
-</p>
-
-<p align="center">
-  <img src="docs/images/readme/pipeline.png" width="1280" alt="GrigDesk pipelines: stages with assigned agents, human approval points, and a ready preview stand"><br>
-  <em>Pipelines carry a task from plan to acceptance; every task gets its own sandbox and preview stand.</em>
-</p>
-
-## Works with
-
-<p>
-  <strong>AI agents</strong><br>
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/integrations/claude-light.svg">
-    <img src="docs/images/integrations/claude.svg" width="164" height="48" alt="Claude Code">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/integrations/codex-light.svg">
-    <img src="docs/images/integrations/codex.svg" width="164" height="48" alt="OpenAI Codex">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/integrations/kimi-light.svg">
-    <img src="docs/images/integrations/kimi.svg" width="164" height="48" alt="Kimi Code">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/integrations/deepseek-light.svg">
-    <img src="docs/images/integrations/deepseek.svg" width="164" height="48" alt="DeepSeek">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/integrations/glm-light.svg">
-    <img src="docs/images/integrations/glm.svg" width="164" height="48" alt="Z.ai (GLM)">
-  </picture>
-  <a href="docs/grigdesk/guide/en/qwen.md">
-    <picture>
-      <source media="(prefers-color-scheme: light)" srcset="docs/images/integrations/qwen-light.svg">
-      <img src="docs/images/integrations/qwen.svg" width="164" height="48" alt="Qwen Code">
-    </picture>
-  </a>
-</p>
-
-Qwen Code supports chats and pipeline stages, with models discovered from your configured API service.
-[Set up Qwen Code](docs/grigdesk/guide/en/qwen.md).
-
-<p>
-  <strong>Task boards</strong><br>
-  <picture>
-    <source media="(prefers-color-scheme: light)" srcset="docs/images/integrations/board-grigdesk-light.svg">
-    <img src="docs/images/integrations/board-grigdesk.svg" width="164" height="48" alt="GrigDesk tasks">
-  </picture>
-  <a href="https://github.com/EvilDevRu/grigdesk-b24">
-    <picture>
-      <source media="(prefers-color-scheme: light)" srcset="docs/images/integrations/board-bitrix24-light.svg">
-      <img src="docs/images/integrations/board-bitrix24.svg" width="164" height="48" alt="Bitrix24">
-    </picture>
-  </a>
-  <a href="https://github.com/EvilDevRu/grigdesk-jira">
-    <picture>
-      <source media="(prefers-color-scheme: light)" srcset="docs/images/integrations/board-jira-light.svg">
-      <img src="docs/images/integrations/board-jira.svg" width="164" height="48" alt="Jira Cloud">
-    </picture>
-  </a>
-</p>
-
-GrigDesk tasks are built in. Bitrix24 and Jira Cloud connect through installable drivers.
-
-## From task to working code
-
-**Work in a conversation.** Choose an agent, attach context, and develop a solution together. Your files, diffs, Git, terminals, Docker, and databases stay within reach.
-
-**Let a pipeline carry the task.** Connect planning, implementation, review, and testing. Choose the agents and approval points, and run tasks across projects in parallel. Prefer a [loop route](docs/grigdesk/guide/en/pipelines.md): a lead agent assigns work and checks results itself, and returns to you for acceptance.
-
-**Try the result before you approve.** Give a task its own Git working copy, containers, and data. Open the preview, inspect the changes, and decide what happens next.
-
-**Bring your task board.** Start with GrigDesk tasks or install the Bitrix24 and Jira drivers. Collect requests from Telegram and GitHub Issues, or draft tasks from meeting recordings.
-
-Run GrigDesk on your Linux machine and connect locally, from another computer, or from your phone.
+*A pipeline awaiting approval in the [Qt client](docs/grigdesk/guide/en/installation.md#grigdesk-qt-client),
+built separately for Linux and Android.*
 
 ## Install
 
-**[Download the installer →](https://github.com/EvilDevRu/grigdesk/releases/latest/download/grigdesk-install)**
+The full release targets the platforms below. Check the
+[latest release](https://github.com/EvilDevRu/grigdesk/releases/latest) for available downloads.
 
-Save `grigdesk-install`, open a terminal in the same folder, and run:
-The small script downloads its helper and the selected components; internet access is required.
+- **[Linux](docs/grigdesk/guide/en/installation.md#linux)** — Choose the x64 or ARM64 offline ZIP.
+  The [installer](https://github.com/EvilDevRu/grigdesk/releases/latest/download/grigdesk-install)
+  and Debian/Ubuntu `.deb` are x64 only.
+- **[Windows](docs/grigdesk/guide/en/installation.md#windows)** — Extract the x64 or ARM64 ZIP
+  and run `.\grigdesk-install.ps1` in PowerShell.
+- **[macOS](docs/grigdesk/guide/en/installation.md#macos)** — On Apple silicon with macOS 15 or later,
+  extract the ARM64 ZIP and run the installer in Terminal.
+- **[Android](docs/grigdesk/guide/en/installation.md#android)** — Use the ARM64 APK for Android 11+
+  phones and tablets, or the `x86_64` APK for an emulator.
 
-```bash
-sh ./grigdesk-install
-```
+## Start a project chat
 
-This installs the desktop app and a local server in your user account. No source checkout, system Node.js, or npm is needed.
+Choose Claude Code, OpenAI Codex, Kimi Code, DeepSeek, GLM, Qwen, or MiniMax Code.
 
-**Requirements:** Linux x64 · glibc 2.28+ · FUSE 2 for the desktop app.<br>
-Set up your AI agent CLIs and sign-in separately.
+1. Open GrigDesk and select the machine with your code. In **Settings → AI providers**, set up one agent
+   with your own account or API key.
+2. In [Projects](docs/grigdesk/guide/en/projects.md), create a project, add an existing repository,
+   and save. Select **Chat with the project**.
+3. Choose a model and check the working folder and permissions. Try asking
+   “Which command runs the unit tests? Show me where it’s defined without running it.”
 
-<details>
-<summary><strong>Remote client, headless server, or .deb package</strong></summary>
-
-Use the same installer for another setup:
-
-| Another setup | Command |
-| :--- | :--- |
-| Desktop client for a remote server | `sh ./grigdesk-install --mode remote` |
-| Headless server | `sh ./grigdesk-install --mode server` |
-
-The [latest release](https://github.com/EvilDevRu/grigdesk/releases/latest) lists its available packages.
-For releases with offline assets, extract the Linux x64 ZIP and run
-`sh ./grigdesk-install --source-dir "$PWD"` from that directory.
-On Debian or Ubuntu, install `grigdesk_VERSION_amd64.deb` with
-`sudo apt install ./grigdesk_VERSION_amd64.deb`, then open GrigDesk from the application menu
-as your regular user. Have the system dependencies installed before going offline. The app
-can use its regular update channel when you reconnect.
-
-</details>
-
-[Installation guide](docs/grigdesk/guide/en/installation.md) ·
-[First launch](docs/grigdesk/guide/en/getting-started.md)
-
-## Plugins
-
-Make the workspace your own with extra tools and panels. Open **Settings → Plugins** to browse the catalog, or install a specific release from Git.
-
-[Install a plugin](docs/grigdesk/guide/en/plugins.md) · [Build your own](docs/grigdesk/plugins/author-contract.md) · [Example plugin](packages/plugin-types/example/README.md)
+You can chat without a task tracker. The [task board](docs/grigdesk/guide/en/tasks.md)
+uses drivers for external trackers such as [Bitrix24](https://github.com/EvilDevRu/grigdesk-b24) and
+[Jira Cloud](https://github.com/EvilDevRu/grigdesk-jira).
 
 ## Documentation
 
-Open **Help** or press **F1** in the app to read the user guide included with your server version. The [source guide](docs/grigdesk/guide/en/README.md) covers setup, everyday work, and recovery.
+Press **F1** in the desktop app for the guide that matches your server version.
 
-| Get started | Build and review |
-| :--- | :--- |
-| [Installation](docs/grigdesk/guide/en/installation.md) — set up GrigDesk | [Agent chats](docs/grigdesk/guide/en/chats.md) — choose models and work with agents |
-| [Projects](docs/grigdesk/guide/en/projects.md) — connect your repositories | [Pipelines](docs/grigdesk/guide/en/pipelines.md) — move a task through its stages |
-| [Tasks](docs/grigdesk/guide/en/tasks.md) — boards, creation, and triage | [Approval points](docs/grigdesk/guide/en/gates.md) — inspect results and decide |
+- [Getting started](docs/grigdesk/guide/en/getting-started.md) ·
+  [Troubleshooting](docs/grigdesk/guide/en/troubleshooting.md)
+- [DeepSeek and GLM](docs/grigdesk/guide/en/deepseek.md) · [Qwen](docs/grigdesk/guide/en/qwen.md) ·
+  [MiniMax Code](docs/grigdesk/guide/en/minimax.md)
+- [Plugins](docs/grigdesk/guide/en/plugins.md) · [Plugin API](docs/grigdesk/plugins/author-contract.md) ·
+  [Example plugin](packages/plugin-types/example/README.md)
+- [Developer docs](docs/README.md) · [Contributing](CONTRIBUTING.md) ·
+  [Issues](https://github.com/EvilDevRu/grigdesk/issues)
 
-Help navigation, search and articles follow the active interface language, in English or Russian. Both guides ship offline; the [Russian guide](docs/grigdesk/guide/ru/README.md) is also available separately. For help, see [troubleshooting](docs/grigdesk/guide/en/troubleshooting.md); for architecture and development references, open the [documentation index](docs/README.md).
-
-## Contributing
-
-Bug reports and ideas are welcome in [GitHub Issues](https://github.com/EvilDevRu/grigdesk/issues). Read the [contribution guidelines](CONTRIBUTING.md) before sending changes.
-
-## License
-
-[MIT](LICENSE) © Dmitry Yurchenko.
+[MIT license](LICENSE) © Dmitry Yurchenko.

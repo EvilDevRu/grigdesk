@@ -93,6 +93,7 @@ Workflow `grigdesk-release.yml` запускается вручную. Отпр�
 `stable_assets`. Маршрут общего комплекта подключён в Actions. Для его
 выполнения нативные сборщики и проверяющие должны предоставить файлы по
 [контракту workflow](grigdesk/server/release-workflow-validation.md#контракт-нативных-сборщиков).
+Перед запуском проверьте [ограничения полного выпуска](grigdesk/server/release-workflow-validation.md#ограничения-полного-выпуска).
 При успешном запуске девять файлов лежат в `grigdesk-stable-downloads-<run>-1`,
 а ID отдельного proof указан в итогах того же workflow. Для каждого пакетного
 выпуска применяются параметры и allowlist ниже. Перечень локального навыка `grigdesk-release` для старого
@@ -119,7 +120,7 @@ checkout применяется только к соответствующему
    а текст изменений сохраняется в обоих языках. Затем добавить краткую установку:
    `sh ./grigdesk-install` для одиночного сетевого скрипта и
    `sh ./grigdesk-install --source-dir "$PWD"` из распакованного офлайн-ZIP на Linux/macOS,
-   PowerShell-вызов `.\grigdesk-install.ps1 -SourceDir $PWD` из распакованного ZIP на Windows, apt для .deb
+   PowerShell-вызов `.\grigdesk-install.ps1` из распакованного ZIP на Windows, apt для .deb
    и Android APK. Сетевому скрипту `--source-dir` не передают: без подписанных архивов
    рядом установщик отказывает `install_online_source_invalid`. Рядом с Windows сообщить
    о WSL2, с Android x86_64 — о проверке

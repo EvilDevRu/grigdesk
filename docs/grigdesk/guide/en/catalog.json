@@ -32,6 +32,10 @@
       "install",
       "download",
       "linux",
+      "windows",
+      "macos",
+      "android",
+      "apk",
       "package"
     ]
   },

@@ -5,20 +5,22 @@ its server stores the data and performs actions.
 
 ## Before you begin
 
-Install the application and prepare at least one executor in settings. There is no separate first-run
-wizard. A free conversation is enough to begin; connecting a tracker or pipeline can wait.
+[Install GrigDesk](installation.md). One agent is enough for your first chat.
+You can start without a task tracker or pipeline.
 
-In the separate [GrigDesk Qt client](installation.md) on Linux, open the window.
-The client starts the installed local server if needed. If you have only the client,
-[connect a computer](connections.md) using a pairing string.
+The [Qt client](installation.md#grigdesk-qt-client) is a separate build for Linux and Android.
+On Linux it can start an installed local server. On Android or a computer with only the client,
+[connect to the machine with your projects](connections.md).
 
 ## What to do
 
-1. Open the physical `GrigDesk` file from the extracted package. On first launch, wait for local server preparation.
+1. Open GrigDesk from the applications menu on Linux or the Start menu on Windows.
+   On macOS, run `grigdesk-ctl open` in Terminal. On Android, tap the app icon.
+   For a portable Linux package, open `GrigDesk` in the extracted folder.
 2. Check the saved machine selection. A remote machine stays selected until you change it;
    a new local server does not replace it automatically.
-3. Open settings, choose a task mode and configure an executor and access.
-   Resolve any readiness issue on the indicated settings page before sending a request.
+3. Open Settings and follow the setup instructions for your agent. Sign in or enter an API key
+   as required by the provider.
 4. Register a working copy in Projects if you will work with code. Create a conversation in Chats
    and check its model, permissions and working folder.
 5. Send a small request. If the agent asks for permission, read the exact action before answering.

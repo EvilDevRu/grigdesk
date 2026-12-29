@@ -1,103 +1,50 @@
 # Installing the application
 
-A v3 release includes `control.tar.gz` alongside the selected components.
-It contains the `grigdesk-ctl` command. Close the registered installation’s
-window and server before its first switch to Go. Use `--migrate-to-go` for
-separate terminal confirmation. For automation, use
-`--yes --migrate-to-go --expected-current-sha <sha256>` for the existing `current.json`.
+Choose your operating system and processor on the [GrigDesk website](https://grigdesk.com)
+or the GitHub release page. Available downloads vary by release.
 
-Download a small terminal script from the website. It obtains its helper and only the selected
-components of a ready-made release. Internet access is required; system Node/npm and source code are not.
-This installation method applies to the Linux releases on the website.
+[Linux](installation.md#linux) · [Windows](installation.md#windows) ·
+[macOS](installation.md#macos) · [Android](installation.md#android) ·
+[Separate Qt client](installation.md#grigdesk-qt-client)
 
-## Before you begin
+## Linux
 
-Linux x64 with glibc 2.28 or newer is supported. You need curl, gzip and coreutils.
-GUI and FUSE 2 are needed to launch the window; server mode works without them.
-The installer reports missing prerequisites and does not install system packages itself.
-Close the old portable window and server before migrating, keeping their data.
+The full release targets x64 and ARM64 with separate offline ZIPs. On x64 you can also
+use `grigdesk-install` or the Debian package. For ARM64, check the release notes for
+the matching archive and installation instructions.
 
-## What to do
+### Linux x64 installer
 
-1. Download the online `grigdesk-install` from the website or the list of assets for the verified
-   GitHub release. [GrigDesk website](https://grigdesk.com)
-2. Open a terminal in the download folder and run `sh ./grigdesk-install`.
-3. Select local for the window and local server, remote for the window alone, or server for a server alone.
-4. Choose separate program and data folders. Review the version, paths and download size, then confirm.
-   No network download happens before confirmation.
-5. Wait for verification and completion. The service is registered without being enabled or started.
-   External executor CLIs and authentication are configured separately.
+You need glibc 2.28 or later. The desktop app also needs a graphical environment and FUSE 2.
+The online script requires internet access, curl, gzip, and coreutils. It reports missing
+dependencies without installing them. GrigDesk itself needs no source checkout, Node.js, or npm.
 
-For automation, specify the mode and confirmation explicitly:
+Before migrating from a portable installation, close its window and server and keep the data folder.
+If you have a registered installation, check the migration instructions below first.
+
+Download `grigdesk-install` and open a terminal in the download folder. To install the desktop
+app and local server, run the following commands. For the client alone, replace `local` with `remote`.
+For a headless server, use `server`.
 
 ```sh
-sh ./grigdesk-install --yes --mode server --root /chosen/program --data-home /chosen/data
+chmod +x grigdesk-install
+./grigdesk-install install local
 ```
 
-`install local|remote|server` remains supported, as do the absolute path flags `--root`, `--data-home`,
-`--user-data`, `--bin-dir`, `--applications-dir` and `--unit-dir`. Spaces are supported.
-`--launch` opens the window after local/remote installation and requires GUI/FUSE beforehand.
-Without it, installation over SSH is allowed, with a warning about later window launch requirements.
+- **Standalone installer (0.2.0).** The executable includes both components.
+  Run it directly as shown above. Invoking it with `sh` will fail.
+- **Online script.** Choose separate program and data folders. Review the version, paths,
+  and download size. The script downloads the selected components only after you confirm.
+  To choose a mode interactively, run `sh ./grigdesk-install` instead.
 
-The script pins exact hashes and sizes for the index and helper. The helper verifies the signed release
-before installing components. Failed integrity checks prevent execution.
-The old `--verify` command does not apply to the shell script: installation includes verification.
+In `local` or `remote` mode, open GrigDesk from the applications menu and
+[set up your first agent](getting-started.md). In `server` mode, start the service manually.
+The installer registers the service without enabling or starting it.
 
-## Apple Silicon candidate
-
-In GitHub Actions, **Run workflow** selects Linux x64 and macOS Apple Silicon by default.
-Clear Linux to get only the Mac bundle. Mac candidates use the `dev` channel and are
-delivered as Actions artifacts.
-
-Use macOS 15 or later for a downloaded development candidate. Open Terminal in the
-extracted candidate directory and run:
-
-```sh
-sh ./grigdesk-install --source-dir "$PWD"
-```
-
-You can select the same three modes. Installation uses the downloaded files and macOS
-system tools. Use a dedicated data folder with an absolute path that contains no spaces.
-Keep the program and data folders outside each other. The home folder itself is reserved.
-If installation is interrupted, repeat the command with the same candidate, mode and paths.
-For server modes, run `grigdesk-ctl server start --wait` to start the service,
-`grigdesk-ctl server stop` to stop it, or `grigdesk-ctl server logs` to view its log.
-For automation, `grigdesk-ctl server start --json` waits for readiness and returns the server status as JSON.
-For window modes, run `grigdesk-ctl open` to open the application.
-On macOS, the local window and `grigdesk-ctl device` commands use the key stored
-in this installation's data folder.
-Native acceptance for the macOS candidate runs separately.
-
-## Offline installation on Windows
-
-For a release with Windows packages, download and extract the offline ZIP for x64
-or ARM64. In the extracted folder, run
-`powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\grigdesk-install.ps1`
-and confirm the installation. Use `-Yes` for automation. The default installation
-folder is `%LOCALAPPDATA%\GrigDesk`.
-
-Open GrigDesk from the Start menu. On first launch, the window selects the local
-profile and starts the bundled server. Remove the program via Installed apps.
-Server data is stored separately under `%USERPROFILE%\.grigdesk`.
-
-## Windows factory preview from source
-
-To test the factory from source on Windows x64 or ARM64, install Go 1.27.4
-and run `npm --prefix server run build:factory` at the repository root.
-The command builds `bin/factory.exe`. Starting the source server with
-`npm start` also builds the factory.
-Profile hooks use Bash from Git for Windows. For a custom installation,
-set `FACTORY_WINDOWS_BASH` to the absolute path to `bash.exe`.
-
-Native checks without WSL2 passed on x64 and ARM64 for a pre-published
-command route. On both architectures, the server started from source and the
-editor published a draft and replayed its receipt. Browser transport for Windows
-pipeline stages is being developed separately.
-
-## Offline ZIP and .deb for Linux x64
+### Offline ZIP and .deb for Linux x64
 
 For releases with offline assets, choose your package from the release downloads. Install the
-system dependencies listed above before going offline. Both packages work without source
+Linux x64 dependencies before going offline. Both packages work without source
 code or system Node/npm.
 
 - **ZIP.** Extract `grigdesk-X.Y.Z-linux-x64-offline.zip`, open a terminal in the extracted
@@ -112,11 +59,103 @@ run the installer from a second, newer ZIP with the same profile. The regular we
 channel is available once you reconnect, without apt or sudo. The dev .deb needs an internet
 connection on first launch.
 
-## Result
+### Migration and automation with the online installer
 
-The application has private registration and verified component generations with a shared current pointer.
-Remote mode does not download a server or create a local server descriptor.
-The program, data and window profile remain separate.
+The v3 package format includes `control.tar.gz` with the `grigdesk-ctl` command.
+Close the registered installation’s window and server before its first switch to Go.
+Use `--migrate-to-go` for separate terminal confirmation. For automation, use
+`--yes --migrate-to-go --expected-current-sha <sha256>` for the existing `current.json`.
+
+For a new unattended installation, specify the mode and confirm with `--yes`.
+
+```sh
+sh ./grigdesk-install --yes --mode server --root /chosen/program --data-home /chosen/data
+```
+
+`install local|remote|server` remains supported, as do the absolute path flags `--root`, `--data-home`,
+`--user-data`, `--bin-dir`, `--applications-dir` and `--unit-dir`. Spaces are supported.
+`--launch` opens the window after local/remote installation and requires GUI/FUSE beforehand.
+Without it, installation over SSH is allowed, with a warning about later window launch requirements.
+
+The script pins exact hashes and sizes for the index and helper. The helper verifies the signed release
+before installing components. Failed integrity checks prevent execution.
+The old `--verify` command does not apply to the shell script: installation includes verification.
+
+## Windows
+
+Check **Settings → System → About → System type** to choose the x64 or ARM64 offline ZIP.
+Extract the entire archive, open PowerShell in that folder and run the installer.
+
+```powershell
+.\grigdesk-install.ps1
+```
+
+Confirm the installation. The script uses the files next to it and installs GrigDesk in
+`%LOCALAPPDATA%\GrigDesk` by default. Use `-Yes` for automation. For Linux tools, use WSL 2.
+
+Open GrigDesk from the Start menu. On first launch, the window selects the local
+profile and starts the bundled server. Remove the program via Installed apps.
+Server data is stored separately under `%USERPROFILE%\.grigdesk`.
+
+### Windows factory preview from source
+
+To test the factory from source on Windows x64 or ARM64, install Go 1.27.4
+and run `npm --prefix server run build:factory` at the repository root.
+The command builds `bin/factory.exe`. Starting the source server with
+`npm start` also builds the factory.
+Profile hooks use Bash from Git for Windows. For a custom installation,
+set `FACTORY_WINDOWS_BASH` to the absolute path to `bash.exe`.
+
+Native checks without WSL2 passed on x64 and ARM64 for a pre-published
+command route. On both architectures, the server started from source and the
+editor published a draft and replayed its receipt. Browser transport for Windows
+pipeline stages is being developed separately.
+
+## macOS
+
+On a Mac with Apple silicon and macOS 15 or later, choose the `macos-arm64` offline ZIP.
+Extract the archive, open Terminal in the extracted folder and run the installer.
+
+```sh
+sh ./grigdesk-install --source-dir "$PWD"
+```
+
+Choose `local` for the desktop app and server, `remote` for the client alone or `server`
+for a headless server. Installation uses the downloaded files and macOS
+system tools. Use a dedicated data folder with an absolute path that contains no spaces.
+Keep the program and data folders outside each other. The home folder itself is reserved.
+If installation is interrupted, repeat the command with the same files, mode and paths.
+For server modes, run `grigdesk-ctl server start --wait` to start the service,
+`grigdesk-ctl server stop` to stop it, or `grigdesk-ctl server logs` to view its log.
+For automation, `grigdesk-ctl server start --json` waits for readiness and returns the server status as JSON.
+For window modes, run `grigdesk-ctl open` to open the application.
+On macOS, the local window and `grigdesk-ctl device` commands use the key stored
+in this installation's data folder.
+
+For a development build, **Run workflow** in GitHub Actions selects Linux x64 and macOS
+by default. Clear Linux to get just the Mac candidate as an Actions artifact.
+
+## Android
+
+For a phone or tablet with Android 11 or later and an ARM64 processor, choose the
+`android-arm64` APK. Use `android-x86_64` for an x86_64 emulator. Install and update
+the APK separately from the desktop app. Open GrigDesk and [pair your computer](connections.md)
+using its QR code or pairing string. The selected computer runs the agents.
+
+### Local server in the Android probe build
+
+Open the Android probe APK from its app icon. On first launch, the window starts
+the local server, selects This device, and connects automatically when the server
+is ready. On a cold start, wait for the “Starting server…” window to close.
+The same window appears on return to the app if the local connection needs to be restored.
+If startup fails or takes longer than two minutes, the main window opens with the
+current connection status. The probe APK supports resuming a saved command route on Android ARM64.
+
+## After installation
+
+On your computer, open GrigDesk and [set up your first agent](getting-started.md).
+In `remote` mode, the installer skips the local server.
+[Connect to the machine](connections.md) that holds your projects.
 
 ## Command menu
 
@@ -154,7 +193,8 @@ Builds are saved under `~/.grigdesk/dists/` by default. The Linux bundle is in
 `dist-build-*/release-artifacts/`, the Windows ZIP is in `dist-windows-*/`, and the
 Android build writes `grigdesk-mobile-debug.apk` directly in `dists/`.
 
-**macOS Apple Silicon**, **Linux ARM64** and **Windows ARM64** are marked unavailable.
+The local Linux x64 distribution menu cannot build **macOS Apple silicon**, **Linux ARM64**
+or **Windows ARM64**. Release downloads are built separately.
 The terminal command and the **Linux x64** menu item show the share of completed stages, the current stage and its
 latest output line. The log directory appears after the snapshot is prepared, and the bar
 reaches 100% once the verified candidate is recorded. On Linux the native server tests
@@ -193,15 +233,6 @@ Do not remove data or registration to get around a collision.
 The website keeps the two most recent lightweight releases per channel. If a long-saved script can no longer
 find its pinned files, download a new script from the official website.
 A clean VM, real window and official Actions candidate require separate owner acceptance.
-For a full release, the downloads list groups the packages by operating system and architecture.
-The Actions run bundles them after all platforms pass verification. Android installs and updates separately.
-Open the Android probe APK from its app icon. On first launch, the window starts
-the local server, selects This device, and connects automatically when the server
-is ready. On a cold start, wait for the “Starting server…” window to close.
-The same window appears on return to the app if the local connection needs to be restored.
-If startup fails or takes longer than two minutes, the main window opens with the
-current connection status. The probe APK supports resuming a saved command route on Android ARM64.
-The regular Android client connects to the selected host.
 
 ## GrigDesk Qt client
 

@@ -37,8 +37,8 @@ An older server that only provides Russian articles displays a language notice i
 
 ## Related articles
 
-- [Getting started, the swift logo and title bar glow, navigation and menus](getting-started.md)
-- [Installing the application](installation.md)
+- [Installation on Linux, Windows, macOS, and Android](installation.md)
+- [First launch, agent setup and navigation](getting-started.md)
 - [Updates and rollback](updates.md)
 - [Data, backups, retention and chat run cleanup in the app and terminal](data-and-backups.md)
 - [Conversations with agents: updating, clearing a chat and recovering replies](chats.md)
@@ -71,5 +71,3 @@ An older server that only provides Russian articles displays a language notice i
 - [Window log and diagnostics](web-log.md)
 - [Troubleshooting: connection, startup settings and build errors](troubleshooting.md)
 - [Glossary](glossary.md)
-
-[Installation](installation.md) covers the online script, offline ZIP, Debian package and dist candidates.
