@@ -5,7 +5,6 @@ import path from 'node:path';
 import test from 'node:test';
 
 import factoryModule from '../../server/src/modules/factory/index.ts';
-import { Analyzer } from '../../server/src/lib/analysis/analyzer.ts';
 import { inboxConsumerFixture, REVISION } from './helpers/trackerInbox.js';
 import { selectTracker, trackerCalls, trackerFixture, writeTracker } from './helpers/trackerFixture.js';
 
@@ -61,7 +60,6 @@ exit 42
     config,
     tracker: fixture.tracker,
     prefs: { read: () => ({}) },
-    analyzer: { readClarifications: async () => null, readOpenQuestions: async () => null },
     factoryState: {
       discoverProfiles: () => ['beta'],
       primaryProfile: async () => 'beta',
@@ -133,7 +131,7 @@ test('TRACKER-SWITCH-02: смена driver во время Inbox подгото�
     assert.deepEqual(inbox.calls.decide, []);
   });
 
-test('TRACKER-CONSUMERS-01: analyzer и Inbox используют выбранный трекер B', async (t) => {
+test('TRACKER-CONSUMERS-01: Inbox использует выбранный трекер B', async (t) => {
   const fixture = await trackerFixture(t, {
     setup: async (config) => {
       await writeTracker(config, 'fixture-a');
@@ -143,15 +141,6 @@ test('TRACKER-CONSUMERS-01: analyzer и Inbox используют выбран�
 
   await selectTracker(fixture, 'fixture-a');
   await selectTracker(fixture, 'fixture-b');
-
-  const analyzer = Object.create(Analyzer.prototype);
-
-  Object.assign(analyzer, {
-    config: fixture.config,
-    tracker: fixture.tracker,
-    log: { warn() {} }
-  });
-  assert.equal((await analyzer._fetchTicket('42')).title, 'fixture-b');
 
   const inbox = inboxConsumerFixture({ b24: fixture.tracker });
   const created = await inbox.service.task(inbox.itemRef, {

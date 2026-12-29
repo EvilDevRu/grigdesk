@@ -11,8 +11,10 @@ ColumnLayout {
     readonly property var session: pane.board.host.nav.desk.routes
     readonly property var reader: pane.feed.readers.routeOptions
     readonly property var entry: pane.detail
-    readonly property bool supported: !!session && !!entry && !pane.done && !pane.readonlyMode
-        && !pane.failure && pane.driver.id !== "own" && /^[1-9][0-9]{0,18}$/.test(entry.id)
+    readonly property bool available: !!entry && !pane.readonlyMode && !pane.failure
+        && pane.driver.id !== "own" && !!pane.driver.source
+    readonly property bool supported: available && !!session && !pane.done
+        && /^[1-9][0-9]{0,18}$/.test(entry.id)
     readonly property var address: supported ? {
         id: entry.id,
         source: pane.driver.source,
@@ -25,16 +27,52 @@ ColumnLayout {
     readonly property bool listed: !!address && !!pane.board.view.runFor(pane.task)
     readonly property string key: JSON.stringify([address, listed])
     readonly property string route: session?.suggestion(address, options) || ""
-    readonly property bool saved: !!session?.choices.get(session.scope(address, options))
     readonly property bool started: listed || !!options?.onConveyor || !!options?.running
-    readonly property string note: started ? labels.routeOnPipeline
-        : options?.error === "no_catalog" ? labels.routeNoCatalog
-        : saved ? labels.routeSavedSuggestion : options?.routeSuggestion?.reason || labels.routeNoReason
+    readonly property bool canLaunch: supported && (started
+        || !!options && (!options.error || options.error === "no_catalog"))
+    readonly property var catalog: pane.board.host.nav.desk.catalog
+    readonly property var project: options?.profile ? catalog?.project(options.profile) : null
     property string requested: ""
     property var options: null
     property bool mounted: false
-    visible: supported && (started || !!options && (!options.error || options.error === "no_catalog"))
-    spacing: Skin.space.md
+    visible: available
+    spacing: Skin.space.sm
+
+    /**
+     * Список проектов чата шире списка профилей с опубликованными маршрутами.
+     * Учитываем рабочие папки и пропускаем выбор при расхождении каталогов.
+     */
+    function discussionProject() {
+        const projects = (catalog?.projects || []).filter(row => !row.archivedAt && row.repos?.length)
+        const preferred = options?.profile
+        if (preferred && options.chatDefault) {
+            return projects.find(row => row.id === preferred)?.id || ""
+        }
+        if (projects.length === 1 && (!preferred || projects[0].id === preferred)) {
+            return projects[0].id
+        }
+        return ""
+    }
+
+    /**
+     * Окно передаёт адрес задачи и выбор проекта. Текст из трекера не становится
+     * сообщением пользователя, первое сообщение человек отправляет сам.
+     */
+    function discuss() {
+        const host = pane.board.host
+        if (!available || !pane.writable || host.context.writing) {
+            return
+        }
+        host.events.compose({
+            project: discussionProject(),
+            title: (pane.driver.name + " · " + pane.task.ref + " " + entry.title).slice(0, 200),
+            boardTask: {
+                source: pane.driver.source,
+                id: entry.id,
+                generation: pane.driver.generation
+            }
+        })
+    }
 
     // Читаем только подтверждённую карточку. Если пользователь сменил
     // источник или перешёл на соседнюю задачу, отменяем прежнюю подсказку.
@@ -67,56 +105,54 @@ ColumnLayout {
         }
     }
 
-    Separator {
+    GridLayout {
         Layout.fillWidth: true
-    }
-    RowLayout {
-        visible: !hint.listed
-        Layout.fillWidth: true
-        spacing: Skin.space.md
-        Glyph {
-            name: "pipeline"
-            ink: Skin.colors.accent
-        }
-        Caption {
-            objectName: "task-route-title"
+        columnSpacing: Skin.space.sm
+        rowSpacing: Skin.space.sm
+        columns: !launch.visible || discussButton.implicitWidth + launch.implicitWidth + columnSpacing <= width
+            ? 2 : 1
+
+        DeskButton {
+            id: discussButton
+            objectName: "board-discuss"
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            text: hint.started ? hint.labels.pipeline
-                : hint.options?.routeOptions?.[hint.route]?.title || hint.route || hint.labels.routes
-            font.weight: Skin.text.strong
-            font.pixelSize: Skin.text.label
+            enabled: hint.pane.writable && !hint.pane.board.host.context.writing
+            symbol: "chat"
+            text: hint.labels.boardDiscuss
+            onClicked: hint.discuss()
         }
-        Badge {
-            visible: !!hint.route && !hint.started
-            labelText: hint.saved ? hint.labels.routeChosen
-                : hint.options?.routeSuggestion ? hint.labels.routeSuggested : hint.labels.routeDefault
+        DeskButton {
+            id: launch
+            objectName: "task-route-preview"
+            visible: hint.canLaunch
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            enabled: hint.pane.writable && !hint.session?.running
+            primary: true
+            symbol: hint.started || hint.route ? "pipeline" : "routes"
+            text: hint.started ? hint.labels.routeToPipeline
+                : hint.route ? hint.labels.boardLaunch : hint.labels.routeToCatalog
+            onClicked: {
+                if (hint.started) {
+                    hint.session.pipeline({task: hint.address, profile: ""}, {})
+                } else {
+                    hint.session.preview(hint.address, hint.options)
+                }
+            }
         }
     }
     Caption {
+        objectName: "task-route-title"
         Layout.fillWidth: true
         Layout.minimumWidth: 0
-        visible: !hint.listed
-        text: hint.note
-        maximumLineCount: 3
+        visible: hint.canLaunch && !hint.started
+        text: !hint.route ? hint.labels.routeNoCatalog
+            : [hint.project?.title || hint.options?.profile,
+                hint.options?.routeOptions?.[hint.route]?.title || hint.route].filter(Boolean).join(" · ")
+        color: Skin.colors.muted
+        font.pixelSize: Skin.text.caption
+        maximumLineCount: 2
         wrapMode: Text.Wrap
-        lineHeight: Skin.text.reading
-        color: Skin.colors.soft
-    }
-    DeskButton {
-        objectName: "task-route-preview"
-        Layout.fillWidth: true
-        enabled: hint.pane.writable && !hint.session?.running
-        selected: true
-        symbol: hint.started ? "pipeline" : "routes"
-        text: hint.started ? hint.labels.routeToPipeline
-            : hint.route ? hint.labels.routePreview : hint.labels.routeToCatalog
-        onClicked: {
-            if (hint.started) {
-                hint.session.pipeline({task: hint.address, profile: ""}, {})
-            } else {
-                hint.session.preview(hint.address, hint.options)
-            }
-        }
     }
 }

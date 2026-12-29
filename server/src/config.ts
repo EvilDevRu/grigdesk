@@ -304,12 +304,8 @@ export const config = {
   providerUsageSeenPath: process.env.GRIGDESK_PROVIDER_USAGE_SEEN_PATH
     || path.join(dataStateDir, 'provider-usage-seen.json'),
 
-  // Триаж задач: разведка кода headless-агентом без стенда. Результаты (оценки + разведнота)
-  // живут рядом с состоянием фабрики, но в своём каталоге — фабрика про них не знает.
+  // Сохранённые оценки прежних версий остаются в защищённом каталоге.
   analysisDir: process.env.GRIGDESK_ANALYSIS_DIR || path.join(dataHome, 'factory', 'analysis'),
-  analysisTimeoutMs: Number(process.env.GRIGDESK_ANALYSIS_TIMEOUT_MS) || 20 * 60 * 1000,
-  // Параллельных оценок триажа: один воркер на большой очереди создаёт часы ожидания.
-  analysisConcurrency: Number(process.env.GRIGDESK_ANALYSIS_CONCURRENCY) || 2,
 
   // Команда сноса стенда (проектно-специфична) — задаётся окружением, {task} подставляется.
   // Пусто → кнопка «снести стенд» отвечает «не настроено». Без хардкода путей проекта.

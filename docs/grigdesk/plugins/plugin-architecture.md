@@ -7,7 +7,7 @@
 приводится к `rail`. Клиентские экраны выбираются по локальному реестру.
 
 Реестр: `server/src/lib/pluginsRegistry.ts` (SYSTEM =
-video, code, analysis, shelf, inbox, telegram, github, ssh, db, docker, showcase, usage-forecast) + скан
+video, code, shelf, inbox, telegram, github, ssh, db, docker, showcase, usage-forecast) + скан
 пользовательских `plugins/<id>/plugin.json` (сервер объявлен в entrypoints.server).
 Роуты заперты в префиксе `/api/ext/<id>/` механикой Fastify; контракт версионирован полем `api: 1`.
 Пользовательский плагин выключается и включается сразу, включая первое включение dormant;
@@ -36,15 +36,12 @@ Telegram и GitHub требуют отдельной настройки подк
 В `shared/plugins/pluginsContracts.ts` заданы категории `work`, `dev`, `knowledge`
 и `other`. Неизвестная или пустая категория нормализуется в `other`.
 
-**Настройка типа `model`** (их четыре и они независимы: `triageModel` плагинов Analysis,
-Inbox и video — см. [video.md](../media/README.md) — и `commitMessageModel` плагина Code)
-хранит объект
-`{provider, model, effort?}`, а варианты берёт из живого реестра `/api/providers` —
-где исполнители и модели различаются по собственным идентификаторам.
-Вендор в манифест не зашивается:
-модель у каждого своя, а зовётся она общим путём (`resolveModelRef` → адаптер; конкретный
-сценарий выбирает безопасный transport — для Inbox, video и Code это `runUntrusted`,
-а Analysis требует опубликованную provider-ом capability `scopedWorkspace`).
+**Настройка типа `model`** хранит объект `{provider, model, effort?}`.
+`triageModel` у Inbox и [video](../media/README.md) и `commitMessageModel` у Code
+выбираются независимо из живого реестра `/api/providers`. Исполнителя и модель определяют
+их идентификаторы. Адаптер выбирается через `resolveModelRef`, для недоверенного текста
+этих плагинов применяется `runUntrusted`. [Обсуждение задачи](../chat/chat-task-actions.md)
+работает с моделью обычного чата. Отдельного плагина оценки задач в реестре нет.
 Выбор, пропавший из реестра (сняли CLI, переименовали модель), показывается отдельным
 пунктом «— нет в реестре»: молча показать «не выбрана» нельзя — в настройках он остался,
 и сервер всё ещё ходит именно ей.

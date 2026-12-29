@@ -1,7 +1,7 @@
-# Tasks and triage
+# Tasks and agent discussions
 
-A task describes an outcome and acceptance criteria.
-Triage checks it against code and project rules before choosing a route.
+Open a board task. Choose **Discuss with agent** to clarify the work or complete it in chat.
+Choose **Send to pipeline** when the task is ready.
 
 ## Before you begin
 
@@ -40,12 +40,10 @@ to open Pipelines. The card stays open if navigation fails.
 
 1. Create or open a task. Describe current behaviour, expected outcome, a reproducible example and constraints.
 2. Set the project and attach materials. Separate independent outcomes into clear points.
-3. Start evaluation. Triage reads the task, materials, code and rules within its declared scope;
-   it does not execute the whole task.
-4. Open evaluation in the card and review scope, conclusions and questions. Answer each question separately.
-5. Check the proposed route. A human makes the manual route selection and confirms launch.
-6. Star tasks and enable Favourites for quick filtering. The Shelf keeps a separate working set.
-   Tracker status and pipeline attempt status are different.
+3. In Overview, choose **Discuss with agent** or **Send to pipeline**. To launch, check the project,
+   route and conditions. No preliminary assessment is required.
+4. Star tasks and enable Favourites for quick filtering. The Shelf keeps a separate working set.
+   Check the tracker status and pipeline attempt status separately.
 
 In New task, choose an enabled external board supporting creation. An available default is preselected;
 otherwise choose explicitly. GrigTasks is selected manually without changing the machine's default board.
@@ -56,18 +54,14 @@ B24 can create without a group. Changing boards keeps title and description but 
 All enabled sources share one feed. A row's chip identifies its driver; filters select sources.
 A failed source keeps previously loaded rows marked unavailable while other drivers keep working.
 `tracker boards` lists enabled boards and `--board <id>` targets a command.
-Search, Favourites and New sit above the list. Filters contains sorting, sources, project, evaluation mode,
-reset and Evaluate all. The latter queues unevaluated tasks on the default board regardless of search.
-The right column switches between monitoring and assignments with independent search.
+Search, Favourites and New appear above the list. Use Filters to change the sort order,
+select sources and projects, or reset the filters. Switch roles at the top of the board.
 Assignments counts tasks you assigned to other people. Self-assigned tasks appear under My tasks
 according to the tracker's rules. Unassigned tasks remain in the tracker project.
 Phones use tabs or horizontal swipes. The wide-screen loading summary does not duplicate My tasks.
 
 Old `grigdesk:<id>` links show Task not found and never open an external task with the same number.
 Close that card and choose the current external task.
-Triage takes the first 8,000 description characters and last 15 comments of up to 1,500 characters each.
-Unopened links reduce confidence. The selected cloud model receives task materials.
-Triage reads code without starting an environment, running tests or changing source files.
 
 For a transient network failure, the Discript CRM driver retries the failed board request once
 within the current refresh.
@@ -76,11 +70,8 @@ in the card's error message for a manual refresh; it is unavailable while readin
 Background refresh can reuse a board snapshot for up to 20 seconds. A manual refresh
 or a confirmed action requests fresh data.
 
-After GrigDesk starts, triage may still be restoring its queue and model settings.
-You can open the board and read tasks while the analyzer finishes starting.
-
-An open card keeps its description, comments, tags and subtasks. An initial discussion failure
-does not mean there are no comments. Your comment draft survives a retry. When the connection
+An open card keeps its description, comments, tags and subtasks. If comments fail to load,
+retry the read. Your draft survives a retry. When the connection
 has not been confirmed, task changes wait for a new check. If an action's outcome is unknown,
 the interface reads the current state and keeps the warning. This readback does not prove that
 a particular command was delivered: check whether it already happened before sending it again.
@@ -112,8 +103,8 @@ try actions until the app closes.
    selection. On a phone tap a column heading or swipe to change columns.
 4. Select a task. Its details appear on the right or fill a narrow screen.
    Press Esc or go back to close the task. Use Overview for the timer, checklist
-   and shelf. Open Discussion to comment. Assessment shows triage results.
-   Starting an assessment requires confirmation and can use quota.
+   and shelf. Open Comments if the tracker supports them. Participants can see posted
+   comments. Your conversation with the agent stays in chat.
 5. To change a status, use a task action and confirm it. Available actions depend
    on the driver. Kanban groups tasks automatically and keeps the original status
    labels. Unmapped statuses appear in Other.
@@ -124,22 +115,43 @@ When a connection drops, the last loaded list remains available with a timestamp
 Open Sources and retry the affected board. If you did not receive confirmation
 of a change, check the task before sending it again.
 
+### Discuss or complete a task in chat
+
+1. Select **Discuss with agent** in Overview. A new [chat](chats.md) opens. Check the project,
+   folder, model and permissions. If several projects are available and the server has
+   no default, choose one in the chat header before starting work. You can discuss
+   the task without a project.
+2. Send your first message. For example, “Let's discuss how to keep filters on a phone”
+   or “Implement the agreed change here”. The selected model receives the task details
+   with your message. GrigDesk does not post it as a tracker comment.
+3. To pass on the work, ask “Send this to the pipeline with the changes we agreed on”.
+   The agent passes the agreed acceptance criteria and task reference. The server reads
+   the original title and description from the tracker. No separate save step is needed.
+   The pipeline does not receive the full conversation.
+
+Select the number in the chat header to return to the original task. Reopen the conversation
+from the chat list to continue. Choosing **Discuss with agent** again creates a new chat.
+
 ### Preview a route from a task
 
-For an open external tracker task with a numeric ID, select **Preview route** on the overview tab.
-If triage suggests a route, the card shows the recommendation and its reason. Otherwise it uses
-the project default. You can change the project or route, review the diagram and return to the
-same task before starting it.
+Select **Send to pipeline** in Overview on an open task with a numeric ID. The launch form
+uses the original task and the project route. No discussion is required. To include agreements
+from another chat, ask the agent to pass them on from that chat or enter them as acceptance criteria.
+
+Check the project and conditions. To switch routes or inspect the diagram, select **Preview route**,
+choose a route and select **Review setup**. Confirm with **Start task** or **Add to pipeline**
+when automatic start is off.
 
 If the project has no routes yet, select **Open routes**. In the empty catalog or above the
 suggested diagram, select [**New route**](routes.md) and describe your process. After publication,
 Qt returns to the preview for this task. You confirm the launch separately.
 
-An active attempt offers **Open pipeline**. Older servers may omit the suggestion.
+An active attempt offers **Open pipeline**. If launch is unavailable, check your connection
+and the project routes.
 
 Before [starting a task](pipelines.md), you can ask Qt to suggest your choice for similar tasks.
 The preference applies in this window to the same tracker account, task group, project, catalog
-version and initial recommendation. Changing machines or closing the window clears the choice.
+version and default route. Changing machines or closing the window clears the choice.
 You still confirm each launch.
 
 ### Timer and pipeline indicators
@@ -217,29 +229,32 @@ using the binary or falling back to source when absent.
 
 ## Result
 
-The task is evaluated point by point, substantial questions are resolved and the route is chosen explicitly.
+You have a conversation in the chat list or a confirmed [pipeline](pipelines.md) attempt.
+Opening a discussion or launch form alone never starts a pipeline.
 
 ## Limits and recovery
 
 Commands without a target use the default external board. Removing or disabling it selects the first remaining
 enabled board. Older clients without a target continue to use that default.
-A task card can evaluate and launch tasks from any enabled board without changing the default.
-The selected source is sent with the task number; a failed connection never falls back to another board.
+A discussion or launch from a task card includes the source and task number. If the account
+changes or the connection fails, restore access to the original board. GrigDesk never switches
+to a matching number under a different owner. Two pipelines for the same number cannot run
+simultaneously, even across boards.
 
-Evaluations, questions and answers for identical numbers on different boards or accounts remain separate.
-Old evaluations without a source stay historical; a targeted card may require a new evaluation.
-Evaluate all still covers only the default board. Retrying or dismissing an evaluation keeps its source.
+GrigDesk reads the task again for each regular message. If the description changes before
+handoff, review the changes and agree on the criteria again. If the launch response is lost,
+check the queue first. New launches ignore old assessments.
 
-CLI supports `tracker analyze <id>`, `tracker launch-options <id>` and `tracker launch <id>`
-with `--board <driverId>`. Launch reads a JSON object from stdin; choose profile and route
-from launch-options. Two pipelines for the same number cannot run simultaneously, even across boards.
-
-Update and manually restart the server before updating desktop, phone and CLI clients.
-For rollback, remove new clients before rolling back the server. Keep new source-specific evaluations
-on disk; the previous server does not display them.
+The CLI supports `tracker launch-options <id>` and `tracker launch <id>` with `--board <driverId>`.
+Choose the profile and route from launch-options. Launch reads JSON from stdin.
+See [Pipelines](pipelines.md) for handoff commands.
 A link or implementation alone does not establish acceptance. Restore failed tracker access.
 Never repeat creation after an unknown response before checking for the task.
-Human clarifications have a total limit of 30,000 characters.
+
+The model receives up to 12,000 description characters and the last 15 available comments,
+up to 1,500 characters each, excluding system messages. Attached files are listed by name.
+Attach files in chat if their contents need review. A launch accepts up to 100 criteria
+of 2,000 characters each, including the verification method.
 
 ## Related articles
 

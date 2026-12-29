@@ -149,7 +149,6 @@ import terminalModule from './modules/terminal/index.ts';
 import routesModule from './modules/routes/index.ts';
 import providersModule from './modules/providers/index.ts';
 import usageForecastModule from './modules/usage-forecast/index.ts';
-import analysisModule from './modules/analysis/index.ts';
 import authModule from './modules/auth/index.ts';
 import pluginsModule from './modules/plugins/index.ts';
 import { createPluginRuntimeServices } from './modules/plugins/runtimeServices.ts';
@@ -179,8 +178,6 @@ import dbModule from './modules/db/index.ts';
 import dockerModule from './modules/docker/index.ts';
 import sandboxesModule from './modules/sandboxes/index.ts';
 import showcaseModule from './modules/showcase/index.ts';
-import { Analyzer } from './lib/analysis/analyzer.ts';
-import { AnalysisArbiter } from './lib/analysis/arbiter.ts';
 import { DocumentReader } from './lib/documents/reader.ts';
 
 // npm start и существующий systemd-юнит тоже дают агентам CLI текущей установки.
@@ -1060,26 +1057,6 @@ async function build(desktopParent: DesktopParent | null) {
     store: taskSeenStore,
     tracker,
   });
-  let analysisClosing = false;
-  const analyzer = new Analyzer({
-    config,
-    claudeAuth,
-    tracker,
-    factoryState,
-    prefs,
-    log: fastify.log,
-    // Декоратор появится ниже, вместе с модулем telegram, — поэтому ищем его в
-    // момент вызова. Триаж случается много позже `ready()`, так что к тому
-    // времени он уже на месте; нет модуля — оценка просто идёт без переписки.
-    discussion: (
-      text: unknown,
-      opts?: Record<string, unknown>,
-    ) => fastify.telegramDiscussion?.(text, opts),
-    pluginEnabled: (id: string) => !analysisClosing && fastify.pluginEnabled?.(id) === true,
-    pluginSettings: (id: string) => readPluginSettings(fastify, id),
-    providerRegistry: asPort(() => fastify.providerRegistry?.() || {}),
-    executorFor: asPort((id: string) => fastify.executorFor?.(id) || null),
-  });
   const authStore = new AuthStore({
     legacyAccountPath: config.authAccountPath,
     sessionsPath: config.authSessionsPath,
@@ -1157,7 +1134,6 @@ async function build(desktopParent: DesktopParent | null) {
     config,
     prefs,
     tracker: asPort(tracker),
-    analyzer: asPort(analyzer),
     internalToken,
     arbiterCards,
     arbiterLive,
@@ -1251,9 +1227,6 @@ async function build(desktopParent: DesktopParent | null) {
       }
       if (id === 'docker' && !enabled) {
         await dockerService.disable();
-      }
-      if (id === 'analysis') {
-        analyzer.pluginToggled(enabled);
       }
       if (id === 'showcase') {
         // Выключение не оставляет работающий конвейер: приём новых шагов
@@ -1407,6 +1380,7 @@ async function build(desktopParent: DesktopParent | null) {
   await fastify.register(browserModule, browser);
   await fastify.register(chatModule, {
     help,
+    tracker,
     browser,
     projectsService,
     factoryState,
@@ -1446,34 +1420,6 @@ async function build(desktopParent: DesktopParent | null) {
   await fastify.register(providersModule, { config, claudeAuth, prefs });
   // Прогноз лимитов слушает тик providers по SSE, поэтому регистрируется следом за ним.
   await fastify.register(usageForecastModule, { filePath: config.usageForecastPath });
-  const analysisArbiter = new AnalysisArbiter({
-    analyzer: asPort(analyzer),
-    pluginEnabled: (id: string) => fastify.pluginEnabled(id),
-    pluginSettings: (id: string) => readPluginSettings(fastify, id),
-    providerRegistry: asPort(() => fastify.providerRegistry?.()),
-    executorFor: asPort((id: string) => fastify.executorFor?.(id)),
-    log: fastify.log,
-  });
-
-  analyzer.onAnalyzed = (id, options) => analysisArbiter.arbitrate(id, { automatic: true, ...options });
-  // Миграция анализатора ждёт живой реестр исполнителей. Маршруты анализа делят
-  // свой барьер готовности, поэтому остальной API может открыться раньше.
-  const analysisReady = analyzer.start();
-  const analysisStartup = analysisReady.catch((error) => {
-    fastify.log.error({ err: error }, 'триаж: восстановление при запуске не выполнено');
-  });
-
-  await fastify.register(analysisModule, {
-    analyzer,
-    tracker,
-    arbiter: analysisArbiter,
-    ready: analysisReady,
-  });
-  fastify.addHook('onClose', async () => {
-    analysisClosing = true;
-    await analysisStartup;
-  });
-
   // Закрытые снимки и самостоятельное сообщение о запуске приложения — последними.
   await fastify.register(staticPlugin, {
     stateDir: config.stateDir,

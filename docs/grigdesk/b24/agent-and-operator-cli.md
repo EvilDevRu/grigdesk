@@ -37,8 +37,7 @@ tracker timer <id> start|pause|stop
 tracker start <id>
 tracker complete <id>
 tracker renew <id>
-tracker analyze <id>           # очередь триажа
-tracker launch-options <id>    # профиль, маршруты и подсказки
+tracker launch-options <id>    # профиль и опубликованные маршруты
 tracker launch <id>            # запуск из JSON-объекта stdin
 tracker create                 # JSON читается из stdin
 tracker users [запрос]
@@ -54,12 +53,15 @@ tracker users [запрос]
 `status`, `default`, `reason`. Встроенного источника задач нет.
 Неизвестная или выключенная цель даёт явный отказ; обращения к дефолту вместо неё нет.
 
-Для analyze/launch-options/launch флаг `--board` читает адресный context, проверяет полный source
+Для launch-options/launch флаг `--board` читает адресный context, проверяет полный source
 и передаёт его серверу в body/query.source. Launch читает JSON-объект из stdin с полями запуска;
 профиль и маршрут выбираются по launch-options. Противоречие source в stdin и --board,
 неверный JSON или не-объект дают код 2 до POST. Без флага source не добавляется; явно
 указанный source в stdin сохраняется. Unknown/disabled context даёт отказ без fallback.
 `start` означает renew + timer, а `launch` запускает конвейер.
+
+В [обсуждении задачи](../pipeline/task-triage.md) агент использует
+[`pipeline`](../pipeline/agent-cli.md) с проверкой исходной постановки и условий запуска.
 
 ## Создание
 

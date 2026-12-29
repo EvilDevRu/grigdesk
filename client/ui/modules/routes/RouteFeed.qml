@@ -27,6 +27,7 @@ QtObject {
     readonly property var request: session.draftReady?.profile === profile ? session.draftReady : null
     property string profile: ""
     property var task: null
+    property bool direct: false
     property var origin: null
     property var options: null
     property var book: null
@@ -64,7 +65,7 @@ QtObject {
         task = session.task
         if (task) {
             session.task = null
-            select(session.profile, session.preferred)
+            select(session.profile, session.preferred, true)
         } else if (projects.length) {
             const saved = projects.find(item => item.id === memory.profile)
             select(saved?.id || projects[0].id, saved ? memory.route || "" : "")
@@ -108,7 +109,8 @@ QtObject {
 
     // Сброс происходит до отправки запроса. Поздний ответ с прошлого
     // профиля не может разрешить запись или подменить выбранный маршрут.
-    function select(id, route = "") {
+    function select(id, route = "", launch = false) {
+        direct = launch
         clearCatalog()
         reader.reset()
         pending = null
@@ -130,6 +132,7 @@ QtObject {
         reader.reset()
         pending = null
         task = null
+        direct = false
         origin = null
         profile = ""
         draft = ""
@@ -175,6 +178,7 @@ QtObject {
     }
 
     function open(id) {
+        direct = false
         view.choice = id
         view.focus = ""
         show("")
@@ -327,6 +331,9 @@ QtObject {
             view.choice = view.route
         }
         loaded()
+        if (direct && preview) {
+            show("setup")
+        }
         if (missed) {
             missed = false
             if (editing || preview) {

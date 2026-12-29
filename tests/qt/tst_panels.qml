@@ -158,6 +158,11 @@ Item {
             target: write
             signalName: "requested"
         }
+        SignalSpy {
+            id: discussions
+            target: bus
+            signalName: "compose"
+        }
 
         /**
          * Ответ приходит после создания представления. Сначала отдаём адрес
@@ -180,6 +185,8 @@ Item {
             bus.connectionChanged()
             detail.reset()
             routeOptions.reset()
+            discussions.clear()
+            directory.projects = []
             routes.clear()
             write.reset()
             sandboxWrite.reset()
@@ -715,6 +722,47 @@ Item {
         }
 
         /**
+         * При нескольких проектах схема запуска может относиться к другой задаче.
+         * Для чата берём только явный выбор сервера и точный адрес открытой доски.
+         */
+        function test_discussionProject() {
+            failOnWarning(/.*/)
+            screen.width = 1140
+            navigation.section = "board"
+            const page = panel.board
+            const alpha = {id: "alpha", repos: [{key: "app"}]}
+            const beta = {id: "beta", repos: [{key: "web"}]}
+            directory.projects = [alpha, beta]
+            const data = dataFor("a")
+            drivers()
+            branch.received(data)
+            page.openTask(page.view.rows[0])
+            detail.received({task: data.rows[0], capabilities: data.capabilities})
+            tryVerify(() => !!routeOptions.last)
+            const button = findChild(page, "board-discuss")
+            tryVerify(() => button.visible && button.enabled)
+            const options = {task: "7", source: "a@1", defaultRoute: "main", profile: "beta"}
+            routeOptions.received({options})
+            button.clicked()
+            compare(discussions.count, 1)
+            const first = discussions.signalArguments[0][0]
+            compare(first.project, "")
+            compare(first.boardTask, {source: "a@1", id: "7", generation: 1})
+            routeOptions.received({options: Object.assign({}, options, {chatDefault: true})})
+            button.clicked()
+            compare(discussions.count, 2)
+            compare(discussions.signalArguments[1][0].project, "beta")
+            directory.projects = [alpha, {id: "beta", repos: []}]
+            button.clicked()
+            compare(discussions.signalArguments[2][0].project, "")
+            directory.projects = [{id: "alpha", archivedAt: 1, repos: alpha.repos}, beta]
+            routeOptions.received({options})
+            button.clicked()
+            compare(discussions.signalArguments[3][0].project, "beta")
+            compare(write.last, null)
+        }
+
+        /**
          * Сбой одной ветки не должен уничтожить вторую или сменить владельца
          * карточки с тем же номером. Повтор загружает только выбранный источник.
          */
@@ -905,9 +953,9 @@ Item {
             verify(!writer.running)
         }
 
-        // Обсуждение и оценка используют один редактор. Подтверждение записи
-        // очищает его и черновик, даже если пользователь уже смотрит оценку.
-        function test_commentConfirmedOnAssessment() {
+        // При переходе на обзор редактор уничтожается. Ответ сервера должен
+        // убрать отправленный текст из черновика и из вновь открытого поля.
+        function test_commentConfirmedOnOverview() {
             failOnWarning(/.*/)
             navigation.section = "board"
             const data = dataFor("a")
@@ -927,8 +975,8 @@ Item {
             verify(send.enabled)
             mouseClick(send)
             compare(write.last.kind, "comment")
-            mouseClick(findChild(panel, "board-tab-analysis"))
-            compare(extra.last.kind, "analysis")
+            verify(!findChild(panel, "board-tab-analysis"))
+            mouseClick(findChild(panel, "board-tab-overview"))
             write.received({changed: true})
             branch.received(data)
             detail.received({task: data.rows[0], capabilities: data.capabilities})
@@ -937,8 +985,8 @@ Item {
             mouseClick(findChild(panel, "board-tab-comments"))
             compare(extra.last.kind, "comments")
             extra.received({rows: [{text: "Ответ"}]})
-            compare(editor.text, "")
-            verify(!send.enabled)
+            compare(findChild(panel, "board-comment-text").text, "")
+            verify(!findChild(panel, "board-send-comment").enabled)
             verify(!page.drafts.has(row.uid))
         }
 

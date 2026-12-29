@@ -42,6 +42,9 @@ mock.module(source('server/src/lib/accessProfiles/pipeline.ts'), {
 mock.module(source('server/src/lib/providerInstall/userCliEnvironment.ts'), {
   namedExports: {
     ptyStartEnvironment: (env) => ({ ...env }),
+    async resolveExternalCliEnvironment() {
+      return { env: {}, cli: { kind: 'missing', path: '' } };
+    },
     async resolveUserCliEnvironment() {
       return { env: {}, cli: { kind: 'missing', path: '' } };
     },

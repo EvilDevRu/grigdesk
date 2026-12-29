@@ -110,40 +110,12 @@ export const SYSTEM: PluginManifest[] = [
     ],
   },
   {
-    id: 'analysis',
-    system: true,
-    defaultEnabled: true,
-    name: 'Триаж',
-    version: '1.0.0',
-    description: 'Оценка сложности и рисков задачи с разведкой кода перед запуском конвейера.',
-    category: 'work',
-    nav: null,
-    settings: [
-      {
-        key: 'triageModel',
-        label: 'Модель для оценки задач',
-        type: 'model',
-        hint: 'Исполнитель читает репозитории профиля в изолированной рабочей области.',
-        default: null,
-        requiresCapability: 'scopedWorkspace',
-      },
-      {
-        key: 'autoArbitrate',
-        label: 'Автоматически разбирать вопросы по коду',
-        type: 'checkbox',
-        hint: 'Продуктовые решения, приоритеты и изменение границы задачи всегда остаются человеку.',
-        default: false,
-      },
-    ],
-  },
-  {
     id: 'shelf',
     system: true,
     defaultEnabled: true,
     name: 'Полка',
     version: '1.0.0',
-    description: 'Личный список задач Б24, по которым человек ждёт оценку, '
-      + 'событие конвейера или новые комментарии.',
+    description: 'Личный список задач, по которым человек ждёт событие конвейера или новые комментарии.',
     category: 'work',
     nav: {
       path: '/shelf',
@@ -158,13 +130,6 @@ export const SYSTEM: PluginManifest[] = [
         type: 'checkbox',
         hint: 'Новое событие по задаче на полке показывает оповещение в окне GrigDesk. '
           + 'Если окно свёрнуто или не в фокусе, добавляется системное уведомление.',
-        default: true,
-      },
-      {
-        key: 'autoAddOnAnalysis',
-        label: 'Класть на полку при запуске оценки',
-        type: 'checkbox',
-        hint: 'Любой запуск триажа автоматически добавляет задачу с причиной «жду оценку».',
         default: true,
       },
     ],

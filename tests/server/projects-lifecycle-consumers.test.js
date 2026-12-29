@@ -122,14 +122,6 @@ async function factoryFixture(t, givenPrefs = prefsDouble()) {
     },
     prefs: givenPrefs,
     tracker: null,
-    analyzer: {
-      readClarifications: async () => null,
-      readOpenQuestions: async () => null,
-      answeredQuestions: async () => ({ ids: new Set(), keys: new Set() }),
-      async get() {
-        return { analysis: null };
-      },
-    },
   });
 
   await app.ready();

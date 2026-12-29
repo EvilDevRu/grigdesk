@@ -78,9 +78,7 @@ GrigDesk server along with the client.
 The confirmation shows the task number and board. If the board cannot accept files,
 the description includes the attachment analysis. Share the originals separately if needed.
 
-The material receives an explicit decision; created tasks are available for evaluation and launch.
-The confirmation shows the task number and board. If the board cannot accept files,
-the description includes the attachment analysis. Share the originals separately if needed.
+Open the [new task](tasks.md) to discuss it with an agent or send it to the pipeline.
 The To review count includes all items with unresolved messages, including items
 still in the quiet window and items outside the current page.
 

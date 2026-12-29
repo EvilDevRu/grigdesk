@@ -5,9 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 
 import {
-  diagnosisSuggestion,
   FactoryLaunchContractError,
-  instrumentationSuggestions,
   loadFactoryLaunchProfile,
   normalizeFactoryLaunchInputs,
   routeInstrumentationMode,
@@ -35,27 +33,25 @@ ${deliveryActions === null ? '' : `profile_delivery_actions() { printf '${delive
   return loadFactoryLaunchProfile(config, 'demo', '42');
 }
 
-test('launch profile связывает canonical repo, triage alias и delivery defaults', async (t) => {
+test('запуск читает репозитории и ветки без прежних псевдонимов триажа', async (t) => {
   const profile = await fixture(t);
+
   assert.deepEqual(profile.repositories, [
     {
-      name: 'backend', source: '/srv/backend', workspace: '/work/backend-t42',
-      triageKey: 'be', targetBranch: 'master',
+      name: 'backend',
+      source: '/srv/backend',
+      workspace: '/work/backend-t42',
+      targetBranch: 'master',
     },
     {
-      name: 'frontend', source: '/srv/frontend', workspace: '/work/frontend-t42',
-      triageKey: 'fe', targetBranch: 'main',
+      name: 'frontend',
+      source: '/srv/frontend',
+      workspace: '/work/frontend-t42',
+      targetBranch: 'main',
     },
   ]);
   assert.equal(profile.taskComment, undefined);
   assert.deepEqual(profile.deliveryActions, ['task-comment']);
-
-  assert.deepEqual(instrumentationSuggestions({
-    files: ['be:app/Restore.php', 'fe:src/Restore.vue', '../bad'],
-  }, profile.repositories), [
-    'backend:app/Restore.php',
-    'frontend:src/Restore.vue',
-  ]);
 });
 
 test('delivery actions принимаются только из словаря движка и без повторов', async (t) => {
@@ -150,14 +146,4 @@ test('publish/explicit launch берёт delivery contract из профиля �
       repo.name === 'frontend' ? { ...repo, targetBranch: '' } : repo
     )),
   }), /profile_delivery_targets: не заданы ветки для frontend/);
-});
-
-test('debug diagnosis suggestion uses task analysis without inventing filesystem paths', () => {
-  assert.deepEqual(diagnosisSuggestion({
-    areas: ['BE', 'user_db-migration'],
-    title: 'После восстановления число ключевых фраз удваивается',
-  }), {
-    kind: 'data',
-    signal: 'После восстановления число ключевых фраз удваивается',
-  });
 });

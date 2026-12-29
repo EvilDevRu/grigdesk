@@ -53,7 +53,7 @@ An older server that only provides Russian articles displays a language notice i
 - [Usage forecasts](usage-forecast.md)
 - [Executor access profiles](access-profiles.md)
 - [Projects and repositories: details, narrow-screen configuration and connection skill](projects.md)
-- [Tasks and triage: stale data, recovery and unknown action outcomes](tasks.md)
+- [Tasks and agent discussions, pipeline launch, boards and recovery](tasks.md)
 - [Inbox, Telegram and GitHub](incoming.md)
 - [Starting and running pipelines](pipelines.md), including the Qt queue, stages and file changes
 - [Pipeline widget on your phone](pipeline-widget.md)

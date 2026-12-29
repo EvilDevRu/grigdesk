@@ -233,7 +233,7 @@ QtObject {
         }
         if (deferred || reply.error === "expired" || reply.error === "access") {
             refresh()
-        } else if (!reply.personal && query.kind !== "analyze" && !reply.error) {
+        } else if (!reply.personal && !reply.error) {
             retry(query.driver)
         } else if (reply.error === "boardUnconfirmed") {
             retry(query.driver)

@@ -45,8 +45,7 @@ def dispatch(p, name, args):
         values = [p["id"], json.dumps(project_context(p), ensure_ascii=False),
                   p["repositories"][0]["source"],
                   stand_address(p["stand"]["frontendUrl"]).hostname if mode == "shared" else "127.0.0.1",
-                  " ".join(r["name"] + ":" + r["source"] for r in p["repositories"]),
-                  " ".join(r["name"] + ":" + r["productRules"] for r in p["repositories"])]
+                  " ".join(r["name"] + ":" + r["source"] for r in p["repositories"])]
         print("\n".join(values))
     elif name == "workspace_mode":
         print(mode)

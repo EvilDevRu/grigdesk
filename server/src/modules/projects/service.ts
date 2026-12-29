@@ -14,7 +14,7 @@ import { recordOrEmpty } from '../../../../shared/lib/objects.ts';
 
 import { PROFILE_RE, listFactoryProfiles, listProjects } from '../../lib/profiles.ts';
 import {
-  cachedTriageProfile, readProjectRecord, readProjectsMeta, isProjectDeleted, projectRepoAdditions,
+  cachedProfileRepos, readProjectRecord, readProjectsMeta, isProjectDeleted, projectRepoAdditions,
 } from '../../lib/projects.ts';
 import { checkRepositoryPaths } from '../../lib/projects/repositoryCheck.ts';
 import { RoutesStore } from '../routes/store.ts';
@@ -271,12 +271,12 @@ export function createProjectsService({
     const hasShell = await fs.access(path.join(profileDir, 'profile.sh'))
       .then(() => true)
       .catch(() => false);
-    const profile = hasShell ? await cachedTriageProfile(config, id) : null;
+    const repos = hasShell ? await cachedProfileRepos(config, id) : [];
 
     return {
       present: true,
       readable: hasShell,
-      repos: profile ? repoRefsOf(profile.repos) : [],
+      repos: repoRefsOf(repos),
       capabilities,
     };
   }

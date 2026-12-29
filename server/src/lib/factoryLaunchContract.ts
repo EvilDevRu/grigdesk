@@ -1,18 +1,15 @@
-// Контракт запуска из GrigDesk. Движок по-прежнему получает только явные CLI-аргументы:
-// этот модуль читает trusted profile topology, валидирует редактируемый ввод браузера
-// и строит безопасные immutable-параметры из профиля и локального триажа задачи.
+// Контракт запуска читает топологию профиля и проверяет поля формы или CLI.
+// Движок получает только явно подготовленные и проверенные аргументы.
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 
 import { PROFILE_RE } from './profiles.ts';
 
-// Репозиторий профиля в контракте запуска: где исходник, где рабочее дерево, чем его
-// называет триаж и в какую ветку публикуется результат.
+// Исходник, рабочая копия и целевая ветка одного репозитория профиля.
 export interface LaunchRepository {
   name: string;
   source: string;
   workspace: string;
-  triageKey: string | null;
   targetBranch: string;
 }
 
@@ -37,24 +34,8 @@ export interface NormalizedLaunchInputs {
   diagnosisSignal: string;
 }
 
-// Разбор триажа задачи: что он читал и чем это назвал.
-export interface TriageAnalysis {
-  repos?: Record<string, { dir?: unknown } | null | undefined>;
-  files?: unknown;
-  areas?: unknown;
-  title?: unknown;
-  summary?: unknown;
-  scope?: unknown;
-}
-
-export interface ScopeSuggestion {
-  criteria: string[];
-  skip: string[];
-}
-
 const RECORD_SEPARATOR = '\x1e';
 const TASK_RE = /^[1-9][0-9]{0,18}$/;
-// Имя репозитория профиля и ключ триажа: им же названы каталоги снимков триажа.
 export const REPOSITORY_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,254}$/;
 const DIAGNOSIS_KINDS = new Set(['functional', 'performance', 'data', 'integration']);
@@ -67,7 +48,6 @@ const OPTIONAL_DELIVERY_ACTIONS = new Set(['task-comment']);
 // profile.sh — trusted executable configuration, которую всё равно source-ит factory.
 // Аргументы идут позиционно, а не интерполируются в shell source.
 const READ_PROFILE_SCRIPT = String.raw`
-PROFILE_TRIAGE_REPOS=""
 source "$1" >/dev/null 2>&1 || exit 1
 declare -F profile_repositories >/dev/null || exit 2
 repositories=$(profile_repositories "$2") || exit 3
@@ -79,7 +59,7 @@ delivery_actions=""
 if declare -F profile_delivery_actions >/dev/null; then
   delivery_actions=$(profile_delivery_actions "$2") || exit 5
 fi
-printf '%s\036%s\036%s\036%s' "$repositories" "$delivery" "$PROFILE_TRIAGE_REPOS" "$delivery_actions"
+printf '%s\036%s\036%s' "$repositories" "$delivery" "$delivery_actions"
 `;
 
 export class FactoryLaunchContractError extends Error {
@@ -152,8 +132,12 @@ export async function loadFactoryLaunchProfile(
   });
 
   const sections = stdout.split(RECORD_SEPARATOR);
-  if (sections.length !== 4) fail('profile.sh вернул неоднозначный launch contract');
-  const [repositoriesRaw, targetsRaw, triageRaw, deliveryActionsRaw] = sections;
+
+  if (sections.length !== 3) {
+    fail('profile.sh вернул неоднозначный launch contract');
+  }
+
+  const [repositoriesRaw, targetsRaw, deliveryActionsRaw] = sections;
   const deliveryActions: string[] = [];
   for (const action of outputLines(deliveryActionsRaw, 'profile_delivery_actions')) {
     if (!OPTIONAL_DELIVERY_ACTIONS.has(action) || deliveryActions.includes(action)) {
@@ -174,7 +158,12 @@ export async function loadFactoryLaunchProfile(
       fail('profile_repositories: небезопасная или повторная запись');
     }
     names.add(name);
-    repositories.push({ name, source, workspace, triageKey: null, targetBranch: '' });
+    repositories.push({
+      name,
+      source,
+      workspace,
+      targetBranch: '',
+    });
   }
   if (repositories.length < 1 || repositories.length > 16) {
     fail('profile_repositories: требуется от 1 до 16 репозиториев');
@@ -191,21 +180,9 @@ export async function loadFactoryLaunchProfile(
     targets.set(name, branch);
   }
 
-  const triageBySource = new Map<string, string>();
-  for (const pair of String(triageRaw || '').split(/\s+/).filter(Boolean)) {
-    const separator = pair.indexOf(':');
-    if (separator < 1) continue;
-    const key = pair.slice(0, separator);
-    const source = pair.slice(separator + 1);
-    if (REPOSITORY_RE.test(key) && path.isAbsolute(source) && !triageBySource.has(source)) {
-      triageBySource.set(source, key);
-    }
-  }
-
   return {
     repositories: repositories.map((repo) => ({
       ...repo,
-      triageKey: triageBySource.get(repo.source) || null,
       targetBranch: targets.get(repo.name) || '',
     })),
     deliveryActions,
@@ -356,120 +333,4 @@ export function normalizeFactoryLaunchInputs({
     diagnosisKind: kind,
     diagnosisSignal: signal,
   };
-}
-
-/**
- * Рабочие копии репозиториев, по которым триаж ЭТОЙ задачи оценивал код: он пишет их в
- * `analysis.repos.<alias>.dir` из `PROFILE_TRIAGE_REPOS` профиля прогона, даже когда
- * читал собственный снимок, а `loadFactoryLaunchProfile` тем же путём (`source`)
- * связывает repo с `triageKey`. Поэтому сравнение буквальное — обе стороны берут путь
- * из одной переменной профиля.
- */
-function triageRepositoryDirs(analysis: TriageAnalysis | null | undefined): string[] {
-  const repos = analysis?.repos;
-  if (!repos || typeof repos !== 'object' || Array.isArray(repos)) return [];
-  const dirs: string[] = [];
-  for (const entry of Object.values(repos)) {
-    const dir = entry?.dir;
-    if (typeof dir !== 'string' || !path.isAbsolute(dir)) continue;
-    const normalized = path.resolve(dir);
-    if (!dirs.includes(normalized)) dirs.push(normalized);
-  }
-  return dirs;
-}
-
-/**
- * Профиль по умолчанию для формы запуска: тот, чьи репозитории читал триаж задачи.
- * Иначе форма открывается на профиле случайного активного прогона (`primaryProfile`
- * берёт первый незакрытый реестр по номеру задачи), и у задачи чужого проекта поле
- * инструментации пустое: алиасы триажа (`fe:`) не сопоставляются с репозиториями
- * профиля, а explicit-маршрут без единого файла запускать нечем.
- *
- * Совпадение — по фактическим путям, а не по имени профиля, проекта или группы
- * трекера: имя придумывает человек, а путь объявляет сам профиль. Неоднозначность
- * (два профиля на одни репозитории — законная схема) выбор не делает: решает человек
- * селектором, дефолт остаётся прежним. Нечитаемый контракт профиля кандидатом не
- * является и запуск остальных не ломает.
- */
-export async function profileMatchingTriage(
-  config: LaunchConfig,
-  task: string | number,
-  analysis: TriageAnalysis | null | undefined,
-  candidates: string[] | null | undefined,
-): Promise<string | null> {
-  const dirs = triageRepositoryDirs(analysis);
-  if (!dirs.length || !Array.isArray(candidates) || !candidates.length) return null;
-  const matched: string[] = [];
-  await Promise.all(candidates.map(async (name) => {
-    let profile: LaunchProfileContract;
-    try { profile = await loadFactoryLaunchProfile(config, name, task); }
-    catch { return; }
-    const sources = new Set(profile.repositories.map((repo) => path.resolve(repo.source)));
-    if (dirs.every((dir) => sources.has(dir))) matched.push(name);
-  }));
-  return matched.length === 1 ? matched[0] ?? null : null;
-}
-
-/** Триаж использует короткие alias (`be:`), движок — canonical repo name (`backend:`). */
-export function instrumentationSuggestions(
-  analysis: TriageAnalysis | null | undefined,
-  repositories: LaunchRepository[] | null | undefined,
-): string[] {
-  if (!analysis || !Array.isArray(analysis.files) || !Array.isArray(repositories)) return [];
-  const aliases = new Map(repositories
-    .filter((repo) => repo.triageKey)
-    .map((repo) => [String(repo.triageKey), repo.name]));
-  const names = new Set(repositories.map((repo) => repo.name));
-  const suggestions: string[] = [];
-  for (const file of analysis.files) {
-    if (typeof file !== 'string' || !file.includes(':')) continue;
-    const separator = file.indexOf(':');
-    const alias = file.slice(0, separator);
-    const canonical = aliases.get(alias) || (names.has(alias) ? alias : null);
-    if (!canonical) continue;
-    try {
-      const value = parseInstrumentationFile(`${canonical}:${file.slice(separator + 1)}`, names);
-      if (!suggestions.includes(value)) suggestions.push(value);
-    } catch { /* триажная подсказка не должна ломать launch-options */ }
-  }
-  return suggestions.slice(0, 64);
-}
-
-/**
- * Объём из оценки триажа для формы запуска: `criteria` предзаполняют «Критерии приёмки»
- * (это `scope.do` — по пункту на каждый пункт постановки), `skip` показываются рядом как
- * «не делаем — почему». Так человек подтверждает объём ДО конвейера: узлы маршрута
- * не имеют права закрыть пункт постановки сами, а с пустыми критериями им было не за
- * что держаться — живой прогон сузился до одной подсказки, и никто этого не увидел до приёмки.
- * Пределы те же, что у тикета: строка до 2000 символов, не больше 100 строк.
- */
-export function scopeSuggestion(
-  analysis: TriageAnalysis | null | undefined,
-): ScopeSuggestion {
-  const scope = analysis?.scope && typeof analysis.scope === 'object'
-    ? analysis.scope as Record<string, unknown>
-    : {};
-  const lines = (raw: unknown): string[] => {
-    const result: string[] = [];
-    for (const item of Array.isArray(raw) ? raw : []) {
-      if (typeof item !== 'string') continue;
-      const line = item.replace(/\s+/g, ' ').trim().slice(0, 2000);
-      if (line && !result.includes(line)) result.push(line);
-    }
-    return result.slice(0, 100);
-  };
-  return { criteria: lines(scope.do), skip: lines(scope.skip) };
-}
-
-export function diagnosisSuggestion(
-  analysis: TriageAnalysis | null | undefined,
-): { kind: string; signal: string } {
-  const areas = Array.isArray(analysis?.areas) ? analysis.areas.join(' ').toLowerCase() : '';
-  let kind = 'functional';
-  if (/(performance|latency|slow|perf)/.test(areas)) kind = 'performance';
-  else if (/(migration|database|clickhouse|mysql|user_db|\bdata\b)/.test(areas)) kind = 'data';
-  else if (/(integration|external|webhook)/.test(areas)) kind = 'integration';
-  const rawSignal = typeof analysis?.title === 'string' ? analysis.title
-    : (typeof analysis?.summary === 'string' ? analysis.summary : '');
-  return { kind, signal: rawSignal.replace(/[\n\t]/g, ' ').trim().slice(0, 200) };
 }

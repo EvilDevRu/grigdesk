@@ -31,7 +31,7 @@ available in the pickers again.
 
 You can only view rows supplied by the pipeline configuration. Use the same Add button to include your own working
 folders. After saving, they appear in Code and can be used in project chats. The pipeline configuration
-sets the repositories for triage and pipelines.
+sets the repositories for pipelines.
 
 GrigDesk checks paths when you open the project details and when you change a path, including
 the primary folder and rows from the factory profile. A green Git icon at the right of the path

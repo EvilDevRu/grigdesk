@@ -782,12 +782,33 @@ component Cell: Item {
                 }
                 delegate: Cell {}
             }
-            StateMessage {
+            Column {
+                id: welcome
+                readonly property bool discussion: !!conversation.chat.boardTask
                 visible: !thread.count && !conversation.pages.loading && !conversation.pages.failure
-                    && !conversation.desk.session.working && !requestPanel.visible
+                    && !conversation.desk.session.working && !requestPanel.visible && height <= parent.height
                 anchors.centerIn: parent
-                labels: conversation.labels
-                emptyText: conversation.labels.noMessages
+                width: Math.min(conversation.measure, Skin.sizes.replyWidth)
+                spacing: Skin.space.md
+
+                Caption {
+                    objectName: "discussion-title"
+                    visible: welcome.discussion
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: conversation.chat.title || ""
+                    font.pixelSize: Skin.text.panelTitle
+                    font.weight: Skin.text.strong
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 3
+                }
+                StateMessage {
+                    width: parent.width
+                    labels: conversation.labels
+                    emptyText: !welcome.discussion ? conversation.labels.noMessages
+                        : conversation.chat.workdir?.projectId ? conversation.labels.boardDiscussionHint
+                        : conversation.labels.boardDiscussionProject
+                }
             }
             // Компактный индикатор продолжения поверх ленты: не сдвигает строки,
             // не принимает ввод и исчезает при исчерпании истории.

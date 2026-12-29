@@ -3,7 +3,7 @@
 pipeline — отдельный Linux x64 ELF управления опубликованными конвейерами через API GrigDesk.
 Node/curl/jq ему не нужны. Работающий сервер и CLI-токен нужны для API-команд;
 настройки GRIGDESK_URL/GRIGDESK_TOKEN/GRIGDESK_HOME общие с tracker.
-Исходники и сборка двух CLI находятся в tracker/; tracker сохраняет свои прежние команды.
+Исходники двух CLI находятся в `utilities/pipeline` и `utilities/tracker`.
 
 Публичные операции из терминала проходят через `pipeline` и API.
 Служебный `bin/factory` запускает проверку профилей и выбранный сервером runtime.
@@ -32,6 +32,19 @@ attempt/profile/terminal независимо от cursor и actionable identity
 launch-options возвращает {options,expectedLaunch}; options.catalogHash передаётся в
 expectedCatalogHash. Пагинацию arbiter-show продолжает вызывающий по hasMore; одна страница
 не является полной историей. Старые остановки доступны по сохранённому conversationId.
+
+## Передача задачи из чата
+
+По явной просьбе человека агент открывает `pipeline launch-options <task> <profile> <source>`.
+Адрес задачи в контексте чата содержит `id`, `source`, `profile` и `expectedTask`.
+При пустом профиле перед запуском нужно выбрать проект. В `pipeline launch <task>`
+агент передаёт эти три последних поля, маршрут из каталога, `expectedLaunch` из ответа,
+`expectedCatalogHash` из `options.catalogHash` и согласованные `acceptanceCriteria`.
+
+Сервер читает исходную постановку заново. В этом режиме собственные `title`, `description`,
+`sourceUrl` и повторное использование тикета запрещены. Отпечаток учитывает источник, номер,
+заголовок и описание. При несовпадении нужно сверить постановку. Текст переписки не входит
+в тикет. При `options.autoStart=false` сервер создаёт попытку с ожиданием ручного старта.
 
 ## Управление
 

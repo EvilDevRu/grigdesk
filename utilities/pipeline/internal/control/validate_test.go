@@ -32,3 +32,38 @@ func TestGotoComment(t *testing.T) {
 		}
 	}
 }
+
+// Передача из обсуждения использует исходный текст доски и массив критериев.
+// Другая версия задачи или ручная подмена полей отсекается до сетевого запроса.
+func TestDiscussionLaunch(t *testing.T) {
+	data := map[string]any{
+		"profile":             "demo",
+		"route":               "feature",
+		"source":              "fixture-a@" + strings.Repeat("1", 64),
+		"expectedCatalogHash": strings.Repeat("2", 64),
+		"expectedLaunch":      strings.Repeat("3", 64),
+		"expectedTask":        strings.Repeat("4", 64),
+		"acceptanceCriteria":  []any{"Согласованное уточнение"},
+	}
+	if err := Validate("launch", nil, data); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"title", "description", "sourceUrl", "messages"} {
+		data[key] = "Подмена"
+		if err := Validate("launch", nil, data); err == nil {
+			t.Error("Не должно приниматься поле", key)
+		}
+		delete(data, key)
+	}
+	for _, invalid := range []any{nil, "строка", []any{""}, []any{"  "}, []any{strings.Repeat("a", 2001)}} {
+		data["acceptanceCriteria"] = invalid
+		if err := Validate("launch", nil, data); err == nil {
+			t.Fatal("Приняты неверные критерии", invalid)
+		}
+	}
+	data["acceptanceCriteria"] = []any{}
+	data["expectedTask"] = "x"
+	if err := Validate("launch", nil, data); err == nil {
+		t.Fatal("Неверный формат версии задачи")
+	}
+}

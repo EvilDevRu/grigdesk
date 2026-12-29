@@ -62,7 +62,7 @@ Tripo остаются в ядре; библиотека, заказы, прос
 - [Пакет до npm: метаданные Git, безопасные пути, manifest, lock graph и digest](user-plugin-package-validation.md)
 - [Git-источник: точный тег, tree до checkout, закрытая конфигурация и NUL diff](user-plugin-git-source.md)
 - [Команды подготовки: durable ACK, группы потомков и предел рабочего каталога](plugin-command-supervisor.md)
-- [Встроенные и внешние плагины в Qt, включение и сохранённый выбор](plugin-architecture.md)
+- [Встроенные и внешние плагины в Qt, включение и выбор моделей](plugin-architecture.md)
 - [Иконки плагинов: файл манифеста, резервный знак и единые размеры картинок и SVG](plugin-icons.md)
 - [Runtime пользовательского плагина: загрузка, авторизация и границы долгих заданий](user-plugin-runtime.md)
 - [Серверный набор ядра: возможности без ключей, изолированная сеть, identity flock, события и допуск](server-core-api.md)

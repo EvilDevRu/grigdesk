@@ -87,13 +87,11 @@ async function writeOpenLedgerAttempt(config, root, task) {
  */
 export async function factoryLaunchFixture(t, {
   tracker = null,
-  sourceFixture = /** @type {{config: any, tracker: any,
-    analyzer: import('../../../server/src/lib/analysis/analyzer.ts').Analyzer} | null} */ (null),
+  sourceFixture = /** @type {{ config: any, tracker: any } | null} */ (null),
   app: suppliedApp = null,
-  clarifications = null,
-  openQuestions = null,
   publishRegistry = true,
   withAuth = false,
+  pipelineAutoStart = true,
   unitActive = true,
   // Файл-флаг вместо второго набора заглушек: пока он есть, «движок» изображает
   // отказ runner preflight — пишет типизированный маркер в launch.log и НЕ создаёт
@@ -175,8 +173,9 @@ exit 0
   await writeFile(path.join(binDir, 'systemd-run'), `#!/usr/bin/env bash
 if [ "$1" = "--version" ]; then echo "systemd 252 (test)"; exit 0; fi
 printf '%s\\n' "$*" >> "${systemdCalls}"
-seen=""; task=""; previous=""; runner=""; expected=""; dispatch=""
+seen=""; task=""; previous=""; runner=""; expected=""; dispatch=""; held=""
 for a in "$@"; do
+  if [ "$a" = "--hold-start" ]; then held=1; fi
   case "$previous" in
     --runner-primary) runner="$a" ;;
     --expected-catalog-hash) expected="$a" ;;
@@ -213,6 +212,7 @@ QUEUE_DISPATCH_ID=$dispatch
 RUNNER_OVERRIDE_PRIMARY=$runner
 DELIVERY_MODE=disabled
 ORCH_PID=$pid
+HELD_START=$held
 STALLED_HUMAN=0
 WF_STATUS=running
 EOF
@@ -273,7 +273,6 @@ exit 3
     profilesDir,
     factoryProfile: 'demo',
     ...(sourceFixture ? {
-      analysisDir: sourceFixture.config.analysisDir,
       factoryTaskSourcesPath: sourceFixture.config.factoryTaskSourcesPath
         || path.join(stateDir, 'factory-task-sources.json'),
     } : {}),
@@ -378,15 +377,8 @@ exit 3
   await app.register(factoryModule, {
     factoryState,
     config,
-    prefs: { read: () => ({}) },
+    prefs: { read: () => ({ pipelineAutoStart }) },
     tracker: sourceFixture?.tracker || tracker,
-    analyzer: sourceFixture?.analyzer || {
-      readClarifications: async () => clarifications,
-      readOpenQuestions: async () => openQuestions,
-      async get() {
-        return null;
-      },
-    },
     internalToken: withAuth ? auth.internalToken : '',
   });
   await app.ready();

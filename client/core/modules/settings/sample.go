@@ -59,7 +59,6 @@ func examplePlugins() Reply {
 	var data struct{ Plugins []manifest }
 	json.Unmarshal(catalog.SampleNavigation(), &data)
 	data.Plugins = append(data.Plugins,
-		manifest{plugin: plugin{ID: "analysis", System: true, Enabled: true}},
 		manifest{plugin: plugin{ID: "code", System: true, Enabled: true}},
 	)
 	values := fields{}

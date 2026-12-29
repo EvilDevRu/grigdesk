@@ -103,16 +103,17 @@ test('RE-H2-01/02/04: публикация меняет запуск и пасп
     assert.equal(pinned.route, 'audit');
   });
 
-test('RE-H2-03: удаление routeId из literal policy блокируется до активации', async (t) => {
+test('RE-H2-03: старая карта триажа не блокирует публикацию без прежнего маршрута', async (t) => {
   const { profileDir, store, publish } = await fixture(t);
   const v1 = await publish(twoRoutes());
   const marker = path.join(profileDir, 'profile-was-executed');
   await fs.writeFile(path.join(profileDir, 'profile.sh'),
     `PROFILE_TRIAGE_ROUTES="feature:full=audit"\ntouch "${marker}"\n`);
-  await assert.rejects(() => publish(makeCatalogInput(), v1.toCatalogHash),
-    (error) => error?.code === 'routes_validation_failed'
-      && error.details?.issues?.some((issue) => issue.code === 'external_route_dependency'
-        && issue.routeId === 'audit'));
-  assert.equal((await store.readCurrent('sample')).catalogHash, v1.toCatalogHash);
+
+  const v2 = await publish(makeCatalogInput(), v1.toCatalogHash);
+
+  assert.equal(v2.state, 'committed');
+  assert.equal((await store.readCurrent('sample')).catalogHash, v2.toCatalogHash);
+  assert.notEqual(v2.toCatalogHash, v1.toCatalogHash);
   await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
 });

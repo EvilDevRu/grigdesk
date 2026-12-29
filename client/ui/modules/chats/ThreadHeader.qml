@@ -20,6 +20,8 @@ Item {
     readonly property string taskId: chat.taskId == null || chat.taskId === ""
         ? "" : String(chat.taskId)
     readonly property bool hasTask: !!taskId
+    readonly property var boardTask: chat.boardTask || null
+    readonly property string driver: boardTask?.source?.split("@")[0] || ""
     readonly property string projectId: folder?.kind === "project" ? folder.projectId || "" : ""
     readonly property string effectiveRepo: projectId
         ? (folder?.repoKey || desk.catalog.primaryRepo(projectId)) : ""
@@ -37,7 +39,8 @@ Item {
         ? labels.workspaceAfterUnlinkShort.replace("{folder}", folderLabel) : folderLabel
     readonly property string branchTitle: knownBranch
         || (folder?.worktreePath ? workspaceModel.baseName(folder.worktreePath) : "")
-    readonly property string taskText: hasTask ? "#" + taskId : labels.workspaceAddTask
+    readonly property string taskText: boardTask ? "#" + boardTask.id
+        : hasTask ? "#" + taskId : labels.workspaceAddTask
     readonly property string projectDescription: hasTask
         ? labels.workspaceAfterUnlinkShort.replace("{folder}", projectTitle)
         : labels.workspace + " · " + projectTitle
@@ -214,18 +217,26 @@ Item {
         DeskButton {
             id: taskButton
             objectName: "chat-task"
-            visible: !header.small
+            visible: !header.small || !!header.boardTask && !header.compactEdit
             Layout.maximumWidth: 132
             Layout.minimumWidth: Skin.sizes.button
             text: header.taskText
-            description: header.hasTask ? header.labels.task + " #" + header.taskId
+            description: header.boardTask ? header.driver + " · " + header.taskText
+                : header.hasTask ? header.labels.task + " #" + header.taskId
                 : header.labels.task
             symbol: "task"
             font.pixelSize: Skin.text.caption
             flatStyle: true
-            enabled: header.editable
-            selected: header.hasTask
-            onClicked: header.desk.openWorkspace(taskButton, "task")
+            enabled: header.boardTask ? header.cardReady : header.editable
+            selected: header.hasTask || !!header.boardTask
+            onClicked: {
+                if (header.boardTask) {
+                    const address = Object.assign({driver: header.driver}, header.boardTask)
+                    header.desk.events.openBoardTask(address)
+                } else {
+                    header.desk.openWorkspace(taskButton, "task")
+                }
+            }
         }
         DeskButton {
             objectName: "find"

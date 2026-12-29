@@ -21,7 +21,7 @@ import { isLocalRequest } from '../../plugins/auth.ts';
 import { StageRunnerCommandError } from '../../lib/runnerControl.ts';
 import { FactoryTaskSources, factoryTicketHash } from '../../lib/factoryTaskSources.ts';
 import { resolveTaskTarget, taskSource } from '../../lib/trackers/taskTarget.ts';
-import type { TaskTargetOptions } from '../../lib/trackers/taskTarget.ts';
+import { readTaskStatement } from '../../lib/trackers/taskDiscussion.ts';
 import { TrackerError } from '../../lib/trackers/contract.ts';
 import type { TrackerFacade, TrackerContext } from '../../lib/trackers/facade.ts';
 import type { TaskSourceId } from '../../../../shared/tasks/taskReference.ts';
@@ -53,10 +53,7 @@ import { factoryWidgetCounters } from '../../lib/factoryWidget.ts';
 import { readInstruction, readActivity, readAgentLive } from '../../lib/factoryCli.ts';
 import { taskDiff } from '../../lib/git.ts';
 import { refreshRepos } from '../../lib/gitRefresh.ts';
-import { loadTriageProfile } from '../../lib/analysis/profile.ts';
-import { CAP_CLARIFICATIONS } from '../../lib/analysis/prompt.ts';
-import { resolveRoute } from '../../lib/analysis/routePolicy.ts';
-import { questionKey } from '../../../../shared/pipeline/analysisContracts.ts';
+import { loadProfileRepos } from '../../lib/projects/profileRepos.ts';
 import { DISCUSSION_SECTION_TITLE } from '../../lib/telegram/discussion.ts';
 import {
   hasSlotReservation, reserveSlot, releaseSlot, slotsOverview, SlotsFullError,
@@ -65,16 +62,12 @@ import {
 import { PROFILE_RE } from '../../lib/profiles.ts';
 import { archivedProjectIds } from '../../lib/projects/archive.ts';
 import {
-  buildTicket, validateTicket, writeTicketFile, TicketError,
+  buildTicket, validateTicket, writeTicketFile, TicketError, TICKET_LIMITS,
 } from '../../lib/factoryTicket.ts';
 import {
-  diagnosisSuggestion,
   FactoryLaunchContractError,
-  instrumentationSuggestions,
   loadFactoryLaunchProfile,
   normalizeFactoryLaunchInputs,
-  profileMatchingTriage,
-  scopeSuggestion,
 } from '../../lib/factoryLaunchContract.ts';
 import {
   confirmRouteResume, logLength, readLogSince,
@@ -111,7 +104,6 @@ import type { RouteConfig, RouteFailure } from '../../lib/factoryRouteCli.ts';
 import type {
   LaunchConfig,
   NormalizedLaunchInputs,
-  TriageAnalysis,
 } from '../../lib/factoryLaunchContract.ts';
 import type { RouteTicket } from '../../lib/factoryTicket.ts';
 import type { ArbiterExecutor } from '../../lib/factoryArbiter.ts';
@@ -168,6 +160,8 @@ interface LaunchOptions {
   sourceUrl?: string;
   source?: TaskSourceId;
   reuseTicket?: boolean;
+  expectedTask?: string;
+  expectedLaunch?: string;
   runnerPrimary?: string;
   expectedCatalogHash?: string;
   deliveryTargets?: unknown[];
@@ -229,26 +223,6 @@ interface TrackerPort {
   taskPageData: (id: string) => Promise<unknown>;
 }
 
-interface AnalyzerPort {
-  readClarifications: (id: string, options?: TaskTargetOptions) => Promise<string | null>;
-  readOpenQuestions: (
-    id: string, options?: TaskTargetOptions,
-  ) => Promise<{ questions: string[]; unknowns: string[] } | null>;
-  // Что по задаче уже решено: идентификаторы вопросов и ключи их текстов. Второй ключ
-  // обязателен — заход триажа переписывает вопросы, и по одному id ответ теряется.
-  answeredQuestions?: (
-    id: string, options?: TaskTargetOptions,
-  ) => Promise<{ ids: Set<string>; keys: Set<string> }>;
-  get?: (id: string, options?: TaskTargetOptions) => Promise<{
-    analysis: (TriageAnalysis & {
-      route_catalog_hash?: string;
-      route_guess?: string | null;
-      route_depth?: string | null;
-      route_reason?: string | null;
-    }) | null;
-  }>;
-}
-
 // Серверный config в объёме, который читает раздел: контракты движка запуска и
 // маршрута плюс собственные каталоги. Полная его форма объявлена в config.ts.
 type FactoryModuleConfig = RouteConfig & LaunchConfig & Pick<
@@ -265,7 +239,6 @@ export interface FactoryModuleOptions {
   config: FactoryModuleConfig;
   prefs: PrefsStore;
   tracker?: TrackerPort | null;
-  analyzer: AnalyzerPort;
   internalToken?: string;
   arbiterCards?: ArbiterCardsStore | null;
   arbiterLive?: FactoryArbiterLive | null;
@@ -362,7 +335,7 @@ async function factoryModule(
   opts: FactoryModuleOptions,
 ): Promise<void> {
   const {
-    factoryState, config, prefs, tracker, analyzer, internalToken = '', arbiterCards = null,
+    factoryState, config, prefs, tracker, internalToken = '', arbiterCards = null,
     arbiterLive = null, factoryAdmission,
   } = opts;
   const cfg = { factoryHome: config.factoryHome, stateDir: config.stateDir };
@@ -986,16 +959,21 @@ async function factoryModule(
     runners: await listInstalledRunners(config),
   }));
 
-  // Правило GrigDesk: isolated-конвейер стартует со свежего кода (worktree задачи
-  // создаётся от ветки origin после fetch). Безопасно: ff-only и только чистый master;
-  // сбой обновления запуск не блокирует — фиксируется в ответе. Идущий fetch триажа
-  // по тому же каталогу запуск ждёт, а не дублирует (lib/gitRefresh.ts).
+  /**
+   * Перед запуском обновляем исходники выбранного проекта. Параллельные запуски
+   * ждут общий fetch, при отказе в ответе остаётся диагностика обновления.
+   */
   async function maybeRefreshRepos(id: string, profile: string) {
-    if (!prefs?.read().gitRefreshBeforeRun) return null;
+    if (!prefs?.read().gitRefreshBeforeRun) {
+      return null;
+    }
+
     try {
-      const triageProfile = await loadTriageProfile(config, profile);
-      const gitRefresh = await refreshRepos(triageProfile.repos);
+      const repos = await loadProfileRepos(config, profile);
+      const gitRefresh = await refreshRepos(repos);
+
       fastify.log.info({ task: id, gitRefresh }, 'репозитории обновлены перед конвейером');
+
       return gitRefresh;
     } catch (e) {
       fastify.log.warn(
@@ -1021,60 +999,20 @@ async function factoryModule(
     }
   }
 
-  // Контекст, которого нет в описании задачи: локальные уточнения человека и арбитра
-  // (в трекер их НЕ публикуем — заказчик видит комментарии) и несистемные комментарии
-  // из трекера. Без них конвейер стартует слепее триажа и переспрашивает отвеченное.
-  // Уточнения режутся тем же пределом, что и в промпте триажа: описание тикета
-  // вмещает на порядок больше, а разный объём у двух читателей — разная постановка.
-  //
-  // Возвращаемое предупреждение уезжает в ответ запуска: секции — не только подарок
-  // агенту, по ним видно, чем запуск стартовал слепым.
+  /**
+   * Свежие комментарии читает тот же адресный фасад, что подтвердил владельца задачи.
+   * Внутренние обсуждения в GrigDesk остаются в чате до явной передачи критериев.
+   */
   async function ticketSections(id: string, {
-    profile = null, title = '', description = '', sourceTracker = tracker, source,
+    profile = null, title = '', description = '', sourceTracker = tracker,
   }: {
     sourceTracker?: TrackerPort | null;
-    source?: TaskSourceId;
     profile?: string | null;
     title?: string;
     description?: string;
   } = {}): Promise<{ sections: Array<{ title: string; text: string }>; warnings: string[] }> {
     const sections: Array<{ title: string; text: string }> = [];
     const warnings: string[] = [];
-    const clarify = await analyzer.readClarifications(id, { source });
-    if (clarify) {
-      sections.push({
-        title: '[Внутренние уточнения триажа — учитывай автора каждой записи; пометки «[приложено фото: /путь]» открывай инструментом Read]',
-        text: clarify.slice(0, CAP_CLARIFICATIONS),
-      });
-    }
-
-    const open = await analyzer.readOpenQuestions(id, { source });
-    if (open) {
-      const lines: string[] = [];
-      if (open.questions.length) {
-        lines.push('Открытые вопросы триажа:');
-        open.questions.forEach((q: string, i: number) => lines.push(`${i + 1}. ${q}`));
-      }
-      if (open.unknowns.length) {
-        if (lines.length) lines.push('');
-        lines.push('Технические неизвестные (проверить по коду при планировании):');
-        open.unknowns.forEach((u: string, i: number) => lines.push(`${i + 1}. ${u}`));
-      }
-      // Заголовок не зависит от маршрута: у лёгких маршрутов плана нет, и прежнее «отвечай
-      // секцией плана» оставляло вопрос без хозяина — исполнитель закрывал его своей догадкой.
-      sections.push({
-        title: '[Открытые вопросы триажа — начинай с них. С планом — отвечай его первой секцией '
-          + '«## Открытые решения». Без плана первый этап отвечает правилом продукта, кодом или '
-          + 'историей с доказательством либо завершает этап вопросом человеку; пример из критериев '
-          + 'приёмки ответом не считается. Закрытые уточнения выше снимают вопрос]',
-        text: lines.join('\n').slice(0, 4000),
-      });
-    }
-    // Комментарии трекера — единственный канал, которым ответ человека на вопросы PLAN
-    // доходит до агента нового запуска, поэтому пустая секция обязана быть видимой.
-    // Прежде три ветки молчали: трекер не выбран, comments=false и «драйвер вернул
-    // пусто» — тикет без комментариев выглядел как задача без комментариев. Источник
-    // читается из адресного контекста фасада без сетевого вызова.
     const commentsSource = sourceTracker?.captureContext?.().trackerId ?? null;
 
     if (!sourceTracker) {
@@ -1139,7 +1077,7 @@ async function factoryModule(
     }
 
     // Переписка по телеграм-ссылкам из постановки. Ищем её во ВСЁМ, что уже
-    // собрано (заголовок, описание, уточнения, комментарии): ссылку на обсуждение
+    // собрано (заголовок, описание, комментарии): ссылку на обсуждение
     // чаще вписывают комментарием в трекере, чем в описание. Дубли схлопывает
     // разбор текста, поэтому одна ссылка в двух местах даст один блок.
     //
@@ -1161,51 +1099,6 @@ async function factoryModule(
     }
 
     return { sections, warnings };
-  }
-
-  /**
-   * Рекомендация маршрута с учётом ответов человека.
-   *
-   * Глубину политика считает в момент триажа, когда вопросы ещё открыты, и записывает
-   * в файл оценки. Человек отвечает уже после — и форма запуска продолжала показывать
-   * маршрут «с открытыми вопросами», хотя открытых не осталось. Пересчёт идёт ЗДЕСЬ и
-   * только для показа и старта: файл оценки — снимок своего захода, и переписывать его
-   * ответами нельзя. Отвечать нечем (ответов нет, профиль или каталог недоступны) —
-   * возвращаем null, и форма берёт то, что записал триаж.
-   */
-  async function liveRouteDecision(
-    id: string, profile: string, analysis: any, catalog: any, source?: TaskSourceId,
-  ) {
-    if (!analysis || typeof analyzer?.answeredQuestions !== 'function') {
-      return null;
-    }
-
-    let answered;
-
-    try {
-      answered = await analyzer.answeredQuestions(id, { source });
-    } catch {
-      return null;
-    }
-    const questions = (Array.isArray(analysis.questions) ? analysis.questions : [])
-      .filter((question: { id?: string; text?: string }) => (
-        question?.id
-        && !answered.ids.has(question.id)
-        && !answered.keys.has(questionKey(question.text))
-      ));
-    if (questions.length === (analysis.questions?.length || 0)) {
-      return null;
-    }
-
-    const triageProfile = await loadTriageProfile(config, profile).catch(() => null);
-    const decision = resolveRoute({
-      ...analysis,
-      questions,
-      // Признак «нужно уточнение» держится ровно до последнего открытого вопроса.
-      needs_clarification: analysis.needs_clarification === true && questions.length > 0,
-    }, { routeMap: triageProfile?.routeMap || '', routes: catalog?.routes || [] });
-
-    return decision.route ? decision : null;
   }
 
   /**
@@ -1400,11 +1293,11 @@ async function factoryModule(
   /**
    * Общий side-effect-free preflight ручного запуска и enqueue. Он ничего не пишет,
    * не обновляет git, не резервирует слот и не создаёт attempt. Queue-вариант собирает
-   * только базовый тикет: уточнения/комментарии/Telegram намеренно перечитываются при dispatch.
+   * только базовый тикет: комментарии и Telegram перечитываются при dispatch.
    */
   async function preflightRoutePipeline(id: string, {
     profile, route, title, description, acceptanceCriteria, sourceUrl, source, reuseTicket = false,
-    runnerPrimary = '', expectedCatalogHash = '',
+    runnerPrimary = '', expectedCatalogHash = '', expectedTask, expectedLaunch,
     deliveryTargets = [], instrumentationFiles = [], diagnosisKind = '', diagnosisSignal = '',
   }: LaunchOptions = {}, { dynamicSections = true }: {
     dynamicSections?: boolean;
@@ -1413,6 +1306,31 @@ async function factoryModule(
     let launchSource: TaskSourceId | undefined;
     let sourceContext: TrackerContext | undefined;
     let sourceTracker = tracker;
+
+    // У чата есть только адрес, версия оригинала и согласованные критерии.
+    // Смешение этого контракта с ручной заменой текста изменило бы смысл поручения.
+    if (expectedTask !== undefined) {
+      const valid = typeof expectedTask === 'string' && /^[a-f0-9]{64}$/.test(expectedTask)
+        && requestedSource && !reuseTicket && title === undefined && description === undefined
+        && sourceUrl === undefined && typeof expectedLaunch === 'string' && !!expectedLaunch
+        && !!expectedCatalogHash && !!route && !!profile
+        && Array.isArray(acceptanceCriteria) && acceptanceCriteria.length <= TICKET_LIMITS.criteria
+        && acceptanceCriteria.every((item) => typeof item === 'string' && !!item.trim()
+          && item.length <= TICKET_LIMITS.criterion && !item.includes('\0'));
+
+      if (!valid) {
+        return {
+          ok: false,
+          result: {
+            status: 400,
+            body: {
+              error: 'bad_task_handoff',
+              message: 'Проверьте адрес, версию задачи и критерии запуска.',
+            },
+          },
+        };
+      }
+    }
 
     if (reuseTicket) {
       if (sourceIndex) {
@@ -1437,6 +1355,23 @@ async function factoryModule(
       launchSource = target.source;
       sourceContext = target.context;
       sourceTracker = target.tracker || tracker;
+
+      if (expectedTask !== undefined) {
+        if (!target.tracker || !target.context || !target.source) {
+          throw new TrackerError('tracker_context_changed', 'Подключение доски изменилось.', 409);
+        }
+
+        const statement = await readTaskStatement(target.tracker, target.source, id);
+
+        target.tracker.assertContext(target.context);
+
+        if (statement.expectedTask !== expectedTask) {
+          throw new TrackerError('tracker_task_changed', 'Постановка изменилась. Сверьте её заново.', 409);
+        }
+
+        title = statement.title;
+        description = statement.description;
+      }
     }
 
     const wanted = String(route || 'feature');
@@ -1601,7 +1536,6 @@ async function factoryModule(
             title: ticketTitle,
             description: ticketDescription,
             sourceTracker,
-            source: source === undefined ? undefined : launchSource,
           })
           : { sections: [], warnings: [] as string[] };
 
@@ -1721,10 +1655,10 @@ async function factoryModule(
       profile, route: wanted, runnerPrimary, catalogHash, launchInputs, ticket: built, warnings,
     } = prepared.value;
 
-    // Создание без старта решает только явное поле вызывающего: отсутствие = старт
-    // сразу. Настройку читает веб-карточка, сервер не подмешивает её сам, чтобы
-    // CLI, мобильный фасад и автозапуски не зависели от чужого prefs.
-    const holdStart = options.autoStart === false;
+    // Передачу из обсуждения человек инициирует так же, как запуск с доски.
+    // Обычные CLI-вызовы и правила автоматизации сохраняют собственный режим.
+    const holdStart = options.autoStart === false
+      || (options.expectedTask !== undefined && prefs.read().pipelineAutoStart === false);
 
     if (prepared.value.sourceContext) {
       prepared.value.sourceTracker?.assertContext?.(prepared.value.sourceContext);
@@ -2582,19 +2516,7 @@ async function factoryModule(
     const launchableProfiles = installedProfiles
       .filter((name) => catalogs.get(name) && !archivedIds.has(name));
 
-    // Триаж читается ДО выбора профиля: одним снимком он подсказывает форме и профиль,
-    // и маршрут, и файлы инструментации. Разъехавшись, они дают пустое поле scope у
-    // explicit-маршрута — то есть форму, которую нечем отправить.
-    let analysis = null;
-
-    if (typeof analyzer?.get === 'function') {
-      try { analysis = (await analyzer.get(id, { source }))?.analysis || null; }
-      catch { /* триаж — только подсказка, запуск от него не зависит */ }
-    }
-    const suggested = requested
-      || config.factoryProfile
-      || (await profileMatchingTriage(config, id, analysis, launchableProfiles))
-      || (await factoryState.primaryProfile());
+    const suggested = requested || config.factoryProfile || (await factoryState.primaryProfile());
     // Профиль по умолчанию приходит и от последнего прогона: он мог уйти в архив
     // уже после него. Форме нужен тот, которым можно работать, — иначе она
     // открывается на выборе, который сама же и отклонит.
@@ -2612,6 +2534,9 @@ async function factoryModule(
     const profiles = catalogs.get(profile)
       ? launchableProfiles
       : [profile, ...launchableProfiles.filter((name) => name !== profile)];
+    // У формы запуска есть явный выбор проекта. Обсуждение открывается сразу,
+    // поэтому ему нельзя подставлять профиль случайного активного прогона.
+    const chatDefault = profile === config.factoryProfile;
 
     let registry = null;
     try { registry = (await factoryState.readRegistry(id)).registry; }
@@ -2645,13 +2570,15 @@ async function factoryModule(
     ).primary;
     const body = {
       task: id,
-      // Даже при одинаковых подсказках номер разных трекеров относится
+      // Даже при одинаковых маршрутах номер разных трекеров относится
       // к разным задачам. Включаем владельца в сравниваемый снимок.
       ...(source ? { source } : {}),
       profile,
       profiles,
+      chatDefault,
       runners,
       defaultRunner,
+      autoStart: prefs.read().pipelineAutoStart !== false,
       onConveyor: Boolean(registry),
       running: Boolean(registry && factoryState.isDaemonAlive(registry.ORCH_PID, id)),
       readOnly: Boolean(registry && !trusted),
@@ -2663,8 +2590,9 @@ async function factoryModule(
       repositories: [],
       instrumentationSuggestions: [],
       diagnosisSuggestion: { kind: 'functional', signal: '' },
-      // Объём из триажа не зависит от каталога: человеку он нужен и при fail-closed профиле
-      scopeSuggestion: scopeSuggestion(analysis),
+      // Сохраняем форму ответа для прежних клиентов. Параметры нового запуска
+      // не зависят от файлов старых оценок и диалогов с тем же номером.
+      scopeSuggestion: { criteria: [], skip: [] },
       profileContractError: null,
     };
     if (body.readOnly) {
@@ -2695,32 +2623,10 @@ async function factoryModule(
       name: repo.name,
       targetBranch: repo.targetBranch,
     }));
-    // Рекомендацию триажа принимаем только от ЭТОГО каталога: маршруты могли быть
-    // переопубликованы после оценки, и подсказка на снятый маршрут ведёт в отказ движка.
-    // Пересчёт по ответам человека считается уже по текущему каталогу, поэтому
-    // протухание проверяем только у записанной оценки.
-    const live = await liveRouteDecision(id, profile, analysis, catalog, source);
-    const suggestionIsStale = !live && typeof analysis?.route_catalog_hash === 'string'
-      && analysis.route_catalog_hash !== catalog.catalogHash;
-    const routeGuess = live?.route || analysis?.route_guess;
-    const suggestedRoute = !suggestionIsStale && typeof routeGuess === 'string'
-      && routes.includes(routeGuess)
-      ? routeGuess
-      : null;
     const options = {
       ...body,
       routes,
-      defaultRoute: suggestedRoute || (routes.includes('feature') ? 'feature' : (routes[0] || null)),
-      // Почему предложен именно этот маршрут — человек видит основание, а не вердикт.
-      routeSuggestion: suggestedRoute
-        ? {
-          route: suggestedRoute,
-          depth: live?.depth || analysis?.route_depth || null,
-          reason: live
-            ? `${live.reason} — с учётом ответов человека`
-            : analysis?.route_reason || '',
-        }
-        : null,
+      defaultRoute: routes.includes('feature') ? 'feature' : (routes[0] || null),
       catalogHash: catalog.catalogHash,
       routeOptions: Object.fromEntries(routes.map((routeId) => [routeId, {
         deliveryMode: catalog.routeOptions?.[routeId]?.deliveryMode || null,
@@ -2730,11 +2636,6 @@ async function factoryModule(
       }])),
       repositories,
       taskComment: launchProfile?.deliveryActions.includes('task-comment') === true,
-      instrumentationSuggestions: instrumentationSuggestions(
-        analysis,
-        launchProfile?.repositories || [],
-      ),
-      diagnosisSuggestion: diagnosisSuggestion(analysis),
       profileContractError,
     };
 

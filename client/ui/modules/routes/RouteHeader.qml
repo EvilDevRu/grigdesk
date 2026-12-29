@@ -56,7 +56,8 @@ Item {
         Choice {
             objectName: "route-project"
             label: bar.labels.project
-            visible: items.length > 0 && !bar.panel.screen
+            visible: items.length > 0 && (!bar.panel.screen
+                || bar.panel.screen === "setup" && bar.feed.direct)
             Layout.preferredWidth: bar.phone ? Math.min(bar.width / 3, Skin.sizes.narrowField)
                 : Skin.sizes.choiceWidth
             Layout.minimumWidth: 0

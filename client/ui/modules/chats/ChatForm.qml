@@ -11,6 +11,7 @@ QtObject {
     property string worktree: ""
     property string editorText: ""
     property string task: ""
+    property var boardTask: null
     property string modelKey: ""
     property string effort: ""
     property string speed: ""
@@ -101,6 +102,7 @@ QtObject {
         repo = creating ? (source?.repo || "") : chat.workdir?.repoKey || ""
         worktree = creating ? source?.worktree || "" : chat.workdir?.worktreePath || ""
         editorText = creating ? source?.draft || "" : ""
+        boardTask = creating ? source?.boardTask || null : null
         task = creating ? (source?.task || "") : String(chat.taskId || "")
         if (creating) {
             chooseDefault(preferredKey, preferences)
@@ -150,6 +152,9 @@ QtObject {
         const options = {}
         if (showWorkspace) {
             options.taskId = task || null
+            if (boardTask) {
+                options.boardTask = boardTask
+            }
             const saved = chat.workdir
             const target = project ? {
                 kind: "project",

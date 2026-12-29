@@ -57,7 +57,8 @@
 - [GLM.md](engine/GLM.md) — запуск GLM в Go-конвейере, проверка допуска и каталог Harness.
 - [ADDING-RUNNER.md](engine/ADDING-RUNNER.md) — подключение runner и metadata model_options.
 - [Модель и effort этапа](grigdesk/pipeline/node-model-and-effort.md) — scoped policy, exact CLI/API и restart.
-- [PROFILE-CONTRACT.md](engine/PROFILE-CONTRACT.md) — контракт проектного профиля.
+- [PROFILE-CONTRACT.md](engine/PROFILE-CONTRACT.md) — переменные и хуки проекта,
+  профили чата без запуска маршрутов.
 - [Профили конвейера](grigdesk/pipeline/project-profiles.md) — устройство и справочник
   параметров файлов, хуков, исполнителей, моделей и маршрутов.
 - [NEW-PROJECT.md](engine/NEW-PROJECT.md) — подключение нового проекта.

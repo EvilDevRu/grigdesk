@@ -181,7 +181,7 @@ test('RE-C3-05: проект без фабричного профиля сохр
   await assert.rejects(fs.stat(profileDir), { code: 'ENOENT' });
 });
 
-test('RE-C3-06: metadata триажа указывает на удалённый route без исполнения profile.sh', async (t) => {
+test('RE-C3-06: старые ссылки триажа не участвуют в проверке маршрутов', async (t) => {
   const { root, app, profileDir, routesDir } = await fixture(t);
   await fs.writeFile(path.join(routesDir, 'editor-capabilities.json'), JSON.stringify({
     schema: 1,
@@ -225,13 +225,12 @@ test('RE-C3-06: metadata триажа указывает на удалённый
     payload: {},
   });
   assert.equal(validation.statusCode, 200);
-  assert.ok(validation.json().issues.some((issue) => issue.code === 'external_route_dependency'
-    && issue.routeId === 'legacy'));
+  assert.equal(validation.json().issues.some((issue) => issue.code === 'external_route_dependency'), false);
   assert.equal(await fs.readFile(profileScript, 'utf8'), policy);
   await assert.rejects(fs.stat(marker), { code: 'ENOENT' });
 });
 
-test('RE-C3-07: многострочный литерал карты триажа читается без исполнения profile.sh', async (t) => {
+test('RE-C3-07: многострочная карта в profile.sh игнорируется без исполнения', async (t) => {
   const { root, app, profileDir } = await fixture(t);
   const marker = path.join(root, 'shell-marker');
   const profileScript = path.join(profileDir, 'profile.sh');
@@ -263,12 +262,15 @@ test('RE-C3-07: многострочный литерал карты триаж�
     payload: {},
   });
   assert.equal(validation.statusCode, 200);
-  assert.ok(validation.json().issues.some((issue) => issue.code === 'external_route_dependency'
-    && issue.routeId === 'legacy'));
+  assert.equal(validation.json().issues.some((issue) => issue.code === 'external_route_dependency'), false);
 });
 
 test('RE-C3-08: подстановка в многострочной карте триажа не вычисляется', async (t) => {
   const { app, profileDir } = await fixture(t);
+  const initial = await info(app);
+
+  assert.equal(typeof initial.capabilitiesHash, 'string');
+
   for (const policy of [
     'PROFILE_TRIAGE_ROUTES="feature:full=quick\ndebug:full=$DEBUG_ROUTE"\n',
     'PROFILE_TRIAGE_ROUTES="feature:full=quick\ndebug:full=`pick`"\n',
@@ -280,8 +282,7 @@ test('RE-C3-08: подстановка в многострочной карте 
 
     const editor = await info(app);
 
-    assert.ok(editor.issues.some((issue) => issue.code === 'triage_metadata_unavailable'),
-      JSON.stringify(policy));
-    assert.equal(editor.capabilitiesHash, null);
+    assert.deepEqual(editor.issues, initial.issues, policy);
+    assert.equal(editor.capabilitiesHash, initial.capabilitiesHash, policy);
   }
 });

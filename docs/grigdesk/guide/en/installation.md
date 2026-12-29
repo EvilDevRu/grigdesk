@@ -6,7 +6,7 @@ one computer. You only need the client to connect to another computer.
 ## Windows and macOS
 
 Test builds for Windows x64 and macOS 15 or later are available as artifacts of a
-successful “GrigDesk — Windows и macOS” run in GitHub Actions. Extract the downloaded
+successful Windows and macOS build in GitHub Actions. Extract the downloaded
 archive. Use a build from a trusted source. The operating system may block test
 installers without a publisher signature.
 
@@ -303,7 +303,7 @@ and does not run agents.
 
 Before sending, check the selected computer, model, permissions, task and working directory.
 Changes affect chats and tasks. Other participants can see your task comments.
-Assessing tasks, running an agent and compacting context can use quota.
+Agent replies, including those in task discussions, and context compaction can use quota.
 
 The chat list groups pinned chats first, followed by date groups. Click the conversation
 title to rename it. Click its folder to pick the project, repository and task.

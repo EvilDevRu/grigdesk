@@ -1,4 +1,10 @@
 import { isNewChatLabel } from '../../lib/chat/historyTitle.ts';
+import { TrackerError } from '../../lib/trackers/contract.ts';
+import type { TrackerFacade } from '../../lib/trackers/facade.ts';
+import { resolveTaskTarget } from '../../lib/trackers/taskTarget.ts';
+import {
+  boardTaskContext, DISCUSSION_INSTRUCTIONS, isBoardTask,
+} from '../../lib/trackers/taskDiscussion.ts';
 import { isChatTaskTitlePlaceholder } from '../../../../shared/chat/chatTaskTitle.ts';
 import { ChatCatalogPaging } from '../../lib/chat/catalogPaging.ts';
 import { ChatCommandCatalogs } from '../../lib/chat/commandCatalog.ts';
@@ -414,6 +420,7 @@ interface ChatPrefs extends Record<string, unknown> {
 }
 
 interface ChatModuleOptions {
+  tracker?: TrackerFacade;
   help?: HelpService;
   projectsService?: Pick<ProjectsService, 'withReferences' | 'registerDeletionCleanup'>;
   config: GrigDeskConfig;
@@ -4255,6 +4262,23 @@ async function registerChat(
       });
     }
 
+    // Тикет выбранной задачи — только обычному ходу: служебному сжатию он не нужен.
+    const boardTask = !plan && !slash && !summaryWorkspace && !routeProfile && target.record?.boardTask;
+    let ticket = '';
+
+    if (boardTask) {
+      try {
+        ticket = await boardTaskContext(opts.tracker, boardTask, workProjectId);
+      } catch {
+        return channel.refuse(409, {
+          error: 'tracker_task_changed',
+          message: 'Не удалось прочитать задачу на исходной доске. Проверьте подключение и карточку.',
+        });
+      }
+    } else if (!plan) {
+      ticket = await taskTicketBlock(id);
+    }
+
     if (!plan && !slash && artifactsReady) {
       try {
         const environment = JSON.stringify([workspace.workspaceKey, target.provider, permissionMode]);
@@ -4271,8 +4295,6 @@ async function registerChat(
 
     const outputDir = artifactRun?.directory ?? artifactsDir;
     const uniqueExtraDirs = [...new Set(extraDirs.map((dir) => path.resolve(dir)))];
-    // Тикет выбранной задачи — только обычному ходу: служебному сжатию он не нужен.
-    const ticket = plan ? '' : await taskTicketBlock(id);
     // Досье прерванного хода — запасная память, когда resume невозможен: binding
     // мёртв (sessionId нет — после empty-run инвалидации), а последний ход был
     // остановлен. При живом binding следующий ход продолжит session резюмом, и
@@ -4292,14 +4314,18 @@ async function registerChat(
     const messageContext = (routeProfile ? '' : contextPrefix(context, pageHint(context?.path)))
       + ticket + attachBlock + copiesBlock
       + (stoppedBrief ? `${stoppedBrief}\n\n` : '');
-    const systemInstructions = routeContext ? ROUTE_AGENT_INSTRUCTIONS : undefined;
+    const systemInstructions = routeContext ? ROUTE_AGENT_INSTRUCTIONS
+      : boardTask ? DISCUSSION_INSTRUCTIONS : undefined;
+    const discussionHint = boardTask && !executor?.acceptsSystemInstructions
+      ? DISCUSSION_INSTRUCTIONS + '\n\n' : '';
     const routeInstructions = routeContext ? [
       executor?.acceptsSystemInstructions ? '' : systemInstructions,
       `Серверный пакет контекста (JSON)\n${JSON.stringify(routeContext)}`,
       'Запрос человека\n',
     ].filter(Boolean).join('\n\n') : '';
-    const promptMessage = skill ? `${String(message).trim()}\n\n${messageContext}`
-      : routeInstructions + messageContext + (message || 'Посмотри вложения.');
+    const userMessage = (boardTask ? 'Запрос человека\n' : '') + (message || 'Посмотри вложения.');
+    const promptMessage = skill ? `${String(message).trim()}\n\n${discussionHint}${messageContext}`
+      : routeInstructions + discussionHint + messageContext + userMessage;
     let fullMessage = slash ? String(message || '').trim() : plan
       ? (plan.kind === 'native' ? plan.message : SUMMARY_PROMPT)
       : withChatImageHint(
@@ -6767,6 +6793,7 @@ async function registerChat(
       model: (value) => isString(value) && value.length <= 120,
       workdir: (value) => value === null || normalizeChatWorkdir(value) !== null,
       taskId: (value) => value === null || typeof value === 'string',
+      boardTask: isBoardTask,
       effort: (value) => isString(value) && value.length <= 60,
       mode: (value) => isString(value) && value.length <= 60,
       speed: (value) => value === null || isChatSpeed(value),
@@ -6801,6 +6828,18 @@ async function registerChat(
       const taskId = workdirTaskId(patch.taskId);
       const workdir = normalizeChatWorkdir(patch.workdir ?? undefined)!;
 
+      // Ссылка из карточки добавляет контекст обычному чату проекта. Номер сам
+      // по себе не даёт ему папку, тикет и права одноимённой попытки конвейера.
+      if (isBoardTask(patch.boardTask)) {
+        if (taskId || !initializing) {
+          return reply.code(400).send({ error: 'bad_task_source' });
+        }
+
+        const { id: task, source, generation } = patch.boardTask;
+
+        await resolveTaskTarget(config, opts.tracker, task, { source, generation });
+      }
+
       /**
        * Сравниваем начальную привязку с актуальной записью под блокировкой чата.
        * Параллельный POST или переход могли поменять её после первого чтения.
@@ -6830,7 +6869,8 @@ async function registerChat(
           throw new ChatHistoryError('chat_changed', 'Чат изменился.', { statusCode: 409 });
         }
 
-        if (exists && (('workdir' in patch && !sameChatWorkdir(workdir, current.workdir))
+        if (exists && ('boardTask' in patch
+          || ('workdir' in patch && !sameChatWorkdir(workdir, current.workdir))
           || ('taskId' in patch && taskId !== (current.taskId || null)))) {
           throw new ChatWorkdirError('workdir_change_required', 'Измените папку или задачу через переход.');
         }
@@ -6931,6 +6971,9 @@ async function registerChat(
 
       return { head };
     } catch (error) {
+      if (error instanceof TrackerError) {
+        return reply.code(error.status).send({ error: error.code, message: error.message });
+      }
       if (error instanceof ChatHistoryError || error instanceof ChatWorkdirError) {
         return reply.code(error.statusCode).send({ error: error.code, message: error.message });
       }

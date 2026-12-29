@@ -7,6 +7,7 @@ import { access, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { ATTEMPT, factoryLaunchFixture as fixture } from './helpers/factoryLaunch.js';
+import { eventually, sourceQuery } from './helpers/trackerMulti.js';
 
 
 const missing = (file) => access(file).then(() => false, () => true);
@@ -176,7 +177,7 @@ test('runner_preflight_failed сам по себе не освобождает p
   assert.doesNotMatch(clause, /runner_preflight_failed/);
 });
 
-test('B24-SOURCE-01: запуск сохраняет портальную ссылку, комментарии и уточнения', async (t) => {
+test('B24-SOURCE-01: запуск сохраняет портальную ссылку и комментарии', async (t) => {
   const { app, config } = await fixture(t, {
     tracker: {
       sourceUrl: (id) => `https://portal.test/company/personal/user/17/tasks/task/view/${id}/`,
@@ -198,7 +199,6 @@ test('B24-SOURCE-01: запуск сохраняет портальную ссы
         ] };
       },
     },
-    clarifications: 'Уточнение человека',
   });
   const { sourceUrl, ...payload } = LAUNCH_PAYLOAD;
   const response = await app.inject({
@@ -216,7 +216,7 @@ test('B24-SOURCE-01: запуск сохраняет портальную ссы
   assert.match(ticket.description, /Запуск с явным runnerPrimary/);
   assert.equal(ticket.sourceUrl, 'https://portal.test/company/personal/user/17/tasks/task/view/48/');
   assert.match(ticket.description, /Комментарий человека/);
-  assert.match(ticket.description, /Уточнение человека/);
+  assert.deepEqual(ticket.acceptanceCriteria, []);
   assert.doesNotMatch(ticket.description, /Служебный комментарий/);
 });
 
@@ -236,8 +236,6 @@ test('OWN-REMOVED-TICKET: архив own не перекрывает внешн�
         return { comments: [{ text: 'Внешний комментарий', author: 'Портал' }] };
       },
     },
-    clarifications: 'Ответ человека на вопрос',
-    openQuestions: { questions: ['Открытый вопрос'], unknowns: ['Проверить контракт'] },
   });
   const id = '100000000001';
   const archive = path.join(path.dirname(config.stateDir), 'tasks.json');
@@ -278,27 +276,20 @@ test('OWN-REMOVED-TICKET: архив own не перекрывает внешн�
   assert.equal(ticket.sourceUrl, `https://portal.test/task/${id}`);
   assert.match(ticket.description, /Внешняя постановка/);
   assert.match(ticket.description, /Внешний комментарий/);
-  assert.match(ticket.description, /Ответ человека на вопрос/);
-  assert.match(ticket.description, /Открытый вопрос/);
   assert.doesNotMatch(ticket.description, /Архивное название|Архивный текст/);
   assert.ok(portalCalls.includes('comments'));
   assert.equal(await readFile(archive, 'utf8'), bytes);
 });
 
 /**
- * Записывает независимые оценки и уточнения через HTTP настоящего Analyzer.
- * Источники и registry разрешает multiFixture, engine остаётся локальной заглушкой.
+ * У двух задач различаются комментарии и ссылки на портале. У запуска нет
+ * отдельной оценки, его единственный источник — адресная карточка трекера.
  */
 async function sourceLaunchFixture(t) {
-  const {
-    analysisSourceFixture, completed, eventually, sourceQuery,
-  } = await import('./helpers/analysisSource.js');
-  const { controlDriver } = await import('./helpers/trackerMulti.js');
-  const fx = await analysisSourceFixture(t, {
-    resultFor: (label) => ({ scope: { do: [`Критерий ${label}`], skip: [] } }),
-  });
+  const { controlDriver, taskSourceFixture } = await import('./helpers/trackerMulti.js');
+  const fx = await taskSourceFixture(t);
 
-  for (const [context, label] of [[fx.a, 'A'], [fx.b, 'B']]) {
+  for (const label of ['A', 'B']) {
     await controlDriver(fx, `fixture-${label.toLowerCase()}`, {
       comments: [
         {
@@ -308,12 +299,6 @@ async function sourceLaunchFixture(t) {
         },
         { text: `Системный ${label}`, isSystem: true },
       ],
-    });
-    await fx.request('POST', '/api/tasks/42/analyze', { source: context.source });
-    await completed(fx, context.source);
-    await eventually(() => fx.analyzer._jobs.size, (size) => size === 0);
-    await fx.request('POST', `/api/tasks/42/clarifications?${sourceQuery(context.source)}`, {
-      text: `Уточнение ${label}`,
     });
   }
 
@@ -346,9 +331,8 @@ async function assertSourceLaunch(fx, payload) {
   assert.equal(ticket.title, payload.title);
   assert.equal(ticket.sourceUrl, await source.tracker.forDriver('fixture-a').sourceUrl('42'));
   assert.match(ticket.description, /Комментарий A/);
-  assert.match(ticket.description, /Уточнение A/);
-  assert.match(ticket.description, /Вопрос A/);
-  assert.doesNotMatch(ticket.description, /Комментарий B|Уточнение B|Вопрос B|Системный/);
+  assert.deepEqual(ticket.acceptanceCriteria, payload.acceptanceCriteria);
+  assert.doesNotMatch(ticket.description, /Комментарий B|Уточнение|Вопрос|Системный/);
   assert.equal(record.source, source.a.source);
   assert.equal(FactoryTaskSources.verified(record, await fx.factoryState.readTrustedTicketProof('42')),
     source.a.source);
@@ -356,7 +340,7 @@ async function assertSourceLaunch(fx, payload) {
   assert.equal(source.runtime.catalog().default, 'fixture-b');
 }
 
-test('SOURCE-LAUNCH-01: default B, source A — свой URL, comments, вопросы и индекс', async (t) => {
+test('SOURCE-LAUNCH-01: default B, source A — свой URL, комментарии и индекс', async (t) => {
   const fx = await sourceLaunchFixture(t);
   const { sourceUrl, ...payload } = LAUNCH_PAYLOAD;
 
@@ -365,7 +349,6 @@ test('SOURCE-LAUNCH-01: default B, source A — свой URL, comments, вопр
 
 test('SOURCE-LAUNCH-01: expectedLaunch сравнивает snapshot той же A, hash B отвергается', async (t) => {
   const { factorySnapshotHash } = await import('../../server/src/lib/mobile/factoryIdentity.ts');
-  const { sourceQuery } = await import('./helpers/analysisSource.js');
 
   for (const wrongHash of [false, true]) {
     await t.test(wrongHash ? 'hash B' : 'hash A', async (st) => {
@@ -408,15 +391,14 @@ test('SOURCE-LAUNCH-01: expectedLaunch сравнивает snapshot той же
 });
 
 test('SOURCE-LAUNCH-RACE-01: удержанная A переживает смену default, owner закрывает spawn', async (t) => {
-  const { analysisSourceFixture, eventually } = await import('./helpers/analysisSource.js');
-  const { controlDriver } = await import('./helpers/trackerMulti.js');
+  const { controlDriver, taskSourceFixture } = await import('./helpers/trackerMulti.js');
   const { selectTracker } = await import('./helpers/trackerFixture.js');
 
   for (const ownerChanged of [false, true]) {
     await t.test(ownerChanged ? 'новый owner A' : 'новый default B', async (st) => {
       const entered = Promise.withResolvers();
       const released = Promise.withResolvers();
-      const source = await analysisSourceFixture(st, {
+      const source = await taskSourceFixture(st, {
         fetch: async () => {
           entered.resolve();
           await released.promise;
@@ -490,7 +472,6 @@ test('SOURCE-RUN-COLLISION-01: A42 не получает already_running от tr
 
   assert.equal(launched.statusCode, 200, launched.body);
 
-  const { sourceQuery } = await import('./helpers/analysisSource.js');
   const lookup = '/api/tasks/42/launch-options?stamp=1&';
   const foreign = await fx.app.inject(lookup + sourceQuery(source.a.source));
   const owner = await fx.app.inject(lookup + sourceQuery(source.b.source));

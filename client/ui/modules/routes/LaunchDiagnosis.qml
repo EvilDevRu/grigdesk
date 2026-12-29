@@ -12,7 +12,7 @@ ColumnLayout {
     readonly property var labels: setup.labels
     readonly property alias files: paths.text
     readonly property alias symptomText: symptom.text
-    property string kind: setup.options?.diagnosisSuggestion?.kind || "functional"
+    property string kind: "functional"
     readonly property var lines: setup.lines(files)
     readonly property bool valid: !visible || (lines.length > 0 && lines.length <= 64
         && new Set(lines).size === lines.length && kinds.some(item => item.id === kind))
@@ -36,7 +36,6 @@ ColumnLayout {
         Layout.preferredHeight: Skin.sizes.routePrompt
         fieldName: "route-files"
         label: form.labels.routeFiles
-        text: form.setup.options?.instrumentationSuggestions?.[0] || ""
     }
     Choice {
         Layout.fillWidth: true
@@ -55,6 +54,5 @@ ColumnLayout {
         clearLabel: form.labels.clear
         searchIcon: false
         maximumLength: 200
-        text: form.setup.options?.diagnosisSuggestion?.signal || ""
     }
 }

@@ -15,11 +15,14 @@ import { PROFILE_RE } from './profiles.ts';
 
 export type ProfileConfigFile = 'profile.sh' | 'dashboard.env';
 
+// Не показываем прежние поля оценки даже как неизвестные переменные.
+// В исходном файле они остаются, включая позицию в префиксе присваиваний.
+const retiredFields = new Set(['PROFILE_TRIAGE_MARKERS', 'PROFILE_TRIAGE_ROUTES', 'PROFILE_TRIAGE_RULES']);
+
 export const PROFILE_EDITABLE_VARIABLES: Record<ProfileConfigFile, readonly string[]> = {
   'profile.sh': [
     'PROFILE_CTX', 'PROFILE_SERVICE_HOST', 'PROFILE_LOOP_MAX_ROUNDS',
-    'PROFILE_TRIAGE_REPOS', 'PROFILE_TRIAGE_MARKERS', 'PROFILE_TRIAGE_ROUTES',
-    'PROFILE_TRIAGE_RULES',
+    'PROFILE_TRIAGE_REPOS',
   ],
   'dashboard.env': [
     'FACTORY_STAND_URL', 'FACTORY_STAND_CONTAINER', 'FACTORY_STAND_FE_CONTAINER',
@@ -171,7 +174,7 @@ function scanMetadata(text: string, file: ProfileConfigFile): MetadataScan {
     const trimmed = line.body.trim();
     const declared = DECLARATION.exec(line.body);
 
-    if (declared) {
+    if (declared && !retiredFields.has(declared[1]!)) {
       names.add(declared[1]!);
     }
     if (!prefixOpen) {

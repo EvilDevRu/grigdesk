@@ -191,11 +191,12 @@
   {
     "file": "tasks.md",
     "id": "tasks",
-    "title": "Tasks and triage",
+    "title": "Tasks and agent discussions",
     "section": "Projects and tasks",
     "keywords": [
       "task",
-      "triage",
+      "discuss with agent",
+      "send to pipeline",
       "board",
       "shelf",
       "bitrix",

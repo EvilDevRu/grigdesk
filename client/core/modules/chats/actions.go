@@ -52,6 +52,9 @@ func writeJSON(
 // произвольно перезаписывать реплики через действие карточки или подменять путь.
 func action(ctx context.Context, port int, q Query) Page {
 	if q.Kind == "new" {
+		if task := q.Options.BoardTask; task != nil && (!task.Valid() || q.Options.TaskID != nil) {
+			return Page{Error: "invalid"}
+		}
 		q.ChatID = randomID()
 	}
 	if !chat.ValidID(q.ChatID) || len(q.Title) > 1024 ||
@@ -209,6 +212,9 @@ func saveOptions(ctx context.Context, port int, q Query) Page {
 	patch := object{}
 	if q.Kind == "new" {
 		patch = candidate(q.Options)
+		if q.Options.BoardTask != nil {
+			patch["boardTask"] = q.Options.BoardTask
+		}
 		if id, ok := directory.TaskString(q.Options.TaskID); ok {
 			patch["taskId"] = id
 		}
@@ -223,6 +229,10 @@ func saveOptions(ctx context.Context, port int, q Query) Page {
 	}
 	if result.Head.ID != q.ChatID || result.Head.Revision < 1 {
 		return Page{Error: "invalid"}
+	}
+	if task := q.Options.BoardTask; q.Kind == "new" && task != nil &&
+		(!task.Matches(result.Head.BoardTask) || result.Head.TaskID != nil) {
+		return Page{Error: "incompatible"}
 	}
 	// Для вставки нужна именно карточка каталога, включая проект задачи.
 	// Переписку прочитает открывающее чат окно. Неполную шапку уточняем по старой схеме.

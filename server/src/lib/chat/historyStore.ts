@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import type { WebChatHead } from '../../../../shared/chat/chatListProjection.ts';
+import type { BoardTask } from '../trackers/taskDiscussion.ts';
 import { isChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
 import type { ChatSpeed } from '../../../../shared/chat/chatSpeed.ts';
 import { normalizeChatWorkdir, normalizeRecentWorkdirs } from '../../../../shared/chat/chatWorkdir.ts';
@@ -62,6 +63,7 @@ export interface StoredChat extends ChatRecord {
   id?: string;
   purpose?: string;
   taskId?: string | null;
+  boardTask?: BoardTask;
   logicalIdentity?: string;
   revision?: number;
   archived?: boolean;
@@ -82,6 +84,7 @@ export type ChatHead = Pick<
   | 'title'
   | 'purpose'
   | 'taskId'
+  | 'boardTask'
   | 'logicalIdentity'
   | 'model'
   | 'modelRef'

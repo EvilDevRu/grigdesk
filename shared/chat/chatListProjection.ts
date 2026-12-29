@@ -94,7 +94,7 @@ export function projectWebChatHead(chat: Record<string, unknown>, version: strin
     head.pinned = true;
   }
 
-  for (const key of ['title', 'autoTitle', 'manualTitle', 'purpose', 'taskId', 'logicalIdentity',
+  for (const key of ['title', 'autoTitle', 'manualTitle', 'purpose', 'taskId', 'boardTask', 'logicalIdentity',
     'model', 'modelRef', 'effort', 'speed', 'mode', 'modeSelection', 'unread', 'archived', 'createdAt',
     'updatedAt', 'closedAt', 'revision']) {
     if (chat[key] !== undefined) {

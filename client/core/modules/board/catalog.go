@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
@@ -114,7 +115,7 @@ func logo(ctx context.Context, port int, id, raw string) string {
 		if err != nil {
 			return ""
 		}
-	case strings.HasPrefix(raw, prefix) && scopePattern.MatchString(strings.TrimPrefix(raw, prefix)):
+	case strings.HasPrefix(raw, prefix) && directory.ValidScope(strings.TrimPrefix(raw, prefix)):
 		body, _ = transport.Get(ctx, port, raw)
 	default:
 		return ""

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { shellQuote } from '../../shared/lib/shellQuote.ts';
+import { loadProfileRepos } from '../../server/src/lib/projects/profileRepos.ts';
 import profileConfigModule from '../../server/src/modules/profileConfig/index.ts';
 import {
   ProfileConfigError,
@@ -105,14 +106,33 @@ test('RE-B1-01: prefix metadata читается, отсутствующий к�
     present: true,
     reason: null,
   });
-  assert.deepEqual(byName.PROFILE_TRIAGE_MARKERS, {
-    name: 'PROFILE_TRIAGE_MARKERS',
+  assert.deepEqual(byName.PROFILE_SERVICE_HOST, {
+    name: 'PROFILE_SERVICE_HOST',
     value: null,
     literal: false,
     editable: true,
     present: false,
     reason: 'not_declared',
   });
+});
+
+test('профиль сохраняет старые поля оценки на диске и не предлагает их в настройках', async (t) => {
+  const text = 'PROFILE_TRIAGE_MARKERS="old"\nPROFILE_TRIAGE_ROUTES="feature:full=quick"\n';
+  const fx = await fixture(t, text);
+  const fields = await readProfileVariables(fx.config.profilesDir, 'demo', 'profile.sh');
+  const keys = fields.map((item) => item.name).filter((name) => name.startsWith('PROFILE_TRIAGE_'));
+
+  assert.deepEqual(keys, ['PROFILE_TRIAGE_REPOS']);
+  assert.equal(await fs.readFile(fx.file, 'utf8'), text);
+});
+
+test('снимок корней отличает пустой список от досрочного выхода из профиля', async (t) => {
+  const fx = await fixture(t, 'exit 0\n');
+
+  assert.deepEqual(await loadProfileRepos(fx.config, 'demo'), []);
+  await assert.rejects(loadProfileRepos(fx.config, 'demo', { strict: true }), /Не удалось прочитать корни/);
+  await fs.writeFile(fx.file, 'PROFILE_TRIAGE_REPOS=""\n');
+  assert.deepEqual(await loadProfileRepos(fx.config, 'demo', { strict: true }), []);
 });
 
 test('RE-B1-02: сложные присваивания readonly и не раскрывают текст', async (t) => {
@@ -261,21 +281,21 @@ test('RE-B2-05: создание — перед shell-хвостом, удале
 
   await applyProfileVariableChanges(fx.config.profilesDir, 'demo', 'profile.sh', [
     {
-      name: 'PROFILE_TRIAGE_MARKERS',
+      name: 'PROFILE_SERVICE_HOST',
       from: null,
-      to: 'миграции, API'
+      to: 'stand.example'
     },
   ]);
 
   assert.equal(await fs.readFile(fx.file, 'utf8'),
-    '# metadata\nPROFILE_CTX=old\nPROFILE_TRIAGE_MARKERS="миграции, API"\n' + tail);
+    '# metadata\nPROFILE_CTX=old\nPROFILE_SERVICE_HOST="stand.example"\n' + tail);
   await exec('bash', ['-n', fx.file]);
 
   const before = await fs.readFile(fx.file);
 
   await assert.rejects(applyProfileVariableChanges(fx.config.profilesDir, 'demo', 'profile.sh', [
     {
-      name: 'PROFILE_TRIAGE_RULES',
+      name: 'PROFILE_LOOP_MAX_ROUNDS',
       from: null,
       to: null
     },

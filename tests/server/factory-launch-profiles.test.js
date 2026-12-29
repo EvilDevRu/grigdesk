@@ -15,14 +15,14 @@ const Fastify = requireFromServer('fastify');
 
 /**
  * Профили и каталог живут во временном корне, отдельно от установленного движка.
- * Для адресных сценариев подключается настоящий Analyzer соседней фикстуры.
+ * Для адресных сценариев подключаются два исполняемых драйвера с одинаковым номером.
  */
 async function fixture(t, {
   sourceFixture = null,
-  analysisRepos = null,
+  factoryProfile = '',
   twinProfile = false,
-  analysisExtra = null,
-  answered = { ids: new Set(), keys: new Set() },
+  legacy = null,
+  routes = ['consilium-debug', 'feature'],
 } = {}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-launch-profiles-'));
   const profilesDir = path.join(root, 'profiles');
@@ -85,7 +85,7 @@ exit 99
       async catalog(profile) {
         return profile === 'project-beta' || profile === 'project-gamma'
           ? {
-            routes: ['consilium-debug', 'feature'],
+            routes,
             catalogHash: 'b'.repeat(64),
             routeOptions: {
               'consilium-debug': {
@@ -108,30 +108,11 @@ exit 99
       ticketsDir: path.join(root, 'tickets'),
       stateDir: path.join(root, 'state'),
       profilesDir,
-      factoryProfile: '',
-      ...(sourceFixture ? {
-        analysisDir: sourceFixture.config.analysisDir,
-      } : {}),
+      factoryProfile,
     },
     prefs: { read: () => ({}) },
     tracker: sourceFixture?.tracker || null,
-    analyzer: sourceFixture?.analyzer || {
-      readClarifications: async () => null,
-      readOpenQuestions: async () => null,
-      answeredQuestions: async () => answered,
-      async get() {
-        return {
-          analysis: {
-            route_guess: 'consilium-debug',
-            areas: ['data-migration'],
-            files: ['app:src/diagnostics.py'],
-            title: 'Повторный запуск создаёт дубликаты',
-            ...(analysisRepos ? { repos: analysisRepos } : {}),
-            ...(analysisExtra || {}),
-          },
-        };
-      },
-    },
+    ...(legacy ? { analyzer: legacy } : {}),
   });
   await app.ready();
   t.after(async () => {
@@ -150,6 +131,7 @@ test('launch-options отдаёт профили и fail-closed каталог �
   });
   assert.equal(defaults.statusCode, 200);
   assert.equal(defaults.json().profile, 'project-alpha');
+  assert.equal(defaults.json().chatDefault, false);
   assert.equal(defaults.json().error, 'no_catalog');
   assert.equal('generation' in defaults.json(), false);
   assert.deepEqual(defaults.json().profiles, ['project-alpha', 'project-beta']);
@@ -160,16 +142,15 @@ test('launch-options отдаёт профили и fail-closed каталог �
   });
   assert.equal(selected.statusCode, 200);
   assert.equal(selected.json().profile, 'project-beta');
+  assert.equal(selected.json().chatDefault, false);
   assert.deepEqual(selected.json().profiles, ['project-beta']);
   assert.equal('generation' in selected.json(), false);
   assert.deepEqual(selected.json().routes, ['consilium-debug', 'feature']);
-  assert.equal(selected.json().defaultRoute, 'consilium-debug');
+  assert.equal(selected.json().defaultRoute, 'feature');
   assert.deepEqual(selected.json().repositories, [{ name: 'project-beta', targetBranch: 'master' }]);
-  assert.deepEqual(selected.json().instrumentationSuggestions, ['project-beta:src/diagnostics.py']);
-  assert.deepEqual(selected.json().diagnosisSuggestion, {
-    kind: 'data', signal: 'Повторный запуск создаёт дубликаты',
-  });
-  // Объём триажа едет в форму независимо от каталога: и у fail-closed профиля тоже
+  assert.deepEqual(selected.json().instrumentationSuggestions, []);
+  assert.deepEqual(selected.json().diagnosisSuggestion, { kind: 'functional', signal: '' });
+  assert.equal(selected.json().routeSuggestion, null);
   assert.deepEqual(selected.json().scopeSuggestion, { criteria: [], skip: [] });
   assert.deepEqual(defaults.json().scopeSuggestion, { criteria: [], skip: [] });
   assert.deepEqual(selected.json().routeOptions['consilium-debug'], {
@@ -181,58 +162,46 @@ test('launch-options отдаёт профили и fail-closed каталог �
   });
 });
 
-// Дефолт формы «профиль первого незакрытого реестра» открывал задачу чужого проекта
-// на постороннем профиле: алиасы триажа не сопоставлялись с его репозиториями, поле
-// инструментации оставалось пустым, и explicit-маршрут было нечем запустить.
-test('launch-options открывает профиль, чьи репозитории читал триаж задачи', async (t) => {
-  const app = await fixture(t, { analysisRepos: { app: { dir: '/srv/project-beta' } } });
+test('обсуждение использует настроенный проект даже при активном прогоне другого профиля', async (t) => {
+  const app = await fixture(t, { factoryProfile: 'project-beta' });
+  const defaults = await app.inject('/api/tasks/9123/launch-options');
 
-  const response = await app.inject({
-    method: 'GET',
-    url: '/api/tasks/9123/launch-options',
-  });
-  assert.equal(response.statusCode, 200);
-  assert.equal(response.json().profile, 'project-beta');
-  assert.equal(response.json().error, undefined);
-  assert.deepEqual(response.json().instrumentationSuggestions, ['project-beta:src/diagnostics.py']);
+  assert.equal(defaults.json().profile, 'project-beta');
+  assert.equal(defaults.json().chatDefault, true);
 });
 
-test('launch-options отдаёт объём триажа: критерии из scope.do и «не делаем» из scope.skip', async (t) => {
-  const app = await fixture(t, {
-    analysisExtra: {
-      scope: {
-        do: ['Пустая ячейка подсказывает, как снять тип', 'Окно называет тип и число фраз'],
-        skip: ['Раздел «Частота» — по ответу человека'],
-      },
+test('профиль, маршрут и критерии не зависят от сохранённых оценок', async (t) => {
+  const calls = [];
+  const legacy = new Proxy({}, {
+    get(_object, field) {
+      calls.push(field);
+
+      throw new Error('Варианты запуска не должны читать оценку');
     },
   });
+  const app = await fixture(t, { legacy });
+  const defaults = await app.inject('/api/tasks/9123/launch-options');
+  const chosen = await app.inject('/api/tasks/9123/launch-options?profile=project-beta');
 
-  const response = await app.inject({
-    method: 'GET',
-    url: '/api/tasks/9123/launch-options?profile=project-beta',
-  });
-  assert.equal(response.statusCode, 200);
-  assert.deepEqual(response.json().scopeSuggestion, {
-    criteria: ['Пустая ячейка подсказывает, как снять тип', 'Окно называет тип и число фраз'],
-    skip: ['Раздел «Частота» — по ответу человека'],
-  });
+  assert.equal(defaults.json().profile, 'project-alpha');
+  assert.equal(defaults.json().error, 'no_catalog');
+  assert.equal(chosen.json().profile, 'project-beta');
+  assert.equal(chosen.json().defaultRoute, 'feature');
+  assert.deepEqual(chosen.json().scopeSuggestion, { criteria: [], skip: [] });
+  assert.deepEqual(calls, []);
 });
 
-test('явно выбранный профиль сильнее подсказки триажа', async (t) => {
-  const app = await fixture(t, { analysisRepos: { app: { dir: '/srv/project-beta' } } });
+test('без feature форма использует первый опубликованный маршрут', async (t) => {
+  const app = await fixture(t, { routes: ['consilium-debug'] });
+  const response = await app.inject('/api/tasks/9123/launch-options?profile=project-beta');
 
-  const response = await app.inject({
-    method: 'GET',
-    url: '/api/tasks/9123/launch-options?profile=project-alpha',
-  });
   assert.equal(response.statusCode, 200);
-  assert.equal(response.json().profile, 'project-alpha');
-  assert.equal(response.json().error, 'no_catalog');
+  assert.equal(response.json().defaultRoute, 'consilium-debug');
+  assert.equal(response.json().routeOptions['consilium-debug'].instrumentationRequired, true);
 });
 
-test('неоднозначный триаж не выбирает профиль за человека', async (t) => {
+test('совпадение репозиториев не выбирает профиль за человека', async (t) => {
   const app = await fixture(t, {
-    analysisRepos: { app: { dir: '/srv/project-beta' } },
     twinProfile: true,
   });
 
@@ -342,106 +311,33 @@ test('launch не принимает profile в обход опубликова�
   }
 });
 
-// Оценка триажа живёт дольше каталога: маршруты переиздают, и подсказка на снятый или
-// переопубликованный маршрут увела бы запуск в гарантированный отказ движка.
-test('рекомендация маршрута принимается только от текущего каталога', async (t) => {
-  const current = await fixture(t, {
-    analysisExtra: {
-      route_catalog_hash: 'b'.repeat(64),
-      route_depth: 'full',
-      route_reason: 'риск 4 — цена ошибки требует полного маршрута',
-    },
-  });
-  const response = await current.inject({
-    method: 'GET',
-    url: '/api/tasks/9123/launch-options?profile=project-beta',
-  });
-  assert.equal(response.json().defaultRoute, 'consilium-debug');
-  assert.deepEqual(response.json().routeSuggestion, {
-    route: 'consilium-debug',
-    depth: 'full',
-    reason: 'риск 4 — цена ошибки требует полного маршрута',
-  });
-
-  const stale = await fixture(t, {
-    analysisExtra: { route_catalog_hash: 'c'.repeat(64), route_depth: 'full', route_reason: 'старая' },
-  });
-  const ignored = await stale.inject({
-    method: 'GET',
-    url: '/api/tasks/9123/launch-options?profile=project-beta',
-  });
-  assert.equal(ignored.json().routeSuggestion, null);
-  assert.equal(ignored.json().defaultRoute, 'feature');
-});
-
-// Глубину политика считает в момент триажа, когда вопросы ещё открыты, и кладёт в файл
-// оценки. Человек отвечает уже после — и форма продолжала предлагать маршрут «с
-// открытыми вопросами», хотя открытых не осталось: ответы на маршрут не влияли вовсе.
-test('ответы человека пересчитывают глубину маршрута прямо в форме запуска', async (t) => {
-  const analysisExtra = {
-    complexity: 2,
-    risk: 2,
-    diff_size: 'S',
-    confidence: 'high',
-    needs_clarification: true,
-    questions: [{ id: 'q-mode', text: 'Какой режим оставить?', options: [] }],
-    route_depth: 'mid',
-    route_reason: 'сложность 2, риск 2, размер S — план не нужен (есть открытые вопросы, поэтому не лёгкий)',
-  };
-  const url = '/api/tasks/9123/launch-options?profile=project-beta';
-
-  const open = await (await fixture(t, { analysisExtra })).inject({ method: 'GET', url });
-  const closed = await (await fixture(t, {
-    analysisExtra,
-    // Вопрос переформулирован следующим заходом, поэтому совпал ключ текста, а не id.
-    answered: { ids: new Set(), keys: new Set(['какой режим оставить']) },
-  })).inject({ method: 'GET', url });
-
-  assert.deepEqual({
-    open: open.json().routeSuggestion.depth,
-    closed: closed.json().routeSuggestion.depth,
-    reason: closed.json().routeSuggestion.reason,
-    route: closed.json().routeSuggestion.route,
-  }, {
-    open: 'mid',
-    closed: 'light',
-    reason: 'сложность 2, риск 2, размер S, уверенность высокая, вопросов нет'
-      + ' — с учётом ответов человека',
-    route: 'consilium-debug',
-  });
-});
-
-test('SOURCE-OPTIONS-01: launch-options читает подсказки A42/B42 и отвергает неверную цель', async (t) => {
-  const {
-    analysisSourceFixture, completed, eventually, sourceQuery,
-  } = await import('./helpers/analysisSource.js');
-  const fx = await analysisSourceFixture(t, {
-    resultFor: (label) => ({ scope: { do: [`Критерий ${label}`], skip: [`Не делаем ${label}`] } }),
-  });
-
-  for (const source of [fx.a.source, fx.b.source]) {
-    await fx.request('POST', '/api/tasks/42/analyze', { source });
-    await completed(fx, source);
-    await eventually(() => fx.analyzer._jobs.size, (size) => size === 0);
-  }
-
+test('SOURCE-OPTIONS-01: варианты для A42 и B42 не смешивают источники', async (t) => {
+  const { taskSourceFixture } = await import('./helpers/trackerMulti.js');
+  const fx = await taskSourceFixture(t);
   const app = await fixture(t, { sourceFixture: fx });
+  const stamps = new Set();
 
-  for (const [source, label] of [[fx.a.source, 'A'], [fx.b.source, 'B']]) {
-    const url = `/api/tasks/42/launch-options?profile=project-beta&${sourceQuery(source)}`;
-    const response = await app.inject(url);
+  for (const { source } of [fx.a, fx.b]) {
+    const query = new URLSearchParams({
+      profile: 'project-beta',
+      source,
+      stamp: '1',
+    });
+    const response = await app.inject('/api/tasks/42/launch-options?' + query);
 
     assert.equal(response.statusCode, 200, response.body);
-    assert.deepEqual(response.json().scopeSuggestion, {
-      criteria: [`Критерий ${label}`],
-      skip: [`Не делаем ${label}`],
-    });
+    assert.equal(response.json().source, source);
+    assert.deepEqual(response.json().scopeSuggestion, { criteria: [], skip: [] });
+    assert.match(response.json().expectedLaunch, /^[a-f0-9]{64}$/);
+    stamps.add(response.json().expectedLaunch);
   }
+
+  assert.equal(stamps.size, 2);
 
   const legacy = await app.inject('/api/tasks/42/launch-options?profile=project-beta');
   const invalid = await app.inject('/api/tasks/42/launch-options?profile=project-beta&source=fixture-a');
 
   assert.equal(legacy.statusCode, 200);
-  assert.deepEqual(legacy.json().scopeSuggestion.criteria, ['Критерий B']);
+  assert.equal(legacy.json().source, undefined);
   assert.equal(invalid.statusCode, 400, invalid.body);
 });

@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"grigdesk.local/tools/client/core/internal/directory"
 	"grigdesk.local/tools/client/core/platform/transport"
 )
 
@@ -50,7 +51,7 @@ func readShelf(ctx context.Context, port int, d Driver) []shelfRow {
 	var data personalData
 	opts := transport.Options{Generation: d.Generation}
 	failure := readJSON(bounded, port, q.prefix()+"/task-shelf", opts, &data)
-	if failure != "" || !scopePattern.MatchString(data.Scope) {
+	if failure != "" || !directory.ValidScope(data.Scope) {
 		return nil
 	}
 	q.Source = d.ID + "@" + data.Scope

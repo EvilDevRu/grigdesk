@@ -8,7 +8,7 @@ import { consumer } from '../helpers/accessConsumers.js';
 
 test('AP19_all_consumers: каждый entrypoint использует выбранный доступ', async (t) => {
   const names = ['chat', 'service', 'modelText', 'inbox', 'meeting', 'showcase',
-    'analysis', 'analysis-arbiter', 'factory-arbiter'];
+    'factory-arbiter'];
 
   for (const name of names) {
     await t.test(name, async (t) => {

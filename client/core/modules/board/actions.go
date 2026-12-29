@@ -61,20 +61,12 @@ func write(ctx context.Context, port int, q Query) Page {
 		payload["complete"] = q.Value
 	case "comment":
 		payload["text"] = strings.TrimSpace(q.Text)
-	case "analyze":
-		path = "/api/tasks/" + q.ID + "/analyze"
-		payload["source"], payload["taskSource"] = q.Source, q.Source
 	default:
 		return Page{Error: "invalid"}
 	}
 
 	var raw json.RawMessage
 	if failure := send(ctx, port, q, method, path, payload, &raw); failure != "" {
-		// Выключенный плагин оценки отвечает 404 до обработчика команды.
-		// Для этой записи транспортный expired означает недоступность оценки.
-		if q.Kind == "analyze" && failure == "expired" {
-			return Page{Error: "boardUnsupported"}
-		}
 		return writeFailure(failure)
 	}
 	return acknowledgement(q, raw)
@@ -87,20 +79,12 @@ func acknowledgement(q Query, raw json.RawMessage) Page {
 		return Page{Changed: true}
 	}
 	var reply struct {
-		OK             *bool
-		ID             json.Number
-		Title, Outcome string
+		OK    *bool
+		ID    json.Number
+		Title string
 	}
 	if json.Unmarshal(raw, &reply) != nil {
 		return writeFailure("invalid")
-	}
-	if q.Kind == "analyze" {
-		switch reply.Outcome {
-		case "queued", "already_running", "already_queued":
-			return Page{Changed: true}
-		default:
-			return Page{Error: "boardRejected"}
-		}
 	}
 	ok := reply.OK != nil && *reply.OK
 	id := reply.ID.String()

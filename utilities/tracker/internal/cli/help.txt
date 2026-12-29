@@ -10,7 +10,6 @@ tracker — команды задач Б24 через локальный GrigDes
   tracker start <id>                   взять в работу: возобновить и запустить таймер
   tracker complete <id>                завершить задачу со стопом таймера
   tracker renew <id>                   возобновить задачу
-  tracker analyze <id>                 поставить задачу в очередь оценки
   tracker launch-options <id>          параметры запуска конвейера
   tracker launch <id>                  запустить конвейер с JSON из stdin
   tracker create                       создать задачу из JSON на stdin

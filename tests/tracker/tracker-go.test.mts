@@ -11,7 +11,7 @@ import type { HttpFixture, RecordedRequest } from './helpers/httpFixture.mts';
 import { childEnv, runProcess, syntheticHome } from './helpers/processFixture.mts';
 import type { ProcessResult } from './helpers/processFixture.mts';
 import { startProxyFixture } from './helpers/proxyFixture.mts';
-import { multiFixture, saveMulti } from '../server/helpers/trackerMulti.js';
+import { multiFixture, saveMulti, taskSourceFixture } from '../server/helpers/trackerMulti.js';
 import { trackerCalls } from '../server/helpers/trackerFixture.js';
 
 const TOKEN = 'tok-cli';
@@ -540,15 +540,14 @@ test('MD-CLI-HTTP: Go CLI выбирает default, --board и JSON board чер
 });
 
 /**
- * CLI говорит по TCP с настоящими analysis/factory HTTP и реестром двух драйверов.
- * HOME, токен, модель и движок синтетические; установленный бинарник не используется.
+ * CLI говорит по TCP с настоящим сервером конвейера и реестром двух драйверов.
+ * Тест использует свой каталог данных, токен и движок, а также собранный бинарник.
  */
 async function pipelineCliFixture(t: test.TestContext) {
-  const { analysisSourceFixture } = await import('../server/helpers/analysisSource.js');
   const { factoryLaunchFixture } = await import('../server/helpers/factoryLaunch.js');
   const requests: Array<{ method: string; url: string }> = [];
-  const fixture = await analysisSourceFixture(t, {
-    register: async ({ app, config, runtime, analyzer }) => {
+  const fixture = await taskSourceFixture(t, {
+    register: async ({ app, config, runtime }) => {
       app.addHook('onRequest', async (request: { method: string; url: string }) => {
         requests.push({ method: request.method, url: request.url });
       });
@@ -557,16 +556,15 @@ async function pipelineCliFixture(t: test.TestContext) {
         sourceFixture: {
           config,
           tracker: runtime.tracker,
-          analyzer,
         },
       });
     },
   });
 
-  const { analyzer, runtime } = fixture;
+  const { runtime } = fixture;
   const config = fixture.config as typeof fixture.config & { stateDir: string };
 
-  assert.ok(analyzer && runtime && config.stateDir);
+  assert.ok(runtime && config.stateDir);
 
   await fixture.app.listen({ host: '127.0.0.1', port: 0 });
 
@@ -586,7 +584,6 @@ async function pipelineCliFixture(t: test.TestContext) {
 
   return {
     ...fixture,
-    analyzer,
     runtime,
     config,
     run,
@@ -594,26 +591,14 @@ async function pipelineCliFixture(t: test.TestContext) {
   };
 }
 
-test('SOURCE-CLI-HTTP: дочерний CLI оценивает A42 при default B и B42 без --board', async (t) => {
-  const { completed, eventually } = await import('../server/helpers/analysisSource.js');
+test('SOURCE-CLI-HTTP: команда старой оценки отклоняется до HTTP', async (t) => {
+  const fx = await pipelineCliFixture(t);
+  const before = fx.requests.length;
+  const result = await fx.run(['analyze', '42', '--board', 'fixture-a']);
 
-  for (const addressed of [true, false]) {
-    await t.test(addressed ? 'адресная A' : 'default B', async (st) => {
-      const fx = await pipelineCliFixture(st);
-      const result = await fx.run(addressed ? ['analyze', '42', '--board', 'fixture-a'] : ['analyze', '42']);
-
-      assert.equal(result.code, 0, result.stderr.toString());
-      assert.equal(result.stderr.length, 0);
-      assert.equal(JSON.parse(result.stdout.toString()).outcome, 'queued');
-      await eventually(() => fx.analyzer._jobs.size, (size: number) => size === 0);
-
-      const detail = await completed(fx, addressed ? fx.a.source : fx.b.source);
-
-      assert.equal(detail.analysis?.summary, addressed ? 'Оценка A' : 'Оценка B');
-      assert.equal(fx.requests.filter((request) => request.url.endsWith('/analyze')).length, 1);
-      assert.equal(fx.runtime.catalog().default, 'fixture-b');
-    });
-  }
+  assert.equal(result.code, 2, result.stderr.toString());
+  assert.equal(result.stdout.length, 0);
+  assert.equal(fx.requests.length, before);
 });
 
 test('SOURCE-CLI-HTTP: options и один launch доходят до A, stdout содержит только ACK', async (t) => {
@@ -645,8 +630,7 @@ test('SOURCE-CLI-HTTP: options и один launch доходят до A, stdout 
     .some((call: { method: string }) => call.method === 'taskPageData'), false);
 });
 
-test('SOURCE-CLI-HTTP: без досок архив own не используется для оценки и запуска', async (t) => {
-  const { eventually } = await import('../server/helpers/analysisSource.js');
+test('SOURCE-CLI-HTTP: без досок архив own не используется для запуска', async (t) => {
   const fx = await pipelineCliFixture(t);
   const id = '100000000001';
   const archive = path.join(fx.config.stateDir, 'tasks.json');
@@ -664,13 +648,6 @@ test('SOURCE-CLI-HTTP: без досок архив own не используе�
 
   await writeFile(archive, bytes);
   await fx.runtime.writeSettings({ drivers: [], default: null }, {});
-
-  const result = await fx.run(['analyze', id]);
-
-  assert.equal(result.code, 0, result.stderr.toString());
-  await eventually(() => fx.analyzer._jobs.size, (size: number) => size === 0);
-  assert.equal((await fx.analyzer.get(id)).status?.state, 'failed');
-  assert.equal(fx.prompts.length, 0);
 
   const launched = await fx.run(['launch', id], JSON.stringify({
     profile: 'demo',
@@ -704,7 +681,7 @@ test('SOURCE-CLI-HTTP: unknown/disabled context не вызывает целев
       }
 
       const before = fx.requests.length;
-      const result = await fx.run(['analyze', '42', '--board', board]);
+      const result = await fx.run(['launch', '42', '--board', board], '{}');
 
       assert.equal(result.code, 22, result.stderr.toString());
       assert.equal(result.stdout.length, 0);

@@ -376,6 +376,7 @@ FocusScope {
         chatSession.perform("new", {
             listTurnReady: updates.listVerified && chats.turnReady && !chats.failure,
             editorText: starter.editorText,
+            title: origin.boardTask ? origin.title : "",
             options: starter.options()
         })
     }

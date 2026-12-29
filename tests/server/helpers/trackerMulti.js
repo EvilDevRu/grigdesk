@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { STOCK_CAPABILITIES, selectTracker, trackerFixture, writeTracker } from './trackerFixture.js';
 import { TaskFavoritesStore } from '../../../server/src/lib/taskFavoritesStore.ts';
@@ -88,7 +89,7 @@ export default function createDriver(host) {
         throw new Error(control().detailError);
       }
 
-      return task;
+      return { ...task, ...control().detail };
     },
     taskPageData: async (id) => {
       record('taskPageData', [id]);
@@ -101,7 +102,7 @@ export default function createDriver(host) {
         await host.fetch('https://held.fixture/taskPageData');
       }
 
-      return { comments: control().comments || [] };
+      return { comments: control().comments || [], attachments: control().attachments || [] };
     },
     createTask: effect('createTask'),
     updateTask: effect('updateTask'),
@@ -237,4 +238,58 @@ export async function controlDriver(fixture, id, changes) {
   const previous = await readFile(file, 'utf8').then(JSON.parse).catch(() => ({}));
 
   await writeFile(file, JSON.stringify({ ...previous, ...changes }));
+}
+
+export const sourceQuery = (source) => `source=${encodeURIComponent(source)}`;
+
+/**
+ * Ожидает наблюдаемое завершение работы с ограниченным сроком.
+ * Ошибка показывает последний снимок, чтобы отказ операции не маскировался тайм-аутом.
+ */
+export async function eventually(read, accepts, message = 'Ожидаемое состояние не наступило') {
+  let value;
+
+  for (let attempt = 0; attempt < 300; attempt += 1) {
+    value = await read();
+
+    if (accepts(value)) {
+      return value;
+    }
+
+    await delay(10);
+  }
+
+  assert.fail(`${message}: ${JSON.stringify(value)}`);
+}
+
+/**
+ * Две адресные доски с совпадающим номером. У каждой свой владелец, а последняя
+ * включённая служит основной. Для проверки выбора источника не нужен анализатор.
+ */
+export async function taskSourceFixture(t, {
+  fetch = undefined,
+  register = /** @type {((context: { app: any, config: any, runtime: any }) =>
+    Promise<void>) | null} */ (null),
+} = {}) {
+  const fixture = await multiFixture(t, {
+    fetch,
+    register: async (context) => {
+      const { config } = context;
+
+      config.factoryTaskSourcesPath = path.join(config.stateDir, 'factory-task-sources.json');
+      await register?.(context);
+    },
+  });
+  const a = await driverContext(fixture, 'fixture-a');
+  const b = await driverContext(fixture, 'fixture-b');
+
+  assert.ok(fixture.config && fixture.tracker);
+
+  return {
+    ...fixture,
+    config: fixture.config,
+    tracker: fixture.tracker,
+    a,
+    b,
+  };
 }

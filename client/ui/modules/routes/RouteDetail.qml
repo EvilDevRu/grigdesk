@@ -16,10 +16,8 @@ Item {
     readonly property bool lines: narrow || view.lines || height < Skin.limits.pipelineShort
     readonly property int inset: narrow ? Skin.space.xl : Skin.space.section
     readonly property var options: feed.options
-    readonly property bool proposed: options?.routeSuggestion?.route === view.route
-    readonly property bool selected: !!feed.task && !proposed && view.route !== options?.defaultRoute
-    readonly property string summary: feed.problem || (feed.preview && proposed
-        ? options.routeSuggestion?.reason : "") || view.overview
+    readonly property bool selected: !!feed.task && view.route !== options?.defaultRoute
+    readonly property string summary: feed.problem || view.overview
 
     ColumnLayout {
         anchors.fill: parent
@@ -43,7 +41,6 @@ Item {
                 objectName: "route-badge"
                 visible: !detail.narrow || !detail.feed.preview
                 labelText: detail.feed.editing ? detail.labels.routeDraft
-                    : detail.proposed ? detail.labels.routeSuggested
                     : detail.selected ? detail.labels.routeChosen
                     : detail.feed.preview ? detail.labels.routeDefault : detail.labels.routePublished
                 tone: detail.feed.editing ? Skin.colors.pending

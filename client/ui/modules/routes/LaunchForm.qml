@@ -65,6 +65,15 @@ RouteForm {
     }
 
     fields: [
+        DeskButton {
+            objectName: "route-show-preview"
+            Layout.maximumWidth: setup.available
+            flatStyle: true
+            symbol: "routes"
+            text: setup.labels.routePreview
+            enabled: !setup.feed.busy
+            onClicked: setup.panel.choose(setup.view.route)
+        },
         Paragraph {
             visible: !setup.starting || setup.blocked
             text: setup.blocked ? setup.labels.routeUnknownLaunch : setup.labels.routePaused
@@ -131,18 +140,12 @@ RouteForm {
             Layout.preferredHeight: Skin.sizes.routePrompt
             label: setup.labels.routeEditCriteria
             fieldName: "route-criteria"
-            visible: setup.advanced || !!setup.options?.scopeSuggestion?.criteria?.length
-            text: (setup.options?.scopeSuggestion?.criteria || []).join("\n")
+            visible: setup.advanced
         },
         Paragraph {
             visible: setup.excessive
             text: setup.labels.routeCriteriaLimit
             color: Skin.colors.warn
-        },
-        Paragraph {
-            visible: !!setup.options?.scopeSuggestion?.skip?.length
-            text: setup.labels.routeSkip + "\n" + (setup.options?.scopeSuggestion?.skip || []).join("\n")
-            color: Skin.colors.muted
         },
         Choice {
             objectName: "route-runner"

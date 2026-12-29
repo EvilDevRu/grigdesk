@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
@@ -124,6 +124,19 @@ test('сервер поднимается и закрывает /api гардо�
   const root = await mkdtemp(path.join(os.tmpdir(), 'grigdesk-boot-'));
   const port = await freePort();
   const environment = isolatedEnv(root, port);
+  const legacy = {
+    't42.analysis.json': '{"task":42,"summary":"Старая оценка"}',
+    't42.clarify.md': 'Прежний ответ постановщика',
+    't42.status.json': '{"task":42,"state":"queued"}',
+    't43.status.json': '{"task":43,"state":"running"}',
+  };
+
+  await mkdir(environment.GRIGDESK_ANALYSIS_DIR);
+
+  for (const [file, value] of Object.entries(legacy)) {
+    await writeFile(path.join(environment.GRIGDESK_ANALYSIS_DIR, file), value);
+  }
+
   const child = spawn(process.execPath, [APP], {
     env: environment,
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -245,7 +258,20 @@ test('сервер поднимается и закрывает /api гардо�
   assert.ok(catalog.includes('/api/health'), 'маршрут модуля health есть в каталоге');
   assert.ok(catalog.includes('/api/tasks'), 'маршрут модуля задач есть в каталоге');
   assert.ok(catalog.includes('/api/web-log/routes'));
+  assert.ok(catalog.includes('/api/tasks/:id/launch'));
+  assert.ok(!catalog.some((route) => route.startsWith('/api/analysis')
+    || /^\/api\/tasks\/[^/]+\/(analyze|clarifications)/u.test(route)));
   assert.ok(catalog.every((template) => template.startsWith('/api')));
+
+  await t.test('сервер не восстанавливает очередь и не меняет старые оценки или уточнения', async () => {
+    const dir = environment.GRIGDESK_ANALYSIS_DIR;
+
+    assert.deepEqual((await readdir(dir)).sort(), Object.keys(legacy).sort());
+
+    for (const [file, value] of Object.entries(legacy)) {
+      assert.equal(await readFile(path.join(dir, file), 'utf8'), value);
+    }
+  });
 });
 
 test('DW-K7: boot с невалидным родителем ключа остаётся жив', { timeout: 60000 }, async (t) => {

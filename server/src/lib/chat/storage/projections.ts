@@ -149,7 +149,7 @@ export function shortHead(head: WebChatHead, preview: string): ChatHead {
     preview,
   };
 
-  for (const key of ['title', 'purpose', 'taskId', 'logicalIdentity', 'model', 'modelRef',
+  for (const key of ['title', 'purpose', 'taskId', 'boardTask', 'logicalIdentity', 'model', 'modelRef',
     'unread', 'archived', 'createdAt', 'updatedAt']) {
     if (head[key] !== undefined) {
       Object.assign(row, { [key]: head[key] });

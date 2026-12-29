@@ -120,7 +120,7 @@ Item {
             profile: "a",
             profiles: ["a", "b"],
             defaultRoute: "main",
-            routeSuggestion: {route: "main"},
+            routeSuggestion: {route: "short"},
             catalogHash: "v1",
             expectedLaunch: "stamp",
             routes: ["main", "short"]
@@ -140,6 +140,7 @@ Item {
         }
 
         function test_remember() {
+            compare(session.suggestion(card, variants), "main")
             session.remember(card, variants, "short")
             compare(session.suggestion(card, variants), "short")
             for (const fields of [{generation: 2}, {groupId: "another"}, {source: "tracker@b"}]) {
