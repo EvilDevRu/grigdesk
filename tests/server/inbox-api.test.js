@@ -288,7 +288,7 @@ test('HTTP error mapping не отражает provider secrets и фиксир�
   assert.equal(b24.statusCode, 502);
   assert.deepEqual(b24.json(), {
     error: 'b24_failed',
-    message: 'Битрикс24 не принял задачу. Обращение осталось новым.',
+    message: 'Трекер не подтвердил создание задачи. Проверьте доску перед повтором.',
   });
   assert.ok(!b24.body.includes('super-secret'));
 
@@ -324,7 +324,7 @@ test('HTTP error mapping не отражает provider secrets и фиксир�
   assert.equal(uncertain.statusCode, 503);
   assert.deepEqual(uncertain.json(), {
     error: 'indeterminate_task_commit',
-    message: 'B24-задача могла быть создана, но Inbox не подтвердил решение. Нужна сверка оператора.',
+    message: 'Задача могла быть создана. Проверьте доску перед повтором.',
     retryable: false,
     taskId: '5150',
     taskUrl: 'https://b24.example/tasks/5150',

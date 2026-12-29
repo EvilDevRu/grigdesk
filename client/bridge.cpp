@@ -548,7 +548,7 @@ void loadClient(QQmlApplicationEngine &engine, int port, const QString &language
                              "boardDetail", "boardExtra", "boardGroups", "dbWrite", "dbWatch", "dbQuery",
                              "sshList", "sshAction", "dockerWrite", "dockerInspect", "dockerUsage",
                              "telegramTopics", "telegramTracker", "telegramSource",
-                             "inboxDetail", "inboxWatch", "channelWrite",
+                             "inboxDetail", "inboxWatch", "inboxBoard", "channelWrite",
                              "projectsList", "projectDetail", "projectStatus", "projectCheck",
                              "projectLinks", "projectConfig", "projectWrite",
                              "videoFiles", "videoJob", "videoPlan", "videoSettings",

@@ -254,7 +254,9 @@
                 <template v-if="selectionMode(item) === 'new'">
                   <UiButton class="btn accent" tone="accent" :loading="busy === `${item.ref}:task`"
                     :disabled="itemReadOnly(item) || (!!busy && busy !== `${item.ref}:task`)"
-                  :loading-label="t('core.inboxRazbirayuISozdayu')" @click="mutateItem(item, 'task')"> {{ t('core.inboxSozdatZadachu') }} </UiButton>
+                    :loading-label="t('core.inboxRazbirayuISozdayu')" @click="startTask(item)">
+                    {{ t('core.inboxSozdatZadachu') }}
+                  </UiButton>
                   <UiButton class="btn" :disabled="itemReadOnly(item) || !!busy"
                   @click="mutateItem(item, 'dismiss')">{{ t('core.inboxPropustit') }}</UiButton>
                 </template>
@@ -282,11 +284,15 @@
         <p>{{ t('core.inboxNovyhIRaneeRazobrannyh') }}</p>
       </section>
     </template>
+    <InboxTaskDialog v-if="taskDialog" :boards="taskDialog.boards"
+      :item-title="displayTitle(taskDialog.item)" :has-files="taskDialog.hasFiles"
+      @cancel="taskDialog = null" @submit="submitTask" />
   </main>
 </template>
 
 <script setup lang="ts">
 import InboxLoading from './InboxLoading.vue';
+import InboxTaskDialog from './InboxTaskDialog.vue';
 
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { errorMessage } from '../../../shared/lib/errors.ts';
@@ -307,6 +313,7 @@ import type {
   InboxItem,
   InboxList,
   InboxMessage,
+  InboxTaskBoard,
 } from '../../../shared/inbox/inboxContracts.ts';
 import {
   UiActionLink, UiButton, UiCheckbox, UiIconButton, UiRefreshIcon, UiSpinner, UiTab, UiTabs,
@@ -318,6 +325,11 @@ import { usePluginsStore } from '../stores/plugins.ts';
 import type { PluginListItem } from '../../../shared/plugins/pluginsContracts.ts';
 import { useSse } from '../composables/useSse.ts';
 import { useBackStep } from '../composables/useBackSteps.ts';
+
+type Destination = {
+  board?: InboxTaskBoard;
+  groupId?: number;
+};
 
 // Inbox показывает только public projection общего API. Provider identity,
 // accountRef и native payload в браузере не нужны и здесь не ожидаются.
@@ -334,16 +346,24 @@ const catalog = ref<HTMLElement | null>(null);
 const itemScroll = ref<HTMLElement[]>([]);
 const payload = ref<InboxList>({
   items: [],
+  taskBoards: null,
   channels: [],
   errors: [],
   truncated: false,
   limit: null,
   worker: null,
 });
+const taskDialog = ref<{
+  item: InboxItem;
+  refs: string[];
+  boards: InboxTaskBoard[];
+  hasFiles: boolean;
+} | null>(null);
 const selection = reactive<Record<string, string[]>>({});
 const itemAlerts = reactive<Record<string, {
   kind: string;
   text: string;
+  chooseProject?: boolean;
   retry?: { revision: string; messageRefs: string[] };
 }>>({});
 // Набранное пояснение живёт до успешной отправки: карточка может обновиться по
@@ -670,6 +690,7 @@ async function load(): Promise<void> {
       error.value = '';
       payload.value = {
         items: [],
+        taskBoards: null,
         channels: [],
         errors: [],
         truncated: false,
@@ -839,6 +860,91 @@ function showNotice(text: string, warning = false): void {
 }
 
 /**
+ * На единственную доску отправляем сразу. После отказа из-за полей
+ * оставляем возможность уточнить проект даже при одном подключении.
+ */
+function startTask(item: InboxItem): void {
+  if (busy.value || taskDialog.value || itemReadOnly(item) || !canDecide(item)) {
+    return;
+  }
+
+  const boards = payload.value.taskBoards;
+
+  if (boards?.length === 0) {
+    showNotice(t('core.inboxNoBoard'), true);
+
+    return;
+  }
+  if (boards && (boards.length > 1 || (boards[0]?.projects && itemAlerts[item.ref]?.chooseProject))) {
+    taskDialog.value = {
+      item,
+      refs: [...selectedRefs(item)],
+      boards,
+      hasFiles: selectedMessages(item).some((message) => message.attachments.length > 0),
+    };
+
+    return;
+  }
+
+  void mutateItem(item, 'task', { board: boards?.[0] });
+}
+
+/**
+ * Открытая модалка хранит снимок выбора. Обновление по SSE не должно
+ * незаметно перенести решение на соседнее обращение или другой набор сообщений.
+ */
+function submitTask(board: InboxTaskBoard, groupId?: number): void {
+  const pending = taskDialog.value;
+
+  taskDialog.value = null;
+
+  if (!pending) {
+    return;
+  }
+
+  const current = selectedItem.value;
+
+  if (current?.ref !== pending.item.ref || current.revision !== pending.item.revision
+      || !sameRefs(pending.refs, selectedRefs(current)) || itemReadOnly(current)) {
+    showNotice(t('core.inboxObraschenieIliVyborIzmenilis'), true);
+
+    return;
+  }
+
+  void mutateItem(current, 'task', {
+    board,
+    groupId,
+  });
+}
+
+/**
+ * Номер и доска нужны для сверки с трекером. Частичный успех оставляем
+ * на экране, чтобы человек мог переслать файлы или ответить в чат сам.
+ */
+function showDecisionResult(action: string, done: InboxDecisionResult, board?: InboxTaskBoard): void {
+  if (action !== 'task') {
+    showNotice(action === 'dismiss' ? t('core.coreObrascheniePropuschenoIPereneseno')
+      : t('core.coreObraschenieVozvraschenoKRazboru'));
+
+    return;
+  }
+
+  const undelivered = notificationFailure(done.notification);
+  const created = board && done.taskId
+    ? t('core.inboxTaskCreated', {
+      id: done.taskId,
+      board: board.name,
+      undelivered,
+    })
+    : t('core.coreZadachaSozdanaUndelivered', { undelivered });
+  const text = done.filesOmitted ? `${created}. ${t('core.inboxWithoutFiles')}` : created;
+
+  showNotice(text, Boolean(undelivered || done.filesOmitted));
+}
+
+const boardErrors = ['tracker_context_changed', 'tracker_disabled', 'tracker_not_found', 'no_b24'];
+
+/**
  * Одно решение по карточке: задача, пропуск или возврат к разбору.
  *
  * Ревизия карточки и версия решения уезжают в теле — это оптимистичная блокировка.
@@ -848,7 +954,8 @@ function showNotice(text: string, warning = false): void {
 async function mutateItem(
   item: InboxItem,
   action: string,
-  { operatorNote = '' }: { operatorNote?: string } = {},
+  destination: Destination = {},
+  operatorNote = '',
 ): Promise<void> {
   if (busy.value || itemReadOnly(item)) {
     return;
@@ -869,8 +976,18 @@ async function mutateItem(
   } else if (!canDecide(item)) {
     return;
   }
-  if (action === 'task' && operatorNote) {
-    body.operatorNote = operatorNote;
+  if (action === 'task') {
+    if (destination.board) {
+      body.board = destination.board.id;
+      body.generation = destination.board.generation;
+
+      if (destination.groupId) {
+        body.groupId = destination.groupId;
+      }
+    }
+    if (operatorNote) {
+      body.operatorNote = operatorNote;
+    }
   }
 
   busy.value = `${item.ref}:${action}`;
@@ -879,14 +996,8 @@ async function mutateItem(
 
   try {
     const done = await inboxApi.decide(item.ref, action, body);
-    const undelivered = action === 'task' && notificationFailure(done.notification);
 
-    showNotice(
-      action === 'task' ? t('core.coreZadachaSozdanaUndelivered', { undelivered: undelivered || '' })
-        : action === 'dismiss' ? t('core.coreObrascheniePropuschenoIPereneseno')
-          : t('core.coreObraschenieVozvraschenoKRazboru'),
-      Boolean(undelivered),
-    );
+    showDecisionResult(action, done, destination.board);
     delete selection[item.ref];
     delete noteDrafts[item.ref];
     await load();
@@ -909,15 +1020,35 @@ async function mutateItem(
       // Не тупик, а вопрос к человеку: он видел вложение в самом канале и может
       // пересказать суть. Модалка открывается сразу — отдельная плашка с кнопкой
       // означала бы лишний клик ровно там, где решение уже принято.
-      openNoteDialog(item, messageRefs, {
+      void openNoteDialog(item, messageRefs, destination, {
         message: errorMessage(err, t('core.coreSoderzhimoeVlozheniyRazobranoNe')),
         attachments: inboxBlockedAttachments(err),
       });
+    } else if (boardErrors.includes(code)) {
+      await load();
+      showNotice(code === 'no_b24' ? t('core.inboxNoBoard') : t('core.inboxBoardChanged'), true);
     } else {
+      const badFields = code === 'tracker_bad_request';
+      const text = badFields ? t('core.inboxTaskFields')
+        : errorMessage(err, t('core.coreNeUdalosVypolnitDeystvie'));
+
       itemAlerts[item.ref] = {
         kind: 'bad',
-        text: errorMessage(err, t('core.coreNeUdalosVypolnitDeystvie')),
+        text,
+        chooseProject: badFields,
       };
+
+      // На длинной переписке плашка может оказаться выше видимой области.
+      // За время подготовки задачи человек мог перейти к другой карточке.
+      await nextTick();
+
+      const alert = itemScroll.value[0]?.querySelector('.item-alert');
+
+      if (selectedItem.value?.ref === item.ref && alert?.getClientRects().length) {
+        alert.scrollIntoView?.({ block: 'nearest' });
+      } else {
+        showNotice(text, true);
+      }
     }
   } finally {
     busy.value = '';
@@ -935,6 +1066,7 @@ async function mutateItem(
 async function openNoteDialog(
   item: InboxItem,
   messageRefs: string[],
+  destination: Destination,
   { message, attachments }: { message: string; attachments: InboxBlockedAttachment[] },
 ): Promise<void> {
   const lines = [message];
@@ -994,7 +1126,7 @@ async function openNoteDialog(
     return;
   }
 
-  await mutateItem(item, 'task', { operatorNote: note });
+  await mutateItem(current, 'task', destination, note);
 }
 
 // Приём новых обращений каналом. Пауза не копит backlog: пришедшее за неё в очередь
@@ -1267,7 +1399,7 @@ async function openInboxSettings(): Promise<void> {
 }
 
 useSse((name: string) => {
-  if (name === 'inbox-changed') {
+  if (name === 'inbox-changed' || name === 'trackers-changed') {
     void load();
   }
 });

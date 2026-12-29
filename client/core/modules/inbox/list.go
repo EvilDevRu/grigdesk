@@ -63,9 +63,10 @@ func list(ctx context.Context, port int, q Query) Reply {
 	}
 
 	reply := Reply{
-		Rows:      make([]Row, 0, len(feed.Items)),
-		Partial:   len(feed.Errors) > 0,
-		Truncated: feed.Truncated,
+		TaskBoards: feed.TaskBoards,
+		Rows:       make([]Row, 0, len(feed.Items)),
+		Partial:    len(feed.Errors) > 0,
+		Truncated:  feed.Truncated,
 	}
 	// Карточка из темы Telegram может находиться за пределами общей страницы.
 	// Для сравнения достаточно публичной ссылки без остальных данных обработчика.

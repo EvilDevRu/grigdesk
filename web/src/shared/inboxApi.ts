@@ -1,6 +1,7 @@
 import { objectOrEmpty } from '../../../shared/lib/objects.ts';
 
 import { api } from './apiClient.ts';
+import { decodeBoardNamedItems } from './boardContracts.ts';
 import {
   parseInboxActivation,
   parseInboxBlockedAttachments,
@@ -8,7 +9,7 @@ import {
   parseInboxList,
   parseInboxSummary,
 } from '../../../shared/inbox/inboxContracts.ts';
-import type { InboxDecisionInput } from '../../../shared/inbox/inboxContracts.ts';
+import type { InboxDecisionInput, InboxTaskBoard } from '../../../shared/inbox/inboxContracts.ts';
 
 function itemPath(ref: string, action: string): string {
   return `/api/inbox/items/${encodeURIComponent(ref)}/${action}`;
@@ -16,7 +17,7 @@ function itemPath(ref: string, action: string): string {
 
 /**
  * Единственная граница сети общего Inbox. Проверка здесь не формальность: по этой
- * проекции человек решает, ставить ли задачу в Битрикс24, а решение необратимо —
+ * проекции человек решает, ставить ли задачу в трекере, а решение необратимо —
  * непроверенная форма превратила бы чужую карточку в его собственное решение.
  */
 export const inboxApi = {
@@ -30,6 +31,20 @@ export const inboxApi = {
     const value: unknown = await api.get('/api/inbox/summary');
 
     return parseInboxSummary(value);
+  },
+
+  /**
+   * Проекты принадлежат именно выбранному подключению. Старое поколение
+   * не должно подставить в форму одноимённый проект другой учётной записи.
+   */
+  async groups(board: InboxTaskBoard, signal: AbortSignal) {
+    const value = await api.get(`/api/tracker/${encodeURIComponent(board.id)}/groups`, {
+      headers: { 'x-grigdesk-tracker-generation': String(board.generation) },
+      signal,
+    });
+
+    return decodeBoardNamedItems(value, 'groups').filter((group) =>
+      Number.isSafeInteger(Number(group.id)) && Number(group.id) > 0);
   },
 
   /**

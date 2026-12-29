@@ -55,11 +55,23 @@ interface DecisionResult {
   version: number;
 }
 
+interface TrackerContext {
+  trackerId: string | null;
+  revision: number;
+}
+
 interface TrackerPort {
   isConfigured: () => boolean;
   createTask: (options: Payload) => Promise<{ id?: unknown } | null>;
-  captureContext?: () => { trackerId: string | null; revision: number };
-  assertContext?: (context: { trackerId: string | null; revision: number }) => void;
+  forDriver?: (id: string) => TrackerPort;
+  sourceUrl?: (id: string) => Promise<string> | string;
+  capabilities?: () => {
+    create: boolean;
+    attachments: boolean;
+    projects: boolean;
+  } | undefined;
+  captureContext?: () => TrackerContext;
+  assertContext?: (context: TrackerContext) => void;
 }
 
 interface AttachmentAnalyzerPort {
@@ -123,6 +135,7 @@ type LogPort = {
 
 const TASK_KEYS = new Set([
   'revision', 'messageRefs', 'title', 'description', 'operatorNote',
+  'board', 'generation', 'groupId',
 ]);
 const DECIDE_KEYS = new Set(['revision', 'messageRefs']);
 const RESET_KEYS = new Set([
@@ -173,6 +186,51 @@ const fail: (
 };
 
 const errorCode = (err: unknown) => (err as { code?: unknown } | null)?.code;
+
+/**
+ * Фиксируем адрес до ожидания очереди. Без явной доски сохраняем прежний
+ * контроль общей ревизии для автомата и клиентов без выбора назначения.
+ */
+function taskTarget(root: TrackerPort, body: Payload, by: string) {
+  const { board, generation, groupId } = body;
+
+  if (board === undefined) {
+    if (generation !== undefined || groupId !== undefined) {
+      fail('invalid_request', 'Для проекта и поколения нужна доска.');
+    }
+
+    return {
+      tracker: root,
+      context: root.captureContext?.(),
+      primary: true,
+      groupId: undefined,
+    };
+  }
+
+  if (by !== 'human' || typeof board !== 'string' || !board || board !== board.trim()
+      || (generation !== undefined && (!Number.isSafeInteger(generation) || Number(generation) < 0))
+      || (groupId !== undefined && (!Number.isSafeInteger(groupId) || Number(groupId) < 1))) {
+    fail('invalid_request', 'Неверная доска, поколение или проект задачи.');
+  }
+
+  const tracker = root.forDriver?.(board);
+  const context = tracker?.captureContext?.();
+
+  if (!tracker || !context || context.trackerId !== board
+      || (generation !== undefined && context.revision !== generation)) {
+    fail('tracker_context_changed', 'Подключение доски изменилось.', 409);
+  }
+  if (groupId !== undefined && !tracker.capabilities?.()?.projects) {
+    fail('invalid_request', 'Доска не поддерживает выбор проекта.');
+  }
+
+  return {
+    tracker,
+    context,
+    primary: root.captureContext?.().trackerId === board,
+    groupId,
+  };
+}
 
 function exactBody(
   source: unknown,
@@ -743,9 +801,17 @@ export class InboxTaskService {
     return messageRef ? this.indeterminateDetails.get(messageRef) : null;
   }
 
-  async _taskUrl(taskId: string): Promise<string> {
+  // После записи нельзя строить ссылку через другое подключение. Если доска
+  // успела измениться, сохраняем подтверждённый номер задачи без ссылки.
+  async _taskUrl(taskId: string, tracker: TrackerPort, context?: TrackerContext): Promise<string> {
     try {
-      const raw = await this.taskUrlFor(taskId);
+      if (context) {
+        tracker.assertContext?.(context);
+      }
+
+      const raw = tracker.sourceUrl
+        ? await tracker.sourceUrl(taskId)
+        : tracker === this.tracker ? await this.taskUrlFor(taskId) : '';
 
       return safeInboxSourceUrl(raw) || '';
     } catch (err) {
@@ -798,17 +864,20 @@ export class InboxTaskService {
    * Перед созданием повторно проверяются поколение трекера и состояние источника.
    */
   async task(ref: string, source: unknown, internalOptions?: unknown) {
-    const trackerContext = this.tracker.captureContext?.();
+    exactBody(source, TASK_KEYS, ['revision', 'messageRefs'], 'task body');
+
+    const body = source as Payload;
+    const action = actionOptions(internalOptions, { attachments: true });
+    const target = taskTarget(this.tracker, body, action.by);
+    const { tracker, context: trackerContext } = target;
 
     // Самый ранний gate: без подключения трекера не читаем даже channel archive и текст.
     await this._assertInboxEnabled();
 
-    if (!this.tracker.isConfigured()) {
+    if (!tracker.isConfigured() || tracker.capabilities?.()?.create === false) {
       fail('no_b24', 'Трекер не подключён — задачу ставить негде.', 503);
     }
-    exactBody(source, TASK_KEYS, ['revision', 'messageRefs'], 'task body');
 
-    const body = source as Payload;
     const titleOverride = boundedText(body.title, 'title', INBOX_DRAFT_LIMITS.title, { optional: true });
     const descriptionOverride = boundedText(
       body.description,
@@ -817,7 +886,6 @@ export class InboxTaskService {
       { optional: true },
     );
     const operatorNote = operatorNoteText(body.operatorNote);
-    const action = actionOptions(internalOptions, { attachments: true });
     if (action.by === 'auto' && operatorNote) {
       fail('invalid_service_call', 'Автомат не может пояснять содержимое за человека.', 500);
     }
@@ -825,7 +893,7 @@ export class InboxTaskService {
     const committed = await this._serialize(async () => {
       await this._assertInboxEnabled();
 
-      if (!this.tracker.isConfigured()) {
+      if (!tracker.isConfigured()) {
         fail('no_b24', 'Трекер больше не подключён.', 503);
       }
 
@@ -1051,7 +1119,7 @@ export class InboxTaskService {
 
         // Список проектов читается до финального resolve: последний channel lookup
         // остаётся максимально близко к необратимому созданию задачи в трекере.
-        if (!this.tracker.isConfigured()) {
+        if (!tracker.isConfigured()) {
           fail('no_b24', 'Трекер больше не подключён.', 503);
         }
 
@@ -1075,7 +1143,7 @@ export class InboxTaskService {
         await this._assertContextCurrent(second);
         await this._assertInboxEnabled();
 
-        if (!this.tracker.isConfigured()) {
+        if (!tracker.isConfigured()) {
           fail('no_b24', 'Трекер больше не подключён.', 503);
         }
 
@@ -1099,24 +1167,34 @@ export class InboxTaskService {
           );
         }
 
-        let created;
+        // Идентификаторы проекта и исполнителя из правила относятся к основной
+        // доске. На другой доске те же номера могут означать совсем других людей.
+        const rule = second.item.policy.b24;
+        const groupId = target.groupId ?? (target.primary ? rule.groupId : null);
+        const responsibleId = target.primary ? rule.responsibleId : null;
+        const filesOmitted = action.by === 'human' && attachable.length > 0
+          && tracker.capabilities?.()?.attachments === false;
 
         if (trackerContext) {
-          this.tracker.assertContext?.(trackerContext);
+          tracker.assertContext?.(trackerContext);
         }
 
+        let created;
+
         try {
-          created = await this.tracker.createTask({
+          created = await tracker.createTask({
             title: finalTitle,
             description: finalDescription,
-            groupId: second.item.policy.b24.groupId,
-            responsibleId: second.item.policy.b24.responsibleId,
-            priority: second.item.policy.b24.priority,
-            // Содержимое уже разобрано и пересказано в постановке; на портал
-            // едут только те исходники, которые разрешены настройкой плагина.
-            images: attachable,
+            ...(groupId != null ? { groupId } : {}),
+            ...(responsibleId != null ? { responsibleId } : {}),
+            ...(rule.priority != null ? { priority: rule.priority } : {}),
+            ...(attachable.length && !filesOmitted ? { images: attachable } : {}),
           });
         } catch (err) {
+          if (errorCode(err) === 'tracker_bad_request') {
+            fail('tracker_bad_request', 'Трекер отклонил параметры задачи.', 400, err);
+          }
+
           fail(
             'b24_failed',
             'Портал не принял задачу. Обращение осталось новым.',
@@ -1140,7 +1218,8 @@ export class InboxTaskService {
             details,
           );
         }
-        const taskUrl = await this._taskUrl(taskId);
+
+        const taskUrl = await this._taskUrl(taskId, tracker, trackerContext);
 
         let decision: DecisionResult;
 
@@ -1199,9 +1278,11 @@ export class InboxTaskService {
           status: 'task',
           taskId,
         });
+
         const result = {
           taskId,
           taskUrl,
+          ...(filesOmitted ? { filesOmitted } : {}),
           decision: {
             decisionId: decision.decisionId,
             version: decision.version,

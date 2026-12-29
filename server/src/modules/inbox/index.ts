@@ -4,6 +4,9 @@ import fp from 'fastify-plugin';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { objectOrEmpty } from '../../../../shared/lib/objects.ts';
+import type { InboxTaskBoard } from '../../../../shared/inbox/inboxContracts.ts';
+import { creationBoards } from '../../../../shared/trackers/creationBoards.ts';
+import type { TrackerCatalog } from '../../../../shared/trackers/contracts.ts';
 
 import { safeInboxSourceUrl } from '../../lib/inbox/draft.ts';
 
@@ -34,6 +37,7 @@ export interface InboxWorkerPort {
 
 export interface InboxModuleOptions {
   coordinator?: InboxCoordinatorPort;
+  trackerCatalog?: () => TrackerCatalog;
   taskService?: InboxTaskServicePort;
   worker?: InboxWorkerPort | null;
 }
@@ -73,12 +77,16 @@ const PUBLIC_MESSAGES = Object.freeze({
   channel_disabled: 'Канал выключен.',
   channel_disconnected: 'Канал отключён; обращения доступны только для чтения.',
   unknown_channel: 'Канал Inbox не найден.',
-  no_b24: 'Битрикс24 не подключён — задачу ставить негде.',
-  b24_failed: 'Битрикс24 не принял задачу. Обращение осталось новым.',
+  no_b24: 'Нет доступной доски для создания задачи. Проверьте подключения трекеров.',
+  tracker_not_found: 'Выбранная доска не найдена. Обновите список входящих.',
+  tracker_disabled: 'Выбранная доска отключена. Обновите список входящих.',
+  tracker_context_changed: 'Подключение доски изменилось. Обновите список входящих.',
+  tracker_bad_request: 'Доска отклонила поля задачи. Проверьте проект, исполнителя и приоритет.',
+  b24_failed: 'Трекер не подтвердил создание задачи. Проверьте доску перед повтором.',
   channel_materialize_failed: 'Канал не смог подготовить вложения.',
   attachments_skipped: 'Не все вложения удалось подготовить. Опишите их содержимое, чтобы поставить задачу.',
   attachment_analysis_required: 'Содержимое вложений разобрано не полностью. Опишите его, чтобы поставить задачу.',
-  indeterminate_task_commit: 'B24-задача могла быть создана, но Inbox не подтвердил решение. Нужна сверка оператора.',
+  indeterminate_task_commit: 'Задача могла быть создана. Проверьте доску перед повтором.',
   inbox_failed: 'Inbox временно не смог выполнить операцию.',
 });
 
@@ -126,7 +134,7 @@ function safeFailedAttachments(value: unknown) {
 // самой ошибки не публикуется: в нём бывают и адреса, и ответы провайдера.
 function publicFailure(reply: FastifyReply, source: unknown) {
   const error = objectOrEmpty(source);
-  const statusCode = Number(error.statusCode);
+  const statusCode = Number(error.statusCode ?? error.status);
   const status = Number.isInteger(statusCode) && statusCode >= 400 && statusCode <= 599
     ? statusCode
     : 500;
@@ -149,6 +157,23 @@ function publicFailure(reply: FastifyReply, source: unknown) {
   }
 
   return reply.code(status).send(payload);
+}
+
+/**
+ * Очереди достаточно подписей и поколения для адресной записи. Схемы настроек
+ * и логотипы остаются в каталоге, сетевых запросов к доскам здесь нет.
+ */
+function taskBoards(catalog: TrackerCatalog): InboxTaskBoard[] {
+  return creationBoards(catalog)
+    .filter((driver) => catalog.activeIds.includes(driver.id))
+    .map((driver) => ({
+      id: driver.id,
+      name: driver.name || driver.id,
+      generation: driver.generation ?? 0,
+      primary: driver.id === catalog.externalId,
+      projects: driver.capabilities.projects,
+      attachments: driver.capabilities.attachments,
+    }));
 }
 
 async function inboxModule(fastify: FastifyInstance, opts: InboxModuleOptions): Promise<void> {
@@ -216,6 +241,7 @@ async function inboxModule(fastify: FastifyInstance, opts: InboxModuleOptions): 
 
   fastify.get<ListRoute>('/api/inbox', run(async (request) => ({
     ...(await coordinator.list(listOptions(request))),
+    taskBoards: opts.trackerCatalog ? taskBoards(opts.trackerCatalog()) : undefined,
     worker: await workerStatus(),
   })));
 

@@ -284,6 +284,52 @@ test('B24 readiness блокирует task до чтения channel text', asy
   assert.equal(disabled.calls.resolve, 0);
 });
 
+test('текст без назначений не передаёт пустые поля строгому драйверу', async () => {
+  const { service, item, itemRef, messageRef, calls } = fixture();
+
+  item.policy.b24 = {
+    groupId: null,
+    responsibleId: null,
+    priority: 0,
+  };
+  await service.task(itemRef, {
+    revision: REVISION,
+    messageRefs: [messageRef],
+  });
+
+  assert.deepEqual(Object.keys(calls.b24[0]).sort(), ['description', 'priority', 'title']);
+  assert.equal(calls.b24[0].priority, 0);
+  assert.equal(calls.decide.length, 1);
+});
+
+test('на доске без загрузки файлов сохраняется разбор и приходит предупреждение', async () => {
+  const attachment = {
+    ref: 'a',
+    dedupeKey: 'photo-1',
+    kind: 'photo',
+    displayLabel: 'фото',
+    name: 'shot.jpg',
+    size: 1,
+  };
+  const { service, b24, itemRef, messageRef, calls } = fixture({ attachments: [attachment] });
+
+  b24.capabilities = () => ({
+    create: true,
+    attachments: false,
+  });
+
+  const result = await service.task(itemRef, {
+    revision: REVISION,
+    messageRefs: [messageRef],
+  });
+
+  assert.equal(result.filesOmitted, true);
+  assert.equal(calls.analysis, 1);
+  assert.equal('images' in calls.b24[0], false);
+  assert.match(calls.b24[0].description, /Расшифровка вложения/u);
+  assert.equal(calls.decide.length, 1);
+});
+
 test('task body строгий, а subset сохраняет server order и canonical refs', async () => {
   const invalid = fixture();
   await assert.rejects(invalid.service.task(invalid.itemRef, {
@@ -460,7 +506,7 @@ test('неразобранное вложение блокирует задач�
     messageRefs: [denied.messageRef],
     operatorNote: 'На видео чекбокс появляется с задержкой.',
   });
-  assert.deepEqual(denied.calls.b24[0].images, []);
+  assert.equal('images' in denied.calls.b24[0], false);
 });
 
 test('модель получает пояснение оператора, а её отказ не запирает ручную постановку', async () => {
@@ -969,7 +1015,7 @@ test('auto action помечает автора и fail-closed оставляе�
   });
   assert.equal(analyzed.calls.materialize, 1);
   assert.equal(analyzed.calls.analysis, 1, 'auto остаётся fail-closed перед B24');
-  assert.deepEqual(analyzed.calls.b24[0].images, [], 'auto не загружает исходный файл в B24');
+  assert.equal('images' in analyzed.calls.b24[0], false, 'auto не загружает исходный файл в B24');
   assert.equal(analyzed.calls.b24[0].description, autoDescription);
 
   const attachment = {

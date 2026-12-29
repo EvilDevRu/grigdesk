@@ -101,7 +101,7 @@ func createOptions(ctx context.Context, port int, q Query) Page {
 			page.Unavailable = append(page.Unavailable, "groups")
 		}
 	}
-	if caps.Users {
+	if caps.Users && !q.GroupsOnly {
 		page.Users, failure = choices(ctx, port, q, "users")
 		if failure != "" {
 			page.Unavailable = append(page.Unavailable, "users")

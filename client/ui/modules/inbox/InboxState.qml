@@ -33,6 +33,7 @@ QtObject {
     property string search: ""
     property string chatFilter: ""
     property var feed: []
+    property var taskBoards: null
     property var target: null
     property var pinned: null
     property var card: null
@@ -41,6 +42,7 @@ QtObject {
     property string note: ""
     property string receipt: ""
     property string notice: ""
+    property bool filesOmitted: false
     property string failure: ""
     property string listFailure: ""
     property string judging: ""
@@ -52,6 +54,7 @@ QtObject {
     property bool refreshDue: false
 
     signal confirm(string title, string hint, var callback)
+    signal chooseBoard(string hint, var boards, bool hasFiles, var callback)
     signal cancelConfirmation()
     signal locate(string ref)
 
@@ -115,6 +118,7 @@ QtObject {
         note = ""
         receipt = ""
         notice = ""
+        filesOmitted = false
         failure = ""
         readOnly = true
     }
@@ -189,6 +193,7 @@ QtObject {
     function receiveList(reply) {
         listing = false
         listFailure = reply.error || ""
+        taskBoards = reply.error ? [] : reply.taskBoards ?? null
         judging = reply.judging || ""
         partial = !!reply.partial
         truncated = !!reply.truncated
@@ -290,18 +295,53 @@ QtObject {
             title = labels.inboxTask
             hint = card.channel?.id === "telegram" ? labels.inboxTaskHint : labels.inboxTaskHintPlain
             request.note = note.trim()
-        }
-        confirm(title, hint, () => {
-            if (blocked || card.ref !== request.ref || card.revision !== request.revision) {
+
+            if (taskBoards?.length === 0) {
+                failure = "inboxNoTracker"
                 return
             }
-            failure = ""
-            receipt = ""
-            notice = ""
-            if (!writer.submit(request)) {
-                failure = "offline"
+
+            const hasFiles = card.messages.some(m => selection.includes(m.messageRef)
+                && !!m.attachments?.length)
+            const only = taskBoards?.[0]
+
+            if (taskBoards?.length > 1 || (only?.projects && failure === "inboxTaskFields")) {
+                chooseBoard(hint, taskBoards, hasFiles, (board, group) => submit(request, board, group))
+                return
             }
-        })
+            if (only) {
+                hint = only.name + "\n\n" + hint
+                if (hasFiles && !only.attachments) {
+                    hint += "\n\n" + labels.inboxWithoutFiles
+                }
+                confirm(title, hint, () => submit(request, only))
+                return
+            }
+        }
+        confirm(title, hint, () => submit(request))
+    }
+
+    // Подтверждение сохраняет конкретное подключение и выбор сообщений.
+    // Поколение ноль тоже значимо и должно дойти до сервера.
+    function submit(request, board = null, group = "") {
+        if (!mounted || blocked || card.ref !== request.ref || card.revision !== request.revision) {
+            return
+        }
+        if (board) {
+            request.board = board.id
+            request.generation = board.generation
+            request.boardName = board.name
+            if (group) {
+                request.groupId = Number(group)
+            }
+        }
+        failure = ""
+        receipt = ""
+        notice = ""
+        filesOmitted = false
+        if (!writer.submit(request)) {
+            failure = "offline"
+        }
     }
 
     // После подтверждения сервер заново определяет оставшиеся сообщения.
@@ -312,9 +352,12 @@ QtObject {
                 failure = reply.error
                 return
             }
-            receipt = reply.taskId ? labels.inboxTaskDone.replace("{id}", reply.taskId)
+            const created = request.boardName ? labels.inboxTaskCreated.replace("{board}", request.boardName)
+                : labels.inboxTaskDone
+            receipt = reply.taskId ? created.replace("{id}", reply.taskId)
                 : labels.inboxDecisionDone
             notice = reply.notice || ""
+            filesOmitted = !!reply.filesOmitted
             note = ""
             card = null
             opened = false

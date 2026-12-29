@@ -21,6 +21,7 @@ func TestList(t *testing.T) {
 			return
 		}
 		fmt.Fprintf(w, `{
+			"taskBoards":[{"id":"other","name":"Другая","generation":0,"projects":true,"secret":"private"}],
 			"channels":[
 				{"id":"telegram","connection":"connected","plugin":"enabled","activationVersion":0},
 				{"id":"github","connection":"connected","plugin":"enabled","activationVersion":1,"readOnly":true}
@@ -48,6 +49,9 @@ func TestList(t *testing.T) {
 	}
 
 	r := list(Query{})
+	if len(r.TaskBoards) != 1 || r.TaskBoards[0].ID != "other" || !r.TaskBoards[0].Projects {
+		t.Fatal(r.TaskBoards)
+	}
 	raw, _ := json.Marshal(r)
 	if r.Error != "" || !r.Truncated || !r.Partial || r.Judging != "open" || len(r.Rows) != 2 || r.Item != nil ||
 		strings.Contains(string(raw), "private") || strings.Contains(string(raw), "messages") {

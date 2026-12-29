@@ -17,6 +17,71 @@ import (
 
 var revision = "v1_" + strings.Repeat("x", 43)
 
+// Выбор доски доходит до HTTP вместе с нулевым поколением. Подпись
+// остаётся в окне, а исход ответа бота не скрывает пропуск файлов.
+func TestTaskBoard(t *testing.T) {
+	var calls atomic.Int32
+	port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var body map[string]any
+		if json.NewDecoder(r.Body).Decode(&body) != nil || len(body) != 6 ||
+			body["board"] != "other" || body["generation"] != float64(0) ||
+			body["groupId"] != float64(7) || body["operatorNote"] != "note" {
+			t.Error(body)
+		}
+		io.WriteString(w, `{"decision":{"decisionId":"d1","version":1},"taskId":"17","filesOmitted":true}`)
+	})
+	q := Query{
+		Kind:        "task",
+		Ref:         "opaque",
+		Revision:    revision,
+		MessageRefs: []string{"m1"},
+		Board:       "other",
+		Generation:  new(int64),
+		GroupID:     7,
+		Note:        "note",
+	}
+	if result := Handle(t.Context(), port, q); result.TaskID != "17" || !result.FilesOmitted {
+		t.Fatal(result)
+	}
+	q.Generation = nil
+	if result := Handle(t.Context(), port, q); result.Error != "invalid" || calls.Load() != 1 {
+		t.Fatal(result)
+	}
+}
+
+// Явный отказ до вызова драйвера позволяет исправить настройки. При
+// неизвестном исходе внешней записи сохраняется блокировка повтора.
+func TestTaskErrors(t *testing.T) {
+	for _, sample := range []struct {
+		status int
+		code   string
+		want   string
+	}{
+		{503, "no_b24", "inboxNoTracker"},
+		{409, "tracker_context_changed", "inboxBoardChanged"},
+		{400, "tracker_bad_request", "inboxTaskFields"},
+		{503, "indeterminate_task_commit", "inboxUncertain"},
+		{502, "b24_failed", "inboxUncertain"},
+	} {
+		t.Run(sample.code, func(t *testing.T) {
+			port := testserver.Session(t, func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(sample.status)
+				fmt.Fprintf(w, `{"error":"%s"}`, sample.code)
+			})
+			result := Handle(t.Context(), port, Query{
+				Kind:        "task",
+				Ref:         "opaque",
+				Revision:    revision,
+				MessageRefs: []string{"m1"},
+			})
+			if result.Error != sample.want {
+				t.Fatal(result)
+			}
+		})
+	}
+}
+
 // Сохранённое решение не откатывается, если канал не смог отправить
 // уведомление. Клиент должен показать и номер, и отдельное предупреждение.
 func TestNotification(t *testing.T) {

@@ -13,7 +13,7 @@ Rectangle {
     readonly property bool single: width < Skin.limits.split
     readonly property bool reading: single && !!inbox.target
     readonly property var labels: host.nav.labels
-    readonly property var dialog: confirm.visible ? confirm : null
+    readonly property var dialog: destination.visible ? destination : confirm.visible ? confirm : null
     readonly property alias model: inbox
 
     color: Skin.colors.base
@@ -28,11 +28,21 @@ Rectangle {
         memory: screen.memory
         single: screen.single
         onConfirm: (title, hint, callback) => confirm.ask(title, hint, title, callback)
-        onCancelConfirmation: confirm.close()
+        onChooseBoard: (hint, boards, hasFiles, callback) =>
+            destination.ask(hint, boards, hasFiles, callback)
+        onCancelConfirmation: {
+            confirm.close()
+            destination.close()
+        }
     }
     Confirmation {
         id: confirm
         labels: screen.labels
+    }
+    InboxTaskDialog {
+        id: destination
+        labels: screen.labels
+        reader: inbox.desk.readers.inboxBoard ?? null
     }
 
     ColumnLayout {

@@ -1035,7 +1035,6 @@ async function build(desktopParent: DesktopParent | null) {
     tracker: asPort(tracker),
     isEnabled: () => fastify.pluginEnabled('inbox'),
     listProjects: () => listProjects(config, prefs),
-    taskUrlFor: (taskId) => tracker.sourceUrl(taskId),
     attachmentAnalyzer: inboxAttachmentAnalyzer,
     // Читается живьём перед каждой загрузкой: галка в настройках действует
     // на следующую же задачу, без рестарта.
@@ -1320,6 +1319,7 @@ async function build(desktopParent: DesktopParent | null) {
   });
   await fastify.register(inboxModule, {
     coordinator: inboxCoordinator,
+    trackerCatalog: trackerRuntime.catalog,
     taskService: inboxTaskService,
     worker: inboxAutoTasks,
   });

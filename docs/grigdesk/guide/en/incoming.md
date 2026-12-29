@@ -16,6 +16,13 @@ network availability and settings.
 4. Confirm the proposed action. Track message processing separately from the resulting task.
 5. Restore failed source access in settings and retry the specific failed action.
 
+Select the messages for one task and choose **Create task**. If several boards
+are available, choose a board in the dialog, select a project if needed and confirm.
+Your choice applies to this task only. The project and assignee from the channel
+rule apply only to the primary board. With one available board, there is no board
+selection step. If the board rejects the task fields, choose **Create task** again
+to specify a project on boards that support projects.
+
 In the web interface, the Pending and History tabs preserve filters. Channels expands connection and intake settings.
 Initial loading reserves tab and search positions so the loaded queue does not shift them.
 
@@ -72,10 +79,15 @@ GrigDesk server along with the client.
 ## Result
 
 The material receives an explicit decision; created tasks are available for evaluation and launch.
+The confirmation shows the task number and board. If the board cannot accept files,
+the description includes the attachment analysis. Share the originals separately if needed.
 The To review count includes all items with unresolved messages, including items
 still in the quiet window and items outside the current page.
 
 ## Limits and recovery
+
+If no boards are available, check your tracker connection and whether it supports task creation.
+If the connection changes during processing, refresh the inbox and choose the board again.
 
 If GrigDesk Qt loses its connection during a write, the operation ends with a warning.
 The client does not retry it automatically. The current section reloads when the connection returns.

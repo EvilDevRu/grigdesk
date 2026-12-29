@@ -1137,11 +1137,17 @@ private slots:
         click("inbox-check-0");
         QTRY_VERIFY(!item("inbox-check-0")->property("selected").toBool());
         click("inbox-task");
-        click("confirm-cancel");
+        QTRY_VERIFY(item("inbox-board-create") && !item("inbox-board-create")->isEnabled());
+        click("inbox-board-support");
+        click("inbox-board-cancel");
         QVERIFY(!item("inbox-check-0")->property("selected").toBool());
         click("inbox-task");
-        click("confirm-accept");
-        QTRY_COMPARE(item("inbox-receipt")->property("text").toString(), "Создана задача №5150");
+        QTRY_VERIFY(!item("inbox-board-create")->isEnabled());
+        click("inbox-board-store");
+        QTRY_VERIFY(item("inbox-board-project")->isEnabled());
+        click("inbox-board-create");
+        QTRY_COMPARE(item("inbox-receipt")->property("text").toString(),
+                     "Создана задача №5150 на доске «Витрина»");
         QTRY_VERIFY(item("inbox-check-0") && item("inbox-check-0")->isVisible());
         QVERIFY(!item("inbox-check-1")->isVisible());
         QVERIFY(!item("inbox-reset-1")->isVisible());
@@ -1169,7 +1175,7 @@ private slots:
         QVERIFY(item("inbox-dismiss")->isVisible());
         snapshot("inbox-compact");
         click("inbox-task");
-        click("confirm-cancel");
+        click("inbox-board-cancel");
         click("inbox-close");
         window->resize(1380, 1000);
         QTRY_VERIFY(item("rail-tools")->isVisible());

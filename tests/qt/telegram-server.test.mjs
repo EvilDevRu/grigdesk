@@ -220,7 +220,66 @@ async function fixture(dir) {
   };
 }
 
-test('Qt → Go → Fastify сохраняет правило темы и разбирает только выбранное сообщение', {
+/**
+ * На первую доску оператор переходит и отменяет выбор. Только адресный
+ * вызов второй доски может создать задачу с назначениями из правила темы.
+ */
+function boards(app, tasks) {
+  const activeIds = ['support', 'store'];
+  const capabilities = {
+    projects: true,
+    users: true,
+    create: true,
+    attachments: false,
+  };
+  const generation = 3;
+  const context = {
+    trackerId: 'store',
+    revision: generation,
+  };
+  const drivers = activeIds.map((id) => ({
+    id,
+    name: id === 'store' ? 'Витрина' : 'Поддержка',
+    generation,
+    configured: true,
+    status: 'active',
+    capabilities,
+  }));
+
+  app.get('/api/tracker/store/context', async () => ({
+    generation,
+    capabilities,
+    source: 'store@' + 'a'.repeat(64),
+  }));
+  app.get('/api/tracker/store/groups', async () => ({ groups: [{ id: 2, name: 'Поставки' }] }));
+
+  return {
+    trackerCatalog: () => ({
+      externalId: 'store',
+      enabledIds: activeIds,
+      activeIds,
+      drivers,
+    }),
+    tracker: {
+      isConfigured: () => true,
+      captureContext: () => context,
+      createTask: forbidden,
+      forDriver: (id) => ({
+        isConfigured: () => true,
+        captureContext: () => context,
+        capabilities: () => capabilities,
+        async createTask(task) {
+          assert.equal(id, 'store');
+          tasks.push(task);
+
+          return { id: 5150 };
+        },
+      }),
+    },
+  };
+}
+
+test('Qt → Go → Fastify сохраняет правило темы, создаёт задачу на выбранной доске по одному сообщению', {
   skip: !binary && 'Укажите GRIGDESK_QT_TEST_TELEGRAM с путём к qt_smoke',
   timeout: 60000,
 }, async (t) => {
@@ -237,17 +296,11 @@ test('Qt → Go → Fastify сохраняет правило темы и раз
 
   const { coordinator, connection, rules, botApi, notifications } = await fixture(dir);
   const tasks = [];
+  const { tracker, trackerCatalog } = boards(app, tasks);
   const taskService = new InboxTaskService({
     coordinator,
     listProjects,
-    tracker: {
-      isConfigured: () => true,
-      async createTask(task) {
-        tasks.push(task);
-
-        return { id: 5150 };
-      },
-    },
+    tracker,
     isEnabled: () => true,
   });
 
@@ -258,7 +311,11 @@ test('Qt → Go → Fastify сохраняет правило темы и раз
     botApi,
     listProjects,
   });
-  app.register(inboxModule, { coordinator, taskService });
+  app.register(inboxModule, {
+    coordinator,
+    taskService,
+    trackerCatalog,
+  });
   await app.listen({ host: '127.0.0.1', port: 0 });
 
   try {

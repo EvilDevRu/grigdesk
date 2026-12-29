@@ -2,7 +2,7 @@
 // видит одну общую проекцию: ни provider identity, ни accountRef, ни родного payload
 // канала здесь нет и быть не может — сервер их не отдаёт, и контракт это закрепляет.
 //
-// Решение по сообщению — рубеж: по нему создаётся задача в Битрикс24 или обращение
+// Решение по сообщению — рубеж: по нему создаётся задача в трекере или обращение
 // уходит в историю. Поэтому статус решения и состояние канала закрыты перечислениями,
 // а `revision` и `activationVersion` проверяются строго: на них стоит оптимистичная
 // блокировка, и подставная форма превратила бы её в запись поверх чужого решения.
@@ -19,6 +19,7 @@ export class InboxContractError extends Error {
 const {
   boolean,
   listOf,
+  nonemptyText,
   nullable,
   numeric,
   objectOf,
@@ -189,8 +190,18 @@ const inboxWorker = objectOf({
   analysisRequired: optional(listOf(analysisBlock)),
 });
 
+const taskBoard = objectOf({
+  id: nonemptyText,
+  name: nonemptyText,
+  generation: wholeNumber,
+  primary: boolean,
+  projects: boolean,
+  attachments: boolean,
+});
+
 const inboxList = objectOf({
   items: listOf(inboxItem),
+  taskBoards: optional(listOf(taskBoard)),
   channels: listOf(inboxChannel),
   errors: listOf(channelError),
   truncated: boolean,
@@ -237,6 +248,7 @@ const decisionResult = objectOf({
   item: optional(nullable(inboxItem)),
   taskId: optional(text),
   taskUrl: optional(text),
+  filesOmitted: optional(boolean),
   notification: optional(nullable(notification)),
 });
 
@@ -254,6 +266,7 @@ export type InboxChannel = ReturnType<typeof inboxChannel>;
 export type InboxChannelError = ReturnType<typeof channelError>;
 export type InboxWorker = ReturnType<typeof inboxWorker>;
 export type InboxList = ReturnType<typeof inboxList>;
+export type InboxTaskBoard = ReturnType<typeof taskBoard>;
 export type InboxSummary = ReturnType<typeof inboxSummary>;
 export type InboxDecisionResult = ReturnType<typeof decisionResult>;
 export type InboxBlockedAttachment = ReturnType<typeof blockedAttachment>;
@@ -266,6 +279,9 @@ export interface InboxDecisionInput {
   decisionId?: string;
   decisionVersion?: number;
   operatorNote?: string;
+  board?: string;
+  generation?: number;
+  groupId?: number;
 }
 
 export function parseInboxList(value: unknown): InboxList {

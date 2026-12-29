@@ -21,6 +21,7 @@ type Query struct {
 	Generation *int64
 	ID         string
 	Background bool
+	GroupsOnly bool
 	Title      string
 	Text       string
 	Group      string

@@ -45,6 +45,7 @@ TestCase {
             property Reader reader: Reader {}
             property Reader source: Reader {}
             property Reader watch: Reader {}
+            property Reader projects: Reader {}
             property Reader writes: Reader {}
             property var readers: ({
                 inboxDetail: source,
@@ -61,7 +62,31 @@ TestCase {
                 memory: app.memory
                 single: app.single
                 onConfirm: (title, hint, callback) => app.dialog = callback
+                onChooseBoard: (hint, boards, files, callback) => app.dialog = {
+                    hint,
+                    boards,
+                    files,
+                    callback
+                }
                 onCancelConfirmation: app.dialog = null
+            }
+        }
+    }
+
+    Component {
+        id: destination
+        Window {
+            id: window
+            readonly property var app: fixture.createObject(window)
+            property alias popup: picker
+            width: 360
+            height: 610
+            visible: true
+
+            InboxTaskDialog {
+                id: picker
+                labels: test.labels
+                reader: window.app.projects
             }
         }
     }
@@ -149,7 +174,7 @@ TestCase {
 
     // Проверяем настоящий делегат выпадающего списка. При открытии
     // окна Qt создаёт делегаты только после назначения модели.
-    function pickChat(choice, index) {
+    function pickChoice(choice, index) {
         mouseClick(choice)
         tryCompare(choice.popup, "opened", true)
         tryVerify(() => !!choice.popup.contentItem.itemAtIndex(index))
@@ -182,7 +207,7 @@ TestCase {
         const index = choice.items.findIndex(item => item.label === "Каталог")
 
         verify(index > 0)
-        pickChat(choice, index)
+        pickChoice(choice, index)
         compare(model.matches.map(item => item.ref).join(), "one,extra")
         compare(model.queue.length, 4)
         verify(!model.target)
@@ -194,7 +219,7 @@ TestCase {
         compare(choice.count, 4)
 
         model.tab(false)
-        pickChat(choice, 0)
+        pickChoice(choice, 0)
         compare(model.search, "товар")
         compare(model.matches.length, 3)
         compare(app.reader.sent.length, 1)
@@ -360,6 +385,108 @@ TestCase {
         app.reader.received(changed)
         app.dialog()
         compare(app.writes.sent.length, 0)
+    }
+
+    // Отсутствие подключения не разрешает POST. При одной доске остаётся
+    // обычное подтверждение и адрес поколения, даже если его значение нулевое.
+    function test_oneBoard() {
+        const app = start()
+        const data = page("one")
+        data.taskBoards = []
+        app.reader.received(data)
+        app.model.ask("task")
+        compare(app.model.failure, "inboxNoTracker")
+        verify(!app.dialog)
+        app.model.reload()
+        data.taskBoards = [{
+            id: "one-board",
+            name: "Первая",
+            generation: 0
+        }]
+        app.reader.received(data)
+        app.model.ask("task")
+        app.dialog()
+        compare(app.writes.sent.length, 1)
+        compare(app.writes.sent[0].board, "one-board")
+        compare(app.writes.sent[0].generation, 0)
+    }
+
+    // Проверяем реальные кнопки модального окна и выпадающий список проекта.
+    // Отмена и смена доски не отправляют задачу, сообщение и пояснение сохраняются.
+    function test_chooseBoard() {
+        failOnWarning(/.*/)
+        const window = createTemporaryObject(destination, test)
+        const app = window.app
+        const popup = window.popup
+        const data = page("one")
+
+        data.taskBoards = [
+            {
+                id: "main",
+                name: "Основная",
+                primary: true,
+                generation: 1
+            },
+            {
+                id: "other",
+                name: "Другая",
+                projects: true,
+                generation: 4
+            }
+        ]
+        tryVerify(() => app.reader.sent.length > 0)
+        app.reader.received(data)
+        app.model.toggle("a")
+        app.model.note = "  Вторая строка  "
+
+        const open = () => {
+            app.model.ask("task")
+            const args = app.dialog
+
+            popup.ask(args.hint, args.boards, args.files, args.callback)
+            tryCompare(popup, "opened", true)
+        }
+        open()
+        const button = name => findChild(popup.contentItem, "inbox-board-" + name)
+
+        verify(!button("create").enabled)
+        mouseClick(button("main"))
+        verify(button("create").enabled)
+        mouseClick(button("cancel"))
+        tryCompare(popup, "visible", false)
+        compare(app.writes.sent.length, 0)
+
+        open()
+        verify(!button("create").enabled)
+        mouseClick(button("other"))
+        verify(!button("create").enabled)
+        compare(app.projects.sent[0].driver, "other")
+        compare(app.projects.sent[0].generation, 4)
+        verify(app.projects.sent[0].groupsOnly)
+        app.projects.received({
+            groups: [{
+                id: "9",
+                name: "Группа"
+            }]
+        })
+
+        const choice = button("project")
+
+        tryVerify(() => choice.visible && choice.width > 0)
+        pickChoice(choice, 1)
+        mouseClick(button("create"))
+        tryCompare(popup, "visible", false)
+        compare(app.writes.sent.length, 1)
+
+        const request = app.writes.sent[0]
+        compare(request.board, "other")
+        compare(request.generation, 4)
+        compare(request.groupId, 9)
+        compare(request.messageRefs.join(), "b")
+        compare(request.note, "Вторая строка")
+        app.writes.received({taskId: "8", filesOmitted: true})
+        verify(app.model.filesOmitted)
+        compare(app.model.receipt, "inboxTaskCreated")
     }
 
     // Длинная переписка не должна уходить в начало при пересъёмке очереди.

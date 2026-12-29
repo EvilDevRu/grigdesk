@@ -19,6 +19,7 @@ ColumnLayout {
         || controller.matches.some(row => row.ref === controller.target.ref))
     readonly property bool finished: !!card && !controller.pending.length
     readonly property string warning: controller.failure || controller.notice
+        || (controller.filesOmitted ? "inboxWithoutFiles" : "")
 
     spacing: 0
 
@@ -134,7 +135,9 @@ ColumnLayout {
         Layout.leftMargin: view.inset
         Layout.rightMargin: view.inset
         Layout.fillWidth: true
-        text: view.labels[view.warning] || view.labels.invalid
+        text: [view.labels[view.warning] || view.labels.invalid,
+            view.controller.filesOmitted && view.controller.notice && view.labels.inboxWithoutFiles]
+            .filter(Boolean).join("\n")
         color: Skin.colors.warn
         wrapMode: Text.Wrap
         elide: Text.ElideNone

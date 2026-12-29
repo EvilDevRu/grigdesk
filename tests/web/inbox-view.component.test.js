@@ -108,6 +108,185 @@ test('Inbox показывает source/channel/status и отправляет e
   ]);
 });
 
+const boardA = {
+  id: 'alpha',
+  name: 'Основная',
+  generation: 0,
+  primary: true,
+  projects: false,
+  attachments: true,
+};
+const boardB = {
+  id: 'beta',
+  name: 'Поддержка',
+  generation: 4,
+  primary: false,
+  projects: true,
+  attachments: false,
+};
+
+test('единственная доска получает точную цель без выбора, пустой список не допускает POST', async (t) => {
+  const posts = [];
+  const taskBoards = [boardA];
+  const api = {
+    get: async () => response({ taskBoards: [...taskBoards] }),
+    async post(url, body) {
+      posts.push(body);
+      taskBoards.length = 0;
+
+      return { taskId: '44' };
+    },
+  };
+  const { wrapper, settle, toasts } = await mountChannelView(t, 'inbox', { api });
+
+  await button(wrapper, 'Создать задачу').trigger('click');
+  await settle();
+  assert.equal(posts[0].board, 'alpha');
+  assert.equal(posts[0].generation, 0);
+  assert.match(toasts.at(-1).title, /№44.*Основная/u);
+  await button(wrapper, 'Создать задачу').trigger('click');
+  await settle();
+  assert.equal(posts.length, 1);
+  assert.match(toasts.at(-1).title, /Нет доступной доски/u);
+});
+
+test('выбор доски до POST, отмена и повтор с пояснением сохраняют адрес и выбранные сообщения', async (t) => {
+  const posts = [];
+  const api = {
+    // У второй доски отдельный справочник. Даже чтение проектов
+    // должно использовать поколение, показанное при выборе доски.
+    async get(url, options) {
+      if (url === '/api/inbox') {
+        return response({ taskBoards: [boardA, boardB] });
+      }
+
+      assert.equal(url, '/api/tracker/beta/groups');
+      assert.equal(options.headers['x-grigdesk-tracker-generation'], '4');
+
+      return { groups: [{ id: 8, name: 'Каталог' }] };
+    },
+    async post(url, body) {
+      posts.push(body);
+
+      if (posts.length === 1) {
+        throw apiError(409, { error: 'attachments_skipped' });
+      }
+
+      return {
+        taskId: '62',
+        filesOmitted: true,
+      };
+    },
+  };
+  const { wrapper, settle, browser, toasts } = await mountChannelView(t, 'inbox', {
+    api,
+    prompt: async () => 'Пояснение',
+  });
+  const dialog = () => browser.document.querySelector('[data-role="inbox-task-board"]');
+  const open = async () => {
+    await button(wrapper, 'Создать задачу').trigger('click');
+    await settle();
+    assert.ok(dialog());
+  };
+  const accept = () => dialog().querySelector('.ui-dialog__footer button:last-child');
+
+  await wrapper.findAll('.message input[type="checkbox"]')[0].setValue(false);
+  await open();
+  assert.equal(accept().disabled, true);
+  dialog().querySelector('.ui-dialog__footer button').click();
+  await settle();
+  assert.equal(dialog(), null);
+  assert.equal(posts.length, 0);
+
+  await open();
+  dialog().querySelectorAll('[role="option"]')[1].click();
+  await settle();
+  assert.match(dialog().textContent, /Каталог/u);
+  assert.equal(posts.length, 0);
+  await wrapper.get('#inbox-task-project-native').setValue('8');
+  accept().click();
+  await settle();
+
+  const expected = {
+    revision: item().revision,
+    messageRefs: [MESSAGE_B],
+    board: 'beta',
+    generation: 4,
+    groupId: 8,
+  };
+
+  assert.deepEqual(posts, [expected, {
+    ...expected,
+    operatorNote: 'Пояснение',
+  }]);
+  assert.match(toasts.at(-1).title, /№62.*Поддержка.*не принимает файлы/u);
+  assert.equal(toasts.at(-1).tone, 'warning');
+});
+
+test('после отказа можно уточнить проект единственной доски без автоповтора', async (t) => {
+  const posts = [];
+  const { wrapper, settle } = await mountChannelView(t, 'inbox', {
+    api: {
+      get: async (url) => url === '/api/inbox'
+        ? response({ taskBoards: [boardB] })
+        : { groups: [{ id: 8, name: 'Каталог' }] },
+      async post(url, body) {
+        posts.push(body);
+
+        if (posts.length === 1) {
+          throw apiError(400, { error: 'tracker_bad_request' });
+        }
+
+        return { taskId: '44' };
+      },
+    },
+  });
+
+  await button(wrapper, 'Создать задачу').trigger('click');
+  await settle();
+  assert.match(wrapper.get('.item-alert').text(), /выберите проект/u);
+  await button(wrapper, 'Создать задачу').trigger('click');
+  await settle();
+  assert.equal(posts.length, 1);
+  await wrapper.get('#inbox-task-project-native').setValue('8');
+  await wrapper.get('.ui-dialog__footer button:last-child').trigger('click');
+  await settle();
+  assert.deepEqual(posts[1], {
+    ...posts[0],
+    groupId: 8,
+  });
+});
+
+test('смена ревизии по SSE в открытом выборе доски отменяет отправку', async (t) => {
+  let current = item();
+  let writes = 0;
+  const { wrapper, browser, settle, emitSse, toasts } = await mountChannelView(t, 'inbox', {
+    api: {
+      get: async () => response({
+        items: [current],
+        taskBoards: [boardA, boardB],
+      }),
+      async post() {
+        writes += 1;
+      },
+    },
+  });
+
+  await button(wrapper, 'Создать задачу').trigger('click');
+  await settle();
+
+  const dialog = browser.document.querySelector('[data-role="inbox-task-board"]');
+
+  dialog.querySelector('[role="option"]').click();
+  current = item({ revision: 'new-revision' });
+  emitSse('inbox-changed', {});
+  await settle();
+  dialog.querySelector('.ui-dialog__footer button:last-child').click();
+  await settle();
+  assert.equal(writes, 0);
+  assert.equal(toasts.at(-1).tone, 'warning');
+});
+
 test('обновление входящих сохраняет готовые обращения до следующего снимка', async (t) => {
   const pending = Promise.withResolvers();
   let reads = 0;

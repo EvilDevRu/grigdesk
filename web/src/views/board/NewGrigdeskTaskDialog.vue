@@ -84,6 +84,7 @@ import { api, failureText } from '../../shared/apiClient.ts';
 import { decodeBoardNamedItems } from '../../shared/boardContracts.ts';
 import type { TrackerTarget } from '../../shared/trackerTarget.ts';
 import { isRecord } from '../../../../shared/lib/objects.ts';
+import { creationBoards } from '../../../../shared/trackers/creationBoards.ts';
 import { isTaskSourceId, parseTaskReference } from '../../../../shared/tasks/taskReference.ts';
 import type { TaskReference } from '../../../../shared/tasks/taskReference.ts';
 import {
@@ -119,13 +120,7 @@ const target = ref<TrackerTarget | null>(null);
 
 const hasConnections = computed(() => !!(trackers.catalog?.enabledIds?.length
   ?? trackers.catalog?.externalId));
-const externalBoards = computed(() => {
-  const catalog = trackers.catalog;
-  const enabledIds = catalog?.enabledIds ?? (catalog?.externalId ? [catalog.externalId] : []);
-
-  return catalog?.drivers.filter((driver) => enabledIds.includes(driver.id) && driver.capabilities.create
-    && driver.status === 'active' && driver.configured) ?? [];
-});
+const externalBoards = computed(() => creationBoards(trackers.catalog));
 const selectedBoard = computed(() => externalBoards.value.find((driver) => driver.id === boardId.value));
 const needsProject = computed(() => !!selectedBoard.value?.capabilities.projects);
 const projects = computed(() => externalProjects.value);

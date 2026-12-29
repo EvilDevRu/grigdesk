@@ -68,10 +68,20 @@ type Card struct {
 	Messages []Message `json:"messages"`
 }
 
+type TaskBoard struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Generation  int64  `json:"generation"`
+	Primary     bool   `json:"primary"`
+	Projects    bool   `json:"projects"`
+	Attachments bool   `json:"attachments"`
+}
+
 type Feed struct {
-	Items    []Card    `json:"items"`
-	Channels []Channel `json:"channels"`
-	Worker   *struct {
+	TaskBoards []TaskBoard `json:"taskBoards"`
+	Items      []Card      `json:"items"`
+	Channels   []Channel   `json:"channels"`
+	Worker     *struct {
 		Judging *struct {
 			Ref string `json:"ref"`
 		} `json:"judging,omitempty"`

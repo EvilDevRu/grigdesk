@@ -134,7 +134,12 @@ export async function mountChannelView(t, view, {
     import(TEST_UTILS),
     compileView(view, expose),
   ]);
-  const wrapper = mount(component, { attachTo: browser.document.querySelector('#mount') });
+  // Vue запоминает документ первого окна при импорте. Локальный Teleport
+  // оставляет диалоги в дереве текущего теста после смены окна happy-dom.
+  const wrapper = mount(component, {
+    attachTo: browser.document.querySelector('#mount'),
+    global: { stubs: { teleport: true } },
+  });
 
   t.after(() => {
     wrapper.unmount();
