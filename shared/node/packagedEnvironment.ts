@@ -30,10 +30,10 @@ export function packagedChildEnvironment(input: {
       inherited: env.PATH ?? '',
     });
   } else {
-    const entries = (env.PATH?.split(':') ?? [])
+    const entries = (env.PATH?.split(path.delimiter) ?? [])
       .filter((entry) => entry && path.resolve(entry) !== nodeDirectory);
 
-    env.PATH = [...new Set([...entries, nodeDirectory])].join(':');
+    env.PATH = [...new Set([...entries, nodeDirectory])].join(path.delimiter);
   }
 
   env.PYTHONDONTWRITEBYTECODE = '1';

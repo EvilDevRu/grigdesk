@@ -5,6 +5,9 @@
 reuse — подтверждённого успешного полного запуска тех же исходников.
 Failed/cancelled job не становится skipped. [Правила выбора](release-test-selection.md).
 
+Флаг `desktop` после плана дополнительно запускает [установщики Windows и macOS](desktop-installers.md).
+Эти артефакты остаются в Actions. Состав комплекта для публикации на сайт при этом сохраняется.
+
 ## Один исполняемый набор
 
 Команды принадлежат `tools/releaseRecipe.json`, lifecycle — `tools/releasePipeline.mts`.

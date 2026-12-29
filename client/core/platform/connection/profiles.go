@@ -6,7 +6,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"syscall"
 
 	"grigdesk.local/tools/client/core/platform/transport"
 )
@@ -31,8 +30,7 @@ type profiles struct {
 // Помимо публичных полей допустим зашифрованный маршрут. Повреждение файла
 // не даёт молча открыть локальную машину вместо выбранного ранее сервера.
 func readProfiles(dir string) (profiles, error) {
-	file, err := os.OpenFile(filepath.Join(dir, profileFile), os.O_RDONLY|syscall.O_NOFOLLOW|
-		syscall.O_NONBLOCK, 0)
+	file, err := openProfile(filepath.Join(dir, profileFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return profiles{}, nil
 	}
@@ -42,7 +40,7 @@ func readProfiles(dir string) (profiles, error) {
 	defer file.Close()
 
 	info, err := file.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || info.Size() > profileLimit {
+	if err != nil || !info.Mode().IsRegular() || !profileMode(info) || info.Size() > profileLimit {
 		return profiles{}, os.ErrInvalid
 	}
 	var saved profiles

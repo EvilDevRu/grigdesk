@@ -2,14 +2,14 @@ package connection
 
 import (
 	"context"
-	"net"
+	"io"
 )
 
 // Child принадлежит одному запуску. Порт остаётся прежним при переключении
 // машины в окне, а результат Wait публикуется только закрытием done.
 type Child struct {
 	port    int
-	channel net.Conn
+	channel io.Closer
 	done    chan struct{}
 	code    int
 	closing bool

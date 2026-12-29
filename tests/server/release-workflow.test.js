@@ -203,6 +203,28 @@ test('RW-CHANNELS: этапы выпуска связаны строгими в�
   }
 });
 
+test('RW-DESKTOP собирает три нативные цели на том же коммите и выдаёт проверенные пакеты', async () => {
+  const yaml = await import('../../server/node_modules/yaml/dist/index.js');
+  const source = await fs.readFile(path.join(repository, '.github/workflows/grigdesk-desktop.yml'), 'utf8');
+  const doc = yaml.parse(source);
+  const job = doc.jobs.desktop;
+  const checkout = job.steps.find((step) => step.uses?.startsWith('actions/checkout@'));
+
+  assert.deepEqual(doc.permissions, { contents: 'read' });
+  assert.equal(doc.on.workflow_dispatch.inputs.signed.default, false);
+  assert.equal(doc.on.workflow_call.inputs.signed.default, false);
+  assert.equal(checkout.with.ref, '$' + '{{ github.sha }}');
+  assert.equal(checkout.with['persist-credentials'], false);
+  assert.deepEqual(job.strategy.matrix.include, [
+    { target: 'windows-x64', runner: 'windows-2025' },
+    { target: 'darwin-arm64', runner: 'macos-15' },
+    { target: 'darwin-x64', runner: 'macos-15-intel' },
+  ]);
+  assert.match(job.steps.at(-2).run, /tools\/desktop\/package[.]py/u);
+  assert.match(job.steps.at(-1).uses, /^actions\/upload-artifact@[0-9a-f]{40}$/u);
+  assert.equal(job.steps.at(-1).with['if-no-files-found'], 'error');
+});
+
 test('RW-PLATFORMS: переключатели задают сборку и ворота выдачи', async (t) => {
   const yaml = await import('../../server/node_modules/yaml/dist/index.js');
   const workflow = await fs.readFile(path.join(repository, '.github/workflows/grigdesk-release.yml'), 'utf8');
@@ -211,7 +233,11 @@ test('RW-PLATFORMS: переключатели задают сборку и во
   const selection = doc.jobs.plan.steps.find((step) => step.id === 'accepted');
   const platforms = Object.keys(inputs).filter((key) => inputs[key].type === 'boolean' && key !== 'publish');
 
-  assert.deepEqual(platforms, ['linux', 'linux-arm64', 'android']);
+  assert.deepEqual(platforms, ['linux', 'linux-arm64', 'android', 'desktop']);
+  assert.equal(inputs.desktop.default, false);
+  assert.equal(doc.jobs.desktop.if, 'inputs.desktop');
+  assert.equal(doc.jobs.desktop.needs, 'plan');
+  assert.equal(doc.jobs.desktop.uses, './.github/workflows/grigdesk-desktop.yml');
   assert.equal(inputs.linux.default, true);
   assert.equal(inputs['linux-arm64'].default, false);
   assert.equal(inputs.android.default, false);

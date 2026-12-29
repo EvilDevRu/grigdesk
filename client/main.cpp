@@ -4,7 +4,14 @@
 #include <QGuiApplication>
 #include <QIcon>
 #include <QLocale>
-#ifdef GRIGDESK_RELEASE_ID
+#ifdef GRIGDESK_DESKTOP
+#include <QApplication>
+using DesktopApplication = QApplication;
+#else
+using DesktopApplication = QGuiApplication;
+#endif
+
+#if defined(GRIGDESK_RELEASE_ID) || defined(GRIGDESK_DESKTOP)
 #include "libgrigdesk_core.h"
 
 #include <QDir>
@@ -14,12 +21,13 @@
 #include <cstring>
 
 /**
- * Проба проверяет загрузку платформы и модулей из AppImage до обращения к профилю.
+ * Проба проверяет загрузку платформы и модулей из комплекта до обращения к профилю.
  * Установщик сверяет версию продукта и выпуск, у самого Qt-клиента своя нумерация.
  */
 static int releaseProbe(int argc, char **argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
-    QGuiApplication app(argc, argv);
+    DesktopApplication app(argc, argv);
+    registerClientTypes();
     QQmlEngine engine;
     QQmlComponent component(&engine);
     component.setData("import QtQuick\nimport QtQuick.Controls\nControl {}", QUrl());
@@ -28,7 +36,21 @@ static int releaseProbe(int argc, char **argv) {
         return 1;
     }
 
+#ifdef GRIGDESK_DESKTOP
+    for (const auto *url : {"qrc:/ui/Startup.qml", "qrc:/ui/Main.qml"}) {
+        QQmlComponent page(&engine, QUrl(QString::fromLatin1(url)), QQmlComponent::PreferSynchronous);
+        if (!page.isReady()) {
+            qWarning() << page.errors();
+            return 1;
+        }
+    }
+    if (std::strcmp(argv[1], "--grigdesk-local-probe") == 0) {
+        return GrigdeskProbeNative();
+    }
+    std::printf("{\"version\":\"%s\"}\n", GRIGDESK_DESKTOP);
+#else
     std::printf("{\"version\":\"%s\",\"releaseId\":\"%s\"}\n", GRIGDESK_RELEASE_VERSION, GRIGDESK_RELEASE_ID);
+#endif
     return 0;
 }
 #endif
@@ -38,12 +60,17 @@ static int releaseProbe(int argc, char **argv) {
  * Неверный аргумент завершает запуск до первого обращения к локальному ключу.
  */
 int main(int argc, char **argv) {
-#ifdef GRIGDESK_RELEASE_ID
+#ifdef GRIGDESK_DESKTOP
+    if (argc == 2 && std::strcmp(argv[1], "--grigdesk-local-probe") == 0) {
+        return releaseProbe(argc, argv);
+    }
+#endif
+#if defined(GRIGDESK_RELEASE_ID) || defined(GRIGDESK_DESKTOP)
     if (argc == 2 && std::strcmp(argv[1], "--grigdesk-release-probe") == 0) {
         return releaseProbe(argc, argv);
     }
 #endif
-    QGuiApplication app(argc, argv);
+    DesktopApplication app(argc, argv);
     app.setApplicationVersion(QStringLiteral(GRIGDESK_CLIENT_VERSION));
     app.setWindowIcon(QIcon(":/icon.png"));
 

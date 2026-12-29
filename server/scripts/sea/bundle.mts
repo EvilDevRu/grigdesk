@@ -57,15 +57,20 @@ export function createRegistryPlugin(root: string): Plugin {
  */
 async function bundleServerGraph(
   input: ServerBundleInput,
-  mode: 'sea' | 'payload',
+  mode: 'sea' | 'payload' | 'desktop',
 ): Promise<BuildResult & { metafile: Metafile }> {
   const urls = createModuleUrlsPlugin({
     root: input.sourceRoot,
     runtimeModule: path.join(input.sourceRoot, 'server/src/lib/runtimePaths.ts'),
   });
+  const entries = {
+    sea: 'server/src/sea.ts',
+    payload: 'server/src/binary/serverEntry.ts',
+    desktop: 'server/src/desktop.ts',
+  };
   const result = await build({
     absWorkingDir: input.sourceRoot,
-    entryPoints: [mode === 'sea' ? 'server/src/sea.ts' : 'server/src/binary/serverEntry.ts'],
+    entryPoints: [entries[mode]],
     outfile: input.outfile,
     bundle: true,
     platform: 'node',
@@ -111,4 +116,12 @@ export function bundleServer(input: ServerBundleInput): Promise<BuildResult & { 
  */
 export function bundlePayloadServer(input: ServerBundleInput): Promise<BuildResult & { metafile: Metafile }> {
   return bundleServerGraph(input, 'payload');
+}
+
+/**
+ * Для поставки с отдельным Node тот же закрытый граф работает от своего файла.
+ * Это сохраняет пути helpers и не включает обновление исходников через Git.
+ */
+export function bundleDesktopServer(input: ServerBundleInput) {
+  return bundleServerGraph(input, 'desktop');
 }

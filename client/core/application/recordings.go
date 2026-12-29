@@ -2,8 +2,6 @@ package application
 
 import (
 	"encoding/json"
-	"os"
-	"syscall"
 
 	"grigdesk.local/tools/client/core/modules/video"
 	"grigdesk.local/tools/client/core/platform/transport"
@@ -21,11 +19,10 @@ func UploadRecording(id uint64, port, fd int, name string, size int64) []byte {
 		return []byte(`{"error":"invalid"}`)
 	}
 
-	copyFD, err := syscall.Dup(fd)
+	file, err := duplicateFile(fd, name)
 	if err != nil {
 		return []byte(`{"error":"badFile"}`)
 	}
-	file := os.NewFile(uintptr(copyFD), name)
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() != size {

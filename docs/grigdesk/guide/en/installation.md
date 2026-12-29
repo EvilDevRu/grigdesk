@@ -1,9 +1,35 @@
 # Installing the application
 
-GrigDesk uses Qt for its Linux window. Choose a package for your processor and decide
-where to run the server. You only need the client to connect to another computer.
+GrigDesk uses Qt for its window. Install both the client and the server to work on
+one computer. You only need the client to connect to another computer.
 
-## Before you begin
+## Windows and macOS
+
+Test builds for Windows x64 and macOS 15 or later are available as artifacts of a
+successful “GrigDesk — Windows и macOS” run in GitHub Actions. Extract the downloaded
+archive. Use a build from a trusted source. The operating system may block test
+installers without a publisher signature.
+
+- On Windows, run the file ending in `windows-x64-Setup.exe`. The installer creates
+  Start menu shortcuts for your user account.
+- On a Mac, choose `macos-arm64.dmg` for Apple Silicon or `macos-x64.dmg` for Intel.
+  Open the image and run **Install GrigDesk**. The app is installed in
+  `~/Applications/GrigDesk`. Keep the app and the `backend` directory together.
+
+Both installers offer three modes.
+
+- **Local** is the default. Open **GrigDesk**. The client starts the bundled server
+  if needed. Closing the window stops only the server it started.
+- **Remote** installs the client only. [Pair it with a computer](connections.md).
+- **Server** installs the server only. Run **GrigDesk Server** on Windows or
+  **GrigDesk Server.command** on macOS. Leave the terminal open while using the server.
+
+You do not need WSL, a Linux host or a separate installation of Node.js or npm.
+The default server data directory is `~/.grigdesk` in your home folder. Quit before
+updating manually. To switch modes on Windows, uninstall the previous application
+first and keep your data folder.
+
+## Before you begin on Linux
 
 - On Linux x64 the Qt window requires glibc 2.34 or later. A standalone server requires
   glibc 2.28. On ARM64 the minimum is 2.39. Run `uname -m` to check your architecture
@@ -18,7 +44,7 @@ where to run the server. You only need the client to connect to another computer
 - Before replacing an installation, finish active work and [back up your data](data-and-backups.md).
   See [Updates](updates.md) if you are migrating from an earlier format.
 
-## Installing from the website
+## Installing from the website on Linux
 
 1. Download `grigdesk-install` from [GrigDesk](https://grigdesk.com) or a verified
    project release. This method requires an internet connection.

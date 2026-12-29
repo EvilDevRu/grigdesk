@@ -65,7 +65,8 @@ func GrigdeskRead(id C.ulonglong, port C.int, request *C.char) *C.char {
 // из QML и не входит в сериализуемые параметры сетевого запроса.
 //
 //export GrigdeskUploadRecording
-func GrigdeskUploadRecording(id C.ulonglong, port, fd C.int, name *C.char, size C.longlong) *C.char {
+func GrigdeskUploadRecording(id C.ulonglong, port C.int, fd C.intptr_t,
+	name *C.char, size C.longlong) *C.char {
 	reply := application.UploadRecording(uint64(id), int(port), int(fd), C.GoString(name), int64(size))
 	return C.CString(string(reply))
 }
@@ -182,7 +183,7 @@ func GrigdeskRelease(handle C.uintptr_t) {
 // Возвращается только ключ ошибки, пустая строка означает полную запись.
 //
 //export GrigdeskFilm
-func GrigdeskFilm(id C.ulonglong, port C.int, project, artifact, kind *C.char, fd C.int) *C.char {
+func GrigdeskFilm(id C.ulonglong, port C.int, project, artifact, kind *C.char, fd C.intptr_t) *C.char {
 	reason := application.Film(uint64(id), int(port), C.GoString(project), C.GoString(artifact),
 		C.GoString(kind), int(fd))
 	return C.CString(reason)
@@ -207,7 +208,7 @@ func GrigdeskChatResultPath(source, label *C.char) *C.char {
 // У проигрывателя нет прямого доступа к серверной сессии.
 //
 //export GrigdeskChatMedia
-func GrigdeskChatMedia(id C.ulonglong, port C.int, chatID, name *C.char, fd C.int) *C.char {
+func GrigdeskChatMedia(id C.ulonglong, port C.int, chatID, name *C.char, fd C.intptr_t) *C.char {
 	reason := application.ChatMedia(uint64(id), int(port), C.GoString(chatID), C.GoString(name), int(fd))
 	return C.CString(reason)
 }
@@ -216,7 +217,7 @@ func GrigdeskChatMedia(id C.ulonglong, port C.int, chatID, name *C.char, fd C.in
 // Путь на сервере и место сохранения на устройстве не пересекают C ABI.
 //
 //export GrigdeskChatResult
-func GrigdeskChatResult(id C.ulonglong, port C.int, chatID, name *C.char, fd C.int) *C.char {
+func GrigdeskChatResult(id C.ulonglong, port C.int, chatID, name *C.char, fd C.intptr_t) *C.char {
 	reason := application.ChatResult(uint64(id), int(port), C.GoString(chatID), C.GoString(name), int(fd))
 	return C.CString(reason)
 }

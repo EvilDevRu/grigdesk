@@ -8,7 +8,7 @@ import { getAsset, isSea } from 'node:sea';
 import { promisify } from 'node:util';
 
 import { sha256 } from './hash.ts';
-import { isArm64MachOExecutable } from './machO.ts';
+import { isMachOExecutable } from './machO.ts';
 
 const execute = promisify(execFile);
 const digestPattern = /^[a-f0-9]{64}$/u;
@@ -41,11 +41,12 @@ export type DarwinProcessProbe =
 let configuredHelper: NativeHelper | undefined;
 
 /**
- * Проверяет заголовок ARM64 executable и точные байты из доверенного описания.
+ * Проверяет архитектуру Mach-O и точные байты из доверенного описания.
  * Обычный пользовательский файл либо чужая архитектура не подходят.
  */
 function verifyHelper(bytes: Buffer, expected: string): void {
-  if (!digestPattern.test(expected) || sha256(bytes) !== expected || !isArm64MachOExecutable(bytes)) {
+  if (!digestPattern.test(expected) || sha256(bytes) !== expected
+    || !isMachOExecutable(bytes, process.arch)) {
     throw new Error('darwin_process_helper_invalid');
   }
 }

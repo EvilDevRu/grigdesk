@@ -29,6 +29,15 @@
       "detail": "Запуск проверенного helper-а закреплённым Node выбранного пакета."
     },
     {
+      "file": "server/src/desktop.ts",
+      "construct": "dynamic-import",
+      "target": "./app.ts",
+      "count": 1,
+      "owner": "task-19",
+      "fate": "server-bundle",
+      "detail": "Настольный сервер загружает приложение после настройки канала окна и помощника macOS."
+    },
+    {
       "file": "server/src/binary/serverEntry.ts",
       "construct": "dynamic-import",
       "target": "../lib/arbiterConversationService.ts",
@@ -180,6 +189,24 @@
       "owner": "task-19",
       "fate": "development-only",
       "detail": "Один ELF: явные стадии сборки, launcher и ordinary Node payload."
+    },
+    {
+      "file": "server/scripts/buildDesktop.mts",
+      "construct": "import-meta",
+      "target": "dirname",
+      "count": 1,
+      "owner": "task-19",
+      "fate": "development-only",
+      "detail": "Сборщик Windows и macOS определяет корень исходников до упаковки."
+    },
+    {
+      "file": "server/scripts/buildDesktop.mts",
+      "construct": "resource-ref",
+      "target": ".",
+      "count": 1,
+      "owner": "task-19",
+      "fate": "development-only",
+      "detail": "Машина сборки читает версию, ресурсы и исходники команд из текущего дерева."
     },
     {
       "file": "server/scripts/buildFactory.mjs",

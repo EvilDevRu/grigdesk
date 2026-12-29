@@ -1,5 +1,6 @@
 #include "recordings.h"
 #include "libgrigdesk_core.h"
+#include "../deviceHandle.h"
 
 #include <QDateTime>
 #include <QFile>
@@ -115,7 +116,7 @@ QVariantMap Recordings::upload(quint64 request, int port, const QVariantMap &que
         GrigdeskCancel(request);
         return {{"error", "badFile"}};
     }
-    char *data = GrigdeskUploadRecording(request, port, file.handle(), fileName.data(), size);
+    char *data = GrigdeskUploadRecording(request, port, deviceHandle(file), fileName.data(), size);
     const auto result = QJsonDocument::fromJson(data).object().toVariantMap();
     free(data);
     return result;

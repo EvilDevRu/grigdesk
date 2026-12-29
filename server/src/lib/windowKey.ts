@@ -7,6 +7,10 @@ import path from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
 
+import {
+  ensureWindowsProtectedDirectory, writeWindowsProtectedFile,
+} from '../../../shared/node/windowsProtectedFiles.ts';
+
 export interface WindowAuthState {
   origin: string;
   key: string | null;
@@ -138,4 +142,19 @@ export function registerWindowKeyLifecycle(
       fastify.log.warn('Ключ окна недоступен: не удалось опубликовать файл.');
     }
   });
+}
+
+/**
+ * Windows ограничивает доступ через DACL. Фабрика проверяет каталог и атомарно
+ * публикует ключ через приватный handle, без открытой записи через fs.writeFile.
+ */
+export function windowsWindowKey(factory: string) {
+  return async (file: string): Promise<string> => {
+    const key = randomBytes(32).toString('base64url');
+
+    await ensureWindowsProtectedDirectory(factory, path.dirname(file));
+    await writeWindowsProtectedFile(factory, file, key);
+
+    return key;
+  };
 }

@@ -1,4 +1,4 @@
-//go:build linux && !android
+//go:build (linux && !android) || darwin
 
 package transport
 
@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
-	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 type keyLocation struct {
@@ -49,6 +51,9 @@ func windowPath(port int) string {
 		return path
 	}
 
+	if runtime.GOOS == "darwin" {
+		return desktopWindowPath(port)
+	}
 	root, ok := os.LookupEnv("XDG_RUNTIME_DIR")
 	if !ok {
 		root = "/run/user/" + strconv.Itoa(os.Getuid())
@@ -67,26 +72,26 @@ func windowKey(port int) string {
 		return ""
 	}
 
-	flags := syscall.O_RDONLY | syscall.O_CLOEXEC | syscall.O_NOFOLLOW | syscall.O_NONBLOCK
-	dir, err := syscall.Open(filepath.Dir(path), flags|syscall.O_DIRECTORY, 0)
+	flags := unix.O_RDONLY | unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_NONBLOCK
+	dir, err := unix.Open(filepath.Dir(path), flags|unix.O_DIRECTORY, 0)
 	if err != nil {
 		return ""
 	}
-	defer syscall.Close(dir)
+	defer unix.Close(dir)
 
-	var st syscall.Stat_t
-	if syscall.Fstat(dir, &st) != nil || st.Uid != uint32(os.Getuid()) || st.Mode&07777 != 0700 {
+	var st unix.Stat_t
+	if unix.Fstat(dir, &st) != nil || st.Uid != uint32(os.Getuid()) || st.Mode&07777 != 0700 {
 		return ""
 	}
 
-	fd, err := syscall.Openat(dir, filepath.Base(path), flags, 0)
+	fd, err := unix.Openat(dir, filepath.Base(path), flags, 0)
 	if err != nil {
 		return ""
 	}
 	file := os.NewFile(uintptr(fd), "window-key")
 	defer file.Close()
-	if syscall.Fstat(fd, &st) != nil || st.Uid != uint32(os.Getuid()) ||
-		st.Mode&syscall.S_IFMT != syscall.S_IFREG || st.Mode&07777 != 0600 || st.Nlink != 1 {
+	if unix.Fstat(fd, &st) != nil || st.Uid != uint32(os.Getuid()) ||
+		st.Mode&unix.S_IFMT != unix.S_IFREG || st.Mode&07777 != 0600 || st.Nlink != 1 {
 		return ""
 	}
 

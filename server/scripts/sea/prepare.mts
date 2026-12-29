@@ -58,7 +58,26 @@ export async function prepareRelease(input: {
     throw new Error(`Неверный runtime dependencies: ${JSON.stringify(dependencies)}`);
   }
 
-  const resources = input.resources ?? await json('server/build/resources.json');
+  const assets = await prepareServerResources(input);
+
+  return { ...assets, dependencies };
+}
+
+/**
+ * Набор ресурсов, справки и команд общий у SEA и у настольного дистрибутива.
+ * Вызывающий уже подготовил соответствующие целевой платформе Node и npm-пакеты.
+ */
+export async function prepareServerResources(input: {
+  sourceRoot: string;
+  directory: string;
+  work: string;
+  resources?: ResourceManifest;
+  compatibility?: CompatibilityManifest;
+}) {
+  const directory = input.directory;
+  const resources = input.resources ?? JSON.parse(await readFile(
+    path.join(input.sourceRoot, 'server/build/resources.json'), 'utf8',
+  ));
 
   await copyResources(input.sourceRoot, directory, resources);
 
@@ -80,14 +99,13 @@ export async function prepareRelease(input: {
   }
 
   const compatibility: CompatibilityManifest = input.compatibility
-    ?? await json('server/build/compatibility.json');
+    ?? JSON.parse(await readFile(path.join(input.sourceRoot, 'server/build/compatibility.json'), 'utf8'));
 
   await writeCompatibility(directory, compatibility, helpers);
 
   return {
     helpers,
     wrapperPaths: compatibility.wrappers.map(({ path }) => path),
-    dependencies,
     helpPackages,
   };
 }

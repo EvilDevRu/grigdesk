@@ -20,6 +20,7 @@
 - [История. Типизированные границы исполнителей и речи](typed-provider-speech-boundaries.md) — реестр, usage, плагины, оповещения и browser ports.
 
 - [Поддержка документации: выборочное чтение, редакции RU/EN, бюджет инструкций и проверки](documentation-maintenance.md)
+- [Установка клиентского окна и сервера в Windows и macOS](qt-client.md#окно-в-windows-и-macos)
 - [Публичный README, установка Qt на Linux, офлайн-загрузки и английская справка](public-readme.md)
 - [Правила контрибьютеров: английские коммиты и PR, примеры, шаблон и запрет трейлера соавторства](../../../CONTRIBUTING.md)
 - [Общий потоковый codec payload ZIP](payload-archive.md)

@@ -73,6 +73,29 @@ void PageReader::postNotification(const QString &message, bool sound, bool test)
         emit notificationTested(accepted);
     }
 }
+#elif defined(GRIGDESK_DESKTOP)
+#include <QApplication>
+#include <QSystemTrayIcon>
+
+void PageReader::requestNotifications() {
+}
+
+/**
+ * Используем системный значок работающего приложения. Если область уведомлений
+ * недоступна, проба вернёт отказ и не покажет ложное подтверждение.
+ */
+void PageReader::postNotification(const QString &message, bool sound, bool test) {
+    const bool ready = QSystemTrayIcon::isSystemTrayAvailable() && QSystemTrayIcon::supportsMessages();
+    if (ready) {
+        static auto *tray = new QSystemTrayIcon(QApplication::windowIcon(), qApp);
+        tray->show();
+        tray->showMessage(QStringLiteral(GRIGDESK_APP_NAME), message,
+                          sound ? QSystemTrayIcon::Information : QSystemTrayIcon::NoIcon);
+    }
+    if (test) {
+        emit notificationTested(ready);
+    }
+}
 #else
 #include <QDBusConnection>
 #include <QDBusMessage>

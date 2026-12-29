@@ -42,7 +42,7 @@ export async function buildReleaseUtility(
     ...input.env,
     GOCACHE: input.env.GOCACHE ?? path.join(input.cache, 'build'),
     GOPATH: input.env.GOPATH ?? path.join(input.cache, 'modules'),
-    GOOS: process.platform,
+    GOOS: process.platform === 'win32' ? 'windows' : process.platform,
     GOARCH: process.arch === 'x64' ? 'amd64' : process.arch,
     GOENV: 'off',
     GOFLAGS: ownsModuleCache ? '-modcacherw' : '',
@@ -100,7 +100,7 @@ export async function buildReleaseUtility(
 
   if (result.stderr || runtime.kind !== name || runtime.version !== input.version
     || runtime.runtime !== 'go' || runtime.go !== goVersion
-    || runtime.os !== process.platform || runtime.arch !== arch) {
+    || runtime.os !== env.GOOS || runtime.arch !== arch) {
     throw new Error('release_go_runtime_invalid');
   }
 

@@ -6,10 +6,13 @@ import type { Plugin } from 'esbuild';
  * Подставляет режим сборки вместо исходного контекста путей.
  * URL helper-а остаётся настоящим import.meta.url конечного ESM-файла.
  */
-export function createRuntimeContextPlugin(root: string, mode: 'sea' | 'helper' | 'payload'): Plugin {
+export function createRuntimeContextPlugin(
+  root: string, mode: 'sea' | 'helper' | 'payload' | 'desktop',
+): Plugin {
   const contextFile = path.join(root, 'server/src/lib/runtimeBuildContext.ts');
-  const value = mode === 'sea'
-    ? "{ mode: 'sea', execPath: process.execPath }"
+  const entry = mode === 'desktop' ? '__filename' : 'process.execPath';
+  const value = mode === 'sea' || mode === 'desktop'
+    ? `{ mode: 'sea', execPath: ${entry} }`
     : "{ mode: 'helper', helperUrl: import.meta.url, binary: process.env.GRIGDESK_SERVER_BINARY }";
 
   return {

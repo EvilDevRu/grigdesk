@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-# Общий номер технической сборки Linux и Android.
+# Общий номер технической сборки клиента Qt.
 set(GRIGDESK_QT_BUILD 22)
 set(client_name "GrigDesk")
 project(GrigDeskQt VERSION 0.3.${GRIGDESK_QT_BUILD} LANGUAGES C CXX)
@@ -13,7 +13,7 @@ if(GRIGDESK_ANDROID_PROBE_DIR)
 endif()
 
 find_package(Qt6 6.9 REQUIRED COMPONENTS Quick Concurrent)
-if(ANDROID)
+if(ANDROID OR WIN32 OR APPLE)
     find_package(Qt6Multimedia 6.9 REQUIRED)
 else()
     find_package(Qt6Multimedia 6.9 QUIET)
@@ -56,10 +56,24 @@ if(ANDROID)
     get_filename_component(llvm_bin "${CMAKE_C_COMPILER}" DIRECTORY)
     list(APPEND go_env GOOS=android "GOARCH=${go_arch}"
         "CC=${llvm_bin}/${android_target}-linux-android30-clang")
-elseif(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    message(FATAL_ERROR "Клиент поддерживает Linux и Android")
-else()
+elseif(WIN32 OR APPLE)
+    find_package(Qt6 REQUIRED COMPONENTS Widgets)
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" desktop_version LIMIT_COUNT 1)
+    if(WIN32)
+        if(NOT MINGW OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+            message(FATAL_ERROR "Нужны Qt MinGW и 64-разрядный GCC")
+        endif()
+        set(core "${CMAKE_CURRENT_BINARY_DIR}/libgrigdesk_core.dll")
+        set(go_link "")
+    else()
+        set(core "${CMAKE_CURRENT_BINARY_DIR}/libgrigdesk_core.dylib")
+        set(go_link "-Wl,-install_name,@rpath/libgrigdesk_core.dylib")
+    endif()
+    list(APPEND go_env "CC=${CMAKE_C_COMPILER}")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(Qt6 REQUIRED COMPONENTS DBus)
+else()
+    message(FATAL_ERROR "Неизвестная платформа GrigDesk")
 endif()
 
 # Go генерирует общую библиотеку и заголовок C ABI в каталоге сборки.
@@ -130,7 +144,16 @@ if(TARGET Qt6::Multimedia)
     target_sources(client_bridge PRIVATE video/softwareVideo.h)
     target_link_libraries(client_bridge PRIVATE Qt6::Multimedia)
 endif()
-if(ANDROID)
+if(WIN32 OR APPLE)
+    target_link_libraries(client_bridge PUBLIC Qt6::Widgets)
+    target_compile_definitions(client_bridge PUBLIC GRIGDESK_DESKTOP="${desktop_version}")
+    if(WIN32)
+        target_link_libraries(client_bridge PRIVATE advapi32)
+    else()
+        target_link_libraries(client_bridge PRIVATE "-framework Security" "-framework CoreFoundation")
+    endif()
+endif()
+if(ANDROID OR WIN32 OR APPLE)
     target_sources(client_bridge PRIVATE audio/microphone_android.cpp audio/speechPcm.h)
 else()
     target_sources(client_bridge PRIVATE audio/microphone_linux.cpp)
@@ -242,6 +265,22 @@ if(ANDROID)
         "{\"version\":\"${PROJECT_VERSION}\",\"versionCode\":${android_version_code},"
         "\"abi\":\"${ANDROID_ABI}\",\"mode\":\"${apk_mode}\"}\n")
     file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/apk-identity.json" CONTENT "${identity}")
+elseif(WIN32 OR APPLE)
+    set_target_properties(grigdesk-qt PROPERTIES OUTPUT_NAME GrigDesk)
+    if(WIN32)
+        set_target_properties(grigdesk-qt PROPERTIES WIN32_EXECUTABLE TRUE)
+    else()
+        set_target_properties(grigdesk-qt PROPERTIES
+            MACOSX_BUNDLE TRUE
+            MACOSX_BUNDLE_GUI_IDENTIFIER com.grigdesk.desktop
+            MACOSX_BUNDLE_BUNDLE_VERSION "${desktop_version}"
+            MACOSX_BUNDLE_SHORT_VERSION_STRING "${desktop_version}"
+            BUILD_RPATH "@executable_path/../Frameworks")
+        add_custom_command(TARGET grigdesk-qt POST_BUILD
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_BUNDLE_DIR:grigdesk-qt>/Contents/Frameworks"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${core}"
+                "$<TARGET_BUNDLE_DIR:grigdesk-qt>/Contents/Frameworks/")
+    endif()
 else()
     include(GNUInstallDirs)
     set_target_properties(grigdesk-qt PROPERTIES
